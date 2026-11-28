@@ -1,0 +1,4 @@
+interface:
+  display_name: "Rust"
+  short_description: "Write and review kyubi Rust against its stack and rules"
+  default_prompt: "Use $rust to write or review this Rust code in kyubi against its toolchain, privacy rules and conventions."

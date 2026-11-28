@@ -1,0 +1,43 @@
+# rumdl: the Markdown formatter and linter for every .md file in the repository.
+# `just fmt` formats, `just check` fails on anything left over. The version is
+# pinned in the justfile.
+
+[global]
+# .claude/skills is a generated copy of .agents/skills (`just sync-skills`).
+exclude = [".claude/skills/**", "target/**", "tor/target/**"]
+respect-gitignore = true
+
+[MD013]
+line-length = 72
+# Wrap prose to the limit on `rumdl fmt`, joining short lines of a paragraph.
+reflow = true
+reflow-mode = "normalize"
+# Tables, code and headings are not reflowed and not measured.
+tables = false
+code-blocks = false
+headings = false
+# An inline code span that cannot be broken may overrun the limit.
+code-spans = false
+
+# Ordered lists number 1., 2., 3. rather than all 1.
+[MD029]
+style = "ordered"
+
+# Emphasis with asterisks, strong with double asterisks.
+[MD049]
+style = "asterisk"
+
+[MD050]
+style = "asterisk"
+
+# Dashes for unordered lists, at every level.
+[MD004]
+style = "dash"
+
+# Anchors for links into the middle of a section.
+[MD033]
+allowed-elements = ["a"]
+
+# CLAUDE.md is only an import of AGENTS.md, with no heading.
+[per-file-ignores]
+"CLAUDE.md" = ["MD041"]

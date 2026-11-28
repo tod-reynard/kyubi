@@ -1,0 +1,15 @@
+# Agent worktrees and local agent settings.
+.claude/worktrees/
+.claude/settings.local.json
+.codex/worktrees/
+
+# Rust build output, in both workspaces.
+/target/
+/tor/target/
+
+# Local secrets and scratch space.
+.env.local
+.tmp/
+
+# Markdown lint cache.
+.rumdl_cache/

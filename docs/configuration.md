@@ -1,0 +1,1674 @@
+# Configuration
+
+This document designs requirement R7: kyubi is highly configurable, with
+profiles, scopes (per room or space), defaults and descriptions.
+Settings are editable in the UI and in JSONC, YAML and TOML files, with
+schema validation. The model follows VS Code's settings system. Matrix
+supplies two of its scopes (space and room), and other people control
+part of the state those scopes depend on. That changes the trust rules.
+
+Status: **design only**. Terms (scope, condition block, max scope, merge
+kind, context, profile, window) are used exactly as defined in the
+[glossary](architecture.md#glossary). Status words follow the
+[README](README.md): **decided** means backed by an accepted decision
+record, **proposed** means the current recommendation, **open** means it
+has a Q-number in [open-questions.md](open-questions.md). The evidence
+behind this design is [research/config.md](research/config.md). Facts
+not taken from it were checked on 2026-11-28 against the sources linked
+where they are used.
+
+What [D9](architecture.md#decision-records) already decides:
+
+- Each setting group is a Rust struct with `#[derive(Setting)]`. The
+  derive produces the schema, with doc comments as descriptions, and the
+  metadata.
+- The resolver that combines scopes lives in `kyubi-core` and is
+  verified.
+- JSONC, YAML and TOML are equal citizens. UI edits preserve comments
+  and formatting in all three.
+- A format whose round-trip proves unsound becomes read-only in the UI
+  instead of lossy
+  ([Q8](open-questions.md#settled-by-a-test-or-prototype)).
+
+Everything else in this document is **proposed** unless marked
+otherwise.
+
+## Contents
+
+- [How R7 is covered](#how-r7-is-covered)
+- [Overview](#overview)
+- [Scopes](#scopes)
+- [Profiles](#profiles)
+- [Condition blocks](#condition-blocks)
+- [The space chain](#the-space-chain)
+- [Merge kinds, safety orders and layer trust](#merge-kinds-safety-orders-and-layer-trust)
+- [Setting metadata](#setting-metadata)
+- [The derive and the registry](#the-derive-and-the-registry)
+- [Initial registry outline](#initial-registry-outline)
+- [JSON Schemas](#json-schemas)
+- [Files and formats](#files-and-formats)
+- [Lossless editing](#lossless-editing)
+- [Watching files](#watching-files)
+- [Validation and diagnostics](#validation-and-diagnostics)
+- [Inspecting a setting](#inspecting-a-setting)
+- [The settings UI](#the-settings-ui)
+- [Keymap files](#keymap-files)
+- [Settings in Matrix account data](#settings-in-matrix-account-data)
+- [The resolver in kyubi-core](#the-resolver-in-kyubi-core)
+- [Crates used](#crates-used)
+- [Open points](#open-points)
+
+## How R7 is covered
+
+| Part of R7 | Where |
+|---|---|
+| Profiles | [Profiles](#profiles) |
+| Scopes, per room or space | [Scopes](#scopes), [Condition blocks](#condition-blocks), [The space chain](#the-space-chain) |
+| Defaults | [Scopes: default](#default), [The derive and the registry](#the-derive-and-the-registry) |
+| Descriptions | [Setting metadata](#setting-metadata), [JSON Schemas](#json-schemas), [The settings UI](#the-settings-ui) |
+| Editable in the UI | [The settings UI](#the-settings-ui), [Lossless editing](#lossless-editing) |
+| Editable in JSONC, YAML and TOML files | [Files and formats](#files-and-formats), [Lossless editing](#lossless-editing), [Watching files](#watching-files) |
+| Schema validation | [JSON Schemas](#json-schemas), [Validation and diagnostics](#validation-and-diagnostics) |
+
+## Overview
+
+A **setting** is one key, such as `privacy.receipts.public`, with a
+type, a default and metadata. A **setting group** is the Rust struct
+that declares a family of keys under one prefix. Every lookup is made
+for a [context](architecture.md#glossary) (an account and a room, an
+account and a space, or an account alone) as seen from one window. The
+window supplies the profile.
+
+`kyubi-settings` collects the values that apply to that context into a
+**layer stack**. A **layer** is the set of values one file section
+contributes: a scope's plain values, or one of its condition blocks.
+`kyubi-core` resolves the stack into one value per key and can explain
+the result layer by layer.
+
+```mermaid
+flowchart LR
+    subgraph files["kyubi-settings: files, schema, edits, watch"]
+        d["default<br/>(compiled in)"]
+        a["application<br/>settings.*"]
+        p["profile chain<br/>profiles/name/settings.*"]
+        ac["account<br/>accounts/acct-id/settings.*"]
+        s["space chain<br/>spaces table in the account file"]
+        r["room<br/>rooms table in the account file"]
+        se["session<br/>(memory)"]
+        po["policy<br/>lock file, machine file"]
+    end
+    facts["room facts from the account actor<br/>(direct, encrypted, join rule, tags, ...)"]
+    sgraph["space graph from the account actor"]
+    core["kyubi-core::settings (Verus)<br/>resolve, inspect, space_chain"]
+    d --> core
+    a --> core
+    p --> core
+    ac --> core
+    s --> core
+    r --> core
+    se --> core
+    po --> core
+    facts --> core
+    sgraph --> core
+    core --> ui["subscribers: views, account actors,<br/>feature modules, settings UI"]
+```
+
+Reading is fault tolerant per key: one bad value drops that key from
+that layer, and the value from the layers below shows through. Writing
+is all or nothing per edit: an edit either produces a file that reparses
+to exactly the intended change, or the file is left untouched.
+
+## Scopes
+
+There are eight scopes, listed here in increasing precedence, the order
+of the [glossary](architecture.md#glossary) (decided). The table
+summarises them; the subsections give the detail.
+
+| Scope | For | Stored in | Trust |
+|---|---|---|---|
+| `default` | The value when nothing else sets one | Compiled into the binary | trusted |
+| `application` | User-wide values; with policy, the only place application-only settings may be set | `<config>/settings.{jsonc,yaml,toml}` | trusted |
+| `profile` | A named set of overrides that a window activates | `<config>/profiles/<name>/settings.*` | trusted |
+| `account` | Behaviour of one local account | `<config>/accounts/<acct-id>/settings.*`, top level | trusted |
+| `space` | Presentation and notification values shared by a space's rooms, as one account sees them | `spaces."<space-id>"` tables in the account file | untrusted unless pinned |
+| `room` | Values for one room, as one account sees it | `rooms."<room-id>"` tables in the account file | trusted |
+| `session` | Temporary toggles that end when kyubi exits | Memory only | trusted |
+| `policy` | Values the user or the machine administrator locks | `<config>/policy.*` and a machine-wide file | trusted |
+
+The paths are those of the
+[on-disk layout](architecture.md#on-disk-layout). "Trust" is the
+layer-trust rule of
+[Merge kinds, safety orders and layer trust](#merge-kinds-safety-orders-and-layer-trust).
+Condition blocks inside any scope file except policy files add layers of
+their own, mostly untrusted.
+
+### default
+
+- **For.** The baseline. Every setting has a default, and lookups never
+  fail.
+- **Stored.** In the binary. Values come from each group's `Default`
+  implementation. A group may also declare **conditional defaults**:
+  condition blocks at the default scope.
+- **Example.** `timeline.show_membership_events` defaults to `true`,
+  with a conditional default
+  `"[public]": { "timeline.show_membership_events": false }`, so large
+  public rooms do not fill with joins and leaves unless the user asks.
+- `kyubi config defaults --format toml` prints the defaults as a file.
+  The settings UI shows them in each setting's "Default" row.
+
+### application
+
+- **For.** Values the user wants everywhere, and the settings whose max
+  scope is `application` (Tor kill switch, bridges, default profile,
+  file format for new files). An application-only setting written in any
+  other file is ignored with a diagnostic.
+
+- **Stored.** `<config>/settings.jsonc`, `settings.yaml` (or `.yml`) or
+  `settings.toml`: exactly one of them.
+
+- **Example (TOML).**
+
+  ```toml
+  #:schema ./schemas/application.schema.json
+  [appearance]
+  mode = "system"
+
+  [network]
+  require_tor = false
+
+  [window]
+  default_profile = "default"
+  ```
+
+### profile
+
+- **For.** A named overlay a window activates, such as `work`, `private`
+  or `presenting`. See [Profiles](#profiles).
+
+- **Stored.** `<config>/profiles/<name>/settings.*`. Profile names match
+  `[a-z0-9][a-z0-9_-]{0,31}` and are chosen by the user, never derived
+  from an account.
+
+- **Example (YAML)**, a `private` profile:
+
+  ```yaml
+  # yaml-language-server: $schema=../../schemas/profile.schema.json
+  extends: default
+  privacy:
+    screen_capture:
+      exclude: true
+    receipts:
+      public: false
+  timeline:
+    show_membership_events: false
+  ```
+
+### account
+
+- **For.** Behaviour of one local account: presence, the account's
+  marker colour, whether it starts at launch, notification defaults for
+  its rooms.
+
+- **Stored.** The top level of `<config>/accounts/<acct-id>/settings.*`.
+  The directory carries the random `acct-id`, never the MXID. The
+  account's [network policy](architecture.md#glossary) is **not** a
+  setting. It lives in `<data>/accounts.json` with the account registry,
+  because it must be known before the account starts and before any
+  settings file is trusted.
+
+- **Example (JSONC).**
+
+  ```jsonc
+  {
+    "$schema": "../../schemas/account.schema.json",
+    "privacy.presence.publish": false,
+    "accounts.marker_color": "teal",
+    // Rooms and spaces are seen through this account only.
+    "rooms": { "!Vb3q...": { "composer.send_key": "ctrl-enter" } }
+  }
+  ```
+
+### space
+
+- **For.** Presentation and notification values for every room that has
+  a given space in its [space chain](#the-space-chain), for example a
+  quieter notification sound for every room of a large community.
+
+- **Stored.** `spaces."<space-room-id>"` tables in the account file. The
+  key is the space's room ID. Aliases are rejected with a diagnostic,
+  because whoever controls an alias's server can point it at another
+  room.
+
+- **Trust.** A space layer applies because of `m.space.child` and
+  `m.space.parent` edges that other users control. It is untrusted
+  unless the user pinned the binding (see
+  [the space chain](#trust-consequence-for-space-scoped-settings)).
+
+- **Example (TOML).**
+
+  ```toml
+  [spaces."!c0mmun1ty..."]
+  "notifications.sound" = "soft"
+  "timeline.show_membership_events" = false
+  ```
+
+### room
+
+- **For.** Values for one room as one account sees it. The same room
+  joined by two local accounts has two independent room tables, one in
+  each account file.
+
+- **Stored.** `rooms."<room-id>"` tables in the account file. Keys are
+  room IDs, never aliases. A table for a room the account has not joined
+  is kept and shown as "not joined"; it is never deleted automatically.
+
+- **Example (YAML).**
+
+  ```yaml
+  rooms:
+    "!Vb3q...":
+      composer:
+        send_key: ctrl-enter
+      "[thread]":
+        timeline.show_membership_events: false
+  ```
+
+### session
+
+- **For.** Toggles made from the command palette or a menu that must not
+  outlive the process: "do not disturb for an hour", "reveal media in
+  this room until I quit", presentation mode.
+- **Stored.** In memory, for the whole process (not per window). Nothing
+  is written to disk.
+- **Rule.** Only settings whose metadata sets `session = true` may be
+  written at this scope, and never a `restricted` one. A tighten-only
+  setting can only be tightened here, like any layer after the first
+  (see [the fold](#the-resolution-fold)).
+- **Example.** `session: { "notifications.enabled": false }` until
+  15:00, set by the action
+  `notifications::DoNotDisturb { minutes: 60 }`.
+
+### policy
+
+- **For.** Values that nothing below may change. The user's own lock
+  file and a machine administrator's file both live here. The settings
+  UI shows a locked setting as "managed" and disables its controls.
+- **Stored.** The user lock file is `<config>/policy.{jsonc,yaml,toml}`.
+  The machine file is read-only to the user. Proposed locations:
+  `/etc/kyubi/policy.*` on Linux,
+  `/Library/Application Support/kyubi/policy.*` on macOS,
+  `%ProgramData%\kyubi\policy.*` on Windows. The machine file sits above
+  the user lock file.
+- **Rule.** A policy value pins the result, whatever the merge kind.
+  Policy files hold plain values only: condition blocks, `rooms` and
+  `spaces` in a policy file are errors and are ignored. A lock that
+  depended on room state would be as attacker-influenced as any
+  condition block, and a lock should not be.
+- **Example.** A shared kiosk machine sets
+  `{ "key_share.allowed": false, "privacy.url_previews.server": false }`.
+
+### Max scope
+
+A setting's **max scope** is the narrowest scope at which it may be set
+([glossary](architecture.md#glossary)). From broad to narrow the
+settable scopes are `application`, `profile`, `account`, `space`,
+`room`. A setting with max scope `account` may be set at application,
+profile or account scope, and at policy scope. Session writes depend on
+the `session` flag instead.
+
+A value found at a scope narrower than the setting's max scope is
+**ignored with a warning diagnostic**. VS Code drops such keys silently
+([research/config.md](research/config.md) §1); kyubi shows them. The
+per-scope schemas leave such keys out, so external editors flag them as
+well.
+
+Security-relevant settings get a broad max scope. Tor and proxy
+settings, the key-share switch and settings sync are `application` or
+`account`, so no room or space state can reach them.
+
+### Layer order
+
+The stack for a context is built **scope-major**. Every layer of one
+scope comes before every layer of the next scope. Within a scope, plain
+values come first, then the condition blocks that hold, in the order of
+[Condition blocks](#ordering). For a context (account A, room R) in a
+window with profile P:
+
+1. default: plain, then conditional defaults
+2. application: plain, then its condition blocks
+3. profile: for each profile in P's `extends` chain, from the root to P,
+   plain then condition blocks
+4. account A: plain, then condition blocks
+5. space chain of R as A sees it, outermost space first: for each space,
+   its table plain, then its condition blocks
+6. room R's table: plain, then condition blocks
+7. session
+8. policy: user lock file, then machine file (plain values only)
+
+A context without a room (account-wide lookups such as presence) stops
+after step 4 and skips to session and policy. For an (account, space)
+context the space itself is the innermost entry of its own chain and
+there is no room layer.
+
+## Profiles
+
+A **profile** is a named overlay. Every window has exactly one active
+profile ([glossary](architecture.md#glossary)). The profile named
+`default` always exists; its file is optional.
+
+### extends chains
+
+A profile file may name one base with the reserved top-level key
+`extends: "<name>"`. The profile layer is the base's layer with the
+profile's own values over it, applied recursively. This is per-key
+inheritance, which VS Code profiles do not offer
+([research/config.md](research/config.md) §1, issue
+
+## 188612)
+
+- The chain is read from the root to the active profile, and each
+  profile contributes its plain values, then its condition blocks.
+- A profile without `extends` sits directly on the application scope.
+  `default` may not have `extends`.
+- A cycle, a missing base, or a chain longer than 8 is an error
+  diagnostic on the `extends` key. The chain is cut just before the
+  repeated, missing or ninth profile, so the profile still applies with
+  the part of the chain that is valid.
+- [Inspecting a setting](#inspecting-a-setting) names the profile in the
+  chain that supplied a value.
+
+**Built-in profiles** (proposed). kyubi ships two: `default`, which is
+empty, and `private`, which sets `privacy.screen_capture.exclude = true`
+and other values
+[privacy-and-security.md](privacy-and-security.md#defaults) assigns to
+it. A built-in profile is compiled in like the defaults. A user file
+with the same name is layered over it, as if it extended it. The UI
+shows built-in values as coming from "profile *private* (built in)".
+
+Zed's `base: user | default` switch, which lets a profile skip the user
+file, is not adopted. Application-only settings can never be set in a
+profile, so skipping the application file would only drop the user's own
+general values.
+
+### What is per profile and what is application-wide
+
+- **Application-wide**: every setting whose max scope is `application`,
+  plus the account registry, the network policy of each account, the
+  keymap file and the generated schemas. Switching profiles never
+  changes them. In particular a profile cannot turn Tor on or off for an
+  account.
+- **Per profile**: every setting whose max scope is `profile` or
+  narrower, unless its metadata says `effect = "account"`.
+- **Account-effect settings** (proposed). Some settings act on an
+  account rather than on a view: presence, desktop notification
+  delivery, whether the account starts at launch. Two windows with
+  different profiles may show the same account, and such a setting must
+  still have one value. These settings skip the profile layer: the
+  profile schema leaves them out, and a value written in a profile file
+  is ignored with a diagnostic. Whether a profile should be able to
+  tighten them is a separate question (see open-questions.md).
+
+#### How a window picks its profile
+
+1. `kyubi --profile <name>` on the command line, for the first window.
+2. Otherwise, the profile saved with the window's layout, when the
+   window is restored.
+3. Otherwise, the application setting `window.default_profile`.
+4. Otherwise, `default`.
+
+A new window opened from an existing one inherits that window's profile.
+The action `profile::Switch { name }` changes the active window's
+profile. Every panel in the window then re-resolves its subscriptions,
+and only results whose profile layers differ change (property 10 under
+[properties](#properties-verificationmd-proves)).
+
+Whether an account may name its own default profile when several
+accounts share a window is [Q5](open-questions.md#for-the-user).
+
+### Condition blocks
+
+A **condition block** is a key like `"[dm]"` inside a scope's file. It
+holds overrides that apply where the condition holds
+([glossary](architecture.md#glossary)), the analogue of VS Code's
+`"[python]"`.
+
+#### The initial set
+
+| Condition | Holds when | Computed from | Trust |
+|---|---|---|---|
+| `[dm]` | The room is a direct chat for this account | `m.direct` account data, which the SDK updates from the inviter's `is_direct` flag | untrusted |
+| `[encrypted]` | The room has `m.room.encryption` state | room state (any member with power can enable it) | untrusted |
+| `[public]` | The room is not private: its `m.room.join_rules` `join_rule` is not `invite`, `knock`, `restricted` or `knock_restricted`, or it is unknown | room state (room admins) | untrusted |
+| `[invite]` | This account's membership is `invite` | the invite (another user) | untrusted |
+| `[low_priority]` | The room has the `m.lowpriority` tag | room tags in account data | untrusted |
+| `[favourite]` | The room has the `m.favourite` tag | room tags in account data | untrusted |
+| `[thread]` | The lookup is for a thread panel | the panel's own kind | trusted |
+
+`[public]` uses the same definition of "private" as
+`m.media_preview_config`'s `private` value, including treating an
+unknown join rule as public
+([spec main, media preview configuration](https://github.com/matrix-org/matrix-spec/blob/main/content/client-server-api/modules/media_preview_config.md)).
+
+Room tags are the user's own account data, but the homeserver serves
+them and could change them. Every condition except `[thread]` is
+therefore computed from state that another person or the homeserver
+controls, and is untrusted. One rule for all of them is simpler to
+explain and to verify than a per-condition split.
+
+The set is a registry in `kyubi-settings`, and feature modules may not
+add conditions in the first release. Adding one is a change to this
+document and to `kyubi-core`'s condition model.
+
+#### Syntax and content
+
+- A block's key is one or more identifiers: `"[dm]"`,
+  `"[dm][encrypted]"`. A combined block means **all** of its conditions
+  hold.
+- The identifiers are normalised to alphabetical order.
+  `"[encrypted][dm]"` is the same block as `"[dm][encrypted]"`. Two
+  blocks with the same normalised set in one file section are a
+  duplicate error, and neither applies.
+- Blocks may appear at the top level of any scope file except policy
+  files, and inside `rooms` and `spaces` tables. They may not nest, and
+  may not contain `rooms`, `spaces` or `extends`.
+- **A block may contain only settings whose max scope is `room`.** Every
+  condition describes a room or a panel. Allowing a broader setting in a
+  block would let room state decide an account-wide or application-wide
+  value, which breaks the scope non-interference property. Other keys
+  are ignored with a diagnostic.
+- **A condition computed from attacker-controllable state may never
+  loosen a security setting.** Values from untrusted blocks are clamped
+  toward the safe end (see [layer trust](#layer-trust)).
+
+#### Ordering
+
+Ordering is **scope-major** (Zed's semantics, not VS Code's). Within one
+scope section the layers are:
+
+1. the section's plain values;
+2. the blocks that hold, sorted by the number of identifiers, fewest
+   first;
+3. among blocks with the same number of identifiers, by their normalised
+   (alphabetically sorted) identifier lists, compared in turn: `[dm]`
+   applies before `[encrypted]`, which applies before `[thread]`, so
+   `[thread]` wins a tie with `[dm]`.
+
+Then the next scope begins. As a result, a room-scope plain value beats
+a profile-scope `[dm]` block. The most specific *place* the user edited
+wins, and the tooltip says so: "Overridden by: room, `[dm]` in account".
+
+This departs from two things the research recorded. VS Code applies
+language blocks after all plain scopes, so a user `[python]` value beats
+a workspace plain value. VS Code also ranks a single-language block
+above a multi-language one, and its docs warn that a
+`[typescript][javascript]` workspace block does not override a
+`[javascript]` user block. That ranking is right for VS Code, because
+`[typescript][javascript]` means "either language" and is the less
+specific block. kyubi's combined block means "both conditions hold",
+which is the more specific case, so it ranks higher.
+
+### The space chain
+
+A room's space layers come from **one chain** of spaces, found by
+walking from the room to a primary parent, then to that space's primary
+parent, and so on. Several parents are never unioned, because their
+values would conflict with no meaningful order between them.
+
+#### Facts from the spec
+
+These are from the spaces module
+([spec v1.19, spaces](https://spec.matrix.org/v1.19/client-server-api/#spaces);
+[research/config.md](research/config.md) §4.3 read the source on spec
+main):
+
+- `m.space.child` lives in the space and needs power in the space. A
+  space admin can attach any room without the room's consent.
+- `m.space.parent` lives in the room. It is valid only if a matching
+  child event exists or its sender may send `m.space.child` in the
+  parent.
+- With several `canonical: true` parents, the lowest room ID is used.
+- Loops are disallowed but clients must tolerate them.
+
+#### The primary-parent rule
+
+The **candidates** for a room R, as account A sees it, are the spaces A
+has joined that either list R in an `m.space.child` event or are named
+in a valid `m.space.parent` event in R. Spaces A has not joined are not
+candidates, because A cannot check their state.
+
+1. If R's table has the reserved key `settings_parent` naming a
+   candidate, that candidate is the primary parent.
+2. Otherwise, among candidates named by a valid `canonical: true` parent
+   event, the lowest room ID.
+3. Otherwise, the candidate that comes first in kyubi's space sidebar
+   order for account A.
+4. Otherwise, the lowest room ID.
+
+The walk repeats the rule from each space upward. It keeps a visited
+set, stops at a space already visited, and stops after 8 spaces. The
+chain is ordered outermost first for layering, so a nearer space
+overrides a farther one. The UI shows "inherited from space X (primary
+of 3)" and offers "use this space for settings", which writes
+`settings_parent`.
+
+Where the sidebar order in step 3 comes from (kyubi's own order or a
+synced space ordering) is open (see open-questions.md). The rule needs
+only some total order that the account fixes.
+
+#### Trust consequence for space-scoped settings
+
+A space layer applies to a room because of edges other people control. A
+hostile admin of space S can attach any room the user is in, and the
+user's values for S then reach that room. Therefore:
+
+- A space layer is **untrusted** unless the binding that brings it in is
+  pinned. A pin is a `settings_parent` key in the room's table, or in a
+  space's own table for the next hop up. Spaces above the first unpinned
+  hop stay untrusted.
+- An untrusted layer may only **tighten** a security-ordered setting
+  ([layer trust](#layer-trust)). Presentation settings, which have no
+  safety order, apply from space layers normally.
+- Most settings have max scope `room`, which includes space. A
+  security-ordered setting that must never come from a space at all gets
+  max scope `account`.
+
+Example: the user sets `privacy.receipts.public = true` in community
+space S. An admin of S attaches the user's private room X. X's chain now
+contains S, but S's layer is untrusted for X, so `true` cannot loosen
+X's `false` default. In rooms the user pinned to S, `true` applies. The
+UI offers "pin all current rooms of S", which pins the rooms that exist
+now; rooms attached later are not pinned automatically.
+
+### Merge kinds, safety orders and layer trust
+
+#### The four merge kinds
+
+The four merge kinds are those of the
+[glossary](architecture.md#glossary) (decided as terms).
+
+| Merge kind | Combines | Typical types | Example |
+|---|---|---|---|
+| `replace` | The highest-precedence layer that defines the key wins | scalars, enums, lists that are one value | `composer.send_key` |
+| `deep-merge` | Maps merge entry by entry, recursively. Leaves replace | maps keyed by event type, alias name, ... | `timeline.event_visibility` |
+| `union` | The result is the union of every defining layer's set, including the default | additive sets | `composer.spellcheck.languages` |
+| `tighten-only` | A narrower layer may only move the value toward the safe end of its order | security-ordered scalars and sets | `privacy.url_previews.client_fetch` |
+
+`null` has no meaning in any format (see [Files and formats](#null)). An
+entry inherited through `deep-merge` is switched off with an explicit
+value such as `false` or `"hidden"`, never by `null`. `union` cannot
+remove an entry a broader scope added. A set that narrower scopes must
+be able to shrink is declared `replace` or `tighten-only` instead.
+
+#### Safety orders
+
+A **safety order** says which values are safer. Enums and sets declare
+it on their type with `#[derive(SafeOrder)]`; bools and integers declare
+it on the field with `safe = ...`. The derive rejects it on `union` and
+`deep-merge` settings. Each order is a lattice with a **meet**: the
+safer of two values, or their greatest lower bound.
+
+| Type | Declared as | Meet |
+|---|---|---|
+| bool | `safe = false` or `safe = true` | the safe value if either is safe |
+| enum | variants listed from safest to least safe | the earlier variant |
+| bounded integer | `safe = "lower"` or `safe = "higher"` | `min` or `max` |
+| allow-list set | `safe = "subset"` | intersection |
+| block-list set | `safe = "superset"` | union |
+
+A setting with a safety order is **security-ordered**. Every
+security-ordered setting must carry the tag `privacy` or `security`; a
+registry test checks this.
+
+#### Layer trust
+
+Each layer is **trusted** or **untrusted**. Untrusted layers are
+(proposed):
+
+- every space layer whose binding is not pinned;
+- every condition block whose condition is untrusted (all except
+  `[thread]`), in whichever scope it appears.
+
+For a security-ordered setting, an untrusted layer's value is always
+combined with the result so far by meet. It can make the result safer
+and can never make it less safe. This holds whatever the setting's merge
+kind. Settings without a safety order take values from untrusted layers
+normally.
+
+This is how a `replace` setting that needs a per-room opt-in, such as
+`privacy.receipts.public`, stays safe against space admins: the user can
+loosen it in a room's own table, and no space binding or condition can.
+[privacy-and-security.md](privacy-and-security.md#defaults) left this
+open for its starred `replace` settings; the layer-trust rule settles
+it.
+
+#### The resolution fold
+
+For one setting `k` and the [layer order](#layer-order). The plain
+default is the starting value. Conditional defaults are ordinary layers
+of step 1 and pass through the loop like any other block, so an
+untrusted conditional default can only tighten a security-ordered
+setting.
+
+```text
+acc      := plain default of k
+anchored := false
+for each layer L in order, skipping layers that do not define k and layers that
+        may not set k (max scope, condition-block content rule, session flag,
+        restricted):
+    v := L[k]
+    if k is security-ordered and L is untrusted:
+        acc := meet(acc, v); anchored := true
+    elif L is a policy layer:
+        acc := v;            anchored := true
+    elif merge(k) = tighten-only:
+        if anchored: acc := meet(acc, v)
+        else:        acc := v; anchored := true
+    elif merge(k) = replace:    acc := v
+    elif merge(k) = deep-merge: acc := deep_merge(acc, v)
+    elif merge(k) = union:      acc := acc ∪ v
+return acc
+```
+
+- **Does the default participate?** Not in a trusted anchor. The first
+  trusted layer that defines a tighten-only setting sets it, even to a
+  less safe value than the default, so the user can loosen a setting at
+  the broadest scope they choose. An untrusted first layer is met with
+  the default, so it can never loosen past the default.
+- **Session** is trusted. It replaces `replace` settings and only
+  tightens `tighten-only` ones.
+- **Policy** pins. Policy layers are plain values and always trusted, so
+  the untrusted branch never applies to them.
+
+Worked examples:
+
+1. `privacy.url_previews.client_fetch` is `tighten-only`, ordered
+   `false` ⊑ `true`, max scope `account`. The application file says
+   `true`, which anchors. The `private` profile says `false`: meet gives
+   `false`. Account A then says `true`: meet keeps `false`. A narrower
+   scope cannot loosen what a broader one set, as the glossary's
+   definition requires.
+2. `privacy.receipts.public` is `replace`, ordered `false` ⊑ `true`,
+   default `false`. Space S says `true` and is unpinned for room X: meet
+   gives `false`. Room Y is pinned to S, so S is trusted for Y and
+   `true` replaces. Room Y's own table then says `false`, which replaces
+   again.
+3. `privacy.media.autoload` is `replace`, ordered `never` ⊑ `joined` ⊑
+   `all`, default `joined`. The account's `[dm]` block says `all`:
+   `[dm]` is untrusted, so meet keeps `joined`. Its `[public]` block
+   says `never`: meet gives `never` in public rooms. To load everything
+   in one direct chat, the user sets `all` in that room's table, which
+   is trusted.
+4. The machine policy says `key_share.allowed = false`. Every other
+   layer is irrelevant and the result is `false`.
+
+### Setting metadata
+
+The derive emits one `SettingMeta` per key. The fields mirror VS Code's
+configuration contribution fields where they mean the same thing
+([research/config.md](research/config.md) §1).
+
+| Field | Values | Default | Meaning |
+|---|---|---|---|
+| `key` | `group.field[.field]` | derived | Stable ID. Every key has at least two segments |
+| `title` | text | field name, humanised | Label in the UI; a leading `# Heading` in the doc comment overrides it |
+| `description` | Markdown | the doc comment | Shown in the UI and emitted as `markdownDescription` and plain `description` |
+| `max_scope` | `application`, `profile`, `account`, `space`, `room` | `room` | Narrowest scope that may set it ([max scope](#max-scope)) |
+| `merge` | `replace`, `deep-merge`, `union`, `tighten-only` | `replace` | [Merge kind](#the-four-merge-kinds) |
+| safety order | on the value type or the field | none | Makes the setting security-ordered |
+| `effect` | `view`, `account` | `view` | `account` skips the profile layer (proposed, see [Profiles](#what-is-per-profile-and-what-is-application-wide)) |
+| `session` | bool | `false` | May be set at session scope |
+| `restricted` | bool | `false` | Accepted only from local files and policy, never from settings sync or session; the UI asks before loosening it |
+| `sync` | `never`, `opt-in`, `default` | `never` | Whether [settings sync](#optional-settings-sync-one-encrypted-blob) carries it. `application` max scope forces `never` |
+| `storage` | `files`, `homeserver(...)` | `files` | Where the value lives ([account data](#settings-in-matrix-account-data)) |
+| `tags` | list | none | Filters and rules: `privacy`, `security`, `network`, `experimental`, `accessibility`, `homeserver` |
+| `order` | integer | declaration order | Position within the group in the UI |
+| `keywords` | list | none | Extra search terms |
+| `deprecated` | message, optional `renamed_to` | none | From `#[deprecated(note = ...)]`; hidden in the UI unless set |
+| enum descriptions | Markdown per variant | the variants' doc comments | Shown in dropdowns, emitted to the schema |
+| `feature` | module ID | none | Set for groups a feature module contributes |
+
+Rules on the metadata, checked by the derive at compile time or by a
+registry test:
+
+- `tighten-only` requires a safety order. `union` requires a set type
+  and `deep-merge` a map or struct type. Neither may have a safety
+  order.
+- `max_scope = "application"` implies `sync = never`.
+- A `homeserver(...)` setting has no file layers (see
+  [account data](#settings-in-matrix-account-data)).
+- Keys are unique across the registry, and no group is named after a
+  reserved top-level key (`extends`, `rooms`, `spaces`,
+  `settings_parent`, `$schema`).
+- An inline code span in a description that names a registered key, such
+  as `` `privacy.receipts.public` ``, becomes a link in the UI. A test
+  fails on spans that look like keys but are not registered.
+- A deprecated key with `renamed_to` is still read and mapped to the new
+  key, with a warning whose quick fix renames the key in the file
+  through the lossless editor.
+
+### The derive and the registry
+
+`#[derive(Setting)]` lives in `kyubi-settings-macros` (decided by D9 and
+the [crate map](architecture.md#crate-map)). For one group struct it
+generates:
+
+1. the **content twin**: a struct of the same shape with every field
+   `Option`, deriving `serde::Deserialize` and `schemars::JsonSchema`.
+   One instance per layer holds what that layer sets;
+2. a `JsonSchema` with doc comments as descriptions and kyubi's metadata
+   as extension keywords, through schemars'
+   `#[schemars(extend("x-kyubi-..." = ...))]`
+   ([schemars 1.2.3](https://docs.rs/schemars/1.2.3/schemars/));
+3. a static
+   `SettingGroup { prefix, metas: &[SettingMeta], schema_fn, ... }`
+   registered with `inventory::submit!`;
+4. `impl Setting for T`, whose `from_resolved` builds the typed struct
+   from the resolver's values, so code reads
+   `UrlPreviews::get(cx, &context).server`.
+
+The registry is `inventory::iter::<SettingGroup>` at startup, frozen
+into a `Registry` that gives each key a dense `SettingId` for
+`kyubi-core`. Feature modules contribute groups the same way, under
+their `<id>.` prefix, so adding an MSC with settings means adding a
+struct
+([features-and-mscs.md](features-and-mscs.md)).
+
+The example below is **illustrative**: the attribute names are proposed,
+and the macro does not exist yet.
+
+```rust
+use kyubi_settings::{SafeOrder, Setting};
+
+/// # Link previews
+/// Whether previews of links in messages are fetched, and by whom.
+#[derive(Setting)]
+#[setting(group = "privacy.url_previews", order = 30)]
+pub struct UrlPreviews {
+    /// Ask your homeserver to fetch a preview of each link.
+    ///
+    /// The homeserver then visits the linked site. Previews are never
+    /// requested in encrypted rooms, whatever this says.
+    #[setting(max_scope = "room", merge = "replace", safe = false,
+              sync = "default", tags = ["privacy", "network"],
+              keywords = ["url", "link"], order = 10)]
+    pub server: bool,
+
+    /// Let kyubi fetch link previews itself, over the account's network policy.
+    #[setting(max_scope = "account", merge = "tighten-only", safe = false,
+              tags = ["privacy", "network"], restricted, order = 20)]
+    pub client_fetch: bool,
+
+    /// Show previews that the sender attached to the message.
+    ///
+    /// No third party is contacted. Their images follow
+    /// `privacy.media.autoload`.
+    #[setting(max_scope = "room", tags = ["privacy"], order = 30)]
+    pub render_bundled: bool,
+}
+
+impl Default for UrlPreviews {
+    fn default() -> Self {
+        Self { server: false, client_fetch: false, render_bundled: true }
+    }
+}
+
+/// When media and avatars load without a click.
+/// Variants are listed from the safest to the least safe.
+#[derive(SafeOrder, Default, Clone, Copy, PartialEq, Eq,
+         serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum MediaAutoload {
+    /// Never load media until you click it.
+    Never,
+    /// Load media in rooms you have joined. Invites, room previews and the
+    /// room directory wait until you join or click.
+    #[default]
+    Joined,
+    /// Load media everywhere, including invites and previews.
+    All,
+}
+```
+
+Runtime enums, whose variants are only known at startup (theme names,
+action names, module IDs), are injected into the generated schema by
+replacing the subschema, as Zed does with `replace_subschema`
+([research/config.md](research/config.md) §2).
+
+### Initial registry outline
+
+The groups below are the first release's. The keys are examples, two to
+five per group, not the full list. Names under `network.*`, `privacy.*`
+and `notifications.*` are provisional and must match
+[privacy-and-security.md](privacy-and-security.md); `features.*` follows
+the module IDs of [features-and-mscs.md](features-and-mscs.md).
+"Ordered" means security-ordered, with the safe end first.
+
+| Key | Values (default in bold) | Max scope | Merge | Notes |
+|---|---|---|---|---|
+| `appearance.mode` | **`system`**, `light`, `dark` | application | replace | R3. Application scope while gpui-component's theme is one global ([ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance)) |
+| `appearance.light_theme` | theme name (runtime enum), default `kyubi-light` | application | replace | same reason |
+| `appearance.dark_theme` | theme name (runtime enum), default `kyubi-dark` | application | replace | same reason |
+| `keymap.preset` | `vim-like`, `standard` (default open) | application | replace | the default keymap's preset; [ui-and-keyboard.md](ui-and-keyboard.md#default-keymap) leaves the default to the user |
+| `keyboard.which_key_delay` | milliseconds, bounded, default 300 | profile | replace | kyubi's overlay delay, not GPUI's fixed chord timeout |
+| `keyboard.hint_alphabet` | string of hint characters | profile | replace | from ui-and-keyboard.md |
+| `ui.focus_composer_on_open` | **`true`**, `false` | profile | replace | from ui-and-keyboard.md |
+| `network.require_tor` | **`false`**, `true` | application | tighten-only | ordered `true` ⊑ `false`; the "Tor for all" switch |
+| `network.default_policy` | **`direct`**, `tor`, `tor-external`, `proxy` | application | replace | preselected at onboarding |
+| `network.tor.bridges` | list of bridge lines, default empty | application | replace | restricted |
+| `network.tor.detect_environment` | **`true`**, `false` | application | replace | Tails and Whonix detection |
+| `privacy.receipts.public` | **`false`**, `true` | room | replace | ordered |
+| `privacy.typing.send` | **`false`**, `true` | room | replace | ordered |
+| `privacy.presence.publish` | **`false`**, `true` | account | replace | ordered; effect account |
+| `privacy.url_previews.client_fetch` | **`false`**, `true` | account | tighten-only | ordered; restricted |
+| `privacy.media.autoload` | `never`, **`joined`**, `all` | room | replace | ordered; also limited by `m.media_preview_config` |
+| `notifications.enabled` | **`true`**, `false` | room | replace | session allowed; effect account |
+| `notifications.content` | **`generic`**, `sender`, `full` | room | replace | ordered; effect account |
+| `notifications.sound` | sound name or `none` | room | replace | |
+| `notifications.level` | `all`, `mentions`, `mute` | room | (homeserver) | stored as `m.push_rules` |
+| `notifications.keywords` | set of strings | account | (homeserver) | stored as `m.push_rules` |
+| `timeline.show_membership_events` | **`true`**, `false` | room | replace | |
+| `timeline.event_visibility` | map: event type to `shown`, `collapsed`, `hidden` | room | deep-merge | |
+| `timeline.show_unknown_events` | **`true`**, `false` | room | replace | the generic fallback renderer |
+| `timeline.group_window_minutes` | integer, bounded | room | replace | |
+| `composer.send_key` | **`enter`**, `ctrl-enter` | room | replace | |
+| `composer.markdown` | **`true`**, `false` | room | replace | |
+| `composer.spellcheck.languages` | set of language tags | room | union | |
+| `composer.aliases` | map: alias to command | account | deep-merge | |
+| `accounts.marker_color` | palette name | account | replace | the account marker on panels and composers |
+| `accounts.start_on_launch` | **`true`**, `false` | account | replace | effect account |
+| `accounts.settings_sync` | **`false`**, `true` | account | replace | restricted; never synced itself |
+| `accounts.store_profile` | **`low-memory`**, `default` | application | replace | from [accounts-and-crypto.md](accounts-and-crypto.md) |
+| `encryption.send_to` | `verified-devices`, **`cross-signed-devices`**, `all-devices` | account | tighten-only | ordered; from accounts-and-crypto.md |
+| `key_share.allowed` | **`false`**, `true` | application | tighten-only | ordered; D12 master switch, so policy can forbid key sharing |
+| `key_share.share_with` | set of `acct-id`s, default empty | room | replace | ordered `subset`; per-room grants of [accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts) |
+| `features.<id>` | bool, default from the module's maturity | room | replace, or tighten-only for modules that publish data about the user | the gate's *flag* check |
+| `features.threads` | **`true`**, `false` | room | replace | the threads module's flag |
+| `features.polls` | bool | room | replace | |
+| `threads.open_in` | `split`, `tab` | profile | replace | a module's own setting, under its `<id>.` prefix |
+| `window.default_profile` | profile name | application | replace | |
+| `window.restore_layout` | **`true`**, `false` | profile | replace | |
+| `settings.new_file_format` | **`jsonc`**, `yaml`, `toml` | application | replace | format of files kyubi creates |
+
+The per-account network fields (`network.policy`, `network.proxy.url`,
+`network.proxy.system`, `network.tor.external_socks`) are registry
+fields in `accounts.json`, not settings. The settings UI shows them in
+the account's section with their own editor, and no scope file can set
+them
+([privacy-and-security.md](privacy-and-security.md#network-policies)).
+The startup delay of D11 is `privacy.timing.startup_delay_max_secs`, and
+the device name is `privacy.device_name`, both defined there.
+
+Naming convention (proposed;
+[features-and-mscs.md](features-and-mscs.md) defers it to this
+document):
+
+- Keys are lowercase snake_case segments joined by dots. Enum values are
+  lowercase kebab-case (`tor-external`, `ctrl-enter`), as in the
+  glossary.
+  [accounts-and-crypto.md](accounts-and-crypto.md#settings-introduced-here)
+  proposes camelCase keys; under this convention they become
+  `accounts.store_profile`, `room_list.merge_shared_rooms`,
+  `composer.confirm_send`, `encryption.send_to`, `key_share.share_with`
+  and so on.
+- A feature module's flag is `features.<id>`, a boolean. Every other key
+  the module owns starts with `<id>.`, as `threads.open_in` does. A
+  module ID written with a hyphen in its crate name (`image-packs`) uses
+  an underscore in keys (`features.image_packs`).
+- A module ID may not equal a core group name (`appearance`, `keymap`,
+  `keyboard`, `ui`, `network`, `privacy`, `notifications`, `timeline`,
+  `composer`, `accounts`, `encryption`, `key_share`, `room_list`,
+  `features`, `window`, `settings`) or a reserved top-level key. The
+  registry test fails otherwise.
+
+### JSON Schemas
+
+The schemas are generated from the registry. kyubi validates against
+them in process, and external editors use them for completion and
+squiggles.
+
+#### Per-scope schemas
+
+| File | Contains |
+|---|---|
+| `<config>/schemas/application.schema.json` | Every file-stored setting; condition blocks |
+| `<config>/schemas/profile.schema.json` | Settings with max scope `profile` or narrower and `effect = view`; `extends`; condition blocks |
+| `<config>/schemas/account.schema.json` | Settings with max scope `account` or narrower; `spaces` and `rooms` tables, whose values use the space and room sub-schemas in `$defs`; condition blocks |
+| `<config>/schemas/policy.schema.json` | Every file-stored setting, plain values only |
+| `<config>/schemas/keymap.schema.json` | The [keymap file](#keymap-files) |
+| `<config>/schemas/theme.schema.json` | Theme files, as [ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance) defines them |
+
+- A property is present in a scope's schema only if that scope may set
+  it, so an editor flags an account-only key in a room table.
+- Condition blocks are `patternProperties` matching `^(\[[a-z_]+\])+$`,
+  whose sub-schema holds only room-settable settings.
+- Each setting appears twice, as a flat dotted property
+  (`"privacy.receipts.public"`) and inside nested objects, so completion
+  works in either style.
+- Unknown properties are not allowed (`additionalProperties: false`),
+  but kyubi reports them as warnings, not errors (see
+  [diagnostics](#validation-and-diagnostics)).
+- Descriptions go into `description` (Markdown stripped) and
+  `markdownDescription`. Per-variant descriptions go into
+  `enumDescriptions` and `markdownEnumDescriptions`, and deprecations
+  into `deprecationMessage`. These are the extension keywords VS Code's
+  JSON language service reads
+  ([vscode-json-languageservice `jsonSchema.ts`](https://github.com/microsoft/vscode-json-languageservice/blob/main/src/jsonSchema.ts)).
+  kyubi's own metadata goes into `x-kyubi-max-scope`, `x-kyubi-merge`,
+  `x-kyubi-sync`, `x-kyubi-tags` and similar.
+- Schemas use draft 2020-12, schemars' default. Every `$ref` is local
+  (`#/$defs/...`). Schema `$id`s contain no account, room or path
+  information.
+- kyubi writes the schema files at startup when the registry's hash
+  differs from the one recorded in the directory, and on
+  `kyubi config schema`. Unchanged files are not rewritten, so the
+  watcher stays quiet.
+
+#### How each format references its schema
+
+Paths are relative, so no file carries an absolute path that could
+reveal a username.
+
+| Format | Reference | Source |
+|---|---|---|
+| JSONC | top-level `"$schema": "./schemas/application.schema.json"` (the reader ignores the key) | JSON Schema convention; relative resolution by editors is unverified |
+| YAML | first-line modeline `# yaml-language-server: $schema=./schemas/application.schema.json` | [yaml-language-server README](https://github.com/redhat-developer/yaml-language-server#using-a-modeline): relative paths resolve from the file's location |
+| TOML | header directive `#:schema ./schemas/application.schema.json` | [Taplo directives](https://github.com/tamasfe/taplo/blob/master/site/site/configuration/directives.md): relative paths resolve from the document |
+
+kyubi adds the reference when it creates a file. It never adds one to an
+existing file unless the user runs "add schema reference" in the
+settings text view.
+
+### Files and formats
+
+#### One file per scope
+
+Each file scope has exactly one file, in one of three formats chosen by
+its extension: `.jsonc`, `.yaml` or `.yml`, `.toml`. If two exist for
+one scope (for example `settings.jsonc` and `settings.toml`), kyubi
+reports an error on both and uses **neither**, since the user's intent
+is unknown. Files kyubi creates use `settings.new_file_format`.
+`kyubi config convert <scope> --to toml` rewrites a scope file in
+another format through the reader and a fresh writer. Comments are not
+carried across formats, and the command says so before it runs.
+
+#### Keys: flat dotted and nested
+
+All three formats accept both styles, and they may be mixed in one file:
+
+```jsonc
+{
+  "privacy.receipts.public": false,
+  "privacy": { "typing": { "send": false } }
+}
+```
+
+- **Normalisation.** A flat key is split on `.` only as far as a
+  registered setting key. Inside a map-valued setting (event types, room
+  IDs) keys are literal and are never split:
+  `"timeline.event_visibility": { "m.room.member": "collapsed" }`. A
+  flat key that reaches into a map-valued setting's entries
+  (`"timeline.event_visibility.m.room.member"`) is an error. Event types
+  and room IDs contain dots, so splitting would be ambiguous.
+- **TOML.** Dotted keys are already nested tables. Quoted keys
+  (`"privacy.receipts.public" = ...`) are a single key containing dots
+  and are split like a JSONC flat key.
+- **Duplicates.** A setting given twice in one file section, as two flat
+  keys, as a flat and a nested key, or as a YAML or JSONC duplicate key,
+  is an error on every occurrence. The setting is then unset in that
+  section, so the layers below show through. Taking the last occurrence
+  would make the result depend on order in the file, and users rarely
+  mean that.
+- **Reserved top-level keys.** `$schema` (JSONC), `extends` (profile
+  files), `rooms` and `spaces` (account files), `settings_parent`
+  (inside `rooms` and `spaces` tables). Anything else at the top level
+  is a setting group, a setting key or a condition block.
+
+#### null
+
+`null` has no meaning. TOML has no null, and giving it a meaning in
+JSONC and YAML alone would make the formats unequal. A `null` value, and
+a YAML key with no value, is an error saying "remove the key to reset
+it", and the key is ignored. Settings that need "nothing" use an
+explicit variant such as `"none"` or `"auto"`.
+
+#### YAML specifics
+
+- Anchors, aliases and merge keys (`<<`) are read. An edit whose path
+  passes through an alias or a merge key is refused for that edit, and
+  the UI offers to open the file. yaml-edit's path API refuses writes
+  through aliases by default (`AliasPolicy::Refuse`), but kyubi
+  navigates segment by segment (see
+  [Format adapters](#format-adapters)), so the YAML adapter checks every
+  node on the path for an alias or merge key itself.
+- Only the first document of a multi-document file is read. Further
+  documents produce an error, and edits are refused.
+- Enum values such as `on` and `off` are written quoted (`"on"`), so
+  tools that apply YAML 1.1 rules do not read them as booleans. How the
+  reader types bare `on`, `off`, `yes` and `no` must be fixed by a test
+  (see open-questions.md).
+
+### Lossless editing
+
+#### SettingEdit
+
+Every write, whether it comes from the UI, settings sync, a quick fix or
+the CLI, is a `SettingEdit` for one file:
+
+```rust
+// Illustrative.
+pub struct SettingEdit {
+    pub target: Target,            // Application | Profile(name) | Account(acct)
+                                   // | Space(acct, space_id) | Room(acct, room_id)
+                                   // | PolicyUser
+    pub condition: Option<CondSet>,
+    pub key: SettingId,
+    pub op: EditOp,                // Set(Value) | Remove
+}
+```
+
+**Reset is `Remove`** in every format. Session writes go to memory and
+never reach this pipeline. The machine policy file is never written.
+
+#### Format adapters
+
+Each format has an adapter with one reader and one lossless editor. The
+reader is the one source of values and spans. The editor only produces
+new text.
+
+| | JSONC | TOML | YAML |
+|---|---|---|---|
+| Reader: values and spans | jsonc-parser 0.34.0 `parse_to_ast`; nodes carry `range()` | toml_edit 0.25.21 `Document::parse`, which keeps spans | serde-saphyr 2.2.0, with `Spanned` values and `Budget` limits |
+| Lossless editor | jsonc-parser `cst` feature: `CstRootNode::parse`, `CstObject::{get, append, insert}`, `CstObjectProp::{set_value, remove}` | toml_edit `DocumentMut` | yaml-edit 0.3.6 `Document`, navigated one mapping key at a time (not through `YamlPath` strings) |
+| Parse options | comments and trailing commas on; JSON5 extras off | TOML 1.1 | scalar typing fixed by a test (see [YAML specifics](#yaml-specifics)) |
+| Default style for new keys | flat dotted keys at the top level | tables (`[privacy]`) | nested mappings |
+| UI editing | editable | editable | editable if the Q8 test passes, else read-only |
+
+Evidence: [research/config.md](research/config.md) §3 for jsonc-parser,
+toml_edit and serde-saphyr. The yaml-edit items were read on
+[docs.rs for 0.3.6](https://docs.rs/yaml-edit/0.3.6/yaml_edit/path/trait.YamlPath.html):
+its `YamlPath::{try_set_path, try_remove_path}` take a path string with
+`.` as the separator and return a `PathError`. Room IDs and event types
+contain dots, and the page does not document escaping. The YAML adapter
+therefore navigates one segment at a time through the document's mapping
+API rather than through path strings. The mapping methods it needs were
+not read; confirming them is part of Q8.
+
+toml_edit loses spans when a `Document` becomes a `DocumentMut`
+(`despan()`), so the TOML adapter parses twice: once with `Document` for
+diagnostics, once with `DocumentMut` for the edit.
+
+#### Placement of new keys
+
+- If the setting already exists in the target section, it is edited in
+  place, in whatever style it was written.
+- Otherwise the new key follows the style of the nearest existing
+  ancestor: inside an existing `privacy` object or `[privacy]` table if
+  there is one, flat if the section already uses flat keys for that
+  group.
+- Otherwise the format's default style from the table above.
+- A `Remove` that leaves an object or table empty removes the container
+  too, unless the container holds comments.
+- The file's line endings, final newline, indentation unit and BOM are
+  kept.
+
+#### Write procedure
+
+```mermaid
+sequenceDiagram
+    participant UI as settings UI
+    participant St as settings store
+    participant Ad as format adapter
+    participant FS as file system
+    participant W as watcher
+    UI->>St: SettingEdit
+    St->>FS: read target bytes (hash h0)
+    St->>Ad: parse, refuse if syntax errors
+    Ad->>Ad: apply edit to lossless tree, render text
+    Ad->>Ad: re-read new text, compare with expected
+    St->>FS: re-hash target, restart once if not h0
+    St->>FS: write temp file, sync, rename over target
+    St->>St: record h1 as own write, update store, notify
+    FS-->>W: change event
+    W->>St: hash is h1, skip reparse
+```
+
+1. Locate the target file. If it does not exist, create it, with its
+   schema reference, in `settings.new_file_format`, and create missing
+   directories.
+2. Read the current bytes and hash them (h0).
+3. Parse. **If the file has syntax errors, refuse the write**, as VS
+   Code and Zed both do. Show the errors and offer "open file".
+4. Apply the edit to the lossless tree and render the new text.
+5. **Verify after editing.** Re-read the new text with the format's
+   reader. Its values must equal the old values with exactly this edit
+   applied. Otherwise abort and report an internal error. Nothing is
+   written; both texts stay in memory for a bug report the user may
+   choose to export.
+6. Re-hash the file on disk. If it no longer matches h0, another program
+   changed it. Start again from step 2, once. If it changes again, fail
+   and show the conflict.
+7. Write atomically. Write a temporary file in the same directory,
+   `sync_all` it, then rename it over the target. `std::fs::rename`
+   replaces an existing destination, and does not work across mount
+   points, so the temporary file must be in the target's directory
+   ([std docs](https://doc.rust-lang.org/std/fs/fn.rename.html)). Unix
+   permissions of the old file are kept. If the target is a symlink, the
+   resolved file is written, so dotfile managers keep working.
+8. Record the new content hash (h1) as an own write, update the
+   in-memory store from the text already parsed in step 5, and notify
+   subscribers.
+
+#### Property tests and the YAML fallback
+
+Each adapter has a property test: generate a file with comments in every
+legal position, apply a random sequence of `Set` and `Remove` edits, and
+check that
+
+- the reparsed values equal the expected values, and
+- every comment token outside the edited key's span survives byte for
+  byte.
+
+YAML runs this over nested mappings, flow style and anchors. If it
+fails, YAML becomes **read-only in the UI** (D9,
+[Q8](open-questions.md#settled-by-a-test-or-prototype)): values still
+load, and the settings UI shows "this file is YAML; edit it in a text
+editor" with an "open file" button. A lossy write is never offered. The
+same fallback applies to any format whose test fails later.
+
+### Watching files
+
+- `notify` 9.0.0 with `notify-debouncer-full` 0.8.0 watches
+  **directories**, not files, because editors save by writing a new file
+  and renaming it. The watched directories are `<config>`, recursively,
+  and the machine policy directory. The watcher runs on the tokio
+  runtime ([runtimes](architecture.md#runtimes-and-threads)).
+- Events are debounced (about 100 ms) and coalesced per file.
+- For each changed scope file, the store reads and hashes it. If the
+  hash equals the last own-write hash for that file, the event is
+  dropped: the store already holds that content from step 8. Otherwise
+  the file is reparsed and the affected contexts are re-resolved.
+- A deleted file empties its scope, with an info diagnostic. A newly
+  created second file for the same scope triggers the
+  [two-files error](#one-file-per-scope).
+- Symlinked config directories and parents are resolved, and the
+  resolved paths are watched too. Zed's tests cover these cases and its
+  fork of `notify` shows they need care
+  ([research/config.md](research/config.md) §2).
+- Schema files are written only when they change, so they cause no
+  feedback loop.
+
+Data flow in [architecture.md](architecture.md#data-flow) describes the
+watcher seeing kyubi's own write and the store reparsing. This design
+keeps the watcher on the path but skips the reparse when the hash shows
+the change is kyubi's own.
+
+### Validation and diagnostics
+
+#### Pipeline
+
+For each file read:
+
+1. **Parse** with the format's reader into an internal tree. Each node
+   records its key span and value span. On a syntax error the file's
+   last successful parse in this run stays in effect, so a half-saved
+   file does not reset settings. At startup, with no earlier parse, the
+   scope is empty. Either way the error is shown.
+2. **Normalise** flat and nested keys into one canonical tree, and build
+   a side table from canonical JSON Pointer to source span. Duplicates,
+   null, reserved-key misuse and alias room keys are diagnosed here.
+3. **Scope checks.** Max scope, condition-block content,
+   `effect = account` in profiles, `homeserver` settings in files. Each
+   such key gets one clear diagnostic and is removed before schema
+   validation, so the schema's "additional property" error does not
+   repeat it.
+4. **Validate** the canonical tree against the scope's schema with
+   `jsonschema` 0.63.2, built with `default-features = false`. Its
+   default features include `resolve-http` and `resolve-file`, which
+   would let a `$ref` fetch from the network or disk. Turning them off
+   also keeps reqwest out of `kyubi-settings`; only `kyubi-net` may
+   build an HTTP client
+   ([architecture.md](architecture.md#shape-of-the-system), boundary 3).
+   The schemas are self-contained, so no retriever is needed.
+   `Validator::iter_errors` yields every error, and each error's
+   `instance_path()` is a JSON Pointer that the side table maps to a
+   span.
+5. **Deserialise per key** into the content twin, one setting at a time,
+   using `serde_path_to_error` for nested values. A key that fails is
+   dropped from that layer and the layers below show through. The file
+   stays partly effective.
+
+Spans are byte ranges. They are converted to 1-based line and column (in
+characters) for display and for the CLI.
+
+#### Diagnostic shape
+
+```rust
+// Illustrative.
+pub struct Diagnostic {
+    pub file: ScopeFile,            // scope and path relative to <config>
+    pub range: Range<usize>,        // bytes
+    pub start: LineCol,             // 1-based line, column in characters
+    pub severity: Severity,         // Error | Warning | Info
+    pub code: &'static str,         // stable, e.g. "settings::max-scope"
+    pub key: Option<SettingId>,
+    pub message: String,            // never contains secrets; IDs only as written in the file
+    pub fix: Option<SettingEdit>,   // quick fix through the lossless pipeline
+}
+```
+
+Initial codes: `syntax`, `two-files`, `duplicate`, `null`, `unknown-key`
+(with a "did you mean"), `module-absent` (info: a `features.<id>` or
+`<id>.*` key for a module not in this build), `max-scope`,
+`condition-content`, `profile-account-effect`, `stored-on-homeserver`,
+`alias-key`, `reserved-key`, `type` (from the schema), `deprecated`,
+`extends-chain`, `restricted-from-sync`.
+
+#### Where diagnostics appear
+
+- **Problems panel.** A view listing every diagnostic of every scope
+  file, grouped by file, with jump-to-location and quick fixes. Its
+  badge counts errors.
+- **Settings text view.** The raw-file view of a scope file, a text
+  editor in the settings view, draws squiggles from the same diagnostics
+  and shows them on hover. It re-runs the pipeline as the user types, on
+  the background executor, without writing.
+- **Settings UI rows.** A setting whose value in the edited scope is
+  invalid shows the message under its control and offers "open file".
+- **`kyubi config check`.** A CLI subcommand of the `kyubi` binary. It
+  runs the pipeline over every scope file without starting the GUI,
+  accounts or network, prints diagnostics (rendered with miette), and
+  exits non-zero if any error exists. `--format json` prints
+  machine-readable output for scripts and agents. `--scope <scope>`
+  limits it. Siblings: `kyubi config schema` writes the schemas,
+  `kyubi config defaults` prints the defaults, `kyubi config path`
+  prints the scope file paths.
+
+### Inspecting a setting
+
+`inspect()` returns every layer's contribution for one key in one
+context, as VS Code's `IConfigurationValue` does
+([research/config.md](research/config.md) §1). It drives the settings
+UI's indicators, tooltips and the CLI's
+`kyubi config get <key> --explain`.
+
+```rust
+// Illustrative.
+pub struct Inspection {
+    pub key: SettingId,
+    pub value: Value,                 // effective value, equal to resolve()
+    pub default: Value,
+    pub layers: Vec<LayerValue>,      // every layer that defines the key, in stack order
+    pub winner: Option<LayerRef>,     // layer the value came from; None means default
+    pub clamped_by: Vec<LayerRef>,    // layers whose meet changed the value
+    pub ignored: Vec<(LayerRef, Ignored)>, // max scope, invalid, restricted, ...
+    pub homeserver: Option<HomeserverValue>, // homeserver settings and constraints
+    pub policy: Option<Value>,
+}
+
+pub struct LayerValue { pub layer: LayerRef, pub value: Value, pub trust: Trust }
+
+pub struct LayerRef {
+    pub scope: Scope,
+    pub origin: Origin,   // profile name, space or room ID, user or machine policy
+    pub condition: Option<CondSet>,
+}
+```
+
+`occurrences(key)` is the context-free companion. It lists every file
+section in every scope that defines the key, for the "also set in" line.
+
+### The settings UI
+
+The settings view is generated from the registry's metadata. No
+hand-written table of settings exists, unlike Zed's `page_data.rs`
+([research/config.md](research/config.md) §2). Its layout and keyboard
+model belong to [ui-and-keyboard.md](ui-and-keyboard.md). What it shows:
+
+- **Edit target.** A bar at the top chooses the scope being edited:
+  Application, a Profile, an Account, a Space or a Room, and optionally
+  a condition. Space and Room targets always name the account they are
+  seen through ("Room *Design* via account *Work*"). The room picker
+  lists only rooms that account has joined. Every value the view shows
+  is resolved for that target's context.
+- **Fan-out.** "Apply to all my accounts in this room" writes one edit
+  per account file. With settings sync on, uploads after such an edit go
+  out with independent jitter per account (D11).
+- **Groups and order.** Sections follow the groups and `order`. Each row
+  has title, Markdown description and a widget chosen by type: toggle,
+  dropdown with per-variant descriptions, bounded number, text, list
+  editor, or map table. A map too complex for a table links to the file.
+- **Indicators.**
+  - a modified bar when the edited target's layer defines the key;
+  - "Also set in: profile *private*, room *Design* (account *Work*), 3
+    more", from `occurrences()`;
+  - "Overridden by: room, `[dm]` in account", when a higher layer wins
+    in this context;
+  - "Limited by: space *X* (untrusted)" or "Limited by: `[public]`",
+    from `clamped_by`;
+  - "Managed" with a lock, when policy pins it;
+  - "Stored on your homeserver", for `homeserver` settings.
+- **Row menu.** Reset (a `Remove` at the target), Copy ID, Copy as
+  JSONC, Copy as YAML, Copy as TOML (a snippet in the format's default
+  style, with the room or condition wrapper of the target), and Open in
+  file (opens the scope file in the settings text view at the key's
+  span, creating the file if needed).
+- **Search.** Free text matches key, title, description and keywords.
+  Filters:
+  - `@modified`: defined at the edited target;
+  - `@tag:<tag>`, for example `@tag:privacy`;
+  - `@scope:<scope>`: settable at that scope, for example `@scope:room`;
+  - `@id:<key>`;
+  - `@feature:<module>`;
+  - `@stored:homeserver`;
+  - `@managed`: pinned by policy;
+  - `@deprecated`.
+- **Restricted and security-ordered settings.** Moving one toward its
+  unsafe end asks for confirmation and names what will be sent or shown.
+- **Deprecated settings** are hidden unless set, as in VS Code.
+- **YAML read-only fallback.** If YAML editing is off (Q8), the edit
+  target for a YAML scope file shows values read-only with "open file".
+
+### Keymap files
+
+The user keymap `<config>/keymap.{jsonc,yaml,toml}` is application-wide
+and shares this machinery:
+
+- the same format adapters, readers, lossless editors and write
+  procedure, so recording a binding in the UI preserves the file's
+  comments;
+- the same watcher, diagnostics, problems panel, squiggles and
+  `kyubi config check`;
+- a generated `schemas/keymap.schema.json`, built from the registered
+  actions (names as a runtime enum, arguments from each action's
+  `JsonSchema`) and the key contexts.
+
+The keymap is not resolved by the settings resolver. Its sections (key
+context, bindings, unbinds), the chord grammar and the layering of the
+default keymap, feature-module fragments and the user file belong to
+[ui-and-keyboard.md](ui-and-keyboard.md). Settings about the keymap
+(`keymap.preset`, `keyboard.which_key_delay`) are ordinary settings.
+
+Theme files (`<config>/themes/<name>.*`, designed in
+[ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance)) use the
+same adapters, watcher, diagnostics and a generated
+`schemas/theme.schema.json` in the same way.
+
+### Settings in Matrix account data
+
+Matrix account data is synced between the user's devices and only the
+user can read it through the API. It is **not** end-to-end encrypted:
+the homeserver stores it in plaintext, and per-room account data also
+reveals which rooms the user customises
+([research/config.md](research/config.md) §4.6). kyubi's settings stay
+in local files. Account data is used in two ways only.
+
+#### Interop events
+
+Some preferences are defined by the spec, and other clients read them.
+They must stay plaintext spec events. kyubi shows them in the settings
+UI labelled "Stored on your homeserver" and edits them through
+matrix-sdk 0.20.0. Settings with `storage = homeserver(...)` have no
+file layers. A file key for one gets the `stored-on-homeserver`
+diagnostic.
+
+| Event | Shown as | Read and write through |
+|---|---|---|
+| `m.push_rules` | `notifications.level` per room and as the account default; `notifications.keywords` | `matrix_sdk::notification_settings::NotificationSettings`: `get_user_defined_room_notification_mode`, `set_room_notification_mode`, `set_default_room_notification_mode`, `add_keyword`, `remove_keyword` |
+| `m.ignored_user_list` | a list of ignored users under privacy | `Account::ignore_user`, `Account::unignore_user` |
+| `m.media_preview_config` | `privacy.media.homeserver_previews`, `privacy.media.homeserver_invite_avatars`; both also limit `privacy.media.autoload` | `Account::observe_media_preview_config`, `Account::set_media_previews_display_policy`; room-level events through `Room::account_data` |
+| `m.invite_permission_config` (spec v1.18) | invite blocking, designed in [privacy-and-security.md](privacy-and-security.md) | not checked in matrix-sdk |
+
+The matrix-sdk names were read on
+[docs.rs for matrix-sdk 0.20.0](https://docs.rs/matrix-sdk/0.20.0/matrix_sdk/struct.Account.html)
+and in the `account.rs` source at tag `matrix-sdk-0.20.0`. Servers
+reject writes of `m.push_rules` through the account-data endpoint, so
+push rules always go through the push-rules API
+([research/config.md](research/config.md), key facts).
+
+#### m.media_preview_config
+
+The event is in spec main marked "added in v1.20", which is not
+released; the latest release is v1.19 of 2026-07-08
+([spec main source](https://github.com/matrix-org/matrix-spec/blob/main/content/client-server-api/modules/media_preview_config.md)).
+Its rules:
+
+- Clients MUST consult the resolved configuration before rendering a
+  media preview automatically.
+- Each property resolves independently: the room event's value, else the
+  global event's, else `on`. A room value overrides the global one in
+  either direction.
+- Unrecognised values are treated as `off`. `private` permits previews
+  only in rooms whose join rule is `invite`, `knock`, `restricted` or
+  `knock_restricted`.
+
+In matrix-sdk 0.20.0, `Account` reads the stable global event first and
+falls back to the unstable `io.element.msc4278.media_preview_config`
+type. Its setters write only the unstable type "until we know which
+Matrix version will support it" (`account.rs`; type name from
+[ruma-events 0.36.0](https://docs.rs/ruma-events/0.36.0/ruma_events/media_preview_config/struct.UnstableMediaPreviewConfigEventContent.html)).
+
+kyubi handles the event as follows (proposed):
+
+1. Two homeserver settings show the event's properties with the spec's
+   own values: `privacy.media.homeserver_previews` (`off`, `private`,
+   `on`, max scope room) and `privacy.media.homeserver_invite_avatars`
+   (`off`, `on`, max scope account). They are resolved by the spec's
+   rule (room event, then global, then `on`) from both the stable and
+   the unstable event types. They have no file layers.
+2. They act as a **homeserver constraint** on `privacy.media.autoload`.
+   The value kyubi uses is the meet of the locally resolved autoload
+   value and the constraint for the room: `off` means `never`; `private`
+   means `never` unless the room is private by the spec's join-rule
+   test; `on` imposes nothing. `invite_avatars = off` means no avatar
+   loads for an invite, which the default `joined` already ensures.
+3. kyubi therefore never shows more than the user's spec-level
+   configuration allows, which satisfies the MUST, and never more than
+   its own settings allow. `inspect()` reports both halves, and the UI
+   says "Limited by your homeserver setting" when the constraint
+   decides.
+4. Editing a homeserver setting writes the global event with the SDK
+   setter, or a room event with `Room::set_account_data`. The UI states
+   that a room-level value tells the homeserver which room it is for.
+
+#### Optional settings sync: one encrypted blob
+
+Settings sync is **off by default**, per account
+(`accounts.settings_sync`, restricted). When the user turns it on:
+
+- **What syncs.** The account scope of that account, including its
+  `rooms` and `spaces` tables, limited to settings whose `sync` is
+  `default`, or `opt-in` and included by the user. Application scope
+  never syncs, because syncing Tor or proxy configuration would itself
+  be a fingerprint. Profiles do not sync in the first release.
+- **One blob.** The synced content is serialised, padded to a multiple
+  of 4 KiB to blur its size, and encrypted with an AEAD
+  (XChaCha20-Poly1305) under a random 32-byte key. It is stored as one
+  global account-data event, never as per-room events. The event type
+  and secret name need a namespace kyubi controls. The project has no
+  domain, and `kyubi.dev` belongs to an unrelated product
+  ([research/prior-art.md](research/prior-art.md), name check), so the
+  namespace is open (see open-questions.md). This document writes
+  `<ns>.settings.v1`.
+- **The key** is stored in the account's secret storage (SSSS) through
+  `matrix_sdk::encryption::secret_storage::SecretStore::{put_secret, get_secret}`
+  ([research/config.md](research/config.md) §4.6), as secret
+  `<ns>.settings_key`. An account without secret storage cannot sync
+  settings. Each account has its own key and nonces, so blobs on
+  different homeservers cannot be matched by ciphertext.
+- **Timing.** Uploads are debounced and jittered per account, and no two
+  accounts upload in the same instant (D11). Size and update times still
+  leak, and the UI says so when sync is turned on.
+- **Merging.** A three-way merge per key, between local, remote and the
+  last synced base, as VS Code's settings sync does. The base is kept in
+  the account's encrypted data directory. When both sides changed a key
+  differently, the local value is kept and the conflict is listed in the
+  problems panel with "take remote". Remote changes are written into the
+  account file through the [lossless pipeline](#write-procedure), so the
+  file stays the source of truth. `restricted` settings are never taken
+  from the blob.
+- **Placement.** `kyubi-matrix` performs the account-data reads and
+  writes and the encryption, because it owns the `Client` and secret
+  storage. `kyubi-settings` sees only plaintext content and produces
+  `SettingEdit`s.
+
+There is no standard encrypted account data. MSC4441 is an open proposal
+that mentions an account secret for account data; kyubi does not depend
+on it ([research/config.md](research/config.md) §4.6, search snippet
+only).
+
+### The resolver in kyubi-core
+
+The resolver is pure, synchronous code in `kyubi-core` (decided, D9 and
+the [crate map](architecture.md#crate-map)), proposed as module
+`kyubi-core::settings` next to `kyubi-core::layout`. It sees no files,
+no serde and no Matrix types. `kyubi-settings` converts parsed files
+into layers and room state into facts, and calls it.
+
+#### Interface
+
+```rust
+// Illustrative. Plain data in, decisions out. Verified with Verus.
+pub enum Scope { Default, Application, Profile, Account, Space, Room, Session, Policy }
+pub enum MergeKind { Replace, DeepMerge, Union, TightenOnly }
+pub enum Trust { Trusted, Untrusted }
+
+pub struct SettingMeta {
+    pub max_scope: Scope,
+    pub merge: MergeKind,
+    pub order: Option<SafeOrder>,   // lattice description; Some = security-ordered
+    pub effect_account: bool,
+    pub session: bool,
+    pub restricted: bool,
+}
+
+pub enum Value {                    // strings are interned by kyubi-settings
+    Bool(bool), Int(i64), Enum(u16), Str(StrId),
+    List(Vec<Value>), Map(Vec<(StrId, Value)>),
+}
+
+pub struct LayerKey {
+    pub scope: Scope,
+    pub depth: u8,                  // position in the profile chain or space chain
+    pub condition: Option<CondSet>, // None = plain values
+    pub trust: Trust,
+    pub source: Source,             // File | Sync | Session | MachinePolicy
+}
+
+pub struct Layer { pub key: LayerKey, pub entries: Vec<(SettingId, Value)> }
+
+pub fn resolve(reg: &Registry, layers: &[Layer], facts: &Facts, id: SettingId) -> Value;
+pub fn inspect(reg: &Registry, layers: &[Layer], facts: &Facts, id: SettingId) -> Inspection;
+pub fn space_chain(graph: &SpaceGraph, start: RoomRef, cap: u8) -> Vec<RoomRef>;
+```
+
+- `kyubi-core` orders the layers itself by `LayerKey`, so the caller's
+  storage order cannot change a result.
+- `Facts` are the condition facts for the context (direct, encrypted,
+  join rule, membership, tags, panel kind). `resolve` selects the blocks
+  that hold.
+- `space_chain` receives the candidates, canonical flags, pins and
+  sidebar ranks as plain data from `kyubi-matrix`, already reduced to
+  joined spaces.
+- `kyubi-settings` caches results per (context, key) and invalidates
+  them when a layer, a fact or the chain changes. Subscribers keyed by
+  (context, key) are notified only when the value changes.
+
+#### Properties verification.md proves
+
+[verification.md](verification.md) states these precisely and proves
+them. The first seven are the ones
+[research/config.md](research/config.md) §4.7 lists, in its order.
+
+1. **Precedence.** For a `replace` setting that is not security-ordered,
+   the result is the value of the highest-precedence permitted layer
+   that defines the key, or the default.
+2. **Scope non-interference.** For max scope *s*, the result does not
+   depend on any layer narrower than *s*. Since condition blocks may
+   hold only room-settable settings, room and space state cannot affect
+   application-only or account-only settings. This is the key security
+   property.
+3. **Tighten-only.** For a `tighten-only` setting that no policy layer
+   pins, the result is ⊑ the value of every permitted layer from the
+   anchor on, and ⊑ the default when the anchor is untrusted.
+4. **Policy dominance.** If a policy layer defines the key, the result
+   is the last such layer's value (machine over user lock), whatever the
+   other layers hold and whatever the merge kind.
+5. **Edit and reset correctness.** For a `replace` setting, after
+   `Set(L, k, v)` on a trusted, permitted layer `L` with no higher
+   permitted layer defining `k` and no later untrusted clamp, `resolve`
+   returns `v`. After `Remove(L, k)` it returns what the stack without
+   `L[k]` returns.
+6. **Parent-chain selection.** `space_chain` terminates, is
+   deterministic and independent of the order candidates are listed in,
+   returns no duplicates and never the room itself, has at most `cap`
+   entries, and each entry is the primary parent of the one before it by
+   the stated rule.
+7. **Condition-block ordering.** Layers are applied in the scope-major
+   order of [Ordering](#ordering).
+8. **Untrusted layers never loosen.** For a security-ordered setting,
+   removing any set of untrusted layers yields a result at least as
+   unsafe as the one with them: `resolve(with) ⊑ resolve(without)`.
+9. **Determinism.** The result depends only on the multiset of layers
+   and facts, never on their storage order.
+10. **Profile locality.** Changing the window's profile changes a
+    setting's result only if its profile-layer contributions differ.
+    Settings with `effect = account` and max scope `application` never
+    change.
+11. **Inspect agrees with resolve.**
+    `inspect(...).value == resolve(...)`, and `winner` and `clamped_by`
+    name exactly the layers that set or limited it.
+
+#### What is not verified
+
+The format readers and editors, schema generation, the `jsonschema`
+validation, the watcher, the settings UI and settings sync. These are
+tested with property tests, fuzzing of each reader on arbitrary bytes,
+and the integration tests above, as
+[research/verus.md](research/verus.md) recommends. "Tested" is never
+called "verified" ([glossary](architecture.md#glossary)).
+
+### Crates used
+
+Versions were checked on crates.io on 2026-11-28.
+[dependencies.md](dependencies.md) is the authoritative list.
+
+| Crate | Version | Use |
+|---|---|---|
+| `schemars` | 1.2.3 | schema generation from the content twins |
+| `jsonschema` | 0.63.2, `default-features = false` | validation; no `$ref` retrieval |
+| `jsonc-parser` | 0.34.0, feature `cst` | JSONC reading (`parse_to_ast`) and lossless editing |
+| `toml_edit` | 0.25.21 | TOML reading (`Document`) and lossless editing (`DocumentMut`) |
+| `serde-saphyr` | 2.2.0 (3.0.0-rc.1 exists; not used) | YAML reading with spans and budgets |
+| `yaml-edit` | 0.3.6 | YAML lossless editing, subject to Q8 |
+| `notify`, `notify-debouncer-full` | 9.0.0, 0.8.0 | directory watching |
+| `inventory` | 0.3.25 | setting-group registration |
+| `serde_path_to_error` | 0.1.20 | per-key deserialisation errors |
+| `miette` | 7.6.0 | CLI rendering of diagnostics only |
+| `serde_yml`, `serde_yaml` | rejected | unsound or unmaintained ([research/config.md](research/config.md) §3) |
+
+### Open points
+
+Existing questions this design depends on:
+
+- [Q5](open-questions.md#for-the-user): whether an account may name its
+  own default profile in a shared window.
+- [Q8](open-questions.md#settled-by-a-test-or-prototype): whether
+  yaml-edit round-trips edits losslessly. This design adds two checks to
+  that test: segment-wise navigation for keys containing dots, and
+  refusal of edits through aliases.
+
+New questions this design raises (see open-questions.md):
+
+- the namespace for kyubi's own account-data type and secret name;
+- whether a profile may tighten account-effect settings, such as
+  notification content, for an account shown in windows with different
+  profiles;
+- whether room and space IDs may sit in plaintext account files under
+  `<config>`, or whether room and space tables should be stored
+  encrypted;
+- the source of the space sidebar order used to break primary-parent
+  ties;
+- how the YAML reader types bare `on`, `off`, `yes` and `no`, and
+  whether reader and editor agree on every scalar;
+- whether editors resolve a relative `"$schema"` path in a JSONC file
+  from the file's own location.

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Verus"
+  short_description: "Write, prove and debug Verus code in kyubi-core and kyubi-socks"
+  default_prompt: "Use $verus to write, prove or debug this change to kyubi-core or kyubi-socks."

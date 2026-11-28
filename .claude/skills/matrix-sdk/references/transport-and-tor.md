@@ -1,0 +1,218 @@
+# Transport and Tor
+
+How Matrix traffic leaves kyubi: `kyubi-net`'s one constructor, the four
+network policies, SOCKS isolation per account, timeouts, redirects and
+tests. The design and its status are in
+[privacy-and-security.md, Tor](../../../../docs/privacy-and-security.md#tor);
+that document decides (D5, D6, D7). Paths: matrix-sdk relative to
+`https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/`;
+reqwest relative to the `reqwest` 0.13.5 crate source (the version
+matrix-sdk 0.20.0 pins, root `Cargo.toml` L69). Read on 2026-11-28.
+Snippets have **not been compiled**.
+
+Decision IDs (D4, D12, ...) refer to
+[architecture.md](../../../../docs/architecture.md#decision-records) and
+Q-numbers to
+[open-questions.md](../../../../docs/open-questions.md).
+
+## Contents
+
+- [The constructor](#the-constructor)
+- [Network policies](#network-policies)
+- [SOCKS5h with per-account credentials](#socks5h-with-per-account-credentials)
+- [Timeouts with a custom client](#timeouts-with-a-custom-client)
+- [Redirects and authenticated media](#redirects-and-authenticated-media)
+- [Dependencies and features](#dependencies-and-features)
+- [Testing transport](#testing-transport)
+
+## The constructor
+
+**Status: decided** that only
+`kyubi_net::make_http_client(account, NetworkPolicy)` builds a
+`reqwest::Client` (architecture boundary 3). **Proposed** (a detail in
+privacy-and-security.md): only `kyubi_matrix::account::build_client`
+builds a `matrix_sdk::Client`, always with `.http_client(..)`. The
+recipe is
+[privacy-and-security.md, The one HTTP client constructor](../../../../docs/privacy-and-security.md#the-one-http-client-constructor):
+
+```rust
+// kyubi-net (planned). Common to every policy. Not compiled.
+let b = reqwest::Client::builder()
+    .user_agent("kyubi")                       // D7: no version, no OS
+    .min_tls_version(reqwest::tls::Version::TLS_1_2)
+    .referer(false)                            // reqwest's default is true
+    .connect_timeout(..).read_timeout(..);     // values open, see Timeouts
+// tor / tor-external: exactly one proxy, nothing else.
+let b = b.proxy(reqwest::Proxy::all(format!("socks5h://{u}:{p}@127.0.0.1:{port}"))?);
+// proxy:  b.proxy(Proxy::all(user_url)?), or, for the system proxy, no proxy call.
+// direct: b.no_proxy()
+```
+
+Why each line, from source:
+
+- `http_client()` makes matrix-sdk ignore its own proxy, user agent,
+  certificate and TLS settings (`matrix-sdk/src/client/builder/mod.rs`
+  L488–499). The SDK's own client would send UA `matrix-rust-sdk` and
+  set TLS 1.2 minimum (`matrix-sdk/src/http_client/native.rs` L242–247),
+  so both are set here.
+- `ClientBuilder::proxy` (matrix-sdk) is documented "only HTTP proxies"
+  (builder L432) and implemented with `reqwest::Proxy::all` (native.rs
+  L271). It is on the clippy `disallowed-methods` list with
+  `user_agent`, because both are ignored once `http_client` is set.
+- reqwest's `.proxy(..)` and `.no_proxy()` both turn off the automatic
+  system proxy matcher; without either, `build()` pushes
+  `ProxyMatcher::system()` (reqwest `src/async_impl/client.rs` L417–418,
+  L1423–1440).
+- `.referer(true)` is reqwest's default (L1400); it would send the
+  previous URL on redirects.
+
+Every non-test request matrix-sdk 0.20 makes, including discovery,
+`/versions`, sync, media, OAuth and QR-login rendezvous, uses the client
+passed to `http_client`
+([research/tor-privacy.md §2.2](../../../../docs/research/tor-privacy.md)).
+
+## Network policies
+
+| Policy | reqwest builder | DNS | Never |
+|---|---|---|---|
+| `tor` | one `Proxy::all("socks5h://u:p@127.0.0.1:port")` to `kyubi-tor` | at the Tor exit | `socks5://`, `localhost`, a second proxy, `Proxy::custom` |
+| `tor-external` | one `Proxy::all("socks5h://u:p@host:port")` to the user's Tor | at the Tor exit | anything but `socks5h` |
+| `proxy` | `Proxy::all(user_url)` (`http`, `https`, `socks5h`), or no call for the system proxy | at the proxy | `socks5`, `socks4` |
+| `direct` | `.no_proxy()` | local resolver | relying on the default (system proxy) |
+
+Fail closed (D6): if the SOCKS endpoint is down, requests fail and
+nothing retries outside the proxy. Two reqwest behaviours make the
+"exactly one `Proxy::all`" rule load-bearing (checked in reqwest 0.13.5
+by
+[privacy-and-security.md](../../../../docs/privacy-and-security.md#fail-closed-rules)):
+
+- a destination no proxy intercepts falls through to a direct
+  connection;
+- `Proxy::custom` returning `None` or an error goes direct.
+
+`unix_socket` and `windows_named_pipe` on the reqwest builder clear
+every proxy; both are disallowed.
+
+## SOCKS5h with per-account credentials
+
+- **DNS.** reqwest maps `socks5` and `socks4` to local resolution and
+  `socks5h` and `socks4a` to proxy-side resolution (reqwest
+  `src/connect.rs` L540–541). Only `socks5h` is allowed.
+- **Credentials.** The URL's userinfo becomes SOCKS5 username/password
+  auth (`src/connect.rs` L1955–1960, via hyper-util's matcher;
+  [research/tor-privacy.md §1.3](../../../../docs/research/tor-privacy.md)).
+  `kyubi-tor` maps each (user, pass) pair to that account's
+  `TorClient::isolated_client()`, so no two accounts share a circuit
+  (D6). The credentials are 128-bit random values per account, passed to
+  the helper over stdin, never in arguments or environment
+  ([privacy-and-security.md](../../../../docs/privacy-and-security.md#the-kyubi-tor-helper)).
+- **Host.** `127.0.0.1` literally. `localhost` would resolve locally and
+  may pick `::1`.
+- **Percent-encoding (proposed).** Credentials go in a URL, so generate
+  them from an unreserved alphabet (hex) rather than escaping.
+- **One client per account.** Connection pools and TLS session caches
+  live in the `reqwest::Client`; sharing one would let a server see two
+  accounts on one connection and would merge their circuits.
+- **Rebuilding.** The helper's port can change when it restarts. The
+  account's reqwest client and `matrix_sdk::Client` are rebuilt with the
+  new URL, or held behind the proposed connect gate
+  ([privacy-and-security.md, Fail-closed rules](../../../../docs/privacy-and-security.md#fail-closed-rules)).
+- **Outside the SDK.** The OAuth/SSO browser hop, calls (WebRTC) and any
+  webview bypass the proxy. They are disabled or replaced for Tor
+  accounts
+  ([privacy-and-security.md](../../../../docs/privacy-and-security.md#login-without-leaving-tor)).
+- **Onion homeservers** (`http://….onion`): untested end to end
+  ([Q14](../../../../docs/open-questions.md)).
+
+## Timeouts with a custom client
+
+**Status: open.** What the source shows (read, not tested):
+
+| Timeout | Applies to a custom client? | Where |
+|---|---|---|
+| `RequestConfig::timeout` (default 30 s) | yes, set per request with `request.timeout_mut()` | `matrix-sdk/src/http_client/native.rs` L319; default `http_client/mod.rs` L51 |
+| `RequestConfig::read_timeout` | no; copied into the client only when the SDK builds it | `client/builder/mod.rs` L709–713, `native.rs` L235–238 |
+| Media download | per-request `Duration::MAX` | `matrix-sdk/src/media.rs` L822–828 |
+| Sliding sync request | per-request poll timeout + network timeout, 30 s + 30 s by default | `matrix-sdk/src/sliding_sync/mod.rs` L593; `sliding_sync/builder.rs` L53–54 |
+
+In reqwest a per-request total timeout takes precedence over the
+client's (`total_timeout.fetch(&extensions)`, `src/async_impl/client.rs`
+L2670–2676). So:
+
+- Do not set a client-wide `.timeout(..)` in `kyubi-net`; the SDK sets
+  totals per request.
+- `connect_timeout` and `read_timeout` belong on the reqwest builder. A
+  `read_timeout` shorter than the sliding-sync long-poll would likely
+  cut every idle poll, because the server sends nothing until it has
+  data or the poll expires (inferred, untested).
+- Tor circuits take seconds to build. The values for Tor accounts, and
+  whether `RequestConfig` should be tuned per policy with
+  `ClientBuilder::request_config` (builder L425), are open (see
+  [open-questions.md](../../../../docs/open-questions.md)).
+
+## Redirects and authenticated media
+
+- Authenticated media endpoints may answer 307/308 to another host such
+  as a CDN
+  ([research/tor-privacy.md §3](../../../../docs/research/tor-privacy.md)).
+- reqwest's default policy follows up to 10 redirects (`src/redirect.rs`
+  L161–163). On a change of host, port or scheme it removes
+  `Authorization`, `Cookie`, `Cookie2`, `Proxy-Authorization` and
+  `WWW-Authenticate` (L239–252), so the access token does not reach the
+  CDN.
+- `Proxy::all` covers the redirect target too, so a Tor account's CDN
+  fetch stays inside Tor.
+- `.referer(false)` keeps the previous URL out of the redirected
+  request.
+- matrix-sdk's `DefaultMediaFetcher` falls back to the deprecated `/v3`
+  unauthenticated media endpoints when `/versions` lacks authenticated
+  media (`matrix-sdk/src/media.rs` L833–915). Enforcing
+  authenticated-only media is a proposed kyubi `MediaFetcher` installed
+  with `ClientBuilder::media_fetcher` (builder L201) or
+  `Client::set_media_fetcher` (`client/mod.rs` L4477) (see
+  [open-questions.md](../../../../docs/open-questions.md)).
+- Never pass a media URL to GPUI or the OS. Fetch bytes through the
+  account's `client.media()` and hand them over decoded.
+
+## Dependencies and features
+
+- `kyubi-net` depends on `reqwest` 0.13 with the `socks` feature. It
+  must resolve to the same `reqwest` as matrix-sdk, because
+  `http_client` takes that crate's `reqwest::Client` type (matrix-sdk
+  also re-exports it as `matrix_sdk::reqwest`, `matrix-sdk/src/lib.rs`
+  L36).
+- matrix-sdk's `socks` feature is `reqwest/socks`
+  (`crates/matrix-sdk/Cargo.toml` `[features]`). Enabling it on either
+  crate turns it on for both.
+- matrix-sdk's default `rustls-aws-lc-rs` enables `reqwest/rustls`. Do
+  not add a second TLS backend (`native-tls`) in `kyubi-net`; Cargo
+  would unify both in.
+- Do not enable reqwest's `cookies` or `hickory-dns` features
+  ([privacy-and-security.md, Pitfalls](../../../../docs/privacy-and-security.md#pitfalls-checklist)).
+
+## Testing transport
+
+Tests in `kyubi-net` and `kyubi-matrix`, all hermetic (no real network):
+
+- **`tor_policy_never_connects_directly`** (designed in
+  [privacy-and-security.md](../../../../docs/privacy-and-security.md#fail-closed-rules)):
+  a fake SOCKS5 server and a plain listener; requests to every URL shape
+  kyubi uses; the plain listener sees nothing, before and after the
+  SOCKS server stops.
+- **Domain names reach the proxy.** The fake SOCKS5 server asserts that
+  each CONNECT uses address type 0x03 (domain name), never an IP literal
+  resolved by kyubi, for DNS destinations.
+- **Per-account credentials.** Two accounts' clients present different
+  username/password pairs; a request with unknown credentials is
+  refused.
+- **Headers.** Against `MatrixMockServer` (matrix-sdk feature `testing`,
+  `matrix-sdk/src/test_utils/mocks/mod.rs` L198), with a `direct` client
+  passed through `MockClientBuilder::on_builder(|b| b.http_client(c))`
+  (`test_utils/client.rs` L124): every request carries
+  `User-Agent: kyubi` and no `Referer`; login sends
+  `initial_device_display_name` `kyubi`.
+- **System proxy ignored.** With `HTTP_PROXY`/`ALL_PROXY` set in the
+  test process to a listener, a `direct` client never connects to it.
+- **Redirect.** A mock media endpoint answering 307 to a second host:
+  the second request has no `Authorization` header and, for a Tor
+  client, goes through the fake SOCKS server.

@@ -1,0 +1,248 @@
+---
+name: verus
+description: >-
+  Write, prove, debug and review Verus-verified Rust in kyubi's two verified
+  crates, kyubi-core and kyubi-socks. Use for any change to kyubi-core or
+  kyubi-socks; for code inside verus!{}; for spec, proof or exec functions,
+  requires, ensures, invariant and decreases clauses, lemmas, triggers,
+  View impls, type invariants, ghost or tracked state, and vstd lookups;
+  when cargo verus verify fails, reports rlimit exceeded, times out or is
+  flaky; when reviewing a diff that touches a spec, a proof or a trusted
+  module; and when bumping the Verus release, the vstd pin or
+  rust-toolchain.toml. Not for unverified crates such as kyubi-ui,
+  kyubi-matrix, kyubi-settings, kyubi-net or kyubi-tor; use
+  rust for those.
+---
+
+# Verus in kyubi
+
+kyubi verifies two crates with Verus: `kyubi-core` (layout tree,
+settings resolver, key-share policy, identifier parsers, device-name
+generator, log redactor) and `kyubi-socks` (SOCKS5 subset parser,
+credential map, in the `tor/` workspace). Everything else is the
+unverified shell. The design is in
+[docs/verification.md](../../../docs/verification.md); the crate map and
+decision records are in
+[docs/architecture.md](../../../docs/architecture.md).
+
+Verus releases weekly, and recent releases changed the syntax of
+mutable-reference postconditions and iterator specs
+([migration-mut-ref.md][mig-mut], [migration-iterators.md][mig-iter]).
+Recalled syntax is often stale. Every example in this skill's references
+is quoted from upstream Verus at release `release/0.2026.11.22.1ce6a59`
+(commit `1ce6a59bd727`) with a permalink. Copy from those, from `vstd`,
+or from `rust_verify_test/tests/` at the repository's pinned commit,
+never from memory.
+
+Rules marked *(skill)* below are proposed by this skill and not yet
+recorded in verification.md; the rest come from verification.md or
+upstream.
+
+- [First move](#first-move)
+- [One change, start to finish](#one-change-start-to-finish)
+- [Gotchas](#gotchas)
+- [Reviewing a Verus diff](#reviewing-a-verus-diff)
+
+## First move
+
+1. **Read the pins.** `rust-toolchain.toml` (channel `1.100.0` under
+   [D1](../../../docs/architecture.md#decision-records)), the Verus
+   release named in
+   [verification.md#pins](../../../docs/verification.md#pins) and in CI,
+   and the exact `vstd = "=0.0.0-…"` pin in the crate's `Cargo.toml`. If
+   the repository's Verus release is not `0.2026.11.22.1ce6a59`,
+   re-check every snippet you take from this skill against upstream at
+   the repository's commit, and read `source/docs/migration-*.md`
+   between the two.
+2. **Read the component's section of verification.md** before touching
+   its spec: its property IDs (`LT-`, `SR-`, `KS-`, `ID-`, `DN-`, `LR-`,
+   `SX-`), what is proved, and what is listed as not proved. The spec
+   says what those properties say, no more and no less.
+3. **Read the crate's `src/trusted.rs`.** It is expected to be empty.
+   Anything in it is an assumption your proof may lean on.
+
+## One change, start to finish
+
+### Specify
+
+1. State the property in plain language, with its property ID, as the
+   doc comment of the `spec fn` that will carry it. If verification.md
+   has no such property, add it there in the same change rather than
+   inventing one in code.
+2. Write or adjust the `spec fn` model and the `View` impl that maps
+   exec state to it.
+3. Write the exec code with `requires` and `ensures`. Public functions
+   get no `requires` (gotcha 9).
+
+**Iterate** (focused, no `--no-cheating`, which rejects the focus flags)
+
+4. Verify one function:
+   `cargo verus focus -p kyubi-core -- --verify-module layout --verify-function split --expand-errors`.
+   For `kyubi-socks`, use
+   `-p kyubi-socks --manifest-path tor/Cargo.toml` before `--`.
+   `--verify-function` needs `--verify-module` or `--verify-root`.
+5. Read the whole error output, every note and every `--expand-errors`
+   span, before editing.
+   [references/debugging-proofs.md](references/debugging-proofs.md) maps
+   each error to a fix.
+6. Fix with intermediate `assert`s, `assert … by`, and extracted lemmas.
+   Temporary `assume`s may bisect a failure during this phase only.
+7. Once it verifies, trim: delete each assert or lemma call you added
+   and keep it only if verification fails without it.
+
+**Gate** (unfocused, the same flags as CI)
+
+8. `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating -V check-api-safety`
+   (for `kyubi-socks`: `--manifest-path tor/Cargo.toml -p kyubi-socks`).
+9. Plain `cargo build` and `cargo test` of the workspace on the same
+   toolchain. This proves ghost erasure and runs the shell's property
+   tests ([Q13](../../../docs/open-questions.md)).
+10. `cargo verus fmt` (CI runs `cargo verus fmt --check`; it needs
+    `verusfmt` on `PATH`).
+11. Diff every `spec fn`, `requires`, `ensures`, `invariant` and type
+    invariant against the base revision, and grep the diff for `assume`,
+    `admit`, `external_body`, `axiom`, `assume_specification` and
+    `verus::trusted`. State in the report any exec behaviour you
+    changed.
+
+Read [references/syntax.md](references/syntax.md) before writing any
+Verus construct you have not copied from the surrounding file. Read
+[references/project-layout.md](references/project-layout.md) when adding
+a module, a type, a public function, a trusted item or a CI step, or
+when changing `Cargo.toml`. Read
+[references/vstd-map.md](references/vstd-map.md) before calling or
+naming any `vstd` lemma, spec function or broadcast group.
+
+## Gotchas
+
+Each of these defeats a reasonable assumption. Hold them before writing.
+
+1. **Mutable-reference postconditions changed.** In `ensures`, write
+   `*final(x)` for the value at return and `*old(x)` for the value at
+   entry. A bare `*x` in a postcondition is an error: "to dereference a
+   mutable reference parameter in a postcondition, disambiguate by
+   wrapping it in either `old` or `final`". In `requires`, `*x` is the
+   entry value. Two guide pages (`reference-assume-specification.md`,
+   `calling-unverified-from-verified.md`) still show the old
+   `*a == *old(b)` form for `swap`; `vstd/std_specs/core.rs` has the
+   current one. Never add
+   `#[verifier::deprecated_postcondition_mut_ref_style(true)]`
+   *(skill)*; upstream says it will be removed.
+2. **Iterator specs changed.** In `for x in it: expr` invariants use
+   `it.index()`, `it.seq()` and `it.history()`. `iter.cur`, `iter@`,
+   `.pos`, `.elements` and the `ForLoopGhostIterator` traits are gone.
+   Iterators over `&T` give `Seq<&T>`; call `.unref()`. The "preferably"
+   block in `migration-iterators.md` has a `forall` with no binder; copy
+   `examples/guide/iterators.rs` instead.
+3. **No cheating outside the trusted module, and no moving the
+   goalposts.** Never add `assume`, `admit`, `axiom fn`,
+   `#[verifier::external_body]`, `assume_specification`,
+   `external_fn_specification` or `assume_termination` outside
+   `src/trusted.rs`. Never weaken an `ensures`, strengthen a `requires`,
+   or change a spec function's meaning to make a proof pass. If the
+   property is wrong, say so and change it deliberately, with
+   verification.md, in the same change. `--no-cheating` catches the
+   first list; only the spec diff catches the second.
+4. **`--no-cheating` cannot be combined with focus flags.** It rejects
+   `--verify-module`, `--verify-only-module`, `--verify-function` and
+   `--verify-root`, failing with "`--verify-function` is not allowed
+   with `--no-cheating`". Iterate without it; gate unfocused with it.
+5. **Forward Verus flags to the root crate only.** The crates.io `vstd`
+   declares `is-vstd = true`, and `--no-cheating` rejects `--is-vstd`.
+   With the default `--fwd-verus-args-to all`,
+   `cargo verus verify -- --no-cheating` reaches `vstd` and fails. Use
+   `--fwd-verus-args-to roots` (`focus` already defaults to it).
+   Inferred from source, not yet run (verification.md lists it as a
+   question).
+6. **The API-safety flag is `-V check-api-safety`.** The guide page says
+   `-V check-safe-api`, which aborts with "unexpected extended option
+   `-V check-safe-api`".
+7. **rlimit stays at the default.** The default is 10 (about 2 s).
+   kyubi's policy: CI never raises `--rlimit`; a function may carry
+   `#[verifier::rlimit(n)]` with `n <= 30` and a comment saying why. On
+   `Resource limit (rlimit) exceeded`, profile triggers, add asserts,
+   split into lemmas, try `#[verifier::spinoff_prover]`, in that order.
+   Never run with `--rlimit 2000` and wait.
+8. **Loops are isolated and must terminate.** Inside a loop body,
+   nothing from before the loop is known, not even the function's
+   `requires`, unless an `invariant` restates it. Every `while` and
+   `loop` needs `decreases` ("loop must have a `decreases` clause"). A
+   `for` over a range gets one inserted by the macro; other iterators
+   depend on their spec's `decrease()`, and an infinite iterator has
+   none. Recursive exec and proof functions need `decreases` too. Do not
+   add `#[verifier::exec_allows_no_decreases_clause]` or
+   `loop_isolation(false)` *(skill)*; every component lists totality as
+   a property.
+9. **Public functions take no `requires`.** A precondition on a public
+   function is an assumption about the unverified caller.
+   `-V check-api-safety` fails on "safe API violation: `requires` clause
+   is nontrivial". Validate inside and return `Result` or `Option`;
+   carry invariants in private-field types with
+   `#[verifier::type_invariant]`. kyubi forbids `unsafe`, so the guide's
+   `unsafe fn` wrapper pattern is not available.
+10. **Exec arithmetic is overflow-checked.** `x + y` on `u64` fails with
+    "possible arithmetic underflow/overflow" unless bounds are known.
+    Carry bounds in `requires` (private functions) or `invariant`, use
+    `checked_add` and friends for outside data, and write specs in
+    `int`/`nat` with `as int` casts. Nonlinear facts need
+    `by (nonlinear_arith)` or `vstd::arithmetic` lemmas; bit operations
+    need `by (bit_vector)`.
+11. **Collection equality is extensional.** Verus promotes `==` to `=~=`
+    at the top of `assert`, `ensures` and `invariant` only. Equality of
+    structs whose fields are `Seq`, `Set` or `Map` needs `=~=` on each
+    field or `#[verifier::ext_equal]` on the type; nested collections
+    need `=~~=`.
+12. **`HashMap` and `HashSet` keys must obey the key model.** `vstd`
+    gives `obeys_key_model` for `String`, `str`, the integer types,
+    `bool` and some `Box`es, and `builds_valid_hashers` for
+    `RandomState`. Any other key type or hasher needs an `assume`, which
+    could live only in `src/trusted.rs`, which is meant to stay empty.
+    Use those key types, or a `Vec`-backed map.
+13. **`cfg(verus_only)` goes only on `use` items and `cfg_attr`
+    attributes.** Anything else under it means Verus checks one body
+    while rustc builds another, which the guide calls unsound.
+14. **Cargo metadata keys are spelled as `metadata.rs` spells them:**
+    `verify`, `trusted_crates`, and hyphenated `no-vstd`, `is-vstd`,
+    `fmt-as-rust`. `CARGO-VERUS.md`'s `no_vstd` and `is_vstd` are
+    silently ignored. Pin `vstd` with `=` to the exact version for the
+    release, and move it, the Verus binary and `rust-toolchain.toml` in
+    one commit ([D1](../../../docs/architecture.md#decision-records)).
+15. **Keep unsupported Rust out of `verus!{}`.** No `async`/`.await`,
+    function pointers, `Pin`, std `Mutex`/`RwLock`, user `Drop`,
+    `transmute`, destructuring assignment, I/O, printing, closures with
+    mutable captures, or `Debug`/serde derives. Floats and `dyn` are
+    partial; kyubi uses neither in the core. Formatting and
+    serialization live in shell crates.
+16. **On Windows, `link` may be Git's coreutils.** On the development
+    machine, Git for Windows' `/usr/bin/link` shadowed MSVC's
+    `link.exe`, so MSVC-target crates failed to link. Run cargo from
+    PowerShell, or put the MSVC tools directory first on `PATH`, and
+    check which `link` resolves. Verus needs rustup and the `1.100.0`
+    MSVC toolchain; installing tools needs the user's go-ahead
+    ([Q3](../../../docs/open-questions.md)).
+17. **One function or one lemma per task.** Success falls with task
+    size, and agent proofs run 2 to 3 times longer than needed. Prove
+    one item, trim it, commit, then take the next.
+18. **Inductive invariants need a human skeleton.** The layout tree's
+    well-formedness, opaque or closed specs, and relational properties
+    are where models fail. If the invariant or lemma structure is not
+    already written, stop and ask for one, or propose a skeleton for
+    review, before filling in proofs.
+19. **Grep `vstd`, never guess a lemma name.** The guide records a model
+    trying `len_mono`, `subset_len` and `len_le_of_subset` in turn. None
+    exists in `vstd` at the pinned commit; the lemma it wanted is
+    `vstd::set_lib::lemma_len_subset`. Find the name in `vstd`
+    ([references/vstd-map.md](references/vstd-map.md)) before calling
+    it.
+
+## Reviewing a Verus diff
+
+Run the gate (steps 8 to 10) first. Then spend attention on what Verus
+cannot check: whether each changed `spec fn` still says what its
+verification.md property says, whether any `requires` grew or `ensures`
+shrank, whether exec behaviour changed, and whether `src/trusted.rs`
+changed. Report each finding as the property ID, the clause, what
+changed, and the consequence for the shell.
+
+[mig-mut]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/docs/migration-mut-ref.md
+[mig-iter]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/docs/migration-iterators.md
