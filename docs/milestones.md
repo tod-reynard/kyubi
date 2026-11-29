@@ -41,22 +41,33 @@ records its model and effort in
 [verification-ledger.md](verification-ledger.md), so the ledger shows
 which model did what (R8).
 
-**Goals.** Run each milestone in auto mode with `/goal` and the
-milestone's exit condition. The condition is checked by a small model
-that reads the session's output and runs nothing itself, so every clause
-names a command whose result the session prints. Every condition ends
-with a turn limit, and the template below adds two clauses against the
-cheapest way to make verification pass.
-
-The template, filled in per milestone below:
+**Goals.** Run each milestone in auto mode with its `/goal` below.
+Setting a goal starts a turn at once, with the goal text as the only
+instruction, so each goal is a complete brief: what to implement and
+where it is specified, what to read first, the rules that bind, how to
+commit, when to stop, and the exit condition. After every turn a small
+model checks the condition against the session's output; it runs nothing
+itself, so every clause names a command whose result the session prints.
+A goal may be up to 4,000 characters. Every goal here shares one frame,
+and only the milestone, its exit condition and its turn limit differ:
 
 ```text
-/goal <milestone exit condition>; and the session has printed
-`git diff --stat` for the milestone's commits showing no change to any
-verified crate's trusted.rs that the user has not approved; and every
-changed spec fn, requires and ensures is shown in a diff and the ledger
-entry for it is written; or stop after <N> turns
+/goal Implement milestone <Mn> of kyubi as docs/milestones.md#<anchor>
+specifies. First read AGENTS.md, that milestone's section, every
+document and TODO.md item it links, and the skill and
+docs/implementation/ companion for each technology you touch. Check that
+every question it lists under "Needs answered first" is answered; if one
+is not, report it and stop. Follow AGENTS.md's rules ... Hand Verus
+proof work to the verus-prover subagent. Never weaken a spec or add to a
+trusted.rs without approval; write a ledger entry for every verification
+attempt. Commit each coherent change once `just check` exits 0. The goal
+is met when: <exit condition>. Before claiming it, print the milestone's
+commits and any trusted.rs diff. Stop instead if a decision only the
+user can make blocks progress, after reporting it, or after <N> turns.
 ```
+
+The goals below are written out in full, ready to paste. If you change
+the frame, change it in every milestone.
 
 **Blocking questions.** A milestone lists the user-owned questions it
 needs answered first. Answer them before starting it, or the agent stops
@@ -92,14 +103,33 @@ Q54, Q55, Q56 and Q57.
 - Q29 (NASM for `aws-lc-sys` on Windows). The first build needs it.
 - Q111 (which licence identifiers `deny.toml` admits).
 
-**Exit condition.**
+**Goal.** Paste this into a Claude Code session in auto mode. It is the
+whole brief, because the goal text is also the first instruction:
 
 ```text
-/goal `just check` exits 0 on Windows and prints that it ran rustfmt,
-clippy, cargo-deny and cargo verus verify --no-cheating for both
-workspaces; and `cargo build` of kyubi-core with plain cargo exits 0;
-and the open-questions.md entries for Q13 and Q50-Q57 record what the
-build showed; or stop after 40 turns
+/goal Implement milestone M0 of kyubi as docs/milestones.md#m0-workspace
+specifies. First read AGENTS.md, that milestone's section, every
+document and TODO.md item it links, and the skill and
+docs/implementation/ companion for each technology you touch. Check that
+every question the section lists under "Needs answered first" is
+answered in docs/open-questions.md; if one is not, report it and stop.
+Follow AGENTS.md's rules throughout: logic in kyubi-core (D15), nothing
+leaves the machine without the egress review (D16), nothing on the wire
+names kyubi (D23). Hand Verus proof work to the verus-prover subagent.
+Never weaken a spec, never add to a trusted.rs without the user's
+approval, and write a docs/verification-ledger.md entry for every
+verification attempt. Record each question the milestone settles in
+docs/open-questions.md with its date. Commit each coherent change once
+`just check` exits 0, naming only your paths, and move finished TODO.md
+items to Done with their evidence. The goal is met when: `just check`
+exits 0 on Windows and its output shows rustfmt, clippy, cargo-deny and
+`cargo verus verify --no-cheating` running for both workspaces; plain
+`cargo build` of kyubi-core exits 0; and open-questions.md records what
+the builds showed for Q13 and Q50 to Q57. Before claiming it, print
+`git log --oneline` for the milestone's commits and `git diff --stat` of
+any trusted.rs since the milestone began. Stop instead if a decision
+only the user can make blocks progress, after reporting it, or after 40
+turns.
 ```
 
 ## M1. Shell and layout
@@ -137,16 +167,34 @@ build showed; or stop after 40 turns
 - Q26 (formatting for core types);
 - Q32 (the proposed verification conventions).
 
-**Exit condition.**
+**Goal.** Paste this into a Claude Code session in auto mode. It is the
+whole brief, because the goal text is also the first instruction:
 
 ```text
-/goal `just verify` exits 0 with every layout operation proved and no
-trusted.rs change; and docs/verification-ledger.md has the layout's
-entry with model and effort; and `kyubi-ctl launch`, then `kyubi-ctl do`
-for a split, a move into the left dock and a tab merge, then
-`kyubi-ctl snapshot` prints the expected regions and focus; and
-`kyubi-ctl screenshot` writes a PNG the session has opened; and
-`just check` exits 0; or stop after 80 turns
+/goal Implement milestone M1 of kyubi as
+docs/milestones.md#m1-shell-and-layout specifies. First read AGENTS.md,
+that milestone's section, every document and TODO.md item it links, and
+the skill and docs/implementation/ companion for each technology you
+touch. Check that every question the section lists under "Needs answered
+first" is answered in docs/open-questions.md; if one is not, report it
+and stop. Follow AGENTS.md's rules throughout: logic in kyubi-core
+(D15), nothing leaves the machine without the egress review (D16),
+nothing on the wire names kyubi (D23). Hand Verus proof work to the
+verus-prover subagent. Never weaken a spec, never add to a trusted.rs
+without the user's approval, and write a docs/verification-ledger.md
+entry for every verification attempt. Record each question the milestone
+settles in docs/open-questions.md with its date. Commit each coherent
+change once `just check` exits 0, naming only your paths, and move
+finished TODO.md items to Done with their evidence. The goal is met
+when: `just verify` exits 0 with every layout operation proved; the
+layout's ledger entry is written; `kyubi-ctl launch`, then
+`kyubi-ctl do` for a split, a move into the left dock and a tab merge,
+then `kyubi-ctl snapshot` prints the expected regions and focus;
+`kyubi-ctl screenshot` writes a PNG that you have opened and described;
+and `just check` exits 0. Before claiming it, print `git log --oneline`
+for the milestone's commits and `git diff --stat` of any trusted.rs
+since the milestone began. Stop instead if a decision only the user can
+make blocks progress, after reporting it, or after 80 turns.
 ```
 
 ## M2. One account end to end
@@ -186,14 +234,34 @@ for a split, a move into the left dock and a tab merge, then
 - Q27 (where the tracing filter comes from);
 - Q28 (Windows platform calls).
 
-**Exit condition.**
+**Goal.** Paste this into a Claude Code session in auto mode. It is the
+whole brief, because the goal text is also the first instruction:
 
 ```text
-/goal `just e2e` exits 0 and its output shows a test that logs a
-fixture account in to the local tuwunel, sends a message and reads it
-back from a scripted peer; and the D23 header test passes; and
-`kyubi-ctl` does the same live, ending with `kyubi-ctl snapshot`
-showing the message; and `just check` exits 0; or stop after 80 turns
+/goal Implement milestone M2 of kyubi as
+docs/milestones.md#m2-one-account-end-to-end specifies. First read
+AGENTS.md, that milestone's section, every document and TODO.md item it
+links, and the skill and docs/implementation/ companion for each
+technology you touch. Check that every question the section lists under
+"Needs answered first" is answered in docs/open-questions.md; if one is
+not, report it and stop. Follow AGENTS.md's rules throughout: logic in
+kyubi-core (D15), nothing leaves the machine without the egress review
+(D16), nothing on the wire names kyubi (D23). Hand Verus proof work to
+the verus-prover subagent. Never weaken a spec, never add to a
+trusted.rs without the user's approval, and write a
+docs/verification-ledger.md entry for every verification attempt. Record
+each question the milestone settles in docs/open-questions.md with its
+date. Commit each coherent change once `just check` exits 0, naming only
+your paths, and move finished TODO.md items to Done with their evidence.
+The goal is met when: `just e2e` exits 0 and its output shows a fixture
+account logging in to the local tuwunel, sending a message and reading
+it back from a scripted peer; the D23 header test passes; `kyubi-ctl`
+does the same against a live dev build, ending with `kyubi-ctl snapshot`
+showing the message; and `just check` exits 0. Before claiming it, print
+`git log --oneline` for the milestone's commits and `git diff --stat` of
+any trusted.rs since the milestone began. Stop instead if a decision
+only the user can make blocks progress, after reporting it, or after 80
+turns.
 ```
 
 ## M3. Several accounts and settings
@@ -229,15 +297,34 @@ showing the message; and `just check` exits 0; or stop after 80 turns
 - Q23 (account-wide settings across profiles);
 - Q31 (space order for the primary-parent rule).
 
-**Exit condition.**
+**Goal.** Paste this into a Claude Code session in auto mode. It is the
+whole brief, because the goal text is also the first instruction:
 
 ```text
-/goal `just verify` exits 0 with the settings resolver's properties
-proved and its ledger entry written; and `just test` exits 0 including
-the round-trip property tests for JSONC and TOML (and YAML if Q8 says
-so); and `just e2e` shows two fixture accounts live at once, each
-sending and reading in its own panel; and `just check` exits 0; or stop
-after 100 turns
+/goal Implement milestone M3 of kyubi as
+docs/milestones.md#m3-several-accounts-and-settings specifies. First
+read AGENTS.md, that milestone's section, every document and TODO.md
+item it links, and the skill and docs/implementation/ companion for each
+technology you touch. Check that every question the section lists under
+"Needs answered first" is answered in docs/open-questions.md; if one is
+not, report it and stop. Follow AGENTS.md's rules throughout: logic in
+kyubi-core (D15), nothing leaves the machine without the egress review
+(D16), nothing on the wire names kyubi (D23). Hand Verus proof work to
+the verus-prover subagent. Never weaken a spec, never add to a
+trusted.rs without the user's approval, and write a
+docs/verification-ledger.md entry for every verification attempt. Record
+each question the milestone settles in docs/open-questions.md with its
+date. Commit each coherent change once `just check` exits 0, naming only
+your paths, and move finished TODO.md items to Done with their evidence.
+The goal is met when: `just verify` exits 0 with the settings resolver's
+properties proved and its ledger entry written; `just test` exits 0
+including the JSONC and TOML round-trip property tests (and YAML's, if
+Q8 allows UI editing of YAML); `just e2e` shows two fixture accounts
+live at once, each sending and reading in its own panel; and
+`just check` exits 0. Before claiming it, print `git log --oneline` for
+the milestone's commits and `git diff --stat` of any trusted.rs since
+the milestone began. Stop instead if a decision only the user can make
+blocks progress, after reporting it, or after 100 turns.
 ```
 
 ## M4. Network privacy
@@ -273,15 +360,34 @@ after 100 turns
 - Q103 (hiding from screen capture by default);
 - Q104 (IPv4-only binding behind IPv4-only VPNs).
 
-**Exit condition.**
+**Goal.** Paste this into a Claude Code session in auto mode. It is the
+whole brief, because the goal text is also the first instruction:
 
 ```text
-/goal `just leak-test` exits 0 and its output shows it failing on a
-deliberately injected direct request and passing without it; and
-`just e2e` shows an account logging in over the kyubi-tor helper; and
-the egress decision's properties verify with their ledger entry
-written; and the fingerprint golden tests pass; and `just check` exits
-0; or stop after 100 turns
+/goal Implement milestone M4 of kyubi as
+docs/milestones.md#m4-network-privacy specifies. First read AGENTS.md,
+that milestone's section, every document and TODO.md item it links, and
+the skill and docs/implementation/ companion for each technology you
+touch. Check that every question the section lists under "Needs answered
+first" is answered in docs/open-questions.md; if one is not, report it
+and stop. Follow AGENTS.md's rules throughout: logic in kyubi-core
+(D15), nothing leaves the machine without the egress review (D16),
+nothing on the wire names kyubi (D23). Hand Verus proof work to the
+verus-prover subagent. Never weaken a spec, never add to a trusted.rs
+without the user's approval, and write a docs/verification-ledger.md
+entry for every verification attempt. Record each question the milestone
+settles in docs/open-questions.md with its date. Commit each coherent
+change once `just check` exits 0, naming only your paths, and move
+finished TODO.md items to Done with their evidence. The goal is met
+when: `just leak-test` exits 0 and its output shows it failing on a
+deliberately injected direct request and passing without it; `just e2e`
+shows an account logging in through the kyubi-tor helper; the egress
+decision's properties verify with their ledger entry written; the
+fingerprint golden tests pass; and `just check` exits 0. Before claiming
+it, print `git log --oneline` for the milestone's commits and
+`git diff --stat` of any trusted.rs since the milestone began. Stop
+instead if a decision only the user can make blocks progress, after
+reporting it, or after 100 turns.
 ```
 
 ## M5. Encryption complete
@@ -313,15 +419,34 @@ written; and the fingerprint golden tests pass; and `just check` exits
 - Q21 (the shape of a key-share opt-in);
 - Q70 (what a failed history share does to an invite).
 
-**Exit condition.**
+**Goal.** Paste this into a Claude Code session in auto mode. It is the
+whole brief, because the goal text is also the first instruction:
 
 ```text
-/goal `just e2e` exits 0 and its output shows the E2EE scenarios
-passing: two accounts verify each other, a backup restores on a new
-device, MSC4268 shares history on invite, and a local key share lets
-the second account decrypt with the shared-key badge; and the
+/goal Implement milestone M5 of kyubi as
+docs/milestones.md#m5-encryption-complete specifies. First read
+AGENTS.md, that milestone's section, every document and TODO.md item it
+links, and the skill and docs/implementation/ companion for each
+technology you touch. Check that every question the section lists under
+"Needs answered first" is answered in docs/open-questions.md; if one is
+not, report it and stop. Follow AGENTS.md's rules throughout: logic in
+kyubi-core (D15), nothing leaves the machine without the egress review
+(D16), nothing on the wire names kyubi (D23). Hand Verus proof work to
+the verus-prover subagent. Never weaken a spec, never add to a
+trusted.rs without the user's approval, and write a
+docs/verification-ledger.md entry for every verification attempt. Record
+each question the milestone settles in docs/open-questions.md with its
+date. Commit each coherent change once `just check` exits 0, naming only
+your paths, and move finished TODO.md items to Done with their evidence.
+The goal is met when: `just e2e` exits 0 and its output shows the E2EE
+scenarios passing: two accounts verify each other, a backup restores on
+a new device, MSC4268 shares history on invite, and a local key share
+lets the second account decrypt and shows the shared-key badge; the
 key-share policy verifies with its ledger entry written; and
-`just check` exits 0; or stop after 120 turns
+`just check` exits 0. Before claiming it, print `git log --oneline` for
+the milestone's commits and `git diff --stat` of any trusted.rs since
+the milestone began. Stop instead if a decision only the user can make
+blocks progress, after reporting it, or after 120 turns.
 ```
 
 ## M6. First usable release
@@ -361,13 +486,32 @@ key-share policy verifies with its ledger entry written; and
 - Q106 (HEIC and AVIF attachments);
 - Q112 (the EXIF parser).
 
-**Exit condition.**
+**Goal.** Paste this into a Claude Code session in auto mode. It is the
+whole brief, because the goal text is also the first instruction:
 
 ```text
-/goal every features-and-mscs.md roadmap row marked first release is
-implemented and its tests pass under `just test` and `just e2e`; and
-the accessibility checks pass; and `just verify` exits 0 with a ledger
-entry for every verified component; and the release-artifact check
-passes on a release build; and `just check` exits 0; or stop after 150
-turns
+/goal Implement milestone M6 of kyubi as
+docs/milestones.md#m6-first-usable-release specifies. First read
+AGENTS.md, that milestone's section, every document and TODO.md item it
+links, and the skill and docs/implementation/ companion for each
+technology you touch. Check that every question the section lists under
+"Needs answered first" is answered in docs/open-questions.md; if one is
+not, report it and stop. Follow AGENTS.md's rules throughout: logic in
+kyubi-core (D15), nothing leaves the machine without the egress review
+(D16), nothing on the wire names kyubi (D23). Hand Verus proof work to
+the verus-prover subagent. Never weaken a spec, never add to a
+trusted.rs without the user's approval, and write a
+docs/verification-ledger.md entry for every verification attempt. Record
+each question the milestone settles in docs/open-questions.md with its
+date. Commit each coherent change once `just check` exits 0, naming only
+your paths, and move finished TODO.md items to Done with their evidence.
+The goal is met when: every roadmap row in features-and-mscs.md marked
+first release is implemented and its tests pass under `just test` and
+`just e2e`; the accessibility checks pass; `just verify` exits 0 with a
+ledger entry for every verified component; the release-artifact check
+passes on a release build; and `just check` exits 0. Before claiming it,
+print `git log --oneline` for the milestone's commits and
+`git diff --stat` of any trusted.rs since the milestone began. Stop
+instead if a decision only the user can make blocks progress, after
+reporting it, or after 150 turns.
 ```
