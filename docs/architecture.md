@@ -895,3 +895,32 @@ Reason: a homeserver operator, a Tor exit or a network observer that
 sees `kyubi` in a User-Agent or device list can single out a user from a
 population of perhaps a few hundred. Matching matrix-rust-sdk's defaults
 hides kyubi users among every client built on the SDK.
+
+### D24. Stay on gpui-component and adapt selected Zed code (accepted)
+
+The owner chose option A of Q110 on 2026-11-29. GPUI stays the
+`gpui-pre` snapshot that gpui-component pins (D2). Zed's GPL crates are
+not taken as dependencies. Kyubi adapts these pieces by copying them
+under D21, each with its notice kept and its origin recorded:
+
+1. which-key: the grouping goes into `kyubi-core` (D15), the rendering
+   into `kyubi-ui`;
+2. the core of `picker`, for the command palette, the quick switcher and
+   the other pickers;
+3. `keymap_file`'s action-schema generation and binding validation, into
+   the keymap loader in `kyubi-settings`;
+4. Huddle's rich-text rendering as a reference for the timeline's HTML
+   conversion, which belongs in the core or a verified island;
+5. Zed's `fuzzy` as the algorithm reference for the core's ranking
+   function, rewritten with integer scores;
+6. Zed's split-rendering element, only if gpui-base's `resizable` proves
+   a worse fit after comparing the two.
+
+Zed's `ui` and `theme` family is not vendored, so kyubi keeps one theme
+system. Q4, the supply-chain choice of source for a public build, stays
+open. [research/gpl-zed-crates.md](research/gpl-zed-crates.md) has the
+evidence.
+
+Reason: everything worth taking from Zed can be adapted onto the
+snapshot kyubi already uses, without trading gpui-component's input,
+list and accessibility work for Zed's coupling.

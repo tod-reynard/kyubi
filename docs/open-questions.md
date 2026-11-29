@@ -187,14 +187,9 @@ document in brackets at the end of an entry is the one that raised it.
   `libheif-rs` (C, LGPL), dav1d through `image`'s `avif-native`, the
   platform codecs, or refusing them as images by default?
   [privacy-and-security.md]
-- **Q110. Which GPL and AGPL GPUI code to adopt.** Option A: stay on D2
-  (gpui-component on the `gpui-pre` snapshot) and adapt selected Zed
-  code (which-key, picker, keymap schema generation, fuzzy ranking).
-  Option A′: A plus a vendored Zed `ui` family as the component library.
-  Option B: move to a Zed git revision now (Q4) and depend on Zed's
-  `ui`, `theme`, `menu` and `fuzzy` directly, dropping gpui-component.
-  [research/gpl-zed-crates.md](research/gpl-zed-crates.md) recommends A.
-  [research/gpl-zed-crates.md]
+- **Q110. Which GPL and AGPL GPUI code to adopt.**
+  *Answered by the user, 2026-11-29:* option A, staying on D2 and
+  adapting selected Zed code. Recorded as D24.
 - **Q111. Licence identifiers D21 admits.** Does `deny.toml` also allow
   `GPL-3.0-only`, `GPL-2.0-or-later` (usable as GPL-3.0) and the
   deprecated `AGPL-3.0` identifier, or only `GPL-3.0-or-later` and

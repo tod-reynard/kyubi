@@ -139,7 +139,18 @@ Planned work, by topic. Format and rules are in
 - [ ] Key sharing between two local accounts by file export and import,
       testing trust labelling, strict-mode decryption and backup upload.
       Settles Q9 and Q10.
-- [ ] Which GPL and AGPL GPUI code to adapt (D21), from
-      [research/gpl-zed-crates.md](docs/research/gpl-zed-crates.md), and
-      whether that changes D2 (Q4). Done when the choice is recorded as
-      a decision.
+
+## Done
+
+- [x] Choose which GPL and AGPL GPUI code to adopt (D21, Q110). The
+      owner chose option A on 2026-11-29, recorded as D24: stay on
+      gpui-component and adapt which-key, picker, keymap schema
+      generation and fuzzy ranking from Zed, with Huddle as a rich-text
+      reference. Evidence:
+      [research/gpl-zed-crates.md](docs/research/gpl-zed-crates.md).
+- [x] Install the development toolchain (Q3), 2026-11-29: Rust 1.100.0,
+      Verus 0.2026.11.22.1ce6a59 (zip hash checked, a minimal proof
+      verified), cargo-deny, cargo-nextest, cargo-vet, verusfmt and the
+      VS 2022 Build Tools (a Rust program builds and links). A scratch
+      `vstd` crate builds with plain cargo and verifies with
+      `cargo verus verify` (Q13, Q51).
