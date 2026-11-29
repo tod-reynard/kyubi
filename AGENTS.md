@@ -100,12 +100,16 @@ recall as stale:
 These are design decisions, stated here so they are not lost before the
 code that enforces them exists. Each one links to its record.
 
-- **No copied GPL or AGPL code**
-  ([D3](docs/architecture.md#decision-records)). Zed's GPL crates
-  (`workspace`, `ui`, `theme`, `settings`, `editor`, `markdown`, and the
-  rest) and the GPUI Matrix clients theGrid, Huddle and Rivet may be
-  read for design only. Kyubi's licence is undecided
-  ([Q2](docs/open-questions.md#for-the-user)).
+- **Licence** ([D21](docs/architecture.md#decision-records)). Kyubi is
+  GPL-3.0-or-later. GPL-3.0-or-later and permissive code may be reused:
+  keep its copyright and licence notices, and record where it came from
+  (crate, commit, path) in a comment at the top of what you adapt. Never
+  copy AGPL code (Rivet) or GPL-2.0-only code.
+- **Logs are read by outline**
+  ([D22](docs/architecture.md#decision-records)). Debug from
+  `kyubi logs`, which shows event names and field names and types, never
+  values. Read a value only by name and only with the user's permission
+  for the task. New log events get written-out names that a test pins.
 - **No identifiers where they do not belong**
   ([D7](docs/architecture.md#decision-records)). MXIDs, room IDs,
   homeserver names, tokens and message content never appear in file

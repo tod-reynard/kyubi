@@ -29,10 +29,10 @@ document in brackets at the end of an entry is the one that raised it.
   accounts; Matrix does not allow that, because a device belongs to
   exactly one user. A third is sharing the local secret store and
   keyring unlock. Confirm the reading.
-- **Q2. Kyubi's licence.** Undecided. MIT/Apache-2.0 keeps the door open
-  to vendoring permissive code and to downstream reuse. GPL-3.0-or-later
-  would allow learning from, and eventually reusing, Zed's GPL crates
-  and the GPL GPUI Matrix clients. Until it is chosen, D3 applies.
+- **Q2. Kyubi's licence.** *Answered by the user, 2026-11-29:* GPL is
+  acceptable. Kyubi is GPL-3.0-or-later, Zed's GPL crates and the GPL
+  GPUI Matrix clients may be reused, and AGPL code still is not copied.
+  Recorded as D21, superseding D3.
 - **Q3. Installing tools on the development machine.** Rust 1.100.0
   (rustup installs it on first use once `rust-toolchain.toml` exists),
   the Verus release zip, on Windows the MSVC C++ build tools (without
@@ -86,10 +86,11 @@ document in brackets at the end of an entry is the one that raised it.
   value. Should a profile such as "private" be able to tighten them
   process-wide, for example by taking the safest value across all open
   windows' profiles? [configuration.md]
-- **Q24. A workspace with no panels.** The layout tree's invariant
-  requires at least one panel, so closing the last panel is refused.
-  Should an explicitly empty workspace be allowed instead?
-  [verification.md]
+- **Q24. A centre with no panels.** A centre tab group with nothing open
+  shows a start panel (recent contexts and the main keys), so the
+  workspace is never empty. Should an explicitly empty centre be allowed
+  instead, which changes the layout invariants? [verification.md,
+  ui-and-keyboard.md]
 - **Q25. What the log redactor redacts.** Which categories (user IDs,
   room IDs, aliases, event IDs, `mxc` URIs, server names, bearer tokens,
   `access_token` query values, others), which placeholders, and is the
@@ -144,7 +145,10 @@ document in brackets at the end of an entry is the one that raised it.
   admins tell users apart. [research/privacy-fingerprinting.md]
 - **Q70. What a failed history share does to an invite.** When MSC4268
   sharing fails and aborts an invite, does kyubi offer only a retry, or
-  also an invite without history? [matrix-sdk skill]
+  also an invite without history? From source (2026-11-29, untested):
+  the history share runs before the invite is sent, and the
+  share-on-invite switch is fixed when the client is built. [matrix-sdk
+  skill]
 - **Q81.** Which local homeserver runtime on the Windows development
   machine: Docker Desktop (a system-wide install) or a static tuwunel or
   continuwuity binary in WSL2? And may the OS-level leak tier change
@@ -164,6 +168,23 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q85.** Should live automation sessions that synthesize OS keystrokes
   run only in a separate Windows session (VM, Windows Sandbox or a
   second user), and is one available? [testing-and-automation.md]
+- **Q102. The chord-only keymap preset.** If the chord-only preset ships
+  (Q17), which chords take the actions the vim-like preset gives to
+  `space` sequences? [ui-and-keyboard.md]
+- **Q103. Hiding from screen capture by default on Windows.** Windows
+  Recall snapshots the screen. Should `privacy.screen_capture.exclude`
+  default to on for Windows, given that it also hides kyubi from
+  deliberate screen sharing? [privacy-and-security.md]
+- **Q104. IPv4-only binding behind IPv4-only VPNs.** Should `direct`
+  clients bind to IPv4 when the user says their VPN tunnels only IPv4,
+  so IPv6 traffic cannot bypass it? [privacy-and-security.md]
+- **Q105. Post-quantum key exchange.** Enable rustls's
+  `prefer-post-quantum`? It changes the TLS fingerprint kyubi shares
+  with other matrix-rust-sdk clients. [privacy-and-security.md]
+- **Q106. HEIC and AVIF attachments.** Which decoder, if any:
+  `libheif-rs` (C, LGPL), dav1d through `image`'s `avif-native`, the
+  platform codecs, or refusing them as images by default?
+  [privacy-and-security.md]
 
 ## Settled by a test or prototype
 
@@ -248,7 +269,8 @@ document in brackets at the end of an entry is the one that raised it.
   *Partly answered from source, 2026-11-28, untested:*
   `RequestConfig::timeout` applies per request to a custom client,
   `read_timeout` reaches only clients the SDK builds itself, and media
-  downloads use `Duration::MAX`. [privacy-and-security.md]
+  downloads use `Duration::MAX`. Still open: a test must confirm it, and
+  the Tor timeout values are not chosen. [privacy-and-security.md]
 - **Q42. Does gpui-component fetch URLs?** Does `gpui-component` 0.11
   call `App::set_http_client` or `Application::with_http_client`, or
   fetch URLs itself (for example in its Markdown or HTML renderer)?
@@ -367,7 +389,9 @@ document in brackets at the end of an entry is the one that raised it.
   macOS, the platform certificate verifier can fetch CRLs or OCSP
   responses itself, outside the account's proxy and outside Tor. Does
   it, and should Tor and proxy accounts use a bundled root store without
-  OS revocation fetching? [research/privacy-third-party-egress.md]
+  OS revocation fetching? If a bundled root store is used, which store
+  and which crate (reqwest's `tls_certs_only` with webpki roots, for
+  example)? [research/privacy-third-party-egress.md]
 - **Q77. WebRTC with relay-only ICE.** With `ice_transport_type` relay,
   does libwebrtc still open TURN allocations on every interface,
   exposing the ISP address under split tunnelling? Does forced relay
@@ -435,6 +459,16 @@ document in brackets at the end of an entry is the one that raised it.
   (`SO_PEERCRED`, `getpeereid`, the named-pipe client's process ID and
   SID) without `unsafe`, or does the peer-credential check need a small
   crate that is allowed `unsafe` code? [testing-and-automation.md]
+- **Q107. ffmpeg's network whitelist.** Do `-protocol_whitelist` and
+  `-format_whitelist` stop all network access on crafted input, such as
+  an HLS playlist disguised as MP4? Until a test shows they do, ffmpeg
+  never runs for Tor accounts. [privacy-and-security.md]
+- **Q108. Shared drafts across panels.** When two panels show the same
+  context, how is one composer draft shared between two GPUI inputs
+  without losing IME state? [ui-and-keyboard.md]
+- **Q109. Unmatched pending sequences.** When a multi-stroke sequence
+  matches nothing, does GPUI type the pending keystrokes into a focused
+  text input? [ui-and-keyboard.md]
 
 ## Waiting on upstream
 

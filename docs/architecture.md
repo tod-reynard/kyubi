@@ -118,8 +118,9 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths) |
 | `kyubi-matrix` | lib | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; key-share execution; device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
-| `kyubi-net` | lib | `make_http_client(account, NetworkPolicy)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `reqwest` with `socks`, tokio |
+| `kyubi-net` | lib | `make_http_client(account, NetworkPolicy)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `reqwest` with `socks`, tokio |
 | `kyubi-settings` | lib | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify` |
+| `kyubi-media` | lib | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-share policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit the pinned `gpui-pre` names | `gpui`, `gpui_util` (`gpui-pre-util`), tokio, `anyhow` |
@@ -227,6 +228,7 @@ MXID, a room ID or a homeserver name.
   accounts/<acct-id>/session.enc session, when it does not fit the keyring
   keys.enc                       passphrase-wrapped keys, where no keyring exists
   session/windows.json           per-window layouts restored at start
+  session/windows.json.rejected-N  a layout file that failed to load, kept for inspection
   tor/state/                     arti state (guard selection)
 <cache>/
   tor/                           arti directory cache
@@ -258,17 +260,18 @@ and skill.
 |---|---|
 | **local account**, **account** | One logged-in Matrix session on this machine: one user ID on one homeserver, one device, one `matrix_sdk::Client`, identified locally by its `acct-id`. Two accounts may have the same user ID only if the user deliberately logs in twice. |
 | **account actor** | The tokio task that owns one account's `Client` and services and talks to the UI over channels. |
-| **context** | The pair (account, room) or (account, space) that a panel, a setting lookup or an action applies to. Rooms are always seen *through* an account. |
+| **context** | What a panel, a setting lookup or an action applies to: (account, room), (account, space), (account, room, thread root), or a set of accounts for views such as a merged room list. Rooms are always seen *through* an account. |
 | **window** | One OS window. It has one active **profile** and one **workspace**. |
 | **workspace** | A window's regions (the centre and three docks), the layout tree in each, the panels in them and the links between them (D17). |
 | **region** | One part of a workspace: the **centre**, a free tiling layout tree, or one of the three **docks** (left, right, bottom), edge regions with their own size in text units that centre-wide operations leave alone (D17). |
 | **layout tree** | The verified data structure in `kyubi-core::layout` that each region holds. Its interior nodes are **splits** (an axis, two or more children, integer weights). Its other nodes are **tab groups** (an ordered list of panels, one active). Every panel lives in exactly one tab group of exactly one region. |
 | **panel** | A leaf of the workspace: one view instance with its context, for example the timeline of (account A, room R) or a thread of it. |
 | **view** | A kind of panel: account list, space list, room list, timeline, thread, thread list, members, space browser, settings, log, account manager, and the rest. Any view may be placed in a dock or in the centre (D17). |
-| **navigation panel** | A panel whose view lists things to open: account list, space list, room list, thread list, member list, search results. It may have a target and filter links (D17). |
-| **link** | A relation between panels in a workspace. A *target link* says which tab group a navigation panel opens into. A *filter link* says which panel's selection filters another's contents, such as a space list filtering a room list. Links are data in the workspace, decided by `kyubi-core` (D17). |
-| **preview panel** | A panel opened only to glance at. The next open from the same navigation panel replaces it, until the user interacts with it. |
-| **collapsed panel** | A panel shrunk to a strip at the edge of its split, its weight kept, restored by a key. |
+| **navigation panel** | A panel whose view lists things to open: account list, space list, space browser, room list, thread list, member list, notifications, search results. It may have a target link and filter links (D17). |
+| **link** | A relation between panels in a workspace. A *target link* says which tab group a panel opens things into: every navigation panel has one, and a timeline has one for its threads (its **thread place**). A *filter link* says which panel's selection filters another's contents, such as a space list filtering a room list. Links are data in the workspace, decided by `kyubi-core` (D17). |
+| **preview panel** | A panel opened in passing. The next open into the same tab group from the same source replaces it. It becomes an ordinary panel when the user interacts with it (sends, scrolls back, moves or pins it); [ui-and-keyboard.md](ui-and-keyboard.md) lists the exact rules. |
+| **collapsed group** | A tab group shrunk to a strip at the edge of its split, its weight kept, restored by a key. |
+| **start panel** | The panel a centre tab group shows when nothing is open in it: recent contexts and the main keys. It is never the only thing keeping a dock alive. |
 | **focus** | The one panel that receives keystrokes. It is also the context that receipts and typing notices may be sent from (D11). |
 | **action** | A named GPUI action, `namespace::Name`, optionally with JSON arguments. It is what a key binding, a palette entry or a menu item invokes. |
 | **key context** | A GPUI key-context identifier on the element tree (`Workspace`, `RoomList`, `Timeline`, `Composer`, ...). Bindings are matched against it. |
@@ -327,7 +330,7 @@ publishing. Before a public release, verify the snapshot's commit
 against upstream with `cargo vet` or by hand, or switch to a pinned Zed
 git revision (Q4).
 
-### D3. Do not copy GPL or AGPL code (accepted)
+### D3. Do not copy GPL or AGPL code (superseded by D21 on 2026-11-29)
 
 Zed's `workspace`, `ui`, `theme`, `settings`, `keymap_file`, `editor`,
 `markdown` and most other crates are GPL-3.0-or-later. The other GPUI
@@ -523,15 +526,18 @@ each path the inventory records its destination class (the account's
 homeserver, another homeserver reached through it, a third party, or the
 operating system), what it reveals, and how each network policy routes
 it. Whether a request may leave, and by which route, is a `kyubi-core`
-decision. Its inputs are the account's network policy, the destination
-class, the transport (TCP or UDP), and the settings in force.
-`kyubi-net` carries the decision out. Verus proves the decision's safety
-properties: an account with a `tor` or `tor-external` policy is never
-routed directly, UDP is never allowed for those policies, and no
-third-party destination is reached unless its setting is on for that
-context.
+decision (`kyubi-core::egress`). Its inputs are the account's network
+policy, the destination class, the transport (TCP or UDP), the settings
+in force, and the stage (onboarding before an account exists, or a
+running account). Its answer is an `EgressPermit` that `kyubi-net`
+requires to build or use a client. `kyubi-net` carries the decision out.
+Verus proves the decision's safety properties: an account with a `tor`
+or `tor-external` policy is never routed directly, UDP is never allowed
+for those policies, and no third-party destination is reached unless its
+setting is on for that context.
 
-A feature that contacts any host other than the account's own homeserver
+Paths to the account's own homeserver need only their inventory row. A
+feature that contacts any host other than the account's own homeserver
 passes the third-party egress review in
 [privacy-and-security.md](privacy-and-security.md) before it is merged.
 The review requires that:
@@ -539,7 +545,7 @@ The review requires that:
 - the feature is off by default;
 - its requests go through `kyubi-net` under the account's network
   policy;
-- over Tor, each request gets its own isolation token;
+- over Tor, each third-party destination gets its own isolation token;
 - it states what the third party learns, including the real address
   behind a VPN or Tor (WebRTC ICE candidates, IPv6, DNS, UDP);
 - it adds its row to the inventory.
@@ -614,12 +620,20 @@ several properties of them:
 [ui-and-keyboard.md](ui-and-keyboard.md) has the design and
 [verification.md](verification.md) has the properties.
 
+Focus moves across the centre never stop in a dock. A move off the
+centre's edge may step into the dock on that side, and a dock is
+otherwise reached by its own keys. When a preview ends, and which tab
+group counts as the most recently focused when the default target is
+resolved, are rules in [ui-and-keyboard.md](ui-and-keyboard.md).
+
 Reason: freedom only feels good if each region behaves the way its
-contents want. A tree view or room list dropped into an ordinary split,
-as vim plugins such as NERDTree are, gets equalized to half the screen,
-swallowed by close-others, and filled with opened files. Docks give
-lists a stable home without fixing which lists go there. Links keep a
-moved room list knowing where rooms should open.
+contents want. A file tree in an ordinary vim split shows the failure.
+NERDTree pins its own width (`winfixwidth`, which `CTRL-W =` respects),
+but `:only` still closes it, and opening a file can replace the buffer
+inside the tree's window. Vim had no guard against that until
+`winfixbuf` (patch 9.1.0147). Docks give lists a stable home without
+fixing which lists go there. Links keep a moved room list knowing where
+rooms should open.
 
 ### D18. Verification reaches as far as it can, and its limits are recorded (accepted)
 
@@ -739,3 +753,85 @@ Compiling the endpoint out of release builds, binding it locally behind
 a token, and redacting by default keep a debugging tool from becoming a
 way to read a user's messages. See
 [testing-and-automation.md](testing-and-automation.md#live-automation-of-the-running-app).
+
+### D20. No implicit network configuration (accepted)
+
+Kyubi never takes a proxy, resolver or route from the environment or the
+operating system without being told to. An account's network policy says
+exactly how its traffic leaves:
+
+- `tor` and `tor-external` clients get exactly one `Proxy::all` to their
+  SOCKS endpoint.
+- A `proxy` client gets exactly one `Proxy::all`, built from the URL the
+  user entered.
+- Every other client calls `no_proxy()`, so reqwest's environment and
+  system proxy lookup never applies. reqwest's `system-proxy` feature is
+  banned in `deny.toml`.
+
+Environment variables such as `TOR_SOCKS_HOST` may pre-fill the
+onboarding form, never change a running account. A later "use the system
+proxy" option would read the OS setting in kyubi code and pass an
+explicit `Proxy::all`
+([privacy-and-security.md](privacy-and-security.md)).
+
+Reason: a proxy picked up silently from `HTTPS_PROXY` or the OS can
+route a Tor user's traffic around Tor, or a direct user's traffic
+through a stranger, and nothing in the UI would show it.
+
+### D21. Kyubi is GPL-3.0-or-later; GPL code may be reused (accepted)
+
+Supersedes D3. The owner accepted GPL on 2026-11-29 (Q2). Kyubi is
+licensed GPL-3.0-or-later, the licence of Zed's GPL crates, and the
+repository carries the licence text in `LICENSE`.
+
+- Code from GPL-3.0-or-later sources may be copied, adapted or depended
+  on, with its copyright and licence notices kept and its origin
+  recorded where it lands. These sources include Zed's `ui`, `theme`,
+  `picker`, `command_palette`, `which_key`, `markdown`, `settings` and
+  `workspace` crates, and the GUI Matrix clients theGrid and Huddle.
+- Permissively licensed code (Apache-2.0, MIT, BSD) is used as before,
+  with its notices.
+- GPL-2.0-only code is incompatible with GPL-3.0 and is not used.
+- AGPL-3.0 code, such as Rivet, is still not copied. GPLv3 section 13
+  allows combining it, but the combined work would carry AGPL's network
+  clause for those parts, and that needs its own decision.
+- `deny.toml`'s licence allow-list follows this record
+  ([dependencies.md](dependencies.md)).
+
+Which Zed crates are worth adapting or depending on is a separate
+question. Zed's crates are not on crates.io, they are coupled to Zed's
+application crates, and they need GPUI at Zed's commit rather than the
+`gpui-pre` snapshot of D2 (Q4).
+
+Reason: refusing GPL closed off the largest body of GPUI code that
+exists, with no benefit the owner wanted.
+
+### D22. Logs are structured, redacted, and readable by agents without values (proposed)
+
+Every log record is a `tracing` event with a stable event name and typed
+fields, recorded inside per-account spans keyed by `acct-id`.
+
+- **Stable names.** Event names are written-out string constants, and
+  tests pin them, so a regression is visible and the names are safe to
+  show.
+- **JSON Lines output.** The sink writes one JSON object per event:
+  time, level, target, event name, span fields and fields. Every value
+  passes through the verified redactor first (D15), and nothing is
+  written to disk unless `privacy.logs.to_file` is on.
+- **An outline for agents.** `kyubi logs` prints, for a log file or the
+  running app's ring buffer, every record's time, level, event name and
+  the names and types of its fields, and none of their values. An agent
+  uses it to find what happened, when and where, without reading
+  content.
+- **Values by name, with permission.** A value is shown only when asked
+  for by field name (`--show FIELD`), and only with the user's
+  permission for the task. The same rule applies to the automation
+  endpoint's log tool (D19).
+
+This follows the pattern of the owner's den repository, where it has
+kept logs useful to agents without exposing their contents.
+
+Reason: agents debug from logs, and kyubi's logs hold identifiers and
+message metadata. Names and shapes are safe to read, values are not.
+Separating the two lets an agent work alone on most problems and ask
+before it reads anything private.

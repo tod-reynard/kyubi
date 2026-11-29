@@ -46,9 +46,10 @@ Planned work, by topic. Format and rules are in
       Done when every operation verifies under `--no-cheating`, a
       property test in `kyubi-ui` drives it with random edit sequences,
       and its ledger entry is written.
-- [ ] The remaining verified components (egress decision, settings
-      resolver, key-share policy, identifier parsers, device names, log
-      redactor and the smaller decisions), in the order
+- [ ] Every other verified component in verification.md (the egress
+      decision, the settings resolver, the key-share policy, identifier
+      parsers, device names, the log redactor, attachment and
+      fallback-text decisions, and the smaller decisions), in the order
       [verification.md](docs/verification.md) gives. Each one gets its
       ledger entry.
 - [ ] Verified islands in the shell crates (D18): timeline merging and
