@@ -1,43 +1,48 @@
 ---
 name: verus
 description: >-
-  Write, prove, debug and review Verus-verified Rust in kyubi's two verified
-  crates, kyubi-core and kyubi-socks. Use for any change to kyubi-core or
-  kyubi-socks; for code inside verus!{}; for spec, proof or exec functions,
-  requires, ensures, invariant and decreases clauses, lemmas, triggers,
-  View impls, type invariants, ghost or tracked state, and vstd lookups;
-  when cargo verus verify fails, reports rlimit exceeded, times out or is
-  flaky; when reviewing a diff that touches a spec, a proof or a trusted
-  module; and when bumping the Verus release, the vstd pin or
-  rust-toolchain.toml. Also use before writing a function in a shell
-  crate that decides something over plain data, which D15 places in
-  kyubi-core. Otherwise not for unverified crates such as kyubi-ui,
-  kyubi-matrix, kyubi-settings, kyubi-net or kyubi-tor; use rust for
-  those.
+  Write, prove, debug and review Verus-verified Rust in kyubi: the verified
+  crates kyubi-core and kyubi-socks, and verified islands in shell crates.
+  Use for any change to kyubi-core or kyubi-socks; for code inside verus!{}
+  anywhere; for trusted library specifications; for verification-ledger
+  entries; for spec, proof or exec functions, requires, ensures,
+  invariant and decreases clauses, lemmas, triggers, View impls, type
+  invariants, ghost state and vstd lookups; when cargo verus verify fails,
+  exceeds rlimit, times out or is flaky; when reviewing a spec, proof or
+  trusted-module diff; and when bumping Verus, vstd or
+  rust-toolchain.toml. Also use before writing a shell-crate function that
+  decides over plain data (D15 places it in kyubi-core) or a synchronous
+  step that could become an island. Not for the unverified code of
+  kyubi-ui, kyubi-matrix, kyubi-settings, kyubi-net or kyubi-tor (use
+  rust).
 ---
 
 # Verus in kyubi
 
 kyubi verifies two crates with Verus. `kyubi-core` holds the layout
 tree, the settings resolver, gate evaluation, the key-share policy, the
-Matrix identifier and URI parsers, the device-name generator and
-typed-name checker, the log redactor's span finder, and every other
-decision [D15](../../../docs/architecture.md#decision-records) places
-there. `kyubi-socks`, in the `tor/` workspace, holds the SOCKS5 subset
-parser and the credential-to-account map. Everything else is the
-unverified shell. The design is in
+identifier parsers and every other decision
+[D15](../../../docs/architecture.md#decision-records) places there.
+`kyubi-socks`, in the `tor/` workspace, holds the SOCKS5 subset parser
+and the credential-to-account map. Beyond them, verification reaches as
+far as Verus can express and is never narrowed to save effort
+([D18](../../../docs/architecture.md#decision-records), decided): agents
+also try *verified islands*, synchronous kernels on library types inside
+shell crates, and every attempt is recorded in
+[verification-ledger.md](../../../docs/verification-ledger.md). The rest
+is the unverified shell. The design is in
 [docs/verification.md](../../../docs/verification.md); the crate map and
 decision records are in
 [docs/architecture.md](../../../docs/architecture.md).
 
-Verus releases weekly, and recent releases changed the syntax of
-mutable-reference postconditions and iterator specs
-([migration-mut-ref.md][mig-mut], [migration-iterators.md][mig-iter]).
-Recalled syntax is often stale. Every example in this skill's references
-is quoted from upstream Verus at release `release/0.2026.11.22.1ce6a59`
-(commit `1ce6a59bd727`) with a permalink. Copy from those, from `vstd`,
-or from `rust_verify_test/tests/` at the repository's pinned commit,
-never from memory.
+Verus releases weekly, and recent releases changed mutable-reference
+postconditions and iterator specs ([migration-mut-ref.md][mig-mut],
+[migration-iterators.md][mig-iter]), so recalled syntax is often stale.
+Every example in this skill's references is quoted from upstream Verus
+at release `release/0.2026.11.22.1ce6a59` (commit `1ce6a59bd727`) with a
+permalink. Copy from those, from `vstd`, or from
+`rust_verify_test/tests/` at the repository's pinned commit, never from
+memory.
 
 Rules marked *(skill)* below are proposed by this skill and not yet
 recorded in verification.md; whether to adopt them is
@@ -61,15 +66,16 @@ the decision records, verification.md or upstream.
    the repository's commit, and read `source/docs/migration-*.md`
    between the two.
 2. **Read the component's section of verification.md** before touching
-   its spec: its property IDs (`LT-`, `SR-`, `KS-`, `ID-`, `DN-`, `LR-`,
-   `SX-`, `GT-`, `SA-`, `NT-`, `TM-`, `AP-`), what is proved, and what
-   is listed as not proved. The spec says what those properties say, no
-   more and no less. A decision D15 places in the core that has no
-   section yet is listed under
+   its spec: its property IDs (`LT-`, `SR-`, `KS-`, ...), what is
+   proved, and what is listed as not proved. The spec says what those
+   properties say, no more and no less. A decision D15 places in the
+   core that has no section yet is listed under
    [Placement under D15](../../../docs/verification.md#placement-under-d15);
    it needs a section with properties before its code lands.
-3. **Read the crate's `src/trusted.rs`.** It is expected to be empty.
-   Anything in it is an assumption your proof may lean on.
+3. **Read the crate's `src/trusted.rs`.** In `kyubi-core` and
+   `kyubi-socks` it is expected to be empty; in an island's crate it
+   holds only the library specifications the island needs. Anything in
+   it is an assumption your proof may lean on.
 
 ## One change, start to finish
 
@@ -106,8 +112,10 @@ the decision records, verification.md or upstream.
    Temporary `assume`s may bisect a failure during this phase only.
 8. Once it verifies, trim: delete each assert or lemma call you added
    and keep it only if verification fails without it. If it will not
-   verify, stop. Leave the function in `kyubi-core` with its real
-   `ensures`, failing, and report it as an open item (gotcha 1).
+   verify, stop. A core function stays in `kyubi-core` with its real
+   `ensures`, failing, and is reported as an open item (gotcha 1). An
+   island stays as ordinary tested code, listed under its exception
+   class ([islands](references/project-layout.md#verified-islands)).
 
 **Gate** (unfocused, with `--no-cheating`)
 
@@ -129,12 +137,18 @@ the decision records, verification.md or upstream.
     code was added outside `verus!{}` or in a shell crate; neither the
     gate nor `--no-cheating` sees that. State in the report any exec
     behaviour you changed.
+13. **Write the ledger entry** in the same commit, for every attempt,
+    verified or not: the fields
+    [verification-ledger.md](../../../docs/verification-ledger.md)
+    lists, "none" where empty. Record failures, the stop and human help
+    as plainly as success
+    ([fields](references/project-layout.md#the-verification-ledger)).
 
 Read [references/syntax.md](references/syntax.md) before writing any
 Verus construct you have not copied from the surrounding file. Read
 [references/project-layout.md](references/project-layout.md) when adding
-a module, a type, a public function, a trusted item or a CI step, or
-when changing `Cargo.toml`. Read
+a module, a type, a public function, a trusted item, a verified island,
+a sans-IO step or a CI step, or when changing `Cargo.toml`. Read
 [references/vstd-map.md](references/vstd-map.md) before calling or
 naming any `vstd` lemma, spec function or broadcast group.
 
@@ -152,7 +166,8 @@ Each of these defeats a reasonable assumption. Hold them before writing.
    serializing, and conversion at the boundary; code stays out of the
    core only under one of the listed
    [exception classes](../../../docs/verification.md#exception-classes).
-   "Faster to write outside the core" is not one. So:
+   "Faster to write outside the core" is not one, and D18 never narrows
+   D15 to save effort. So:
    - Do not write a deciding helper in a shell crate, outside
      `verus!{}`, or under `#[verifier::external]` to avoid a proof.
      `--no-cheating` does not reject any of these, so only review
@@ -163,6 +178,9 @@ Each of these defeats a reasonable assumption. Hold them before writing.
      ([What counts as verified](../../../docs/verification.md#what-counts-as-verified)).
    - Additions to the crate's one `#[verus::trusted]` module
      (`src/trusted.rs`) need the user's review, and the commit says so.
+     Only an island's crate may add library specifications there, each
+     sourced, tested against the library and listed in verification.md
+     and the ledger.
    - A proof you cannot finish stays in the core, failing, with its real
      `ensures`. Report it as an open item and ask.
 2. **Mutable-reference postconditions changed.** In `ensures`, write
@@ -170,18 +188,15 @@ Each of these defeats a reasonable assumption. Hold them before writing.
    entry. A bare `*x` in a postcondition is an error: "to dereference a
    mutable reference parameter in a postcondition, disambiguate by
    wrapping it in either `old` or `final`". In `requires`, `*x` is the
-   entry value. Two guide pages (`reference-assume-specification.md`,
-   `calling-unverified-from-verified.md`) still show the old
-   `*a == *old(b)` form for `swap`; `vstd/std_specs/core.rs` has the
-   current one. Never add
+   entry value. Two guide pages still show the old form
+   ([syntax.md](references/syntax.md)). Never add
    `#[verifier::deprecated_postcondition_mut_ref_style(true)]`
    *(skill)*; upstream says it will be removed.
 3. **Iterator specs changed.** In `for x in it: expr` invariants use
    `it.index()`, `it.seq()` and `it.history()`. `iter.cur`, `iter@`,
    `.pos`, `.elements` and the `ForLoopGhostIterator` traits are gone.
-   Iterators over `&T` give `Seq<&T>`; call `.unref()`. The "preferably"
-   block in `migration-iterators.md` has a `forall` with no binder; copy
-   `examples/guide/iterators.rs` instead.
+   Iterators over `&T` give `Seq<&T>`; call `.unref()`. Copy
+   `examples/guide/iterators.rs`, not the migration guide's sketch.
 4. **No cheating outside the trusted module, and no moving the
    goalposts.** Never add `assume`, `admit`, `axiom fn`,
    `#[verifier::external_body]`, `assume_specification`,
@@ -206,12 +221,11 @@ Each of these defeats a reasonable assumption. Hold them before writing.
 7. **The API-safety flag is `-V check-api-safety`.** The guide page says
    `-V check-safe-api`, which aborts with "unexpected extended option
    `-V check-safe-api`".
-8. **rlimit stays at the default.** The default is 10 (about 2 s).
-   kyubi's policy: CI never raises `--rlimit`; a function may carry
-   `#[verifier::rlimit(n)]` with `n <= 30` and a comment saying why. On
+8. **rlimit stays at the default** (10, about 2 s). CI never raises
+   `--rlimit`; a function may carry `#[verifier::rlimit(n)]` with
+   `n <= 30` and a comment saying why. On
    `Resource limit (rlimit) exceeded`, profile triggers, add asserts,
-   split into lemmas, try `#[verifier::spinoff_prover]`, in that order.
-   Never run with `--rlimit 2000` and wait.
+   split into lemmas, then try `#[verifier::spinoff_prover]`.
 9. **Loops are isolated and must terminate.** Inside a loop body,
    nothing from before the loop is known, not even the function's
    `requires`, unless an `invariant` restates it. Every `while` and
@@ -244,9 +258,9 @@ Each of these defeats a reasonable assumption. Hold them before writing.
 13. **`HashMap` and `HashSet` keys must obey the key model.** `vstd`
     gives `obeys_key_model` for `String`, `str`, the integer types,
     `bool` and some `Box`es, and `builds_valid_hashers` for
-    `RandomState`. Any other key type or hasher needs an `assume`, which
-    could live only in `src/trusted.rs`, which is meant to stay empty.
-    Use those key types, or a `Vec`-backed map.
+    `RandomState`. Any other key type or hasher needs an `assume` in
+    `src/trusted.rs`, which in the core stays empty. Use those key
+    types, or a `Vec`-backed map.
 14. **`cfg(verus_only)` goes only on `use` items and `cfg_attr`
     attributes.** Anything else under it means Verus checks one body
     while rustc builds another, which the guide calls unsound.
@@ -260,34 +274,31 @@ Each of these defeats a reasonable assumption. Hold them before writing.
     function pointers, `Pin`, std `Mutex`/`RwLock`, user `Drop`,
     `transmute`, destructuring assignment, I/O, printing, closures with
     mutable captures, or `Debug`/serde derives. Floats and `dyn` are
-    partial; kyubi uses neither in the core. Serialization lives in
-    shell crates. `Debug` and `Display` impls go outside `verus!{}`;
-    whether `kyubi-core` may hold them at all is
+    partial; the core uses neither. `Debug` and `Display` impls go
+    outside `verus!{}`; whether `kyubi-core` may hold them at all is
     [Q26](../../../docs/open-questions.md#for-the-user), and whether
     derives inside `verus!{}` behave as documented is
     [Q13](../../../docs/open-questions.md#settled-by-a-test-or-prototype).
     The decision itself stays inside `verus!{}` (gotcha 1).
-17. **On Windows, `link` may be Git's coreutils.** On the development
-    machine, Git for Windows' `/usr/bin/link` shadowed MSVC's
-    `link.exe`, so MSVC-target crates failed to link. Run cargo from
-    PowerShell, or put the MSVC tools directory first on `PATH`, and
-    check which `link` resolves. Verus needs rustup and the `1.100.0`
-    MSVC toolchain; installing tools needs the user's go-ahead
+17. **On Windows, `link` may be Git's coreutils.** Git for Windows'
+    `/usr/bin/link` can shadow MSVC's `link.exe`. Run cargo from
+    PowerShell, or put the MSVC tools first on `PATH`. Installing Verus
+    and the toolchain needs the user's go-ahead
     ([Q3](../../../docs/open-questions.md#for-the-user)).
 18. **One function or one lemma per task.** Success falls with task
-    size, and agent proofs run 2 to 3 times longer than needed. Prove
-    one item, trim it, commit, then take the next.
+    size. Prove one item, trim it, record it, commit, then take the
+    next.
 19. **Inductive invariants need a human skeleton.** The layout tree's
     well-formedness, opaque or closed specs, and relational properties
     are where models fail. If the invariant or lemma structure is not
     already written, stop and ask for one, or propose a skeleton for
-    review, before filling in proofs.
-20. **Grep `vstd`, never guess a lemma name.** The guide records a model
-    trying `len_mono`, `subset_len` and `len_le_of_subset` in turn. None
-    exists in `vstd` at the pinned commit; the lemma it wanted is
+    review, before filling in proofs. Every skeleton, invariant or lemma
+    a person wrote or corrected goes into the ledger entry's "Human
+    help" field.
+20. **Grep `vstd`, never guess a lemma name.** Models guess names such
+    as `len_mono` that do not exist; the real one here is
     `vstd::set_lib::lemma_len_subset`. Find the name in `vstd`
-    ([references/vstd-map.md](references/vstd-map.md)) before calling
-    it.
+    ([references/vstd-map.md](references/vstd-map.md)) first.
 
 ## Reviewing a Verus diff
 
@@ -299,8 +310,14 @@ cannot check:
 - whether any `requires` grew or `ensures` shrank, and whether a new or
   changed public `ensures` is missing or trivially true;
 - whether exec behaviour changed;
-- whether `src/trusted.rs` changed, and whether the commit records the
-  user's review;
+- whether `src/trusted.rs` changed, whether the commit records the
+  user's review, and whether each island specification is sourced,
+  tested and listed;
+- whether the commit adds its ledger entry, failed attempts included;
+- whether a change to `kyubi-core::egress` (component 13) still proves
+  its D16 safety properties; a new path still needs its inventory row
+  and, for a third party, the egress review, which no proof replaces,
+  and `kyubi-net` still gives each client one explicit route (D20);
 - whether the diff adds deciding code to a shell crate, outside
   `verus!{}`, or under `#[verifier::external]` that the placement test
   puts in `kyubi-core` (gotcha 1).

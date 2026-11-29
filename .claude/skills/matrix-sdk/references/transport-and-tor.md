@@ -28,11 +28,13 @@ Q-numbers to
 ## The constructor
 
 Whether a request may leave, and by which route, is a `kyubi-core`
-decision over the account's network policy, the destination class, the
-transport (TCP or UDP) and the settings in force
-([D16](../../../../docs/architecture.md#decision-records)). `kyubi-net`
-maps the answer onto reqwest builder calls; it does not choose a route
-itself.
+decision (`kyubi-core::egress`) over the account's network policy, the
+destination class, the transport (TCP or UDP), the settings in force and
+the stage: onboarding before an account exists, or a running account
+([D16](../../../../docs/architecture.md#decision-records)). Its answer
+is an `EgressPermit`, which `kyubi-net` requires to build or use a
+client. `kyubi-net` maps the answer onto reqwest builder calls; it does
+not choose a route itself.
 
 **Status: decided** that only
 `kyubi_net::make_http_client(account, NetworkPolicy)` builds a
@@ -100,9 +102,13 @@ by
 `unix_socket` and `windows_named_pipe` on the reqwest builder clear
 every proxy; both are disallowed.
 
-**No implicit proxy.** kyubi never reads the OS's or the environment's
-proxy settings by itself. reqwest's `system-proxy` feature stays off,
-and cargo-deny bans it
+**No implicit network configuration
+([D20](../../../../docs/architecture.md#decision-records), decided).**
+kyubi never takes a proxy, resolver or route from the environment or the
+OS without being told to. Each client gets exactly one `Proxy::all` or
+`.no_proxy()`. An environment variable such as `TOR_SOCKS_HOST` may
+pre-fill the onboarding form, never change a running account. reqwest's
+`system-proxy` feature stays off, and cargo-deny bans it
 ([dependencies.md](../../../../docs/dependencies.md)). A later "use the
 OS proxy" option would read the OS setting in kyubi's own code, show it,
 and pass it as an explicit `Proxy::all`; it is not in the first release
@@ -143,10 +149,12 @@ library before the call, and `kyubi-net` never re-checks the rules.
   ([privacy-and-security.md](../../../../docs/privacy-and-security.md#login-without-leaving-tor)).
   Each is a path in the
   [egress inventory](../../../../docs/privacy-and-security.md#the-inventory)
-  with its route per policy (D16). A new path to any host other than the
-  account's homeserver passes the
+  with its route per policy (D16). A path to the account's own
+  homeserver needs only its row. A new path to any other host passes the
   [third-party egress review](../../../../docs/privacy-and-security.md#third-party-egress-review)
-  and adds its row before merge.
+  before merge: off by default, through `kyubi-net`, its own isolation
+  token per destination over Tor, a statement of what the third party
+  learns, and its row.
 - **Onion homeservers** (`http://….onion`): untested end to end
   ([Q14](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
 
@@ -246,10 +254,11 @@ Tests in `kyubi-net` and `kyubi-matrix`, all hermetic (no real network):
   ([client-and-sync.md](client-and-sync.md#testing-an-actor-against-a-mock-homeserver)):
   every request carries `User-Agent: kyubi` and no `Referer`; login
   sends `initial_device_display_name` `kyubi`. `MockClientBuilder` would
-  not test this, because it never calls `kyubi-net`. How the mock
-  server's plain-HTTP loopback URL passes the `.onion`-only `http://`
-  check is open
-  ([Q74](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+  not test this, because it never calls `kyubi-net`. The mock server's
+  plain-HTTP loopback URL passes the `.onion`-only `http://` check
+  through the core's harness allowlist (proposed, pending
+  [Q74](../../../../docs/open-questions.md#settled-by-a-test-or-prototype);
+  [client-and-sync.md](client-and-sync.md#testing-an-actor-against-a-mock-homeserver)).
 - **Route decisions.** The `kyubi-core` egress decision is covered by
   its proofs (D16); these tests check only that `kyubi-net` carries each
   answer out.

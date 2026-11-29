@@ -1,11 +1,11 @@
 # gpui-component in kyubi
 
 What kyubi takes from `gpui-component` 0.11.0 and `gpui-base` 0.11.0,
-what it does not, and how to move the exact pin. Both crates are
-Apache-2.0, from the `longbridge/gpui-kit` repository, and pin
-`gpui-pre = "=0.3.14"` in their manifests. Snippets are adapted from the
-cited files and are unchecked against a compiler. Paths are relative to
-each crate's root.
+what it does not, how to move the exact pin, and where each GPUI API is
+defined in the pinned source. Both crates are Apache-2.0, from the
+`longbridge/gpui-kit` repository, and pin `gpui-pre = "=0.3.14"` in
+their manifests. Snippets are adapted from the cited files and are
+unchecked against a compiler. Paths are relative to each crate's root.
 
 ## Contents
 
@@ -15,6 +15,7 @@ each crate's root.
 - [Theme](#theme)
 - [Not used, and why](#not-used-and-why)
 - [The dock data model](#the-dock-data-model)
+- [Where to read each API](#where-to-read-each-api)
 - [Upgrading the pin](#upgrading-the-pin)
 
 ## How the crates fit
@@ -217,6 +218,9 @@ From `src/theme/mod.rs`:
   ([ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#following-the-os)).
   It does not call `sync_system_appearance`, which would choose the mode
   without the `appearance.mode` setting.
+- `App::set_window_appearance` is macOS-only: on Windows and Linux it is
+  a no-op, and on macOS a forced value stops windows tracking the system
+  until `None` is passed (`gpui-pre/src/app.rs`).
 
 Because the theme is one global, every window shows the same mode.
 
@@ -245,8 +249,8 @@ and `dock::ClosePanel` (`src/dock/mod.rs`).
 Kyubi's tree in `kyubi-core::layout` differs on purpose: integer
 weights, generational IDs in a flat arena, Verus-proved edits, and
 directional focus (D8). The gpui-base tree's normalization is a useful
-reference for the reconcile step; vendoring it with its notice is
-allowed by D3, and nothing is planned.
+reference for the reconcile step; vendoring it with its notice and an
+origin record is allowed (D21), and nothing is planned.
 
 The word "dock" means two things. In gpui-base it is this pane tree and
 `DockArea`. In kyubi it is a **region**: the left, right or bottom dock
@@ -257,6 +261,30 @@ Kyubi's docks, their sizes in text units, their show, hide and auto-hide
 state, and the links between panels are `kyubi-core` data. No gpui-base
 dock type holds any of it
 ([ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#what-gpui-components-dock-is-and-is-not-used-for)).
+
+## Where to read each API
+
+Read the file that defines an API, not only its doc comment. Paths are
+relative to each crate's root at the pinned version.
+
+| Topic | File |
+|---|---|
+| Actions, `actions!`, `NoAction`, `Unbind` | `gpui-pre/src/action.rs`, `gpui-pre-macros/src/derive_action.rs` |
+| Key bindings, keystroke syntax | `gpui-pre/src/keymap/binding.rs`, `src/platform/keystroke.rs` |
+| Contexts and predicates | `gpui-pre/src/keymap/context.rs`, `src/keymap.rs` |
+| Dispatch, focus, pending input, appearance | `gpui-pre/src/window.rs` |
+| `Context<T>`: spawn, listener, observers | `gpui-pre/src/app/context.rs` |
+| Elements, focus and a11y builders | `gpui-pre/src/elements/div.rs`, `src/element.rs` |
+| Lists | `gpui-pre/src/elements/list.rs`, `src/elements/uniform_list.rs` |
+| Images | `gpui-pre/src/elements/img.rs`, `src/platform.rs` (`Image`) |
+| Accessibility guide | `gpui-pre/src/_accessibility.rs` |
+| Tests | `gpui-pre/src/app/test_context.rs`, `examples/testing.rs` |
+| Root, Input, dock data | `gpui-base/src/root.rs`, `src/input/`, `src/dock/` |
+| Theme, widgets | `gpui-component/src/theme/mod.rs`, `src/<widget>.rs` |
+
+`gpui-pre/examples/` has a runnable example for most topics (`a11y.rs`,
+`tab_stop.rs`, `focus_visible.rs`, `list_example.rs`, `uniform_list.rs`,
+`input.rs`, `testing.rs`).
 
 ## Upgrading the pin
 

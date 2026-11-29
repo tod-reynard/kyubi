@@ -82,6 +82,30 @@ One actor task per local account owns its `matrix_sdk::Client`,
   calls `kyubi-core`, and carries out the answer. A retry delay, a sort
   order or a "should this notify" check written inline in the actor is a
   misplaced decision.
+- **The actor is sans-IO** (D18, decided). The async code keeps every
+  `.await`, task, timeout and I/O call, and nothing else. The logic
+  between two awaits is a synchronous step function: the input that just
+  arrived and the current state go in, the next state and the actions to
+  perform come out, as in `rustls` and `quinn-proto`. A step that
+  decides over plain data is a core function; one that converts or works
+  on library types is a candidate verified island (the verus skill); the
+  rest is shell code tested without a network. Await ordering,
+  cancellation and races stay in the async shell and are tested. A
+  decision written inside an `async fn` is a review finding
+  ([verification.md, Sans-IO shells](../../../../docs/verification.md#sans-io-shells)).
+
+```rust
+// Unchecked sketch of the shape; the names are illustrative.
+loop {
+    let input = tokio::select! {
+        cmd = commands.recv() => Input::from(cmd),
+        ev = sdk_stream.next() => Input::from(ev),
+    };
+    let (next, actions) = step(&state, input);   // synchronous, no I/O
+    state = next;
+    for action in actions { self.perform(action).await?; }
+}
+```
 
 ## Structured concurrency and cancellation
 

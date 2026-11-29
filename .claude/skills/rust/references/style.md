@@ -353,12 +353,11 @@ Manifest conventions (**proposed**):
 - The root is a virtual manifest with `resolver = "3"` written
   explicitly: a virtual workspace has no package edition to imply it.
 - `[workspace.package]` holds `edition`, `rust-version`,
-  `publish = false` and `license` (once Q2 decides it); members write
-  `edition.workspace = true`, `publish.workspace = true` and so on.
-  `publish = false` stops an accidental `cargo publish`, and lets
+  `publish = false` and `license = "GPL-3.0-or-later"` (D21); members
+  write `edition.workspace = true`, `publish.workspace = true` and so
+  on. `publish = false` stops an accidental `cargo publish`, and lets
   `deny.toml`'s `[licenses] private = { ignore = true }` skip kyubi's
-  own crates while Q2 is open
-  ([dependencies.md](dependencies.md#denytoml)).
+  own crates ([dependencies.md](dependencies.md#denytoml)).
 - Every external crate is declared once in `[workspace.dependencies]`;
   members write `name = { workspace = true }`, adding features there.
   Since 1.99 an edition-2024 member may also write

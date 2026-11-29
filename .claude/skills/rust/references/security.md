@@ -173,6 +173,15 @@ client stays `NullHttpClient`; Tor accounts fail closed (D6).
   through `http_client(..)`), exactly one `socks5h://` proxy for Tor
   (never `socks5://`, never `localhost` as the proxy host), and
   `.no_proxy()` for `direct`.
+- **No implicit network configuration** (D20, decided). Every client
+  gets exactly one explicit route: one `Proxy::all` to the account's
+  SOCKS endpoint or to the URL the user entered, or `.no_proxy()`.
+  Nothing reads a proxy, resolver or route from environment variables or
+  the OS, because reqwest's default matcher would otherwise read
+  `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY`. reqwest's `system-proxy`
+  feature is banned in `deny.toml`. An environment variable such as
+  `TOR_SOCKS_HOST` may pre-fill the onboarding form, never change a
+  running account.
 - `matrix_sdk::ClientBuilder::http_client(..)` makes matrix-sdk ignore
   its own proxy, user-agent and certificate settings, so all of them
   live on the reqwest builder.
@@ -184,13 +193,18 @@ client stays `NullHttpClient`; Tor accounts fail closed (D6).
   core whether the account's policy allows it
   ([lints.md](lints.md#where-an-entry-is-allowed)).
 - **Egress is decided by the core** (D16, decided). Whether a request
-  may leave, and by which route, is a `kyubi-core` function over the
-  account's network policy, the destination class, the transport and the
-  settings in force; `kyubi-net` carries it out. A feature that contacts
-  any host other than the account's homeserver, or sends new content or
-  metadata (EXIF, file names, UI-language text, local times), passes the
-  third-party egress review and adds its inventory row in the same
-  change.
+  may leave, and by which route, is `kyubi-core::egress` over the
+  account's network policy, the destination class, the transport, the
+  settings in force and the stage (onboarding before an account exists,
+  or a running account). Its answer is an `EgressPermit`, which
+  `kyubi-net` requires to build or use a client. A path to the account's
+  own homeserver needs only its row in the egress inventory. A feature
+  that contacts any other host, or sends new content or metadata (EXIF,
+  file names, UI-language text, local times), passes the third-party
+  egress review before merge: off by default, through `kyubi-net` under
+  the account's policy, its own isolation token per destination over
+  Tor, a statement of what the third party learns, and its inventory row
+  ([privacy-and-security.md](../../../../docs/privacy-and-security.md#third-party-egress-review)).
 
 ## Untrusted input
 

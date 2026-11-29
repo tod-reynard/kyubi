@@ -70,8 +70,9 @@ able to see it.
 ## Directional focus comes from the layout tree
 
 GPUI has no spatial focus navigation. Zed's
-`PaneGroup::find_pane_in_direction` hit-tests pixels and is GPL. Kyubi's
-rule (**D8, accepted**): directional moves are computed by
+`PaneGroup::find_pane_in_direction` hit-tests pixels, so it is no model
+even though D21 would allow adapting it. Kyubi's rule
+(**D8, accepted**): directional moves are computed by
 `kyubi-core::layout`'s verified `focus_move` on the tree's integer
 geometry. The GPUI side is a thin handler:
 
@@ -85,7 +86,7 @@ fn focus_left(&mut self, _: &FocusLeft, window: &mut Window, cx: &mut Context<Se
                 view.focus_handle(cx).focus(window, cx);
             }
         }
-        Err(_) => {}                                  // at the edge: nothing moves
+        Err(_) => {}                                  // the core found no target: nothing moves
     }
 }
 ```
@@ -97,14 +98,19 @@ a `focus` edit in the core first.
 Under D17 (accepted) the workspace has several regions, the centre and
 three docks, each with its own tree
 ([glossary](../../../../docs/architecture.md#glossary)). `self.layout`
-above stands for the core's whole `Workspace` value. `focus_move` stays
-inside the focused group's region: at a region's edge focus does not
-move, and moving across the centre never stops in a dock. Docks are
-entered with their own bindings
+above stands for the core's whole `Workspace` value. Under D17 as
+revised, a focus move across the centre never stops in a dock, but a
+move off the centre's edge may step into the dock on that side, and a
+move off a dock's inner edge leads back to the centre. Hidden docks and
+docks with no tree are not entered, and there is no wrap. A dock is
+otherwise reached by its own keys. The edge step (the core's
+`edge_step`) and the setting `keyboard.focus_enters_docks` that turns it
+off are **proposed**
 ([Regions](../../../../docs/ui-and-keyboard.md#regions),
 [Directional focus](../../../../docs/ui-and-keyboard.md#directional-focus)).
-The handler carries out whatever edit the core returns and adds no
-fallback of its own, such as stepping into the nearest dock.
+All of it is the core's answer: the handler carries out whatever edit
+`focus_move` returns, and adds no fallback of its own, such as stepping
+into the nearest dock or wrapping around.
 
 ## Overlays and focus traps
 
@@ -157,6 +163,17 @@ An element is exported only when it has a `GlobalElementId` and a role
   `disallowed_macros` in favour of a helper that requires an ID.
 - `.accessibility_id(…)` sets the platform automation ID, which other
   processes can read. Never put an MXID, room ID or `acct-id` in it.
+  Every structural control gets one from the dotted scheme proposed in
+  [testing-and-automation.md](../../../../docs/testing-and-automation.md#what-kyubis-ui-must-do-for-automation)
+  (D19): `kyubi.region.centre`, `kyubi.dock.left`,
+  `kyubi.panel.timeline.<n>`, `kyubi.composer.input`,
+  `kyubi.palette.item.<action-name>`. IDs are unique per window and are
+  a public test contract, so renaming one is a reviewed change. Rows and
+  entries use the interned per-process keys, never a Matrix identifier.
+- Every user-facing action also has an accessibility action: palette and
+  menu entries as options or menu items with Click, panels with Focus,
+  and `aria_keyshortcuts` with the real binding. Passwords and recovery
+  keys are masked inputs that publish no value.
 - `Application::new_inaccessible` turns all of this off. Kyubi does not
   use it.
 
@@ -220,8 +237,8 @@ Core GPUI has no live-region API (no `set_live` anywhere in `gpui-pre`
 **Proposed:** until a pinned gpui-component release ships it
 ([Q66](../../../../docs/open-questions.md#waiting-on-upstream)),
 `kyubi-ui` carries its own element on the same hooks. Either write it
-independently or vendor gpui-kit's file with its notice (D3 allows
-both). Its shape:
+independently or vendor gpui-kit's file (Apache-2.0) with its notice and
+an origin comment naming the crate, commit and path (D21). Its shape:
 
 ```rust
 // Adapted from gpui-kit main, crates/component/src/live_region.rs, whose

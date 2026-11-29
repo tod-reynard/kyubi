@@ -46,9 +46,9 @@ step 2 exists, and no `cargo` or `just` command in this skill runs yet.
 Status words, defined here and used throughout:
 
 - **decided**: backed by an accepted D-record in architecture.md (D2,
-  D11, D12 and D13 are still proposed) or one of its boundaries (the one
-  network constructor, the pure verified core). Code that breaks one is
-  a defect wherever it appears.
+  D11, D12, D13, D19 and D22 are still proposed) or one of its
+  boundaries (the one network constructor, the pure verified core). Code
+  that breaks one is a defect wherever it appears.
 - **proposed**: a convention to establish with the first code (TODO.md,
   *Workspace*): the lint block, `clippy.toml`, `rustfmt.toml`, tool
   choices, recipes. Once the files exist they win over this skill; where
@@ -79,10 +79,10 @@ docs/dependencies.md. Rows are **proposed** unless tagged decided.
 | Locks and globals | `std::sync::Mutex`, `LazyLock`, `OnceLock` | parking_lot by reflex, lazy_static, once_cell |
 | Time | jiff 1.0.3 (`ZonedDateTime`) | chrono (unmaintained), humantime, `jiff::Zoned` |
 | Random | rand 0.10.4 (`RngExt`, `SysRng`) | `thread_rng`, `gen`, `OsRng` |
-| Logging | tracing 0.1.44; tracing-subscriber 0.3.23 in the bin; the core's redactor | log, env_logger, `println!` |
+| Logging | tracing 0.1.44 with written-out event names; tracing-subscriber 0.3.23 in the bin; kyubi's own JSON Lines layer and the core's redactor (D22) | log, env_logger, `println!`, tracing-subscriber's `json` feature |
 | Tests | cargo-nextest 0.9.152 plus `cargo test --doc`; proptest 1.12.0; insta 1.49.0; rstest 0.29.0; hand-written fakes (the fake `AccountHandle` boundary is decided); matrix-sdk's `MatrixMockServer` | mocks by default, golden files by hand, `assert_matches` crate |
 | Supply chain | cargo-deny 0.22.2; cargo-vet 0.10.3 before a release; `cargo::unused_dependencies` | cargo-audit (duplicate), cargo-udeps, cargo-machete |
-| Watch | bacon 3.26.0 (AGPL-3.0: a separately installed tool, never a dependency or vendored, so D3 does not apply) | cargo-watch (archived) |
+| Watch | bacon 3.26.0 (AGPL-3.0, a separately installed tool) | cargo-watch (archived) |
 
 ## Route by task
 
@@ -94,11 +94,11 @@ docs/dependencies.md. Rows are **proposed** unless tagged decided.
 | [references/libraries.md](references/libraries.md) | Choosing a crate for a domain, advisory floors, crates to avoid |
 | [references/dependencies.md](references/dependencies.md) | Adding, upgrading or removing a crate; features; pins; `deny.toml`; reading locked source; checking an API exists; recalled API forms |
 | [references/errors-and-api.md](references/errors-and-api.md) | Error types, `?`, panics, `expect` messages, signatures, generics, newtypes, conversions, ownership, visibility |
-| [references/async.md](references/async.md) | tokio tasks, account actors, channels, `select!`, intervals, locks across `.await`, blocking work, subprocesses, cancellation, async tests |
+| [references/async.md](references/async.md) | tokio tasks, account actors and their sans-IO step functions, channels, `select!`, intervals, locks across `.await`, blocking work, subprocesses, cancellation, async tests |
 | [references/testing.md](references/testing.md) | Writing or running tests of any kind, fixtures, snapshots, mock homeserver, fuzzing, Miri, coverage |
 | [references/tooling.md](references/tooling.md) | Cargo features of 1.82 to 1.100, the publish-age cooldown, `[profile.*]`, the planned `just` pipeline, CI, tool installs, build speed, rust-analyzer |
 | [references/security.md](references/security.md) | `unsafe`, secrets, the network boundary, egress, untrusted input, build scripts, supply chain |
-| [references/logging.md](references/logging.md) | `tracing` spans and events, `#[instrument]`, levels, the subscriber, panic messages |
+| [references/logging.md](references/logging.md) | `tracing` spans and events, event names, the JSON Lines layer, `kyubi logs`, `#[instrument]`, levels, the subscriber, panic messages |
 | [references/code-review.md](references/code-review.md) | Reviewing a diff or auditing a crate; reporting findings |
 | [references/windows.md](references/windows.md) | Building or scripting on Windows: MSVC, the linker, NASM, line endings, shells, paths |
 
@@ -129,8 +129,19 @@ Cross-cutting tasks load several:
    [verification.md](../../../docs/verification.md#what-is-never-verified).
    A trivially true or weakened `ensures`, or logic moved out of
    `verus!` to dodge a proof, is a defect: leave the hard proof as an
-   open, failing item and say so. Proofs: the verus skill.
-2. **The environment is the referee, never recall.** Versions, features,
+   open, failing item and say so. Verification reaches as far as Verus
+   can express and is never narrowed to save effort (D18, decided):
+   synchronous kernels on library types in shell crates are tried as
+   verified islands, and every attempt, failed or not, gets an entry in
+   [verification-ledger.md](../../../docs/verification-ledger.md) in the
+   same commit. Proofs, islands and the ledger: the verus skill.
+2. **Async shells are sans-IO** (D18, decided). Keep every `.await`,
+   task and timeout in the async code, and write the logic between two
+   awaits as a synchronous step function (state and input in, next state
+   and actions out) that the core or an island can take over. A decision
+   inside an `async fn` is a defect
+   ([async.md](references/async.md#account-actors-and-channels)).
+3. **The environment is the referee, never recall.** Versions, features,
    lint names, config keys and API shapes come from the pinned
    toolchain's docs, `Cargo.lock` and the locked source, or from the
    crates.io API before code exists
@@ -139,55 +150,60 @@ Cross-cutting tasks load several:
    is 1.0 (`ZonedDateTime`), syn is 3, toml is 1.2, chrono and bincode
    are out. A deprecated API still compiles, so a green build does not
    prove it current.
-3. **The toolchain is 1.100.0, not 1.100.1** (D1). 1.100.1 (2026-11-27)
-   fixes only a regression where valid `Iterator` impls were not
-   inferred; if you hit that, suspect the toolchain. Write
-   `channel = "1.100.0"` in `rust-toolchain.toml`: `channel = "1.100"`
-   resolves to the latest patch, 1.100.1. `rust-version = "1.100"` in
-   `Cargo.toml` is a minimum, so two parts are right there. The first
-   `cargo` command auto-installs 1.100.0 through rustup, which waits on
-   the user (Q3). Return-type notation, `try` blocks, default field
-   values, `profile.trim-paths` and `Error::sources` are not stable on
-   1.100.0
+4. **The toolchain is 1.100.0, not 1.100.1** (D1). Write
+   `channel = "1.100.0"` in `rust-toolchain.toml`; `channel = "1.100"`
+   resolves to 1.100.1 (2026-11-27). `rust-version = "1.100"` in
+   `Cargo.toml` is a minimum. Installing it waits on the user (Q3).
+   Return-type notation, `try` blocks, default field values,
+   `profile.trim-paths` and `Error::sources` are not stable on 1.100.0
    ([modern-rust.md](references/modern-rust.md#not-stable-on-11000)).
-4. **There are two workspaces**, the root and `tor/` (D5). Each needs
+5. **There are two workspaces**, the root and `tor/` (D5). Each needs
    its own cargo invocation (`-m tor/Cargo.toml`), lockfile, lint block
    and `clippy.toml`: clippy uses the first `clippy.toml` it finds and
    never merges. A root `cargo fmt` does not reach `tor/`.
-5. **Only `kyubi-net` builds a `reqwest::Client`, and only
+6. **Only `kyubi-net` builds a `reqwest::Client`, and only
    `kyubi_matrix::account::build_client` builds a `matrix_sdk::Client`**
    (decided). `matrix_sdk::Client::builder()` without `.http_client(..)`
    builds its own unproxied client; `Default::default()` builds a
    reqwest client the method list cannot see, which is why the types are
    disallowed too. Never add a third network-constructor site. Key
    sharing and the OS time zone have their own sanctioned sites
-   ([lints.md](references/lints.md#where-an-entry-is-allowed)).
-6. **Nothing leaves without review** (D16, decided). Whether a request
-   may leave, and by which route, is a `kyubi-core` decision;
-   `kyubi-net` only carries it out. A new host, new outgoing content or
-   metadata, or a socket passes the third-party egress review and adds a
-   row to the egress inventory, both in
-   [privacy-and-security.md](../../../docs/privacy-and-security.md#third-party-egress-review).
-7. **No identifiers where they do not belong** (D7). MXIDs, room IDs,
+   ([lints.md](references/lints.md#where-an-entry-is-allowed)). No
+   implicit network configuration (D20, decided): each client gets
+   exactly one `Proxy::all` (SOCKS endpoint or the user's URL) or
+   `.no_proxy()`, and nothing reads a proxy from the environment or the
+   OS ([security.md](references/security.md#the-network-boundary)).
+7. **Nothing leaves without review** (D16, decided). Whether a request
+   may leave, and by which route, is `kyubi-core::egress`, given the
+   network policy, destination class, transport, settings and stage; it
+   returns the `EgressPermit` that `kyubi-net` requires. An
+   own-homeserver path needs its inventory row. A new third-party host,
+   new outgoing content or metadata, or a socket passes the
+   [third-party egress review](../../../docs/privacy-and-security.md#third-party-egress-review)
+   (off by default, one isolation token per destination over Tor) and
+   adds its row.
+8. **No identifiers where they do not belong** (D7). MXIDs, room IDs,
    event IDs, homeserver names, tokens and message bodies never appear
    in log lines, panic or error messages, or file or keyring names.
    Fixtures use only synthetic identifiers on reserved domains, never
    ones from a real account. `#[tracing::instrument]` records every
    argument unless told otherwise: always `skip_all`. Foreign errors'
    `Display` can print identifiers. Accounts are named by `acct-id`.
-8. **Default clippy is silent on most agent defects** (proposed).
+   Each log event has a written-out `name:` that a test pins (D22,
+   proposed). Debug from the `kyubi logs` outline, and read a value only
+   by field name and with the user's permission for the task
+   ([logging.md](references/logging.md#structured-records-d22)).
+9. **Default clippy is silent on most agent defects** (proposed).
    `unwrap()`, `let _ = result`, `todo!()` and `print!` are restriction
-   lints, and `redundant_clone` is nursery. The workspace block turns
-   the useful ones on at `warn`, and CI will fail on warnings through
-   `CARGO_BUILD_WARNINGS=deny` (Cargo 1.97) once the workspace exists.
-   Never `-D warnings`: it invalidates the build cache.
-   `module_name_repetitions` moved to restriction
+   lints. The workspace block turns the useful ones on at `warn`, and CI
+   fails on warnings through `CARGO_BUILD_WARNINGS=deny` (Cargo 1.97).
+   Never `-D warnings`: it invalidates the build cache
    ([lints.md](references/lints.md)).
-9. **Suppress with `#[expect(lint, reason = "...")]`** (proposed), on
+10. **Suppress with `#[expect(lint, reason = "...")]`** (proposed), on
    the smallest item, with a reason that states a fact.
    `#[expect(clippy::x)]` is checked only under clippy, never by
    `cargo check`.
-10. **Workspace lints cannot be overridden in a member manifest,** and
+11. **Workspace lints cannot be overridden in a member manifest,** and
     `forbid` cannot be lowered. So `unsafe_code` is to be `deny`
     workspace-wide (proposed) and `#![forbid(unsafe_code)]` goes at the
     root of crates with no platform call and no `inventory`
@@ -197,41 +213,41 @@ Cross-cutting tasks load several:
     [security.md](references/security.md#the-unsafe-policy)).
     `std::env::set_var` is `unsafe` in edition 2024: pass configuration
     explicitly.
-11. **Cargo features unify across the graph.** One crate enabling
+12. **Cargo features unify across the graph.** One crate enabling
     reqwest's `system-proxy`, `native-tls` or `cookies`, or jsonschema's
     resolvers, turns it on everywhere. Run
     `cargo tree -e features -i <crate>` before touching features.
-12. **rustfmt ignores nightly options on stable with only a warning**
+13. **rustfmt ignores nightly options on stable with only a warning**
     (`imports_granularity`, `group_imports`, `wrap_comments`) and still
     exits 0, so import grouping is a hand-kept rule. rustfmt does not
     format inside `verus!`; verusfmt does, and its `--edition` defaults
     to 2021 ([style.md](references/style.md)).
-13. **Never await a tokio future on GPUI's executor.** It compiles and
+14. **Never await a tokio future on GPUI's executor.** It compiles and
     panics with "there is no reactor running". The bridge is in the gpui
     skill's `references/async-and-tokio.md`; views reach accounts only
     through `AccountHandle`.
-14. **Never hold a lock guard, `RefCell` borrow or entered span across
+15. **Never hold a lock guard, `RefCell` borrow or entered span across
     `.await`,** and do not lock inside a `match` scrutinee, whose
     temporaries live for every arm. The std `Mutex` is the default in
     async code; the guard's scope is the bug
     ([async.md](references/async.md#locks)).
-15. **Tests are evidence, not obstacles.** Never edit an assertion,
+16. **Tests are evidence, not obstacles.** Never edit an assertion,
     delete a test, add `#[ignore]` or run `cargo insta accept` to get
     green; that is a separate finding needing a stated reason. nextest
-    does not run doctests, so the proposed pipeline runs
-    `cargo test --doc` beside it. `MatrixMockServer` is behind
-    matrix-sdk's `testing` feature and not on docs.rs
+    does not run doctests, so the pipeline runs `cargo test --doc` too
     ([testing.md](references/testing.md)).
-16. **Shell scripts on Windows lie about tools and bytes.** Git Bash's
+17. **Shell scripts on Windows lie about tools and bytes.** Git Bash's
     `/usr/bin/link` shadows MSVC's `link.exe`, PowerShell's
     `Set-Content` writes CRLF into an LF tree, and
     `CARGO_BUILD_WARNINGS=deny cargo ...` is POSIX syntax
     ([windows.md](references/windows.md)).
-17. **No GPL or AGPL code** (D3). Zed's `workspace`, `ui`, `theme`,
-    `settings` and `editor` crates and the Matrix clients theGrid,
-    Huddle and Rivet are read for design only. Apache-2.0 Zed crates
-    (`gpui`, `gpui_tokio`) may be vendored with their notices.
-18. **Inside `verus!`, the Verus subset rules,** not this skill's
+18. **Licence: GPL-3.0-or-later** (D21, decided). Code from
+    GPL-3.0-or-later sources (Zed's GPL crates, theGrid, Huddle) and
+    permissive code may be adapted: keep its copyright and licence
+    notices and record its origin (crate, commit, path) in a comment at
+    the top of what you adapt. AGPL-3.0 code (Rivet) may be reused the
+    same way and keeps its AGPL notice. Never GPL-2.0-only.
+19. **Inside `verus!`, the Verus subset rules,** not this skill's
     idioms. Whether Verus accepts let chains, if-let guards, `!` in type
     position or `use<..>` is untested, and so is how clippy treats
     `verus!` code

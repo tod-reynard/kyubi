@@ -142,7 +142,8 @@ longer turns it on and it needs no allow; `redundant_clone` is
 
 ### The vendored gpui_tokio
 
-Copied from Zed and kept byte-close to upstream (D3,
+Copied from Zed with its notice and origin record, and kept byte-close
+to upstream (D21,
 [docs/dependencies.md](../../../../docs/dependencies.md)). Give it an
 empty `[lints]` table, and in its `lib.rs`:
 

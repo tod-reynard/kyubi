@@ -30,7 +30,7 @@ body and in docs/dependencies.md:
 |---|---|---|
 | Needed at all? | std ([modern-rust.md](modern-rust.md#crates-std-replaced)); crates already in `Cargo.lock` (`cargo tree -i <name>`) | A crate already in the graph beats a new one; std beats both |
 | Version and date | `https://crates.io/api/v1/crates/<name>` (`max_stable_version`, `versions[].created_at`) | The newest stable release, matching matrix-sdk's major where it has one ([libraries.md](libraries.md)) |
-| Licence | `versions[].license` | Permissive or MPL-2.0; never GPL, AGPL or LGPL (D3); final list after Q2 |
+| Licence | `versions[].license` | Compatible with kyubi's GPL-3.0-or-later (D21): permissive, MPL-2.0, GPL-3.0-or-later, AGPL-3.0; never GPL-2.0-only. D21 does not cover LGPL: ask. The allow-list is in docs/dependencies.md |
 | MSRV | `versions[].rust_version` | At or below 1.100. Absent means unknown, not "any" |
 | Advisories | RustSec (`cargo deny check advisories`, or the advisory-db repository) | No open advisory; unmaintained is a finding to state |
 | Maintenance | Release history, repository activity | A last release years ago is a finding to state, not an automatic no |
@@ -227,8 +227,8 @@ docs/dependencies.md with the file:
   `system-proxy` and `default-tls`.
 - `[licenses] private = { ignore = true }`, with `publish = false` on
   every member ([style.md](style.md#cargotoml-and-other-toml)), so
-  kyubi's own crates are not licence-checked while Q2 leaves `license`
-  unset.
+  kyubi's own crates, all `license = "GPL-3.0-or-later"` (D21), are not
+  checked against the allow-list meant for dependencies.
 
 ## Two workspaces
 
@@ -246,11 +246,14 @@ docs/dependencies.md with the file:
 
 ## Vendoring
 
-- Only Apache-2.0 or MIT code, with its licence notice beside it (D3).
+- Code under a licence D21 allows (permissive, GPL-3.0-or-later, or
+  AGPL-3.0 with its AGPL notice kept), with its licence notice beside it
+  and its origin (crate, commit, path) recorded. Never GPL-2.0-only.
   `gpui_tokio` is the planned case: copied from Zed at the commit the
   pinned `gpui-pre` snapshot names (`f126950` for 0.3.14), not from
-  `main` and not from a GPL repository that also vendored it, and
-  re-copied with every `gpui-pre` bump.
+  `main` and not from another repository that also vendored it, so the
+  origin record names the real source, and re-copied with every
+  `gpui-pre` bump.
 - Record the upstream commit at the top of the vendored crate's manifest
   and in docs/dependencies.md. List any local change in its README.
 

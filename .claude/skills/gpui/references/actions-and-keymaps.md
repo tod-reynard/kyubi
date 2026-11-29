@@ -237,8 +237,10 @@ rather than deciding from the timer alone.
 
 ## The user keymap loader
 
-GPUI has no keymap-file loader, and Zed's `keymap_file.rs` is
-GPL-3.0-or-later (D3). Kyubi writes its own; the file format is
+GPUI has no keymap-file loader. Zed's `keymap_file.rs`
+(GPL-3.0-or-later) may be adapted under D21, keeping its notices and
+recording its origin (crate, commit, path), but it is bound to Zed's
+settings crates and to GPUI at Zed's commit (Q4). Kyubi's file format is
 **proposed** in
 [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#user-keymap-files).
 Parsing JSONC, YAML and TOML belongs to `kyubi-settings`; the GPUI side

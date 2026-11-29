@@ -6,12 +6,15 @@ log line is the easiest way for an MXID, a room ID or a token to leave
 the process. Both halves are here. The design is in
 [privacy-and-security.md, logs](../../../../docs/privacy-and-security.md#logs-and-the-verified-redactor);
 the redactor in `kyubi-core` is **proposed, to be proved with Verus**,
-not yet verified. Everything else is **proposed**. Versions: tracing
+not yet verified. The record format, event names and the `kyubi logs`
+outline follow [D22](../../../../docs/architecture.md#decision-records),
+which is **proposed**, and so is everything else here. Versions: tracing
 0.1.44, tracing-subscriber 0.3.23 (crates.io API, 2026-11-28).
 
 ## Contents
 
 - [The pipeline](#the-pipeline)
+- [Structured records (D22)](#structured-records-d22)
 - [Who installs the subscriber](#who-installs-the-subscriber)
 - [Per-account spans](#per-account-spans)
 - [What a field may hold](#what-a-field-may-hold)
@@ -30,9 +33,12 @@ flowchart LR
     d["matrix-sdk, ruma, reqwest<br/>tracing events"] --> L
     g["gpui<br/>log records via LogTracer"] --> L
     h["kyubi-tor stderr"] --> L
-    L["kyubi's one formatting layer<br/>keyed-hash tags per run"] --> R["kyubi-core redactor"]
-    R --> ring["in-memory ring buffer<br/>log view"]
-    R -. "privacy.logs.to_file" .-> files["per-acct-id log files"]
+    L["kyubi's one layer<br/>keyed-hash tags per run"] --> R["kyubi-core redactor"]
+    R --> J["JSON Lines record"]
+    J --> ring["in-memory ring buffer<br/>log view, automation log tool"]
+    J -. "privacy.logs.to_file" .-> files["per-acct-id .jsonl files<br/>under &lt;cache&gt;/logs/"]
+    ring --> O["kyubi logs: outline,<br/>names and types only"]
+    files --> O
 ```
 
 - Every message and field value passes through the redactor before it is
@@ -40,11 +46,68 @@ flowchart LR
   that is a keyed hash under a key generated at startup, so lines
   correlate within a run and not across runs.
 - The default sink is an in-memory ring buffer shown in the log view.
-  `privacy.logs.to_file` (default `false`) writes one file per `acct-id`
-  plus one for the application.
+  `privacy.logs.to_file` (application scope, default `false`) also
+  writes one JSON Lines file per `acct-id` plus one for the application.
+  Nothing reaches the disk while it is `false`.
+- No setting turns the redactor off. A level filter removes records,
+  never the redaction of the ones it keeps.
 - tracing-subscriber 0.3.20 and later escape ANSI sequences in field
   values (RUSTSEC-2025-0055). **Escaping is not redaction**; the
   redactor still has to remove identifiers.
+
+## Structured records (D22)
+
+Agents debug from logs, and kyubi's logs hold identifiers and message
+metadata. Names and shapes are safe to read; values are not. D22
+separates the two
+([privacy-and-security.md](../../../../docs/privacy-and-security.md#logs-and-the-verified-redactor)).
+
+- **Written-out event names.** Every kyubi event passes a string
+  constant with the macros' `name:` argument. Without one, tracing names
+  the event `"event <file>:<line>"` (`macros.rs` in tracing 0.1.44, read
+  2026-11-29), which changes whenever code moves. The name goes into a
+  `static` callsite, so it must be a constant expression. A name never
+  carries data.
+
+  ```rust
+  // Unchecked sketch; the event name is illustrative.
+  tracing::info!(name: "sync.started", rooms = n);
+  ```
+
+  `info!`, `warn!` and the other level macros accept `name:` before
+  `target:` and `parent:` in tracing 0.1.44 (`src/macros.rs`, read
+  2026-11-29). Names such as `net.client_built` and `tor.helper_exited`
+  in the design are illustrative; the real list is written with the
+  code.
+
+- **A test pins the names.** One test holds the full list of kyubi's
+  event names with the field names each carries. Adding, renaming or
+  removing an event, or one of its fields, changes that list in the same
+  commit, so the change shows in review. The list covers the event that
+  wraps the Tor helper's stderr lines. Dependencies' events pass through
+  the same layer and redactor under whatever names they bring.
+
+- **One JSON object per line.** kyubi's own layer serializes each event
+  as JSON Lines: time (UTC), level, target, event name, the fields of
+  the spans the event is in, and the event's own fields. String values
+  go through the redactor before serialization; numbers and booleans
+  pass unchanged. tracing-subscriber's `json` feature is not used,
+  because redaction has to happen before serializing.
+
+- **Messages are static.** A message argument, when there is one, is a
+  plain string. Interpolated text is data the outline cannot separate
+  from the name; put it in a field.
+
+- **Debug by outline.** `kyubi logs` prints, for a log file or (in a
+  development build, through the automation endpoint) the running app's
+  ring buffer, each record's time, level, target, event name and the
+  names and JSON types of its fields, and never a value. Use it first:
+  it shows what happened, when and in which account's span.
+
+- **Values by name, with permission.** `kyubi logs --show FIELD` prints
+  only the named field's stored, redacted values. Run it only with the
+  user's permission for the task. The automation endpoint's log tool
+  follows the same rule (D19).
 
 ## Who installs the subscriber
 
@@ -97,12 +160,13 @@ tracker.spawn(actor.run().instrument(span));
 |---|---|
 | `acct-id`, `PanelId`, `NodeId`, interned row numbers | MXIDs, room IDs, aliases, event IDs, `mxc://` URIs, homeserver names (D7) |
 | Counts, sizes, durations, HTTP status codes, retry numbers | Access or refresh tokens, `Authorization` values, SOCKS credentials, keys, passphrases |
-| Static step names: `"sync_start"`, `"keyring_read"` | Message bodies, display names, topics, any user-written text, at any level |
+| Static step names: `step = "keyring_read"` (the event's own name goes in `name:`) | Message bodies, display names, topics, any user-written text, at any level |
 | Variants of kyubi's own error types | `to_string()` of a foreign error chain inside the message |
 
 - Structured fields, not interpolation:
-  `info!(acct = %acct_id, rooms = n, "sync started")`. Filters and the
-  redactor see fields; they cannot parse a formatted message.
+  `info!(name: "sync.started", rooms = n)` inside the account's span.
+  Filters, the redactor and the outline see fields; they cannot parse a
+  formatted message.
 - The redactor is the second line, not the first. Its proof is relative
   to the identifier grammar: an identifier split across fields,
   base64-encoded or in a format the grammar does not cover can survive.
@@ -193,6 +257,8 @@ a sentence in the report saying why not:
   applies to the current thread only: run the code on a current-thread
   runtime, or events from tokio workers escape the capture and the
   assertion passes on an empty buffer.
-- Assert on fields, not formatted strings.
+- Assert on event names and fields, not formatted strings.
+- The event-name test is updated in the same commit as the event; never
+  delete an entry to make it pass.
 - The sentinel and redactor-corpus tests are required for any change to
   the log pipeline ([testing.md](testing.md#privacy-tests)).

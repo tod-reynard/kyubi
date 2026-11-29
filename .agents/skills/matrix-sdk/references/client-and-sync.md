@@ -219,9 +219,11 @@ while let Ok(change) = changes.recv().await {
     match change {
         SessionChange::TokensRefreshed => keyring.store_session(&acct.id, client.session())?,
         SessionChange::UnknownToken(info) => {
-            // info.soft_logout selects SoftLoggedOut or SignedOut (accounts-and-crypto.md#states).
-            // Under D15 that transition is a kyubi-core decision; the design does not place it yet.
-            // The actor passes the flag to the core and publishes the state it returns.
+            // A sans-IO step (D18): convert, ask the core, carry out the answer.
+            // kyubi-core::account_state::after_unknown_token (proposed) chooses
+            // SoftLoggedOut or SignedOut; the actor never does.
+            let next = after_unknown_token(state, info.soft_logout);
+            stop_sync_and_send(); publish(next);
         }
     }
 }
@@ -401,8 +403,14 @@ async fn restored_account_reaches_syncing() {
 - `MatrixMockServer` serves plain HTTP on loopback, and
   [privacy-and-security.md](../../../../docs/privacy-and-security.md#onion-homeservers)
   accepts `http://` only for `.onion` hosts, through a `kyubi-core`
-  check. How tests pass that check is open
-  ([Q74](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+  check. The recommended design (proposed, pending
+  [Q74](../../../../docs/open-questions.md#settled-by-a-test-or-prototype);
+  D19) gives the core's account-start decision a harness allowlist of
+  scheme, host and port. Empty, as in every release build, it changes
+  nothing. Non-empty, it admits `http://` for exactly the listed
+  homeservers and refuses every other homeserver. The test passes the
+  list naming `server.uri()` directly
+  ([testing-and-automation.md](../../../../docs/testing-and-automation.md#harness-homeservers-and-the-https-rule)).
   Do not weaken the check itself to make a test pass.
 - `MockClientBuilder` (`server.client_builder()`, L224) is for tests of
   SDK behaviour in isolation, such as checking what an SDK call sends
@@ -412,6 +420,21 @@ async fn restored_account_reaches_syncing() {
   session (`test_utils/client.rs` L41–56, L130–141). Passing kyubi's
   settings through `on_builder` (L124) still skips `build_client`, so it
   does not stand in for an actor test.
+- **The E2EE exception.** The encryption mocks map a bearer token to a
+  user only for clients built with
+  `client_builder_for_crypto_end_to_end`, which returns a
+  `MockClientBuilder`; any other token hits an `expect`
+  (`src/test_utils/mocks/encryption.rs`, read 2026-11-29, per
+  testing-and-automation.md). So the T0 E2EE scenarios use
+  `MockClientBuilder` clients, and the same scenarios run through
+  `build_client` in T1a against a local homeserver. Whether restoring
+  the registered token into kyubi's client closes the gap is
+  [Q99](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
+- **Fixtures.** Identifiers are synthetic, on reserved domains, never
+  taken from a real account (D7). In automation sessions (D19, proposed)
+  credentials live in a fixture store inside the isolated data root,
+  never the OS keyring, and the `fixture_*` and `peer_*` tools refuse
+  any homeserver that is not the harness's.
 
 Tests to keep, all `#[tokio::test]` in `kyubi-matrix`, through
 `build_client`:
@@ -423,5 +446,6 @@ Tests to keep, all `#[tokio::test]` in `kyubi-matrix`, through
 - Two accounts in one process: adding the second leaves the first's
   cross-signing status and backup version unchanged
   ([accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#cross-signing-bootstrap)).
-- `TokensRefreshed` rewrites the keyring entry; `UnknownToken` moves the
-  state.
+- `TokensRefreshed` rewrites the keyring entry; `UnknownToken` passes
+  `soft_logout` and the current state to `after_unknown_token` and
+  publishes the state it returns, stopping sync and send.

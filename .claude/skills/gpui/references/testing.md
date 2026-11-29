@@ -2,8 +2,8 @@
 
 `#[gpui::test]`, `TestAppContext`, `VisualTestContext`, keystroke and
 action simulation, the deterministic clock, appearance tests, and the
-`AccountHandle` fake. Read in `gpui-pre` 0.3.14
-(`src/app/test_context.rs`, `examples/testing.rs`,
+`AccountHandle` fake, and the hooks the automation endpoint reads. Read
+in `gpui-pre` 0.3.14 (`src/app/test_context.rs`, `examples/testing.rs`,
 `gpui-pre-macros/src/gpui_macros.rs`), `gpui-component` 0.11.0 and
 `gpui-base` 0.11.0. Snippets are adapted from the cited files and are
 unchecked against a compiler. Kyubi's test plan is **proposed** in
@@ -19,6 +19,7 @@ unchecked against a compiler. Kyubi's test plan is **proposed** in
 - [The AccountHandle fake](#the-accounthandle-fake)
 - [Testing appearance following](#testing-appearance-following)
 - [Accessibility assertions](#accessibility-assertions)
+- [Snapshots and actions for automation](#snapshots-and-actions-for-automation)
 
 ## Setup
 
@@ -224,3 +225,37 @@ it from inside the crate.
   it.
 - Screen-reader behaviour is tested by hand
   ([Q11](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+
+## Snapshots and actions for automation
+
+**Proposed** with
+[D19](../../../../docs/architecture.md#decision-records) in
+[testing-and-automation.md](../../../../docs/testing-and-automation.md#the-semantic-snapshot).
+An agent drives the running app through GPUI's action registry and reads
+it through text kyubi builds from its own state, so the same hooks serve
+view tests.
+
+- **The `Snapshot` trait** lives in `kyubi-feature-api`, because feature
+  crates cannot depend on `kyubi-ui`. Each panel's view model implements
+  it and returns nodes `{ref, role, name, value?, states[], children}`.
+  The workspace walks the core's regions and trees and asks each panel.
+  The trait, the state revision (in `kyubi-ui`) and the busy counter (in
+  `kyubi-ui` and `kyubi-matrix`) exist in every build, not only behind
+  the `automation` feature; `kyubi-automation` only reads and serves
+  them.
+- **Golden snapshots run headless.** The same snapshot code runs inside
+  `TestAppContext`, so a view test asserts on the snapshot text
+  (Playwright's ARIA snapshot form, `- role "name" [attr]`) instead of
+  pixels.
+- **No identifiers in snapshots.** Snapshot text leaves the process and
+  may reach an agent's model provider. Panels report the same interned
+  keys and aliases as their element IDs, and the endpoint redacts text
+  by default (D16).
+- **Every behaviour is an action.** A test lists the action registry and
+  checks that every action is documented and buildable (D19). A
+  behaviour reachable only by mouse, or only through a handler with no
+  action, fails review.
+- **`accessibility_id`s are a contract.** The in-process accessibility
+  contract test checks, per view, that every structural control has an
+  ID, a role, an `aria_label` and its `accessibility_id`
+  ([focus-and-a11y.md](focus-and-a11y.md)).

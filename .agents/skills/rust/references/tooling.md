@@ -114,7 +114,7 @@ set shell := ["pwsh", "-NoLogo", "-NoProfile", "-Command"]
 | `deny` | `cargo deny check`, then `cargo deny --manifest-path tor/Cargo.toml check` |
 | `verify` | the `cargo verus verify` line from verification.md, with `--no-cheating` (the verus skill) |
 | `check` | `fmt-check lint test deny verify md-check skills-check` |
-| `watch` | `bacon clippy` (bacon 3.26.0, AGPL-3.0: allowed as a separately installed tool, never a dependency or vendored code, which is what D3 covers); never cargo-watch, which is archived |
+| `watch` | `bacon clippy` (bacon 3.26.0, AGPL-3.0, a separately installed tool); never cargo-watch, which is archived |
 
 Edit loop: `cargo check` (shares dependency artifacts with clippy, which
 recompiles only workspace members), then `just check` before a commit.
@@ -167,7 +167,7 @@ Pins:
 | cargo-edit | 0.13.14 | `cargo upgrade` for deliberate major bumps |
 | cargo-semver-checks | 0.51.0 | Not used: kyubi publishes no library |
 | cargo-msrv | 0.19.6 | Not used: the toolchain is pinned |
-| cargo-about | 0.9.3 (2026-10-26, MSRV 1.88) | Generates the third-party licence notices a shipped binary needs under Apache-2.0 and MIT, as Zed's `script/generate-licenses` does. Adopt with the first release build, after Q2 |
+| cargo-about | 0.9.3 (2026-10-26, MSRV 1.88) | Generates the third-party licence notices a shipped binary needs, as Zed's `script/generate-licenses` does. Adopt with the first release build (kyubi is GPL-3.0-or-later, D21) |
 | cargo-expand | 1.0.128 (2026-11-28, MSRV 1.96) | Reads the expansion of `inventory::submit!` ([Q53](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)), `#[derive(Setting)]` and other macros. Debugging only, never in CI |
 
 ## Profiles

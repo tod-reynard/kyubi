@@ -142,7 +142,7 @@ tokio also deprecated the safe `AsyncFd::new` constructors
 | `derive_builder` | Checked at runtime; last release 2024-10 | bon |
 | `native-tls`, `openssl` | A second TLS stack | rustls |
 | `ureq`, `isahc`, `surf`, `arti-ureq` | A second HTTP client; banned in `deny.toml` | reqwest through `kyubi-net` |
-| `cargo-watch` (tool) | Repository archived, last release 2024-10 | bacon (AGPL-3.0, allowed only as a separately installed tool; [tooling.md](tooling.md#the-local-pipeline)) |
+| `cargo-watch` (tool) | Repository archived, last release 2024-10 | bacon (AGPL-3.0, a separately installed tool; [tooling.md](tooling.md#the-local-pipeline)) |
 
 ## MSRV and licences
 
@@ -158,5 +158,6 @@ tokio also deprecated the safe `AsyncFd::new` constructors
   (eyeball), `CC0-1.0` (notify 9.0.0; blake3 is dual-licensed and does
   not need it), `Zlib` (foldhash), `Unicode-3.0` (ICU4X), `Unlicense`
   (jiff, dual with MIT). Each addition names its crate in a comment.
-  GPL, AGPL and LGPL are never allowed in the graph while D3 stands; the
-  final list waits on Q2.
+  Under D21 (kyubi is GPL-3.0-or-later) GPL-3.0-or-later and AGPL-3.0
+  crates may also be allowed, and GPL-2.0-only never; D21 does not cover
+  LGPL. The allow-list itself is kept in docs/dependencies.md.

@@ -68,7 +68,7 @@ Example:
 
 | Severity | Meaning |
 |---|---|
-| blocking | Correctness, data loss, a privacy or security guarantee broken (D6, D7, D14, the network boundary), a decision outside the verified core (D15), a GPL copy (D3), a D-record contradicted, a weakened test. Must change before commit |
+| blocking | Correctness, data loss, a privacy or security guarantee broken (D6, D7, D14, the network boundary), a decision outside the verified core (D15), reused code without its notices or origin record, or GPL-2.0-only code (D21), a D-record contradicted, a weakened test. Must change before commit |
 | suggestion | A better shape, with its reason |
 | nit | Style the machines did not catch. Say it once |
 
@@ -90,7 +90,12 @@ else. Default severity, then the detector.
    module without the user's review. Convenience is never the reason.
    Detector: apply the placement test in
    [architecture.md, D15](../../../../docs/architecture.md#decision-records)
-   to every new function; the trust-audit grep in verification.md.
+   to every new function; the trust-audit grep in verification.md. The
+   same holds for a decision written inside an `async fn` instead of a
+   synchronous step function, and for verification work (a component or
+   a verified island, verified or not) with no new entry in
+   [verification-ledger.md](../../../../docs/verification-ledger.md) in
+   the same commit (D18).
 2. **Tests weakened.** *Blocking.* An assertion or expected value
    changed, a test deleted, `#[ignore]` added, a snapshot accepted
    wholesale, in the same change as the implementation, without a stated
@@ -109,8 +114,10 @@ else. Default severity, then the detector.
    row and no third-party egress review in
    [privacy-and-security.md](../../../../docs/privacy-and-security.md#third-party-egress-review);
    or the route chosen in `kyubi-net` or a feature module instead of
-   taken from `kyubi-core`'s egress decision. Detector: the diff of the
-   inventory beside any new request, URL or `open_url`.
+   taken from `kyubi-core`'s egress decision and its `EgressPermit`; or
+   a proxy, resolver or route read from the environment or the OS (D20).
+   Detector: the diff of the inventory beside any new request, URL or
+   `open_url`; grep `env::var` near network code.
 6. **Identifiers in text.** *Blocking.*
    `format!("failed to join {room_id}")` in an error, log or panic;
    `#[instrument]` without `skip_all`; a derived `Debug` on a type
@@ -207,8 +214,12 @@ else. Default severity, then the detector.
   other or on `kyubi-ui` internals (architecture.md, crate map).
 - Every new egress path has its inventory row, and its route comes from
   the core (D16).
-- No code copied from a GPL or AGPL source (D3). Code that mirrors Zed's
-  `workspace` or `settings` line for line is a finding even when it
+- Code adapted from another project keeps its copyright and licence
+  notices and has a comment at its top naming its origin (crate, commit,
+  path) (D21). GPL-3.0-or-later and permissive sources are allowed, and
+  AGPL-3.0 sources keep their AGPL notice. GPL-2.0-only code is a
+  blocking finding. Code that mirrors Zed's `workspace` or `settings`
+  line for line with no origin comment is a finding even when it
   compiles.
 
 ### Correctness

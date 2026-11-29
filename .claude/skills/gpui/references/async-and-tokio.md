@@ -90,7 +90,9 @@ bridge is Zed's Apache-2.0 `gpui_tokio` crate, about 100 lines,
 published neither on crates.io nor in the `gpui-pre` family. Kyubi
 vendors it as `crates/gpui_tokio` with its licence notice (crate map in
 [architecture.md](../../../../docs/architecture.md#crate-map)). Take it
-from Zed, not from a GPL client that also vendored it.
+from Zed at the pinned commit, not from another client that also
+vendored it, so the origin record (crate, commit, path; D21) names the
+real source.
 
 At `f126950` it provides:
 

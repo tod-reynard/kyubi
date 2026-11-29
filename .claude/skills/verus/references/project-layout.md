@@ -1,8 +1,9 @@
 # How kyubi's verified crates are organised
 
-The layout of `kyubi-core` and `kyubi-socks`, the rules that keep the
-shell from undermining their proofs, and the cargo-verus commands and CI
-steps that check them. The design record is
+The layout of `kyubi-core` and `kyubi-socks` and of verified islands in
+shell crates, the rules that keep the shell from undermining their
+proofs, the ledger every attempt is recorded in, and the cargo-verus
+commands and CI steps that check them. The design record is
 [docs/verification.md](../../../../docs/verification.md); this file
 condenses the parts a change touches and links there for the rest.
 Status words follow that document: **decided** (backed by a decision
@@ -20,6 +21,9 @@ exists yet; every path below is planned.
 - [Precondition-free public API](#precondition-free-public-api)
 - [Capability tokens](#capability-tokens)
 - [Property tests live in the shell](#property-tests-live-in-the-shell)
+- [Verified islands](#verified-islands)
+- [Sans-IO step functions](#sans-io-step-functions)
+- [The verification ledger](#the-verification-ledger)
 - [Cargo.toml](#cargotoml)
 - [cargo-verus subcommands and flags](#cargo-verus-subcommands-and-flags)
 - [Verus flags kyubi uses](#verus-flags-kyubi-uses)
@@ -40,7 +44,9 @@ Both are pure: synchronous, deterministic, no I/O, no async, no GPUI,
 matrix-sdk, ruma, tokio or serde. Randomness arrives as a seed argument
 and time is never read
 ([verification.md, The two verified crates](../../../../docs/verification.md#the-two-verified-crates)).
-No other crate sets `verify = true`.
+The only other crates that set `verify = true` are shell crates that
+hold a verified island ([below](#verified-islands)), and the crate map
+marks each one in the same commit.
 
 `kyubi-core` is where logic goes by default
 ([D15](../../../../docs/architecture.md#decision-records)). A new
@@ -110,10 +116,13 @@ introduce either without a design change in verification.md.
 - Every `assume_specification`, `external_body`,
   `external_type_specification`, `axiom fn` and `assume` in the crate
   lives there and nowhere else. `--no-cheating` rejects them elsewhere.
-- Its expected content is nothing. An item added to it carries a comment
-  naming the upstream API it describes, why `vstd` does not cover it,
-  and the test that exercises it. It needs the user's review, and the
-  commit that adds it says so
+- In `kyubi-core` and `kyubi-socks` its expected content is nothing. In
+  a crate with a verified island it holds the trusted specifications of
+  the library calls the island makes ([below](#verified-islands)) and
+  nothing else. An item added to it carries a comment naming the
+  upstream API it describes, why `vstd` does not cover it, and the test
+  that exercises it. It needs the user's review, and the commit that
+  adds it says so
   ([D15](../../../../docs/architecture.md#decision-records)).
 - Trusted code must be transitively closed within its crate: every local
   item it references must also be trusted ([tcb.md][tcb]). Untrusted
@@ -213,6 +222,98 @@ Each test names the property IDs it exercises. When a test and a proof
 disagree about intent, the spec is wrong: fix it, re-prove, and keep the
 case as a fixed test. The full table is in
 [verification.md](../../../../docs/verification.md#property-tests-in-the-shell).
+
+## Verified islands
+
+**Decided** by [D18](../../../../docs/architecture.md#decision-records)
+in principle: verification reaches as far as Verus can express and is
+never narrowed to save effort, so beyond the core agents also try
+verified islands. The mechanics are **proposed** in
+[verification.md, Verified islands](../../../../docs/verification.md#verified-islands).
+
+- An island is a synchronous kernel in a shell crate whose inputs or
+  outputs are library types. Where its logic splits into a conversion
+  and a decision over plain data, the decision still goes to
+  `kyubi-core` (D15); the island is the rest. The first candidates are
+  timeline merge and local-echo reconciliation in `kyubi-matrix`, the
+  SOCKS handshake step in `kyubi-tor`, format-to-core conversions in
+  `kyubi-settings`, and attachment decision inputs in `kyubi-media`.
+- It is one module of its crate, inside `verus!{}`. The crate sets
+  `[package.metadata.verus] verify = true` and pins `vstd` exactly as
+  `kyubi-core` does. Items outside `verus!{}` are treated as external
+  automatically, so the rest of the crate builds as ordinary Rust.
+- Library types the island reads get
+  `#[verifier::external_type_specification]` (or `external_body`), and
+  library functions it calls get `assume_specification`, all in the
+  crate's `src/trusted.rs`. Each trusted item is the weakest
+  specification the proof needs; names the upstream crate, the locked
+  version and the path, and cites the source lines with the date read;
+  names the property test that checks it against the real library; is
+  reviewed by the user, with the commit saying so; and is re-read on
+  every bump of that dependency.
+- Each item is listed one line per item in
+  [verification.md, What kyubi trusts](../../../../docs/verification.md#what-kyubi-trusts)
+  and in the island's ledger entry, so every result states what it rests
+  on.
+- Public functions follow the same rules as the core: no `requires`,
+  invariants in types, capability tokens, `-V check-api-safety`.
+- An island needs its own section with numbered properties in
+  verification.md before its code lands.
+- **Failure differs from the core.** A core function that will not
+  verify stays in the core, failing, with its real `ensures`. An island
+  that will not verify is not deleted and does not block the shell: it
+  stays as ordinary tested code, its attempt goes into the ledger with
+  what stopped it, and the code is listed under its exception class. If
+  no class fits, adding one is the user's decision.
+- Whether `cargo verus verify` runs acceptably on a crate that depends
+  on matrix-sdk, arti or GPUI is part of
+  [Q50](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
+
+## Sans-IO step functions
+
+**Decided** by D18; the review rule is **proposed**
+([verification.md, Sans-IO shells](../../../../docs/verification.md#sans-io-shells)).
+Async shell code keeps every `.await`, task, timeout and I/O call. The
+logic between two awaits is a synchronous step function: the input that
+just arrived and the current state go in, the next state and the actions
+to perform come out. A step that decides over plain data is a core
+function; one that converts or works on library types is a candidate
+island; the rest is shell code tested without a network.
+`Handshake::feed` (component 7), `restart_step` (component 13) and the
+actor's `UnknownToken` step (`after_unknown_token`, component 18) are
+the existing examples. A decision written inside an `async fn` is a
+review finding.
+
+## The verification ledger
+
+**Decided** by D18.
+[verification-ledger.md](../../../../docs/verification-ledger.md) gets
+one entry for every attempt at a component or a verified island:
+verified, partly verified, not verified or abandoned. The agent that did
+the work writes it, in the same commit as the work. Entries are never
+deleted; a later attempt is a new entry that links the earlier one. The
+ledger owns the format: a `###` heading
+`YYYY-MM-DD, <component>, <outcome>`, then every field it lists, with
+"none" rather than a gap:
+
+- component and properties (attempted, proved, not proved);
+- kind (core, or island and its crate);
+- versions (Verus release, `vstd` pin, toolchain);
+- size (exec and proof lines and their ratio, counted by Verus's
+  `line_count` tool);
+- effort (sessions, wall-clock time, attempts, final verification time);
+- human help;
+- unsupported features met, and the workaround or the stop;
+- trusted assumptions added;
+- spec review;
+- upgrade breakage (dated lines appended later);
+- left unverified, by exception class;
+- notes.
+
+Record human help plainly: every skeleton, invariant or lemma a person
+wrote or corrected, and what each was. Record failures as plainly as
+successes. The figures are results, not gates: a high ratio, a long time
+or many skeletons is reported, and does not stop the work or narrow D15.
 
 ## Cargo.toml
 
