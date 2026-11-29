@@ -11,8 +11,11 @@ sentence's first word, a heading, a title) and may be "Kyubi" or "kyubi"
 elsewhere. Crate names, binaries, paths, identifiers and anything in
 code font are always lowercase: `kyubi`, `kyubi-core`.
 
-**The repository is design-only.** There is no Cargo workspace, no code
-and no build. What exists:
+**The repository holds the design and an empty workspace.** Milestone M0
+(2026-11-29) added both Cargo workspaces, every crate in the crate map
+(except the per-feature `kyubi-feature-*` crates) as an empty library
+with its planned dependencies, and the checks; no feature is implemented
+yet. What exists:
 
 | Path | What it is |
 |---|---|
@@ -23,7 +26,13 @@ and no build. What exists:
 | [docs/milestones.md](docs/milestones.md) | The order of the work: milestones M0 to M6, each with a `/goal`-ready exit condition |
 | [.claude/agents/verus-prover.md](.claude/agents/verus-prover.md) | The subagent for Verus proof work (Fable 5.2 at `xhigh`) |
 | [.agents/skills/](.agents/skills/) | Skills for agents working here (see *Skills*) |
-| `justfile` | `just fmt`, `just check` and the skill-mirror recipes |
+| `Cargo.toml`, [crates/](crates/) | The root workspace: every crate of the crate map except the two in `tor/`, and the vendored `gpui_tokio` |
+| [tor/](tor/) | The second workspace (D5): `kyubi-tor` and `kyubi-socks` |
+| `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `tor/clippy.toml`, `deny.toml`, `.cargo/config.toml` | The pinned toolchain (D1), formatter, lint, supply-chain and Cargo settings ([docs/implementation/rust.md](docs/implementation/rust.md)) |
+| `lint-canary/` | A crate outside both workspaces that clippy must reject (Q54) |
+| `REUSE.toml`, [LICENSES/](LICENSES/) | REUSE licence metadata and texts |
+| `.github/workflows/ci.yml` | CI for Windows, Linux and macOS; not yet run, as there is no remote |
+| `justfile` | The recipes below (see *Committing*) |
 | [LICENSE](LICENSE) | GPL-3.0; kyubi is GPL-3.0-or-later (D21) |
 | `.rumdl.toml` | Markdown formatting and lint settings (see *Markdown*) |
 
@@ -111,6 +120,9 @@ code that enforces them exists. Each one links to its record.
   (crate, commit, path) in a comment at the top of what you adapt. AGPL
   code (Rivet) may be reused the same way and keeps its AGPL notice.
   Never use GPL-2.0-only code.
+
+<!-- REUSE-IgnoreStart -->
+
 - **Copyright notices.** The copyright holder is "The Kyubi
   contributors". Every source file kyubi's own contributors write starts
   with the two REUSE/SPDX lines in its comment syntax:
@@ -121,6 +133,9 @@ code that enforces them exists. Each one links to its record.
   origin. Never put a person's name in a notice. Every crate's manifest
   says `license = "GPL-3.0-or-later"`, except vendored code, which keeps
   its own licence.
+
+<!-- REUSE-IgnoreEnd -->
+
 - **Logs are read by outline**
   ([D22](docs/architecture.md#decision-records), proposed). Debug from
   `kyubi logs`, which shows event names and field names and types, never
@@ -265,15 +280,22 @@ Commit your own finished work without waiting to be asked. Before every
 commit, run `just fmt`, then `just check`, and commit only when the
 check passes.
 
-- `just fmt` formats every Markdown file with rumdl and refreshes the
-  skill mirror.
-- `just check` fails on Markdown that is unformatted or breaks a lint
-  rule, and on a skill mirror that differs from its source.
+- `just fmt` formats Rust in both workspaces (verusfmt inside `verus!`,
+  rustfmt elsewhere) and every Markdown file, and refreshes the skill
+  mirror.
+- `just check` runs, in order: `md-check` (rumdl), `skills-check`,
+  `reuse` (REUSE compliance), `fmt-check`, `lint` (the lint canary, then
+  clippy and rustdoc on both workspaces with warnings denied), `deny`
+  (cargo-deny on both), `test` (nextest and doctests on both), `verify`
+  (`cargo verus verify` with `--no-cheating` and the API-safety check on
+  `kyubi-core` and `kyubi-socks`) and `erasure` (plain `cargo build` of
+  both verified crates). Each recipe also runs alone, as `just lint` and
+  so on. A cold run builds GPUI, matrix-sdk and arti, which takes
+  several tens of minutes and about 10 GB of disk.
 
-Recipes for building, testing and verifying are added with the first
-code. Do not document a recipe here before it runs. Once code exists,
-the testing layers an agent runs before committing, and how to check UI
-work against the live app with `kyubi-ctl` (D25), are in
+Do not document a recipe here before it runs. The testing layers an
+agent runs before committing, and how to check UI work against the live
+app with `kyubi-ctl` (D25), are in
 [docs/testing-and-automation.md](docs/testing-and-automation.md#what-an-agent-runs-before-committing).
 
 Commit on the branch that is checked out. Do not create, switch or
@@ -350,9 +372,10 @@ same commit.
 
 ## The toolchain
 
-The workspace will pin Rust 1.100.0, the toolchain of the pinned Verus
-release ([D1](docs/architecture.md#decision-records)). Rust 1.90 cannot
-build matrix-sdk 0.20. The development machine has the tools installed
+The workspace pins Rust 1.100.0 in `rust-toolchain.toml`, the toolchain
+of the pinned Verus release
+([D1](docs/architecture.md#decision-records)). Rust 1.90 cannot build
+matrix-sdk 0.20. The development machine has the tools installed
 ([Q3](docs/open-questions.md#for-the-user), 2026-11-29):
 
 - Rust 1.100.0 through rustup, with rustfmt and clippy;
@@ -361,12 +384,14 @@ build matrix-sdk 0.20. The development machine has the tools installed
 - cargo-deny, cargo-nextest, cargo-vet and verusfmt at the versions in
   [docs/dependencies.md](docs/dependencies.md), installed as prebuilt
   binaries with cargo-binstall;
-- the Visual Studio 2022 Build Tools with the C++ workload.
+- the Visual Studio 2022 Build Tools with the C++ workload;
+- NASM 3.02 through Scoop, for aws-lc-sys
+  ([Q29](docs/open-questions.md#for-the-user), 2026-11-29).
 
 Do not install other versions over them. Installing anything not listed
-here (a nightly toolchain, cargo-insta, cargo-fuzz, kani-verifier, NASM)
-waits on the user's go-ahead. A dependency change is one commit: the
-manifest, the lockfile and its row in
+here (a nightly toolchain, cargo-insta, cargo-fuzz, kani-verifier) waits
+on the user's go-ahead. A dependency change is one commit: the manifest,
+the lockfile and its row in
 [docs/dependencies.md](docs/dependencies.md). `[patch.crates-io]`
 entries and git dependencies need a D-record. A version bump goes
 through dependencies.md and D1 like any other dependency change.

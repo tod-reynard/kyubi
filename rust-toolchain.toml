@@ -1,0 +1,5 @@
+# The toolchain of the pinned Verus release (D1). Not 1.100.1: the Verus
+# launcher runs `rustup run 1.100.0`. tor/ inherits this file.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]

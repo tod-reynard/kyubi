@@ -10,12 +10,14 @@ verified, against which properties, with which pinned tools, how CI
 enforces it, in what order the proofs get written, and how the limits of
 verification are recorded.
 
-Status: **design only**. No proof exists yet. "Verified" has the
-glossary meaning from [architecture.md](architecture.md#glossary):
-proved by Verus against a written specification. Each design element is
-marked **decided** (backed by a decision record), **proposed** (the
-recommendation, open to revision before code depends on it) or **open**
-(a question in [open-questions.md](open-questions.md)).
+Status: the two verified crates exist, empty, since milestone M0
+(2026-11-29), and `just verify` runs the gate on both. No proof of a
+component exists yet. "Verified" has the glossary meaning from
+[architecture.md](architecture.md#glossary): proved by Verus against a
+written specification. Each design element is marked **decided** (backed
+by a decision record), **proposed** (the recommendation, open to
+revision before code depends on it) or **open** (a question in
+[open-questions.md](open-questions.md)).
 
 Every Verus code block in this document is either quoted from the
 upstream Verus repository at the pinned release commit, with a link, or
@@ -766,8 +768,10 @@ its `[package.metadata.verus]`. cargo-verus then compiles `vstd` without
 re-verifying it ([`subcommands.rs`][subcommands-rs] removes trusted
 crates from the set to verify), which avoids spending CI time re-proving
 a library that kyubi trusts anyway
-([Trusted computing base](#trusted-computing-base)). The time saved has
-not been measured.
+([Trusted computing base](#trusted-computing-base)). Measured on
+2026-11-29 (Q51): the gate on `kyubi-core` with it took 59 s, a crate
+without it re-verified `vstd` (2,354 obligations) in 3 min 26 s to 5 min
+55 s. Both verified crates set it.
 
 ### Metadata key names
 
@@ -812,11 +816,11 @@ The guide says Verus-annotated crates build with plain `cargo build`
 ([cargo_verus.md][cargo-verus-guide]). In a plain build
 `verus_builtin_macros` erases spec, proof and ghost code, and `vstd`'s
 nightly features sit behind a cfg that plain builds do not set
-([research/verus.md](research/verus.md)). This is documented, not yet
-tested for kyubi: whether `kyubi-core` builds and tests with plain
-`cargo` on 1.100.0, and how derives behave inside `verus!{}`, is
-question [Q13](open-questions.md#settled-by-a-test-or-prototype). The
-erasure job in [CI](#ci) settles it.
+([research/verus.md](research/verus.md)). Tested for kyubi on 2026-11-29
+([Q13](open-questions.md#settled-by-a-test-or-prototype)): `kyubi-core`
+and `kyubi-socks` build with plain `cargo` on 1.100.0 (`just erasure`),
+and derives inside `verus!{}` behave as Rust's. The erasure job in
+[CI](#ci) keeps checking it.
 
 Which build produces release binaries is open:
 `cargo verus build --release` compiles the verified crates in the same
@@ -855,10 +859,13 @@ been run against the full workspace graph
   in `group_vstd_default` ([`std_specs/hash.rs`][vstd-hash]). So
   `HashMap<String, V>` with the default hasher needs no assumption in
   kyubi's trusted module.
-- No `Debug`, `Display` or serde derives inside `verus!{}` until
-  [Q13](open-questions.md#settled-by-a-test-or-prototype) is answered.
-  Serialization belongs to the shell crates. Where formatting of core
-  types lives is [Q26](open-questions.md#for-the-user).
+- Derives inside `verus!{}` build, behave as Rust's and verify
+  ([Q13](open-questions.md#settled-by-a-test-or-prototype), answered
+  2026-11-29), so `Clone`, `Copy`, `PartialEq`, `Eq` and `Default` may
+  be derived (never `Clone` on a capability token). `Debug` and
+  `Display` wait on [Q26](open-questions.md#for-the-user), where
+  formatting of core types lives. Serialization belongs to the shell
+  crates.
 - No `unsafe` code, so every public function falls under the API-safety
   check: no `requires`, no `impl Trait` return, and no specs on public
   trait methods.
@@ -909,6 +916,11 @@ contain them. The declaration form is quoted from [tcb.md][tcb]:
 #[verus::trusted]
 mod trusted;
 ```
+
+In kyubi the declaration sits inside `verus! { }` at the crate root.
+Outside it, a plain `cargo build` fails with "cannot find module or
+crate `verus`", because only Verus registers that tool namespace. The
+macro accepts it in both builds (tested 2026-11-29, M0).
 
 Trusted code must be transitively closed within its crate: every local
 item it references must also be trusted, so a change to untrusted code
@@ -967,8 +979,9 @@ flags "not allowed with `--no-cheating`"), and cargo-verus passes
 ([`subcommands.rs`][subcommands-rs]). Read together,
 `cargo verus verify -- --no-cheating` would fail while processing
 `vstd`. kyubi therefore forwards Verus arguments to the root crates
-only, with `--fwd-verus-args-to roots`. This conclusion comes from
-reading the source; the first CI run confirms it
+only, with `--fwd-verus-args-to roots`. A run confirmed it on
+2026-11-29: without the flag, `vstd` fails with "`--is-vstd` is not
+allowed with `--no-cheating`"
 ([Q51](open-questions.md#settled-by-a-test-or-prototype)).
 
 ### API-safety check
@@ -3827,9 +3840,11 @@ with `verify = true`.
 `cargo verus verify --workspace` runs the whole root workspace graph,
 GPUI and matrix-sdk included, through the Verus compiler wrapper, which
 compiles unverified crates with the pinned rustc
-([research/verus.md](research/verus.md)). If that proves slow or
-fragile, the job narrows to `-p kyubi-core`, which compiles only `vstd`
-and its dependencies. Which form CI keeps is settled by the first runs
+([research/verus.md](research/verus.md)). It works but is slow: a cold
+run took 23 minutes on the development machine on 2026-11-29, against
+about a minute for `-p kyubi-core`, which compiles only `vstd` and its
+dependencies. CI therefore runs `just verify`, the `-p` form for
+`kyubi-core` and `kyubi-socks`
 ([Q50](open-questions.md#settled-by-a-test-or-prototype)).
 
 **Windows.** Rust's MSVC target needs the MSVC linker, and Git for

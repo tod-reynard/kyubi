@@ -6,6 +6,7 @@
 # Rust build output, in both workspaces.
 /target/
 /tor/target/
+/lint-canary/target/
 
 # Local secrets and scratch space.
 .env.local

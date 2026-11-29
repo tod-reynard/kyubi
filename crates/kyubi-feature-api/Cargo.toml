@@ -1,0 +1,22 @@
+[package]
+name = "kyubi-feature-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "The feature-module contract: FeatureModule, gates and registries"
+
+[lints]
+workspace = true
+
+[dependencies]
+gpui.workspace = true
+inventory.workspace = true
+kyubi-core.workspace = true
+kyubi-matrix.workspace = true
+kyubi-settings.workspace = true
+ruma.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true

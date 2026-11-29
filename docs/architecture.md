@@ -12,9 +12,13 @@ This document is the spine the other design documents hang from. Its
 crate names, glossary and decision records are the ones every other
 document uses. A change to any of them starts here.
 
-Status: **design only**. No code exists yet. Every crate, file and
-command named below is planned unless it says otherwise. Versions were
-checked on 2026-11-28 and are recorded in
+Status: **design, with an empty workspace.** Since milestone M0
+(2026-11-29) every crate in the crate map exists as an empty library
+with its dependencies, except the per-feature `kyubi-feature-*` crates,
+which arrive with their features; and `just check` builds, lints,
+verifies and audits both workspaces. No behaviour is implemented, so
+every type, function and command named below is planned unless it says
+otherwise. Versions were checked on 2026-11-28 and are recorded in
 [dependencies.md](dependencies.md).
 
 ## Contents
@@ -995,3 +999,49 @@ Reason: tests and agent sessions must never touch real accounts, keys or
 settings. A deliberate flag also gives users a portable or second
 isolated profile, without letting an environment variable plant a
 configuration on them.
+
+### D27. The licence allow-list admits every licence GPL-3.0 can absorb (accepted)
+
+The owner left the choice to the agent on 2026-11-29 (Q111): admit what
+is legally permitted, as widely as possible, so kyubi can use what it
+needs. This record fills in D21's line on `deny.toml`. `deny.toml`
+allows, beside the permissive licences the lockfiles need:
+
+- `GPL-3.0-or-later` and `GPL-3.0-only`;
+- `GPL-2.0-or-later`, taken under GPL-3.0;
+- `AGPL-3.0-or-later` and `AGPL-3.0-only` (GPLv3 section 13, as in D21);
+- `LGPL-2.1-or-later`, `LGPL-2.1-only`, `LGPL-3.0-or-later` and
+  `LGPL-3.0-only`. LGPL-2.1's section 3 lets a copy be relicensed under
+  the ordinary GPL version 2 "or a newer version" (the licence text on
+  gnu.org, read 2026-11-29), so even the `-only` form can be combined
+  with GPL-3.0;
+- `Unlicense`, a public-domain dedication with a lax fallback licence.
+  That the FSF lists it as GPL-compatible is from recall: gnu.org was
+  unreachable when this record was written (2026-11-29);
+- `MPL-2.0`, whose section 3.3 permits combination with GPL code unless
+  a file is marked "Incompatible With Secondary Licenses". cargo-deny
+  cannot see that marker, so a new MPL-2.0 crate is searched for it, as
+  dependencies.md did for eyeball.
+
+Never admitted: `GPL-2.0-only` and the deprecated `GPL-2.0`, which means
+the same (D21); and the GPL-incompatible licences, among them `OpenSSL`,
+`SSLeay`, `EPL-1.0`, `CDDL-1.0` and the original four-clause BSD.
+
+cargo-deny matches GNU identifiers exactly, so each form is listed. The
+deprecated spellings that mean an admitted form (`GPL-3.0`, "GNU General
+Public License v3.0 only"; `AGPL-3.0`; `LGPL-2.1` and `LGPL-3.0`, each
+"only"; names from the SPDX licence list's JSON, read 2026-11-29) are
+admitted by this record too. They are added to the list when a crate in
+a lockfile declares one, since no crate does yet.
+
+The consequence of an `-only` dependency: a `GPL-3.0-only`,
+`AGPL-3.0-only` or `LGPL-3.0-only` crate in a shipped binary makes that
+binary distributable under version 3 alone, although kyubi's own source
+stays GPL-3.0-or-later. A crate under AGPL brings AGPL's network clause
+with it, as D21 says. Both are recorded per crate in dependencies.md
+when such a crate first appears.
+
+Reason: every licence on the list can lawfully be combined into a
+GPL-3.0 binary. Refusing them would close off code without protecting
+anything the owner wants, and the forms that cannot be combined still
+fail the check.

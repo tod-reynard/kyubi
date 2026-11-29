@@ -1,0 +1,24 @@
+[package]
+name = "kyubi-media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Attachment processing: decoding, metadata stripping, re-encoding, thumbnails"
+
+[lints]
+workspace = true
+
+[dependencies]
+blurhash.workspace = true
+image.workspace = true
+img-parts.workspace = true
+kyubi-core.workspace = true
+lofty.workspace = true
+lopdf.workspace = true
+moxcms.workspace = true
+nom-exif.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+zip.workspace = true

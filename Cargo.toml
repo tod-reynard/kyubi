@@ -1,0 +1,207 @@
+# Kyubi's root workspace: every crate under crates/. The Tor helper and
+# kyubi-socks live in tor/, a second workspace (D5 in docs/architecture.md).
+# Versions and features follow docs/dependencies.md, which records each one.
+
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# Only shipping crates. The dev-only crates (kyubi-automation,
+# kyubi-automation-proto, kyubi-ctl, kyubi-e2e-peer, kyubi-e2e) are built
+# with --workspace or -p, never by a bare `cargo build`.
+default-members = [
+  "crates/gpui_tokio",
+  "crates/kyubi",
+  "crates/kyubi-core",
+  "crates/kyubi-feature-api",
+  "crates/kyubi-matrix",
+  "crates/kyubi-media",
+  "crates/kyubi-net",
+  "crates/kyubi-settings",
+  "crates/kyubi-settings-macros",
+  "crates/kyubi-ui",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+# Kyubi's own crates.
+gpui_tokio = { path = "crates/gpui_tokio" }
+kyubi-automation = { path = "crates/kyubi-automation" }
+kyubi-automation-proto = { path = "crates/kyubi-automation-proto" }
+kyubi-core = { path = "crates/kyubi-core" }
+kyubi-e2e-peer = { path = "crates/kyubi-e2e-peer" }
+kyubi-feature-api = { path = "crates/kyubi-feature-api" }
+kyubi-matrix = { path = "crates/kyubi-matrix" }
+kyubi-media = { path = "crates/kyubi-media" }
+kyubi-net = { path = "crates/kyubi-net" }
+kyubi-settings = { path = "crates/kyubi-settings" }
+kyubi-settings-macros = { path = "crates/kyubi-settings-macros" }
+kyubi-ui = { path = "crates/kyubi-ui" }
+
+# Verus (D1). The same exact pin as tor/Cargo.toml.
+vstd = "=0.0.0-2026-11-22-0344"
+
+# GPUI: one snapshot, pinned exactly as gpui-component pins it (D2).
+gpui = { package = "gpui-pre", version = "=0.3.14" }
+gpui-pre-platform = { version = "=0.3.14", features = ["font-kit", "wayland", "x11"] }
+gpui_util = { package = "gpui-pre-util", version = "=0.3.14" }
+gpui-component = "=0.11.0"
+gpui-base = "=0.11.0"
+
+# The Matrix stack (D4).
+matrix-sdk = { version = "0.20.0", features = ["bundled-sqlite", "qrcode", "sso-login"] }
+matrix-sdk-base = "0.20.0"
+matrix-sdk-test = "0.20.0"
+matrix-sdk-ui = { version = "0.20.0", features = ["experimental-search"] }
+ruma = "0.18.0"
+eyeball = "0.8.8"
+eyeball-im = "0.9.1"
+tokio = "1.54.1"
+
+# HTTP, in kyubi-net only. No system-proxy, no native TLS (D20).
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "socks", "http2", "gzip", "stream"] }
+
+# Settings.
+inventory = "0.3.25"
+jsonc-parser = { version = "0.34.0", features = ["cst"] }
+# No resolve-http or resolve-file: a $ref never reaches the network or the disk.
+jsonschema = { version = "0.63.2", default-features = false }
+miette = "7.6.0"
+notify = "9.0.0"
+notify-debouncer-full = "0.8.0"
+proc-macro2 = "1.0.107"
+quote = "1.0.47"
+schemars = "1.2.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde-saphyr = "2.2.0"
+serde_json = "1.0.154"
+serde_path_to_error = "0.1.20"
+syn = "3.0.10"
+toml_edit = "0.25.21"
+yaml-edit = "0.3.6"
+
+# Attachments.
+blurhash = "0.2.3"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+img-parts = "0.4.2"
+lofty = "0.25.5"
+lopdf = { version = "0.47.0", default-features = false }
+moxcms = "0.8.1"
+nom-exif = "3.8.0"
+zip = { version = "9.9.0", default-features = false }
+
+# Keys, secrets and the keyring (D14).
+apple-native-keyring-store = { version = "1.0.3", default-features = false, features = ["keychain"] }
+argon2 = "0.6.0"
+chacha20poly1305 = "0.11.0"
+keyring-core = "1.1.0"
+secrecy = "0.10.3"
+uuid = { version = "1.29.3", features = ["v4"] }
+windows-native-keyring-store = "1.1.0"
+zbus-secret-service-keyring-store = { version = "1.0.1", features = ["rt-tokio-crypto-rust"] }
+zeroize = "1.9.2"
+
+# Errors, logging, directories.
+anyhow = "1.0.105"
+directories = "6.0.0"
+thiserror = "2.0.21"
+tracing = "0.1.44"
+tracing-subscriber = "0.3.23"
+
+# Dev-only crates: automation and end-to-end tests (D25).
+clap = { version = "4.6.10", features = ["derive"] }
+interprocess = { version = "2.4.10", features = ["tokio"] }
+xa11y = "0.16.2"
+
+[workspace.lints.rust]
+rust_2018_idioms = { level = "warn", priority = -1 }  # elided_lifetimes_in_paths and friends
+unsafe_code = "deny"                 # not forbid: crates raise it at their root (docs/implementation/rust.md)
+unsafe_op_in_unsafe_fn = "deny"      # warn by default in edition 2024; raised
+unreachable_pub = "warn"             # pub(crate) unless it is the crate's API
+unnameable_types = "warn"            # a pub type reachable only through a private path
+let_underscore_drop = "warn"         # `let _ = guard;` drops at once
+unused_qualifications = "warn"
+unused_lifetimes = "warn"
+redundant_lifetimes = "warn"
+unused_macro_rules = "warn"
+trivial_numeric_casts = "warn"
+non_ascii_idents = "deny"            # homoglyph identifiers in security code
+closure_returning_async_block = "warn"  # write `async || {}`, an async closure
+# Verus sets cfg(verus_only) while verifying; kyubi-core is in this workspace.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_only)"] }
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+bare_urls = "warn"
+unescaped_backticks = "warn"
+
+[workspace.lints.cargo]
+unused_dependencies = "warn"         # the 1.100 default, stated so it is visible
+
+[workspace.lints.clippy]
+# Default groups (correctness deny; suspicious, style, complexity, perf warn) stay on.
+pedantic = { level = "warn", priority = -1 }
+# Pedantic lints that cost more than they catch in an unpublished application:
+must_use_candidate = "allow"         # #[must_use] is placed by judgement
+missing_errors_doc = "allow"         # re-enabled in source for kyubi-core and kyubi-feature-api
+missing_panics_doc = "allow"
+similar_names = "allow"
+too_many_lines = "allow"
+struct_excessive_bools = "allow"     # settings structs are bool-heavy by design
+struct_field_names = "allow"
+# Restriction lints, cherry-picked (never the whole group):
+allow_attributes = "warn"            # outer #[allow] becomes #[expect]
+allow_attributes_without_reason = "warn"
+unwrap_used = "warn"
+unwrap_in_result = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"                # diagnostics go through tracing and the redactor
+print_stderr = "warn"
+exit = "warn"                        # std::process::exit outside main
+string_slice = "warn"                # &s[..n] on Matrix text panics inside a character
+mem_forget = "warn"
+let_underscore_must_use = "warn"     # with unused_result_ok: no silent discards
+unused_result_ok = "warn"
+map_err_ignore = "warn"              # map_err(|_| ..) loses the cause
+assertions_on_result_states = "warn"
+cfg_not_test = "warn"                # no #[cfg(not(test))] hiding behaviour from tests
+undocumented_unsafe_blocks = "warn"
+multiple_unsafe_ops_per_block = "warn"
+unnecessary_safety_comment = "warn"
+clone_on_ref_ptr = "warn"            # Arc::clone(&x), so a refcount bump reads as one
+mod_module_files = "warn"            # foo.rs plus foo/, never mod.rs
+error_impl_error = "warn"            # error types are named for their operation, not `Error`
+str_to_string = "warn"               # "x".to_owned(), not "x".to_string()
+
+[profile.release]
+debug = "line-tables-only"   # symbolized crash backtraces for the local crash report
+lto = "thin"
+codegen-units = 1
+# panic stays "unwind": account actors are supervised through JoinError. Never "abort".
+# Overflow panics in release too: a missed checked_* in shell code then stops one
+# supervised task visibly instead of wrapping into a wrong size or index.
+# kyubi-core's arithmetic is proved not to overflow either way.
+overflow-checks = true
+
+# Line tables for kyubi's own crates and no debug info for dependencies, as the
+# Cargo book's "Optimizing Build Performance" chapter suggests. With GPUI and
+# matrix-sdk in the graph, full debug info makes a dev target several times
+# larger and slower to link on MSVC.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.package]
+taffy = { opt-level = 3 }    # GPUI layout (a gpui-pre 0.3.14 dependency); Zed does the same
+resvg = { opt-level = 3 }

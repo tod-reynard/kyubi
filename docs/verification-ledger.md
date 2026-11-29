@@ -58,3 +58,12 @@ fields, writing "none" rather than leaving one out:
 
 No entries yet. The first planned entry is the workspace layout
 (TODO.md, *Verified core*).
+
+Milestone M0 (2026-11-29) attempted no component, so it adds no entry.
+It ran the gate (`--no-cheating`, `-V check-api-safety`) on the empty
+`kyubi-core` and `kyubi-socks`, and on a temporary probe module in
+`kyubi-core` that tested derives and lints inside `verus!` (4 verified,
+not committed). The model was `claude-opus-5-5` in Claude Code, and the
+verus-prover subagent was not used, since there was no proof to write.
+The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
+[open-questions.md](open-questions.md#settled-by-a-test-or-prototype).

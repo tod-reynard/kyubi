@@ -1,0 +1,113 @@
+# Kyubi's second workspace: the Tor helper and its verified SOCKS5 parser
+# (D5 in docs/architecture.md). arti-client and matrix-sdk link incompatible
+# libsqlite3-sys versions, so they never share a graph. The toolchain comes from
+# the repository root's rust-toolchain.toml; there is none here.
+
+[workspace]
+resolver = "3"
+members = ["kyubi-tor", "kyubi-socks"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+kyubi-socks = { path = "kyubi-socks" }
+
+# Verus (D1). The same exact pin as the root Cargo.toml.
+vstd = "=0.0.0-2026-11-22-0344"
+
+# rustls is the one TLS stack: no native-tls (docs/dependencies.md, tor/).
+arti-client = { version = "0.48.0", default-features = false, features = [
+  "tokio",
+  "rustls",
+  "compression",
+  "onion-service-client",
+  "vanguards",
+  "static-sqlite",
+  "bridge-client",
+  "pt-client",
+] }
+rustls = "0.23.46"
+tokio = "1.54.1"
+
+anyhow = "1.0.105"
+secrecy = "0.10.3"
+tracing = "0.1.44"
+tracing-subscriber = "0.3.23"
+zeroize = "1.9.2"
+
+# The lint block repeats the root's: workspace lints do not cross workspaces.
+[workspace.lints.rust]
+rust_2018_idioms = { level = "warn", priority = -1 }  # elided_lifetimes_in_paths and friends
+unsafe_code = "deny"                 # not forbid: crates raise it at their root (docs/implementation/rust.md)
+unsafe_op_in_unsafe_fn = "deny"      # warn by default in edition 2024; raised
+unreachable_pub = "warn"             # pub(crate) unless it is the crate's API
+unnameable_types = "warn"            # a pub type reachable only through a private path
+let_underscore_drop = "warn"         # `let _ = guard;` drops at once
+unused_qualifications = "warn"
+unused_lifetimes = "warn"
+redundant_lifetimes = "warn"
+unused_macro_rules = "warn"
+trivial_numeric_casts = "warn"
+non_ascii_idents = "deny"            # homoglyph identifiers in security code
+closure_returning_async_block = "warn"  # write `async || {}`, an async closure
+# Verus sets cfg(verus_only) while verifying; kyubi-socks is in this workspace.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_only)"] }
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+bare_urls = "warn"
+unescaped_backticks = "warn"
+
+[workspace.lints.cargo]
+unused_dependencies = "warn"         # the 1.100 default, stated so it is visible
+
+[workspace.lints.clippy]
+# Default groups (correctness deny; suspicious, style, complexity, perf warn) stay on.
+pedantic = { level = "warn", priority = -1 }
+# Pedantic lints that cost more than they catch in an unpublished application:
+must_use_candidate = "allow"         # #[must_use] is placed by judgement
+missing_errors_doc = "allow"         # re-enabled in source for kyubi-socks
+missing_panics_doc = "allow"
+similar_names = "allow"
+too_many_lines = "allow"
+struct_excessive_bools = "allow"     # settings structs are bool-heavy by design
+struct_field_names = "allow"
+# Restriction lints, cherry-picked (never the whole group):
+allow_attributes = "warn"            # outer #[allow] becomes #[expect]
+allow_attributes_without_reason = "warn"
+unwrap_used = "warn"
+unwrap_in_result = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"                # diagnostics go through tracing and the redactor
+print_stderr = "warn"
+exit = "warn"                        # std::process::exit outside main
+string_slice = "warn"                # &s[..n] on Matrix text panics inside a character
+mem_forget = "warn"
+let_underscore_must_use = "warn"     # with unused_result_ok: no silent discards
+unused_result_ok = "warn"
+map_err_ignore = "warn"              # map_err(|_| ..) loses the cause
+assertions_on_result_states = "warn"
+cfg_not_test = "warn"                # no #[cfg(not(test))] hiding behaviour from tests
+undocumented_unsafe_blocks = "warn"
+multiple_unsafe_ops_per_block = "warn"
+unnecessary_safety_comment = "warn"
+clone_on_ref_ptr = "warn"            # Arc::clone(&x), so a refcount bump reads as one
+mod_module_files = "warn"            # foo.rs plus foo/, never mod.rs
+error_impl_error = "warn"            # error types are named for their operation, not `Error`
+str_to_string = "warn"               # "x".to_owned(), not "x".to_string()
+
+[profile.release]
+debug = "line-tables-only"   # symbolized crash backtraces
+lto = "thin"
+codegen-units = 1
+# panic stays "unwind", as in the root workspace.
+overflow-checks = true       # as in the root workspace, and for the same reason

@@ -16,11 +16,14 @@ This file restates neither at length. It links them and states only what
 an implementer needs. Where this file and verification.md disagree,
 verification.md decides, and this file is fixed in the same commit.
 
-Status: **design only**. No code exists yet, and every crate path, file
-and command below is planned and has not been run against a kyubi crate.
-Status words follow [AGENTS.md](../../AGENTS.md#changing-the-design):
-**decided** is backed by an accepted D-record, **proposed** is a
-recommendation not yet depended on, **open** has a Q-number.
+Status: `kyubi-core` and `kyubi-socks` exist since milestone M0
+(2026-11-29), each with its empty trusted module and no component yet.
+The gate command, the erasure build and `cargo verus fmt` have run
+against both (`just verify`, `just erasure`, `just fmt-check`). The
+component work below is still planned. Status words follow
+[AGENTS.md](../../AGENTS.md#changing-the-design): **decided** is backed
+by an accepted D-record, **proposed** is a recommendation not yet
+depended on, **open** has a Q-number.
 
 ## Contents
 
@@ -146,7 +149,11 @@ From
   rejects any other occurrence (**proposed**,
   [The `verus_only` cfg](../verification.md#the-verus_only-cfg)).
 - The trusted module is `src/trusted.rs`, declared at the crate root
-  with `#[verus::trusted] mod trusted;` (**proposed**,
+  with `#[verus::trusted] mod trusted;` *inside* `verus! { }`. Outside
+  the macro a plain `cargo build` fails with "cannot find module or
+  crate `verus`", because only Verus registers that tool namespace;
+  inside it the macro handles the attribute in both builds (tested
+  2026-11-29) (**proposed**,
   [One trusted module per verified crate](../verification.md#one-trusted-module-per-verified-crate)).
   Its expected content in `kyubi-core` and `kyubi-socks` is nothing. If
   a real need appears there, such as a `std` method `vstd` does not
@@ -253,10 +260,15 @@ path
   assumption; a custom key type would need one in `src/trusted.rs`,
   which is expected to stay empty, so use the key types `vstd` covers or
   a `Vec`-backed map.
-- No `Debug`, `Display` or serde derives inside `verus!{}` until
-  [Q13](../open-questions.md#settled-by-a-test-or-prototype) settles how
-  derives behave there. Where formatting of core types lives is
-  [Q26](../open-questions.md#for-the-user).
+- Derives inside `verus!{}` work: `Debug`, `Clone`, `Copy`, `PartialEq`,
+  `Eq` and `Default` build, behave as Rust's and verify
+  ([Q13](../open-questions.md#settled-by-a-test-or-prototype), answered
+  2026-11-29). `Clone`, `Copy`, `PartialEq`, `Eq` and `Default` may be
+  derived where a type needs them, though never `Clone` on a capability
+  token. `Debug` and `Display` wait on
+  [Q26](../open-questions.md#for-the-user), where formatting of core
+  types lives, and serde is out because the core depends on `vstd`
+  alone.
 
 ## Commands
 
@@ -288,21 +300,27 @@ cargo verus verify --workspace --fwd-verus-args-to roots --check-toolchain -- --
 cargo verus verify --manifest-path tor/Cargo.toml --workspace --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
 ```
 
-Whether CI keeps `--workspace`, which runs the whole root graph (GPUI
-and matrix-sdk included) through the Verus wrapper, or narrows to
-`-p kyubi-core` is
-[Q50](../open-questions.md#settled-by-a-test-or-prototype).
-`--fwd-verus-args-to roots` is there because `--no-cheating` rejects the
-`--is-vstd` that `vstd` receives; that is read from source and not yet
-confirmed by a run
-([Q51](../open-questions.md#settled-by-a-test-or-prototype)).
+The `--workspace` form works through the whole root graph (GPUI and
+matrix-sdk included) but took 23 minutes cold, so CI narrows to the `-p`
+gate form above through `just verify`
+([Q50](../open-questions.md#settled-by-a-test-or-prototype),
+2026-11-29). `--fwd-verus-args-to roots` is there because
+`--no-cheating` rejects the `--is-vstd` that `vstd` receives: without it
+the run fails with "`--is-vstd` is not allowed with `--no-cheating`"
+(confirmed by a run,
+[Q51](../open-questions.md#settled-by-a-test-or-prototype),
+2026-11-29). `just verify` runs the `-p` gate form for both crates, with
+`--check-toolchain` and `CARGO_BUILD_WARNINGS=warn`, because under Verus
+`missing_docs` fires on the methods `verus!` adds to `pub` enums
+([Q56](../open-questions.md#settled-by-a-test-or-prototype)).
 
 **Erasure.** Plain `cargo build` and `cargo test` of both workspaces on
-1.100.0, with no Verus on `PATH` (the `erasure` job). A scratch crate
-built and tested this way on Windows (MSVC) on 2026-11-29; derives
-inside `verus!{}` are still open
-([Q13](../open-questions.md#settled-by-a-test-or-prototype)). Which
-build produces release binaries is
+1.100.0, with no Verus on `PATH` (the `erasure` job; `just erasure`
+builds both verified crates). Derives inside `verus!{}` (`Debug`,
+`Clone`, `Copy`, `PartialEq`, `Eq`, `Default`) build, behave as Rust's
+and verify under `--no-cheating`
+([Q13](../open-questions.md#settled-by-a-test-or-prototype), answered
+2026-11-29). Which build produces release binaries is
 [Q50](../open-questions.md#settled-by-a-test-or-prototype).
 
 **Format.** `cargo verus fmt` in each workspace, with verusfmt 0.7.4 on
@@ -313,9 +331,9 @@ build produces release binaries is
 the MSVC tools ahead of Git's `/usr/bin` on `PATH`
 ([verification.md, CI](../verification.md#ci)).
 
-These are not `just` recipes yet. Recipes are added with the first code,
-as [AGENTS.md](../../AGENTS.md#committing) says, and the full pre-commit
-gate is in
+The gate, erasure and format commands are `just verify`, `just erasure`
+and `just fmt-check`, part of `just check`. The full pre-commit gate is
+in
 [testing-and-automation.md](../testing-and-automation.md#what-an-agent-runs-before-committing).
 
 ## Limits and attributes
@@ -433,7 +451,7 @@ skill's own gotchas cover Verus in general.
    ([D5](../architecture.md#decision-records)).
 2. **`--no-cheating` needs `--fwd-verus-args-to roots`.** Without it the
    flag is forwarded to `vstd`, which is passed `--is-vstd`, and the run
-   is expected to fail
+   fails (confirmed 2026-11-29)
    ([No-cheating mode](../verification.md#no-cheating-mode),
    [Q51](../open-questions.md#settled-by-a-test-or-prototype)).
 3. **No `integer_ring`.** Singular is not part of kyubi's toolchain, so

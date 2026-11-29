@@ -6,16 +6,25 @@ features are enabled, and why. Other documents quote versions from here.
 When this document and another one disagree on a version, this one is
 corrected first and the other follows.
 
-Status: **design only**. No `Cargo.toml` or `Cargo.lock` exists yet.
-Every version below was read from the crates.io API, the Rust channel
-manifests or the upstream repository on **2026-11-28**, unless the row
-says it comes from a research record made the same day or gives a later
-date. The rows for `kyubi-media`, the dev-only crates, `mockall`,
-`matrix-sdk-base` as a direct dependency, tracing-subscriber's feature
-table, `rstest` and the cargo-deny licence and ban additions were read
-on **2026-11-29**. A row is a plan, not a lock: the first `Cargo.lock`
-replaces the "version" column as the source of truth, and this document
-then records the reasons for each pin.
+Status: **in the manifests** since milestone M0 (2026-11-29). Both
+workspaces exist, and every crate in the crate map (no `kyubi-feature-*`
+module yet) is an empty library that declares the dependencies the
+tables below give it, with `use dep as _;` lines so
+`cargo::unused_dependencies` sees them used. The two `Cargo.lock` files
+are now the source of truth for versions
+([The first lockfiles](#the-first-lockfiles)). Candidates that wait on a
+question are not declared: the EXIF re-parser (Q112), `windows` or
+`windows-sys` (Q28), `xcap`, `fast-socks5`, `mockall` and the test-only
+crates no test uses yet (`proptest`, `insta`, `rstest`). Every version
+below was read from the crates.io API, the Rust channel manifests or the
+upstream repository on **2026-11-28**, unless the row says it comes from
+a research record made the same day or gives a later date. The rows for
+`kyubi-media`, the dev-only crates, `mockall`, `matrix-sdk-base` as a
+direct dependency, tracing-subscriber's feature table, `rstest` and the
+cargo-deny licence and ban additions were read on **2026-11-29**. A row
+is a plan, not a lock: the first `Cargo.lock` replaces the "version"
+column as the source of truth, and this document then records the
+reasons for each pin.
 
 Evidence labels in the tables:
 
@@ -62,6 +71,7 @@ open to revision before code depends on it) or **open**.
 - [Supply-chain policy](#supply-chain-policy)
   - [Lockfiles and pins](#lockfiles-and-pins)
   - [cargo-deny](#cargo-deny)
+  - [The first lockfiles](#the-first-lockfiles)
   - [gpui-pre snapshots: commit checks](#gpui-pre-snapshots-commit-checks)
   - [Feature-unification audits](#feature-unification-audits)
   - [Bump cadence](#bump-cadence)
@@ -90,11 +100,12 @@ environment variables. CI installs its own tools
 | cargo-vet | 0.10.3 | cargo-binstall, prebuilt binary | |
 | verusfmt | 0.7.4 | cargo-binstall, prebuilt binary | |
 | Visual Studio 2022 Build Tools | 17.14 (winget package `Microsoft.VisualStudio.2022.BuildTools`) | winget, with the C++ workload | provides `link.exe` and the C compiler ([Windows](#windows-msvc-build-tools-and-native-code)) |
+| NASM | 3.02 (`nasm -v`: "NASM version 3.02 compiled on Jun 28 2026") | Scoop, `main` bucket, on 2026-11-29 ([Q29](open-questions.md#for-the-user)) | assembles aws-lc-sys's x86-64 code ([Windows](#windows-msvc-build-tools-and-native-code)) |
 
-Not installed: a nightly toolchain, cargo-fuzz, cargo-insta,
-kani-verifier and NASM ([Q29](open-questions.md#for-the-user)). Each
-still needs the user's go-ahead. Q3's record says cargo-binstall fetched
-the four Cargo tools as prebuilt binaries, so none was compiled locally.
+Not installed: a nightly toolchain, cargo-fuzz, cargo-insta and
+kani-verifier. Each still needs the user's go-ahead. Q3's record says
+cargo-binstall fetched the four Cargo tools as prebuilt binaries, so
+none was compiled locally.
 
 ### Rust
 
@@ -180,9 +191,11 @@ from the same install:
 | arti's `compression` | `tor-dirmgr/compression` | C compiler | [research/tor-privacy.md](research/tor-privacy.md#27-storage-windows-size) (R) |
 | Windows application manifest | `gpui-pre`'s default `windows-manifest` feature, which pulls `embed-resource` | resource compiler from the Windows SDK (inferred) | API for the feature; the requirement is inferred |
 
-**NASM** (**open**, [Q29](open-questions.md#for-the-user)). aws-lc-sys
-assembles its x86-64 code with NASM when NASM is on `PATH`. Without
-NASM, it uses object files that upstream checks into its repository, if
+**NASM** (**decided** by the user,
+[Q29](open-questions.md#for-the-user), 2026-11-29: NASM is installed and
+the prebuilt objects are not used). aws-lc-sys assembles its x86-64 code
+with NASM when NASM is on `PATH`. Without NASM, it uses object files
+that upstream checks into its repository, if
 `AWS_LC_SYS_PREBUILT_NASM=1` is set or the `prebuilt-nasm` feature is
 enabled. That feature exists on both `aws-lc-sys` 0.47.0 and `aws-lc-rs`
 1.19.0 (API). Upstream's CI checks that the checked-in objects match
@@ -1002,16 +1015,20 @@ against 0.22.2's behaviour when it is written.
 [Q2](open-questions.md#for-the-user)): kyubi is GPL-3.0-or-later; GPL
 and AGPL code may be reused with notices and a recorded origin;
 GPL-2.0-only code is never used; permissive licences are used as before.
-The allow-list below is **provisional**. It covers kyubi's own licence,
-the licences D21 admits, and the licences found in the tables above. The
-first real `Cargo.lock` will show transitive licences this document has
-not seen, and each addition is reviewed against D21.
+The allow-list below was **provisional**; D27 (2026-11-29, Q111) fixed
+the GNU forms, and the first lockfiles added the permissive ones
+([The first lockfiles](#the-first-lockfiles)). It covers kyubi's own
+licence, the licences D21 admits, and the licences found in the tables
+above. The first real `Cargo.lock` will show transitive licences this
+document has not seen, and each addition is reviewed against D21.
 
 | SPDX identifier | Needed by (examples from this document) |
 |---|---|
 | `GPL-3.0-or-later` | kyubi's own crates, which set `license = "GPL-3.0-or-later"` through `[workspace.package]`, and dependencies under the same licence (D21). The vendored `gpui_tokio` keeps upstream's `Apache-2.0` ([gpui\_tokio](#gpui_tokio-vendored)) |
-| `AGPL-3.0-only`, `AGPL-3.0-or-later` | D21 admits AGPL-3.0 code, such as Rivet's. No crate in the tables needs either yet |
-| `LGPL-2.1-or-later`, `LGPL-3.0-or-later` | only when a crate in the lockfile declares one, each with the crate named in a comment. None in the tables does |
+| `GPL-3.0-only`, `GPL-2.0-or-later` | D27. No crate in the first lockfiles needs either |
+| `AGPL-3.0-only`, `AGPL-3.0-or-later` | D21 admits AGPL-3.0 code, such as Rivet's; D27 lists both. No crate in the first lockfiles needs either |
+| `LGPL-2.1-or-later`, `LGPL-2.1-only`, `LGPL-3.0-or-later`, `LGPL-3.0-only` | D27. `r-efi` is `MIT OR Apache-2.0 OR LGPL-2.1-or-later` and passes through MIT |
+| `Unlicense` | `async_executors` in `tor/` (D27) |
 | `Apache-2.0`, `MIT` | most crates |
 | `ISC` | `aws-lc-rs` (`ISC AND (Apache-2.0 OR ISC)`), `aws-lc-sys` |
 | `BSD-3-Clause` | `aws-lc-sys`, whose expression is `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)` (API). Its OR groups are satisfied by `Apache-2.0` or `ISC` |
@@ -1036,14 +1053,10 @@ listed, and the forms D21 excludes need no deny rule:
 - `GPL-2.0-only` and the deprecated `GPL-2.0` are never listed, so a
   crate under either fails the check. This is D21's GPL-2.0-only rule
   enforced at the dependency level.
-- `GPL-2.0-or-later` is not listed yet. A crate under it can be taken
-  under GPL-3.0-or-later, but D21 does not name it, so the first such
-  crate is a review, not an automatic pass.
-- `GPL-3.0-only` and the deprecated `GPL-3.0` and `AGPL-3.0` are not
-  listed either. D21 admits AGPL-3.0 code, and a crate that declares the
-  deprecated `AGPL-3.0` would need that exact string added; D21 does not
-  mention GPL-3.0-only. Each is added when a crate needs it, with the
-  crate named.
+- `GPL-2.0-or-later`, `GPL-3.0-only`, `AGPL-3.0-only` and the LGPL forms
+  are listed, by D27. The deprecated `GPL-3.0`, `AGPL-3.0`, `LGPL-2.1`
+  and `LGPL-3.0` are admitted by D27 and added when a crate declares
+  one.
 - The licence check reads a crate's manifest and licence files, not what
   it links. A C library that a `-sys` crate links, such as libheif under
   Q106, is reviewed by hand.
@@ -1114,10 +1127,11 @@ allow-list: a crate in either graph that declares one fails the check.
   ([Rust](#rust)). The entry is the machine check for the skill's "std
   first" rule.
 
-- Whether to add a `[bans.build]` allowlist of the crates permitted to
-  run build scripts (`aws-lc-sys` and `libsqlite3-sys` are known) is
-  [Q57](open-questions.md#settled-by-a-test-or-prototype), decided once
-  the first lockfile exists.
+- `[bans.build]` lists every crate allowed to run a build script (134,
+  from the first lockfiles) and sets `executables = "deny"`
+  ([Q57](open-questions.md#settled-by-a-test-or-prototype), answered
+  2026-11-29). A dependency change that adds a build script fails
+  `just deny` until the crate is reviewed and added.
 
 **Advisories (`[advisories]`).** The RustSec database, checked on every
 CI run and daily on the default branch. A vulnerability fails the check.
@@ -1128,6 +1142,55 @@ documented `ignore` table format supports.
 `unknown-registry = "deny"`. A Zed git dependency (option B of
 [Q4](open-questions.md#settled-by-a-test-or-prototype)) would be an
 explicit `allow-git` entry added with that decision.
+
+### The first lockfiles
+
+Recorded on 2026-11-29 from the M0 workspace commit.
+
+- **Size.** The root `Cargo.lock` holds 1,200 packages and
+  `tor/Cargo.lock` 519.
+- **The publish-age cooldown.** `.cargo/config.toml` sets
+  `global-min-publish-age = "7 days"`. Cargo 1.100 accepts only `allow`
+  or `deny` for `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE`, and `allow`
+  takes the newest version of *every* package, one of them published 7
+  minutes earlier. So each lockfile was made in two steps:
+  `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo generate-lockfile`,
+  then, under the default `deny`, `cargo update -p <name>@<version>` for
+  each package younger than seven days. That moved 35 root and 21 `tor/`
+  packages back to an older release. The ones left (57 in the root, 3 in
+  `tor/`) are those the pins require: `gpui-pre*`, gpui-component and
+  gpui-base, the matrix-sdk family, jsonschema, toml_edit, clap,
+  interprocess, xa11y, zip, anyhow, and a few they pull. One package is
+  newer than the cooldown on purpose: `curve25519-dalek` 5.1.0 (11 hours
+  old), in both lockfiles, because it fixes RUSTSEC-2026-0620, published
+  the same day. It was set with
+  `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p curve25519-dalek --precise 5.1.0`,
+  the procedure for a security fix.
+- **Duplicates.** The root graph has about 110 crates in two or more
+  versions, nearly all from upstream requirements (the `windows-*`
+  family, `syn` 2 and 3, `notify` 8 and 9, `thiserror` 1 and 2, `rand`,
+  `getrandom`, `hashbrown` and more). `multiple-versions` stays `warn`
+  and `just deny` prints errors only; `just deny-dups` lists them. The
+  skip list with a reason per entry is still to be written
+  ([TODO.md](../TODO.md#workspace)).
+- **Build scripts.** 134 crates across both graphs run a build script.
+  They are `deny.toml`'s `allow-build-scripts` list (Q57).
+- **Licences outside the provisional table.** `CDLA-Permissive-2.0`
+  (`webpki-root-certs`, through rustls-platform-verifier), allowed for
+  that crate alone; `Unlicense` (`async_executors` in `tor/`); `0BSD`,
+  `BSL-1.0`, `MIT-0`, `Unicode-3.0` and `Zlib`, each named in a
+  `deny.toml` comment. `nom-exif` gets its `[[licenses.clarify]]` entry,
+  with the LICENSE file's CRC-32 `0x96600c02`. `self_cell` is
+  `Apache-2.0 OR GPL-2.0-only` and passes through Apache-2.0.
+- **Advisories in `tor/`.** RUSTSEC-2023-0071 (`rsa` 0.9.10, through
+  arti) and RUSTSEC-2026-0459 (`libsqlite3-sys` 0.38.2, the D5 conflict)
+  are ignored with reasons and expiry dates in `deny.toml`. The root
+  graph has none.
+- **wasm-only crates.** gpui-kit-assets, under gpui-component, depends
+  on `gpui-pre-reqwest` 0.12.15 (an HTTP client, with rustls on ring)
+  only for `cfg(target_family = "wasm")`, which kyubi does not build.
+  Native builds embed its assets. It is in the lockfile and in
+  `cargo deny`'s all-target graph, so it is not banned.
 
 ### gpui-pre snapshots: commit checks
 
@@ -1171,7 +1234,11 @@ compromised account would reach kyubi directly.
 CI runs these against the locked graph and fails on an unexpected answer
 (**proposed**). The flags are from `cargo tree --help`. Their first run,
 with the first MSVC build, settles
-[Q52](open-questions.md#settled-by-a-test-or-prototype).
+[Q52](open-questions.md#settled-by-a-test-or-prototype). They were run
+by hand on 2026-11-29 for the Windows, Linux and macOS targets and every
+expected answer held; Q52 records what `--target all` adds (wasm-only
+ring and `gpui-pre-reqwest`). They are not yet a `just` recipe or a CI
+job.
 
 | Check | Command | Expected |
 |---|---|---|

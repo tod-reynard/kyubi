@@ -1,0 +1,17 @@
+# REUSE metadata for files without their own SPDX header: documentation,
+# configuration, manifests, lockfiles and the skills. Source files carry their
+# own header, which wins (precedence "closest").
+version = 1
+
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 The Kyubi contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# The vendored gpui_tokio keeps Zed's licence (docs/dependencies.md).
+[[annotations]]
+path = ["crates/gpui_tokio/Cargo.toml", "crates/gpui_tokio/LICENSE-APACHE"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2022 - 2025 Zed Industries, Inc.", "2026 The Kyubi contributors"]
+SPDX-License-Identifier = "Apache-2.0"

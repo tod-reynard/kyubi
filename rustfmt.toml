@@ -1,0 +1,4 @@
+# Stable options only (rustfmt 1.11.0, Rust 1.100.0). Covers crates/ and tor/.
+edition = "2024"        # parsing when rustfmt or verusfmt runs it directly
+style_edition = "2024"  # formatting rules; bare rustfmt would otherwise use 2015
+newline_style = "Unix"  # pair with .gitattributes `* text=auto eol=lf`

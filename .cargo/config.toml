@@ -1,0 +1,8 @@
+# Cargo configuration for both workspaces (tor/ finds this file walking up).
+
+[registry]
+# Resolve only versions at least a week old, unless the lockfile already has
+# them. A bump to a newer release passes
+# CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow on that one command and says so
+# in its commit (docs/implementation/rust.md, Lockfiles and the cooldown).
+global-min-publish-age = "7 days"

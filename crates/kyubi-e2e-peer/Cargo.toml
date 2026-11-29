@@ -1,0 +1,15 @@
+[package]
+name = "kyubi-e2e-peer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Dev-only scripted Matrix peers and homeserver seeding for tests"
+
+[lints]
+workspace = true
+
+[dependencies]
+matrix-sdk.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }

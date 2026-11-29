@@ -1,22 +1,34 @@
-# Kyubi. The repository is design-only so far: these recipes format and
-# check what exists. Recipes for building, testing and verifying arrive
-# with the first code (TODO.md, *Workspace*).
+# Kyubi. Recipes for both Cargo workspaces (the root and tor/, D5), the lint
+# canary, REUSE and the Markdown. `just fmt` then `just check` is the
+# pre-commit gate (AGENTS.md, Committing). Recipes run under sh; on Windows
+# that is Git for Windows' sh, where rustc still finds MSVC's link.exe itself.
 
 # rumdl, the Markdown formatter and linter, pinned and run through uvx.
 # Its settings are in .rumdl.toml.
 rumdl := "uvx rumdl@0.3.8"
 
+# reuse, the REUSE compliance checker. charset-normalizer is the encoding
+# detector it needs on Windows, where libmagic is absent.
+reuse := "uvx --from reuse[charset-normalizer]==6.3.0 reuse"
+
+# Every warning fails the gate, without -D warnings busting the build cache.
+export CARGO_BUILD_WARNINGS := "deny"
+
 # List the recipes.
 default:
     @just --list
 
-# Format every Markdown file, then refresh the skill mirror.
+# Format Rust (verusfmt inside verus!, rustfmt elsewhere) and Markdown, then
+# refresh the skill mirror.
 fmt:
+    cargo verus fmt --all -- --edition 2024
+    cargo verus fmt --all --manifest-path tor/Cargo.toml -- --edition 2024
+    cargo fmt --manifest-path lint-canary/Cargo.toml
     {{ rumdl }} fmt .
     just sync-skills
 
-# What a commit needs: formatting and lint clean, skill mirror in step.
-check: md-check skills-check
+# What a commit needs. Each step prints what it runs.
+check: md-check skills-check reuse fmt-check lint deny test verify erasure
 
 # Fail on Markdown that is unformatted or breaks a lint rule.
 md-check:
@@ -31,3 +43,82 @@ sync-skills:
 # Fail if the .claude/skills copy has drifted from .agents/skills.
 skills-check:
     diff -r .agents/skills .claude/skills
+
+# Fail on a file without copyright and licence information.
+reuse:
+    {{ reuse }} lint
+
+# Fail on unformatted Rust in either workspace or the canary.
+fmt-check:
+    verusfmt --version | grep -q ' 0.7.4' || (echo 'verusfmt 0.7.4 required' >&2; exit 1)
+    cargo verus fmt --check --all -- --edition 2024
+    cargo verus fmt --check --all --manifest-path tor/Cargo.toml -- --edition 2024
+    cargo fmt --check --manifest-path lint-canary/Cargo.toml
+
+# Clippy and rustdoc on both workspaces with warnings denied, then the canary.
+lint: lint-canary
+    cargo clippy --workspace --all-targets --all-features --locked
+    cargo clippy --workspace --all-targets --all-features --locked --manifest-path tor/Cargo.toml
+    cargo doc --workspace --no-deps --locked
+    cargo doc --workspace --no-deps --locked --manifest-path tor/Cargo.toml
+
+# Fail unless clippy rejects every disallowed path the canary calls (Q54).
+lint-canary:
+    #!/usr/bin/env sh
+    set -u
+    out=$(cargo clippy --locked --manifest-path lint-canary/Cargo.toml 2>&1)
+    status=$?
+    if [ "$status" -eq 0 ]; then
+        echo "lint canary: clippy passed, so the disallowed-path lints are not firing" >&2
+        exit 1
+    fi
+    missing=0
+    for path in reqwest::Client::new reqwest::Client::builder reqwest::Client std::net::TcpStream::connect std::net::UdpSocket std::thread::sleep; do
+        if ! printf '%s\n' "$out" | grep -q "use of a disallowed .*\`$path\`"; then
+            echo "lint canary: no diagnostic for $path" >&2
+            missing=1
+        fi
+    done
+    if printf '%s\n' "$out" | grep -q "does not refer to"; then
+        echo "lint canary: clippy.toml names a path that does not resolve" >&2
+        missing=1
+    fi
+    [ "$missing" -eq 0 ] || { printf '%s\n' "$out" >&2; exit 1; }
+    echo "lint canary: clippy rejected all 6 disallowed paths, as it must"
+
+# cargo-deny on both workspaces: advisories, bans, licences, sources. Errors
+# only: the duplicate-version warnings are reviewed with `just deny-dups`.
+deny:
+    cargo deny --log-level error check
+    cargo deny --log-level error --manifest-path tor/Cargo.toml check
+
+# List the duplicate crate versions cargo-deny warns about, in both workspaces.
+deny-dups:
+    cargo deny check bans 2>&1 | grep 'duplicate entries' || true
+    cargo deny --manifest-path tor/Cargo.toml check bans 2>&1 | grep 'duplicate entries' || true
+
+# Tests on both workspaces. No crate has tests yet, so nextest is told that an
+# empty run passes. Snapshot tests are skipped until cargo-insta is installed.
+test:
+    cargo nextest run --workspace --locked --no-tests=pass
+    cargo nextest run --workspace --locked --no-tests=pass --manifest-path tor/Cargo.toml
+    cargo test --doc --workspace --locked
+    cargo test --doc --workspace --locked --manifest-path tor/Cargo.toml
+    @echo 'SKIPPED tier=insta reason=cargo-insta is not installed (Q3)'
+
+# Verus with --no-cheating and the API-safety check, on both verified crates.
+# --fwd-verus-args-to roots keeps --no-cheating away from vstd (Q51). Warnings
+# stay warnings here: under Verus the verus! macro adds undocumented pub methods
+# (is_X, get_X_0) to every pub enum, so missing_docs fires on code nobody wrote
+# (Q56). Clippy, rustdoc and the erasure build still deny warnings on the source.
+verify:
+    #!/usr/bin/env sh
+    set -eux
+    export CARGO_BUILD_WARNINGS=warn
+    cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
+    cargo verus verify --manifest-path tor/Cargo.toml -p kyubi-socks --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
+
+# Plain cargo builds of the verified crates, with ghost code erased (Q13).
+erasure:
+    cargo build -p kyubi-core --locked
+    cargo build -p kyubi-socks --locked --manifest-path tor/Cargo.toml

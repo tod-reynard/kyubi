@@ -1,0 +1,266 @@
+# cargo-deny 0.22.2 configuration for both workspaces: `cargo deny check` at the
+# root and `cargo deny --manifest-path tor/Cargo.toml check`. The design is in
+# docs/dependencies.md, cargo-deny; edit the two together.
+
+[graph]
+all-features = true
+
+[advisories]
+# RustSec, on every run. A vulnerability fails the check. An ignore entry needs
+# a reason and an expiry.
+ignore = [
+  # tor/ only, through arti. The Marvin timing attack leaks private RSA keys;
+  # an arti client only verifies RSA signatures and holds no RSA private key
+  # (arti's own maint/cargo-audit ignores it for that reason, at arti-v2.8.0).
+  # Fixed in rsa 0.10, which arti has not adopted.
+  { id = "RUSTSEC-2023-0071", reason = "arti clients only verify RSA signatures; no private-key operation", expiry = "2027-03-01", allow = ["ssh-key-fork-arti", "tor-key-forge", "tor-llcrypto"] },
+  # tor/ only. The SQLite that libsqlite3-sys 0.38.2 bundles is affected when a
+  # process opens a database, with its -wal, that a less trusted party wrote.
+  # kyubi-tor's only database is arti's directory cache in kyubi's own data
+  # directory, written only by kyubi-tor. The fix (libsqlite3-sys 0.39) needs
+  # rusqlite 0.41, which arti 0.48 excludes (the D5 conflict); arti main allows
+  # it since 2026-11-26, so the next arti release should clear this.
+  { id = "RUSTSEC-2026-0459", reason = "only kyubi-tor writes arti's directory cache; fix waits on an arti release (D5)", expiry = "2027-01-15", allow = ["rusqlite"] },
+]
+
+[licenses]
+# D21 and D27: kyubi is GPL-3.0-or-later. Allowed: kyubi's own licence, every
+# GNU form that can be combined with GPL-3.0 (cargo-deny matches GNU identifiers
+# exactly, so each form is listed), and the permissive and weak-copyleft
+# licences the lockfiles contain. GPL-2.0-only and the deprecated GPL-2.0 are
+# never listed, so a crate under either fails. OpenSSL and SSLeay are not GPL
+# compatible and are not listed.
+allow = [
+  # Kyubi's own licence, and GPL-family forms usable under GPL-3.0 (D27).
+  "GPL-3.0-or-later",
+  "GPL-3.0-only",          # the binary is then distributable under GPL-3.0 only
+  "GPL-2.0-or-later",      # taken under GPL-3.0
+  "AGPL-3.0-or-later",     # D21; GPLv3 section 13
+  "AGPL-3.0-only",         # D21; GPLv3 section 13
+  "LGPL-2.1-or-later",
+  "LGPL-2.1-only",         # LGPL-2.1 section 3 allows GPL version 2 or later
+  "LGPL-3.0-or-later",
+  "LGPL-3.0-only",
+  # Weak copyleft without the "Incompatible With Secondary Licenses" notice.
+  "MPL-2.0",               # eyeball, eyeball-im, imbl (MPL-2.0+)
+  # Permissive. Each names a crate in the first lockfiles that needs it.
+  "0BSD",                  # interprocess, adler2
+  "Apache-2.0",            # most crates
+  "BSD-2-Clause",          # zerocopy, zstd-sys
+  "BSD-3-Clause",          # aws-lc-sys, encoding_rs
+  "BSL-1.0",               # ryu, xxhash-rust
+  "CC0-1.0",               # notify
+  "ISC",                   # aws-lc-rs, rustls
+  "MIT",                   # most crates
+  "MIT-0",                 # aws-lc-sys, dunce
+  "Unicode-3.0",           # the icu_* crates
+  "Unlicense",             # async_executors (tor/); a public-domain dedication (D27)
+  "Zlib",                  # bytemuck, foldhash, miniz_oxide
+]
+confidence-threshold = 0.8
+# The GNU forms D27 admits stay listed even before a crate needs them.
+unused-allowed-license = "allow"
+
+# webpki-root-certs, Mozilla's roots as data, through rustls-platform-verifier.
+# CDLA-Permissive-2.0 asks only for its notice; allowed for this crate alone.
+[[licenses.exceptions]]
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
+# nom-exif declares its licence by file only. The file is the MIT text; the
+# clarification holds only while the file matches this CRC-32.
+[[licenses.clarify]]
+crate = "nom-exif"
+expression = "MIT"
+license-files = [{ path = "LICENSE", hash = 0x96600c02 }]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+  # One GPUI (D2).
+  { crate = "gpui", reason = "the crates.io gpui is stale; kyubi uses gpui-pre (D2)" },
+  { crate = "gpui-unofficial", reason = "a second GPUI (D2)" },
+  { crate = "gpui-fast", reason = "a second GPUI (D2)" },
+  { crate = "gpui-ce", reason = "a second GPUI (D2)" },
+  # Rejected crates (docs/dependencies.md, Rejected crates).
+  { crate = "serde_yaml", reason = "deprecated and archived" },
+  { crate = "serde_yml", reason = "RUSTSEC-2025-0068" },
+  { crate = "libyml", reason = "RUSTSEC-2025-0067" },
+  { crate = "arti-hyper", reason = "unpublished upstream; reqwest cannot take an arti stream" },
+  { crate = "keyring", reason = "use keyring-core and the store crates" },
+  # One HTTP client (architecture boundary 3).
+  { crate = "ureq", reason = "HTTP clients other than reqwest are banned" },
+  { crate = "isahc", reason = "HTTP clients other than reqwest are banned" },
+  { crate = "surf", reason = "HTTP clients other than reqwest are banned" },
+  { crate = "arti-ureq", reason = "HTTP clients other than reqwest are banned" },
+  # One TLS stack.
+  { crate = "native-tls", reason = "rustls with aws-lc-rs is the one TLS stack" },
+]
+
+[[bans.features]]
+crate = "reqwest"
+deny = ["system-proxy", "default-tls", "native-tls", "native-tls-no-alpn", "native-tls-vendored", "native-tls-vendored-no-alpn"]
+reason = "system-proxy reads the OS proxy (D20); native-tls is a second TLS stack"
+
+[[bans.features]]
+crate = "jsonschema"
+deny = ["resolve-http", "resolve-file"]
+reason = "a $ref must not reach the network or the filesystem"
+
+[[bans.features]]
+crate = "arti-client"
+deny = ["native-tls", "static-native-tls", "static"]
+reason = "rustls is the one TLS stack"
+
+# Q57 (2026-11-29): only these crates may run a build script, so a new one is
+# reviewed before it runs on a developer machine. The list is every crate with a
+# build script in the two lockfiles of the M0 graph. executables = "deny" fails
+# on a crate that ships a native executable; none in that graph does.
+[bans.build]
+executables = "deny"
+allow-build-scripts = [
+  "ahash",
+  "anyhow",
+  "ash",
+  "async-io",
+  "async_executors",
+  "aws-lc-rs",
+  "aws-lc-sys",
+  "blake3",
+  "blurhash",
+  "cbindgen",
+  "constant_time_eq",
+  "crc32fast",
+  "crossbeam-deque",
+  "crossbeam-epoch",
+  "crossbeam-utils",
+  "crunchy",
+  "curve25519-dalek",
+  "decancer",
+  "derive-deftly-macros",
+  "encoding_rs",
+  "erased-serde",
+  "figment",
+  "filetime",
+  "freetype-sys",
+  "generator",
+  "generic-array",
+  "getrandom",
+  "glutin_wgl_sys",
+  "gpui-component",
+  "gpui-kit-assets",
+  "gpui-pre",
+  "gpui-pre-apple",
+  "gpui-pre-windows",
+  "gpui-pre-ztracing",
+  "heapless",
+  "html5ever",
+  "httparse",
+  "iana-time-zone-haiku",
+  "icu_locale_fallback_data",
+  "icu_normalizer_data",
+  "icu_properties_data",
+  "icu_segmenter_data",
+  "indexmap",
+  "inotify-sys",
+  "jni",
+  "jni-macros",
+  "jni-sys",
+  "jsonschema-value",
+  "khronos-egl",
+  "khronos_api",
+  "libc",
+  "liblzma-sys",
+  "libm",
+  "libsqlite3-sys",
+  "mac-notification-sys",
+  "markup5ever",
+  "matrix-sdk",
+  "matrix-sdk-common",
+  "memoffset",
+  "mime_guess",
+  "minicov",
+  "naga",
+  "nix",
+  "notify",
+  "ntapi",
+  "num-bigint-dig",
+  "num-traits",
+  "objc-sys",
+  "objc2",
+  "parking_lot_core",
+  "paste",
+  "pathfinder_simd",
+  "portable-atomic",
+  "portable-atomic-util",
+  "prettyplease",
+  "proc-macro2",
+  "quote",
+  "radium",
+  "rayon-core",
+  "ref-cast",
+  "ring",
+  "ruma-client-api",
+  "ruma-common",
+  "ruma-events",
+  "rust-i18n",
+  "rustix",
+  "rustls",
+  "rustversion",
+  "serde",
+  "serde_core",
+  "serde_json",
+  "slotmap",
+  "sqlite-wasm-rs",
+  "syn",
+  "system-configuration-sys",
+  "target-features",
+  "thiserror",
+  "tiny-keccak",
+  "typeid",
+  "typetag",
+  "uncased",
+  "unicode-general-category",
+  "verus_prettyplease",
+  "vstd",
+  "vswhom-sys",
+  "wasm-bindgen",
+  "wasm-bindgen-shared",
+  "wayland-backend",
+  "wayland-client",
+  "wayland-sys",
+  "web_atoms",
+  "wgpu",
+  "wgpu-core",
+  "wgpu-hal",
+  "winapi",
+  "winapi-i686-pc-windows-gnu",
+  "winapi-x86_64-pc-windows-gnu",
+  "windows_aarch64_gnullvm",
+  "windows_aarch64_msvc",
+  "windows_i686_gnu",
+  "windows_i686_gnullvm",
+  "windows_i686_msvc",
+  "windows_x86_64_gnu",
+  "windows_x86_64_gnullvm",
+  "windows_x86_64_msvc",
+  "wit-bindgen",
+  "xa11y-macos",
+  "xim-parser",
+  "yeslogic-fontconfig-sys",
+  "zed-font-kit",
+  "zerocopy",
+  "zmij",
+  "zstd-safe",
+  "zstd-sys",
+]
+
+[bans.std-replacements]
+scope = "workspace"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

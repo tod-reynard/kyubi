@@ -1,0 +1,18 @@
+[package]
+name = "kyubi-e2e"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Dev-only end-to-end tests against a throwaway local homeserver"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "kyubi-e2e-seed"
+path = "src/bin/kyubi-e2e-seed.rs"
+
+[dependencies]
+kyubi-e2e-peer.workspace = true

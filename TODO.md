@@ -21,40 +21,30 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Workspace
 
-- [ ] Create the Cargo workspace from the crate map in
-  [architecture.md](docs/architecture.md#crate-map). It needs:
-  - `rust-toolchain.toml` pinning 1.100.0 (D1);
-  - the crates as empty libraries, and `tor/` as a second workspace
-    (D5);
-  - `rustfmt.toml` and the workspace lints from the rust skill's house
-    style, with kyubi's values from
-    [docs/implementation/rust.md](docs/implementation/rust.md#lints);
-  - a `clippy.toml` with `disallowed-methods` for every
-    `reqwest::Client` constructor outside `kyubi-net`;
-  - a `deny.toml` for licences (D21), advisories, sources and bans;
-  - REUSE compliance: `LICENSES/`, a root `REUSE.toml`, SPDX headers
-    naming "The Kyubi contributors", and `uvx reuse lint` in
-    `just check` (see
-    [docs/implementation/rust.md](docs/implementation/rust.md#copyright-and-licence-notices));
-  - the vendored `gpui_tokio`, with its Apache-2.0 notice.
-
-  Depends on Q3. Done when `cargo fmt --check`, `cargo build`,
-  `cargo clippy` and `cargo deny check` pass for both workspaces on
-  Windows, and `just check` runs them.
-
-- [ ] Add the Verus toolchain to the workspace: the pinned release, an
-      exact `vstd` pin, `kyubi-core` with `verify = true`, and
-      `just verify` running `cargo verus verify` with `--no-cheating`,
-      plus a plain `cargo build` of `kyubi-core` to show that erasure
-      works (Q13). See [verification.md](docs/verification.md). Done
-      when an empty verified module verifies and builds both ways.
-
 - [ ] Continuous integration with the jobs and operating systems in
       [testing-and-automation.md](docs/testing-and-automation.md#commands-ci-and-the-pre-commit-gate)
       and [verification.md](docs/verification.md). Build, clippy, tests
       and `cargo deny check` run on Windows, Linux and macOS;
       verification jobs run where verification.md says. Done when a run
-      passes everywhere it is meant to.
+      passes everywhere it is meant to. M0 wrote
+      `.github/workflows/ci.yml` (fmt, lint, test and deny, verify and
+      erasure, with pinned actions and the Verus zip's SHA-256); it has
+      never run, because the repository has no remote. Still to check:
+      the Linux system packages in `.github/scripts/linux-deps.sh`
+      against gpui-component's CI, and NASM from Chocolatey on the
+      Windows runner.
+
+- [ ] A `deny.toml` skip list for duplicate crate versions, one entry
+      per duplicate with its reason. The first lockfiles have about 110
+      ([dependencies.md](docs/dependencies.md#the-first-lockfiles));
+      `just deny` shows errors only until then, and `just deny-dups`
+      lists them. Done when `cargo deny check bans` prints no
+      `duplicate` warning that the skip list does not explain.
+
+- [ ] The feature-unification audits as a recipe and a CI job
+      ([dependencies.md](docs/dependencies.md#feature-unification-audits)).
+      M0 ran them by hand on 2026-11-29 (Q52). Done when `just audit`
+      fails on an unexpected answer for each check in that table.
 
 ## Verified core
 
@@ -151,6 +141,29 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] Create the Cargo workspace from the crate map (milestone M0,
+      2026-11-29). Shipped: the root workspace under `crates/` with
+      every crate as an empty library declaring its planned
+      dependencies, `tor/` as the second workspace (D5),
+      `rust-toolchain.toml` (1.100.0), `rustfmt.toml`, the workspace
+      lint block in both manifests, `clippy.toml` and its full copy in
+      `tor/`, `.cargo/config.toml` with the publish-age cooldown,
+      `deny.toml` (D21, D27, Q57), REUSE compliance (`REUSE.toml`,
+      `LICENSES/`, SPDX headers, `just reuse`), the vendored
+      `gpui_tokio` with its Apache-2.0 notice and origin, and the lint
+      canary. Evidence: `just check` exits 0 on Windows and runs the
+      format check, clippy and rustdoc with warnings denied, cargo-deny
+      and nextest on both workspaces; the answers to Q52 to Q57 in
+      [open-questions.md](docs/open-questions.md).
+- [x] Add the Verus toolchain to the workspace (M0, 2026-11-29).
+      Shipped: `kyubi-core` and `kyubi-socks` with `verify = true`,
+      `trusted_crates = ["vstd"]`, the exact `vstd` pin and an empty
+      `src/trusted.rs`; `just verify` runs `cargo verus verify` with
+      `--no-cheating`, `-V check-api-safety` and
+      `--fwd-verus-args-to roots` on both; `just erasure` builds both
+      with plain cargo. Evidence: both verify (0 obligations, no
+      component yet) and build; the answers to Q13, Q50, Q51, Q55 and
+      Q56.
 - [x] Choose which GPL and AGPL GPUI code to adopt (D21, Q110). The
       owner chose option A on 2026-11-29, recorded as D24: stay on
       gpui-component and adapt which-key, picker, keymap schema

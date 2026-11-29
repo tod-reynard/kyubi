@@ -1,0 +1,45 @@
+[package]
+name = "kyubi-matrix"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Account actors, one matrix-sdk Client each, and key-share execution"
+
+[lints]
+workspace = true
+
+[dependencies]
+argon2.workspace = true
+chacha20poly1305.workspace = true
+eyeball.workspace = true
+eyeball-im.workspace = true
+keyring-core.workspace = true
+kyubi-core.workspace = true
+kyubi-net.workspace = true
+matrix-sdk.workspace = true
+matrix-sdk-base.workspace = true
+matrix-sdk-ui.workspace = true
+ruma.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
+tracing.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly"))'.dependencies]
+zbus-secret-service-keyring-store.workspace = true
+
+[dev-dependencies]
+matrix-sdk = { workspace = true, features = ["testing"] }
+matrix-sdk-test.workspace = true

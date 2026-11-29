@@ -1,0 +1,25 @@
+# Vendored from zed-industries/zed at commit
+# f126950f9d3b62666f97437ae5d4ccac2272c4db, crates/gpui_tokio, the commit the
+# pinned gpui-pre 0.3.14 snapshot names. Upstream licence kept: Apache-2.0.
+# The dependency names map onto the gpui-pre family; see README.md.
+[package]
+name = "gpui_tokio"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+
+# Empty on purpose: the workspace lint levels do not apply to vendored code.
+[lints]
+
+[lib]
+path = "src/gpui_tokio.rs"
+doctest = false
+test = false
+
+[dependencies]
+anyhow.workspace = true
+gpui.workspace = true
+gpui_util.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }

@@ -1,0 +1,19 @@
+# The lint canary (docs/testing-and-automation.md, layer 2). Its own workspace,
+# outside both kyubi workspaces, so the violations below never reach their lint
+# runs. `just lint` runs clippy here and fails if clippy *passes*, or if any of
+# the expected disallowed-path diagnostics is missing: a lint that matches
+# nothing looks exactly like a lint that passes. It uses the root clippy.toml,
+# which clippy finds walking up.
+[package]
+name = "lint-canary"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "GPL-3.0-or-later"
+
+[workspace]
+
+[dependencies]
+# No features: only the paths are needed, not TLS or a transport.
+reqwest = { version = "0.13.5", default-features = false }

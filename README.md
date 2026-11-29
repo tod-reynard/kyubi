@@ -23,7 +23,8 @@ A desktop Matrix client, being designed:
 - an experiment in how far formal verification reaches in a practical
   application, with every attempt recorded. with schema validation.
 
-The repository holds the design only so far:
+The repository holds the design and, since milestone M0, an empty Cargo
+workspace with its checks (`just check`):
 
 | Path | What it is |
 |---|---|

@@ -112,6 +112,10 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q29. NASM for `aws-lc-sys` on Windows.** Install NASM (needs
   approval) or build with upstream's checked-in prebuilt NASM objects,
   which puts upstream-built binaries in the build? [dependencies.md]
+  *Answered by the user, 2026-11-29:* install NASM through Scoop. NASM
+  3.02 was installed that day (`scoop install nasm`, `main` bucket), so
+  aws-lc-sys assembles its code from source and the `prebuilt-nasm`
+  feature stays off.
 - **Q30. Pluggable transports.** Which transport binaries
   (lyrebird/obfs4, snowflake) could kyubi bundle per platform, under
   which licences? The first release ships none and asks for paths.
@@ -194,7 +198,10 @@ document in brackets at the end of an entry is the one that raised it.
   `GPL-3.0-only`, `GPL-2.0-or-later` (usable as GPL-3.0) and the
   deprecated `AGPL-3.0` identifier, or only `GPL-3.0-or-later` and
   `AGPL-3.0-or-later` alongside the permissive licences?
-  [dependencies.md]
+  [dependencies.md] *Answered, 2026-11-29:* the user left it to the
+  agent: admit what is legally permitted, as widely as possible. Every
+  GNU form GPL-3.0 can absorb is admitted, `-only` forms and LGPL
+  included, and GPL-2.0-only stays out. Recorded as D27.
 - **Q112. The EXIF parser.** Which crate re-parses encoded images to
   confirm metadata was stripped: `kamadak-exif` or `nom-exif` (already
   in the graph for video)? [dependencies.md]
@@ -242,6 +249,16 @@ document in brackets at the end of an entry is the one that raised it.
   builds and passes `cargo +1.100.0 test` with plain cargo on Windows
   (MSVC), and `cargo verus verify` proves its `ensures`. Still open: how
   `#[derive(Debug)]` and similar derives inside `verus!` behave.
+  *Answered by a test, 2026-11-29:* yes to both, on Windows (MSVC). The
+  committed `kyubi-core` builds with plain `cargo build -p kyubi-core`
+  on 1.100.0 (`just erasure`). A temporary probe module in `kyubi-core`,
+  not committed, held an enum and a struct inside `verus!` deriving
+  `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq` and `Default`, and two
+  functions with `ensures`. Plain `cargo test` printed the derived
+  `Debug` output as Rust does (`B(3)`, `Pair { a: 1, b: 2 }`), and
+  `cargo verus verify --no-cheating -V check-api-safety` reported 4
+  verified, 0 errors. Under Verus, `verus!` adds undocumented `pub`
+  methods to each `pub` enum (Q56).
 - **Q14. Onion homeservers.** Do matrix-sdk discovery and login work end
   to end against an `http://….onion` homeserver through the SOCKS
   bridge?
@@ -328,7 +345,18 @@ document in brackets at the end of an entry is the one that raised it.
   and matrix-sdk included, in acceptable CI time, or should verification
   narrow to `-p kyubi-core`? Which build produces release binaries:
   `cargo verus build --release` or plain `cargo build --release`?
-  [verification.md]
+  [verification.md] *Partly answered by a test, 2026-11-29:* it works,
+  and verification narrows anyway.
+  `cargo verus verify --workspace --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety`
+  checks the whole root graph (768 crates, GPUI and matrix-sdk included)
+  through the Verus wrapper and exits 0, in 22 min 60 s cold on the
+  development machine while two other cargo runs shared the CPU. The
+  `-p kyubi-core` gate takes about a minute and checks the same verified
+  code, so `just verify` and CI use `-p` for `kyubi-core` and
+  `kyubi-socks`. Still open: which build produces release binaries. No
+  release build has run; plain `cargo build --release` is the proposal,
+  because the erasure build is tested (Q13) and verification is a
+  separate gate.
 - **Q51. `--no-cheating` and vstd.** Does
   `cargo verus verify -- --no-cheating` fail on vstd, because
   cargo-verus forwards arguments to every verified package and
@@ -339,35 +367,98 @@ document in brackets at the end of an entry is the one that raised it.
   one-function crate also verifies `vstd` (2,354 obligations), and the
   run took 3 min 26 s on the development machine, so skipping `vstd`
   with `trusted_crates` is worth testing. [verification.md]
+  *Answered by a test, 2026-11-29:* yes, yes and yes. Without
+  `--fwd-verus-args-to roots`, `cargo verus verify -- --no-cheating`
+  fails on `vstd` with "`--is-vstd` is not allowed with
+  `--no-cheating`". With it, the run passes and re-verifies `vstd`
+  (2,354 verified) when the crate lacks `trusted_crates`: 5 min 55 s,
+  while another build shared the CPU. With `trusted_crates = ["vstd"]`,
+  as `kyubi-core` and `kyubi-socks` now have it, `vstd` is compiled but
+  not verified, and the gate on `kyubi-core` took 59 s including
+  compiling Verus's crates. `just verify` uses `-p` with roots.
 - **Q52. The first Windows build.** Does the vendored `gpui_tokio`
   compile against `gpui-pre` 0.3.14 and `gpui-pre-util` with only the
   renames? Settle it with the first MSVC build of the whole graph
   (bundled SQLite, aws-lc-rs) and the feature-unification audits: no
   reqwest system proxy, one GPUI, one TLS provider. [dependencies.md]
+  *Answered by a test, 2026-11-29:* yes.
+  `cargo build --workspace --locked` of the root graph (1,200 packages
+  in the lockfile) exits 0 on Windows (MSVC) in 17 min 6 s cold, with
+  the vendored `gpui_tokio` changed only by its header and two inner
+  attributes. aws-lc-sys assembles with the installed NASM (Q29), and
+  SQLite is bundled. The audits
+  ([dependencies.md](dependencies.md#feature-unification-audits)) pass
+  on the Windows, Linux and macOS targets: no `system-proxy`, one
+  `gpui-pre` (0.3.14), aws-lc-sys present, ring absent, no native-tls in
+  either workspace, no `prefer-post-quantum`, no jsonschema resolvers,
+  one moxcms, no reqwest in `tor/`. With `--target all`, ring and a
+  second HTTP client (`gpui-pre-reqwest` 0.12.15) appear, both only
+  under `cfg(target_family = "wasm")` in gpui-kit-assets, a target kyubi
+  does not build. `tor/` also builds (`cargo build --workspace` exits
+  0).
 - **Q53. `inventory` under `forbid(unsafe_code)`.** `inventory::submit!`
   expands an unsafe block, an `unsafe extern "C"` function and
   `link_section` statics into the calling crate. Does a crate that uses
   it compile under `#![forbid(unsafe_code)]` on Rust 1.100.0? If not,
   the unsafe policy needs a reasoned exception for macro-generated
-  registration. [rust skill]
+  registration. [rust skill] *Answered by a test, 2026-11-29:* it
+  compiles. A temporary `inventory::collect!` and `inventory::submit!`
+  in `kyubi-feature-api` under `#![forbid(unsafe_code)]` built with
+  `CARGO_BUILD_WARNINGS=deny` on Windows. The expansion does contain
+  `unsafe extern "C" fn` and an `unsafe` block. rustc does not report
+  `unsafe_code` inside the expansion of another crate's `macro_rules!`,
+  which is inferred from how the lint behaves and was not read in
+  rustc's source. Linux and macOS expand the same body under other
+  `link_section` attributes and are untested until CI runs.
+  `kyubi-feature-api` and `kyubi-settings` now carry
+  `#![forbid(unsafe_code)]`.
 - **Q54. `disallowed-methods` across the workspace.** How does clippy
   treat a disallowed path such as `reqwest::Client::builder` in a crate
   that does not depend on reqwest: error, warning, or silence? Settle it
   with a canary that proves the lint fires outside `kyubi-net`. [rust
-  skill]
+  skill] *Answered by a test, 2026-11-29:* silence. Clippy on
+  `kyubi-core`, which loads none of reqwest, matrix-sdk, GPUI or jiff,
+  is clean under the full root `clippy.toml`. The canary in
+  `lint-canary/` loads reqwest but none of the others, and clippy
+  reports each of its six disallowed paths (`reqwest::Client::new`,
+  `reqwest::Client::builder`, the `reqwest::Client` type,
+  `std::net::TcpStream::connect`, `std::net::UdpSocket` and
+  `std::thread::sleep`) and nothing about the unloaded crates' entries.
+  An entry for a loaded crate whose path does not resolve does warn:
+  `tokio::task::block_in_place` without tokio's `rt-multi-thread`
+  feature, now marked `allow-invalid`. `just lint` fails if the canary
+  passes clippy.
 - **Q55. The edition of verified crates.** `vstd` is edition 2021, while
   the rest of the graph is 2024. Does a `verify = true` crate in edition
   2024 verify and build under cargo-verus on the pinned release? [rust
-  skill]
+  skill] *Answered by a test, 2026-11-29:* yes. `kyubi-core`, edition
+  2024 through `[workspace.package]`, verifies under
+  `cargo verus verify --no-cheating` and builds with plain cargo, and so
+  did the Q13 probe inside it. `vstd` stays edition 2021 in the same
+  run.
 - **Q56. Workspace lints on verified crates.** Does the workspace lint
   table (clippy `all` and `pedantic`, the restriction lints,
   `unexpected_cfgs` for `verus_only`) pass on a crate whose code is
   inside `verus!`? Verified crates must inherit it, because Cargo
   forbids mixing `[lints] workspace = true` with crate-level keys. [rust
-  skill]
+  skill] *Answered by a test, 2026-11-29:* it passes, and the lints do
+  reach inside `verus!`. With the probe of Q13 in `kyubi-core`, clippy
+  and rustc reported a deliberate `.unwrap()` (`clippy::unwrap_used`)
+  and a missing doc comment (`missing_docs`) on a function inside
+  `verus!`, and were clean once both were removed. One exception: under
+  `cargo verus verify`, `verus!` adds undocumented `pub` methods
+  (`is_A`, `get_B_0`, ...) to every `pub` enum, so `missing_docs` warns
+  there and only there. `just verify` therefore runs with
+  `CARGO_BUILD_WARNINGS=warn`, while clippy, rustdoc and the plain build
+  keep denying warnings on the source.
 - **Q57. Build-script allowlist.** Should `deny.toml` adopt cargo-deny's
   `[bans.build]` allowlist of crates permitted to run build scripts?
   Decide once the first lockfile shows them. [rust skill]
+  *Answered, 2026-11-29:* yes. The two lockfiles hold 134 crates with
+  build scripts (124 in the root graph, 60 in `tor/`). `deny.toml` lists
+  them in `allow-build-scripts`, so a new build script is reviewed
+  before it runs, and sets `executables = "deny"`; no crate in either
+  graph ships a native executable.
 - **Q58. Testing the appearance glue.**
   `TestWindow::simulate_appearance_change` is not reachable from
   downstream crates in `gpui-pre` 0.3.14. The design moves the decision

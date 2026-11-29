@@ -28,20 +28,21 @@ This file restates neither at length. Verus-specific conventions (pins,
 [gpui.md](gpui.md) and
 [matrix-sdk.md](matrix-sdk.md).
 
-Status: **design only**. No `Cargo.toml` exists, so every configuration
-block, recipe and crate path below is planned and **proposed** until the
-first workspace commit
-([TODO.md, *Workspace*](../../TODO.md#workspace)). Once those files
-exist they win over this file; where they disagree, fix whichever is
-wrong in the same commit ([AGENTS.md, Skills](../../AGENTS.md#skills)).
-Status words follow [AGENTS.md](../../AGENTS.md#changing-the-design):
-**decided** is backed by an accepted D-record, **proposed** is a
-recommendation, **open** has a Q-number, and *verified* means proved by
-Verus and nothing else. Of the records this file cites, D2, D11, D12,
-D13 and D22 are still proposed; D3, D7 and D19 are superseded by D21,
-D23 and D25. Versions were checked on 2026-11-28 unless a date says
-otherwise, and [dependencies.md](../dependencies.md) wins on any
-version.
+Status: the workspace exists since milestone M0 (2026-11-29): both
+`Cargo.toml` trees, the lockfiles, `rust-toolchain.toml`,
+`rustfmt.toml`, both `clippy.toml` files, `deny.toml` and the `just`
+recipes, with every crate an empty library. Those files win over this
+file; where they disagree, fix whichever is wrong in the same commit
+([AGENTS.md, Skills](../../AGENTS.md#skills)). What has no code yet
+(actors, the network constructor, logging, tests) is still planned and
+**proposed**. Status words follow
+[AGENTS.md](../../AGENTS.md#changing-the-design): **decided** is backed
+by an accepted D-record, **proposed** is a recommendation, **open** has
+a Q-number, and *verified* means proved by Verus and nothing else. Of
+the records this file cites, D2, D11, D12, D13 and D22 are still
+proposed; D3, D7 and D19 are superseded by D21, D23 and D25. Versions
+were checked on 2026-11-28 unless a date says otherwise, and
+[dependencies.md](../dependencies.md) wins on any version.
 
 ## Contents
 
@@ -79,7 +80,7 @@ Read, in this order, whatever exists:
 2. The root `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`,
    `rustfmt.toml`, `clippy.toml` and `deny.toml`, and `tor/Cargo.toml`,
    `tor/Cargo.lock` and `tor/clippy.toml`, the second workspace
-   ([Two workspaces](#two-workspaces)). None of them exists yet.
+   ([Two workspaces](#two-workspaces)).
 3. [dependencies.md](../dependencies.md), which records every planned
    crate with its version, date, licence, MSRV and features.
 4. The design document for the area you touch (the requirements table in
@@ -103,10 +104,11 @@ skill's gotchas cover Rust in general.
    ([D15](../architecture.md#decision-records)); the exception classes
    are only those in
    [verification.md](../verification.md#exception-classes).
-2. **A bare `cargo` runs the wrong compiler today.** rustup's default on
-   the development machine is still `stable` at 1.90.0, which cannot
-   build matrix-sdk 0.20 (MSRV 1.96). Until `rust-toolchain.toml`
-   exists, write `cargo +1.100.0` ([Toolchain](#toolchain)).
+2. **`cargo +stable` runs the wrong compiler.** rustup's default on the
+   development machine is still `stable` at 1.90.0, which cannot build
+   matrix-sdk 0.20 (MSRV 1.96). Inside the repository
+   `rust-toolchain.toml` selects 1.100.0; outside it, in a scratch
+   directory, write `cargo +1.100.0` ([Toolchain](#toolchain)).
 3. **`channel = "1.100"` resolves to 1.100.1** (released 2026-11-27).
    Write `channel = "1.100.0"`, the toolchain the pinned Verus release
    names ([D1](../architecture.md#decision-records)).
@@ -140,10 +142,11 @@ skill's gotchas cover Rust in general.
 10. **Logs are written by name.** Every kyubi event passes a constant
     from its crate's `log_events` module as `name:`; a string literal or
     `format!` there fails the source-walk test ([Logging](#logging)).
-11. **`inventory` registration may not compile under
-    `forbid(unsafe_code)`.** That is
-    [Q53](../open-questions.md#settled-by-a-test-or-prototype);
-    registering crates start at `deny`
+11. **`inventory` registration compiles under `forbid(unsafe_code)`.**
+    rustc does not report the unsafe code inside `inventory::submit!`'s
+    expansion
+    ([Q53](../open-questions.md#settled-by-a-test-or-prototype), tested
+    on Windows 2026-11-29), so registering crates carry `forbid` too
     ([Unsafe and platform calls](#unsafe-and-platform-calls)).
 
 ## Stack at a glance
@@ -191,13 +194,14 @@ Versions as read on 2026-11-28 for
   [AGENTS.md, The toolchain](../../AGENTS.md#the-toolchain) are on the
   development machine. Do not install other versions over them. Still
   not installed, and each needing the user's go-ahead: a nightly
-  toolchain, cargo-insta, cargo-fuzz, kani-verifier and NASM
-  ([Q29](../open-questions.md#for-the-user))
+  toolchain, cargo-insta, cargo-fuzz and kani-verifier. NASM 3.02 was
+  installed through Scoop on 2026-11-29
+  ([Q29](../open-questions.md#for-the-user)), so aws-lc-sys assembles
+  from source
   ([dependencies.md, Installed](../dependencies.md#installed-on-the-development-machine)).
 
-- **Until `rust-toolchain.toml` exists** a bare `cargo` in the
-  repository runs 1.90.0; use `cargo +1.100.0`. Once it exists, rustup
-  selects 1.100.0 by itself.
+- **`rust-toolchain.toml` exists** (M0, 2026-11-29), so rustup selects
+  1.100.0 inside the repository by itself.
 
 - **Bumping.** Only with a Verus release that moves its toolchain, in
   one commit with `vstd` and the Verus binary
@@ -391,7 +395,7 @@ The skill's `errors-and-api.md` holds the rules; kyubi's placement
 
 | Crate | Error type | Why |
 |---|---|---|
-| `kyubi-core`, `kyubi-socks` | Plain enums of reasons inside `verus!`, no derives until [Q13](../open-questions.md#settled-by-a-test-or-prototype) | The verified subset excludes `Debug`, `Display` and serde ([verus.md](verus.md#public-api-tokens-and-the-rust-subset)) |
+| `kyubi-core`, `kyubi-socks` | Plain enums of reasons inside `verus!`; `PartialEq` and `Eq` derives allowed ([Q13](../open-questions.md#settled-by-a-test-or-prototype)), `Debug` waiting on [Q26](../open-questions.md#for-the-user) | The verified subset excludes serde, and formatting of core types is Q26 ([verus.md](verus.md#public-api-tokens-and-the-rust-subset)) |
 | Library crates: `kyubi-net`, `kyubi-matrix`, `kyubi-settings`, `kyubi-ui`, `kyubi-feature-*` | `thiserror` 2 enums, one per unit of fallibility | Callers branch on the variant: retry, show "server not supported", fail closed |
 | `kyubi`, `kyubi-tor` | `anyhow::Result` in `main` and startup wiring | Nobody matches on a startup failure |
 | The GPUI boundary in `kyubi-ui` | `anyhow::Error` where a GPUI API returns or expects `anyhow::Result` (task results, `gpui_tokio::Tokio::spawn_result`) | That is GPUI's signature; convert kyubi's typed error at that call, never earlier |
@@ -542,8 +546,8 @@ crate root:
 | `kyubi-feature-api` | `#![warn(missing_docs, clippy::missing_errors_doc)]` | The contract every feature module implements |
 | `kyubi-net`, `kyubi-matrix`, `kyubi-settings` | `#![warn(clippy::expect_used, clippy::indexing_slicing)]` | They handle server and file input, where a panic is a remote crash |
 | `kyubi-settings`, `kyubi-feature-api` | `#![warn(clippy::iter_over_hash_type)]` | They generate schemas and registries, whose order must not vary between runs |
-| Crates with no FFI and no `inventory` registration | `#![forbid(unsafe_code)]` | Nothing may lower the level later |
-| Crates that register through `inventory` (`#[derive(Setting)]`, feature modules) | none until [Q53](../open-questions.md#settled-by-a-test-or-prototype) is tested | [Unsafe and platform calls](#unsafe-and-platform-calls) |
+| Crates with no planned FFI, including those that register through `inventory` (`kyubi-settings`, `kyubi-feature-api`, feature modules) | `#![forbid(unsafe_code)]` | Nothing may lower the level later; `inventory::submit!` compiles under it ([Q53](../open-questions.md#settled-by-a-test-or-prototype)) |
+| `kyubi`, `kyubi-ui`, `kyubi-tor` | none: the workspace `deny` | Their planned platform calls ([Unsafe and platform calls](#unsafe-and-platform-calls)) need `#[expect(unsafe_code)]`, which `forbid` would refuse |
 | `kyubi`, `kyubi-tor` | `#![warn(dead_code_pub_in_binary)]` | Workspace-wide it false-fires on Cargo 1.100 under `--all-targets` (fixed in 1.101) |
 
 Kyubi's reasons for lints the skill leaves off: `expect_used`
@@ -574,10 +578,10 @@ The `forbid` line is a local change (Zed's file has no `unsafe` on
 
 One complete file at the root and a full copy in `tor/clippy.toml`, so
 the blocking, socket and environment entries apply there too; entries
-for crates `tor/` does not load are expected to be ignored (that is the
-proposed answer to
-[Q54](../open-questions.md#settled-by-a-test-or-prototype), which a
-canary settles). Start from the skill's
+for crates `tor/` does not load are ignored, and clippy warns on an
+entry whose crate is loaded but whose path does not resolve
+([Q54](../open-questions.md#settled-by-a-test-or-prototype), settled by
+the canary on 2026-11-29). Start from the skill's
 [clippy.toml](../../.agents/skills/rust/references/lints.md#clippytoml)
 and make these kyubi changes:
 
@@ -653,12 +657,16 @@ CARGO_BUILD_WARNINGS=deny cargo doc --workspace --no-deps --locked
 CARGO_BUILD_WARNINGS=deny cargo doc --workspace --no-deps --locked -m tor/Cargo.toml
 ```
 
-Untested: how clippy and pedantic treat code inside `verus!`
-([Q56](../open-questions.md#settled-by-a-test-or-prototype); run clippy
-on `kyubi-core`'s first module before tightening anything); a disallowed
-path for an unloaded crate
-([Q54](../open-questions.md#settled-by-a-test-or-prototype)); whether
-`--all-features` stays safe if GPUI's platform features turn out
+Tested 2026-11-29: clippy and rustc lints reach code inside `verus!`,
+and the table passes on it; only under `cargo verus verify` does
+`missing_docs` fire on the methods `verus!` adds to `pub` enums, so
+`just verify` runs with warnings at `warn`
+([Q56](../open-questions.md#settled-by-a-test-or-prototype)). A
+disallowed path for a crate the linted crate does not load is silent,
+and one for a loaded crate that does not resolve warns, so feature-gated
+entries carry `allow-invalid`
+([Q54](../open-questions.md#settled-by-a-test-or-prototype)). Untested:
+whether `--all-features` stays safe if GPUI's platform features turn out
 mutually exclusive (then lint each set separately).
 
 ## Unsafe and platform calls
@@ -695,10 +703,11 @@ commit with its reason:
   ([Q53](../open-questions.md#settled-by-a-test-or-prototype)).
   `inventory::submit!` (D10, and every `#[derive(Setting)]` through
   `kyubi-settings-macros`) expands unsafe code into the calling crate.
-  With the first registering crate, add `#![forbid(unsafe_code)]` and
-  run `cargo check`: keep it if it builds, otherwise remove it and say
-  at the crate root why it stays at `deny`. Record the answer in Q53
-  either way.
+  It builds under `#![forbid(unsafe_code)]` (Q53, 2026-11-29, Windows):
+  rustc does not report unsafe code inside another crate's macro
+  expansion. Registering crates therefore carry `forbid`. If Linux or
+  macOS CI disagrees, the crate drops to `deny` and says why at its
+  root.
 
 ## Formatting, naming and comments
 
@@ -716,11 +725,16 @@ commit with its reason:
   [Q55](../open-questions.md#settled-by-a-test-or-prototype) settles the
   verified crates on 2021. It is installed on the development machine
   ([verus.md, Commands](verus.md#commands)).
-- **Tombi** 1.11.3, run as `uvx tombi@1.11.3`, formats TOML; Markdown
-  stays rumdl's job ([AGENTS.md, Markdown](../../AGENTS.md#markdown)).
+- **Tombi** 1.11.3, run as `uvx tombi@1.11.3`, would format TOML;
+  Markdown stays rumdl's job
+  ([AGENTS.md, Markdown](../../AGENTS.md#markdown)). It is not in the
+  recipes yet: adopting it reformats every manifest, which is its own
+  change.
 
-The planned recipes extend the justfile's existing `fmt` and `check`
-(the justfile runs `sh`). Add each only once it runs:
+The Rust part of the `fmt` and `fmt-check` recipes M0 added (the
+justfile runs `sh`; the Tombi lines are the plan above, not in the
+justfile). `--all` is needed: without it `cargo verus fmt` skipped
+`kyubi-ctl`, which is not a default member (tested 2026-11-29):
 
 ```just
 fmt:
@@ -804,18 +818,20 @@ debug = "line-tables-only"   # symbolized crash backtraces for the local crash r
 lto = "thin"
 codegen-units = 1
 # panic stays "unwind": account actors are supervised through JoinError. Never "abort".
-# overflow-checks: decide explicitly with the first root manifest and say why in the commit.
+overflow-checks = true       # a missed checked_* stops one supervised task instead of wrapping
 
 [profile.dev.package]
 taffy = { opt-level = 3 }    # GPUI layout (a gpui-pre 0.3.14 dependency); Zed does the same
 resvg = { opt-level = 3 }
 ```
 
-The development profile's `debug` setting follows the skill's
-`tooling.md`. Whether `tor/` repeats this profile is not designed; it is
-its own workspace root, so the root's profile does not apply to it
-(inferred from Cargo's rule that only the workspace root's profiles
-count).
+The development profile takes the Cargo book's advice that the skill's
+`tooling.md` quotes: `debug = "line-tables-only"` for kyubi's crates and
+`debug = false` for `[profile.dev.package."*"]`. With full debug info
+the first root build ran the development machine out of disk. Whether
+`tor/` repeats this profile is not designed; it is its own workspace
+root, so the root's profile does not apply to it (inferred from Cargo's
+rule that only the workspace root's profiles count).
 
 ### Copyright and licence notices
 
@@ -927,9 +943,15 @@ and only the usage notes are added here:
   xa11y and xcap were published in the seven days before 2026-11-29
   ([dependencies.md](../dependencies.md#dev-only-crates-automation-and-end-to-end-tests)).
   The `=` pins get no exemption, so resolution should fail (inferred).
-  Create the first lockfile, and do each weekly `gpui-pre` or `vstd`
-  bump, with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` on that one
-  command, and say so in the commit body.
+  It did fail, so the first lockfiles were made with
+  `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo generate-lockfile`,
+  followed by `cargo update -p <name>@<version>` under the default
+  `deny` for every package younger than seven days. `allow` alone takes
+  the newest version of everything, and the second step moves each
+  package back that the pins do not force
+  ([dependencies.md, The first lockfiles](../dependencies.md#the-first-lockfiles)).
+  Do each weekly `gpui-pre` or `vstd` bump the same way, and say so in
+  the commit body.
 
 ### deny.toml
 
@@ -1106,8 +1128,8 @@ the skill.
   ([TODO.md, *Workspace*](../../TODO.md#workspace)). The machine's state
   is in [AGENTS.md, The toolchain](../../AGENTS.md#the-toolchain) and
   [dependencies.md, Windows](../dependencies.md#windows-msvc-build-tools-and-native-code),
-  including NASM ([Q29](../open-questions.md#for-the-user)) and linker
-  shadowing.
+  including NASM ([Q29](../open-questions.md#for-the-user), installed)
+  and linker shadowing.
 - **Line endings.** The repository pins LF in `.gitattributes`
   (`* text=auto eol=lf`).
 - **Shells.** Agents here have Git Bash and PowerShell 7.
@@ -1130,15 +1152,19 @@ the skill.
 
 ## Tooling, commands and CI
 
-- **Planned recipes** are
-  [testing-and-automation.md, Planned just recipes](../testing-and-automation.md#planned-just-recipes),
-  and that table wins: `lint` runs clippy on both workspaces, the
-  canaries and `cargo deny check`; `test` runs nextest on both
-  workspaces, insta and `cargo test --doc`; `verify` runs
-  `cargo verus verify` with `--no-cheating`
-  ([verus.md, Commands](verus.md#commands)); `check` runs `md-check`,
-  `skills-check`, the format check, `lint`, `test` and `verify`. The
-  Rust-specific `fmt` and `fmt-check` bodies are under
+- **Recipes.** The justfile has, since M0: `fmt`, `fmt-check`, `lint`
+  (with `lint-canary`), `deny` (errors only) and `deny-dups`, `test`,
+  `verify`, `erasure` (plain `cargo build` of both verified crates) and
+  `reuse`, and `check` runs
+  `md-check skills-check reuse fmt-check lint deny test verify erasure`.
+  The plan they follow is
+  [testing-and-automation.md, Planned just recipes](../testing-and-automation.md#planned-just-recipes):
+  `lint` runs clippy on both workspaces, the canaries and
+  `cargo deny check`; `test` runs nextest on both workspaces, insta and
+  `cargo test --doc`; `verify` runs `cargo verus verify` with
+  `--no-cheating` ([verus.md, Commands](verus.md#commands)); `check`
+  runs `md-check`, `skills-check`, the format check, `lint`, `test` and
+  `verify`. The Rust-specific `fmt` and `fmt-check` bodies are under
   [Formatting](#formatting). Every recipe runs for both workspaces;
   `cargo deny` runs as `cargo deny check` and
   `cargo deny --manifest-path tor/Cargo.toml check`.
@@ -1162,9 +1188,8 @@ the skill.
 work is done when, for every workspace it touched, the format check,
 clippy and rustdoc with `CARGO_BUILD_WARNINGS=deny`, nextest plus
 `cargo test --doc`, and `cargo deny check` pass, on Windows, through
-`just check` once its recipes exist. Before then, run the commands above
-by hand and say which ran. The commit rules and the extra checks for
-network, parser, UI, verification and logging changes are in
+`just check`. The commit rules and the extra checks for network, parser,
+UI, verification and logging changes are in
 [testing-and-automation.md, What an agent runs before committing](../testing-and-automation.md#what-an-agent-runs-before-committing)
 and [AGENTS.md, Committing](../../AGENTS.md#committing).
 
