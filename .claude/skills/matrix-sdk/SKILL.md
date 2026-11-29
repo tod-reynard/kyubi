@@ -195,19 +195,22 @@ The other rules:
   `VersionBuilder::Discover`, and a "server not supported" state when it
   fails. No `/v3/sync` fallback
   ([Q7](../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
-- **Tests use kyubi's own constructor and harness homeservers only (D19,
-  proposed).** An actor `#[tokio::test]` builds its `Client` with
-  `kyubi_net::make_http_client` and
+- **Tests use kyubi's own constructor and harness homeservers only (D26;
+  the allowlist's form is proposed).** An actor `#[tokio::test]` builds
+  its `Client` with `kyubi_net::make_http_client` and
   `kyubi_matrix::account::build_client`, pointed at
   `MatrixMockServer::uri()`, with the core's harness allowlist naming
   that URL so the `.onion`-only `http://` rule admits it
   ([Q74](../../../docs/open-questions.md#settled-by-a-test-or-prototype));
   never weaken the rule itself. `MockClientBuilder` is only for SDK
   behaviour in isolation and for the T0 E2EE scenarios (gotcha 29).
-  Fixtures use synthetic identifiers on reserved domains. In automation,
-  credentials live in the fixture store inside the isolated data root,
-  never the OS keyring, and the core refuses every homeserver not on the
-  harness allowlist
+  Fixtures use synthetic identifiers on reserved domains. In automation
+  (a development build that `kyubi-ctl launch --fixture` starts on an
+  isolated data root, D25 and D26), credentials live in the fixture
+  store inside that root, never the OS keyring, and the core refuses
+  every homeserver not on the harness allowlist. Both behaviours exist
+  only in development builds, under a data-root override that carries a
+  harness file
   ([testing-and-automation.md](../../../docs/testing-and-automation.md#harness-homeservers-and-the-https-rule)).
 - **Feature modules** reach Matrix only through `kyubi-matrix` and
   `kyubi-feature-api`, with the composed event filter and tiered

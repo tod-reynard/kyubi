@@ -148,21 +148,25 @@ and the `gpui_platform` crate
    appear in `Cargo.lock`: two GPUI crates give two `App` types that do
    not unify.
 
-8. **Every behaviour is a named action (R2; D19, proposed).** Every
-   click, drag and hover affordance, and every other behaviour, is a
-   GPUI action with a key binding, reachable from the palette. The
-   automation endpoint lists and dispatches the action registry, and a
-   test checks that every action is documented and buildable. A new
-   button or drag target ships with its action in the same change
+8. **Every behaviour is a named action (R2; D19's rule, kept by D25).**
+   Every click, drag and hover affordance, and every other behaviour, is
+   a GPUI action with a key binding, reachable from the palette. The
+   automation endpoint lists and dispatches the action registry, which
+   agents reach from the shell with `kyubi-ctl actions` and
+   `kyubi-ctl do`, and a test checks that every action is documented and
+   buildable. A new button or drag target ships with its action in the
+   same change
    ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#mouse-gestures-and-their-keyboard-equivalents)).
 
-9. **Views are readable without pixels (D19, proposed).** Each panel's
-   view model implements the `Snapshot` trait from `kyubi-feature-api`,
-   which returns nodes `{ref, role, name, value?, states[], children}`.
-   It runs in `TestAppContext` too. Every structural control carries an
-   ID, a role, an `aria_label` and an `accessibility_id` from the dotted
-   scheme (`kyubi.region.centre`, `kyubi.dock.left`,
-   `kyubi.panel.timeline.<n>`, `kyubi.composer.input`,
+9. **Views are readable without pixels (D19, kept by D25; the trait is
+   proposed).** `kyubi-ctl snapshot` prints what this rule produces.
+   Each panel's view model implements the `Snapshot` trait from
+   `kyubi-feature-api`, which returns nodes
+   `{ref, role, name, value?, states[], children}`. It runs in
+   `TestAppContext` too. Every structural control carries an ID, a role,
+   an `aria_label` and an `accessibility_id` from the dotted scheme
+   (`kyubi.region.centre`, `kyubi.dock.left`,
+   `kyubi.panel.timeline.<p>`, `kyubi.panel.<view>.<p>.composer`,
    `kyubi.palette.item.<action-name>`), unique per window and treated as
    a public test contract. Snapshot text and IDs leave the process, so
    they carry no Matrix identifier, and the endpoint redacts text by

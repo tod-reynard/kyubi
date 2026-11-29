@@ -648,7 +648,7 @@ others, so their "used by" column is **proposed**.
 | `zeroize` | `1.9.2` | 2026-11-17 | Apache-2.0 OR MIT | 1.85 | `kyubi-matrix`, `kyubi-net` | default `alloc` | API; matrix-sdk already requires `^1.9.2` |
 | `secrecy` | `0.10.3` | 2024-10-09 | Apache-2.0 OR MIT | 1.60 | `kyubi-matrix`, `kyubi-net` (SOCKS credentials) | none | API |
 | `uuid` | `1.29.3` | 2026-11-17 | Apache-2.0 OR MIT | 1.89 | `kyubi-matrix` (`acct-id`s, cache file names) | `v4` | API |
-| `directories` | `6.0.0` | 2025-01-12 | MIT OR Apache-2.0 | not declared | `kyubi` (resolves `ProjectDirs` once and passes paths down) | none | API. Last release about 22 months ago; it has no known defect that matters here |
+| `directories` | `6.0.0` | 2025-01-12 | MIT OR Apache-2.0 | not declared | `kyubi` (resolves `ProjectDirs` once as the platform defaults that `kyubi-core`'s directory decision takes, with `--data-root` and, in development builds, `KYUBI_DATA_ROOT` ([D26](architecture.md#decision-records)), and passes the chosen paths down) | none | API. Last release about 22 months ago; it has no known defect that matters here |
 | `tracing` | `0.1.44` | 2025-12-18 | MIT | 1.65 | every non-verified crate | defaults `std`, `attributes` | API |
 | `tracing-subscriber` | `0.3.23` | 2026-03-13 | MIT | 1.65 | `kyubi` (installs kyubi's own JSON Lines layer, which redacts before it serializes, [privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)); `kyubi-tor` has its own row in [tor/](#tor-kyubi-tor-and-kyubi-socks) | defaults (`smallvec`, `fmt`, `ansi`, `tracing-log`, `std`); `fmt` brings `registry`, which kyubi's layer sits on. **Not `json`** (below). `env-filter` if the log view needs runtime filters | API (feature table read 2026-11-29; `fmt` = `registry`, `std`) |
 | `windows` or `windows-sys` (one of them) | `0.62.2` or `0.61.2` | both 2025-10-06 | MIT OR Apache-2.0 | 1.82 or 1.71 | `cfg(windows)` only. Which kyubi crates call it, including the one that carries the directory ACL code, is part of [Q28](open-questions.md#for-the-user) | the API features for `WerAddExcludedApplication`, `SetWindowDisplayAffinity`, directory ACLs and clipboard formats, chosen with the crate | API. The choice between the two crates is [Q28](open-questions.md#for-the-user) |
@@ -700,10 +700,11 @@ Notes:
   compile wiremock and the test helpers into the shipped binary. The one
   exception is the dev-only crates
   ([below](#dev-only-crates-automation-and-end-to-end-tests)):
-  `kyubi-e2e-peer` is a library that `kyubi-mcp` links, so it needs
-  matrix-sdk, and possibly wiremock, in `[dependencies]`. The exception
-  covers only `publish = false` members that no shipping crate depends
-  on, and the release check proves that no shipping crate does
+  `kyubi-e2e-peer` is a library that `kyubi-ctl` and `kyubi-e2e` link,
+  so it needs matrix-sdk, and possibly wiremock, in `[dependencies]`.
+  The exception covers only `publish = false` members that no shipping
+  crate depends on, and the release check proves that no shipping crate
+  does
   ([testing-and-automation.md](testing-and-automation.md#gating-dev-builds-only)).
 - **`fuzz/` is a third Cargo workspace.** `cargo fuzz init` creates it
   with its own `[workspace]`, outside the two in
@@ -722,23 +723,27 @@ Notes:
 
 ### Dev-only crates: automation and end-to-end tests
 
-**Proposed** by [D19](architecture.md#decision-records). These five
-kyubi crates are root-workspace members in the
+**Decided** by [D25](architecture.md#decision-records), which keeps
+D19's dev-only, local-socket, redaction and egress rules and replaces
+D19's MCP server with the `kyubi-ctl` shell command. The crates'
+third-party dependencies below are proposals. These five kyubi crates
+are root-workspace members in the
 [crate map](architecture.md#crate-map), and every one of them is
-**never part of a release build**. They exist so agents can drive the
-running app and so end-to-end tests can run against a throwaway local
-homeserver
+**never part of a release build**. They exist so agents and scripts can
+drive the running app from the shell and so end-to-end tests can run
+against a throwaway local homeserver
 ([testing-and-automation.md](testing-and-automation.md#live-automation-of-the-running-app)).
 
 | Crate | Kind | How it reaches a build | Third-party crates it adds |
 |---|---|---|---|
 | `kyubi-automation` | lib | optional dependency of `kyubi` behind the `automation` feature; `compile_error!` without `debug_assertions` | `interprocess`; `gpui-pre` with `test-support` (for `render_to_image`); `xcap` if the screenshot fallback lives here (below) |
-| `kyubi-automation-proto` | lib | through `kyubi-automation` and `kyubi-mcp` only | none beyond `serde` and `schemars` |
-| `kyubi-mcp` | bin, dev tool | built on its own, never with `-p kyubi` | `rmcp`; `xa11y` (the `a11y_*` driver) |
-| `kyubi-e2e-peer` | lib, `publish = false` | through `kyubi-mcp` and `kyubi-e2e` | matrix-sdk in `[dependencies]` (the exception [above](#errors-tests-and-fuzzing)); `fast-socks5` if the fake SOCKS recorder uses it |
+| `kyubi-automation-proto` | lib | through `kyubi-automation` and `kyubi-ctl` only | none beyond `serde` and `schemars` |
+| `kyubi-ctl` | bin, dev tool | built on its own, never with `-p kyubi` | `clap` (subcommands); `interprocess` (the client side of the local socket); `xa11y` (the `a11y` subcommand); `xcap` if the screenshot fallback lives here (below); `serde_json` and tokio, already in the graph |
+| `kyubi-e2e-peer` | lib, `publish = false` | through `kyubi-ctl` (scripted peers for its `peer` subcommand) and `kyubi-e2e` | matrix-sdk in `[dependencies]` (the exception [above](#errors-tests-and-fuzzing)); `fast-socks5` if the fake SOCKS recorder uses it |
 | `kyubi-e2e` | tests and the `kyubi-e2e-seed` bin | `cargo nextest run -p kyubi-e2e` only | none beyond `kyubi-e2e-peer` |
 
-How "never in a release build" is kept, from D19 and
+How "never in a release build" is kept, from D19's rules (kept by D25)
+and
 [testing-and-automation.md](testing-and-automation.md#gating-dev-builds-only):
 
 - Release artifacts are built with `cargo build --release -p kyubi`.
@@ -765,23 +770,26 @@ Third-party crates, all API, read 2026-11-29:
 
 | Crate | Version | Released | Licence | MSRV | Used by | Features | Evidence |
 |---|---|---|---|---|---|---|---|
-| `rmcp` | `3.12.0` | 2026-11-26 | Apache-2.0 | 1.88 | `kyubi-mcp` under option A; `kyubi-automation` under option B ([Q82](open-questions.md#for-the-user)) | **`default-features = false`**, then `server`, `transport-io`, `macros`, `schemars`; under option B also `transport-streamable-http-server`. Never `reqwest`, `reqwest-native-tls`, `reqwest-tls-no-provider` or `transport-streamable-http-client-reqwest`, so rmcp adds no HTTP client ([D16](architecture.md#decision-records)) | API. Defaults are `base64`, `chrono`, `macros`, `server`. `server` = `transport-async-rw`, `schemars`, `pastey`, `uuid`. Requires `schemars ^1.0`, which unifies with kyubi's 1.2.3. One publisher, no trusted publishing. Which MCP revision clients negotiate is [Q93](open-questions.md#settled-by-a-test-or-prototype) |
-| `interprocess` | `2.4.10` | 2026-11-25 | 0BSD OR Apache-2.0 | 1.75 | `kyubi-automation` (named pipe or Unix socket listener) | `tokio` (= `dep:tokio`, `async`); default set empty | API; the source facts are in testing-and-automation.md. Peer credentials without `unsafe` are [Q101](open-questions.md#settled-by-a-test-or-prototype) |
-| `xa11y` | `0.16.2` | 2026-11-27 | MIT | 1.88 | `kyubi-mcp` (proposed; the testing document's diagram puts the a11y driver in the bridge) | default `cli`, which maps to an empty list; not `test-support` or `testing` | API. Pulls `xa11y-windows`, `xa11y-linux` or `xa11y-macos` `=0.16.2` per target. Working against kyubi is [Q88](open-questions.md#settled-by-a-test-or-prototype) and [Q89](open-questions.md#settled-by-a-test-or-prototype) |
-| `xcap` | `0.9.11` | 2026-11-28 | Apache-2.0 | not declared | screenshot fallback where `render_to_image` is unavailable or fails; owner not decided (`kyubi-automation` or `kyubi-mcp`) | none by default; `wgc` (Windows Graphics Capture) only if the fallback needs it | API. Requires `image ^0.25` with `png`, which unifies with `kyubi-media`'s image, and on Windows `windows ^0.62`. On Linux it adds `pipewire`, `xcb` and `ashpd`, which link system libraries (inferred from the crate names). Published one day before this read |
+| `clap` | `4.6.10` | 2026-11-24 | MIT OR Apache-2.0 | 1.85 | `kyubi-ctl` (subcommands and flags). Whether `kyubi`'s own argument parsing, `--data-root` and the `config` subcommands included, uses it too is not decided | proposed: the defaults (`std`, `color`, `help`, `usage`, `error-context`, `suggestions`) and `derive`; not `env`, `cargo` or any `unstable-*` feature | API. Requires `clap_builder =4.6.10`; `derive` adds `clap_derive =4.6.9` |
+| `interprocess` | `2.4.10` | 2026-11-25 | 0BSD OR Apache-2.0 | 1.75 | `kyubi-automation` (named pipe or Unix socket listener); `kyubi-ctl` (the client side, proposed) | `tokio` (= `dep:tokio`, `async`); default set empty | API; the source facts are in testing-and-automation.md. Peer credentials without `unsafe` are [Q101](open-questions.md#settled-by-a-test-or-prototype) |
+| `xa11y` | `0.16.2` | 2026-11-27 | MIT | 1.88 | `kyubi-ctl` (the `a11y` subcommand, as the crate map lists it) | default `cli`, which maps to an empty list; not `test-support` or `testing` | API. Pulls `xa11y-windows`, `xa11y-linux` or `xa11y-macos` `=0.16.2` per target. Working against kyubi is [Q88](open-questions.md#settled-by-a-test-or-prototype) and [Q89](open-questions.md#settled-by-a-test-or-prototype) |
+| `xcap` | `0.9.11` | 2026-11-28 | Apache-2.0 | not declared | screenshot fallback where `render_to_image` is unavailable or fails; owner not decided (`kyubi-automation`, inside the app, or `kyubi-ctl`, capturing the window from outside) | none by default; `wgc` (Windows Graphics Capture) only if the fallback needs it | API. Requires `image ^0.25` with `png`, which unifies with `kyubi-media`'s image, and on Windows `windows ^0.62`. On Linux it adds `pipewire`, `xcb` and `ashpd`, which link system libraries (inferred from the crate names). Published one day before this read |
 | `fast-socks5` | `1.0.0` | 2026-01-20 | MIT | not declared | `kyubi-e2e-peer`, candidate: the fake SOCKS5 recorder, or a small tokio server of kyubi's own ([testing-and-automation.md](testing-and-automation.md#11-the-network-leak-harness)) | default set empty; not `socks4` | API. Depends on `thiserror ^1`, a second major beside kyubi's 2, and on `anyhow`, `socket2 ^0.5.8` and tokio |
 
 Notes:
 
-- **Release ages.** rmcp, interprocess, xa11y and xcap were all
+- **Release ages.** clap, interprocess, xa11y and xcap were all
   published in the seven days before 2026-11-29. Under the proposed
   publish-age cooldown, the first lockfile already needs it waived
   ([rust skill, tooling](../.agents/skills/rust/references/tooling.md)),
   and the commit says so.
-- **No owner in the crate map** for `xa11y`, `xcap` or `fast-socks5`.
-  The crate map's dependency column for `kyubi-automation` and
-  `kyubi-mcp` names neither, so their rows here are proposals until the
-  crate map lists them.
+- **Owners in the crate map.** The crate map lists `interprocess` under
+  `kyubi-automation`, `xa11y` under `kyubi-ctl` and `fast-socks5` under
+  `kyubi-e2e-peer`. It does not list `clap`, `interprocess` or `xcap`
+  under `kyubi-ctl`, or `xcap` anywhere, so those uses are proposals
+  until it does.
+- **rmcp is rejected** ([Rejected crates](#rejected-crates)): kyubi
+  builds no MCP server (D25).
 
 ### tor/: kyubi-tor and kyubi-socks
 
@@ -890,6 +898,7 @@ fine because they are different processes.
 | `cargo-verus` from crates.io | 0.0.0, 2025-07-01 | Placeholder; the real binary is in the Verus release zip | (R) |
 | HTTP clients other than reqwest (`ureq`, `isahc`, `surf`, `arti-ureq`) | | One network constructor ([privacy-and-security.md](privacy-and-security.md)) | design rule |
 | tracing-subscriber's `json` feature, and `tracing-serde` with it | tracing-subscriber 0.3.23; tracing-serde 0.2.0, 2024-11-27 (read 2026-11-29) | D22's records are redacted before they are serialized, so kyubi's own layer serializes them with `serde_json` ([Shared crates](#shared-crates-without-an-owner-in-the-crate-map)) | API; [privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor) |
+| `rmcp` | 3.12.0, 2026-11-26, Apache-2.0 (read 2026-11-29) | kyubi builds no MCP server ([D25](architecture.md#decision-records), 2026-11-29). Agents drive kyubi from the shell through `kyubi-ctl`, because an MCP server would need configuring in every agent harness, would cost context in every session and would be unusable from CI scripts. If a harness ever needs MCP, a thin adapter over `kyubi-ctl` can be added without changing the protocol | API; D25, [Q82](open-questions.md#for-the-user) |
 
 ## Two workspaces and the libsqlite3-sys conflict
 
@@ -1085,7 +1094,6 @@ allow-list: a crate in either graph that declares one fails the check.
   | `reqwest` | `system-proxy`, `default-tls`, and every native-tls feature: `native-tls`, `native-tls-no-alpn`, `native-tls-vendored`, `native-tls-vendored-no-alpn` | the OS proxy ([D20](architecture.md#decision-records)); a second TLS stack. All four native-tls features enable `__native-tls` in reqwest 0.13.5 (API, read 2026-11-29) |
   | `jsonschema` | `resolve-http`, `resolve-file` | a `$ref` must not reach the network or the filesystem |
   | `arti-client` (in `tor/`) | `native-tls`, `static-native-tls`, `static` | rustls is the one TLS stack ([tor/](#tor-kyubi-tor-and-kyubi-socks)) |
-  | `rmcp` | `reqwest`, `reqwest-native-tls`, `reqwest-tls-no-provider`, `transport-streamable-http-client-reqwest` | the MCP bridge needs no HTTP client ([Dev-only crates](#dev-only-crates-automation-and-end-to-end-tests)) |
 
   The native-tls entry is the rust skill's proposal, written into the
   design here (**proposed**). The crate `native-tls` itself is also on
@@ -1169,7 +1177,6 @@ with the first MSVC build, settles
 | One TLS provider | `cargo tree -i aws-lc-sys`, `cargo tree -i ring` | aws-lc-sys present; ring absent, or present only through a path listed in `deny.toml` with a reason |
 | No native-tls | `cargo tree -i native-tls`, in both workspaces | not found |
 | rustls as matrix-sdk's defaults leave it ([D23](architecture.md#decision-records), [Q105](open-questions.md#for-the-user)) | `cargo tree -e features -i rustls`, root workspace only | no `prefer-post-quantum` feature node and no rustls feature matrix-sdk's default graph lacks. `tor/` is exempt: `kyubi-tor` uses rustls's defaults, which include `prefer-post-quantum`, for arti's connections to Tor relays, not to homeservers |
-| No HTTP client in the MCP bridge | `cargo tree -e features -i rmcp` | no `__reqwest` feature node |
 | One moxcms | `cargo tree -i moxcms` | one version, the 0.8.x line image requires |
 | No HTTP client in `tor/` | `cargo tree -i reqwest` in `tor/` | not found |
 | One GPUI | `cargo tree -i gpui-pre` | one version, 0.3.14 |
@@ -1286,8 +1293,10 @@ source before code depends on it.
   ([Q76](open-questions.md#settled-by-a-test-or-prototype)).
 - **xcap on Linux** links system libraries through `pipewire` and `xcb`.
   Inferred from the crate names, not built.
-- **Dev-crate owners.** Which crate declares `xa11y`, `xcap` and
-  `fast-socks5` is a proposal; the crate map does not list them.
+- **Dev-crate owners.** Which crate declares `xcap`, and whether
+  `kyubi-ctl` declares `clap` and `interprocess`, is a proposal; the
+  crate map does not list them there. It lists `xa11y` under `kyubi-ctl`
+  and `fast-socks5` under `kyubi-e2e-peer`.
 - **The licence allow-list** covers only the crates named here, not the
   full transitive graph.
 - **Feature lists for tokio and tracing-subscriber** (`macros`,

@@ -56,13 +56,14 @@ R2 is held to one testable rule (**proposed**): every mouse handler in
 `kyubi-ui` dispatches a registered GPUI action instead of running a
 closure. Every action is listed in the command palette with its binding,
 so anything the mouse can do, the keyboard can do. The same rule serves
-D19 (**proposed**), under which every behaviour in kyubi is reachable
-through a named action, so the automation endpoint, the palette, the
-keymap and the mouse all reach the same set. A unit test walks the
-action registry and fails on any kyubi action that has no documentation
-(`App::action_documentation`), cannot be built from its name and JSON
-arguments, or is neither bound in the default keymap nor listed in the
-palette
+D19's "actions are the interface" rule, which D25 (accepted) keeps:
+every behaviour in kyubi is reachable through a named action, so the
+automation endpoint (which `kyubi-ctl actions` lists and `kyubi-ctl do`
+dispatches), the palette, the keymap and the mouse all reach the same
+set. A unit test walks the action registry and fails on any kyubi action
+that has no documentation (`App::action_documentation`), cannot be built
+from its name and JSON arguments, or is neither bound in the default
+keymap nor listed in the palette
 ([testing-and-automation.md](testing-and-automation.md#4-gpui-view-tests),
 the action-registry drift test).
 
@@ -2502,7 +2503,8 @@ and VoiceOver handle this is
 [Q11](open-questions.md#settled-by-a-test-or-prototype).
 
 **What the tree must give tests and automation** (**proposed**). The OS
-accessibility tree is also a test and automation channel (D19;
+accessibility tree is also a test and automation channel, which
+`kyubi-ctl a11y` drives (D19, kept by D25;
 [testing-and-automation.md](testing-and-automation.md#the-os-accessibility-channel)),
 so `kyubi-ui` holds it to these rules as well as the ones above:
 
@@ -2516,18 +2518,16 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   preset entry of an action that has several ("Split right", "Split
   below"). `<i>` and `<g>` are a tab group's `NodeId` index and
   generation, so a reused slot never repeats an ID, and `<p>` is the raw
-  `PanelId`. The composer ID is scoped to its panel, rather than the
-  single `kyubi.composer.input` of
-  [testing-and-automation.md](testing-and-automation.md#what-kyubis-ui-must-do-for-automation),
-  because a window holds a composer per timeline and thread panel.
-  Room-list entries append the per-process interned integer their
-  element IDs already use (`.entry.<k>`). Timeline rows append a
-  per-process interned integer too (`.row.<k>`), not the `TimelineRow`
-  stable ID their element IDs use, because the in-process element ID
-  never leaves the process and this one does. The value leaves the
-  process, so no Matrix identifier, `acct-id` or message text ever
-  appears in it. A change to the scheme is a change to the tests that
-  select on it.
+  `PanelId`. The composer ID is scoped to its panel, rather than being
+  one window-wide ID, because a window holds a composer per timeline and
+  thread panel. Room-list entries append the per-process interned
+  integer their element IDs already use (`.entry.<k>`). Timeline rows
+  append a per-process interned integer too (`.row.<k>`), not the
+  `TimelineRow` stable ID their element IDs use, because the in-process
+  element ID never leaves the process and this one does. The value
+  leaves the process, so no Matrix identifier, `acct-id` or message text
+  ever appears in it. A change to the scheme is a change to the tests
+  that select on it.
 - **One accessibility action for every user-facing action.** Each
   palette entry and menu item is an option or menu item with a `Click`
   action that dispatches the same GPUI action as its key; each panel has

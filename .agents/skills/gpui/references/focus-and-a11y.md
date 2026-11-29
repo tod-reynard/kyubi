@@ -165,11 +165,18 @@ An element is exported only when it has a `GlobalElementId` and a role
   processes can read. Never put an MXID, room ID or `acct-id` in it.
   Every structural control gets one from the dotted scheme proposed in
   [testing-and-automation.md](../../../../docs/testing-and-automation.md#what-kyubis-ui-must-do-for-automation)
-  (D19): `kyubi.region.centre`, `kyubi.dock.left`,
-  `kyubi.panel.timeline.<n>`, `kyubi.composer.input`,
-  `kyubi.palette.item.<action-name>`. IDs are unique per window and are
-  a public test contract, so renaming one is a reviewed change. Rows and
-  entries use the interned per-process keys, never a Matrix identifier.
+  (D19, kept by D25; `kyubi-ctl a11y` drives the tree by these IDs):
+  `kyubi.region.centre`, `kyubi.dock.left`, `kyubi.dock.right`,
+  `kyubi.dock.bottom`, `kyubi.group.<i>.<g>` (a tab group's `NodeId`
+  index and generation), `kyubi.panel.<view>.<p>` (`<p>` the raw
+  `PanelId`, as in `kyubi.panel.timeline.<p>`), the panel's composer as
+  `kyubi.panel.<view>.<p>.composer`, and
+  `kyubi.palette.item.<action-name>`, with `.<j>` appended for the `j`th
+  preset entry of an action that has several.
+  [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#accessibility)
+  owns the scheme. IDs are unique per window and are a public test
+  contract, so renaming one is a reviewed change. Rows and entries use
+  the interned per-process keys, never a Matrix identifier.
 - Every user-facing action also has an accessibility action: palette and
   menu entries as options or menu items with Click, panels with Focus,
   and `aria_keyshortcuts` with the real binding. Passwords and recovery

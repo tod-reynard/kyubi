@@ -77,7 +77,7 @@ inference or a search snippet say so.
   - [Shape](#shape)
   - [Gating: dev builds only](#gating-dev-builds-only)
   - [Transport, discovery and the token](#transport-discovery-and-the-token)
-  - [Tools](#tools)
+  - [Subcommands](#subcommands)
   - [The semantic snapshot](#the-semantic-snapshot)
   - [Waiting for idle](#waiting-for-idle)
   - [Screenshots per OS](#screenshots-per-os)
@@ -543,8 +543,9 @@ constant before its outline is trusted.
   identifiers from the redactor. `kyubi logs` on it must print every
   record's time, level, target, event name and field names and types,
   and none of the seeded values. `kyubi logs --show FIELD` must print
-  the values of that field and no other. The automation endpoint's
-  `logs` tool gets the same two tests ([Tools](#tools)).
+  the values of that field and no other. `kyubi-ctl logs`, which reads
+  the automation endpoint's log ring buffer, gets the same two tests
+  ([Subcommands](#subcommands)).
 - **Bodies never reach a log.** The sentinel-body test of the rust
   skill's
   [privacy tests](../.agents/skills/rust/references/testing.md#privacy-tests)
@@ -667,14 +668,14 @@ D6 are claims about failure, so they are tested by causing failures.
 | Helper stalls (no `ready`) | A fake helper that never reports `ready` | The connect gate stays closed; no request is attempted |
 | SOCKS server drops the connection after N bytes, or stalls | A fault plan in the fake SOCKS server | Timeouts fire as configured ([Q41](open-questions.md#settled-by-a-test-or-prototype)); no retry outside the proxy |
 | Homeserver errors | `MatrixMockServer` mocks with `error500`, `respond_with` a 429 with `Retry-After`, a 401 `M_UNKNOWN_TOKEN` | Back-off, soft logout and the "signed out on the server" state behave as [accounts-and-crypto.md](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) designs |
-| Slow server | wiremock response delays on sync and send | The UI stays responsive; `wait_for idle` still converges |
+| Slow server | wiremock response delays on sync and send | The UI stays responsive; `kyubi-ctl wait idle` still converges |
 | Keyring unavailable | The fake keyring store returns errors | The passphrase fallback is offered; no secret is written in plain text |
 | Crash during a settings write | The adapter's atomic write is interrupted between temporary file and rename | The old file is intact; no half-written file is read |
 
 The fake helper and the fault plan live in test support code. Kyubi
 itself gets no fault-injection hooks in release builds. Dev builds may
-expose a few through the automation endpoint ([Tools](#tools)), as Zed's
-`remote_debug` actions do.
+expose a few through the automation endpoint
+([Subcommands](#subcommands)), as Zed's `remote_debug` actions do.
 
 **Command:** the in-process cases run in `just test`; the helper and
 server cases also run in `just e2e`.
@@ -780,13 +781,15 @@ homeserver through the fake SOCKS server:
    in the isolated root, never from the keyring or a passphrase prompt
    (CI has no Secret Service); the store's design is in
    [Gating: dev builds only](#gating-dev-builds-only). The run depends
-   on the data-root override of [Q83](open-questions.md#for-the-user).
-2. A dev build **with** the automation feature, driven through the
-   automation endpoint on its local socket (named pipe or Unix socket,
-   never TCP) to exercise sending, media, pagination and every
-   inventoried path. It uses the same fixture credential store. The
-   endpoint's socket path is on the allowlist; the optional TCP
-   transport is compiled out of leak-tier builds.
+   on the data-root override of [D26](architecture.md#decision-records)
+   (Q83, answered).
+2. A dev build **with** the automation feature, driven by `kyubi-ctl`
+   through the automation endpoint on its local socket (named pipe or
+   Unix socket, never TCP) to exercise sending, media, pagination and
+   every inventoried path. It uses the same fixture credential store.
+   The endpoint's socket path is on the allowlist; the optional TCP
+   transport is compiled out of leak-tier builds, which never enable its
+   `automation-tcp` feature.
 
 **Command:** `just leak-test` runs the in-process tier;
 `just leak-test --os` adds the OS-level tier and prints
@@ -976,23 +979,27 @@ Windows. If none is found it writes
 
 ### Harness homeservers and the `https` rule
 
-**Proposed in [D19](architecture.md#decision-records), pending
+**Proposed in [D19](architecture.md#decision-records), kept dev-only by
+[D26](architecture.md#decision-records), pending
 [Q74](open-questions.md#settled-by-a-test-or-prototype).** Q74 asks how
 tests reach a plain-HTTP loopback homeserver without weakening the
 production rule; D19's "harness homeservers only" rule records design 1
-below as the answer. Q74 is still open. kyubi accepts an `http://`
-homeserver only when its host ends in `.onion`; every other homeserver
-must use `https://`. One `kyubi-core` function decides whether an
-account may start, and it applies that rule
+below as the answer, and D26 limits it to development builds under a
+data-root override that carries a harness file. Q74 is still open. kyubi
+accepts an `http://` homeserver only when its host ends in `.onion`;
+every other homeserver must use `https://`. One `kyubi-core` function
+decides whether an account may start, and it applies that rule
 ([privacy-and-security.md](privacy-and-security.md#onion-homeservers);
 NP-1 in
 [verification.md](verification.md#account-policy-and-accepted-urls)).
 Every harness URL in this document breaks it: `mock.uri()` is
 `http://127.0.0.1:<port>`, the leak harness uses `http://hs.test`, and
-the local homeservers listen on plain HTTP on random ports. wiremock has
-no TLS, so switching the URLs to `https` does not work on its own.
-Without a designed exception, the T0 actor tests through kyubi's real
-constructor, the leak harness, T1a, T1b and `fixture_login` would all be
+the local homeservers listen on plain HTTP, on random ports in test runs
+and on a fixed port per worktree in live sessions
+([Test-account control](#test-account-control)). wiremock has no TLS, so
+switching the URLs to `https` does not work on its own. Without a
+designed exception, the T0 actor tests through kyubi's real constructor,
+the leak harness, T1a, T1b and `kyubi-ctl fixture login` would all be
 refused.
 
 The exception has to reach three build configurations: T0 actor tests
@@ -1009,8 +1016,9 @@ the first; the second is recorded as the alternative not taken.
    build pointed at the harness cannot log in to a real server either.
    T0 tests pass the list directly. Dev builds read it from a harness
    file in the isolated data root, and only when the data-root override
-   is in effect and `debug_assertions` is on; otherwise kyubi passes the
-   empty list.
+   (D26) is in effect and `debug_assertions` is on; otherwise kyubi
+   passes the empty list. A release build started with `--data-root`
+   always passes the empty list.
 2. **TLS with a test CA.** The harness serves `https` through a
    TLS-terminating front with a certificate from a test CA, and a test
    constructor in `kyubi-net` trusts that CA alone. Dev builds would
@@ -1142,7 +1150,7 @@ those tests is left. tuwunel and continuwuity also matter for
 (proposed):
 
 - `kyubi-e2e-peer`, a library: the scripted peers, the seeder's logic
-  and the fake SOCKS recorder. `kyubi-mcp` depends on it to run peers in
+  and the fake SOCKS recorder. `kyubi-ctl` depends on it to run peers in
   a live automation session, so it cannot be a test target.
 - `kyubi-e2e`, the end-to-end tests and the `kyubi-e2e-seed` binary,
   depending on `kyubi-e2e-peer`.
@@ -1180,10 +1188,10 @@ include T1b, it first runs `just automation-build`, because T1b drives
 that binary and `CARGO_BIN_EXE_*` exists only for binaries of the
 package under test. It starts the stack, seeds it, runs
 `cargo nextest run -p kyubi-e2e` with JUnit output and the built `kyubi`
-binary's path in `KYUBI_E2E_BIN`, copies the server logs to
-`target/e2e/artifacts/`, and tears the stack down unless `--keep` is
-given. `just e2e-up` and `just e2e-down` start and stop the stack alone,
-for live automation sessions.
+binary's path (`<target>/automation-dev/kyubi`) in `KYUBI_E2E_BIN`,
+copies the server logs to `target/e2e/artifacts/`, and tears the stack
+down unless `--keep` is given. `just e2e-up` and `just e2e-down` start
+and stop the stack alone, for live automation sessions.
 
 ### Scripted peers
 
@@ -1198,7 +1206,7 @@ are rejected: a second crypto implementation adds a dependency and tests
 the wrong thing.
 
 Peers run in the test process on tokio. During a live automation
-session, the MCP bridge exposes them as tools
+session, `kyubi-ctl peer` runs them from the shell
 ([Test-account control](#test-account-control)).
 
 ### E2EE scenarios
@@ -1250,8 +1258,9 @@ application work: start it against the local homeserver, press its keys,
 read what it shows, and check the result, as Playwright lets it do with
 a web page. Computer use (screenshots and coordinate clicks) is slow,
 fragile, and needs the real desktop. Kyubi instead ships a
-development-only endpoint inside the app that speaks the Model Context
-Protocol (MCP).
+development-only endpoint inside the app and a development-only shell
+command, `kyubi-ctl`, that agents and scripts run to drive it
+([D25](architecture.md#decision-records)).
 
 ### Why actions are the automation surface
 
@@ -1279,46 +1288,54 @@ This holds only if code keeps it true. Rules for agents writing kyubi
 
 ### Shape
 
-**Proposed** in [D19](architecture.md#decision-records). The minimum
-both this design and the research agree on is one crate,
-`kyubi-automation`, compiled into development builds of the `kyubi`
-binary behind the cargo feature `automation`. How the MCP side is hosted
-has two candidates:
+**Decided** in [D25](architecture.md#decision-records), which keeps
+D19's other rules; the details below are proposed. The automation
+surface has two halves, and agents reach it from the shell, not through
+MCP.
 
-| | A. In-app server and a stdio bridge (recommended) | B. MCP inside the app |
-|---|---|---|
-| In the app | `kyubi-automation` serves a small line-delimited JSON-RPC protocol on a per-user local socket | `kyubi-automation` serves MCP itself over rmcp's streamable HTTP on `127.0.0.1` |
-| Agent registers | a stdio command, `kyubi-mcp` | an HTTP URL with a bearer header |
-| Survives app restart | yes: the bridge stays up, relaunches and reattaches | no: the agent reconnects to a new port and token |
-| Can launch the app, run peers | yes | no |
-| Extra crates | `kyubi-mcp` (bin, no GPUI), and protocol types shared with it | none |
-| Prior art | egui (`egui_inspection` in the app, `egui_mcp` outside), tauri-plugin-mcp (search snippet only) | gpui-agentic-http |
+- **The app side** is one crate, `kyubi-automation`, compiled into
+  development builds of the `kyubi` binary behind the cargo feature
+  `automation`. Started with `--automation`, a development build serves
+  a small line-delimited JSON protocol on a per-user local socket, with
+  a random token in an owner-only discovery file
+  ([Transport](#transport-discovery-and-the-token)).
+- **The agent side** is `kyubi-ctl`, a dev-only command. Every
+  subcommand finds the running app through the discovery file, connects,
+  does one thing, prints JSON and exits ([Subcommands](#subcommands)).
+  The agent runs it like any other command, reads its output, and opens
+  the files it writes, such as screenshots.
+- **The protocol types** live in `kyubi-automation-proto`, a types crate
+  with no GPUI dependency, shared by both sides, so `kyubi-ctl` does not
+  compile GPUI.
+- **No MCP server is built.** The shell was chosen over MCP because a
+  shell command needs no configuration in each agent harness, costs no
+  context in sessions that do not use it, and runs unchanged from CI
+  scripts. If a harness ever needs MCP, a thin adapter over `kyubi-ctl`
+  or the protocol can be added later without changing the protocol.
 
-Option A is recommended because one bridge process keeps rmcp, MCP
-revision negotiation and the scripted peers out of the GUI binary and
-survives the rebuild-and-relaunch loop. It needs two more crates:
-`kyubi-mcp` and `kyubi-automation-proto`, a types crate with no GPUI
-dependency, so the bridge does not compile GPUI. The
-[crate map](architecture.md#crate-map) already lists both, as option A
-needs them; under option B they would be dropped. Which option is
-adopted is [Q82](open-questions.md#for-the-user). D19 is written so that
-either satisfies it: its local, authenticated endpoint is described here
-for the local socket, with a `hello` exchange and a peer-credential
-check, and under option B the first authenticated request and the
-loopback connection's checks take their place. The new dependencies this
-section names (rmcp, interprocess, xa11y, xcap) are listed in
+The [crate map](architecture.md#crate-map) lists `kyubi-automation`,
+`kyubi-automation-proto`, `kyubi-ctl`, `kyubi-e2e-peer` and `kyubi-e2e`.
+The dependencies this section names (interprocess, xa11y, xcap) are
+listed in
 [dependencies.md](dependencies.md#dev-only-crates-automation-and-end-to-end-tests)
-as proposed.
+as proposed. With no MCP server, rmcp is not a dependency.
+
+**Prior art.** The split follows Neovim's `--listen` and `--remote`,
+kitty's `kitten @` and WezTerm's `wezterm cli`: a running program serves
+a local socket and a command-line client drives it, so scripts, tests
+and agents call the same commands, and a recorded agent session replays
+from a shell. egui separates the in-app part (`egui_inspection`) from
+the outside driver (`egui_mcp`) the same way.
 
 ```mermaid
 flowchart LR
-    agent(("coding agent"))
-    subgraph bridge["kyubi-mcp (dev tool)"]
-        mcp["MCP server<br/>rmcp, stdio"]
-        peers["scripted peers<br/>matrix-sdk"]
+    agent(("coding agent<br/>or CI script"))
+    subgraph ctl["kyubi-ctl (dev tool), one process per subcommand"]
+        cmds["subcommands<br/>JSON on stdout"]
+        peers["scripted peers<br/>kyubi-e2e-peer, matrix-sdk"]
         a11y["a11y driver<br/>xa11y, scoped to kyubi's PID"]
     end
-    subgraph app["kyubi dev build, feature automation"]
+    subgraph app["kyubi dev build, feature automation, --automation"]
         auto["kyubi-automation<br/>socket server, token"]
         reg["GPUI action registry<br/>dispatch, keystrokes"]
         core["kyubi-core<br/>regions, trees, links, focus"]
@@ -1326,8 +1343,10 @@ flowchart LR
         ak["AccessKit adapter"]
     end
     hs[("local homeserver<br/>hs.test")]
-    agent -- "stdio" --> mcp
-    mcp -- "named pipe or Unix socket" --> auto
+    files[["files the agent opens<br/>screenshots, recordings"]]
+    agent -- "shell" --> cmds
+    cmds -- "named pipe or Unix socket" --> auto
+    cmds --> files
     auto --> reg
     auto --> core
     auto --> vm
@@ -1336,40 +1355,74 @@ flowchart LR
     app -- "through kyubi-net" --> hs
 ```
 
-**Versions** (checked 2026-11-28):
+**The protocol** (proposed). Each message is one JSON object on one
+line. A request carries an `id`, a `method` and `params`; a response
+carries the same `id` and either a `result` or an `error` with a stable
+`kind`. A connection opens with the token and then `hello`
+([Versioning and `hello`](#transport-discovery-and-the-token)).
+`PROTOCOL_VERSION` and every request and response type are defined once
+in `kyubi-automation-proto`, with schemars schemas, so a type that
+changes on one side changes on the other in the same build. A request
+line is capped at 1 MiB and a response line at 64 MiB (sizes proposed);
+a longer line ends the connection with a `TooLarge` error instead of
+being buffered without bound. Screenshots do not cross the socket at all
+([`screenshot`](#subcommands)). The protocol carries no MCP framing, so
+MCP's revision negotiation does not apply, and
+[Q93](open-questions.md#settled-by-a-test-or-prototype), which asked
+which MCP revision clients negotiate, is moot since D25.
 
-- MCP's current protocol revision is **2026-07-28** (the
-  [versioning page](https://modelcontextprotocol.io/specification/versioning),
-  which names it "current", read 2026-11-28). It removes the
-  `initialize` handshake in favour of a per-request protocol version in
-  `_meta`. For local HTTP servers its streamable HTTP transport says
-  servers "MUST validate the Origin header", "SHOULD bind only to
-  localhost (127.0.0.1)" and "SHOULD implement proper authentication"
-  ([research](research/testing-in-app-automation.md#1-version-facts-that-pin-the-design)).
-- **rmcp 3.12.0** (2026-11-26, Apache-2.0, MSRV 1.88;
-  [crates.io](https://crates.io/api/v1/crates/rmcp)) is the official
-  Rust SDK
-  ([modelcontextprotocol/rust-sdk](https://github.com/modelcontextprotocol/rust-sdk)).
-  Its README says it implements 2026-07-28 and stays compatible with
-  2025-11-25. Transports: `transport-io` (stdio),
-  `transport-child-process`, `transport-streamable-http-server`,
-  `transport-streamable-http-client-reqwest`, `transport-worker` and
-  `transport-async-rw` (any tokio `AsyncRead + AsyncWrite`, so a named
-  pipe or Unix socket). Legacy HTTP with SSE is not provided. Which
-  revision Claude Code and Codex negotiate is unknown
-  ([Q93](open-questions.md#settled-by-a-test-or-prototype)); a stdio
-  server through rmcp serves both revisions.
-- `kyubi-mcp` (or, under option B, `kyubi-automation`) enables only
-  rmcp's `server`, `transport-io`, `macros` and `schemars` features,
-  plus the streamable HTTP server transport under option B. The reqwest
-  client transport stays off, so rmcp adds no HTTP client to the graph
-  ([D16](architecture.md#decision-records)), and the cargo-deny
-  HTTP-client bans need no exception.
+**How `kyubi-ctl` finds an instance** (proposed). The app's lifetime is
+independent of `kyubi-ctl`'s, because no `kyubi-ctl` process stays up
+between calls:
+
+- **Instance roots.** `launch --fixture <name> [--instance <name>]`
+  creates the isolated root at
+  `<fixture parent>/<worktree>/<fixture>-<instance>/`. The fixture
+  parent is a per-user directory under the local data directory
+  (`%LOCALAPPDATA%` on Windows), never inside the repository
+  ([Discovery file](#transport-discovery-and-the-token)). `<worktree>`
+  is a short hash of the workspace root `kyubi-ctl` was built from,
+  recorded at build time. The instance name defaults to `default`. The
+  fixture name is the scenario's, from `e2e/scenarios/<name>.toml`.
+  Keying by worktree keeps two worktrees apart, and keying by instance
+  keeps two agents in one worktree apart, so the skill tells every agent
+  to pass an `--instance` name of its own whenever other agents may
+  share the worktree. Two agents that both leave it out still share the
+  `default` instance.
+- **Choosing the root.** Every other subcommand accepts the same
+  `--fixture` and `--instance`, or `--data-root <dir>` for a root given
+  directly, and `--pid` to pick one process within the chosen roots.
+  Giving both `--fixture` and `--data-root` is a usage error. A flag
+  beats `KYUBI_DATA_ROOT` in a development shell
+  ([D26](architecture.md#decision-records)), which beats the bare scan.
+  With none of them, `kyubi-ctl` considers only live instances under the
+  current worktree's fixture roots, uses the only one, and fails with
+  `AmbiguousInstance` naming the candidates if there are several, so an
+  agent whose shell calls share no environment can still run bare
+  subcommands while one instance is up.
+- **Liveness.** `kyubi-ctl` reads `<data root>/automation/<pid>.json`
+  and judges whether its instance is alive from kyubi's single-instance
+  lock on `<data>`
+  ([accounts-and-crypto.md](accounts-and-crypto.md#store-configuration-with-many-accounts)),
+  not from the process ID, which Windows reuses quickly. If a
+  non-blocking attempt to take the lock succeeds, no kyubi holds it:
+  `kyubi-ctl` releases it at once and removes the file as stale,
+  tolerating another `kyubi-ctl` having removed it first. A kyubi
+  starting at that moment retries its own lock for a short time, so a
+  probe cannot make it fail. The lock's mechanism is not designed yet,
+  so this is proposed and untested.
+- **`launch`** starts the app detached
+  ([How `launch` detaches](#subcommands)), polls for its discovery file
+  and a successful `hello`, prints its JSON and exits, leaving the app
+  running for the next subcommand.
 
 ### Gating: dev builds only
 
-**Proposed** in [D19](architecture.md#decision-records) ("dev-only" and
-"opt-in at run time"); the mechanics below are this document's.
+**Decided** in [D19](architecture.md#decision-records) ("dev-only",
+"opt-in at run time" and "harness homeservers only", rules D25 keeps,
+with the `--automation` flag in place of D19's `KYUBI_AUTOMATION=1`) and
+[D26](architecture.md#decision-records) (the data-root override); the
+mechanics below are this document's and proposed.
 
 - **Cargo feature.** `kyubi` has an `automation` feature that pulls in
   `kyubi-automation` as an optional dependency and enables GPUI's
@@ -1377,27 +1430,38 @@ flowchart LR
   enable it.
 - **Compile guard.** `kyubi-automation` contains
   `#[cfg(not(debug_assertions))] compile_error!("kyubi-automation is dev-only");`.
-  An optimized automation build uses a dedicated Cargo profile,
-  `automation`, that inherits `release` with `debug-assertions = true`.
+  Automation builds use two dedicated Cargo profiles: `automation-dev`,
+  which inherits `dev`, and `automation-opt`, which inherits `release`
+  with `debug-assertions = true`. Cargo writes a custom profile's output
+  to `target/<profile>/`, so a later plain `cargo build` or `cargo run`,
+  which writes `target/debug/kyubi` without the feature, never replaces
+  the binary `launch` starts. Cargo's `--artifact-dir`, which would copy
+  artifacts elsewhere, is unstable (`cargo build --help` on the
+  installed toolchain, 2026-11-29). The cost is a second build of the
+  dependencies under each profile's directory. Neither profile is named
+  `automation`, because `target/automation/` would then be Cargo's
+  directory; `kyubi-ctl`'s own files live in `target/kyubi-ctl/`
+  ([Where `kyubi-ctl` writes](#subcommands)).
 - **Release artifacts are built with `-p kyubi` only.**
-  `kyubi-automation`, `kyubi-mcp`, `kyubi-e2e` and `kyubi-e2e-peer` are
-  workspace members, which has two consequences. Any `cargo build`,
-  `check` or `clippy` with `--release --workspace` stops at the compile
-  guard. And Cargo unifies features across all the members one command
-  selects, so a `--workspace` build compiles `kyubi` against the
-  `test-support` and `testing` variants of the dependencies it shares
-  with the dev crates. The reviewer reproduced both in a scratch
-  workspace on Cargo 1.90; they have not been re-run on the 1.100.0
-  toolchain installed under [Q3](open-questions.md#for-the-user). So the
-  release job builds with `cargo build --release -p kyubi`, and the
-  workspace's `default-members` lists only shipping crates, so a bare
-  `cargo build` at the root builds the shipping set. `--workspace`
-  ignores `default-members`, so recipes that pass it (`just lint`,
-  `just test`) run in debug and never produce an artifact that ships.
+  `kyubi-automation`, `kyubi-automation-proto`, `kyubi-ctl`, `kyubi-e2e`
+  and `kyubi-e2e-peer` are workspace members, which has two
+  consequences. Any `cargo build`, `check` or `clippy` with
+  `--release --workspace` stops at the compile guard. And Cargo unifies
+  features across all the members one command selects, so a
+  `--workspace` build compiles `kyubi` against the `test-support` and
+  `testing` variants of the dependencies it shares with the dev crates.
+  The reviewer reproduced both in a scratch workspace on Cargo 1.90;
+  they have not been re-run on the 1.100.0 toolchain installed under
+  [Q3](open-questions.md#for-the-user). So the release job builds with
+  `cargo build --release -p kyubi`, and the workspace's
+  `default-members` lists only shipping crates, so a bare `cargo build`
+  at the root builds the shipping set. `--workspace` ignores
+  `default-members`, so recipes that pass it (`just lint`, `just test`)
+  run in debug and never produce an artifact that ships.
 - **CI proof that the release binary lacks it.** The release job (a)
   asks Cargo for `kyubi`'s dependency graph and features under the
   release feature set and fails if any dev crate is in it
-  (`kyubi-automation`, `kyubi-mcp`, `kyubi-automation-proto`,
+  (`kyubi-automation`, `kyubi-automation-proto`, `kyubi-ctl`,
   `kyubi-e2e`, `kyubi-e2e-peer`) or wiremock, or if any of `gpui-pre`'s
   `test-support`, `gpui-pre-platform`'s `test-support` or matrix-sdk's
   `testing` is enabled. One way is
@@ -1417,12 +1481,51 @@ flowchart LR
   an automation build and fails unless *both find* the crate, the
   features and the sentinel, so a broken check cannot pass vacuously,
   the same rule as the lint canaries.
-- **Runtime opt-in.** Even in a dev build, the endpoint starts only when
-  `KYUBI_AUTOMATION=1` is set, and only when the configuration, data and
-  cache roots point at an isolated directory (a data-root override,
-  [Q83](open-questions.md#for-the-user)). It refuses to start against
-  the user's default directories, so an automation session cannot open
-  the user's data root or keyring entries.
+- **Runtime opt-in, harness only.** Even in a dev build, the endpoint
+  starts only when all of these hold: kyubi was started with
+  `--automation` (D25); a data-root override is in effect, so the
+  configuration, data and cache directories point at one isolated
+  directory; the root carries a harness file
+  ([Test-account control](#test-account-control)); and every account
+  already stored in the root is on that file's allowlist. These are the
+  conditions under which kyubi selects the fixture credential store and
+  passes the harness allowlist (below), so the endpoint never runs
+  beside the OS keyring or an empty allowlist, and an automation session
+  never holds an account on a real homeserver. Without the last two
+  conditions, a dev build started with `--automation --data-root <dir>`
+  on a portable profile holding real accounts, which D26 makes a
+  supported use of `--data-root`, would serve those accounts to the
+  endpoint. Whether the endpoint may start is computed from plain data
+  (the build kind, the flags, whether the harness file exists, its
+  allowlist, and the stored accounts' homeservers), so it is a
+  `kyubi-core` decision under [D15](architecture.md#decision-records),
+  proved never to start the endpoint with an empty allowlist or with a
+  stored account outside it. When it refuses, kyubi exits with the
+  reason on stderr, which `launch` reports
+  ([How `launch` detaches](#subcommands)). It refuses the user's default
+  directories by the same rule, since they carry no harness file.
+  `kyubi-ctl launch` passes `--automation` and `--data-root`, creates
+  roots only under its per-user fixture parent, and writes a harness
+  file only into roots it created there, so `kyubi-ctl` never plants one
+  in a user's profile.
+- **The data-root override** ([D26](architecture.md#decision-records),
+  which answers [Q83](open-questions.md#for-the-user)).
+  `--data-root <dir>` points the configuration, data and cache
+  directories into one directory in every build. Development builds also
+  read `KYUBI_DATA_ROOT`, so scripted runs can set it. The flag beats
+  the variable. `kyubi-ctl launch` passes the flag and removes
+  `KYUBI_DATA_ROOT` from the child's environment, so a value left in an
+  agent's shell cannot redirect the app it starts. Release builds accept
+  only the flag, never the environment variable, so nothing can redirect
+  them quietly, and while an override is in effect they show a visible
+  "portable data root" indicator. Choosing the directories is a
+  `kyubi-core` decision ([D15](architecture.md#decision-records)) whose
+  inputs are the platform defaults, the flag, the environment value
+  where allowed and the build kind, so both rules are among the
+  properties proved for it rather than tested: in a release build the
+  environment value never changes the result, and every result that uses
+  an override sets the indicator. A release build given `--data-root`
+  gets a portable profile only: none of the test-only behaviours below.
 - **The fixture credential store.** Automation runs and leak run 1 keep
   their credentials in a file-backed fixture store inside the isolated
   data root, behind the trait `kyubi-matrix` uses for the keyring. It
@@ -1433,9 +1536,12 @@ flowchart LR
   fresh login and a new device and would lose the encrypted history.
   kyubi selects the fixture store under the same conditions as the
   harness allowlist
-  ([Harness homeservers](#harness-homeservers-and-the-https-rule)):
-  `debug_assertions`, the data-root override and a harness file in the
-  root. That lets leak run 1 use it without the automation feature.
+  ([Harness homeservers](#harness-homeservers-and-the-https-rule)),
+  which D26 keeps dev-only: `debug_assertions`, the data-root override
+  and a harness file in the root. A release build never selects it, with
+  or without `--data-root`. That lets leak run 1 use it without the
+  automation feature. The endpoint requires the same conditions and more
+  (above), so it never runs beside the OS keyring.
 - **Side effects of `test-support`.** Enabling
   `gpui-pre-platform/test-support` pulls in proptest, postage,
   futures-concurrency and web-time. The executor still picks the
@@ -1446,7 +1552,9 @@ flowchart LR
 
 ### Transport, discovery and the token
 
-**Proposed** (option A; option B uses the HTTP row only).
+**Decided** in D19 and kept by D25: a per-user local socket, a token
+from an owner-only discovery file, and a peer-credential check. The
+mechanics below are proposed.
 
 - **Library:** interprocess 2.4.10 (2026-11-25, 0BSD OR Apache-2.0;
   [crates.io](https://crates.io/api/v1/crates/interprocess)). tokio's
@@ -1474,21 +1582,36 @@ flowchart LR
 - **Peer credentials.** The token alone does not stop a process running
   as the same user (below), so the server also checks who connected: on
   Linux `SO_PEERCRED`, on macOS `getpeereid`, on Windows
-  `GetNamedPipeClientProcessId` and the client's SID. When `kyubi-mcp`
-  launched the app, the app accepts only a client whose process ID is
-  the launcher's, passed at launch. Whether interprocess exposes these
-  without `unsafe` is
-  [Q101](open-questions.md#settled-by-a-test-or-prototype).
+  `GetNamedPipeClientProcessId` and the client's SID, and it accepts
+  only a client running as the same user as the app. It cannot pin the
+  client to one process: every `kyubi-ctl` subcommand is a new process,
+  so there is no long-lived launcher whose process ID the app could
+  accept alone. Whether interprocess exposes these checks without
+  `unsafe` is [Q101](open-questions.md#settled-by-a-test-or-prototype).
 - **Discovery file:** `<isolated data root>/automation/<pid>.json`,
-  holding `{pid, endpoint, token, protocol_version, build_id}` (the
-  Emacs server-file pattern). On Unix it is mode 0600 inside a 0700
-  directory. On Windows its owner-only ACL is set explicitly when the
-  file is created, never inherited: a repository outside `%USERPROFILE%`
-  may inherit an ACL that admits Authenticated Users (plausible, not
-  checked). The default isolated root therefore lives under
-  `%LOCALAPPDATA%`, not in the repository. `kyubi-mcp` reads the file;
-  when it launched the app, it also reads the endpoint from the app's
-  stdout.
+  holding
+  `{pid, started_at, fixture, instance, worktree, endpoint, token, protocol_version, build_id}`
+  (the Emacs server-file pattern), where `started_at` is the app's start
+  in Unix milliseconds. On Unix it is mode 0600 inside a 0700 directory.
+  On Windows the `automation` directory gets the same owner-only,
+  non-inheriting ACL that kyubi sets on `<config>`, `<data>` and
+  `<cache>`
+  ([privacy-and-security.md](privacy-and-security.md#file-permissions)),
+  set by the same code before the endpoint starts, so a file created
+  inside inherits only that directory's ACL and never one from above it:
+  a repository outside `%USERPROFILE%` may carry an ACL that admits
+  Authenticated Users (plausible, not checked). That keeps the ACL code,
+  and its `unsafe`, with the code that already sets the directories'
+  ACL: the rust skill's
+  [security reference](../.agents/skills/rust/references/security.md)
+  lists it under `kyubi`, and which crate carries it in the end is
+  [Q28](open-questions.md#for-the-user). The default isolated root lives
+  under `%LOCALAPPDATA%`, not in the repository. The app writes the file
+  under a temporary name in that directory and renames it into place, so
+  a reader never sees a partial file. Every `kyubi-ctl` subcommand reads
+  the file in the data root it is given
+  ([How `kyubi-ctl` finds an instance](#shape)), and `launch` polls for
+  it rather than reading the app's output.
 - **Token:** 256 random bits, required in the first message even on a
   pipe, compared in constant time. It stops other users and stale
   endpoints. It does not stop a process running as the same user, which
@@ -1496,71 +1619,223 @@ flowchart LR
   ("any process running as the same user can drive the app while the
   endpoint is enabled",
   [research](research/testing-in-app-automation.md#5-risks)). The
-  peer-credential check narrows that to the launching bridge where one
-  exists. The threat model is therefore: the endpoint is safe against
-  other users and remote hosts, and trusts the user's own processes
-  while it is enabled, which is why it is dev-only and opt-in.
-- **Loopback TCP, only if needed** (containers, remote VMs, option B):
-  bind `127.0.0.1` only, never `0.0.0.0`; require the token as a bearer
-  header; validate `Origin` as the MCP spec requires. Neovim's
+  peer-credential check adds a second, independent check that the client
+  runs as the same user, but it does not narrow trust below that user.
+  The threat model is therefore: the endpoint is safe against other
+  users and remote hosts, and trusts the user's own processes while it
+  is enabled, which is why it is dev-only and opt-in.
+- **Loopback TCP, only if needed** (containers, remote VMs): bind
+  `127.0.0.1` only, never `0.0.0.0`, and require the token in the first
+  line, as on the socket. TCP gives no peer credentials, so the token is
+  the only check there. The protocol is not HTTP: the server closes any
+  connection whose first line is not a well-formed token message, an
+  HTTP request line included, so a web page in the user's browser that
+  reaches the port cannot drive the app without the token. Neovim's
   documentation warns that localhost TCP sockets are less safe than
-  named pipes, so TCP is never the default.
+  named pipes, so TCP is never the default and is compiled out of
+  leak-tier builds. It sits behind its own cargo feature,
+  `automation-tcp`, which requires `automation` and is off by default,
+  and the leak tier's build check fails if that feature is on. This
+  non-HTTP protocol replaces D19's loopback HTTP with an `Origin` check,
+  a rule that existed for MCP's HTTP transport.
 - **Versioning and `hello`.** The first exchange after the token is
   `hello`, whose response carries `PROTOCOL_VERSION`, the `build_id`
   (with the release-check sentinel) and whether the automation session
   is a fixture automation session. The server rejects a client newer
-  than itself, as Kitty does.
+  than itself, as Kitty does, and `kyubi-ctl` reports that as
+  `ProtocolMismatch` with the hint to rebuild and relaunch. Every
+  subcommand compares the `build_id` with the binary on disk
+  ([Stale builds](#subcommands)), so an agent sees on every call that it
+  is talking to a stale build.
 
 **Threading.** The socket server runs on kyubi's tokio runtime. Each
 request crosses to a GPUI foreground task over a channel and is answered
 on a oneshot, so every GPUI call happens on the main thread
 ([architecture.md](architecture.md#runtimes-and-threads)).
 
-### Tools
+### Subcommands
 
-**Proposed.** About fifteen fixed MCP tools. Generating one MCP tool per
-GPUI action is possible (rmcp and gpui-pre both use schemars 1.0), but
-kyubi will have hundreds of actions, the list would change on every
-rename, and agents would pay for it in context. Actions are discovered
-lazily instead, as Neovim, Dart's MCP server and egui_mcp do. Every
-response carries `{revision, frame}` so the agent can sequence calls.
-Read-only tools carry MCP's read-only hint.
+**Proposed**; D25 names the subcommands marked with it, and the rest are
+this document's proposal. About fifteen fixed `kyubi-ctl` subcommands.
+Generating one subcommand per GPUI action is possible, but kyubi will
+have hundreds of actions and the list would change on every rename.
+Actions are discovered lazily instead, through `actions` and `do`, as
+Neovim, Dart's MCP server and egui_mcp do.
 
-| Tool | Input | Backed by | Notes |
+**The shell contract.** Every subcommand prints exactly one JSON object
+on stdout and nothing else there; diagnostics go to stderr. Errors have
+the shape `{error: {kind, message, ...}}`, and the exit code says what
+the caller should do next:
+
+- **0**: success.
+- **1**: the app or the harness refused or failed the request. Kinds
+  include `NotFound`, `ActionArgsInvalid` (the JSON arguments did not
+  build the action), `NotAvailable`, `Timeout`, `SettleTimeout`, `Busy`,
+  `TooLarge` and `NotFixtureSession`.
+- **2**: a usage error, so the caller fixes the command. `kyubi-ctl`
+  parses its arguments with clap's `try_parse` and prints clap's error
+  as `{error: {kind: "Usage", message}}` on stdout, instead of clap's
+  default of text on stderr; `--help` prints `{help: "<text>"}`.
+- **3**: no usable instance or build, so the caller launches or
+  relaunches: `NoInstance`, `AmbiguousInstance` (with the candidates),
+  `ProtocolMismatch`, `NotAutomationBuild`, `NoHarness`, `StaleFixture`,
+  `CannotDetach` and `AppExited`.
+- **Any other code**, such as 101 from a panic, means `kyubi-ctl` itself
+  failed, and stdout may be empty or cut short.
+
+Every response from the app carries `{revision, frame}` so the caller
+can sequence calls. Every subcommand takes the instance options of
+[Shape](#shape) (`--fixture`, `--instance`, `--data-root`, `--pid`). In
+the review's run of 2026-11-29, just 1.59.0 passed a recipe's exit code
+through unchanged, so the codes survive `just`.
+
+**ASCII-only output.** On the review machine both pwsh 7.6 and Windows
+PowerShell 5.1 decoded a native program's stdout with
+`[Console]::OutputEncoding`, which was IBM437, so a UTF-8 `…é` captured
+into a variable became mojibake, and `ConvertFrom-Json` kept the damage
+without an error (2026-11-29). `kyubi-ctl` therefore writes ASCII-only
+JSON: a custom `serde_json` formatter escapes every non-ASCII character
+as `\uXXXX` (a surrogate pair above U+FFFF), and a test pins it. jq,
+Nushell and `ConvertFrom-Json` decode the escapes, so fixture room
+names, aliases and the truncation marker arrive intact in every shell.
+
+**Arguments that survive the shell.** In the same run, arguments were
+damaged on their way to a native program in three ways. A just recipe
+that interpolates its arguments into `sh` re-split and unquoted them:
+`'{"a":"b c"}'` arrived as `{a:b c}` and `'ctrl-k j enter'` as three
+arguments, from pwsh 7 and from bash. MSYS bash, both Git Bash itself
+and the `sh` that just runs recipes in on Windows, rewrote an argument
+starting with `/`, such as the slash command `/me waves`, into a path
+under the Git installation, even through a `[positional-arguments]`
+recipe with `"$@"`. And Windows PowerShell 5.1 stripped the inner quotes
+of a JSON argument, which pwsh 7.6 passed intact. So:
+
+- JSON arguments and text can come from a file or stdin as well as argv:
+  `do <action> --args-file <path>` (`-` for stdin), `type --file <path>`
+  and `type --stdin`, all read as UTF-8. That is the portable form, and
+  the skill uses it for anything with quotes, spaces, a leading `/` or
+  non-ASCII text. Non-ASCII in JSON may be written as `\u` escapes,
+  which no shell or code page can damage.
+- The skill runs the built binary at its fixed path, not through `just`
+  ([How agents find it](#subcommands)).
+- The skill states that Windows PowerShell 5.1 is unsupported for JSON
+  on argv, and that Git Bash needs `MSYS_NO_PATHCONV=1` for an argument
+  that starts with `/`.
+
+**Timeouts.** Every subcommand that waits takes `--timeout <duration>`,
+written with a unit (`500ms`, `30s`, `2m`), the one duration syntax for
+every subcommand. The default is 30 s, below the two-minute limit common
+in agent harnesses, so a stuck busy counter ends in a JSON `Timeout`
+rather than in a killed process with no output. That covers `wait`,
+`launch`'s wait for `hello`, `shutdown`, `peer`, and the settle wait of
+`do`, `keys` and `type`. A mutating subcommand that dispatched its input
+and then ran out of time while settling fails with `SettleTimeout` and
+`{dispatched: true, settled: false}`, distinct from a `Timeout` before
+dispatch, so a caller never retries a send that already happened.
+
+**Stale builds.** `just automation-build` writes the build ID of each
+binary it builds into a sidecar file beside it, and `launch` records in
+the root which profile's binary it started. Every subcommand compares
+the `build_id` that `hello` reports with that sidecar and adds
+`"stale_build": true` to its output when they differ, so an agent that
+rebuilt and forgot to relaunch sees it on every call.
+
+**Where `kyubi-ctl` writes.** Shadow binaries, screenshots and session
+recordings go under `<target>/kyubi-ctl/` (`run/`, `screenshots/`,
+`sessions/`), where `<target>` is the target directory `kyubi-ctl` was
+built into (`CARGO_TARGET_DIR` at build time, or `target/` at the
+workspace root), recorded at build time and never resolved from the
+current directory, so a shell that has changed into a subdirectory
+leaves no stray `target/` there. Every path `kyubi-ctl` prints is
+absolute.
+
+| Subcommand | Arguments | Backed by | JSON output and notes |
 |---|---|---|---|
-| `launch`, `attach`, `shutdown` | scenario, Cargo profile | the bridge | `launch` first shuts down any kyubi it launched, copies the built dev binary to a shadow path under `target/automation/run/`, starts the copy with `KYUBI_AUTOMATION=1` and an isolated data root, waits for the discovery file, and attaches. On Windows a running `kyubi.exe` cannot be overwritten, so the shadow copy keeps `cargo build` free to replace `target/debug/kyubi.exe` (plausible, not tested). Building is a separate recipe |
-| `list_actions` | `available_only?`, `filter?` | `all_action_names`, `action_documentation`, `Window::available_actions`, `highest_precedence_binding_for_action` | name, doc, has-params, current binding, available now. Kyubi's `nvim_get_api_info` |
-| `describe_action` | `name` | `action_schema_by_name` | JSON Schema for the arguments |
-| `dispatch_action` | `name`, `args?`, `panel?` | `build_action`; `Window::is_action_available` without `panel`, `Window::is_action_available_in(action, focus_handle)` with it; then `Window::dispatch_action` or the panel's `FocusHandle::dispatch_action` | `Window::dispatch_action` defers and targets the focus in the *rendered* frame, so the tool pre-checks availability. `is_action_available` checks only the rendered focus path, so with `panel` the check uses `is_action_available_in` on that panel's `FocusHandle` (gpui-pre 0.3.14 `window.rs`, read 2026-11-29). The reply comes after the next frame and then idle ([Waiting for idle](#waiting-for-idle)), and carries `revision_changed: bool`, so an action that changes nothing still returns. Errors: `NotFound`, `BuildError`, `NotAvailable{context_stack}` |
-| `send_keys` | `"ctrl-k j enter"` | `Keystroke::parse_with_os(stroke, os)` and `Window::dispatch_keystroke` per stroke, through the real keymap. `Keystroke::parse` takes `&'static str`, and its doc comment says to use `parse_with_os` for dynamic input (gpui-pre 0.3.14 `platform/keystroke.rs`) | Returns which strokes matched bindings and whether a multi-stroke sequence is pending |
-| `type_text` | text | one `Keystroke { key, key_char: Some(..) }` per character through `Window::dispatch_keystroke`. No public live API reaches the input handler directly: `dispatch_keystroke` first dispatches `KeyDown` through the keymap and calls the input handler's `dispatch_input` only if the key propagates (gpui-pre 0.3.14 `window.rs`) | For the composer and text fields. A single-key binding fires unless the input's key context consumes it, so a view test asserts that `j` and `k` typed into the composer are inserted, not bound |
-| `get_layout` | `window?` | `kyubi-core`'s regions, layout trees and link graph, serialized | Centre and docks, splits and tab groups, panel views, target and filter links, the focused panel. No well-formedness field: `wf` is a `pub open spec fn`, erased in a plain build, and `Layout`'s type invariant already makes every value well formed ([D8](architecture.md#decision-records), [verification.md](verification.md)) |
-| `get_focus` | | the core's focused panel, `Window::context_stack`, pending input, modal state | Like `nvim_get_mode` with its blocking flag: tells the agent when a dialog or prompt is waiting |
-| `get_panel` | `panel` | the panel's view model | Its view, its context as automation aliases, and its view-model state as JSON: a timeline's loaded rows, selection and scroll anchor; a room list's entries, filter and target |
-| `snapshot` | `root?`, `depth?`, `format: aria\|json` | kyubi's view models ([below](#the-semantic-snapshot)) | The default view for agents |
-| `find` | `text`, `role?` | the snapshot | Cheap lookup returning refs, like Playwright MCP's `browser_find` |
-| `a11y_tree` | | `Window::debug_a11y_tree_json()` | Secondary. Returns a clear error while AccessKit is inactive; whether the endpoint can activate it deterministically is [Q87](open-questions.md#settled-by-a-test-or-prototype) |
-| `wait_for` | predicate, `timeout_ms` | the idle engine ([below](#waiting-for-idle)) | `idle`, `text`, `text_gone`, `focus_is`, `layout_matches`, `action_available`, `account_state`, `revision_gt` |
-| `screenshot` | `window?` | `Window::render_to_image()` ([below](#screenshots-per-os)) | Writes a PNG and returns its path and a small inline thumbnail |
-| `logs` | `since_seq`, `level?`, `target?`, `event?`, `show?` (field names) | the in-memory ring buffer, fed by the logging layer after the redactor ([privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)) | Follows [D22](architecture.md#decision-records). By default it returns the outline that `kyubi logs` prints: per record its sequence number, time, level, target, event name, and the names and JSON types of its span fields and fields, with no values, not even redacted ones. `show` adds the stored, redacted values of the named fields only. In a fixture automation session the values are synthetic, and the core's reveal decision that allows `redact: false` ([Redaction and the D16 review](#redaction-and-the-d16-review)) allows `show`. Outside one, an agent uses `show` only with the user's permission for the task; the endpoint cannot see that permission, so the rule binds the agent, and the bridge writes every `show` and its field names to the session log |
-| `fixture_*`, `peer_*` | scenario, peer, room alias, text | the bridge and the harness | [Test-account control](#test-account-control) |
-| `batch` | a list of calls | the bridge | Replays a recorded automation session; `kyubi-mcp replay <file>.jsonl` runs the same file from a shell. The bridge writes every session's calls to `target/automation/sessions/<start time>.jsonl`. A recording replays reliably only in a fixture automation session, where aliases come from the scenario ([The semantic snapshot](#the-semantic-snapshot)) |
+| `launch` (D25) | `--fixture <name>`, `--instance <name>`, `--profile automation-dev\|automation-opt` (default `automation-dev`), `--background`, `--timeout` | `kyubi-ctl` | Builds nothing; building is `just automation-build`. Takes `kyubi` from `<target>/<profile>/` and fails with `NotAutomationBuild` unless the binary contains the endpoint's sentinel ([Gating](#gating-dev-builds-only)). Fails with `NoHarness` or `StaleFixture` as [Test-account control](#test-account-control) describes. Shuts down the instance already running on the same root (same worktree, fixture and instance): that is the relaunch, the one case in which `launch` replaces an instance, and the output's `replaced` field names the process it stopped. Copies the binary to a shadow path under `<target>/kyubi-ctl/run/`, writes the harness file into the root, and starts the copy detached (below) with `--automation`, `--data-root <root>` and no `KYUBI_DATA_ROOT`. On Windows a running `kyubi.exe` cannot be overwritten, so the shadow copy keeps `cargo build` free to replace the built binary (plausible, not tested). `--background` shows the window without activating it, so a relaunch does not take focus from the developer's work; it would use GPUI's window option for focus on open (inferred, not read in gpui-pre 0.3.14), and whether screenshots still work then is [Q86](open-questions.md#settled-by-a-test-or-prototype). Prints `{pid, data_root, instance, build_id, started_at, fixture_session, replaced}` |
+| `shutdown` | | the app | Asks the app to quit and waits for its process to exit. Prints `{pid, exit_code}` |
+| `actions` (D25) | `--available`, `--filter <text>`, `[<name>]` | `all_action_names`, `action_documentation`, `action_schema_by_name`, `Window::available_actions`, `highest_precedence_binding_for_action` | Per action: name, doc, argument JSON Schema (or none), current binding, available now. With a name, that action alone. Kyubi's `nvim_get_api_info` |
+| `do` (D25) | `<action> [<json args>]`, `--args-file <path>` (`-` for stdin), `--panel <ref>`, `--no-settle`, `--timeout` | `build_action`; `Window::is_action_available` without `--panel`, `Window::is_action_available_in(action, focus_handle)` with it; then `Window::dispatch_action` or the panel's `FocusHandle::dispatch_action` | `Window::dispatch_action` defers and targets the focus in the *rendered* frame, so the app pre-checks availability. `is_action_available` checks only the rendered focus path, so with `--panel` the check uses `is_action_available_in` on that panel's `FocusHandle` (gpui-pre 0.3.14 `window.rs`, read 2026-11-29). The reply comes after the next frame and then idle ([Waiting for idle](#waiting-for-idle)) and carries `revision_changed: bool`, so an action that changes nothing still returns. Errors: `NotFound`, `ActionArgsInvalid` (from `build_action`), `NotAvailable{context_stack}`, `SettleTimeout{dispatched, settled}` |
+| `keys` (D25) | `"ctrl-k j enter"`, `--no-settle`, `--timeout` | `Keystroke::parse_with_os(stroke, os)` and `Window::dispatch_keystroke` per stroke, through the real keymap. `Keystroke::parse` takes `&'static str`, and its doc comment says to use `parse_with_os` for dynamic input (gpui-pre 0.3.14 `platform/keystroke.rs`) | Which strokes matched bindings and whether a multi-stroke sequence is pending |
+| `type` | `"<text>"`, `--file <path>`, `--stdin`, `--no-settle`, `--timeout` | one `Keystroke { key, key_char: Some(..) }` per character through `Window::dispatch_keystroke`. No public live API reaches the input handler directly: `dispatch_keystroke` first dispatches `KeyDown` through the keymap and calls the input handler's `dispatch_input` only if the key propagates (gpui-pre 0.3.14 `window.rs`) | For the composer and text fields. A single-key binding fires unless the input's key context consumes it, so a view test asserts that `j` and `k` typed into the composer are inserted, not bound |
+| `snapshot` (D25) | `--root <ref>`, `--depth <n>`, `--format aria\|json`, `--only tree\|layout\|focus`, `--panel <ref>`, `--unredacted` | kyubi's view models ([below](#the-semantic-snapshot)); `kyubi-core`'s regions, layout trees and link graph; the core's focused panel, `Window::context_stack`, pending input and modal state | The default view for agents, in three parts. `tree`: the semantic snapshot. `layout`: centre and docks, splits and tab groups, panel views, target and filter links, the focused panel; no well-formedness field, because `wf` is a `pub open spec fn`, erased in a plain build, and `Layout`'s type invariant already makes every value well formed ([D8](architecture.md#decision-records), [verification.md](verification.md)). `focus`: like `nvim_get_mode` with its blocking flag, it tells the agent when a dialog or prompt is waiting, with `native_dialog: true` for a native one the automation build did not replace ([Native dialogs](#native-dialogs)). `--panel` prints one panel's view model as JSON instead: a timeline's loaded rows, selection and scroll anchor, a room list's entries, filter and target, with its context as automation aliases. With `--format aria` the tree is a string field of the JSON object, so the shell contract holds for every format. `--unredacted` only in a fixture automation session |
+| `find` | `<text>`, `--role <role>` | the snapshot | Cheap lookup returning refs, like Playwright MCP's `browser_find` |
+| `wait` (D25) | `idle`, `text <text>`, `gone <text>`, `focus <ref>`, `layout <pattern>`, `action <name>`, `account <alias> <state>`, `revision <n>`; `--timeout` | the idle engine ([below](#waiting-for-idle)) | `{matched, waited_ms, revision, frame}`; exit 1 with `Timeout` when the condition is not met in time |
+| `screenshot` (D25) | `[<file.png>]`, `--window <ref>` | `Window::render_to_image()` ([below](#screenshots-per-os)) | The PNG does not cross the socket, where a 4K window's image would be one line of tens of megabytes: the app writes it into `<data root>/automation/screenshots/`, inside its own owner-only root, and returns the path, and `kyubi-ctl` moves it to the file given, or under `<target>/kyubi-ctl/screenshots/` when none is given, so the app writes no file outside its data root. Prints `{path, width, height, frame}`; the agent opens the file with its own image reader. Fixture automation sessions only |
+| `logs` (D25) | `--since <seq>`, `--level`, `--target`, `--event`, `--show <field>...` | the in-memory ring buffer, fed by the logging layer after the redactor ([privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)) | Follows [D22](architecture.md#decision-records). By default it prints the outline that `kyubi logs` prints: per record its sequence number, time, level, target, event name, and the names and JSON types of its span fields and fields, with no values, not even redacted ones. `--show` adds the stored, redacted values of the named fields only. Every automation session is a fixture automation session ([Gating](#gating-dev-builds-only)), so the values are synthetic, and the core's reveal decision that allows `--unredacted` ([Redaction and the D16 review](#redaction-and-the-d16-review)) also allows `--show`. The session recording keeps every `--show` with its field names, like any other call |
+| `fixture` | `load <scenario>`, `login <user>`, `remove <account>`, `reset` | `kyubi-ctl` and the harness | [Test-account control](#test-account-control) |
+| `peer` (D25) | `<peer> send\|react\|invite\|join\|verify ...` | `kyubi-e2e-peer` in the `kyubi-ctl` process | [Test-account control](#test-account-control) |
+| `a11y` (D25) | `dump`; `find <selector>`, `press <selector>`, `focus <selector>`, `set-value <selector> <text>` | `dump`: `Window::debug_a11y_tree_json()` through the app. The rest: xa11y in `kyubi-ctl`, scoped to kyubi's process ID | [The OS accessibility channel](#the-os-accessibility-channel). `dump` goes through the snapshot's redaction and returns a clear error while AccessKit is inactive; whether the app can activate it deterministically is [Q87](open-questions.md#settled-by-a-test-or-prototype). `find`, `press`, `focus` and `set-value` read the OS tree, which bypasses that redaction, so they work in fixture automation sessions only |
+| `replay` | `<file>.jsonl`, `--stop-on-diff` | `kyubi-ctl` | Runs a recorded session's subcommands in order and prints, per step, whether the response matched the recording. Reliable while the recorded calls refer only to objects the scenario names, whose aliases are the same in every seed ([The semantic snapshot](#the-semantic-snapshot)) |
+
+**How `launch` detaches** (proposed). A detached child that inherits its
+parent's stdout keeps a capturing pipe open. In the review's run of
+2026-11-29, capturing the output of a parent that spawned a four-second
+child with inherited stdio took four seconds in Git Bash and in pwsh,
+and no time with the child's stdio ignored. Rust's `Command` inherits
+stdio by default, so `launch` would hang `$(kyubi-ctl launch)`, a
+PowerShell assignment, an agent harness or a CI step until kyubi exits.
+Piping the child's stdout and reading one line instead would close the
+pipe when `launch` exits, and a later `println!` in kyubi would then
+panic, because `print!` panics when writing to stdout fails. So:
+
+- `launch` starts the app with stdin null and stdout and stderr
+  redirected to `<data root>/automation/app.log`, and learns the
+  endpoint only from the discovery file.
+- On Windows it passes
+  `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB`
+  through `CommandExt::creation_flags`, so a harness that runs commands
+  in a job object that kills its processes on close, or that sends
+  Ctrl-C to the console's process group, does not take kyubi down with
+  the command (inferred, not tested). If the job forbids breakaway,
+  process creation fails and `launch` reports `CannotDetach`. On Unix it
+  starts the app in a process group of its own
+  (`CommandExt::process_group(0)`).
+- While it waits, `launch` watches the child. If the child exits before
+  `hello` succeeds, for example because the start gate refused the root,
+  `launch` fails at once with `AppExited`, the exit code and the path of
+  `app.log`, instead of waiting for the timeout.
+- A test asserts that `$(kyubi-ctl launch ...)` returns within a few
+  seconds of `hello`, from Git Bash and from pwsh.
+
+**Session recording** (proposed). Every subcommand appends its arguments
+and its JSON output to a recording named after the app instance it
+talked to,
+`<target>/kyubi-ctl/sessions/<fixture>-<instance>-<started_at>.jsonl`,
+where `started_at` is the discovery file's Unix milliseconds; an ISO
+8601 time would contain `:`, which Windows file names cannot. Each
+append takes a lock on the file, so a background `peer` call and a
+foreground call never interleave lines. Every automation session is a
+fixture automation session, so recordings hold only synthetic data. A
+relaunch starts a new file. `kyubi-ctl replay` runs the same file from a
+shell, which is how a recorded agent session becomes the starting point
+for a permanent test
+([The agent loop](#the-agent-loop)).
 
 Dev-only fault hooks (drop the network, stall the helper, simulate a
 token expiry) may be added as ordinary actions in a `dev::` namespace
-compiled only with the feature, so they appear in `list_actions` like
-any other action.
+compiled only with the feature, so they appear in `kyubi-ctl actions`
+like any other action.
 
-**Registering it with an agent** (planned; command forms checked in the
-research record for Claude Code and Codex): a stdio server entry in the
-project's `.mcp.json`, or `claude mcp add kyubi -- <command>`, or a
-`[mcp_servers.kyubi]` table with `command` in Codex's `config.toml`. The
-entry does not point at `target/debug/kyubi-mcp`. On a fresh clone that
-file does not exist yet, so the agent's start would fail, and on Windows
-a `kyubi-mcp.exe` held open by the MCP client could not be overwritten
-by the next build (plausible, not tested). The entry runs a small shim
-(`just mcp`) that builds `kyubi-mcp`, copies it to
-`target/automation/bin/` and executes the copy.
+**How agents find it** (planned). A shell command needs no registration
+with an agent harness. A skill tells agents that `kyubi-ctl` exists and
+how to use it, once it does (D25). `just automation-build` builds
+`kyubi-ctl` under the `automation-dev` profile together with kyubi, and
+the skill and the recipes run the binary at its fixed path,
+`<target>/automation-dev/kyubi-ctl` (`.exe` on Windows), never through
+`cargo run` or `just`. A Cargo freshness check on every call would wait
+on the build directory's lock during a concurrent build, and a recipe
+that passes arguments through `sh` damages them
+([Arguments that survive the shell](#subcommands)). When the binary is
+missing, as on a fresh clone, the skill says to run
+`just automation-build`. Cargo rewrites `kyubi-ctl` only when its own
+sources or dependencies change, but on Windows that rewrite fails while
+a background call such as `peer ... verify` still runs the executable,
+so an agent waits for its background calls before a rebuild that touches
+`kyubi-ctl`. `just ctl <args>` remains a convenience for people: it runs
+the existing binary without building, passes the arguments with
+`[positional-arguments]` and `"$@"`, sets `MSYS2_ARG_CONV_EXCL='*'` so
+MSYS leaves them alone, and fails with "run `just automation-build`"
+when the binary is absent.
 
 ### The semantic snapshot
 
@@ -1602,20 +1877,22 @@ AccessKit tree.
   mapped to automation aliases, so no identifier reaches the agent. In a
   fixture automation session the aliases come from the scenario's own
   names in `e2e/scenarios/<name>.toml` (`room:general`, `user:peer-a`),
-  so a recorded `batch` replays against a fresh seed of the same
-  scenario and the agent can match a ref to a scenario room. Outside a
-  fixture automation session, aliases are numbered in discovery order
-  and hold only for that automation session.
+  so a recorded session replays (`kyubi-ctl replay`) against a fresh
+  seed of the same scenario and the agent can match a ref to a scenario
+  room. Objects the scenario does not name, such as a room created
+  during the session, get aliases numbered in discovery order that hold
+  only for that automation session.
 
 - **Text truncation** at about 100 characters with an explicit marker,
   as egui_mcp does.
 
 - **AccessKit as a second opinion.** When AccessKit is active,
-  `a11y_tree` returns GPUI's JSON dump (role, label, value, states and
-  actions per node; element ID, view type and source location in debug
-  builds). It goes through the same redaction, because labels contain
-  room names and message text. A difference between the two views, such
-  as a focused element with no node, is an accessibility bug.
+  `kyubi-ctl a11y dump` returns GPUI's JSON dump (role, label, value,
+  states and actions per node; element ID, view type and source location
+  in debug builds). It goes through the same redaction, because labels
+  contain room names and message text. A difference between the two
+  views, such as a focused element with no node, is an accessibility
+  bug.
 
 ### Waiting for idle
 
@@ -1633,14 +1910,29 @@ its own idle signal:
 3. **frame settled**: an `on_next_frame` callback has fired after the
    last revision bump.
 
-`wait_for idle` returns when the busy counter is zero, the revision has
-not changed for 50 ms (configurable), and a frame has rendered. Every
-mutating tool waits for the next frame and then for idle by default
-(`settle: true`), and reports whether the revision changed; it never
-waits for a revision bump, because an action that changes nothing would
-never produce one. The endpoint forces reduced motion so animations do
-not keep the frame busy. Time-based UI (typing timeouts, relative
-timestamps) reads the injectable clock, which a dev build can freeze.
+`kyubi-ctl wait idle` returns when the busy counter is zero, the
+revision has not changed for 50 ms (configurable), and a frame has
+rendered. Every mutating subcommand (`do`, `keys`, `type`) waits for the
+next frame and then for idle by default (`--no-settle` turns that off),
+and reports whether the revision changed; it never waits for a revision
+bump, because an action that changes nothing would never produce one.
+The endpoint forces reduced motion so animations do not keep the frame
+busy. Time-based UI (typing timeouts, relative timestamps) reads the
+injectable clock, which a dev build can freeze.
+
+<a id="native-dialogs"></a>**Native dialogs.** An OS file picker or
+native prompt lies outside the snapshot and outside `keys`, so an action
+that opens one could leave every call that waits for a frame and idle
+waiting until its timeout (inferred). The
+[research record](research/testing-in-app-automation.md#2-prior-art-what-each-system-teaches)
+recommends stubbing modal dialogs for this reason. kyubi opens native
+prompts and path pickers only through one wrapper in `kyubi-ui`, and in
+automation builds the wrapper shows an in-app stand-in that actions
+drive like any other view: GPUI's custom prompt builder for prompts, and
+an in-app path picker with a `dev::ChoosePath` action for pickers (both
+inferred from upstream GPUI, not read in gpui-pre 0.3.14). Anything
+still native sets `native_dialog: true` in the `focus` part of
+`snapshot`.
 
 ### Screenshots per OS
 
@@ -1649,57 +1941,137 @@ layout at a glance), never as the only evidence.
 
 | OS | Live window | Status | Fallback |
 |---|---|---|---|
-| Windows | `Window::render_to_image()` with `test-support`: DirectX renders the scene without presenting, copies to a staging texture, converts BGRA to RGBA | Code read in source; working on a live, hidden, minimized, occluded or rescaled window is inferred and untested ([Q86](open-questions.md#settled-by-a-test-or-prototype)) | `xcap` 0.9.11 (2026-11-28, checked on crates.io 2026-11-29) window capture (Windows 8.1 and later), which needs the window visible |
+| Windows | `Window::render_to_image()` with `test-support`: DirectX renders the scene without presenting, copies to a staging texture, converts BGRA to RGBA | Code read in source; working on a live, hidden, minimized, occluded or rescaled window is inferred and untested ([Q86](open-questions.md#settled-by-a-test-or-prototype)) | `xcap` 0.9.11 (2026-11-28, checked on crates.io 2026-11-29) window capture (Windows 8.1 and later) through its `wgc` feature (below); whether it captures a hidden or minimized window is unchecked |
 | macOS | `render_to_image()` through Metal | Code read in source; live use inferred ([Q86](open-questions.md#settled-by-a-test-or-prototype)) | `xcap` or ScreenCaptureKit, which need Screen Recording permission |
 | Linux | no `render_to_image` in the X11 or Wayland window code | Not available | `xcap` on X11; on Wayland xcap marks window capture as not fully supported; in CI, `HeadlessAppContext` with the wgpu headless renderer and Mesa |
 
-The full PNG is written to the automation session's artifacts directory,
-and the tool returns its path plus a thumbnail about 512 pixels wide.
-Pixels cannot be redacted, so screenshots are allowed only in a
+`kyubi-ctl screenshot <file.png>` writes the full PNG to the file given,
+or under `<target>/kyubi-ctl/screenshots/` when none is given, and
+prints its absolute path and size; the agent opens the file with its own
+image reader. Where `render_to_image` is unavailable, `kyubi-ctl`
+captures the window with xcap by kyubi's process ID (proposed;
+dependencies.md leaves xcap's owner open), after the same `hello` check
+as the `a11y` driver, so the capture from outside the app keeps the
+fixture-only rule. The fixture check covers kyubi's pixels, not another
+window's, so the capture must read only kyubi's own window. xcap's
+default Windows window capture tries `PrintWindow` and then falls back
+to a `BitBlt` from the window's device context, which can copy whatever
+covers the window, such as the developer's own chat client; its `wgc`
+feature captures through Windows Graphics Capture, which reads the
+window's own content (xcap `src/windows/capture.rs` and `gdi.rs` on the
+master branch, read 2026-11-29, not at the pinned 0.9.11). So
+`kyubi-ctl` enables `wgc` on Windows, and where it cannot capture a
+window's own content it refuses unless kyubi's window is in the
+foreground and uncovered. Pixels cannot be redacted, so screenshots are
+allowed only in a
 [fixture automation session](#redaction-and-the-d16-review).
 
 ### Test-account control
 
-**Proposed.** The bridge owns the harness side of an automation session:
+**Proposed.** `kyubi-ctl` owns the harness side of an automation
+session:
 
-- `fixture_load {scenario}` seeds the running harness (or checks that
-  `just e2e-up` did) and writes the fixture file;
-- `fixture_login {user}` adds a fixture user as a kyubi account through
-  the account-manager actions, so login itself is exercised;
-  `fixture_remove {account}` removes one;
-- `peer_send`, `peer_react`, `peer_invite`, `peer_verify` act as a
-  scripted peer, by automation alias;
-- `fixture_reset` stops kyubi, deletes the isolated data root and starts
-  again.
+- `kyubi-ctl fixture load <scenario>` seeds the running harness (or
+  checks that `just e2e-up` did) and writes the fixture file (below);
+- `kyubi-ctl fixture login <user>` adds a fixture user as a kyubi
+  account through the account-manager actions, so login itself is
+  exercised; `kyubi-ctl fixture remove <account>` removes one;
+- `kyubi-ctl peer <peer> send`, `react`, `invite`, `join` and `verify`
+  act as a scripted peer, by automation alias;
+- `kyubi-ctl fixture reset` stops this instance's kyubi, deletes its
+  isolated data root (never another instance's) and starts it again. The
+  peer stores live in that root too, so after a reset the peers log in
+  again as new devices; that is intended, because a reset stands for a
+  fresh run of the scenario.
 
-Every `fixture_*` and `peer_*` tool refuses a homeserver that is not the
-harness named in the fixture file. That refusal covers only these tools:
-`dispatch_action` and `type_text` can drive the account manager to log
-in to any homeserver with typed credentials. The refusal that matters is
-therefore inside the app. `launch` writes the harness file into the
-isolated data root, and the core's account-start decision, given the
-harness allowlist, refuses every homeserver not on it
+**The fixture file and the harness file** (proposed). They are two files
+with different readers:
+
+- **The fixture file**, `<target>/e2e/fixture.json`, is written by
+  `kyubi-e2e-seed` when `just e2e-up` or `kyubi-ctl fixture load` seeds
+  a scenario ([Seeding](#a-throwaway-local-homeserver)). It holds the
+  seed's run ID, the homeserver URL, and the synthetic users' IDs and
+  passwords and the room IDs. Only `kyubi-ctl` and the tests read it.
+- **The harness file**, `<data root>/harness.json`, is written by
+  `kyubi-ctl launch` from the fixture file before it starts the app, and
+  by the test and leak harnesses for the temporary roots they create
+  themselves: T1b, which starts the binary in `KYUBI_E2E_BIN`, and leak
+  run 1, whose build has no endpoint for `launch` to accept. kyubi never
+  writes it. It holds the run ID and the allowlist (scheme, host and
+  port of each harness homeserver) and no credentials. It is the file
+  kyubi reads
+  ([Harness homeservers](#harness-homeservers-and-the-https-rule)).
+- `launch` fails with `NoHarness` when the fixture file is missing,
+  which means `just e2e-up` has not run, and with `StaleFixture` when
+  the root's harness file names a different run ID: the accounts in the
+  root then belong to the users of an earlier seed, and `fixture reset`
+  starts the root over.
+- The homeserver for live sessions (`just e2e-up`) listens on a fixed
+  loopback port per worktree, derived from the worktree hash, rather
+  than a random one, so a stack stopped and started again with its state
+  kept still has the URL the stored accounts point at, and a relaunch
+  reopens them without a new login. `just e2e-up` fails with a clear
+  message when that port is taken. Test runs (`just e2e`) keep random
+  ports. Whether `just e2e-up` can restart a stack with its state,
+  rather than always reseeding, is settled with the recipe; when it
+  reseeds, the run-ID check above applies.
+
+**Peer state between calls.** No `kyubi-ctl` process stays up to keep a
+peer's client alive, so each `peer` subcommand opens the peer's session
+and its SQLite crypto store from `<data root>/peers/<peer alias>/`,
+syncs, acts, waits for its own condition with a timeout, and exits. The
+peer therefore keeps one device and its keys across calls, as a fixture
+account keeps its own through the fixture credential store. A flow with
+several steps on the peer's side, such as SAS verification, runs as one
+invocation that plays the peer's whole side
+(`kyubi-ctl peer peer-a verify --accept --timeout 60s`); the agent
+starts it in the background, drives kyubi's side with `do` and
+`snapshot`, and reads the peer's result when it exits. Whether
+matrix-sdk's in-memory verification state would survive across separate
+peer processes is not relied on.
+
+Each `peer` invocation holds a lock file in the peer's directory for its
+whole run. Without it, a background `verify` and a foreground `send` for
+the same peer would open one SQLite crypto store from two processes, and
+the peer's Olm state could fork (inferred). A second invocation for a
+peer that is busy waits for the lock up to its `--timeout` and then
+fails with `Busy`. matrix-sdk's cross-process store lock, which kyubi
+leaves at its default
+([accounts-and-crypto.md](accounts-and-crypto.md#store-configuration-with-many-accounts)),
+is not relied on here: whether two peer processes using the same lock
+holder name exclude each other is unchecked.
+
+Every `fixture` and `peer` subcommand refuses a homeserver that is not
+the harness named in the fixture file. That refusal covers only these
+subcommands: `kyubi-ctl do` and `kyubi-ctl type` can drive the account
+manager to log in to any homeserver with typed credentials. The refusal
+that matters is therefore inside the app. `launch` writes the harness
+file into the isolated data root, and the core's account-start decision,
+given the harness allowlist, refuses every homeserver not on it
 ([Harness homeservers](#harness-homeservers-and-the-https-rule)), so a
-login to a real server fails in kyubi itself, not only in the bridge.
-Credentials stay in the bridge, the fixture file and the fixture
-credential store. They are never returned to the agent beyond the alias.
+login to a real server fails in kyubi itself, not only in `kyubi-ctl`.
+Credentials stay in the fixture file, the fixture credential store and
+the peer stores. `kyubi-ctl` never prints them; its output names
+accounts and peers by alias only.
 
 ### Redaction and the D16 review
 
-**Proposed** in [D19](architecture.md#decision-records) ("reviewed as
-egress"). Everything a tool returns leaves kyubi's process for another
-local process, and from there usually for the agent's model provider.
-The endpoint is therefore an egress-like path, and it is reviewed under
+**Decided** in [D19](architecture.md#decision-records) ("reviewed as
+egress", a rule D25 keeps). Everything a subcommand prints leaves
+kyubi's process for another local process, and from there usually for
+the agent's model provider. The endpoint is therefore an egress-like
+path, and it is reviewed under
 [D16](architecture.md#decision-records):
 
 - **Inventory row.** It is row 30 of the egress inventory in
   [privacy-and-security.md](privacy-and-security.md#the-inventory),
-  which owns the row's wording: the destination is a local process (the
-  agent's MCP bridge), which may pass what it reads to the agent's model
-  provider; it reveals layout, view-model state, aliased identifiers,
-  redacted text and the log outline, with screenshots and unredacted
-  synthetic text only in fixture automation sessions; it never routes
-  over the network; and it exists in dev builds only.
+  which owns the row's wording: the destination is a local process
+  (`kyubi-ctl`, run by the agent, whose output the agent reads), which
+  may pass what it reads to the agent's model provider; it reveals
+  layout, view-model state, aliased identifiers, redacted text and the
+  log outline, with screenshots and unredacted synthetic text only in
+  fixture automation sessions; it never routes over the network; and it
+  exists in dev builds only.
 - **Socket exception.** Fail-closed rule 5 says no component other than
   `kyubi-net` opens a socket
   ([privacy-and-security.md](privacy-and-security.md#fail-closed-rules)).
@@ -1718,55 +2090,83 @@ The endpoint is therefore an egress-like path, and it is reviewed under
   ([verification.md](verification.md#6-log-redactor); categories are
   [Q25](open-questions.md#for-the-user)).
 - **Logs by outline** ([D22](architecture.md#decision-records)). The
-  `logs` tool returns event names and field names and types, not values,
-  and returns a named field's values only as its [row in Tools](#tools)
-  allows.
+  `kyubi-ctl logs` subcommand prints event names and field names and
+  types, not values, and prints a named field's values only as its
+  [row in Subcommands](#subcommands) allows.
 - **Fixture automation sessions.** An automation session is one run of
-  kyubi with the endpoint active, from `launch` to `shutdown`. It counts
-  as a *fixture* automation session only when every account in it is on
-  the harness homeserver named in the fixture file. Only then may
-  `snapshot` return unredacted synthetic text (`redact: false`), `logs`
-  return named values without the user's permission, and `screenshot`
-  work at all. Whether a field may be revealed in this automation
-  session is computed from plain data without I/O, so under
+  kyubi with the endpoint active, from `kyubi-ctl launch` to
+  `kyubi-ctl shutdown` or the next relaunch. It counts as a *fixture*
+  automation session only when every account in it is on the harness
+  homeserver named in the harness file. The start gate in
+  [Gating](#gating-dev-builds-only) and the harness allowlist make every
+  automation session a fixture one, but the reveal decision still checks
+  it on every request, so a bug in the gate does not by itself reveal
+  anything; `NotFixtureSession` is that check's error. Only then may
+  `snapshot --unredacted` print unredacted synthetic text, `logs --show`
+  print named values without the user's permission, and `screenshot` and
+  the OS-channel `a11y` subcommands (`find`, `press`, `focus`,
+  `set-value`) work at all. Whether a field may be revealed in this
+  automation session is computed from plain data without I/O, so under
   [D15](architecture.md#decision-records) it is a `kyubi-core` decision
   even though only dev builds call it. D15's exceptions are only what
   Verus cannot reasonably prove, and "faster to write outside the core"
   is not one of them.
-- **Never against real accounts.** The isolated data root, the fixture
-  credential store and the harness allowlist in the core mean a dev
-  build under automation cannot open the user's data root or log in to a
-  real homeserver. Agents are told the same in [AGENTS.md](../AGENTS.md)
-  once the endpoint exists.
+- **Never against real accounts.** The endpoint's start gate, the
+  isolated data root, the fixture credential store and the harness
+  allowlist in the core mean that a dev build under automation does not
+  start the endpoint on the user's data root or on any root that holds
+  an account outside the harness, and cannot log in to a real
+  homeserver. Agents are told the same in [AGENTS.md](../AGENTS.md) once
+  the endpoint exists.
 
 ### The agent loop
 
-**Proposed.** A typical automation session, all planned:
+**Proposed.** A typical automation session, all planned, run entirely
+from the shell:
 
 1. `just e2e-up --scenario two-rooms` starts and seeds the local
    homeserver.
-2. `just automation-build` builds `kyubi` with `--features automation`
-   (Cargo profile `dev`, or `automation` for speed) and `kyubi-mcp`.
-3. The agent calls `launch {scenario: "two-rooms"}` and `fixture_login`
-   for each fixture user.
-4. `snapshot`, then `list_actions {available_only: true}` to see what
-   can be done here.
-5. Drive: `dispatch_action {name: "workspace::SplitRight"}` or
-   `send_keys {"ctrl-w l"}`; `type_text` into the composer; `peer_send`
-   to make a message arrive. Each call waits for idle.
-6. Assert: `get_layout`, `get_panel`, `find`, `wait_for {text: ...}`;
-   `logs {since_seq, level: "warn"}` for the outline of warnings and
-   errors, and `show` for a field's values only as the `logs` row
-   allows.
-7. Look: `screenshot` when the change is visual.
-8. After a code change, rebuild and `launch` again (there is no hot
-   reload). `launch` shuts the old instance down first, and the fixture
+2. `just automation-build` builds `kyubi` with `--features automation`,
+   and `kyubi-ctl`, under the Cargo profile `automation-dev` (or
+   `automation-opt` for speed). From here `kyubi-ctl` means the binary
+   at `<target>/automation-dev/kyubi-ctl`
+   ([How agents find it](#subcommands)).
+3. `kyubi-ctl launch --fixture two-rooms --instance <name>` starts the
+   build on the instance's isolated data root, then
+   `kyubi-ctl fixture login <user>` for each fixture user.
+   `just dev-run two-rooms` does steps 1 to 3 in one command.
+4. `kyubi-ctl snapshot`, then `kyubi-ctl actions --available` to see
+   what can be done here.
+5. Drive: `kyubi-ctl do workspace::SplitRight` or
+   `kyubi-ctl keys "ctrl-w l"`; `kyubi-ctl type "..."` into the
+   composer, or `type --file` for text with a leading `/` or quotes;
+   `kyubi-ctl peer peer-a send room:general "..."` to make a message
+   arrive. Each call waits for idle before it prints.
+6. Assert: `kyubi-ctl snapshot --only layout`,
+   `kyubi-ctl snapshot --panel <ref>`, `kyubi-ctl find`,
+   `kyubi-ctl wait text "..."`;
+   `kyubi-ctl logs --since <seq> --level warn` for the outline of
+   warnings and errors, and `--show` for a field's values only as the
+   [`logs` row](#subcommands) allows. The agent reads the JSON directly
+   or filters it with `jq` or Nushell.
+7. Look: `kyubi-ctl screenshot` when the change is visual, then open the
+   file at the absolute path it prints.
+8. After a code change, rebuild and run
+   `kyubi-ctl launch --fixture two-rooms --instance <name>` again (there
+   is no hot reload), with `--background` so the window does not take
+   focus. `launch` shuts the old instance down first, and the fixture
    credential store keeps the accounts and their store keys, so the
-   relaunched app reopens them without a new login.
+   relaunched app reopens them without a new login. A forgotten relaunch
+   shows as `stale_build: true` in every output.
 9. Promote what was learned into a permanent test: a `TestAppContext`
    test if the behaviour is view wiring, an end-to-end test if it needs
-   the server. The automation session's `batch` log is the starting
-   point. A bug fix is not done until such a test exists.
+   the server. The automation session's recording, which
+   `kyubi-ctl replay` runs from a shell, is the starting point. A bug
+   fix is not done until such a test exists.
+
+The same commands run from a CI script, so the
+[automation smoke job](#ci-matrix) is a short shell script over
+`kyubi-ctl`, not a separate client.
 
 ### The OS accessibility channel
 
@@ -1786,11 +2186,11 @@ root node and a driver must wait or poll
 
 | Tool | Platforms | Use |
 |---|---|---|
-| xa11y 0.16.2 (MIT, 2026-11-27) | UIA, AT-SPI2, AX; Rust, Python, JS | **Recommended driver.** CSS-like selectors on role, name, value, states and raw platform keys such as the Windows AutomationId; auto-waiting locators; press, focus, toggle, set_value, type_text. The bridge's `a11y_*` tools would wrap it, scoped to kyubi's process ID. Its working against kyubi is untested ([Q88](open-questions.md#settled-by-a-test-or-prototype) on Windows) |
+| xa11y 0.16.2 (MIT, 2026-11-27) | UIA, AT-SPI2, AX; Rust, Python, JS | **Recommended driver.** CSS-like selectors on role, name, value, states and raw platform keys such as the Windows AutomationId; auto-waiting locators; press, focus, toggle, set_value, type_text. `kyubi-ctl a11y` would wrap it, scoped to kyubi's process ID. Its working against kyubi is untested ([Q88](open-questions.md#settled-by-a-test-or-prototype) on Windows) |
 | Accessibility Insights, Inspect.exe | Windows | Manual inspection during the spike |
 | pyatspi | Linux | What Zed's own NixOS VM test uses to drive the GPUI a11y example (X11, at-spi2-core, accessibility enabled in dconf, Orca running). The proven Linux template |
 | `uiautomation` 0.25.3, `atspi` 0.30.0 | Windows, Linux; Rust | For a custom driver if xa11y falls short |
-| terminator | Windows | An off-the-shelf MCP alternative for ad-hoc use; activity has slowed |
+| terminator | Windows | **Not used**: an MCP server that drives the whole desktop and reads unredacted labels, message text included, from the OS tree with no fixture check. Agents use `kyubi-ctl a11y`, and reach kyubi from the shell, not through MCP (D25) |
 | Windows-MCP | Windows | **Avoided**: it clicks by coordinates through real input, controls the whole desktop, and has telemetry on by default |
 
 **In CI.** Linux copies Zed's NixOS VM template first. A cheaper GitHub
@@ -1832,12 +2232,15 @@ Assistive-technology users need the tree, so kyubi keeps it on
 The OS tree bypasses kyubi's in-app redaction: xa11y reads labels
 straight from the platform API, and those labels carry message text (the
 Timeline's label is "sender, time, text") and room-list entry labels
-([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)). The bridge has
-no fixture state of its own, so it takes it from the app: it refuses
-every `a11y_*` tool unless the app's `hello` response reports a fixture
-automation session, and refuses them from the moment the app reports any
-account that is not on the harness. Drivers are also scoped to kyubi's
-process ID.
+([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)). `kyubi-ctl`
+keeps no fixture state between calls, so it takes it from the app on
+every call: each OS-channel `a11y` subcommand (all but `dump`) first
+connects, and refuses unless the app's `hello` response reports a
+fixture automation session. The start gate and the harness allowlist
+already make every automation session one
+([Gating](#gating-dev-builds-only)); the check is a second line of
+defence against a bug there. Drivers are also scoped to kyubi's process
+ID.
 
 ### What kyubi's UI must do for automation
 
@@ -1858,16 +2261,18 @@ and automation. Where the two differ, ui-and-keyboard.md wins:
    run in a fixed locale.
 3. **`accessibility_id` on every structural control**, from a dotted
    scheme treated as a public test contract, unique per window:
-   `kyubi.region.centre`, `kyubi.dock.left`, `kyubi.group.<i>.<g>`,
-   `kyubi.panel.<view>.<p>` (for example `kyubi.panel.timeline.<p>`),
-   the composer of a panel as `kyubi.panel.<view>.<p>.composer`, and
-   `kyubi.palette.item.<action-name>`. `<i>` and `<g>` are a tab group's
-   `NodeId` index and generation, and `<p>` is the raw `PanelId`. The
-   composer ID is scoped to its panel because a window holds a composer
-   per timeline and thread panel. The ID becomes the AutomationId on
-   Windows and `AccessibleId` on Linux. No Matrix identifier ever
-   appears in it: room-list entries (`.entry.<k>`) and timeline rows
-   (`.row.<k>`) append per-process interned integers.
+   `kyubi.region.centre`, `kyubi.dock.left`, `kyubi.dock.right`,
+   `kyubi.dock.bottom`, `kyubi.group.<i>.<g>`, `kyubi.panel.<view>.<p>`
+   (for example `kyubi.panel.timeline.<p>`), the composer of a panel as
+   `kyubi.panel.<view>.<p>.composer`, and
+   `kyubi.palette.item.<action-name>`, with `.<j>` appended for the
+   `j`th preset entry of an action that has several. `<i>` and `<g>` are
+   a tab group's `NodeId` index and generation, and `<p>` is the raw
+   `PanelId`. The composer ID is scoped to its panel because a window
+   holds a composer per timeline and thread panel. The ID becomes the
+   AutomationId on Windows and `AccessibleId` on Linux. No Matrix
+   identifier ever appears in it: room-list entries (`.entry.<k>`) and
+   timeline rows (`.row.<k>`) append per-process interned integers.
 4. **An a11y action for every user-facing action**: palette and menu
    entries as options or menu items with Click; panels with Focus;
    `aria_keyshortcuts` with the real binding.
@@ -1912,9 +2317,9 @@ one ([Q81](open-questions.md#for-the-user)).
 | `just leak-test [--os]` | the [leak harness](#11-the-network-leak-harness) | sudo or admin for `--os` |
 | `just fuzz <target> [seconds]` | `cargo +<pinned nightly> fuzz run` in `fuzz/` | nightly; Linux or WSL |
 | `just kani` | Kani harnesses, if Kani is adopted | Linux or WSL |
-| `just automation-build` | `kyubi --features automation` and `kyubi-mcp` | toolchain |
-| `just mcp` | the MCP entry's shim: builds `kyubi-mcp`, copies it to `target/automation/bin/`, executes the copy | toolchain |
-| `just automation-run [scenario]` | build, start the harness, launch kyubi under automation with an isolated data root | the above |
+| `just automation-build [profile]` | `kyubi --features automation` and `kyubi-ctl` under the given profile, `automation-dev` by default or `automation-opt`, then the build-ID sidecar beside each `kyubi` binary | toolchain |
+| `just ctl <args>` | runs the already built `kyubi-ctl` with the arguments given, without building, and fails with "run `just automation-build`" if it is absent; a convenience for people, since the skill and the other recipes run the binary directly | `just automation-build` |
+| `just dev-run [scenario]` | `just automation-build`, `just e2e-up --scenario <scenario>`, then `kyubi-ctl launch --fixture <scenario>` and `kyubi-ctl fixture login` for each fixture user; prints `launch`'s JSON | the above, and the harness runtime |
 
 ### CI matrix
 
@@ -1940,8 +2345,8 @@ one ([Q81](open-questions.md#for-the-user)).
 | Kani (if adopted) | | yes | | nightly |
 | a11y smoke over AT-SPI | | NixOS VM | | nightly |
 | a11y smoke over UIA | interactive or self-hosted | | | manual until a runner exists |
-| automation smoke: launch, snapshot, one action, screenshot | Windows desktop runner (unconfirmed) | Xvfb (pending [Q100](open-questions.md#settled-by-a-test-or-prototype)) | | nightly |
-| release artifact (`-p kyubi`) lacks `kyubi-automation`, the dev features and the sentinel | yes | yes | yes | every release build |
+| automation smoke, a shell script over `kyubi-ctl`: `launch`, `snapshot`, one `do`, `wait idle`, `screenshot`, `shutdown`, then `replay` of the recording | Windows desktop runner (unconfirmed) | Xvfb (pending [Q100](open-questions.md#settled-by-a-test-or-prototype)) | | nightly |
+| release artifact (`-p kyubi`) lacks `kyubi-automation`, `kyubi-automation-proto`, `kyubi-ctl`, the dev features and the sentinel | yes | yes | yes | every release build |
 
 Whether GitHub's Windows runners allow `auditpol` and firewall changes,
 and whether Filtering Platform events include loopback connections, is
@@ -1962,7 +2367,9 @@ two commands stay the gate. In addition:
 - a change to a parser runs `just fuzz <target> 60` for the targets it
   touches, where nightly is available;
 - a change visible in the UI is checked once in a live automation
-  session, and the commit message says what was driven;
+  session with `kyubi-ctl` (`just dev-run`, then the subcommands of
+  [the agent loop](#the-agent-loop)), and the commit message says which
+  subcommands were driven and against which scenario;
 - a change that verifies a component or a verified island, or tries to
   and fails, adds its entry to
   [verification-ledger.md](verification-ledger.md) in the same commit
@@ -1996,20 +2403,23 @@ raised here.
   nightly, cargo-insta and cargo-fuzz are not),
   [Q81](open-questions.md#for-the-user) (tuwunel by default,
   continuwuity second, in a dedicated WSL2 distribution on Windows and
-  natively in Linux CI) and [Q105](open-questions.md#for-the-user) (no
+  natively in Linux CI), [Q82](open-questions.md#for-the-user) (no MCP:
+  agents drive kyubi from the shell with `kyubi-ctl`; D25),
+  [Q83](open-questions.md#for-the-user) (`--data-root` in every build,
+  `KYUBI_DATA_ROOT` in development builds only, a visible indicator in
+  release builds; D26) and [Q105](open-questions.md#for-the-user) (no
   post-quantum or cipher changes; D23). Changing the audit policy on a
   development machine for the OS-level leak tier still needs the user's
   go-ahead, and no question records it.
-- For the user: [Q82](open-questions.md#for-the-user) (option A or B),
-  [Q83](open-questions.md#for-the-user) (the data-root override),
-  [Q84](open-questions.md#for-the-user) (Kani),
+- For the user: [Q84](open-questions.md#for-the-user) (Kani),
   [Q85](open-questions.md#for-the-user) (a separate Windows session for
   synthesized keys).
 - Settled by a test or prototype:
   [Q74](open-questions.md#settled-by-a-test-or-prototype) (loopback
-  homeservers; D19 proposes the harness allowlist),
-  [Q75](open-questions.md#settled-by-a-test-or-prototype) (gpui-base
-  test support), [Q86](open-questions.md#settled-by-a-test-or-prototype)
+  homeservers; D19 proposes the harness allowlist, which D26 keeps
+  dev-only), [Q75](open-questions.md#settled-by-a-test-or-prototype)
+  (gpui-base test support),
+  [Q86](open-questions.md#settled-by-a-test-or-prototype)
   (`render_to_image` on live windows),
   [Q87](open-questions.md#settled-by-a-test-or-prototype) (activating
   AccessKit), [Q88](open-questions.md#settled-by-a-test-or-prototype)
@@ -2024,8 +2434,6 @@ raised here.
   Synapse version for the tests that need Synapse is left),
   [Q12](open-questions.md#settled-by-a-test-or-prototype) (clearing a
   device name after OAuth),
-  [Q93](open-questions.md#settled-by-a-test-or-prototype) (the MCP
-  revision clients negotiate),
   [Q94](open-questions.md#settled-by-a-test-or-prototype) (cargo-fuzz on
   Windows), [Q95](open-questions.md#settled-by-a-test-or-prototype) (the
   Matrix proxy for agents against the harness),
@@ -2040,23 +2448,42 @@ raised here.
   window under Xvfb),
   [Q101](open-questions.md#settled-by-a-test-or-prototype) (peer
   credentials through interprocess).
+- Moot since D25 (2026-11-29):
+  [Q93](open-questions.md#settled-by-a-test-or-prototype) (which MCP
+  revision clients negotiate with an rmcp server), because kyubi builds
+  no MCP server.
 
 ## Decision records
 
 This document holds no decision record of its own. The records it
 carries out are in [architecture.md](architecture.md#decision-records):
 
-- **D19** (proposed): the automation endpoint, its gating, the harness
-  allowlist, and redaction under D16, with the crate-map rows for
-  `kyubi-automation`, `kyubi-automation-proto`, `kyubi-mcp`,
-  `kyubi-e2e-peer` and `kyubi-e2e`. Its text was drafted in this
-  document and now lives only in architecture.md.
+- **D19** (superseded by D25 on how agents reach the endpoint): the
+  automation endpoint, its gating, the harness allowlist, and redaction
+  under D16. Its text was drafted in this document and now lives only in
+  architecture.md. Its rules other than MCP (dev-only, compiled out of
+  release builds, opt-in at run time, harness homeservers only, a local
+  authenticated socket with a token and a discovery file,
+  peer-credential checks, actions as the interface, redaction by
+  default, review as egress) are kept by D25 and carried out in
+  [Live automation of the running app](#live-automation-of-the-running-app).
+- **D25** (accepted): agents drive kyubi from the shell through
+  `kyubi-ctl` over the local socket protocol, and no MCP server is built
+  ([Shape](#shape), [Subcommands](#subcommands),
+  [The agent loop](#the-agent-loop)), with the crate-map rows for
+  `kyubi-automation`, `kyubi-automation-proto`, `kyubi-ctl`,
+  `kyubi-e2e-peer` and `kyubi-e2e`.
+- **D26** (accepted): the data-root override, `--data-root` in every
+  build and `KYUBI_DATA_ROOT` in development builds only, with the
+  fixture credential store and the harness homeservers kept dev-only
+  ([Gating](#gating-dev-builds-only),
+  [Harness homeservers](#harness-homeservers-and-the-https-rule)).
 - **D18** (accepted): what is verified versus tested, verified islands,
   sans-IO shells and the [verification ledger](verification-ledger.md).
 - **D20** (accepted): the hostile-environment leak tests, the
   `system-proxy` ban and the client-recipe differential test.
-- **D22** (proposed): [Log event names](#7-log-event-names) and the
-  `logs` tool.
+- **D22** (proposed): [Log event names](#7-log-event-names) and
+  `kyubi-ctl logs`.
 - **D23** (accepted): nothing on the wire names kyubi.
   [What kyubi presents on the wire](#12-what-kyubi-presents-on-the-wire)
   holds its tests: the User-Agent against the pinned SDK, the header set

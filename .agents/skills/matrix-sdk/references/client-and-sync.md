@@ -422,11 +422,11 @@ async fn restored_account_reaches_syncing() {
   accepts `http://` only for `.onion` hosts, through a `kyubi-core`
   check. The recommended design (proposed, pending
   [Q74](../../../../docs/open-questions.md#settled-by-a-test-or-prototype);
-  D19) gives the core's account-start decision a harness allowlist of
-  scheme, host and port. Empty, as in every release build, it changes
-  nothing. Non-empty, it admits `http://` for exactly the listed
-  homeservers and refuses every other homeserver. The test passes the
-  list naming `server.uri()` directly
+  D26, which keeps it dev-only) gives the core's account-start decision
+  a harness allowlist of scheme, host and port. Empty, as in every
+  release build, it changes nothing. Non-empty, it admits `http://` for
+  exactly the listed homeservers and refuses every other homeserver. The
+  test passes the list naming `server.uri()` directly
   ([testing-and-automation.md](../../../../docs/testing-and-automation.md#harness-homeservers-and-the-https-rule)).
   Do not weaken the check itself to make a test pass.
 - `MockClientBuilder` (`server.client_builder()`, L224) is for tests of
@@ -448,10 +448,12 @@ async fn restored_account_reaches_syncing() {
   the registered token into kyubi's client closes the gap is
   [Q99](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
 - **Fixtures.** Identifiers are synthetic, on reserved domains, never
-  taken from a real account (AGENTS.md). In automation sessions (D19,
-  proposed) credentials live in a fixture store inside the isolated data
-  root, never the OS keyring, and the `fixture_*` and `peer_*` tools
-  refuse any homeserver that is not the harness's.
+  taken from a real account (AGENTS.md). In automation sessions (D25 and
+  D26: a development build that `kyubi-ctl launch --fixture` starts on
+  an isolated data root) credentials live in a fixture store inside that
+  root, never the OS keyring, and the core's account-start decision
+  refuses any homeserver that is not the harness's. Neither applies in a
+  release build, even under `--data-root`.
 
 Tests to keep, all `#[tokio::test]` in `kyubi-matrix`, through
 `build_client`:

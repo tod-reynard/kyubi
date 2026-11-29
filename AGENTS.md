@@ -187,7 +187,7 @@ check passes.
 Recipes for building, testing and verifying are added with the first
 code. Do not document a recipe here before it runs. Once code exists,
 the testing layers an agent runs before committing, and how to check UI
-work against the live app (D19), are in
+work against the live app with `kyubi-ctl` (D25), are in
 [docs/testing-and-automation.md](docs/testing-and-automation.md#what-an-agent-runs-before-committing).
 
 Commit on the branch that is checked out. Do not create, switch or

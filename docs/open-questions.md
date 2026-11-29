@@ -155,16 +155,16 @@ document in brackets at the end of an entry is the one that raised it.
   natively. tuwunel is the default because its built-in OAuth server
   also covers the device authorization grant (MSC4341); continuwuity
   runs as the second server. Neither needs Docker Desktop.
-- **Q82.** Process split for the automation endpoint: option A (in-app
-  socket server plus a `kyubi-mcp` stdio bridge, which adds `kyubi-mcp`
-  and a protocol-types crate) or option B (MCP over loopback HTTP inside
-  the app, one crate)? [testing-and-automation.md]
-- **Q83.** A data-root override for `kyubi` (a flag or environment
-  variable that points configuration, data and cache at one directory),
-  needed for isolated automation and leak runs, and the condition under
-  which kyubi selects the fixture credential store and reads the harness
-  file. Its name and whether release builds keep it.
-  [testing-and-automation.md]
+- **Q82.** *Answered by the user, 2026-11-29:* neither option: no MCP.
+  Agents drive kyubi from the shell with a dev-only `kyubi-ctl` command
+  over the local socket protocol, because an MCP server needs
+  configuring per harness, costs context every session and cannot be
+  used from CI scripts. Recorded as D25, superseding D19 on that point.
+- **Q83.** *Answered by the user, 2026-11-29:* `--data-root <dir>` in
+  every build, plus `KYUBI_DATA_ROOT` in development builds only;
+  release builds show a visible indicator while it is in effect; the
+  fixture credential store and harness homeservers stay dev-only.
+  Recorded as D26.
 - **Q84.** Adopt Kani as a Linux-only nightly job, given that its
   install guide lists no Windows build? [testing-and-automation.md]
 - **Q85.** Should live automation sessions that synthesize OS keystrokes
@@ -451,8 +451,9 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q92.** Is Synapse v1.166.0 with matrix-sdk 0.20 stable enough to be
   the default T1a server, given upstream tests v1.117 and v1.151?
   [testing-and-automation.md]
-- **Q93.** Which MCP revision do current Claude Code and Codex clients
-  negotiate with an rmcp 3.12 stdio server? [testing-and-automation.md]
+- **Q93.** *Moot since D25, 2026-11-29: kyubi builds no MCP server.*
+  Which MCP revision do current Claude Code and Codex clients negotiate
+  with an rmcp 3.12 stdio server? [testing-and-automation.md]
 - **Q94.** Does cargo-fuzz work on Windows with MSVC AddressSanitizer on
   the pinned nightly, as the Rust Fuzz Book describes and the cargo-fuzz
   README denies? [testing-and-automation.md]
@@ -492,7 +493,7 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q113. `kyubi logs` against a running release build.** How does the
   log outline reach a release build's in-memory ring buffer without a
   listening socket, which fail-closed rule 5 forbids outside the
-  dev-only automation feature (D19, D22)? [privacy-and-security.md]
+  dev-only automation feature (D22, D25)? [privacy-and-security.md]
 
 ## Waiting on upstream
 

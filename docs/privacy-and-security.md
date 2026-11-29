@@ -513,7 +513,7 @@ in shipping crates carry
 `kyubi_matrix::account::build_client`. Other sanctioned sites are
 designed where they are used: the dev-only scripted-peer constructor in
 `kyubi-e2e-peer`, which calls `matrix_sdk::Client::builder`, and the
-automation endpoint's socket bind (D19), both in
+automation endpoint's socket bind (D19's rule, kept by D25), both in
 [testing-and-automation.md](testing-and-automation.md); and
 `kyubi-matrix/src/key_share.rs` for the room-key export and import
 methods, a separate entry
@@ -559,11 +559,11 @@ marked.
 4. An account whose homeserver is a `.onion` address can never have a
    policy other than `tor` or `tor-external`.
 5. No component other than `kyubi-net` opens a socket or resolves a
-   name. The clippy rules above enforce this for kyubi's code. D19
-   (proposed) makes one exception: the automation endpoint's listening
-   local socket, in development builds with the `automation` feature
-   only (inventory row 30). A calls module would need a second exception
-   for libwebrtc's own sockets, which no record grants yet
+   name. The clippy rules above enforce this for kyubi's code. D19 made
+   one exception, which D25 (accepted) keeps: the automation endpoint's
+   listening local socket, in development builds with the `automation`
+   feature only (inventory row 30). A calls module would need a second
+   exception for libwebrtc's own sockets, which no record grants yet
    ([Calls](#calls)).
 6. **Test (proposed):** `kyubi-net`'s test
    `tor_policy_never_connects_directly` starts a fake SOCKS5 server and
@@ -1090,8 +1090,8 @@ connection rather than each socket. On `proxy`, media cannot follow the
 proxy at all, so offering calls there contradicts D16's requirement
 outright. That is a design change, not only the product choice Q19 asks
 about. Both need a record that amends D16 and fail-closed rule 5, as D19
-did for the automation socket. Until one exists, review item 2 blocks
-the calls module.
+did for the automation socket (an exception D25 keeps). Until one
+exists, review item 2 blocks the calls module.
 
 **Calls are out of scope until that record is accepted (proposed).** No
 calls module is designed further, and `features.calls` has no value that
@@ -1536,7 +1536,7 @@ is open.
 | 27 | A saved file processed by the OS or opened by another program: Explorer parsing a file's contents or icon, antivirus cloud lookups and sample submission (Microsoft Defender; inferred), a document that fetches remote content when opened (inferred) | the operating system, or another program contacting a third party | outside kyubi | The real address and the file, to whoever the file or the scanner contacts. On Windows, files such as `.library-ms` or `.url` with a UNC path can make Explorer authenticate to an attacker's SMB host over NTLM without being opened (CVE-2025-24054, patched; search snippets only) | outside kyubi; names sanitized, and opening warns that the program runs outside Tor | same | same | outside kyubi; names sanitized | names sanitized on save ([Saved files](#saved-files)) | P |
 | 28 | Data directories copied off the machine (inferred): Windows roaming profiles, backups (File History, Time Machine), folders synced to a cloud | the operating system or another program | outside kyubi | Whatever the copied files show at rest ([What value-level encryption leaves visible](#what-value-level-encryption-leaves-visible)): homeserver names in `accounts.json`, room IDs in settings files, arti state, encrypted stores. With `directories` 6.0.0, `ProjectDirs::data_dir` and `config_dir` are under the roaming AppData folder on Windows | same for every policy | same | same | same | `<data>` on Windows uses `data_local_dir`, which does not roam; `<config>` roams ([Saved files](#saved-files)). Keyring entries use `Local` persistence, so Credential Manager does not roam them ([Store encryption and the keyring](#store-encryption-and-the-keyring)) | P |
 | 29 | Requests the homeserver makes to other servers on the user's behalf: joining over `via` servers a link chose, room previews and `/hierarchy` of remote rooms, remote room directories, remote profile and key queries | another homeserver reached through the account's homeserver | TCP, server to server | The account's homeserver and the time, to the remote server; a link's author can choose `via` servers to learn when it was followed | account slot | account slot | proxy | direct | joins, previews and directory browsing only on the user's action; key and profile queries as the protocol needs them | P |
-| 30 | The automation endpoint (development builds only): actions, view models, the semantic snapshot, the redacted log, screenshots ([D19](architecture.md#decision-records)) | a local process (the agent's MCP bridge), which may pass what it reads to the agent's model provider, a third party outside kyubi | a listening local socket opened by `kyubi-automation`, not `kyubi-net`: a named pipe admitting only the current user on Windows, a Unix socket in a `0700` directory elsewhere, `127.0.0.1` only where neither is possible. It is the one exception to fail-closed rule 5, limited to builds with the `automation` feature | What the endpoint returns, redacted by default: identifiers become automation aliases and text is redacted. Unredacted text and screenshots only when every account in the session is on the local test homeserver. Log values follow D22: names and types, values only by name with permission ([Logs](#logs-and-the-verified-redactor)) | same for every policy | same | same | same | compiled out of release builds (the crate fails to compile without `debug_assertions`); off unless `KYUBI_AUTOMATION=1` on an isolated root; every connection presents the token from the owner-only discovery file | D19 (proposed) |
+| 30 | The automation endpoint (development builds only): actions, view models, the semantic snapshot, the redacted log, screenshots ([D25](architecture.md#decision-records), which keeps D19's rules) | a local process: `kyubi-ctl`, run by an agent or a script, which prints what it reads as JSON and writes screenshots to files. From the agent's shell it may reach the agent's model provider, a third party outside kyubi | a listening local socket opened by `kyubi-automation`, not `kyubi-net`: a named pipe admitting only the current user on Windows, a Unix socket in a `0700` directory elsewhere, `127.0.0.1` only where neither is possible. It is the one exception to fail-closed rule 5, limited to builds with the `automation` feature | What the endpoint returns, redacted by default: identifiers become automation aliases and text is redacted. Unredacted text and screenshots only when every account in the session is on the local test homeserver. Log values follow D22: names and types, values only by name, and those values are synthetic because the endpoint runs only on harness accounts ([Logs](#logs-and-the-verified-redactor)) | same for every policy | same | same | same | compiled out of release builds (the crate fails to compile without `debug_assertions`); off unless a development build is started with `--automation` (D25) on an isolated data root set through the data-root override (D26) that carries a harness file and holds no account outside its allowlist, as `kyubi-ctl launch` sets up; every connection presents the token from the owner-only discovery file | D19's rules, kept by D25; D26 |
 | 31 | Key share Route 1 (MSC4268), step 3: the inviter downloads its backed-up keys for the room (`download_room_keys_for_room`) unless it already has ([accounts-and-crypto.md](accounts-and-crypto.md#route-1-msc4268-history-sharing-on-invite)) | the inviting account's homeserver | TCP | To A's homeserver: that A fetches every backed-up key for the room just before an invite. Part of row 1, listed because it starts a share | account slot | account slot | proxy | direct | on, on every invite kyubi sends to any user, when A has a cross-signing identity and the room's current history visibility is neither `joined` nor `invited`: the SDK default, kept by D12 (below) | D12 (proposed) |
 | 32 | Route 1, step 5: upload of the encrypted key bundle to the inviter's media repository (`upload_encrypted_file`) | the inviting account's homeserver | TCP | To A's homeserver: an encrypted file of the bundle's size, uploaded just before an invite. The stored file is a record that outlives the share | account slot | account slot | proxy | direct | as row 31, when the bundle is not empty | D12 (proposed) |
 | 33 | Route 1, step 6: key query for the invitee's devices (`/keys/query`) | the inviting account's homeserver, which queries the invitee's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that A wants the invitee's device keys at the moment of the invite. When the invitee is another local account and the invite request then fails, rows 33 to 35 are the only link, and only the two homeservers see it | account slot | account slot | proxy | direct | as row 32 | D12 (proposed) |
@@ -1599,6 +1599,18 @@ never takes them as given:
   `config_dir`, which roams; settings files key rooms by room ID, which
   is [Q22](open-questions.md#for-the-user). Backups and cloud-synced
   folders are the user's choice and outside kyubi.
+- `--data-root <dir>` puts `<config>`, `<data>` and `<cache>` inside one
+  directory the user names ([D26](architecture.md#decision-records),
+  accepted). Release builds accept only the flag, never
+  `KYUBI_DATA_ROOT`, so no environment variable can redirect them or
+  plant a configuration, and they show a visible "portable data root"
+  indicator while the override is in effect. Development builds also
+  read `KYUBI_DATA_ROOT`. The fixture credential store in place of the
+  OS keyring and the harness's `http://` homeservers apply only in
+  development builds, under an override that carries a harness file.
+  Which directories are used is a `kyubi-core` decision over the
+  platform defaults, the flag, the environment value where allowed, and
+  the build kind (D15, D26).
 
 ### Real-address leaks behind a VPN or Tor
 
@@ -2372,9 +2384,14 @@ Config files never contain tokens or keys.
   ([research/tor-privacy.md](research/tor-privacy.md#27-storage-windows-size)),
   so it checks nothing. kyubi sets an ACL on its directories that grants
   access only to the current user, SYSTEM and Administrators, and checks
-  it at startup (**proposed**). Which binding crate wraps these Win32
-  calls, and which kyubi crate creates the directories and carries the
-  ACL code, is [Q28](open-questions.md#for-the-user).
+  it at startup (**proposed**). The ACL is protected, so it inherits no
+  entries from the parent directory, and files created inside inherit
+  only these entries; the automation discovery file of a development
+  build relies on that
+  ([testing-and-automation.md](testing-and-automation.md#transport-discovery-and-the-token)).
+  Which binding crate wraps these Win32 calls, and which kyubi crate
+  creates the directories and carries the ACL code, is
+  [Q28](open-questions.md#for-the-user).
 
 ### Secrets in memory
 
@@ -2450,12 +2467,13 @@ read by outline without seeing their values.
   layer and the same redactor, but their names are whatever the
   dependency gives them.
 - **Where records go.** By default only into an in-memory ring buffer of
-  a fixed number of records, shown in the log view. The automation
-  endpoint's log tool tails the same buffer (D19, inventory row 30).
-  `privacy.logs.to_file` (application scope, default `false`) also
-  writes the records as JSON Lines files under `<cache>/logs/`, one file
-  per `acct-id` plus one for the application, so no file name contains
-  an identifier (D23). Nothing reaches the disk while it is `false`.
+  a fixed number of records, shown in the log view. In a development
+  build, `kyubi-ctl logs` reads the same buffer through the automation
+  endpoint (D25, inventory row 30). `privacy.logs.to_file` (application
+  scope, default `false`) also writes the records as JSON Lines files
+  under `<cache>/logs/`, one file per `acct-id` plus one for the
+  application, so no file name contains an identifier (D23). Nothing
+  reaches the disk while it is `false`.
 - **The `kyubi logs` outline.** `kyubi logs` reads a log file, or the
   running app's ring buffer, and prints for each record its time, level,
   target and event name, and the names and JSON types of its span fields
@@ -2463,15 +2481,18 @@ read by outline without seeing their values.
   what happened, when and in which account's span, without reading
   content. How the command reaches the ring buffer of a running release
   build is not designed: a listening socket there would need its own
-  exception to fail-closed rule 5, which D19 grants only to the
-  `automation` feature. Until that is settled, `kyubi logs` on a release
-  build reads files only, and a development build reaches the buffer
-  through the automation endpoint.
+  exception to fail-closed rule 5, which D19 granted, and D25 keeps,
+  only for the `automation` feature. Until that is settled, `kyubi logs`
+  on a release build reads files only, and in a development build
+  `kyubi-ctl logs` reaches the buffer through the automation endpoint.
 - **Values by name, with permission.** `kyubi logs --show FIELD` prints
   the values of the named field only. An agent uses it only with the
-  user's permission for the task, and the automation endpoint's log tool
-  follows the same rule. The values it shows are the stored, redacted
-  ones: an identifier appears as its tag, never in clear.
+  user's permission for the task. `kyubi-ctl logs --show` follows the
+  same rule, except that the endpoint runs only on harness accounts
+  ([testing-and-automation.md](testing-and-automation.md#gating-dev-builds-only)),
+  so its values are synthetic and need no permission. The values either
+  shows are the stored, redacted ones: an identifier appears as its tag,
+  never in clear.
 - **No switch turns the redactor off.** D22 passes every value through
   the redactor, so the earlier `privacy.logs.redact` setting is dropped
   (**proposed**). Where the level filter comes from is

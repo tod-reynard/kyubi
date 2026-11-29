@@ -46,9 +46,10 @@ step 2 exists, and no `cargo` or `just` command in this skill runs yet.
 Status words, defined here and used throughout:
 
 - **decided**: backed by an accepted D-record in architecture.md (D2,
-  D11, D12, D13, D19 and D22 are still proposed) or one of its
-  boundaries (the one network constructor, the pure verified core). Code
-  that breaks one is a defect wherever it appears.
+  D11, D12, D13 and D22 are still proposed; D19 is superseded by D25,
+  which keeps its other rules) or one of its boundaries (the one network
+  constructor, the pure verified core). Code that breaks one is a defect
+  wherever it appears.
 - **proposed**: a convention to establish with the first code (TODO.md,
   *Workspace*): the lint block, `clippy.toml`, `rustfmt.toml`, tool
   choices, recipes. Once the files exist they win over this skill; where

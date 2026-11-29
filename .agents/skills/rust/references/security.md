@@ -71,7 +71,7 @@ lints cannot override them in its manifest ([lints.md](lints.md)). So:
 
 | Crate | Unsafe allowed for | Design |
 |---|---|---|
-| `kyubi` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on its directories on Windows | [crash dumps](../../../../docs/privacy-and-security.md#crash-dumps), [file permissions](../../../../docs/privacy-and-security.md#file-permissions) |
+| `kyubi` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on its directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the automation discovery file inherits | [crash dumps](../../../../docs/privacy-and-security.md#crash-dumps), [file permissions](../../../../docs/privacy-and-security.md#file-permissions) |
 | `kyubi-tor` | `prctl(PR_SET_DUMPABLE, 0)` on Linux | crash dumps |
 | `kyubi-ui` | `SetWindowDisplayAffinity` on Windows, if the screen-capture setting ships; platform clipboard calls that mark secret copies | [screen capture](../../../../docs/privacy-and-security.md#screen-capture), [clipboard](../../../../docs/privacy-and-security.md#clipboard) |
 

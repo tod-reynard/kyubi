@@ -35,7 +35,7 @@ flowchart LR
     h["kyubi-tor stderr"] --> L
     L["kyubi's one layer<br/>keyed-hash tags per run"] --> R["kyubi-core redactor"]
     R --> J["JSON Lines record"]
-    J --> ring["in-memory ring buffer<br/>log view, automation log tool"]
+    J --> ring["in-memory ring buffer<br/>log view, kyubi-ctl logs"]
     J -. "privacy.logs.to_file" .-> files["per-acct-id .jsonl files<br/>under &lt;cache&gt;/logs/"]
     ring --> O["kyubi logs: outline,<br/>names and types only"]
     files --> O
@@ -104,17 +104,23 @@ separates the two
   plain string. Interpolated text is data the outline cannot separate
   from the name; put it in a field.
 
-- **Debug by outline.** `kyubi logs` prints, for a log file or (in a
-  development build, through the automation endpoint) the running app's
-  ring buffer, each record's time, level, target, event name and the
-  names and JSON types of its fields, and never a value. Use it first:
-  it shows what happened, when and in which account's span.
+- **Debug by outline.** `kyubi logs` reads log files only, and prints
+  for each record its time, level, target, event name and the names and
+  JSON types of its fields, and never a value. The shipping `kyubi`
+  binary is not a client of the automation endpoint. A running
+  development build's ring buffer is read by `kyubi-ctl logs`, through
+  the automation endpoint (D25), which prints the same outline. How the
+  outline would reach a running release build's buffer is
+  [Q113](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
+  Use the outline first: it shows what happened, when and in which
+  account's span.
 
 - **Values by name, with permission.** `kyubi logs --show FIELD` prints
   only the named field's stored, redacted values. Run it only with the
-  user's permission for the task. The automation endpoint's `logs` tool
-  follows the same rule (D19), except in a fixture automation session,
-  whose values are synthetic.
+  user's permission for the task. `kyubi-ctl logs --show` follows D22
+  too, but every automation session runs on harness accounts only, so
+  its values are synthetic and need no permission
+  ([testing-and-automation.md](../../../../docs/testing-and-automation.md#subcommands)).
 
 ## Who installs the subscriber
 

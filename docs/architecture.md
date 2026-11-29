@@ -129,17 +129,15 @@ All crates live under `crates/` in one Cargo workspace, except
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit the pinned `gpui-pre` names | `gpui`, `gpui_util` (`gpui-pre-util`), tokio, `anyhow` |
 | `kyubi-tor` | bin, separate workspace `tor/` | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
 | `kyubi-socks` | lib, Verus, in `tor/` | The SOCKS5 subset parser and the credential-to-slot map (a slot is an account's isolated client, or a throwaway or per-destination one) | `vstd` only |
-| `kyubi-automation` | lib, dev-only (optional dependency of `kyubi` behind feature `automation`; `compile_error!` without `debug_assertions`) | The automation endpoint (D19): local-socket server, token and discovery file, request routing onto the GPUI main thread, action listing and dispatch, keystrokes, layout and focus readout from `kyubi-core`, the semantic snapshot and idle signal, screenshots, the redacted log ring buffer, fixture-session checks | `kyubi-core`, `kyubi-ui`, `kyubi-matrix`, `kyubi-feature-api`, `gpui` with `test-support`, tokio, `interprocess`, `serde_json`, `schemars` |
-| `kyubi-automation-proto` | lib, dev-only; only under option A of Q82 | The automation protocol's request and response types and version, shared by both sides | `serde`, `schemars` |
-| `kyubi-mcp` | bin, dev tool; only under option A of Q82 (option B serves MCP from `kyubi-automation` itself) | The MCP server agents register (rmcp, stdio): app launcher, session log, `a11y_*` driver, scripted peers | `kyubi-automation-proto`, `kyubi-e2e-peer`, `rmcp`, `xa11y`, tokio |
+| `kyubi-automation` | lib, dev-only (optional dependency of `kyubi` behind feature `automation`; `compile_error!` without `debug_assertions`) | The automation endpoint (D25): local-socket server, token and discovery file, request routing onto the GPUI main thread, action listing and dispatch, keystrokes, layout and focus readout from `kyubi-core`, the semantic snapshot and idle signal, screenshots, the redacted log ring buffer, fixture-session checks | `kyubi-core`, `kyubi-ui`, `kyubi-matrix`, `kyubi-feature-api`, `gpui` with `test-support`, tokio, `interprocess`, `serde_json`, `schemars` |
+| `kyubi-automation-proto` | lib, dev-only | The automation protocol's request and response types and version, shared by both sides | `serde`, `schemars` |
+| `kyubi-ctl` | bin, dev tool | The shell command agents drive kyubi with (D25): launch a dev build on an isolated data root, list and dispatch actions, send keys, snapshot, wait, screenshot, read the log outline, run scripted peers, drive the OS accessibility tree; JSON output | `kyubi-automation-proto`, `kyubi-e2e-peer`, `xa11y`, tokio |
 | `kyubi-e2e-peer` | lib, dev-only, `publish = false` | Scripted Matrix peers, homeserver seeding, the fake SOCKS recorder | `matrix-sdk`, `fast-socks5`, tokio |
 | `kyubi-e2e` | tests and the `kyubi-e2e-seed` bin, dev-only | End-to-end tests against a throwaway local homeserver | `kyubi-e2e-peer`, `kyubi` |
 
 The dev-only crates are never part of a release build
-([testing-and-automation.md](testing-and-automation.md)); D19 describes
-how that is checked. The recommended automation shape (a stdio MCP
-bridge talking to an in-app endpoint) is still a choice left open in
-that document.
+([testing-and-automation.md](testing-and-automation.md)); it describes
+the release-artifact check (D19's rule, kept by D25).
 
 Feature modules depend on `kyubi-feature-api`, `kyubi-matrix` and
 `gpui`, never on each other or on `kyubi-ui`'s internals. They draw with
@@ -691,7 +689,7 @@ real application. A pilot that narrows the scope when proofs get
 expensive would answer a different question. Honest records of the
 failures are as much a result as the proofs.
 
-### D19. Agent-drivable automation is a dev-only, feature-gated MCP endpoint (proposed)
+### D19. Agent-drivable automation is a dev-only, feature-gated MCP endpoint (superseded by D25 on 2026-11-29)
 
 Kyubi's code is written by coding agents, so an agent must be able to
 drive the running application and read its state without screenshots and
@@ -826,15 +824,16 @@ fields, recorded inside per-account spans keyed by `acct-id`.
   time, level, target, event name, span fields and fields. Every value
   passes through the verified redactor first (D15), and nothing is
   written to disk unless `privacy.logs.to_file` is on.
-- **An outline for agents.** `kyubi logs` prints, for a log file or the
-  running app's ring buffer, every record's time, level, event name and
-  the names and types of its fields, and none of their values. An agent
-  uses it to find what happened, when and where, without reading
-  content.
+- **An outline for agents.** `kyubi logs` prints, for a log file, every
+  record's time, level, event name and the names and types of its
+  fields, and none of their values. An agent uses it to find what
+  happened, when and where, without reading content. A running
+  development build's buffer is read the same way through
+  `kyubi-ctl logs` (D25); a release build's is Q113.
 - **Values by name, with permission.** A value is shown only when asked
   for by field name (`--show FIELD`), and only with the user's
-  permission for the task. The same rule applies to the automation
-  endpoint's log tool (D19).
+  permission for the task. The same rule applies to `kyubi-ctl logs`
+  (D25).
 
 This follows the pattern of the owner's den repository, where it has
 kept logs useful to agents without exposing their contents.
@@ -924,3 +923,75 @@ evidence.
 Reason: everything worth taking from Zed can be adapted onto the
 snapshot kyubi already uses, without trading gpui-component's input,
 list and accessibility work for Zed's coupling.
+
+### D25. Agents drive kyubi from the shell through `kyubi-ctl` (accepted)
+
+Supersedes D19 on how agents reach the automation endpoint. D19's other
+rules are kept: dev-only and compiled out of release builds, opt-in at
+run time, harness homeservers only, a local authenticated socket,
+actions as the interface, redaction by default, and review as egress.
+What changes: the run-time opt-in is the `--automation` flag instead of
+an environment variable, the protocol is line-delimited JSON over the
+socket instead of MCP over HTTP, and the client is a command rather than
+a bridge process. The owner chose this on 2026-11-29 (Q82). An MCP
+server would need configuring in every agent harness, would cost context
+in every session, and would be unusable from CI scripts. Agents are
+already fluent in the shell.
+
+- **The app side** is `kyubi-automation`, as before: in a development
+  build started with `--automation`, kyubi serves a small line-delimited
+  JSON protocol on a per-user local socket, with a random token in an
+  owner-only discovery file.
+- **The agent side** is `kyubi-ctl`, a dev-only command. Every
+  subcommand connects through the discovery file, does one thing and
+  prints JSON. Examples:
+  - `launch --fixture <name>` starts or relaunches a dev build on an
+    isolated data root;
+  - `actions` lists every action with its argument schema;
+  - `do <action> [json]` dispatches one;
+  - `keys "<keystrokes>"` sends keys through the real keymap;
+  - `snapshot` prints the semantic snapshot, the layout and the focus;
+  - `wait idle` and `wait <condition>`;
+  - `screenshot <file.png>` writes an image the agent can open;
+  - `logs` prints the D22 outline;
+  - `peer ...` runs scripted Matrix users;
+  - `a11y ...` drives the OS accessibility tree.
+- **Like Neovim's `--listen`/`--remote`, kitty's `kitten @` and
+  WezTerm's `wezterm cli`.** Scripts and tests call the same commands,
+  so a recorded agent session replays from a shell.
+- **"Headless" has limits.** On Windows the app runs a real window,
+  which may be minimized or moved aside; whether screenshots work then
+  is Q86. Linux CI runs it under Xvfb. Only GPUI's in-process test
+  harness is fully headless.
+- **MCP is not built.** If a harness ever needs it, a thin adapter over
+  `kyubi-ctl` can be added without changing the protocol.
+- **A skill** tells agents that `kyubi-ctl` exists and how to use it,
+  once it does.
+
+### D26. A data-root override, flag-only in release builds (accepted)
+
+The owner accepted this on 2026-11-29 (Q83). `--data-root <dir>` points
+kyubi's configuration, data and cache directories into one directory.
+Development builds also read `KYUBI_DATA_ROOT`, so scripted runs can set
+it. `kyubi-ctl launch` passes the flag explicitly and clears the
+variable.
+
+- **Release builds** accept only the flag, never the environment
+  variable, so nothing can redirect them quietly. While an override is
+  in effect they show a visible "portable data root" indicator.
+- **The automation endpoint** starts only in a development build given
+  `--automation`, an override that carries a harness file, and no stored
+  account outside the harness allowlist. Whether it may start is a
+  `kyubi-core` decision.  the file-backed fixture credential store in
+  place of the OS keyring, and admitting the harness's `http://`
+  homeservers through the core's account-start decision (Q74). They
+  apply only in development builds, and only under an override that
+  carries a harness file.
+- **Choosing the directories is a `kyubi-core` decision (D15).** Its
+  inputs are the platform defaults, the flag, the environment value
+  where allowed, and the build kind.
+
+Reason: tests and agent sessions must never touch real accounts, keys or
+settings. A deliberate flag also gives users a portable or second
+isolated profile, without letting an environment variable plant a
+configuration on them.

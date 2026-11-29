@@ -115,6 +115,23 @@ that fail silently:
   `--manifest-path` (`-m`) or from an absolute directory, and confirm
   which workspace a test run covered: a filter that matches nothing
   exits 0.
+- Arguments can be damaged on their way to a native program (a review's
+  run on 2026-11-29, pwsh 7.6, Windows PowerShell 5.1, Git 2.56, just
+  1.59.0). MSYS bash, both Git Bash and the `sh` just runs recipes in,
+  rewrites an argument that starts with `/` into a path under the Git
+  installation (`/me waves` became `C:/.../me waves`);
+  `MSYS_NO_PATHCONV=1`, or `MSYS2_ARG_CONV_EXCL='*'`, turns that off. A
+  just recipe that interpolates its arguments into `sh` re-splits and
+  unquotes them; use `[positional-arguments]` and `"$@"`. Windows
+  PowerShell 5.1 strips the inner quotes of a JSON argument, which pwsh
+  7.6 passes intact. Pass JSON and text through a file or stdin when a
+  tool accepts them, as `kyubi-ctl` is designed to
+  ([testing-and-automation.md](../../../../docs/testing-and-automation.md#subcommands)).
+- Both PowerShells decode a native program's stdout with
+  `[Console]::OutputEncoding`, which was IBM437 on the same machine, so
+  captured UTF-8 turns into mojibake without an error. Prefer tools that
+  print ASCII-only JSON, or set
+  `[Console]::OutputEncoding = [Text.UTF8Encoding]::new()` first.
 - just uses `sh` from Git for Windows unless told otherwise; the
   justfile's current recipes rely on it. A PowerShell recipe uses the
   conditional `[windows] set shell := [...]` form, because
@@ -124,8 +141,10 @@ that fail silently:
 ## Paths
 
 - Build paths with `Path::join`, never string formatting or `/`
-  literals. Directory roots come from `directories`' `ProjectDirs`
-  (architecture, on-disk layout).
+  literals. Directory roots come from `kyubi-core`'s directory decision
+  (D26), which takes `directories`' `ProjectDirs` as the platform
+  defaults beside `--data-root` and, in development builds only,
+  `KYUBI_DATA_ROOT` as its inputs (architecture, on-disk layout).
 - `std::fs::canonicalize` returns extended-length syntax (`\\?\C:\...`)
   on Windows, which other programs may reject. Do not canonicalize a
   path that is shown to the user, compared with a non-canonical path, or

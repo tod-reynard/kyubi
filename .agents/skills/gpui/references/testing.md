@@ -2,8 +2,9 @@
 
 `#[gpui::test]`, `TestAppContext`, `VisualTestContext`, keystroke and
 action simulation, the deterministic clock, appearance tests, and the
-`AccountHandle` fake, and the hooks the automation endpoint reads. Read
-in `gpui-pre` 0.3.14 (`src/app/test_context.rs`, `examples/testing.rs`,
+`AccountHandle` fake, and the hooks the automation endpoint reads (and
+`kyubi-ctl` prints). Read in `gpui-pre` 0.3.14
+(`src/app/test_context.rs`, `examples/testing.rs`,
 `gpui-pre-macros/src/gpui_macros.rs`), `gpui-component` 0.11.0 and
 `gpui-base` 0.11.0. Snippets are adapted from the cited files and are
 unchecked against a compiler. Kyubi's test plan is **proposed** in
@@ -228,12 +229,14 @@ it from inside the crate.
 
 ## Snapshots and actions for automation
 
-**Proposed** with
-[D19](../../../../docs/architecture.md#decision-records) in
-[testing-and-automation.md](../../../../docs/testing-and-automation.md#the-semantic-snapshot).
-An agent drives the running app through GPUI's action registry and reads
-it through text kyubi builds from its own state, so the same hooks serve
-view tests.
+**Proposed** in
+[testing-and-automation.md](../../../../docs/testing-and-automation.md#the-semantic-snapshot),
+under D19's rules as
+[D25](../../../../docs/architecture.md#decision-records) keeps them. An
+agent drives the running app from the shell with `kyubi-ctl` (`actions`,
+`do`, `keys`, `snapshot`, `wait idle`), which goes through GPUI's action
+registry and reads text kyubi builds from its own state, so the same
+hooks serve view tests.
 
 - **The `Snapshot` trait** lives in `kyubi-feature-api`, because feature
   crates cannot depend on `kyubi-ui`. Each panel's view model implements
@@ -252,9 +255,9 @@ view tests.
   keys and aliases as their element IDs, and the endpoint redacts text
   by default (D16).
 - **Every behaviour is an action.** A test lists the action registry and
-  checks that every action is documented and buildable (D19). A
-  behaviour reachable only by mouse, or only through a handler with no
-  action, fails review.
+  checks that every action is documented and buildable (D19, kept by
+  D25). A behaviour reachable only by mouse, or only through a handler
+  with no action, fails review.
 - **`accessibility_id`s are a contract.** The in-process accessibility
   contract test checks, per view, that every structural control has an
   ID, a role, an `aria_label` and its `accessibility_id`

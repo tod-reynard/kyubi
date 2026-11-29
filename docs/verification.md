@@ -376,7 +376,13 @@ may be written in a shell crate meanwhile:
   split; which account pages a space's hierarchy; module-side
   aggregation, such as a poll tally; thread badge, notify and
   treat-as-subscribed rules (the room predicates, "can send" in rooms of
-  version 12 included, are GT-6).
+  version 12 included, are GT-6);
+- from [architecture.md](architecture.md#decision-records) (D26,
+  accepted 2026-11-29): which configuration, data and cache directories
+  kyubi uses, from the platform defaults, the `--data-root` flag, the
+  `KYUBI_DATA_ROOT` value where the build allows it (development builds
+  only) and the build kind, and so whether the "portable data root"
+  indicator of a release build shows.
 
 Until a decision has property IDs, nothing checks that its code is
 properly verified, so this list is the record of that gap and shrinks
@@ -3168,10 +3174,11 @@ preselection, and every reason for a refusal. The rules are
   a non-empty list, a homeserver URL is accepted exactly when its
   scheme, host and port equal one entry's, `http` included, and every
   other homeserver is refused, `https` and `.onion` ones too, so a build
-  pointed at the harness cannot log in to a real server (proposed,
-  [D19](architecture.md#decision-records)'s harness allowlist). Scheme
-  and host compare ASCII case-insensitively, and the port is the one the
-  URL names or its scheme's default (proposed). D19 and
+  pointed at the harness cannot log in to a real server (proposed, the
+  harness allowlist that D19 introduced and
+  [D26](architecture.md#decision-records) keeps dev-only). Scheme and
+  host compare ASCII case-insensitively, and the port is the one the URL
+  names or its scheme's default (proposed). D26 and
   [testing-and-automation.md](testing-and-automation.md#harness-homeservers-and-the-https-rule)
   propose the list as the answer to
   [Q74](open-questions.md#settled-by-a-test-or-prototype), which stays

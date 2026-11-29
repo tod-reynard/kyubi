@@ -109,13 +109,15 @@ Planned work, by topic. Format and rules are in
       assertions that nothing goes direct and no DNS leaves. Done when
       `just leak-test` fails on a deliberately introduced direct request
       and passes otherwise.
-- [ ] The automation endpoint (D19) and its MCP bridge, after Q82 and
-      Q83: action listing and dispatch, keystrokes, layout and focus
-      readout, the semantic snapshot, wait-for-idle, screenshots, and
-      the redacted log outline. Done when an agent can launch a dev
-      build against the harness, open a room, send a message and read it
-      back through the endpoint alone, and the release-artifact check
-      proves the endpoint is absent from release builds.
+- [ ] The automation endpoint and `kyubi-ctl` (D25, D26): action listing
+      and dispatch, keystrokes, layout and focus readout, the semantic
+      snapshot, wait-for-idle, screenshots, the log outline, fixture
+      launch and scripted peers, all as shell subcommands printing JSON,
+      plus the `--data-root` override and a skill telling agents how to
+      use them. Done when an agent can launch a dev build against the
+      harness, open a room, send a message and read it back with
+      `kyubi-ctl` alone, and the release-artifact check proves the
+      endpoint is absent from release builds.
 - [ ] `kyubi logs`, the log outline (D22): event names, field names and
       types, no values; `--show FIELD` only with permission. Done when
       it works on a log file and on the running app's ring buffer, and a
