@@ -81,7 +81,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-share policy | `kyubi-core::key_share` | KS-0 to KS-16 (KS-6 retired) | Keys move only between registered, joined, opted-in accounts, only `shared_history` sessions of the permit's room; the opt-in and memberships are rechecked before the import, and the import is checked against the export ([D12](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-11 | Accepted exactly when the spec grammar holds; round-trip |
-| 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-8 | Generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D7](architecture.md#decision-records)) |
+| 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-8 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)) |
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-8 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-7 | A feature module is active only when all four checks pass ([D10](architecture.md#decision-records)) |
@@ -677,9 +677,11 @@ Download URLs have the form
 `https://github.com/verus-lang/verus/releases/download/release/<version>/verus-<version>-<platform>.zip`.
 The zip contains `cargo-verus`, so the crates.io `cargo-verus 0.0.0`
 placeholder is never installed ([research/verus.md](research/verus.md)).
-Installing the toolchain and the release on the development machine
-needs the user's go-ahead
-([Q3](open-questions.md#for-the-user)).
+With the user's go-ahead ([Q3](open-questions.md#for-the-user)), the
+Windows x86 zip was installed on the development machine on 2026-11-29
+after its SHA-256 was checked against the table above;
+[dependencies.md](dependencies.md#installed-on-the-development-machine)
+records where.
 
 ### Updating Verus
 
@@ -2008,14 +2010,13 @@ and are the most work; SR-1, SR-3 and SR-4 are direct from the fold.
 
 **Purpose.** R4's "sharing session keys" is read as making Megolm room
 keys that one local account holds usable by another, where both are
-members of the room
-([Q1](open-questions.md#for-the-user)).
-[D12](architecture.md#decision-records) makes the copy between crypto
-stores opt-in and local, and allows it only when the verified policy
-says so: both accounts joined, the session marked `shared_history`, and
-the user opted in for that account pair and room or space. The policy
-decides; the copying is matrix-sdk's file export and import, executed by
-`kyubi-matrix`
+members of the room ([Q1](open-questions.md#for-the-user), confirmed by
+the user on 2026-11-29). [D12](architecture.md#decision-records) makes
+the copy between crypto stores opt-in and local, and allows it only when
+the verified policy says so: both accounts joined, the session marked
+`shared_history`, and the user opted in for that account pair and room
+or space. The policy decides; the copying is matrix-sdk's file export
+and import, executed by `kyubi-matrix`
 ([accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts),
 [Q15](open-questions.md#waiting-on-upstream)).
 
@@ -2337,14 +2338,19 @@ dominate.
 
 ### 5. Device-name generator
 
-**Purpose.** [D7](architecture.md#decision-records): the default device
-display name is `kyubi`, and a user who wants to tell devices apart may
-pick a name from the verified generator or type one. Device display
-names are publicly visible
-([spec v1.19, device management][spec-devices]), so the generator must
-be unable to emit a hostname, an OS user name or an MXID. Proving that
-the output is drawn only from fixed word lists is easier and stronger
-than proving the absence of PII substrings
+**Purpose.** Under [D23](architecture.md#decision-records) kyubi sends
+no device display name by default: none at password or SSO login, none
+for dehydrated devices, and after an OAuth login it clears a
+server-derived name where the server allows it
+([Q12](open-questions.md#settled-by-a-test-or-prototype)). This
+component therefore generates nothing unless the user asks. It stays for
+users who want to tell their devices apart: such a user may pick a
+neutral name from the verified generator or type one, and either is set
+only after the spec's warning that device display names are publicly
+visible ([spec v1.19, device management][spec-devices]). The generator
+must be unable to emit a hostname, an OS user name, an MXID or the
+client's name. Proving that the output is drawn only from fixed word
+lists is easier and stronger than proving the absence of PII substrings
 ([research/verus.md](research/verus.md)). A typed name passes through a
 checker that flags it if it contains a string the user would not want to
 publish ([privacy-and-security.md](privacy-and-security.md)).
@@ -2355,13 +2361,14 @@ publish ([privacy-and-security.md](privacy-and-security.md)).
 `pub fn check_typed(name: &str, avoid: &[String]) -> Verdict`. The shell
 draws the indices from the OS random number generator, and collects the
 `avoid` list locally (the MXID localpart, the server name, the OS host
-name and the OS user name). The output format (proposed there:
-`kyubi-<word>-<word>`, two lists of 256 lowercase ASCII words, at most
-64 bytes) and the word lists are owned by
-[privacy-and-security.md](privacy-and-security.md).
+name and the OS user name). The output format and the word lists are
+owned by [privacy-and-security.md](privacy-and-security.md), which
+proposes `<word>-<word>` from two fixed lists of 256 lowercase ASCII
+words, at most 64 bytes, with no `kyubi-` prefix, because a prefix would
+put kyubi's name on the wire.
 
 **Spec model.** `spec fn language() -> Set<Seq<u8>>` = every
-`"kyubi-" + f + "-" + s` with `f` in `FIRST` and `s` in `SECOND`.
+`f + "-" + s` with `f` in `FIRST` and `s` in `SECOND`.
 `spec fn contains_folded(name, s)` holds when `s` occurs in `name` with
 ASCII letters compared case-insensitively.
 
@@ -2391,12 +2398,12 @@ The generator's only inputs are the indices. That it cannot read the
 hostname or any account data is a fact about its signature and the
 crate's lack of I/O, not a proof.
 
-**Not proved.** That the words are inoffensive and non-identifying
-(reviewed by hand); index quality and uniformity of the distribution;
-that the `avoid` list holds the right strings; that the checker catches
-identifying names it was not given (a nickname, a street); that the
-shell sends this string and not another; that the homeserver keeps the
-name, including after OAuth login
+**Not proved.** That the words are inoffensive and non-identifying, and
+that none of them names kyubi (reviewed by hand); index quality and
+uniformity of the distribution; that the `avoid` list holds the right
+strings; that the checker catches identifying names it was not given (a
+nickname, a street); that the shell sends this string and not another;
+that the homeserver keeps the name, including after OAuth login
 ([Q12](open-questions.md#settled-by-a-test-or-prototype)).
 
 **Effort.** 100 to 200 exec lines; 300 to 700 proof lines; 1 to 2 weeks.
@@ -3692,7 +3699,7 @@ flowchart LR
    [D12](architecture.md#decision-records)'s local copy is enabled in
    any build. Until its proofs pass, key sharing stays compiled out.
 6. **Device-name generator and checker**, small, any time before the
-   first release ([D7](architecture.md#decision-records)).
+   first release ([D23](architecture.md#decision-records)).
 7. **Log redactor**, after the parsers.
 8. **kyubi-socks**, before Tor routing ships. It is independent of the
    others and can run in parallel from step 0.
@@ -3825,8 +3832,9 @@ Windows puts its coreutils `link` on `PATH`, where it can shadow
 cargo steps under PowerShell rather than Git Bash, or put the MSVC tools
 directory ahead of Git's `/usr/bin` on `PATH`, and print which `link`
 resolves before building. Developers on Windows need the MSVC C++ build
-tools, which needs the user's go-ahead
-([Q3](open-questions.md#for-the-user)).
+tools; the development machine has the Visual Studio 2022 Build Tools
+with the C++ workload, installed under
+[Q3](open-questions.md#for-the-user).
 
 ## Proof maintenance
 
@@ -3946,14 +3954,10 @@ not budgets (D18); the ledger records the measured figures beside them
 The questions this design depends on, all held in
 [open-questions.md](open-questions.md):
 
-- For the user: [Q1](open-questions.md#for-the-user) (the reading of
-  "sharing session keys" the key-share policy implements),
-  [Q3](open-questions.md#for-the-user) (installing the toolchain, the
-  Verus release and the MSVC build tools),
-  [Q16](open-questions.md#for-the-user) (folding a room two accounts
-  joined; RL-2), [Q19](open-questions.md#for-the-user) (calls on proxy
-  accounts; EG-6), [Q21](open-questions.md#for-the-user) (the shape of a
-  key-share opt-in; KS-4, KS-5, KS-14),
+- For the user: [Q16](open-questions.md#for-the-user) (folding a room
+  two accounts joined; RL-2), [Q19](open-questions.md#for-the-user)
+  (calls on proxy accounts; EG-6), [Q21](open-questions.md#for-the-user)
+  (the shape of a key-share opt-in; KS-4, KS-5, KS-14),
   [Q24](open-questions.md#for-the-user) (a centre with no panels; LT-4,
   LT-14), [Q25](open-questions.md#for-the-user) (what the redactor
   redacts; LR-4), [Q26](open-questions.md#for-the-user) (formatting for
@@ -3965,6 +3969,14 @@ The questions this design depends on, all held in
   D15 reaches), answered on 2026-11-29: as far as Verus can express,
   recorded as R8 and D18
   ([Reach of verification](#reach-of-verification-d18)).
+  [Q1](open-questions.md#for-the-user) (the reading of "sharing session
+  keys" the key-share policy implements), answered on 2026-11-29: yes,
+  as accounts-and-crypto.md designs it.
+  [Q3](open-questions.md#for-the-user) (installing the toolchain, the
+  Verus release and the MSVC build tools), answered on 2026-11-29:
+  installed, as
+  [dependencies.md](dependencies.md#installed-on-the-development-machine)
+  records.
 - Settled by a test:
   [Q9](open-questions.md#settled-by-a-test-or-prototype) and
   [Q10](open-questions.md#settled-by-a-test-or-prototype) (imported keys

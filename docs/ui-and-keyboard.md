@@ -1116,7 +1116,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Settings editor | `SettingsEditor` | A scope: application, profile, account, space or room (space and room through an account) | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
 | Keymap editor | `KeymapEditor` | none | the loaded keymap layers ([below](#keymap-files-feature-bindings-and-conflicts)) | `kyubi-ui` | |
 | Log viewer | `LogViewer` | none; optional filter by `acct-id` | the redacted in-memory log (`kyubi-core` redactor) | `kyubi-ui` | |
-| Account manager | `AccountManager` | none | account registry, login and logout, network policy | `kyubi-ui` | |
+| Account manager | `AccountManager` | none | account registry, login and logout, network policy, device names | `kyubi-ui` | |
 | Tor status | `TorStatus` | none; one entry per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` | |
 | Notifications | `Notifications` | A set of accounts | per-account unread and highlight counts, `NotificationClient` | `kyubi-ui` | yes; opens the room at the event |
 | Start (the start panel) | `Start` | none | the window's jump list for recent contexts, the keymap for the main keys; the centre's empty state ([Panel chrome and empty states](#panel-chrome-and-empty-states)) | `kyubi-ui` | |
@@ -1157,6 +1157,25 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   Opening a notification opens its room at the event. Opening an entry
   in the account list or the space list selects it as a filter instead
   ([Navigation panels](#navigation-panels)).
+- **Device names in the account manager.** Logins send no device name,
+  and no default name says kyubi
+  ([D23](architecture.md#decision-records), decided). Where an OAuth
+  authorization server derived a name from the browser, kyubi clears it
+  if the server allows; whether it can is
+  [Q12](open-questions.md#settled-by-a-test-or-prototype). Renaming the
+  device opens a dialog that shows the spec's warning that device names
+  are public before it accepts a typed name, and offers a neutral name
+  from the verified generator instead (decided by D23). A typed name is
+  checked for the MXID localpart, the server name and the OS host and
+  user names, and the chosen name is the account's `privacy.device_name`
+  ([privacy-and-security.md](privacy-and-security.md#user-agent-and-device-display-names)).
+  That the dialog lives in the account manager is proposed.
+- **Settings that name kyubi to the homeserver.** Turning on a setting
+  whose data sits in kyubi's own namespace, such as
+  `accounts.settings_sync` ([Q18](open-questions.md#for-the-user)),
+  opens a confirmation dialog that says the homeserver will learn the
+  client's name ([D23](architecture.md#decision-records), decided). The
+  settings editor also shows that note beside the setting (proposed).
 - **Media viewer, dialogs and pickers** are overlays, not panels. They
   take GPUI focus and restore it on close, and they never change the
   workspace's `focus` field ([Focus rules](#focus-rules)).
@@ -2668,12 +2687,17 @@ Questions this document depends on, all held in
   editing, for the keymap editor and named layouts in YAML.
 - [Q11](open-questions.md#settled-by-a-test-or-prototype): screen
   readers and the virtualized timeline.
+- [Q12](open-questions.md#settled-by-a-test-or-prototype): whether a
+  device name an OAuth authorization server derived can be cleared, for
+  the account manager's device names.
 - [Q16](open-questions.md#for-the-user): whether
   `room_list.merge_shared_rooms` defaults to one merged entry with a
   chip per account (proposed) or one room-list entry per (account, room)
   context.
 - [Q17](open-questions.md#for-the-user): the vim-like preset or a
   chord-only preset as the default.
+- [Q18](open-questions.md#for-the-user): the namespace for kyubi's own
+  Matrix identifiers, which settings sync writes.
 - [Q22](open-questions.md#for-the-user): protecting
   `session/windows.json` and named layouts saved with contexts.
 - [Q24](open-questions.md#for-the-user): whether the centre may have no

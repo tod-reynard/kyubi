@@ -91,8 +91,8 @@ pub enum SyncStartError {
 
 ## Error text is a leak path
 
-D7 forbids identifiers in log lines and panic messages, and error
-messages end up in both.
+The identifier rule in AGENTS.md forbids identifiers in log lines and
+panic messages, and error messages end up in both.
 
 - matrix-sdk, ruma, reqwest and url errors can print URLs, homeserver
   names, user IDs and room IDs in their `Display`. Treat every foreign

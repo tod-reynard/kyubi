@@ -36,6 +36,7 @@ open to revision before code depends on it) or **open**.
 ## Contents
 
 - [Toolchain](#toolchain)
+  - [Installed on the development machine](#installed-on-the-development-machine)
   - [Rust](#rust)
   - [Why Rust 1.90 cannot build kyubi](#why-rust-190-cannot-build-kyubi)
   - [Windows: MSVC build tools and native code](#windows-msvc-build-tools-and-native-code)
@@ -68,6 +69,32 @@ open to revision before code depends on it) or **open**.
 - [Unverified claims](#unverified-claims)
 
 ## Toolchain
+
+### Installed on the development machine
+
+**Recorded** on 2026-11-29. The user answered
+[Q3](open-questions.md#for-the-user) with "install them", and these
+tools were installed on the Windows development machine that day.
+Versions were read afterwards from each tool's `--version`,
+`scoop list`, `winget list` and `vswhere`. Paths are given through
+environment variables. CI installs its own tools
+([verification.md](verification.md#ci)).
+
+| Tool | Version | How it was installed | Notes |
+|---|---|---|---|
+| Rust toolchain | `1.100.0-x86_64-pc-windows-msvc`, cargo `1.100.0 (3acc79c0c 2026-11-05)`, with `rustfmt` and `clippy` | rustup (1.29.3) | rustup's default is still `stable` at rustc 1.90.0. No `rust-toolchain.toml` exists yet, so a bare `cargo` runs 1.90.0 until it does ([Rust](#rust)) |
+| Verus | release `0.2026.11.22.1ce6a59`, asset `verus-0.2026.11.22.1ce6a59-x86-win.zip` | the release zip, checked against its SHA-256 in [verification.md](verification.md#release-archives), unpacked to `%LOCALAPPDATA%\verus\0.2026.11.22.1ce6a59\verus-x86-win`, a directory added to the user `PATH` | the directory holds `verus.exe`, `cargo-verus.exe`, `rust_verify.exe`, `z3.exe` and the prebuilt `vstd`. Q3's answer records a minimal proof verified; that was not rerun for this table |
+| cargo-binstall | 1.29.0 | Scoop, `main` bucket | used only to install the four Cargo tools below |
+| cargo-deny | 0.22.2 | cargo-binstall, prebuilt binary | |
+| cargo-nextest | 0.9.152 (`26ebeda79`, 2026-11-13) | cargo-binstall, prebuilt binary | |
+| cargo-vet | 0.10.3 | cargo-binstall, prebuilt binary | |
+| verusfmt | 0.7.4 | cargo-binstall, prebuilt binary | |
+| Visual Studio 2022 Build Tools | 17.14 (winget package `Microsoft.VisualStudio.2022.BuildTools`) | winget, with the C++ workload | provides `link.exe` and the C compiler ([Windows](#windows-msvc-build-tools-and-native-code)) |
+
+Not installed: a nightly toolchain, cargo-fuzz, cargo-insta,
+kani-verifier and NASM ([Q29](open-questions.md#for-the-user)). Each
+still needs the user's go-ahead. Q3's record says cargo-binstall fetched
+the four Cargo tools as prebuilt binaries, so none was compiled locally.
 
 ### Rust
 
@@ -129,17 +156,22 @@ There is no fallback for matrix-sdk on 1.90: the newest release that
 builds there is 0.16.1
 ([research/prior-art.md](research/prior-art.md#pitfalls)). The local
 `vstd` build attempt on 1.90 also failed at link time, because no MSVC
-linker was installed ([research/verus.md](research/verus.md)).
-Installing 1.100.0 waits for the user's go-ahead
-([Q3](open-questions.md#for-the-user)).
+linker was installed ([research/verus.md](research/verus.md)). With the
+user's go-ahead ([Q3](open-questions.md#for-the-user)), 1.100.0 was
+installed beside 1.90.0 on 2026-11-29. 1.90.0 is still rustup's default
+`stable`, so until `rust-toolchain.toml` exists a bare `cargo` in the
+repository runs 1.90.0, and `cargo +1.100.0` is needed
+([Installed on the development machine](#installed-on-the-development-machine)).
 
 ### Windows: MSVC build tools and native code
 
 Kyubi targets `x86_64-pc-windows-msvc` on Windows. Every MSVC-target
-Rust binary needs Microsoft's linker, so nothing links until the Visual
-Studio C++ build tools are installed
-([Q3](open-questions.md#for-the-user)). Several planned crates also
-compile C or assembly, which needs the C compiler from the same install:
+Rust binary needs Microsoft's linker. The development machine has the
+Visual Studio 2022 Build Tools with the C++ workload, installed through
+winget on 2026-11-29 ([Q3](open-questions.md#for-the-user)); no kyubi
+crate has been linked with them yet, because none exists. Several
+planned crates also compile C or assembly, which needs the C compiler
+from the same install:
 
 | Native component | Comes from | Needs on Windows | Evidence |
 |---|---|---|---|
@@ -191,20 +223,24 @@ not exist (src).
 
 ### Development tools
 
-These tools stay outside the build graph. The Cargo tools are installed
-with `cargo install --locked <tool>@<version>` (**proposed**).
-Installing them needs the user's go-ahead
-([Q3](open-questions.md#for-the-user)).
+These tools stay outside the build graph. On the development machine,
+cargo-deny, cargo-vet, cargo-nextest and verusfmt were installed on
+2026-11-29 as prebuilt binaries through cargo-binstall
+([Installed on the development machine](#installed-on-the-development-machine)).
+Elsewhere, and for the tools not yet installed, the Cargo tools are
+installed with `cargo install --locked <tool>@<version>` or with
+cargo-binstall at the same version (**proposed**). Installing a tool not
+yet on the development machine still needs the user's go-ahead.
 
 | Tool | Version | Released | Licence | `rust_version` | Installed by | Use |
 |---|---|---|---|---|---|---|
-| `cargo-deny` | 0.22.2 | 2026-11-27 | MIT OR Apache-2.0 | 1.95 | `cargo install` | licences, bans, advisories, sources ([cargo-deny](#cargo-deny)) |
-| `cargo-vet` | 0.10.3 | 2026-10-22 | Apache-2.0/MIT | 1.85 | `cargo install` | audits of `gpui-pre` snapshots and other single-publisher crates |
-| `cargo-nextest` | 0.9.152 | 2026-11-13 | Apache-2.0 OR MIT | 1.91 | `cargo install` | test runner for the plain-cargo test jobs ([verification.md](verification.md#ci)) |
-| `verusfmt` | 0.7.4 | 2026-09-26 | MIT | not declared | `cargo install` | formatting inside `verus!` |
-| `cargo-insta` | 1.49.0 | 2026-10-03 | Apache-2.0 | 1.66.0 | `cargo install` | `cargo insta review` for insta snapshots ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)) |
-| `cargo-fuzz` | 0.13.2 | 2026-06-09 | MIT OR Apache-2.0 | not declared | `cargo install`; runs on a nightly toolchain | fuzz targets in `fuzz/` ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)); Linux CI and WSL until Windows is tried ([Q94](open-questions.md#settled-by-a-test-or-prototype)) |
-| `kani-verifier` | 0.68.0 | 2026-09-16 | MIT OR Apache-2.0 | not declared | `cargo install`, then `cargo kani setup` | candidate only: bounded model checking of shell parsers (below; [Q84](open-questions.md#for-the-user)) |
+| `cargo-deny` | 0.22.2 | 2026-11-27 | MIT OR Apache-2.0 | 1.95 | cargo-binstall (installed) | licences, bans, advisories, sources ([cargo-deny](#cargo-deny)) |
+| `cargo-vet` | 0.10.3 | 2026-10-22 | Apache-2.0/MIT | 1.85 | cargo-binstall (installed) | audits of `gpui-pre` snapshots and other single-publisher crates |
+| `cargo-nextest` | 0.9.152 | 2026-11-13 | Apache-2.0 OR MIT | 1.91 | cargo-binstall (installed) | test runner for the plain-cargo test jobs ([verification.md](verification.md#ci)) |
+| `verusfmt` | 0.7.4 | 2026-09-26 | MIT | not declared | cargo-binstall (installed) | formatting inside `verus!` |
+| `cargo-insta` | 1.49.0 | 2026-10-03 | Apache-2.0 | 1.66.0 | `cargo install` (not installed) | `cargo insta review` for insta snapshots ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)) |
+| `cargo-fuzz` | 0.13.2 | 2026-06-09 | MIT OR Apache-2.0 | not declared | `cargo install` (not installed); runs on a nightly toolchain | fuzz targets in `fuzz/` ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)); Linux CI and WSL until Windows is tried ([Q94](open-questions.md#settled-by-a-test-or-prototype)) |
+| `kani-verifier` | 0.68.0 | 2026-09-16 | MIT OR Apache-2.0 | not declared | `cargo install`, then `cargo kani setup` (not installed) | candidate only: bounded model checking of shell parsers (below; [Q84](open-questions.md#for-the-user)) |
 | `rumdl` | 0.3.8 | 2026-11-27 | MIT | 1.98.0 | nothing: the `justfile` pins it and runs `uvx rumdl@0.3.8` | Markdown formatter and linter for every `.md` file (`just fmt`, `just check`), with settings in `.rumdl.toml` |
 
 All rows are API (crates.io, 2026-11-28; the cargo-insta, cargo-fuzz and
@@ -212,8 +248,10 @@ kani-verifier rows were read again on 2026-11-29 and had not changed).
 uvx fetches rumdl from PyPI, where 0.3.8 was uploaded on 2026-11-27, the
 same day as the crates.io release. rumdl 0.3.9 (2026-11-28) exists and
 is not used until the `justfile` pin moves. rumdl needs only uv, so it
-is not part of
-[Q3](open-questions.md#for-the-user).
+was not part of [Q3](open-questions.md#for-the-user). The "Installed by"
+column names the method; "(installed)" marks the tools on the
+development machine as of 2026-11-29, whose versions were read from each
+tool's `--version` that day.
 
 cargo-nextest is a convenience. `cargo test` remains sufficient, and
 nothing depends on nextest's behaviour. cargo-fuzz needs nightly, a
@@ -781,8 +819,16 @@ What the arti-client features do, from its 0.48.0 feature table (API):
 
 ## TLS: one crypto provider
 
-**Proposed** (no D-record yet). Both workspaces use rustls with the
-**aws-lc-rs** provider, and nothing else provides TLS.
+**Decided** for the root workspace by
+[D23](architecture.md#decision-records), **proposed** for `tor/`. Both
+workspaces use rustls with the **aws-lc-rs** provider, and nothing else
+provides TLS. In the root workspace D23 fixes the result rather than the
+mechanism: kyubi's HTTP and TLS behaviour is what matrix-sdk's default
+feature set produces, with no post-quantum or cipher change of its own
+([Q105](open-questions.md#for-the-user)), and
+[testing-and-automation.md](testing-and-automation.md#12-what-kyubi-presents-on-the-wire)
+checks the ClientHello against a golden fingerprint. `tor/` has no
+D-record yet.
 
 How the provider gets into each graph:
 
@@ -1122,6 +1168,7 @@ with the first MSVC build, settles
 | No system proxy code | `cargo tree -e features -i reqwest` | no `system-proxy` feature node |
 | One TLS provider | `cargo tree -i aws-lc-sys`, `cargo tree -i ring` | aws-lc-sys present; ring absent, or present only through a path listed in `deny.toml` with a reason |
 | No native-tls | `cargo tree -i native-tls`, in both workspaces | not found |
+| rustls as matrix-sdk's defaults leave it ([D23](architecture.md#decision-records), [Q105](open-questions.md#for-the-user)) | `cargo tree -e features -i rustls`, root workspace only | no `prefer-post-quantum` feature node and no rustls feature matrix-sdk's default graph lacks. `tor/` is exempt: `kyubi-tor` uses rustls's defaults, which include `prefer-post-quantum`, for arti's connections to Tor relays, not to homeservers |
 | No HTTP client in the MCP bridge | `cargo tree -e features -i rmcp` | no `__reqwest` feature node |
 | One moxcms | `cargo tree -i moxcms` | one version, the 0.8.x line image requires |
 | No HTTP client in `tor/` | `cargo tree -i reqwest` in `tor/` | not found |

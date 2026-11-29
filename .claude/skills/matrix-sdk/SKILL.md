@@ -121,13 +121,27 @@ The other rules:
   `TimelineItem` into a kyubi-owned `TimelineRow`, because
   `TimelineItem::new` is `pub(crate)` and view tests need fakes. No
   tokio future is awaited on GPUI's executor.
-- **Names and agent
-  ([D7](../../../docs/architecture.md#decision-records)).** Device
-  display name `kyubi` (or the user's choice) via
-  `.initial_device_display_name(..)`; after any OAuth login,
-  `rename_device` at once. User-Agent `kyubi`, set in `kyubi-net`. No
-  MXID, room ID or server name in file, keyring, log or span names: use
-  the `acct-id`.
+- **Nothing on the wire names kyubi
+  ([D23](../../../docs/architecture.md#decision-records), accepted).**
+  The User-Agent is exactly `matrix-rust-sdk`, matrix-sdk 0.20.0's own
+  default, set in `kyubi-net` as `SDK_DEFAULT_USER_AGENT` because
+  `.http_client(..)` bypasses the SDK's default; a test compares it with
+  the pinned SDK source. No device display name by default: password and
+  SSO logins do not call `.initial_device_display_name(..)`, and
+  dehydrated devices get no name of kyubi's own (`create` gets `None`,
+  so the SDK uses its constant "Dehydrated device"). After an OAuth
+  login, kyubi clears the name the authorization server derived where
+  the server allows it
+  ([Q12](../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+  A name is sent only when the user asks for one: typed after the spec's
+  warning that device names are public, or picked from the verified
+  generator. OAuth client metadata is the minimum the server accepts,
+  never with `logo_uri`. The rustls configuration and `Accept-Encoding`
+  stay as matrix-sdk's default feature set produces them, with no
+  post-quantum or cipher changes. No kyubi-specific event type,
+  account-data type or unstable identifier is sent by default (gotcha
+  33). No MXID, room ID or server name in file, keyring, log or span
+  names: use the `acct-id`.
 - **No implicit network configuration
   ([D20](../../../docs/architecture.md#decision-records), decided).**
   Every `reqwest::Client` gets exactly one `Proxy::all` (the account's
@@ -209,7 +223,8 @@ relying on one.
 
 1. `ClientBuilder::http_client` disables the builder's proxy, user-agent
    and TLS settings; set them on the reqwest builder in `kyubi-net`,
-   with TLS 1.2 minimum.
+   with the SDK's own User-Agent `matrix-rust-sdk` (D23) and TLS 1.2
+   minimum.
 2. `ClientBuilder::proxy` calls `Proxy::all` despite its docs; kyubi
    never calls it, and only `socks5h://` resolves names at the proxy.
 3. reqwest adds the system proxy unless the builder calls `.proxy(..)`
@@ -264,9 +279,10 @@ relying on one.
 22. `DefaultMediaFetcher` and `get_media_preview` fall back to
     unauthenticated `/v3` media; kyubi needs its own `MediaFetcher`
     ([Q73](../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
-23. MAS may name the device from the browser; `rename_device` right
-    after OAuth login
-    ([Q12](../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+23. MAS may name the device from the browser; kyubi clears that name
+    right after OAuth login where the server allows it, and whether it
+    can is open (D23,
+    [Q12](../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
 24. Room version 12 room IDs carry no server name; never derive a server
     from a room ID.
 25. v12 creators' power comes from `m.room.create`; use
@@ -290,8 +306,19 @@ relying on one.
     ([Q63](../../../docs/open-questions.md#waiting-on-upstream),
     [Q49](../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
 32. `ClientMetadata` must never set `logo_uri`: MAS's consent page would
-    fetch it in the user's browser, outside Tor (proposed,
-    [OAuth client metadata](../../../docs/privacy-and-security.md#oauth-client-metadata)).
+    fetch it in the user's browser, outside Tor (accepted in D23; the
+    rest of the
+    [OAuth client metadata](../../../docs/privacy-and-security.md#oauth-client-metadata)
+    is proposed).
+33. Never put "kyubi" in anything that leaves the machine: no header,
+    User-Agent, device display name, OAuth client metadata field, event
+    type, account-data type, state key or unstable identifier names it
+    (D23). Few people run kyubi, so the name singles a user out. Local
+    file, directory, keyring and log names, and crate names, may say
+    kyubi. An opt-in feature that needs a kyubi identifier, such as
+    settings sync ([Q18](../../../docs/open-questions.md#for-the-user)),
+    is off by default and tells the user, when turned on, that the
+    homeserver will learn the client's name.
 
 ## References
 

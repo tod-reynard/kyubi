@@ -37,7 +37,7 @@ use matrix_sdk::{Client, SqliteStoreConfig, ThreadingSupport};
 use matrix_sdk::sliding_sync::VersionBuilder;
 use matrix_sdk_base::crypto::{CollectStrategy, DecryptionSettings, TrustRequirement};
 
-let http = kyubi_net::make_http_client(&acct, &acct.network)?; // UA "kyubi", proxy per policy
+let http = kyubi_net::make_http_client(&acct, &acct.network)?; // UA "matrix-rust-sdk" (D23), proxy per policy
 let store = SqliteStoreConfig::with_low_memory_config(&dirs.sdk)
     .key(Some(&*store_key));                                    // D14
 let client = Client::builder()
@@ -161,21 +161,30 @@ L825) or restart the actor. Do not implement it until Q71 is answered.
 
 **Password.** `client.matrix_auth().login_username(id, password)`
 (`authentication/matrix/mod.rs` L175) returns a `LoginBuilder`; call
-`.initial_device_display_name(name)` (`login_builder.rs` L137) with the
-D7 name and `.request_refresh_token()` (L157), then `.await`. Without
-the first call the SDK sends no display name at all.
+`.request_refresh_token()` (L157), then `.await`. Do not call
+`.initial_device_display_name(name)` (`login_builder.rs` L137) unless
+the user asked for a name, typed after the spec's warning that device
+names are public or picked from the verified generator. Without that
+call the SDK sends no display name at all, which is what D23 requires:
+Synapse then stores none, and no later rename can get back to that state
+([privacy-and-security.md](../../../../docs/privacy-and-security.md#user-agent-and-device-display-names)).
+SSO logins follow the same rule.
 
 **OAuth.**
 `client.oauth().login(redirect_uri, device_id, registration_data, additional_scopes)`
 (`authentication/oauth/mod.rs` L941) returns a URL builder; finish with
-`finish_login(UrlOrQuery)` (L976). Then call
-`client.rename_device(device_id, name)` (`client/mod.rs` L3549) at once
-(D7,
-[Q12](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
-The browser step is the one part of OAuth login that does not use the
-account's HTTP client: the system browser contacts the authorization
-server from the user's real address, outside any proxy. It is a path in
-the
+`finish_login(UrlOrQuery)` (L976). The authorization server may have
+named the device from the browser (MAS does). D23 has kyubi clear that
+name at once where the server allows it; whether any call can is
+[Q12](../../../../docs/open-questions.md#settled-by-a-test-or-prototype),
+so do not write one until Q12 is answered.
+`client.rename_device(device_id, name)` (`client/mod.rs` L3549) only
+overwrites the name, and an empty string is stored and returned to key
+queries, so it is not a way to clear it (gotcha 23). Call
+`rename_device` only with a name the user asked for. The browser step is
+the one part of OAuth login that does not use the account's HTTP client:
+the system browser contacts the authorization server from the user's
+real address, outside any proxy. It is a path in the
 [egress inventory](../../../../docs/privacy-and-security.md#egress-inventory)
 (D16). For `tor` and `tor-external` accounts kyubi never opens the
 browser itself; it shows the URL to copy or scan and accepts the
@@ -187,15 +196,23 @@ redirect URL pasted back into `finish_login` (**proposed**,
 example converts the `Raw` with `.into()`, L923). Build the metadata
 with `ClientMetadata::new` (`authentication/oauth/registration.rs`
 L133), which leaves `logo_uri`, `policy_uri` and `tos_uri` as `None`
-(L143–145), set `client_name` to `kyubi`, and never assign `logo_uri`.
-MAS's consent page renders the logo as an `<img>` in the user's browser,
-so kyubi's project host would see every user's real address at login
+(L143–145). D23 (accepted) has kyubi send the minimum the server
+accepts: set no optional field, `client_name` included, unless a server
+requires it, and never assign `logo_uri`. `policy_uri` or `tos_uri` is
+set only if a server requires one. MAS's consent page renders the logo
+as an `<img>` in the user's browser, so kyubi's project host would see
+every user's real address at login
 ([research/privacy-fingerprinting.md](../../../../docs/research/privacy-fingerprinting.md#ip-leak-oauth-logo_uri-is-fetched-by-the-system-browser-outside-tor)).
-The no-`logo_uri` rule is **proposed** in
-[privacy-and-security.md, Login without leaving Tor](../../../../docs/privacy-and-security.md#login-without-leaving-tor),
-item 6. The full metadata, byte-identical across installs, is also
+Spec v1.19 makes `client_name` optional and `client_uri` required, so
+the proposed body has no `client_name`; whether every server accepts
+that is untested. The required `client_uri` still names kyubi's project
+host to the authorization server; that residual fingerprint has its row
+in the
+[egress inventory](../../../../docs/privacy-and-security.md#egress-inventory).
+The exact field set and keeping it byte-identical across installs are
 **proposed**, in
-[privacy-and-security.md, OAuth client metadata](../../../../docs/privacy-and-security.md#oauth-client-metadata).
+[privacy-and-security.md, OAuth client metadata](../../../../docs/privacy-and-security.md#oauth-client-metadata),
+and that document decides if the two differ.
 
 Login with the OAuth device authorization grant (MSC4341) has no public
 API in 0.20: `request_device_authorization` is private and used only by
@@ -431,10 +448,10 @@ async fn restored_account_reaches_syncing() {
   the registered token into kyubi's client closes the gap is
   [Q99](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
 - **Fixtures.** Identifiers are synthetic, on reserved domains, never
-  taken from a real account (D7). In automation sessions (D19, proposed)
-  credentials live in a fixture store inside the isolated data root,
-  never the OS keyring, and the `fixture_*` and `peer_*` tools refuse
-  any homeserver that is not the harness's.
+  taken from a real account (AGENTS.md). In automation sessions (D19,
+  proposed) credentials live in a fixture store inside the isolated data
+  root, never the OS keyring, and the `fixture_*` and `peer_*` tools
+  refuse any homeserver that is not the harness's.
 
 Tests to keep, all `#[tokio::test]` in `kyubi-matrix`, through
 `build_client`:

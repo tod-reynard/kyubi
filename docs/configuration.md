@@ -1020,7 +1020,7 @@ security-ordered, with the safe end first.
 | `network.tor.transports` | map: transport name to executable path, default empty | application | replace | restricted; bundling is [Q30](open-questions.md#for-the-user) |
 | `network.tor.detect_environment` | **`true`**, `false` | application | replace | Tails and Whonix detection |
 | `network.tor.dormant_when_idle` | **`true`**, `false` | application | replace | |
-| `privacy.device_name` | device display name, default `kyubi` | account | replace | D7 |
+| `privacy.device_name` | device display name the user types, default none | account | replace | [D23](architecture.md#decision-records): with no value, kyubi sends no `initial_device_display_name` at password or SSO login, gives dehydrated devices no name, and clears a name an OAuth authorization server derived where the server allows it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A typed name is set only after the spec's warning that device names are public; the verified generator offers a neutral name for users who want one. No default names kyubi |
 | `privacy.timing.startup_delay_max_secs` | seconds, bounded, default 30 | application | replace | D11 |
 | `privacy.url_previews.server` | **`false`**, `true` | room | replace | ordered; never requested in encrypted rooms |
 | `privacy.url_previews.client_fetch` | **`false`**, `true` | account | tighten-only | ordered; restricted; tag `third-party`; not in the first release. Fetches only when the sender asks for a preview in the composer, and the result is bundled with the message, so recipients never fetch |
@@ -1062,7 +1062,7 @@ security-ordered, with the safe end first.
 | `composer.aliases` | map: alias to command | account | deep-merge | |
 | `accounts.marker_color` | **`auto`**, or a palette colour name | account | replace | the marker's colour on panels, tabs and composers; the palette is [accounts-and-crypto.md](accounts-and-crypto.md#account-markers)'s. `auto` is a `kyubi-core` palette assignment (proposed): the account at position *i* in the registry's `order` (counting from 0) gets palette colour *i* mod *n*, for a palette of *n* colours (8 in that palette). Its only inputs are the registry order and the palette. Among accounts left on `auto`, two next to each other in the order differ in colour, and each has its own colour while there are no more accounts than colours; an explicitly chosen colour may still match an `auto` one. Whether an account starts at launch is the registry's `enabled` flag, not a setting |
 | `accounts.marker_tag` | text of up to 3 characters, default empty | account | replace | the marker's short tag, shown beside the colour so colour is never the only signal. Empty shows the `label` instead ([accounts-and-crypto.md](accounts-and-crypto.md#account-markers)) |
-| `accounts.settings_sync` | **`false`**, `true` | account | replace | restricted; never synced itself |
+| `accounts.settings_sync` | **`false`**, `true` | account | replace | restricted; never synced itself. `true` writes account data in kyubi's namespace ([Q18](open-questions.md#for-the-user)), which tells the homeserver the client's name, so it stays off by default and the UI says so when it is turned on ([D23](architecture.md#decision-records)) |
 | `accounts.store_profile` | **`low-memory`**, `default` | application | replace | |
 | `accounts.cross_verify` | list of `acct-id` pairs, default empty | application | replace | |
 | `room_list.merge_shared_rooms` | **`true`**, `false` | profile | replace | the default is [Q16](open-questions.md#for-the-user) |
@@ -1091,6 +1091,16 @@ The per-account network fields (`network.policy`, `network.proxy.url`,
 not settings. The settings UI shows them in the account's section with
 their own editor, and no scope file can set them
 ([privacy-and-security.md](privacy-and-security.md#network-policies)).
+
+There is no setting for the User-Agent, the OAuth client metadata or the
+TLS and HTTP behaviour. [D23](architecture.md#decision-records) fixes
+them: the User-Agent is exactly matrix-sdk's own default,
+`matrix-rust-sdk` at 0.20.0, set explicitly because `http_client()`
+bypasses the SDK's default and checked by a test against the constant in
+the pinned SDK source; the client metadata is the minimum the server
+accepts, never with a `logo_uri`; and TLS and HTTP are what matrix-sdk's
+default feature set produces. A setting would let a user stand out from
+the population of matrix-rust-sdk clients that D23 hides kyubi in.
 
 Naming convention (proposed;
 [features-and-mscs.md](features-and-mscs.md) defers it to this
@@ -1738,7 +1748,12 @@ kyubi handles the event as follows (proposed):
 ### Optional settings sync: one encrypted blob
 
 Settings sync is **off by default**, per account
-(`accounts.settings_sync`, restricted). When the user turns it on:
+(`accounts.settings_sync`, restricted). Its account-data event type and
+secret name sit in kyubi's own namespace, so a homeserver that stores
+them learns that the account uses kyubi.
+[D23](architecture.md#decision-records) therefore keeps it off by
+default, and the dialog that turns it on says that the homeserver will
+learn the client's name. When the user turns it on:
 
 - **What syncs.** The account scope of that account, including its
   `rooms` and `spaces` tables, limited to settings whose `sync` is
@@ -2002,6 +2017,9 @@ Settled by a test:
   is editable from the UI. This design adds to that test the typing of
   bare `on`, `off`, `yes` and `no`, segment-wise navigation for keys
   containing dots, and refusal of edits through aliases and merge keys.
+- [Q12](open-questions.md#settled-by-a-test-or-prototype): whether a
+  device name an OAuth authorization server derived can be cleared,
+  which `privacy.device_name` with no value relies on.
 - [Q46](open-questions.md#settled-by-a-test-or-prototype): whether
   editors resolve a relative `"$schema"` path in a JSONC file.
 - [Q107](open-questions.md#settled-by-a-test-or-prototype): whether

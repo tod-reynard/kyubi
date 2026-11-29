@@ -40,6 +40,11 @@ Q-numbers to
    `/capabilities` key. Unstable MSCs often rename content keys as well
    as types
    ([features-and-mscs.md](../../../../docs/features-and-mscs.md#event-types)).
+   Use the MSC's own identifiers. By default kyubi sends no
+   kyubi-specific event type, account-data type or unstable identifier;
+   a feature that needs one is off by default and says in the UI, when
+   turned on, that the homeserver will learn the client's name (D23,
+   gotcha 33).
 3. Check whether ruma already has the types behind an `unstable-mscNNNN`
    feature (`ruma-0.18.0/Cargo.toml`), and whether matrix-sdk-ui already
    renders or aggregates them (the roadmap table in

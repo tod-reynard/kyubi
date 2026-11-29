@@ -136,15 +136,21 @@ encrypted; see [configuration.md](configuration.md)), receipts, typing
 and presence. It can also serve false data, such as forged device lists.
 
 - Defends: IP address, through the `tor` and `tor-external` network
-  policies. kyubi sends a minimal device name and User-Agent (D7).
-  Presence, typing and public receipts are off by default. Settings sync
-  is off by default ([configuration.md](configuration.md)). Device trust
-  and key backup are covered in
+  policies. Nothing kyubi sends names kyubi by default (D23): the
+  User-Agent is matrix-sdk's own default, `matrix-rust-sdk`, and no
+  device display name is sent unless the user types one. Presence,
+  typing and public receipts are off by default. Settings sync is off by
+  default ([configuration.md](configuration.md)). Device trust and key
+  backup are covered in
   [accounts-and-crypto.md](accounts-and-crypto.md).
 - Does not defend: metadata the protocol requires (who is in which room,
-  when events are sent, their sizes). The User-Agent `kyubi` identifies
-  the client program. An operator who serves two of the user's accounts
-  can link them through timing; D11 reduces this but cannot remove it.
+  when events are sent, their sizes). The client is still recognisable:
+  the User-Agent says matrix-rust-sdk, on OAuth servers the registered
+  `client_uri` names kyubi's project host, and kyubi's privacy defaults
+  and request patterns can single it out among SDK clients
+  ([Fingerprinting](#fingerprinting)). An operator who serves two of the
+  user's accounts can link them through timing; D11 reduces this but
+  cannot remove it.
 
 **Other homeservers and federation.** Remote servers in shared rooms see
 the user's ID, profile, membership, the metadata of every event, device
@@ -403,7 +409,7 @@ recipe for each policy:
 ```rust
 // Common to every policy.
 let b = reqwest::Client::builder()
-    .user_agent("kyubi")                       // D7: no version, no OS
+    .user_agent(SDK_DEFAULT_USER_AGENT)        // D23: "matrix-rust-sdk", matrix-sdk 0.20.0's own default; a test checks it
     .min_tls_version(reqwest::tls::Version::TLS_1_2)
     .referer(false)                            // reqwest's default is true
     .redirect(redirect::Policy::custom(hop))   // every hop asks kyubi-core (proposed)
@@ -452,6 +458,14 @@ settings, so all of them live on the reqwest builder
 Every non-test HTTP request matrix-sdk 0.20 makes goes through that
 client: discovery, sync, media, OAuth and QR-login rendezvous. The
 research record checked this in source.
+
+**User-Agent (decided, D23).** Because of that bypass, kyubi sets the
+User-Agent itself. reqwest sends none by default, so without it kyubi's
+requests would differ from those of every client matrix-sdk builds
+itself, which send `matrix-rust-sdk` (`http_client/native.rs` L242 in
+matrix-sdk 0.20.0). `SDK_DEFAULT_USER_AGENT` is a `kyubi-net` constant
+with that value. A test compares it with the literal in the pinned SDK
+source and fails when an SDK bump changes the default.
 
 **Redirects (proposed).** reqwest follows redirects inside the client,
 where neither matrix-sdk nor `kyubi-net` sees the hop. Its default
@@ -925,22 +939,29 @@ For accounts with a Tor policy (**proposed**):
    MSC4388 was accepted on 2026-11-18
    ([research/matrix-sdk.md](research/matrix-sdk.md#5-authentication-verified-source)).
 4. Password login (legacy) stays available. It never leaves the client.
-5. After any OAuth login, kyubi renames the device at once (D7). Whether
-   the rename persists on MAS-backed servers is
-   **open, [Q12](open-questions.md#settled-by-a-test-or-prototype)**.
-   `client_name` in the registered `ClientMetadata` is `kyubi`.
-6. **`ClientMetadata` never sets `logo_uri` (proposed).** MAS's consent
-   page renders `logo_uri` as an `<img src>` in the user's browser, and
-   MAS requires it to be on the `client_uri` host. A logo would make
-   every OAuth login fetch an image from kyubi's project host, from the
-   browser, outside Tor: that host would see the user's real address,
-   the time and the browser's User-Agent (checked in MAS `main` on
-   2026-11-28,
+5. After any OAuth login, kyubi clears the device name the authorization
+   server derived from the browser, where the server allows it
+   (**decided**, D23). kyubi sets no name of its own in its place.
+   Whether any server allows clearing is
+   **open, [Q12](open-questions.md#settled-by-a-test-or-prototype)**:
+   Synapse cannot reset a name to none, and `""` is stored and
+   distinctive
+   ([User-Agent and device display names](#user-agent-and-device-display-names)).
+   Where clearing is impossible, the derived name stays unless the user
+   types one. The registered `ClientMetadata` carries no `client_name`
+   ([OAuth client metadata](#oauth-client-metadata)).
+6. **`ClientMetadata` never sets `logo_uri` (decided, D23).** MAS's
+   consent page renders `logo_uri` as an `<img src>` in the user's
+   browser, and MAS requires it to be on the `client_uri` host. A logo
+   would make every OAuth login fetch an image from kyubi's project
+   host, from the browser, outside Tor: that host would see the user's
+   real address, the time and the browser's User-Agent (checked in MAS
+   `main` on 2026-11-28,
    [research/privacy-fingerprinting.md](research/privacy-fingerprinting.md#ip-leak-oauth-logo_uri-is-fetched-by-the-system-browser-outside-tor)).
    `policy_uri` and `tos_uri` are links the user may click, not fetches.
-   They are set only if a real policy or terms document exists on the
-   `client_uri` host. The rest of the metadata is in
-   [OAuth client metadata](#oauth-client-metadata).
+   They are sent only if a server requires one (D23), and then point to
+   a real document on the `client_uri` host. The rest of the metadata is
+   in [OAuth client metadata](#oauth-client-metadata).
 
 ### Calls
 
@@ -1139,21 +1160,37 @@ The shell checks the marker files and variables, which is I/O, and hands
 Each control names its setting key, or says "fixed" with the reason
 there is no setting. The [Defaults](#defaults) table collects them.
 
-**Device display name (D7, decided).** The spec says "The display names
+**Device display name (D23, decided).** The spec says "The display names
 of devices are publicly visible. Clients should consider advising the
 user of this"
 ([spec v1.19, device management](https://spec.matrix.org/v1.19/client-server-api/#device-management)).
 
-- Password login sends `initial_device_display_name("kyubi")`.
-  matrix-sdk sends none unless it is set. Dehydrated devices get `kyubi`
-  instead of the SDK's default "Dehydrated device".
-- After an OAuth login, kyubi calls `rename_device` at once
-  ([Q12](open-questions.md#settled-by-a-test-or-prototype)).
-- The setting is `privacy.device_name` (account scope, default `kyubi`).
-- The rename view offers three choices. The first is `kyubi`. The second
-  is a name from the **verified generator** in `kyubi-core`, proposed as
-  `kyubi-<word>-<word>` from two fixed lists of 256 lowercase ASCII
-  words. The third is a typed name, shown with the spec's warning.
+- Password and SSO logins send no `initial_device_display_name`.
+  matrix-sdk sends none unless it is set, so the device has no name, as
+  with other SDK clients that set none.
+- Dehydrated devices get no name of kyubi's own: kyubi passes `None` to
+  `create`, and the SDK falls back to its constant "Dehydrated device",
+  the name every matrix-sdk client's dehydrated device gets
+  ([accounts-and-crypto.md](accounts-and-crypto.md#dehydrated-devices)).
+- After an OAuth login, kyubi clears the name the authorization server
+  derived from the browser where the server allows it, and otherwise
+  leaves it; whether any server allows it is
+  [Q12](open-questions.md#settled-by-a-test-or-prototype). kyubi never
+  sends `""`, which Synapse stores and returns to key queries
+  (**proposed**).
+- The setting is `privacy.device_name` (account scope, default none).
+  With no value, kyubi sends no name.
+- The rename view offers two ways to set one. The first is a name from
+  the **verified generator** in `kyubi-core`, proposed as
+  `<word>-<word>` from two fixed lists of 256 lowercase ASCII words,
+  with no `kyubi-` prefix: a prefix would put kyubi's name on the wire.
+  The second is a typed name. Both are shown with the spec's warning
+  that device names are public, and kyubi sets a name only after the
+  user has seen it.
+- Words from kyubi's published lists remain recognisable to anyone who
+  has the lists, so a generated name still hints at kyubi. The view says
+  so (**proposed**); the generator is for users who prefer that hint to
+  the browser-derived name or to no name.
 - The generator's only input is random indices. The Verus proof is to
   show that every output belongs to the finite set the lists define,
   uses only `[a-z-]` and fits in 64 bytes, so no PII can flow into it.
@@ -1163,20 +1200,19 @@ user of this"
   user name, compared case-insensitively over ASCII. The caller collects
   that list locally and never sends it anywhere.
 - The specifications are in [verification.md](verification.md).
-- Whether password logins should send no device name at all, and whether
-  the generator keeps its `kyubi-` prefix, is part of
-  [Q69](open-questions.md#for-the-user); see
+- Q69 chose this over naming kyubi; the comparison is in
   [User-Agent and device display names](#user-agent-and-device-display-names).
 
-**User-Agent and headers (D7, decided).** `User-Agent: kyubi`, with no
-version and no OS. It is fixed, with no setting, because a configurable
-User-Agent becomes a fingerprint, and over Tor every kyubi user then
-sends the same one. No `Accept-Language` header is sent: reqwest 0.13.5
-adds none by default (checked). `Referer` is disabled. Whether kyubi
-should instead send matrix-rust-sdk's default User-Agent, to blend in
-with other clients built on it, is
-[Q69](open-questions.md#for-the-user). Until it is answered, D7 holds.
-The full header set is in [HTTP headers](#http-headers).
+**User-Agent and headers (D23, decided).**
+`User-Agent: matrix-rust-sdk`, exactly the value matrix-sdk 0.20.0 sends
+when it builds its own HTTP client, set on the reqwest builder because
+`http_client()` bypasses the SDK's default
+([The one HTTP client constructor](#the-one-http-client-constructor)).
+It is fixed, with no setting, because a configurable User-Agent becomes
+a fingerprint: a user who changed it would stand out from the population
+D23 hides kyubi in. No `Accept-Language` header is sent: reqwest 0.13.5
+adds none by default (checked). `Referer` is disabled. The full header
+set is in [HTTP headers](#http-headers).
 
 **URL previews.** The spec advises clients to "consider avoiding this
 endpoint for URLs posted in encrypted rooms".
@@ -1273,7 +1309,8 @@ a 3PID is an explicit action with the server's terms shown first.
 **Pushers (fixed).** A desktop client receives notifications through
 sync, so kyubi registers no pusher and has no pusher setting in the
 first release. If UnifiedPush is added later: `format: event_id_only`, a
-generic `device_display_name`, no `lang`, no `profile_tag`.
+`device_display_name` that does not name kyubi (D23), no `lang`, no
+`profile_tag`.
 
 **Analytics and crash reporting (fixed).** There are none, so there is
 no setting to turn them on. Crash reports stay local
@@ -1341,8 +1378,16 @@ exit (**proposed**).
 - The OS is never handed a URL to fetch.
 
 **Settings sync.** Off by default. Application-scope settings are never
-synced. See
+synced. Its account-data type sits in kyubi's own namespace
+([Q18](open-questions.md#for-the-user)), so turning it on tells the
+homeserver the client's name; D23 keeps it off by default for that
+reason, and the dialog that turns it on says so. See
 [configuration.md](configuration.md).
+
+**Kyubi's own protocol identifiers (D23, decided).** By default kyubi
+sends no kyubi-specific event type, account-data type or unstable
+identifier. A feature that needs one is off by default, and turning it
+on says in the UI that the homeserver will learn the client's name.
 
 ## Egress inventory
 
@@ -1462,11 +1507,11 @@ is open.
 
 | # | Path | Destination class | Transport | What it reveals, and to whom | `tor` | `tor-external` | `proxy` | `direct` | Default | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | Client-Server API after login: sync, sending, keys, profile, account data, token refresh and account-management requests to the OAuth issuer, RTC transport discovery | the account's homeserver (the OAuth issuer may be another host it names) | TCP | To the homeserver: everything in [Adversaries](#adversaries). With `direct`, the real address. With `proxy`, the proxy operator sees the homeserver's host and `User-Agent: kyubi` in each `CONNECT` ([Fingerprinting](#fingerprinting)) | account slot | account slot | proxy | direct | on | D6 |
-| 2 | Before an account exists: server discovery (`.well-known/matrix/client`, then `/versions`) and the login itself (OAuth client registration, authorization-server metadata, token exchange, QR-login rendezvous, password `/login`) | the account's homeserver (the server name's domain, the host it delegates to, and the OAuth issuer and rendezvous server it names) | TCP | To the domain owner: an address and a time, and that someone is considering this server; then the login | throwaway slot | throwaway slot | proxy | direct | on submit, after the policy is chosen ([Onboarding](#network-policies)) | P |
+| 1 | Client-Server API after login: sync, sending, keys, profile, account data, token refresh and account-management requests to the OAuth issuer, RTC transport discovery | the account's homeserver (the OAuth issuer may be another host it names) | TCP | To the homeserver: everything in [Adversaries](#adversaries). With `direct`, the real address. With `proxy`, the proxy operator sees the homeserver's host and `User-Agent: matrix-rust-sdk` (D23) in each `CONNECT` ([Fingerprinting](#fingerprinting)) | account slot | account slot | proxy | direct | on | D6 |
+| 2 | Before an account exists: server discovery (`.well-known/matrix/client`, then `/versions`) and the login itself (OAuth client registration, authorization-server metadata, token exchange, QR-login rendezvous, password `/login`) | the account's homeserver (the server name's domain, the host it delegates to, and the OAuth issuer and rendezvous server it names) | TCP | To the domain owner: an address and a time, and that someone is considering this server; then the login, whose client metadata and device name are rows 40 and 41 | throwaway slot | throwaway slot | proxy | direct | on submit, after the policy is chosen ([Onboarding](#network-policies)) | P |
 | 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred) | account slot | account slot | proxy | direct | `privacy.media.autoload = joined` | D6 |
 | 4 | Server-side URL previews, `/preview_url` | the account's homeserver, which then fetches the site | TCP | The URL, to the homeserver. The site sees the homeserver's address and the timing | account slot | account slot | proxy | direct | off; never in encrypted rooms | P |
-| 5 | OAuth and SSO authorization page | the operating system: the browser contacts the homeserver's authorization server | TCP, outside kyubi | The real address, the browser's User-Agent and fingerprint. With a `logo_uri`, kyubi's project host would see them too, so none is set ([Login without leaving Tor](#login-without-leaving-tor)) | never opened: copy, QR code, paste back | never opened: copy, QR code, paste back | opened in the browser after a warning that it bypasses the proxy | opened in the browser | at login | P |
+| 5 | OAuth and SSO authorization page | the operating system: the browser contacts the homeserver's authorization server | TCP, outside kyubi | The real address, the browser's User-Agent and fingerprint. MAS derives a device name from that User-Agent (row 41). With a `logo_uri`, kyubi's project host would see them too, so none is set (D23; [Login without leaving Tor](#login-without-leaving-tor)) | never opened: copy, QR code, paste back | never opened: copy, QR code, paste back | opened in the browser after a warning that it bypasses the proxy | opened in the browser | at login | P |
 | 6 | Tor bootstrap, directory, guards, bridges, pluggable transports | a third party: the Tor network | TCP; a pluggable transport may use other protocols | The real address, to the guard or bridge, by design. That Tor is in use, unless a bridge hides it. A pluggable transport reveals what its own design does, which differs per transport: snowflake, for example, also reaches a broker through a domain front, STUN servers over UDP and volunteer WebRTC proxies, and transport binaries resolve names through the system resolver (inferred; see each transport's documentation, [Q30](open-questions.md#for-the-user)) | the `kyubi-tor` helper | the user's Tor, outside kyubi | n/a | n/a | while a `tor` account runs | D5 |
 | 7 | Resolving the proxy's host name | the operating system: the system resolver | DNS, outside the proxy | The proxy's host name, to the local resolver | n/a: the host is `127.0.0.1` | warning; an IP literal avoids it | warning; an IP literal avoids it | n/a | as entered | P |
 | 8 | Certificate revocation and AIA fetches by the platform verifier | the operating system, contacting a CA | the OS's own stack | The real address, to the CA; with OCSP, the certificate and so the homeserver | prevented: local roots, `tls_certs_only` | prevented | prevented | allowed | fixed | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
@@ -1501,6 +1546,8 @@ is open.
 | 37 | Cross-verification of two local accounts: key query for the other account (`request_user_identity`, `/keys/query`), once in each direction ([accounts-and-crypto.md](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)) | the verifying account's homeserver, which queries the other account's homeserver over federation when they differ (inferred) | TCP | To the verifying account's homeserver: that it wants the other account's identity now. The second direction tells the other homeserver the same about the first | account slot | account slot | proxy | direct | off: `accounts.cross_verify` is empty by default, a pair with a Tor account needs a second confirmation, and the second direction runs after an independent random delay (D11) | P |
 | 38 | Cross-verification: upload of the user-signing signature over the other account's master key (`UserIdentity::verify`, `/keys/signatures/upload`), once in each direction | the verifying account's homeserver | TCP | To that homeserver, which stores it: a lasting record that one account vouches for the other. Other users cannot see user-signing signatures ([spec v1.19, cross-signing](https://spec.matrix.org/v1.19/client-server-api/#cross-signing)) | account slot | account slot | proxy | direct | off, as row 37 | P |
 | 39 | Server-side key backup upload of sessions a key share copied into the target account (Route 2), and possibly of sessions an MSC4268 bundle delivered (not checked) | the target account's homeserver | TCP | To B's homeserver, in clear: the room ID and session ID of every shared session, with `first_message_index`, `forwarded_count` and `is_verified`; only `session_data` is encrypted. So B's homeserver learns that B holds keys for events sent before B could have received them through any visible channel, and an operator who also sees A's backup can match the two ([Q9](open-questions.md#settled-by-a-test-or-prototype)) | account slot | account slot | proxy | direct | whenever B has backups enabled and a share ran: `import_room_keys` triggers the upload, and the public API cannot suppress it (read from matrix-sdk 0.20.0 source, untested). Key sharing is off by default (D12), and each room's bulk share waits for the [bulk-share delay](#isolation-between-accounts-over-tor) | D12 (proposed), [Q9](open-questions.md#settled-by-a-test-or-prototype) |
+| 40 | OAuth dynamic client registration: the client metadata kyubi registers. Part of row 2, listed because it is the one request that describes the client by default | the authorization server the homeserver names | TCP | To the authorization server's operator, and on its consent page and in its admin views: `application_type`, the loopback redirect URI and the required `client_uri`, which names kyubi's project host. No `client_name`, never a `logo_uri`, and `policy_uri` or `tos_uri` only if the server requires one. Byte-identical metadata makes MAS reuse one `client_id` for every kyubi install, which hides each user among kyubi users but labels the session as kyubi's. This is the residual fingerprint D23 accepts ([OAuth client metadata](#oauth-client-metadata)) | throwaway slot | throwaway slot | proxy | direct | at each OAuth login | D23 (field list P) |
+| 41 | Device display name: `initial_device_display_name` at password or SSO `/login`, the name of a dehydrated device, and renames through `PUT /devices/{deviceId}`. Part of rows 1 and 2, listed because other users can read it | the account's homeserver, which returns the name to every local user who queries the account's keys, and over federation only if it opts in | TCP | By default no name kyubi chose: none at login, and the SDK's constant "Dehydrated device" for a dehydrated device. After an OAuth login, the name the authorization server derived (MAS: from the browser and OS) unless the server lets kyubi clear it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A name the user generates or types reaches the same audience ([Device display name](#matrix-leak-controls)) | throwaway slot at login, account slot after | throwaway slot at login, account slot after | proxy | direct | none; a name only when the user sets one after the spec's warning | D23, [Q12](open-questions.md#settled-by-a-test-or-prototype) |
 
 **Rows 31 to 39 can link two local accounts.** Every request in them
 goes to the sending account's own homeserver, so under D16 each needs
@@ -1635,10 +1682,10 @@ default that D12 keeps, although it sends key material on an invite.
 11. **Dependency socket audit.** `cargo tree` and a source search for a
     second reqwest version, tungstenite, `TcpStream`, `UdpSocket`,
     readers of `HTTP_PROXY`, and DNS resolvers.
-12. **Fingerprint.** User-Agent per D7; no `Referer`, cookies,
-    `Accept-Language` or OS fields; no identifier stable across sessions
-    or installs, and no shared API key unless the UI discloses it
-    ([Fingerprinting](#fingerprinting)).
+12. **Fingerprint.** User-Agent per D23, and nothing that names kyubi;
+    no `Referer`, cookies, `Accept-Language` or OS fields; no identifier
+    stable across sessions or installs, and no shared API key unless the
+    UI discloses it ([Fingerprinting](#fingerprinting)).
 13. **Content and metadata.** Anything the feature sends follows
     [Metadata in content](#metadata-in-content): no EXIF, no local file
     names, no UI-language text, no local times.
@@ -1675,6 +1722,12 @@ from
 unless another source is linked. That record read upstream source on
 2026-11-28 and used Thumbprint's controlled captures.
 
+The rule is D23 (**decided**, superseding D7): nothing on the wire names
+kyubi. kyubi presents itself as a plain matrix-rust-sdk client wherever
+the protocol allows, because a name few people run singles out its
+users. Where blending in conflicts with a privacy default, the privacy
+default wins ([Behaviour](#behaviour)).
+
 | Signal | Who sees it |
 |---|---|
 | HTTP headers, HTTP/2 settings | The homeserver, and a CDN it redirects to. Not a Tor exit or a network observer, because TLS hides them |
@@ -1688,13 +1741,16 @@ unless another source is linked. That record read upstream source on
 
 ### HTTP headers
 
-What kyubi's requests carry (checked in source; **decided** where D7
-covers it, otherwise **proposed**):
+What kyubi's requests carry (checked in source). D23 (**decided**)
+requires the headers matrix-sdk's own client sends on ordinary requests.
+kyubi's `Referer` and redirect choices affect only redirects; they are
+privacy-wins deviations and **proposed**:
 
 - reqwest 0.13.5's `ClientBuilder::new()` inserts exactly one default
   header, `Accept: */*`. It sets no User-Agent, `Accept-Language` or
-  `Cookie` of its own. kyubi sets `User-Agent` (D7) and disables
-  `Referer`.
+  `Cookie` of its own. kyubi sets `User-Agent: matrix-rust-sdk`, the
+  value matrix-sdk sets when it builds the client itself (D23), and
+  disables `Referer`.
 - matrix-sdk 0.20 adds `Authorization: Bearer …`, `Content-Type` on
   requests with a body, and `Content-Length` on streamed uploads.
   Nothing else.
@@ -1703,7 +1759,8 @@ covers it, otherwise **proposed**):
   `gzip`. If any crate in the graph turns on reqwest's `brotli`,
   `deflate` or `zstd` feature, Cargo's feature unification silently
   changes it to `gzip,br`, `gzip,deflate,br` or `zstd,gzip,deflate,br`
-  (tower-http 0.6.11's table). kyubi keeps it at `gzip`. A
+  (tower-http 0.6.11's table). kyubi keeps it at `gzip`, the value
+  matrix-sdk's default feature set produces (D23). A
   `cargo tree -e features -i reqwest` assertion in CI fails if the
   feature set changes.
 - Header order is the same for every matrix-sdk-on-reqwest client
@@ -1716,8 +1773,8 @@ defaults produce the Akamai HTTP/2 fingerprint
 `2:0;4:2097152;5:16384;6:16384|5177345|0|m,s,a,p`, measured for reqwest
 0.11 to 0.13 alike. Every Rust hyper client shares it, and it is unlike
 any browser. kyubi leaves every `http2_*` builder option at its default
-and never calls `http1_title_case_headers` (**proposed**): changing them
-would move kyubi out of the hyper population into one of its own.
+and never calls `http1_title_case_headers` (**decided**, D23): changing
+them would move kyubi out of the hyper population into one of its own.
 
 **TLS.** matrix-sdk 0.20 resolves rustls 0.23.46 with the aws-lc-rs
 provider. Its ClientHello offers 10 cipher suites and 11 extensions, no
@@ -1728,7 +1785,11 @@ matching Thumbprint's capture of reqwest 0.13.5. Public reports show the
 same value for plain reqwest clients and for OpenAI's Codex CLI (search
 snippets only).
 
-What kyubi can and cannot change:
+D23 (**decided**) keeps the TLS behaviour exactly as matrix-sdk's
+default feature set produces it: the same rustls configuration and
+provider, and no post-quantum or cipher-suite changes of kyubi's own
+([Q105](open-questions.md#for-the-user), answered no). What that leaves
+kyubi able and unable to change:
 
 - **Cannot:** look like a browser. The ClientHello is a library
   client's, and only a different TLS stack could change that. kyubi does
@@ -1736,10 +1797,11 @@ What kyubi can and cannot change:
   rustls" (inferred).
 - **Cannot:** keep the JA4 fixed across rustls releases. It changes as
   rustls adds signature schemes; the ML-DSA ones are recent.
-- **Can, and does (proposed):** stay in the largest population by using
-  the aws-lc-rs provider. `ring` has its own fingerprint, no
+- **Can, and does (decided, D23):** stay in the largest population by
+  using the aws-lc-rs provider, which matrix-sdk's default
+  `rustls-aws-lc-rs` feature selects. `ring` has its own fingerprint, no
   post-quantum key exchange, and no Matrix clients in its population.
-- **Can, and must decide (proposed):** rustls's `prefer-post-quantum`
+- **Does not enable (decided, D23):** rustls's `prefer-post-quantum`
   feature. It is among rustls's default features, but reqwest 0.13.5,
   hyper-rustls 0.27.10, tokio-rustls 0.26.6 and rustls-platform-verifier
   0.7.1 all depend on rustls with `default-features = false`. matrix-sdk
@@ -1748,13 +1810,15 @@ What kyubi can and cannot change:
   `rustls-aws-lc-rs` feature turns on `reqwest/rustls` (crates.io API,
   checked 2026-11-29). So a plain graph lacks `prefer-post-quantum`, and
   any crate in kyubi's graph that depends on rustls with default
-  features turns it on silently. With it, the key shares lead with
-  X25519MLKEM768, and the HelloRetryRequest round trip that the default
-  order likely causes (inferred) is avoided, which matters over Tor. JA4
-  stays the same. The recommendation is to enable it explicitly and
-  record the decision, so it is not an accident of feature unification.
-  The `tor/` workspace's rustls already uses its default features
-  ([dependencies.md](dependencies.md)).
+  features turns it on silently. kyubi keeps the plain graph's
+  behaviour, and a `cargo tree -e features -i rustls` assertion fails if
+  feature unification adds `prefer-post-quantum`. The cost is accepted:
+  with the feature, the key shares would lead with X25519MLKEM768 and
+  avoid the HelloRetryRequest round trip that the default order likely
+  causes (inferred), which matters over Tor. JA4 would stay the same
+  either way, but the key-share order is visible in the ClientHello
+  (inferred). The `tor/` workspace's rustls already uses its default
+  features ([dependencies.md](dependencies.md)).
 - **Certificate verification does not change the ClientHello.** The
   platform verifier reports the provider's signature schemes on every
   OS, so the OS does not leak through `signature_algorithms`. That the
@@ -1766,25 +1830,38 @@ What kyubi can and cannot change:
   reconnections could be linked across Tor circuits
   ([Q79](open-questions.md#settled-by-a-test-or-prototype)).
 
-**Test (proposed).** A `kyubi-net` test captures the ClientHello and the
-request headers against a local server, under each network policy, and
-compares them with golden values: the JA4 above (or the value chosen
-with `prefer-post-quantum`), the Akamai fingerprint above, the header
-names `authorization`, `content-type`, `accept`, `user-agent` and
-`accept-encoding`, and `accept-encoding: gzip`.
-`cargo tree -e features -i rustls` and `-i reqwest` assertions fail on
-unexpected features.
+**Test (decided by D23; details proposed).** A `kyubi-net` test captures
+the ClientHello and the request headers against a local server, under
+each network policy, and compares them with golden values: the JA4 above
+and the key-share order without `prefer-post-quantum`, the Akamai
+fingerprint above, the header names `authorization`, `content-type`,
+`accept`, `user-agent` and `accept-encoding`,
+`user-agent: matrix-rust-sdk` and `accept-encoding: gzip`. A second test
+compares `SDK_DEFAULT_USER_AGENT` with the literal in the pinned
+matrix-sdk source. `cargo tree -e features -i rustls` and `-i reqwest`
+assertions fail on unexpected features.
 
 ### OAuth client metadata
 
-kyubi registers byte-identical client metadata from every install and
-every account (**proposed**): `application_type: native`,
-`client_name: "kyubi"`, one fixed `client_uri` on a host the project
-controls, the loopback redirect `http://127.0.0.1/callback` with no
-port, no `logo_uri`
-([Login without leaving Tor](#login-without-leaving-tor)), no localized
-variants, and no `tos_uri` or `policy_uri` unless a real document exists
-on the `client_uri` host.
+Dynamic registration necessarily describes the client to the
+authorization server. D23 (**decided**) limits it to the minimum the
+server accepts: never a `logo_uri`
+([Login without leaving Tor](#login-without-leaving-tor)), and a
+`policy_uri` or `tos_uri` only if a server requires one. Spec v1.19
+makes `client_name` optional and `client_uri` required, so the proposed
+body is (**proposed**): `application_type: native`, no `client_name`,
+one fixed `client_uri` on a host the project controls, the loopback
+redirect `http://127.0.0.1/callback` with no port, and no localized
+variants, byte-identical from every install and every account. Without
+`client_name`, MAS's consent page shows the `client_id` and the
+simplified `client_uri` instead of a name (checked in MAS `main`).
+Whether every server accepts a registration without `client_name` is
+untested.
+
+The `client_uri` is the residual fingerprint: on OAuth servers it names
+kyubi's project host to the authorization server's operator, and nothing
+kyubi can omit removes it. It has its row in the egress inventory (row
+40).
 
 MAS reuses an existing `client_id` when a public client registers a
 byte-identical body (checked in MAS `main`). Identical metadata
@@ -1799,25 +1876,42 @@ works from Tor Browser is
 
 ### User-Agent and device display names
 
-D7 (**decided**) sets both to `kyubi`. The fingerprinting research
-argues for a change, which is [Q69](open-questions.md#for-the-user).
-Until the user answers it, D7 stands. An answer in favour of the change
-would supersede D7 with a new record.
+D7 set both to `kyubi`. The fingerprinting research argued for blending
+in instead, the user chose that on 2026-11-29
+([Q69](open-questions.md#for-the-user)), and D23 (**decided**)
+superseded D7. The table keeps both columns so the reasons stay visible.
 
-| | Honest-minimal: `kyubi` (D7) | Blend in: matrix-rust-sdk defaults |
+| | Honest-minimal: `kyubi` (D7, superseded) | Blend in: matrix-rust-sdk defaults (D23, chosen) |
 |---|---|---|
 | User-Agent | `kyubi`. It names the client to homeserver and MAS operators, where it is a searchable column, and lets admins support kyubi users | `matrix-rust-sdk`, the SDK's default when it builds its own client. Robrix, probably Fractal, and bots share it. Element X, the largest matrix-rust-sdk population, sends its own User-Agent, and no count of bare-SDK sessions exists, so the gain is small and unmeasured |
-| Device display name at password login | `kyubi`. Any local user on the same Synapse who queries keys can see that two accounts both run kyubi | None. Synapse stores NULL and shows nothing. NULL is reachable only at login: no later rename restores it, and `""` is stored and returned to key queries, which makes it distinctive |
-| Device name after OAuth | Renamed to `kyubi` at once, removing the browser and OS MAS derived ([Q12](open-questions.md#settled-by-a-test-or-prototype)) | The same: MAS always assigns a name, and kyubi can only overwrite it |
-| Generated names | `kyubi-<word>-<word>` labels the device as kyubi's | Drop the prefix; words from kyubi's published lists stay recognisable |
+| Device display name at password or SSO login | `kyubi`. Any local user on the same Synapse who queries keys can see that two accounts both run kyubi | None. Synapse stores NULL and shows nothing. NULL is reachable only at login: no later rename restores it, and `""` is stored and returned to key queries, which makes it distinctive |
+| Device name after OAuth | Renamed to `kyubi` at once, removing the browser and OS MAS derived | Cleared where the server allows it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). MAS always assigns a name, and Synapse cannot reset one to NULL, so where clearing fails the browser-derived name stays unless the user sets one |
+| Generated names | `kyubi-<word>-<word>` labels the device as kyubi's | `<word>-<word>`, only when the user asks for one; words from kyubi's published lists stay recognisable |
 
-Some facts hold either way. Both values are identical across a user's
-accounts, so neither adds linkage between them. On MAS servers
-(matrix.org among them since 2025-04-07, search snippet only),
-`client_name` and `client_uri` label the session as kyubi to admins
-anyway. kyubi's request patterns can identify it too
-([Behaviour](#behaviour)). Neither value is configurable, because two
-values would split kyubi users into two smaller groups.
+What D23 accepts with this choice:
+
+- **Admins lose a label.** On password-login servers an operator cannot
+  tell kyubi from Robrix, Fractal or a bot unless the user says so,
+  which makes supporting kyubi users harder.
+- **The gain is partial.** On OAuth servers (matrix.org among them since
+  2025-04-07, search snippet only) the required `client_uri` and the
+  shared `client_id` still label the session as kyubi to the operator
+  ([OAuth client metadata](#oauth-client-metadata)). kyubi's request
+  patterns and privacy defaults can identify it too
+  ([Behaviour](#behaviour)).
+- **The OAuth device name may leak the browser.** Where the server does
+  not let kyubi clear it, the name MAS derived from the browser and OS
+  stays visible to local users who query keys, because D23 sets no name
+  of kyubi's own in its place. Whether kyubi should offer a generated
+  name at that point, or say more than the spec's warning, is not
+  decided.
+
+Some facts hold either way. The User-Agent and the absent device name
+are identical across a user's accounts, so neither adds linkage between
+them. The User-Agent is not configurable, because a user who changed it
+would stand out from the population it hides in. The device name is
+configurable only to a name the user generates or types, after the
+spec's warning that device names are public.
 
 ### Behaviour
 
@@ -1829,9 +1923,14 @@ values would split kyubi users into two smaller groups.
   whatever the User-Agent says. kyubi does not alter them.
 - **Privacy defaults.** Private receipts only, no typing notices,
   offline presence, no pusher and per-account startup jitter make kyubi
-  stand out to an operator as a combination. They stay, because they
-  protect real metadata. They also mean that blending in through the
-  User-Agent is partial at best.
+  stand out to an operator as a combination, among matrix-rust-sdk
+  clients that mostly keep the SDK's defaults (inferred). D23
+  (**decided**) records the trade-off: where blending in conflicts with
+  a privacy default, privacy wins. These defaults stay because they
+  protect real metadata (who read what and when, when the user is
+  active), while blending in protects only the client's name. They also
+  mean that blending in through the User-Agent and device name is
+  partial at best.
 - **Receipts and typing** go only from the focused panel's account
   (D11).
 - **Startup.** Each account starts syncing after its own random delay,
@@ -1868,8 +1967,10 @@ apart:
   address, so their homeservers can link them. Only separate Tor
   circuits (D6) or separate proxies prevent that.
 - **Client fingerprint.** Identical headers, TLS and User-Agent across
-  accounts show nothing beyond "both are kyubi users". Per-account
-  variation would be worse, because it would create identifiers.
+  accounts show nothing beyond "both run a matrix-rust-sdk client", or
+  "both are kyubi users" to an operator who recognises kyubi by other
+  means. Per-account variation would be worse, because it would create
+  identifiers.
 - **Per-install identifiers.** None are sent. OAuth metadata is
   byte-identical, the device-name generator draws fresh random words,
   and there is no install ID.
@@ -2174,7 +2275,7 @@ D14 (**decided**): every matrix-sdk store is opened with a random
 | macOS | `apple-native-keyring-store` 1.0.3 (Keychain) | |
 | Linux and BSD | `zbus-secret-service-keyring-store` 1.0.1 (Secret Service) | `linux-keyutils-keyring-store` does not persist across reboot and is not used for keys |
 
-**Entry names (decided by D7; format proposed).** Service `kyubi`. User
+**Entry names (decided by D23; format proposed).** Service `kyubi`. User
 `acct-<uuid>/store-key` and `acct-<uuid>/session`. Credential managers
 show these names, so no MXID, homeserver or label appears in them.
 
@@ -2354,7 +2455,7 @@ read by outline without seeing their values.
   `privacy.logs.to_file` (application scope, default `false`) also
   writes the records as JSON Lines files under `<cache>/logs/`, one file
   per `acct-id` plus one for the application, so no file name contains
-  an identifier (D7). Nothing reaches the disk while it is `false`.
+  an identifier (D23). Nothing reaches the disk while it is `false`.
 - **The `kyubi logs` outline.** `kyubi logs` reads a log file, or the
   running app's ring buffer, and prints for each record its time, level,
   target and event name, and the names and JSON types of its span fields
@@ -2426,7 +2527,7 @@ own identifier parsers, and text outside the spans is unchanged.
   backed by a test that sends a sentinel message body through every
   timeline path at `trace` level and asserts that it appears in no log
   line. It is not a proof.
-- File, directory and keyring names never contain identifiers (D7), so
+- File, directory and keyring names never contain identifiers (D23), so
   paths in logs need no redaction.
 
 ### Screen capture
@@ -2512,10 +2613,11 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | Fixed: UDP under `tor` and `tor-external` | Refused by the egress decision | n/a | n/a | D16 |
 | Fixed: certificate verification for `tor`, `tor-external`, `proxy` | Local roots through `tls_certs_only`, so the OS fetches no revocation data outside the proxy | n/a | n/a | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
 | Fixed: onboarding order | Network policy first; discovery on submit; discovery and login through a throwaway slot under Tor | n/a | n/a | P |
-| Fixed: User-Agent | `kyubi`. A configurable value is itself a fingerprint. Blending in instead is [Q69](open-questions.md#for-the-user) | n/a | n/a | D7 |
-| `privacy.device_name` | `kyubi`; sending none at password login is part of Q69 | account | replace | D7 |
-| Fixed: HTTP and TLS fingerprint | `accept-encoding: gzip` only; `http2_*` options at their defaults; aws-lc-rs provider; `prefer-post-quantum` decided explicitly. Checked by a golden test | n/a | n/a | P |
-| Fixed: OAuth client metadata | Byte-identical across installs; no `logo_uri`; `tos_uri` and `policy_uri` only if real documents exist | n/a | n/a | P |
+| Fixed: User-Agent | `matrix-rust-sdk`, exactly matrix-sdk 0.20.0's own default, set on the reqwest builder because `http_client()` bypasses it; a test compares it with the pinned SDK source. A configurable value would let a user stand out | n/a | n/a | D23 |
+| `privacy.device_name` | none: no name at password or SSO login, none of kyubi's own for dehydrated devices, and a name an OAuth server derived cleared where the server allows ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A generated or typed name only after the spec's warning | account | replace | D23 |
+| Fixed: HTTP and TLS fingerprint | What matrix-sdk's default feature set produces: `accept-encoding: gzip` only; `http2_*` options at their defaults; aws-lc-rs provider; no `prefer-post-quantum` and no cipher changes ([Q105](open-questions.md#for-the-user)). Checked by a golden test | n/a | n/a | D23 |
+| Fixed: OAuth client metadata | The minimum the server accepts: no `client_name`, never `logo_uri`, `tos_uri` and `policy_uri` only if a server requires one. Byte-identical across installs (P) | n/a | n/a | D23 (field list P) |
+| Fixed: kyubi's own protocol identifiers | None by default: no kyubi-specific event type, account-data type or unstable identifier. A feature that needs one, such as settings sync ([Q18](open-questions.md#for-the-user)), is off and says so when turned on | n/a | n/a | D23 |
 | `privacy.timing.startup_delay_max_secs` | `30` | application | replace | D11 (P) |
 | `privacy.url_previews.server` | `false`; never requested in encrypted rooms whatever the value | room | replace\* | P |
 | `privacy.url_previews.client_fetch` | `false`; not in the first release | account | tighten-only\* | P |
@@ -2575,7 +2677,9 @@ Two related defaults belong to other documents and their keys are
 registered there. Key sharing between the user's own accounts is off by
 default (D12,
 [accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)).
-Settings sync is off by default ([configuration.md](configuration.md)).
+Settings sync is off by default ([configuration.md](configuration.md)),
+and D23 keeps it off because its namespaced account data tells the
+homeserver the client's name.
 
 ## Pitfalls checklist
 
@@ -2589,6 +2693,11 @@ a guarantee above.
       own unproxied client.
 - [ ] `http_client(..)` makes matrix-sdk ignore its `user_agent`,
       `proxy` and certificate settings. Set them on the reqwest builder.
+- [ ] The User-Agent is `SDK_DEFAULT_USER_AGENT`, matrix-sdk's own
+      `matrix-rust-sdk`, and nothing else: never `kyubi`, a version, an
+      OS or a suffix (D23). Leaving it unset sends none, which also
+      differs from the SDK's clients. When bumping matrix-sdk, let the
+      test against the pinned SDK source decide, not memory.
 - [ ] Timeouts: `HttpSettings::apply_timeouts` runs only for clients the
       SDK builds itself. Set connect and read timeouts on the reqwest
       builder, long enough for circuit building. Whether `RequestConfig`
@@ -2631,7 +2740,18 @@ a guarantee above.
 - [ ] Keyring entry names, file names and log names use `acct-id`s only.
 - [ ] The OAuth and SSO browser hop goes outside Tor. Never open the
       system browser for a Tor account.
-- [ ] Rename the device immediately after OAuth login (D7, Q12).
+- [ ] Never send a device display name kyubi chose (D23): no
+      `initial_device_display_name` at password or SSO login, `None` to
+      `dehydrated_devices().create`, and no name of kyubi's own after
+      OAuth. Clear an OAuth-derived name only where the server allows it
+      (Q12), and never by sending `""`, which Synapse stores and shows.
+      A name goes out only after the user generated or typed it and saw
+      the spec's warning.
+- [ ] Never put `kyubi` in anything that leaves the machine: headers,
+      device names, OAuth metadata, event types, account-data types or
+      unstable identifiers (D23). A feature that needs a kyubi
+      namespace, such as settings sync, is off by default and says so
+      when turned on. Local file, keyring and log names may say `kyubi`.
 - [ ] Call `set_presence(Offline, …)` before the first sync, not after.
 - [ ] Never request `/preview_url` in an encrypted room.
 - [ ] Do not fan an action out to several accounts at once, including at
@@ -2669,8 +2789,9 @@ a guarantee above.
       platform verifier lets the OS fetch revocation data outside the
       proxy (Q76).
 - [ ] Never set `logo_uri` in `ClientMetadata`. The browser would fetch
-      it from the project host, outside Tor. Keep the metadata
-      byte-identical across installs.
+      it from the project host, outside Tor. Send no `client_name`, and
+      `policy_uri` or `tos_uri` only if a server requires one (D23).
+      Keep the metadata byte-identical across installs.
 - [ ] Do not build the account's `matrix_sdk::Client` before its network
       policy exists. `.well-known` discovery goes through the client it
       was given.
@@ -2678,8 +2799,10 @@ a guarantee above.
       fetch matrix.to, and never linkify `file:` or UNC paths.
 - [ ] Do not enable reqwest's `brotli`, `deflate` or `zstd` features or
       change `http2_*` options. Either changes kyubi's fingerprint.
-      Decide rustls's `prefer-post-quantum` explicitly; a crate that
-      depends on rustls with default features flips it.
+      Never enable rustls's `prefer-post-quantum` or change cipher
+      suites or the provider (D23, Q105); a crate that depends on rustls
+      with default features turns `prefer-post-quantum` on, and the
+      `cargo tree` assertion must catch it.
 - [ ] Never send an attachment through `AttachmentSource::File` or as
       the original bytes. Every attachment passes the processing step
       and the send permit; "send as file" is not a way around it.

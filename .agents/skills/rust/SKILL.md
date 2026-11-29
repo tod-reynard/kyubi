@@ -183,14 +183,19 @@ Cross-cutting tasks load several:
    [third-party egress review](../../../docs/privacy-and-security.md#third-party-egress-review)
    (off by default, one isolation token per destination over Tor) and
    adds its row.
-8. **No identifiers where they do not belong** (D7). MXIDs, room IDs,
-   event IDs, homeserver names, tokens and message bodies never appear
-   in log lines, panic or error messages, or file or keyring names.
-   Fixtures use only synthetic identifiers on reserved domains, never
-   ones from a real account. `#[tracing::instrument]` records every
-   argument unless told otherwise: always `skip_all`. Foreign errors'
-   `Display` can print identifiers. Accounts are named by `acct-id`.
-   Each log event passes a declared `log_events` constant as its
+8. **No identifiers where they do not belong** (AGENTS.md; D23 for local
+   names). MXIDs, room IDs, event IDs, homeserver names, tokens and
+   message bodies never appear in log lines, panic or error messages, or
+   file or keyring names. Fixtures use only synthetic identifiers on
+   reserved domains, never ones from a real account.
+   `#[tracing::instrument]` records every argument unless told
+   otherwise: always `skip_all`. Foreign errors' `Display` can print
+   identifiers. Accounts are named by `acct-id`. Nothing that leaves the
+   machine names kyubi (D23, accepted): no header or User-Agent (it is
+   matrix-sdk's own `matrix-rust-sdk`), device display name, OAuth
+   client metadata field, event type or account-data type says `kyubi`,
+   while local file, keyring and log names may (matrix-sdk skill, gotcha
+   33). Each log event passes a declared `log_events` constant as its
    `name:`, and tests pin the list (D22, proposed). Debug from the
    `kyubi logs` outline, and read a value only by field name and with
    the user's permission for the task

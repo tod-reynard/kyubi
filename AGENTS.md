@@ -112,11 +112,17 @@ code that enforces them exists. Each one links to its record.
   `kyubi logs`, which shows event names and field names and types, never
   values. Read a value only by name and only with the user's permission
   for the task. New log events get written-out names that a test pins.
-- **No identifiers where they do not belong**
-  ([D7](docs/architecture.md#decision-records)). MXIDs, room IDs,
+- **No identifiers where they do not belong.** MXIDs, room IDs,
   homeserver names, tokens and message content never appear in file
   names, keyring entry names, log lines, panic messages or test fixture
   names drawn from real accounts. Accounts are named by their `acct-id`.
+- **Nothing on the wire names kyubi**
+  ([D23](docs/architecture.md#decision-records)). Kyubi passes for a
+  plain matrix-rust-sdk client. The User-Agent is the SDK's own default,
+  no device display name is sent, OAuth metadata is minimal, and no
+  kyubi-specific event type, account-data type or unstable identifier is
+  sent by default. Never put "kyubi" in a header, a device name, OAuth
+  metadata or anything else that leaves the machine.
 - **Nothing leaves without review**
   ([D16](docs/architecture.md#decision-records)). Before adding anything
   that contacts a host other than the account's own homeserver, or sends
@@ -239,13 +245,22 @@ exist. Once code exists and disagrees with a skill, the code and the
 design documents are the evidence. Fix whichever is wrong, in the same
 commit as the change that exposed it.
 
-## The toolchain (planned)
+## The toolchain
 
 The workspace will pin Rust 1.100.0, the toolchain of the pinned Verus
 release ([D1](docs/architecture.md#decision-records)). Rust 1.90 cannot
-build matrix-sdk 0.20. Nothing needs to be installed until code arrives.
-Installing the toolchain, the Verus release and, on Windows, the MSVC
-build tools waits on the user
-([Q3](docs/open-questions.md#for-the-user)).
+build matrix-sdk 0.20. The development machine has the tools installed
+([Q3](docs/open-questions.md#for-the-user), 2026-11-29):
+
+- Rust 1.100.0 through rustup, with rustfmt and clippy;
+- the Verus release `0.2026.11.22.1ce6a59` and its Z3, on the user's
+  PATH;
+- cargo-deny, cargo-nextest, cargo-vet and verusfmt at the versions in
+  [docs/dependencies.md](docs/dependencies.md), installed as prebuilt
+  binaries with cargo-binstall;
+- the Visual Studio 2022 Build Tools with the C++ workload.
+
+Do not install other versions over them. A version bump goes through
+dependencies.md and D1 like any other dependency change.
 [docs/dependencies.md](docs/dependencies.md) records every planned
 dependency with its version and date.

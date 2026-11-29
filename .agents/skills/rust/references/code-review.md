@@ -70,7 +70,7 @@ Example:
 
 | Severity | Meaning |
 |---|---|
-| blocking | Correctness, data loss, a privacy or security guarantee broken (D6, D7, D14, the network boundary), a decision outside the verified core (D15), reused code without its notices or origin record, or GPL-2.0-only code (D21), a D-record contradicted, a weakened test. Must change before commit |
+| blocking | Correctness, data loss, a privacy or security guarantee broken (D6, D14, D23, the network boundary), a decision outside the verified core (D15), reused code without its notices or origin record, or GPL-2.0-only code (D21), a D-record contradicted, a weakened test. Must change before commit |
 | suggestion | A better shape, with its reason |
 | nit | Style the machines did not catch. Say it once |
 

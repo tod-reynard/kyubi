@@ -280,7 +280,8 @@ before relying on one.
 
 ## Privacy tests
 
-These guard D7 and are part of the suite:
+These guard the identifier rule in AGENTS.md and D23, and are part of
+the suite:
 
 - **Sentinel body.** Send a message whose body is a unique sentinel
   through every timeline path at `trace` level, capture all log output,
@@ -294,12 +295,23 @@ These guard D7 and are part of the suite:
 - **No proxy leak.** A `direct` client built while `HTTP_PROXY` points
   at a listener the test controls never contacts it. Set the variable
   for a child process through `Command::env`, never `std::env::set_var`.
+- **Nothing names kyubi** (D23). A test compares `kyubi-net`'s
+  `SDK_DEFAULT_USER_AGENT` (`matrix-rust-sdk`) with the literal in the
+  pinned matrix-sdk source (`http_client/native.rs` L242 at 0.20.0), so
+  it fails when an SDK bump changes the default. Golden values for the
+  request headers and the ClientHello catch any other drift from
+  matrix-sdk's defaults
+  ([privacy-and-security.md](../../../../docs/privacy-and-security.md#the-one-http-client-constructor)).
+  A mock-homeserver test asserts that no request header or body contains
+  `kyubi` and that a default password login sends no
+  `initial_device_display_name`
+  ([the matrix-sdk skill's transport tests](../../matrix-sdk/references/transport-and-tor.md#testing-transport)).
 
 ## Fixtures and identifiers
 
 - Identifiers are synthetic, on reserved domains: `@alice:example.org`,
   `!room:example.org`. Nothing from a real account, ever: not in a
-  fixture, a snapshot, a test name or a recorded exchange (D7).
+  fixture, a snapshot, a test name or a recorded exchange (AGENTS.md).
 - Recorded traffic is recorded against a local listener with generated
   credentials.
 

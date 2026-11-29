@@ -165,7 +165,7 @@ tracker.spawn(actor.run().instrument(span));
 
 | May hold | Never holds |
 |---|---|
-| `acct-id`, `PanelId`, `NodeId`, interned row numbers | MXIDs, room IDs, aliases, event IDs, `mxc://` URIs, homeserver names (D7) |
+| `acct-id`, `PanelId`, `NodeId`, interned row numbers | MXIDs, room IDs, aliases, event IDs, `mxc://` URIs, homeserver names (AGENTS.md) |
 | Counts, sizes, durations, HTTP status codes, retry numbers | Access or refresh tokens, `Authorization` values, SOCKS credentials, keys, passphrases |
 | Static step names: `step = "keyring_read"` (the event's own name goes in `name:`) | Message bodies, display names, topics, any user-written text, at any level |
 | Variants of kyubi's own error types | `to_string()` of a foreign error chain inside the message |

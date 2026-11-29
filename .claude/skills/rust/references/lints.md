@@ -267,7 +267,7 @@ disallowed-methods = [
   { path = "matrix_sdk::Client::new", reason = "use kyubi_matrix::account::build_client, which always calls .http_client(..)" },
   { path = "matrix_sdk::Client::builder", reason = "use kyubi_matrix::account::build_client, which always calls .http_client(..)" },
   { path = "matrix_sdk::ClientBuilder::proxy", reason = "ignored once http_client is set; proxying lives in kyubi-net" },
-  { path = "matrix_sdk::ClientBuilder::user_agent", reason = "ignored once http_client is set; the UA is set in kyubi-net (D7)" },
+  { path = "matrix_sdk::ClientBuilder::user_agent", reason = "ignored once http_client is set; the UA, matrix-sdk's own default, is set in kyubi-net (D23)" },
   # Key sharing only under the verified policy's grant (D12). Sanctioned module: kyubi-matrix/src/key_share.rs.
   { path = "matrix_sdk::encryption::Encryption::export_room_keys", reason = "only kyubi-matrix's key_share module, holding a permit or the user's confirmation" },
   { path = "matrix_sdk::encryption::Encryption::import_room_keys", reason = "only kyubi-matrix's key_share module, holding a permit or the user's confirmation" },

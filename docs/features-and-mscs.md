@@ -497,8 +497,12 @@ Rules. Status: **proposed**.
   `storage = homeserver(...)`. It has no file layers, a file key for it
   gets a diagnostic, and it is read and written through `kyubi-matrix`
   ([configuration.md](configuration.md#settings-in-matrix-account-data)).
-  `m.media_preview_config` is the core example, not a module's: it
-  appears as `privacy.media.homeserver_previews` and
+  A setting of this kind that is on by default uses a spec or MSC
+  account-data type. One in kyubi's own namespace makes its module
+  kyubi-specific ([Flag tier](#flag-tier);
+  [D23](architecture.md#decision-records)). `m.media_preview_config` is
+  the core example, not a module's: it appears as
+  `privacy.media.homeserver_previews` and
   `privacy.media.homeserver_invite_avatars`, which also limit
   `privacy.media.autoload`.
 
@@ -710,6 +714,15 @@ except for the modules below the table, whose flags default to off:
 | `Spec` | In a released spec version | on |
 | `Accepted` | FCP passed or merged, not yet released | on |
 | `Experimental` | In review, or kyubi-specific | off; shown under "Experimental" in settings |
+
+A kyubi-specific module is one that sends an event type, account-data
+type or other identifier in kyubi's own namespace
+([Q18](open-questions.md#for-the-user)). Such an identifier tells the
+homeserver the client's name, so [D23](architecture.md#decision-records)
+keeps the module off by default, and turning it on says in the UI that
+the homeserver will learn the client's name. Status: **decided** by D23.
+MSC identifiers such as `org.matrix.msc3381.poll.start` are not
+kyubi-specific, and the maturity table above governs them.
 
 The flag resolves like any setting through the verified resolver, so it
 can differ per profile, account, space or room
@@ -1129,8 +1142,12 @@ This is the checklist an implementer follows. It assumes a new MSC
    itself whether it is active: it registers handlers, renderers and
    services only where the core's `Resolution` says it is. Record each
    identifier's source: the MSC file at a commit, or the spec section.
-   If the room predicate needs a fact `RoomFacts` lacks, add the fact
-   and its conversion rather than a module-side check.
+   An identifier in kyubi's own namespace makes the module
+   kyubi-specific: its maturity is `Experimental` and its flag is off by
+   default ([Flag tier](#flag-tier);
+   [D23](architecture.md#decision-records)). If the room predicate needs
+   a fact `RoomFacts` lacks, add the fact and its conversion rather than
+   a module-side check.
 
 4. **Egress review.** This step applies if the module contacts any host
    other than the account's own homeserver, or sends new content or
@@ -1515,7 +1532,7 @@ with what each one reveals and how each network policy routes it.
 | 1772 | Spaces | v1.2 | `m.space.child`, `m.space.parent` / none | `SpaceService` | `spaces` | first release | [Spaces](#spaces) |
 | 2946 | Space hierarchy | v1.2 | `GET /v1/rooms/{id}/hierarchy` / none | `SpaceRoomList::paginate` | `spaces` | first release | Pages only through the panel's account |
 | 4186 | Simplified sliding sync | FCP done, spec PR missing | none / `…/unstable/org.matrix.simplified_msc3575/sync`, flags `org.matrix.simplified_msc3575`, `org.matrix.simplified_msc3575.stable` | `SyncService`, `RoomListService`, `VersionBuilder::Discover` | core | core | Required ([D13](architecture.md#decision-records), [Q7](open-questions.md#settled-by-a-test-or-prototype)); not a module |
-| 3861 (+2964–2967, 3824, 4191, 4312) | OAuth 2.0 API | v1.15; 4312 v1.17; 3824, 4191 v1.18 | `/v1/auth_metadata`, UIA `m.oauth` / none | `Client::oauth()`: `register_client`, `login`, `finish_login`, `refresh_access_token`, `logout` | core | core | Rename device after login (D7, [Q12](open-questions.md#settled-by-a-test-or-prototype)); [accounts-and-crypto.md](accounts-and-crypto.md) |
+| 3861 (+2964–2967, 3824, 4191, 4312) | OAuth 2.0 API | v1.15; 4312 v1.17; 3824, 4191 v1.18 | `/v1/auth_metadata`, UIA `m.oauth` / none | `Client::oauth()`: `register_client`, `login`, `finish_login`, `refresh_access_token`, `logout` | core | core | No device name of kyubi's own ([D23](architecture.md#decision-records)): clear the name the authorization server derived where the server allows ([Q12](open-questions.md#settled-by-a-test-or-prototype)). Client metadata is the minimum the server accepts, never a `logo_uri`; [accounts-and-crypto.md](accounts-and-crypto.md) |
 | 4341 | OAuth device authorization grant | v1.18 | grant `urn:ietf:params:oauth:grant-type:device_code` / none | none public: `request_device_authorization` is private and used only by QR login ([oauth/mod.rs L1122](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/authentication/oauth/mod.rs#L1122)) | core | later | Lets a user finish login in a browser elsewhere, such as Tor Browser. Needs a public SDK API ([Q64](open-questions.md#waiting-on-upstream)) |
 | 4108 (+4388) | QR login and E2EE setup | 4108 proposed FCP; 4388 accepted 2026-11-18, spec PR in review | `/v1/rendezvous` / `…/unstable/io.element.msc4388/rendezvous`, QR prefix `IO_ELEMENT_MSC4388`; 2024 variant `org.matrix.msc4108` | `oauth().login_with_qr_code`, `grant_login_with_qr_code`, `msc_4388_rendezvous_server_supported` (feature `unstable-msc4388`) | core | later | OAuth only. Rendezvous uses the account's HTTP client, so it obeys the network policy |
 | 3916 | Authenticated media | v1.11 | `/_matrix/client/v1/media/*` / flags `org.matrix.msc3916`, `org.matrix.msc3916.stable` | automatic: `Media::get_media_content` picks the v1 path from the server's versions | core | core | |
@@ -1540,8 +1557,8 @@ with what each one reveals and how each network policy routes it.
 | 4151, 4260, 4277 | Reporting rooms, users, content | v1.13, v1.14, v1.18 | `POST /v3/rooms/{id}/report`, `POST /v3/users/{id}/report` / `…/unstable/org.matrix.msc4260/users/{id}/report` | `Room::report_room`, `Room::report_content`; user report only as ruma `reporting::report_user` | `reporting` | first release | Basic safety; always on |
 | 4380 | Invite blocking | v1.18 | `m.invite_permission_config` / `org.matrix.msc4380.invite_permission_config`, flag `org.matrix.msc4380` | `Account::set_invite_permission_config`, `fetch_`, `get_`, `observe_invite_permission_config` | core | core | An account setting ([privacy-and-security.md](privacy-and-security.md)) |
 | 4278 | Media preview config | Merged, unreleased | `m.media_preview_config` / `io.element.msc4278.media_preview_config` | `Account::observe_media_preview_config`, `set_media_previews_display_policy`, `set_invite_avatars_display_policy` | core | core | Homeserver-stored settings `privacy.media.homeserver_previews` and `privacy.media.homeserver_invite_avatars`, with no file layers; they limit `privacy.media.autoload` ([configuration.md](configuration.md#mmedia_preview_config)) |
-| 3480 | Private device names | In review | not checked | none | none | not planned | D7's neutral names cover the risk now. Revisit when merged |
-| 3814 | Dehydrated devices | WIP | not checked; ruma `unstable-msc3814` | `Encryption::dehydrated_devices()`: `create`, `rehydrate`, `start`, `delete` | core | later | Kyubi skips `start()`, whose devices get the SDK's constant name "Dehydrated device", and calls `create` with the account's D7 device name ([accounts-and-crypto.md](accounts-and-crypto.md#dehydrated-devices)) |
+| 3480 | Private device names | In review | not checked | none | none | not planned | [D23](architecture.md#decision-records) sends no device name by default, which covers most of the risk now. A name the user types is still public, so the rename dialog shows the spec's warning first. Revisit when merged |
+| 3814 | Dehydrated devices | WIP | not checked; ruma `unstable-msc3814` | `Encryption::dehydrated_devices()`: `create`, `rehydrate`, `start`, `delete` | core | later | Kyubi gives the dehydrated device no name of its own ([D23](architecture.md#decision-records); [accounts-and-crypto.md](accounts-and-crypto.md#dehydrated-devices)) |
 
 Sources for SDK cells checked in source: `Room` methods in
 [room/mod.rs](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/room/mod.rs),

@@ -110,8 +110,16 @@ identity (the label), homeserver, network policy, order and `enabled`,
 and nothing else. Everything else about an account that the user can
 change, such as its marker colour, is an account-scope setting in
 `<config>/accounts/<acct-id>/settings.*`
-([configuration.md](configuration.md#account)). Nothing on disk is named
-with an MXID, room ID or homeserver name ([D7][dr]).
+([configuration.md](configuration.md#account)). Those settings stay on
+the machine: settings sync, which would carry them in account data under
+a kyubi namespace ([Q18](open-questions.md#for-the-user)), is off by
+default, and turning it on says in the UI that the homeserver will learn
+the client's name ([D23][dr],
+[configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob)).
+Nothing on disk is named with an MXID, room ID or homeserver name
+([D23][dr]). The registry holds no client or device name either, because
+kyubi sets none on the wire by default ([D23][dr]); a device name the
+user typed lives on the homeserver and is read from it.
 
 | Field | Meaning | Status |
 |---|---|---|
@@ -149,9 +157,9 @@ account ([States](#states)).
 ### Building an account's Client
 
 **Status: proposed** (the shape follows from [D4][dr], [D6][dr],
-[D7][dr], [D13][dr] and [D14][dr]). Every account's `Client` is built by
-one function in `kyubi-matrix`, so the per-account settings below cannot
-drift between call sites. The same function builds the onboarding
+[D13][dr], [D14][dr] and [D23][dr]). Every account's `Client` is built
+by one function in `kyubi-matrix`, so the per-account settings below
+cannot drift between call sites. The same function builds the onboarding
 `Client` of [Adding an account](#adding-an-account). The stage of the
 egress decision ([D16][dr]), onboarding or account, is an input to the
 `kyubi-net` client it is given, and under `tor` and `tor-external` it
@@ -159,7 +167,7 @@ decides between the attempt's throwaway slot and the account's own slot.
 
 ```rust
 // kyubi-matrix (planned). Builder methods are matrix-sdk 0.20.0's.
-let http = kyubi_net::make_http_client(&acct, &acct.network)?; // UA "kyubi"; one Proxy::all or no_proxy() (D20)
+let http = kyubi_net::make_http_client(&acct, &acct.network)?; // UA "matrix-rust-sdk" (D23); one Proxy::all or no_proxy() (D20)
 let store = SqliteStoreConfig::with_low_memory_config(&dirs.sdk)
     .key(Some(&*store_key));                                    // D14
 let client = Client::builder()
@@ -192,7 +200,14 @@ Notes, each checked in
   ([research/tor-privacy.md §1.3](research/tor-privacy.md)). There each
   client gets exactly one `Proxy::all` (Tor or the user's proxy URL) or
   calls `no_proxy()`, so reqwest never reads an environment or system
-  proxy ([D20][dr]).
+  proxy ([D20][dr]). `kyubi-net` also sets the User-Agent explicitly to
+  `matrix-rust-sdk`, the value the SDK's own client sends
+  (`HttpSettings::make_client`,
+  [http_client/native.rs L242](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/http_client/native.rs#L242)
+  *[source]*), with no version or OS. A test compares it with that value
+  in the pinned SDK source, so an SDK bump that changes it is noticed.
+  TLS and the other headers stay as matrix-sdk's default feature set
+  produces them ([D23][dr], [Q105](open-questions.md#for-the-user)).
 - The recipient strategy and decryption settings exist only as builder
   methods (L560, L567). `Client::decryption_settings()` is a getter. A
   change to either therefore restarts the account actor with a rebuilt
@@ -263,8 +278,10 @@ independent delays, or restart each actor after its own random delay
 
 ### Adding an account
 
-**Status: proposed**, constrained by [D6][dr], [D7][dr], [D13][dr] and
-[D16][dr].
+**Status: proposed**, constrained by [D6][dr], [D13][dr], [D16][dr] and
+[D23][dr]. The device-name and client-metadata rules below are decided
+([D23][dr]); whether a derived name can be cleared after OAuth is open
+([Q12](open-questions.md#settled-by-a-test-or-prototype)).
 
 The order of steps matters, because the first network request must
 already go through the network policy the user chose. Requests made
@@ -293,21 +310,40 @@ before the account exists are the egress decision's onboarding stage
    supported" state before the user types any credentials ([D13][dr],
    [Q7](open-questions.md#settled-by-a-test-or-prototype)).
 3. **Login method**, chosen from what the server offers:
-   - **Password**: `client.matrix_auth().login_username(id, password)`,
-     with `.initial_device_display_name(name)` set to the [D7][dr]
-     default `kyubi` or the user's choice
-     ([research/matrix-sdk.md §5, §6](research/matrix-sdk.md)).
+   - **Password**: `client.matrix_auth().login_username(id, password)`.
+     By default kyubi sends no `initial_device_display_name`, so the
+     device has no name ([D23][dr]). It calls
+     `.initial_device_display_name(name)` only when the user typed a
+     name, or picked one from the verified generator, after the spec's
+     warning that device names are public. The SDK sends a name only
+     when that method is called
+     ([research/matrix-sdk.md §5, §6](research/matrix-sdk.md)). On
+     Synapse, login is the only moment a device can be left with no
+     name: a later rename cannot return it to none, and an empty name is
+     stored and returned to key queries, which makes it distinctive
+     ([privacy-and-security.md](privacy-and-security.md#user-agent-and-device-display-names)).
    - **OAuth 2.0** (MSC3861, spec v1.15):
      `client.oauth().login(redirect_uri, None, Some(registration_data), None)`,
      then `.build()`. kyubi opens the system browser on the URL and
      finishes with `finish_login(UrlOrQuery)`. The redirect URI is a
-     loopback listener. `ClientMetadata`'s `client_name` is the generic
-     `kyubi`. The authorization server may derive a device name from the
-     browser, so kyubi calls `client.rename_device(device_id, name)` as
-     the first request of the rebuilt `Client` in step 5 ([D7][dr],
-     [Q12](open-questions.md#settled-by-a-test-or-prototype)). For a Tor
-     account the browser step leaves Tor: kyubi offers the QR login
-     below, or shows the URL to copy into Tor Browser
+     loopback listener. `ClientMetadata` is the minimum the server
+     accepts ([D23][dr]): no `client_name`, never a `logo_uri`, and a
+     `policy_uri` or `tos_uri` only if a server requires one. The spec
+     and MAS require a `client_uri`, so it stays; it is the residual
+     fingerprint, and its host depends on
+     [Q18](open-questions.md#for-the-user)
+     ([privacy-and-security.md](privacy-and-security.md#oauth-client-metadata)).
+     The authorization server may derive a device name from the browser
+     (MAS does), so the first request of the rebuilt `Client` in step 5
+     clears that name where the server allows it ([D23][dr]). Setting an
+     empty string is not clearing, for the reason given under password
+     login. Whether any server lets a client clear the name is
+     [Q12](open-questions.md#settled-by-a-test-or-prototype). If the
+     user typed a name, or picked a generated one, after the spec's
+     warning, that request sets it instead with
+     `client.rename_device(device_id, name)`. For a Tor account the
+     browser step leaves Tor: kyubi offers the QR login below, or shows
+     the URL to copy into Tor Browser
      ([privacy-and-security.md](privacy-and-security.md#login-without-leaving-tor),
      [Q36](open-questions.md#settled-by-a-test-or-prototype)).
    - **QR login** (MSC4108; OAuth servers only):
@@ -326,7 +362,9 @@ before the account exists are the egress decision's onboarding stage
      a gated feature ([features-and-mscs.md](features-and-mscs.md)).
    - **Legacy SSO**: `login_sso`, behind matrix-sdk's `sso-login`
      feature, which starts a local redirect server. It has the same
-     browser caveat as OAuth.
+     browser caveat as OAuth. Like password login it sends no
+     `initial_device_display_name` unless the user chose a name after
+     the spec's warning ([D23][dr]).
 4. **Persist.** The serialized session goes to the keyring (or to
    `session.enc`), then the registry entry is written, with the next
    free "Account N" as its label unless the user typed one. If the
@@ -340,9 +378,9 @@ before the account exists are the egress decision's onboarding stage
    and `kyubi-net` drops the throwaway slot with the helper message
    `remove_client`
    ([privacy-and-security.md](privacy-and-security.md#the-kyubi-tor-helper)).
-   Every later request, the [D7][dr] rename included, therefore leaves
-   on the account's own route, and a running account never uses a
-   throwaway slot (EG-12;
+   Every later request, the [D23][dr] clearing or renaming of an OAuth
+   device's name included, therefore leaves on the account's own route,
+   and a running account never uses a throwaway slot (EG-12;
    [privacy-and-security.md](privacy-and-security.md#network-policies)).
 6. **Privacy defaults before the first sync**: presence offline, private
    receipts, no typing notices
@@ -815,6 +853,10 @@ uploaded to B's backup when B has one
 `scan_qr_code`
 ([research/matrix-sdk.md §9](research/matrix-sdk.md)).
 
+- **Device names (proposed).** Wherever kyubi shows a device, in a
+  verification panel or a device list, a device with no display name, as
+  kyubi's own devices have by default, is shown by its device ID. kyubi
+  does not invent a name for it, locally or on the server ([D23][dr]).
 - **Own devices.** An incoming request opens a verification panel in
   that account's context, with the account marker in its title. The
   panel may be in the background when the request arrives. Several
@@ -840,16 +882,24 @@ senders can share keys while no real device is online
 turns it on where `dehydrated_devices().is_supported()` is true and
 recovery is set up.
 
-- **Naming ([D7][dr]).** The SDK's convenience entry point
-  `start(&secret_store)` creates each device through `create(None, ..)`,
-  which uses the constant name `"Dehydrated device"` (L93, and the calls
-  after L660) *[source]*. To give the device the account's [D7][dr]
-  name, kyubi does not use `start()`. It calls `rehydrate(&pickle_key)`,
-  then `create(Some(name), &pickle_key)`, and runs its own weekly
-  rotation, offset by a random per-account delay ([D11][dr]) that
-  `kyubi-core` computes from a seed. The pickle key is read from secret
-  storage the same way `start()` reads it. That path is to be confirmed
-  in the SDK source at implementation time.
+- **Naming (decided, [D23][dr]).** kyubi gives a dehydrated device no
+  name of its own: it passes `None` to `create`. The SDK cannot upload a
+  dehydrated device without a display name, because `create` falls back
+  to the constant `"Dehydrated device"` (L93, L367) *[source]*. That is
+  the name every matrix-sdk client's dehydrated device gets, so it does
+  not name kyubi.
+- **Rotation (proposed).** The SDK's convenience entry point
+  `start(&secret_store)` also creates each device through
+  `create(None, ..)` and rotates it every seven days from the call
+  (L104, L642 and `schedule_dehydration`) *[source]*, so naming is no
+  longer a reason to avoid it. kyubi's design instead calls
+  `rehydrate(&pickle_key)`, then `create(None, &pickle_key)`, and runs
+  its own weekly rotation, offset by a random per-account delay
+  ([D11][dr]) that `kyubi-core` computes from a seed. The pickle key is
+  read from secret storage the same way `start()` reads it. Each account
+  already calls this after its own random start delay, so whether the
+  custom rotation adds anything over `start()` is to be decided, with
+  the path confirmed in the SDK source, at implementation time.
 - One dehydrated device per account. Signing out everywhere deletes it
   ([above](#signing-out-everywhere)).
 
@@ -1726,6 +1776,8 @@ document:
     account.
   - [Q16](open-questions.md#for-the-user): one room-list entry or one
     per context for a room two accounts joined.
+  - [Q18](open-questions.md#for-the-user): the namespace for settings
+    sync, and the host of the OAuth `client_uri`.
   - [Q21](open-questions.md#for-the-user): the shape of a key-share
     opt-in: direction, the Tor rule, space bindings.
   - [Q22](open-questions.md#for-the-user): identifiers at rest in
@@ -1741,7 +1793,8 @@ document:
   - [Q10](open-questions.md#settled-by-a-test-or-prototype): imported
     keys under `CrossSignedOrLegacy`.
   - [Q12](open-questions.md#settled-by-a-test-or-prototype): device
-    names under OAuth.
+    names under OAuth, and whether a name the authorization server
+    derived can be cleared.
   - [Q14](open-questions.md#settled-by-a-test-or-prototype): onion
     homeservers.
   - [Q33](open-questions.md#settled-by-a-test-or-prototype): memory and

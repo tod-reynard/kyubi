@@ -134,7 +134,7 @@ that fail silently:
   support is enabled. Deep `target/` and registry paths can approach it.
   If a failure appears, keep the checkout near the drive root and set
   `git config core.longpaths true` (*inferred* risk; none seen).
-- File names kyubi creates use `acct-id`s and fixed names (D7), so they
+- File names kyubi creates use `acct-id`s and fixed names (D23), so they
   are ASCII and never reserved names such as `CON` or `NUL`.
 - `fs-mistrust`, which arti uses, accepts every permission and owner on
   Windows. Kyubi sets and checks ACLs on its own data directory

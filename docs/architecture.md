@@ -383,7 +383,7 @@ through per-account random SOCKS credentials, so no two accounts share a
 circuit. Details are in
 [privacy-and-security.md](privacy-and-security.md#tor).
 
-### D7. No identifying device names, user agents or file names (accepted)
+### D7. No identifying device names, user agents or file names (superseded by D23 on 2026-11-29)
 
 The default device display name is `kyubi`. A user may pick a name from
 the verified generator, a fixed word list, or type one with the spec's
@@ -843,3 +843,55 @@ Reason: agents debug from logs, and kyubi's logs hold identifiers and
 message metadata. Names and shapes are safe to read, values are not.
 Separating the two lets an agent work alone on most problems and ask
 before it reads anything private.
+
+### D23. Nothing on the wire names kyubi (accepted)
+
+Supersedes D7. The owner chose, on 2026-11-29, to be as
+unfingerprintable as possible (Q69): anything that names kyubi to a
+server or a network observer is a strong fingerprint, because few people
+run it. Kyubi therefore presents itself as the larger population of
+matrix-rust-sdk clients wherever the protocol allows.
+
+- **User-Agent.** Kyubi sends exactly the User-Agent matrix-sdk sends
+  when it builds its own HTTP client: `matrix-rust-sdk` at 0.20.0. Kyubi
+  sets it explicitly, because `http_client()` bypasses the SDK's
+  default. A test compares the value with the constant in the pinned SDK
+  source, so an SDK bump that changes it is noticed.
+- **Device display name.** Kyubi chooses none. Password and SSO logins
+  send no `initial_device_display_name`. Dehydrated devices carry only
+  the SDK's own constant name, which every matrix-sdk client shares. If
+  an authorization server derives a name from the browser (MAS does),
+  kyubi clears it where the server allows (Q12). Where it cannot be
+  cleared, the derived name stays and the device view says so. A name is
+  set only when the user types one, after the spec's warning that device
+  names are public. The verified generator remains for users who want a
+  neutral one. Kyubi never sends an empty name, which would itself be
+  distinctive.
+- **OAuth client metadata.** Dynamic registration necessarily describes
+  the client to the authorization server. Kyubi sends the minimum the
+  server accepts. It never sends a `logo_uri`, and sends a `policy_uri`
+  or `tos_uri` only if a server requires one. The residual fingerprint
+  has its row in the egress inventory.
+- **TLS and HTTP.** Kyubi keeps the TLS and HTTP behaviour matrix-sdk's
+  default feature set produces: the same rustls configuration, the same
+  `Accept-Encoding`, and no post-quantum or cipher changes of its own.
+  This answers Q105. CI asserts the headers and a ClientHello
+  fingerprint against golden values.
+- **Protocol surface.** By default kyubi sends no kyubi-specific event
+  types, account-data types or unstable identifiers. Features that need
+  one, such as settings sync with its namespaced account data (Q18), are
+  off by default. Turning one on says in the UI that the homeserver will
+  learn the client's name.
+- **Behaviour.** Kyubi's privacy defaults (private receipts, typing off,
+  presence offline, start-up jitter) can make it stand out among SDK
+  clients. Privacy wins over blending in here, and
+  [privacy-and-security.md](privacy-and-security.md) records the
+  trade-off.
+- **Local names.** File and directory names, keyring entries and log
+  names on the machine may say `kyubi`. They never leave the machine.
+  MXIDs and room IDs still never appear in them.
+
+Reason: a homeserver operator, a Tor exit or a network observer that
+sees `kyubi` in a User-Agent or device list can single out a user from a
+population of perhaps a few hundred. Matching matrix-rust-sdk's defaults
+hides kyubi users among every client built on the SDK.

@@ -21,25 +21,25 @@ document in brackets at the end of an entry is the one that raised it.
 
 ## For the user
 
-- **Q1. What "sharing session keys" means.** The design reads it as
-  letting one local account decrypt with Megolm room keys that another
-  local account holds, for rooms both are in
-  ([accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)).
-  Another reading is one shared crypto identity or device across
-  accounts; Matrix does not allow that, because a device belongs to
-  exactly one user. A third is sharing the local secret store and
-  keyring unlock. Confirm the reading.
+- **Q1. What "sharing session keys" means.**
+  *Answered by the user, 2026-11-29:* yes. Sharing session keys means
+  letting one local account decrypt with Megolm room keys another local
+  account holds, for rooms both are in, as
+  [accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)
+  designs it.
 - **Q2. Kyubi's licence.** *Answered by the user, 2026-11-29:* GPL is
   acceptable. Kyubi is GPL-3.0-or-later, Zed's GPL crates and the GPL
   GPUI Matrix clients may be reused, and AGPL code may be reused too.
   Recorded as D21, superseding D3.
-- **Q3. Installing tools on the development machine.** Rust 1.100.0
-  (rustup installs it on first use once `rust-toolchain.toml` exists),
-  the Verus release zip, on Windows the MSVC C++ build tools (without
-  them no MSVC-target crate links), and the development tools
-  cargo-deny, cargo-vet, cargo-nextest and verusfmt
-  ([dependencies.md](dependencies.md) has versions). Installing them
-  needs the user's go-ahead.
+- **Q3. Installing tools on the development machine.**
+  *Answered by the user, 2026-11-29:* install them. Installed on
+  2026-11-29: Rust 1.100.0 through rustup with rustfmt and clippy; the
+  Verus release 0.2026.11.22.1ce6a59 (zip checked against the SHA-256 in
+  [verification.md](verification.md)) under `%LOCALAPPDATA%erus`, on
+  the user PATH, with a minimal proof verified; cargo-deny 0.22.2,
+  cargo-nextest 0.9.152, cargo-vet 0.10.3 and verusfmt 0.7.4 as prebuilt
+  binaries through cargo-binstall (from Scoop); and the Visual Studio
+  2022 Build Tools with the C++ workload through winget.
 - **Q5. Profiles per window or per account.** A window has one active
   profile in the current design. Should an account be able to name its
   own default profile when several accounts share a window?
@@ -138,21 +138,23 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q68. Never publishing the timezone.** Make "`m.tz` is never
   published" a fixed rule with no setting, instead of a privacy setting
   whose default is off? [privacy-and-security.md]
-- **Q69. Blend in or name ourselves.** Send matrix-rust-sdk's default
-  User-Agent and no device display name, so kyubi users look like the
-  larger population of matrix-rust-sdk clients, or send `kyubi` for both
-  (D7)? The first gives a bigger anonymity set; the second lets server
-  admins tell users apart. [research/privacy-fingerprinting.md]
+- **Q69. Blend in or name ourselves.**
+  *Answered by the user, 2026-11-29:* as unfingerprintable as possible;
+  anything hinting at kyubi is highly fingerprintable. Recorded as D23,
+  superseding D7.
 - **Q70. What a failed history share does to an invite.** When MSC4268
   sharing fails and aborts an invite, does kyubi offer only a retry, or
   also an invite without history? From source (2026-11-29, untested):
   the history share runs before the invite is sent, and the
   share-on-invite switch is fixed when the client is built. [matrix-sdk
   skill]
-- **Q81.** Which local homeserver runtime on the Windows development
-  machine: Docker Desktop (a system-wide install) or a static tuwunel or
-  continuwuity binary in WSL2? And may the OS-level leak tier change
-  audit and firewall policy there? [testing-and-automation.md]
+- **Q81.** *Answered by the user, 2026-11-29:* a conduwuit-family
+  server, tuwunel or continuwuity. Both publish Linux-only binaries, so
+  on Windows the harness runs one in a dedicated WSL2 distribution (not
+  an existing one used for other projects), and Linux CI runs it
+  natively. tuwunel is the default because its built-in OAuth server
+  also covers the device authorization grant (MSC4341); continuwuity
+  runs as the second server. Neither needs Docker Desktop.
 - **Q82.** Process split for the automation endpoint: option A (in-app
   socket server plus a `kyubi-mcp` stdio bridge, which adds `kyubi-mcp`
   and a protocol-types crate) or option B (MCP over loopback HTTP inside
@@ -178,9 +180,9 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q104. IPv4-only binding behind IPv4-only VPNs.** Should `direct`
   clients bind to IPv4 when the user says their VPN tunnels only IPv4,
   so IPv6 traffic cannot bypass it? [privacy-and-security.md]
-- **Q105. Post-quantum key exchange.** Enable rustls's
-  `prefer-post-quantum`? It changes the TLS fingerprint kyubi shares
-  with other matrix-rust-sdk clients. [privacy-and-security.md]
+- **Q105. Post-quantum key exchange.**
+  *Answered by the user, 2026-11-29:* no. Kyubi keeps exactly the TLS
+  behaviour of matrix-sdk's default feature set (D23).
 - **Q106. HEIC and AVIF attachments.** Which decoder, if any:
   `libheif-rs` (C, LGPL), dav1d through `image`'s `avif-native`, the
   platform codecs, or refusing them as images by default?
@@ -240,7 +242,11 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q13. Erased `vstd` on stable.** Does `kyubi-core` build with plain
   `cargo build` on the pinned toolchain, with ghost code erased, and do
   `#[derive(Debug)]` and similar derives inside `verus!` behave as
-  documented?
+  documented? *Partly answered by a test, 2026-11-29:* a scratch library
+  crate with a `verus!` function and `vstd = "=0.0.0-2026-11-22-0344"`
+  builds and passes `cargo +1.100.0 test` with plain cargo on Windows
+  (MSVC), and `cargo verus verify` proves its `ensures`. Still open: how
+  `#[derive(Debug)]` and similar derives inside `verus!` behave.
 - **Q14. Onion homeservers.** Do matrix-sdk discovery and login work end
   to end against an `http://….onion` homeserver through the SOCKS
   bridge?
@@ -334,7 +340,10 @@ document in brackets at the end of an entry is the one that raised it.
   `rust_verify` rejects `--is-vstd` with `--no-cheating`? Does
   `--fwd-verus-args-to roots` avoid it, and does
   `trusted_crates = ["vstd"]` save meaningful time? Read from source,
-  not yet run. [verification.md]
+  not yet run. *Measured, 2026-11-29:* a cold `cargo verus verify` of a
+  one-function crate also verifies `vstd` (2,354 obligations), and the
+  run took 3 min 26 s on the development machine, so skipping `vstd`
+  with `trusted_crates` is worth testing. [verification.md]
 - **Q52. The first Windows build.** Does the vendored `gpui_tokio`
   compile against `gpui-pre` 0.3.14 and `gpui-pre-util` with only the
   renames? Settle it with the first MSVC build of the whole graph

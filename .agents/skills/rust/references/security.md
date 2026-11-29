@@ -31,7 +31,8 @@ registry, keyring code, the log setup, a build script, or any `unsafe`:
       one reqwest, no `system-proxy`, `native-tls`, `cookies` or
       `hickory-dns`.
 - [ ] Every new string that reaches a log, panic, error, file name or
-      keyring entry carries no identifier, token or message body (D7).
+      keyring entry carries no identifier, token or message body
+      (AGENTS.md; D23 for local names).
 - [ ] Every new failure path on a Tor account fails, and nothing retries
       over another route (D6).
 - [ ] Every new decision (a permission, a gate, a choice of account) is
@@ -168,11 +169,15 @@ client stays `NullHttpClient`; Tor accounts fail closed (D6).
   Extending the list is welcome; shortening it is a design change.
 - The reqwest builder recipe is in
   [privacy-and-security.md](../../../../docs/privacy-and-security.md#the-one-http-client-constructor):
-  `user_agent("kyubi")`, TLS 1.2 minimum, `referer(false)`, timeouts on
-  the builder (matrix-sdk's own timeouts do not apply to a client passed
-  through `http_client(..)`), exactly one `socks5h://` proxy for Tor
-  (never `socks5://`, never `localhost` as the proxy host), and
-  `.no_proxy()` for `direct`.
+  `user_agent(SDK_DEFAULT_USER_AGENT)`, a `kyubi-net` constant equal to
+  `matrix-rust-sdk`, matrix-sdk 0.20.0's own default, which a test
+  compares with the literal in the pinned SDK source (D23; never a kyubi
+  name or version), TLS 1.2 minimum with no rustls, cipher or
+  post-quantum changes of kyubi's own (D23, Q105), `referer(false)`,
+  timeouts on the builder (matrix-sdk's own timeouts do not apply to a
+  client passed through `http_client(..)`), exactly one `socks5h://`
+  proxy for Tor (never `socks5://`, never `localhost` as the proxy
+  host), and `.no_proxy()` for `direct`.
 - **No implicit network configuration** (D20, decided). Every client
   gets exactly one explicit route: one `Proxy::all` to the account's
   SOCKS endpoint or to the URL the user entered, or `.no_proxy()`.
@@ -222,7 +227,7 @@ link is untrusted.
 - `formatted_body` HTML goes through kyubi's sanitizer into its own span
   model, which is fuzzed and property-tested.
 - No paths built from untrusted data: file and directory names come from
-  `acct-id`s and fixed names (D7).
+  `acct-id`s and fixed names (D23).
 
 ## Build scripts and proc macros
 
@@ -262,9 +267,9 @@ Both run arbitrary code on the developer's machine at build time.
 
 ## Identifiers and timing
 
-- D7 applies to everything here: logs, errors, panics, file names,
-  keyring names, and fixtures drawn from real accounts.
-  [logging.md](logging.md) covers logs.
+- The identifier rule in AGENTS.md applies to everything here: logs,
+  errors, panics, file names, keyring names, and fixtures drawn from
+  real accounts. [logging.md](logging.md) covers logs.
 - D11 (proposed): no user action fans out to several accounts at the
   same instant; receipts and typing go only from the focused panel's
   account. Two accounts acting in lockstep can be linked by colluding

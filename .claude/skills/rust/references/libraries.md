@@ -88,7 +88,7 @@ tokio also deprecated the safe `AsyncFd::new` constructors
 | Locks | `std::sync::Mutex`, `RwLock` when the guard never crosses `.await` | `tokio::sync::Mutex` only when it must; `parking_lot` 0.13.0 (MSRV 1.95) only for measured contention | GPUI pulls parking_lot 0.12, so a direct 0.13 duplicates it |
 | Pin projection | `pin-project-lite` 0.2.18 | `pin-project` 1.2.0 for what lite lacks | `std::pin::pin!` for stack pinning |
 | HTTP | `reqwest` 0.13.5 in `kyubi-net` only, `default-features = false` | `hyper` 1.13.0, `hyper-util` 0.1.21 only for a custom connector; `http` 1.5.0 for types | Features are fixed in docs/dependencies.md: `rustls`, `socks`, `http2`, `gzip`, `stream`; never `system-proxy`, `native-tls` (a second TLS stack) or `cookies`. In 0.13.5 `default-tls` is just `rustls`, and arrives only through default features |
-| TLS | `rustls` 0.23.46 with aws-lc-rs 1.19.0 | ring 0.17.14 through `rustls-no-provider` if the Windows build hurts (not proposed) | One provider per graph ([docs/dependencies.md](../../../../docs/dependencies.md#tls-one-crypto-provider)) |
+| TLS | `rustls` 0.23.46 with aws-lc-rs 1.19.0 | ring 0.17.14 through `rustls-no-provider` if the Windows build hurts (not proposed; a provider other than matrix-sdk's default would change the ClientHello, which D23 rules out) | One provider per graph ([docs/dependencies.md](../../../../docs/dependencies.md#tls-one-crypto-provider)) |
 | Time | `jiff` 1.0.3 (2026-11-24, MSRV 1.85) | `time` 0.3.55 only in interop with matrix-sdk-crypto or ruma | jiff 1.0 shipped 2026-11-15. Use `jiff::fmt::friendly` for human durations |
 | Random | `rand` 0.10.4; `rand::rngs::SysRng` for key material | `getrandom` 0.4.3 only for raw OS bytes | API renames in [dependencies.md](dependencies.md#api-churn) |
 | UUID | `uuid` 1.29.3 (MSRV 1.89), features `v4` (for `acct-id`s, which must be unlinkable) and `v7` (sortable cache keys) | | |
@@ -101,7 +101,7 @@ tokio also deprecated the safe `AsyncFd::new` constructors
 | Hashing | std `RandomState` for anything keyed by remote data | `foldhash` 0.2.0 or `rustc-hash` 2.1.3 for hot, trusted, internal maps | |
 | Shared state | `arc-swap` 1.9.5 for read-mostly snapshots; `rayon` 1.12.0 for CPU batches off the UI thread | `dashmap` 6.2.1 or `papaya` 0.2.5 only after profiling | |
 | Bytes | `bytes` 1.12.2 | | |
-| Paths, files | `camino` 1.2.6 for UTF-8 paths; `fs-err` 3.3.2 for errors that name the path; `tempfile` 3.27.0 for atomic writes (`NamedTempFile::persist`); `directories` 6.0.0 (`ProjectDirs`) | `dirs` 7.0.0 for user folders such as Downloads | Error messages that name a path must not name an identifier (D7); file names come from `acct-id`s |
+| Paths, files | `camino` 1.2.6 for UTF-8 paths; `fs-err` 3.3.2 for errors that name the path; `tempfile` 3.27.0 for atomic writes (`NamedTempFile::persist`); `directories` 6.0.0 (`ProjectDirs`) | `dirs` 7.0.0 for user folders such as Downloads | Error messages that name a path must not name an identifier (AGENTS.md); file names come from `acct-id`s |
 | Encoding | `base64` 0.23.1, Engine API (`use base64::prelude::*; BASE64_STANDARD.encode(..)`); `hex` 0.4.3 | `const-hex` 1.20.0 | |
 | Compression | `flate2` 1.1.11 | `zstd` 0.14.5 (C), `lz4_flex` 0.14.2 | |
 | Images | `image` 0.25.10 (GPUI depends on it), codecs listed explicitly | | Never all default codecs |

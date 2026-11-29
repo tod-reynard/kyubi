@@ -11,9 +11,14 @@ with line numbers for that tag. Keep the numbers in step with SKILL.md.
    `ClientBuilder::http_client` is "mutually exclusive" with `proxy`,
    `user_agent`, `disable_ssl_verification` and the root-certificate
    options (`matrix-sdk/src/client/builder/mod.rs` L488–499). Set proxy,
-   UA and TLS on the reqwest builder in `kyubi-net`, and keep
-   `min_tls_version(TLS_1_2)`, which the SDK's own client sets
-   (`matrix-sdk/src/http_client/native.rs` L247).
+   UA and TLS on the reqwest builder in `kyubi-net`. The UA is
+   `matrix-rust-sdk`, the literal the SDK's own client falls back to
+   (`matrix-sdk/src/http_client/native.rs` L242), because D23 has kyubi
+   send exactly the SDK default. The SDK exports no constant for it, so
+   `kyubi-net` holds it as `SDK_DEFAULT_USER_AGENT`, and a test compares
+   that with the literal in the pinned SDK source, failing when an SDK
+   bump changes the default. Keep `min_tls_version(TLS_1_2)`, which the
+   SDK's own client sets (L247).
 2. **`ClientBuilder::proxy` is documented "only HTTP proxies"** (builder
    L432) but calls `reqwest::Proxy::all(url)` (native.rs L271). kyubi
    never calls it. In any proxy URL, `socks5://` resolves names locally
@@ -142,10 +147,16 @@ with line numbers for that tag. Keep the numbers in step with SKILL.md.
     `ClientBuilder::media_fetcher` (builder L201). That fetcher is
     proposed; its design is
     [Q73](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
-23. **MAS may name the device from the browser.** Call
-    `client.rename_device(device_id, name)` (`client/mod.rs` L3549)
-    right after OAuth login (D7,
-    [Q12](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+23. **MAS may name the device from the browser.** D23 has kyubi send no
+    device name, so right after OAuth login it clears the name MAS
+    derived, where the server allows that. Whether any call clears it is
+    [Q12](../../../../docs/open-questions.md#settled-by-a-test-or-prototype):
+    `client.rename_device(device_id, name)` (`client/mod.rs` L3549) can
+    only overwrite it, and an empty string is stored and returned to key
+    queries, which is itself distinctive
+    ([privacy-and-security.md](../../../../docs/privacy-and-security.md#user-agent-and-device-display-names)).
+    Do not write a clearing call until Q12 is answered. If the user
+    typed a name, `rename_device` sets it.
 24. **Room version 12 room IDs carry no server name** (MSC4291, spec
     v1.16). Never derive a server from a room ID; use `via` from
     `m.space.child`, permalinks, or `Room::route()` (`room/mod.rs`
@@ -204,9 +215,29 @@ with line numbers for that tag. Keep the numbers in step with SKILL.md.
     in the user's browser, outside Tor, so kyubi's project host would
     see the user's real address and User-Agent at every OAuth login
     ([research/privacy-fingerprinting.md](../../../../docs/research/privacy-fingerprinting.md#ip-leak-oauth-logo_uri-is-fetched-by-the-system-browser-outside-tor)).
-    The rule is **proposed** in
-    [privacy-and-security.md, Login without leaving Tor](../../../../docs/privacy-and-security.md#login-without-leaving-tor).
-    Set `policy_uri` or `tos_uri` only for a real document on the
-    `client_uri` host, and keep the metadata byte-identical across
-    installs (also proposed,
-    [OAuth client metadata](../../../../docs/privacy-and-security.md#oauth-client-metadata)).
+    The rule is **accepted** in D23, which also limits the metadata to
+    the minimum the server accepts, with `policy_uri` or `tos_uri` only
+    if a server requires one
+    ([privacy-and-security.md, Login without leaving Tor](../../../../docs/privacy-and-security.md#login-without-leaving-tor)).
+    Keeping the metadata byte-identical across installs is still
+    **proposed**
+    ([OAuth client metadata](../../../../docs/privacy-and-security.md#oauth-client-metadata)).
+33. **Nothing that leaves the machine may name kyubi.** D23 (accepted)
+    has kyubi pass for a plain matrix-rust-sdk client, because few
+    people run kyubi and its name singles a user out to a homeserver
+    operator, an authorization server or a Tor exit. Never put "kyubi"
+    in a request header or User-Agent, a device display name (including
+    generated ones), an OAuth client metadata field, an event type, an
+    account-data type, a state key or any other unstable identifier. No
+    such identifier is sent by default. A feature that needs one, such
+    as settings sync with its namespaced account data
+    ([Q18](../../../../docs/open-questions.md#for-the-user)), is off by
+    default and says in the UI, when turned on, that the homeserver will
+    learn the client's name. The OAuth registration necessarily
+    describes the client and is a residual fingerprint with its own row
+    in the
+    [egress inventory](../../../../docs/privacy-and-security.md#egress-inventory).
+    Local file, directory, keyring and log names, and crate names, may
+    say kyubi, because they stay on the machine. Kyubi's privacy
+    defaults (private receipts, typing off, presence offline) may make
+    it stand out among SDK clients; D23 lets privacy win there.

@@ -4,7 +4,7 @@ How Matrix traffic leaves kyubi: `kyubi-net`'s one constructor, the four
 network policies, SOCKS isolation per account, timeouts, redirects and
 tests. The design and its status are in
 [privacy-and-security.md, Tor](../../../../docs/privacy-and-security.md#tor);
-that document decides (D5, D6, D7). Paths: matrix-sdk relative to
+that document decides (D5, D6, D23). Paths: matrix-sdk relative to
 `https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/`;
 reqwest relative to the `reqwest` 0.13.5 crate source (the version
 matrix-sdk 0.20.0 pins, root `Cargo.toml` L69). Read on 2026-11-28.
@@ -47,7 +47,7 @@ recipe is
 ```rust
 // kyubi-net (planned). Common to every policy. Not compiled.
 let b = reqwest::Client::builder()
-    .user_agent("kyubi")                       // D7: no version, no OS
+    .user_agent(SDK_DEFAULT_USER_AGENT)        // D23: "matrix-rust-sdk", matrix-sdk 0.20.0's own default; a test checks it
     .min_tls_version(reqwest::tls::Version::TLS_1_2)
     .referer(false)                            // reqwest's default is true
     .connect_timeout(..).read_timeout(..);     // values open, see Timeouts
@@ -63,7 +63,17 @@ Why each line, from source:
   certificate and TLS settings (`matrix-sdk/src/client/builder/mod.rs`
   L488–499). The SDK's own client would send UA `matrix-rust-sdk` and
   set TLS 1.2 minimum (`matrix-sdk/src/http_client/native.rs` L242–247),
-  so both are set here.
+  so both are set here. D23 has kyubi send exactly that UA, so it passes
+  for any client that lets the SDK build its HTTP client. The SDK
+  exports no constant for it; the value is a string literal in
+  `native.rs`. `SDK_DEFAULT_USER_AGENT` is therefore a `kyubi-net`
+  constant with that value, and a test compares it with the literal in
+  the pinned SDK source, so it fails when an SDK bump changes the
+  default
+  ([privacy-and-security.md](../../../../docs/privacy-and-security.md#the-one-http-client-constructor)).
+  D23 also keeps the rustls configuration and `Accept-Encoding` that
+  matrix-sdk's default feature set produces, with no post-quantum or
+  cipher changes of kyubi's own (Q105 answered no).
 - `ClientBuilder::proxy` (matrix-sdk) is documented "only HTTP proxies"
   (builder L432) and implemented with `reqwest::Proxy::all` (native.rs
   L271). It is on the clippy `disallowed-methods` list with
@@ -252,11 +262,14 @@ Tests in `kyubi-net` and `kyubi-matrix`, all hermetic (no real network):
   built by `kyubi_matrix::account::build_client` for a `direct` account
   pointed at `server.uri()`
   ([client-and-sync.md](client-and-sync.md#testing-an-actor-against-a-mock-homeserver)):
-  every request carries `User-Agent: kyubi` and no `Referer`; login
-  sends `initial_device_display_name` `kyubi`. `MockClientBuilder` would
-  not test this, because it never calls `kyubi-net`. The mock server's
-  plain-HTTP loopback URL passes the `.onion`-only `http://` check
-  through the core's harness allowlist (proposed, pending
+  every request carries `User-Agent: matrix-rust-sdk` and no `Referer`,
+  the header set matches its golden value, no request body or header
+  contains `kyubi`, and a password login sends no
+  `initial_device_display_name` (D23). A ClientHello fingerprint is
+  checked against its golden value in CI as well. `MockClientBuilder`
+  would not test this, because it never calls `kyubi-net`. The mock
+  server's plain-HTTP loopback URL passes the `.onion`-only `http://`
+  check through the core's harness allowlist (proposed, pending
   [Q74](../../../../docs/open-questions.md#settled-by-a-test-or-prototype);
   [client-and-sync.md](client-and-sync.md#testing-an-actor-against-a-mock-homeserver)).
 - **Route decisions.** The `kyubi-core` egress decision is covered by

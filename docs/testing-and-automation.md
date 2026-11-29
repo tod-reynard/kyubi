@@ -62,6 +62,7 @@ inference or a search snippet say so.
   - [9. Bounded model checking with Kani](#9-bounded-model-checking-with-kani)
   - [10. Fault injection](#10-fault-injection)
   - [11. The network-leak harness](#11-the-network-leak-harness)
+  - [12. What kyubi presents on the wire](#12-what-kyubi-presents-on-the-wire)
   - [Step functions and the async shell](#step-functions-and-the-async-shell)
 - [End-to-end Matrix tests](#end-to-end-matrix-tests)
   - [Tiers](#tiers)
@@ -107,9 +108,9 @@ inference or a search snippet say so.
    here cover what its ledger entry records as left unverified.
 2. **One command per layer, and a skip is never a pass.** Every layer
    runs from one `just` recipe. A layer that cannot run on the current
-   machine (no Docker, no admin rights, no nightly) prints `SKIPPED`
-   with the reason and records it in a machine-readable summary, so an
-   agent cannot read a skip as success.
+   machine (no homeserver runtime, no admin rights, no nightly) prints
+   `SKIPPED` with the reason and records it in a machine-readable
+   summary, so an agent cannot read a skip as success.
 3. **Deterministic by construction.** Seeds are printed on failure and
    accepted as input. Clocks are injected. Retries are off: a flaky test
    is a bug.
@@ -142,6 +143,7 @@ recipes are planned ([Planned just recipes](#planned-just-recipes)).
 | 9 | Kani (candidate) | Panics and overflow on every input up to a bound | shell parsers and conversions left unverified | `just kani` |
 | 10 | Fault injection | Wrong behaviour when the helper dies or the server fails | `kyubi-net`, `kyubi-matrix`, `kyubi` | `just test`, `just e2e` |
 | 11 | Network-leak harness | Any connection or DNS lookup outside the SOCKS path; a proxy taken from the environment | `kyubi-net`, `kyubi` | `just leak-test` |
+| 12 | Wire identity (D23) | A User-Agent, header, ClientHello or login body that differs from matrix-sdk's own defaults; a device name, OAuth field or identifier that names kyubi | `kyubi-net`, `kyubi-matrix`, `kyubi-e2e` | `just test`, `just e2e` |
 
 [Step functions and the async shell](#step-functions-and-the-async-shell)
 says which of these layers carry D18's sans-IO split.
@@ -427,7 +429,7 @@ shell. Planned machines:
 | Receipts and typing (D11) | focus changes across two fake accounts, reads, typing | Every receipt and typing command `FakeAccount` recorded was issued under a `ReceiptPermit` for the focused panel's account, and no other was sent |
 | `kyubi-matrix` key-share executor | opt-ins, joins, leaves, session flags | The sessions exported equal the sessions the `KeySharePermit` names |
 | `kyubi-settings` store | edits from the UI, edits from outside, file reloads | The value subscribers see equals the core resolver's value over the parsed layers |
-| `kyubi-net` client recipe | network policies, destination classes, stages (onboarding or a running account), URL shapes | The client's route equals the core's egress decision ([D16](architecture.md#decision-records)); `tor`, `tor-external` and `proxy` clients carry exactly one `Proxy::all` and every other client calls `no_proxy()` ([D20](architecture.md#decision-records)) |
+| `kyubi-net` client recipe | network policies, destination classes, stages (onboarding or a running account), URL shapes | The client's route equals the core's egress decision ([D16](architecture.md#decision-records)); `tor`, `tor-external` and `proxy` clients carry exactly one `Proxy::all` and every other client calls `no_proxy()` ([D20](architecture.md#decision-records)); every client sends the User-Agent `matrix-rust-sdk` ([D23](architecture.md#decision-records), [layer 12](#12-what-kyubi-presents-on-the-wire)) |
 
 Boundary code under D15's exception classes (floating-point pixel
 geometry, text shaping, library parsing: EX-1, EX-2, EX-3 and EX-5 in
@@ -604,8 +606,9 @@ chapter and its
 document a setup through the MSVC "C++ AddressSanitizer" component and
 the ASan DLL directory on `PATH` (all read 2026-11-28). Until a Windows
 run is tried, fuzzing runs in Linux CI and in WSL on a Windows
-development machine. Installing nightly waits on the user
-([Q3](open-questions.md#for-the-user)).
+development machine. Nightly is not among the tools installed under
+[Q3](open-questions.md#for-the-user), so installing it still waits on
+the user.
 
 **Command:** `just fuzz <target> [seconds]`; CI runs each target for a
 short smoke time on every pull request that touches a parser, and longer
@@ -763,10 +766,9 @@ OS-level tier watches the whole `kyubi` process:
   so the panicking resolver remains the DNS check (inferred). The tier
   restores the audit policy afterwards. Because it changes machine-wide
   policy, it runs only in CI or with the user's go-ahead on a
-  development machine ([Q81](open-questions.md#for-the-user)). Whether
-  GitHub's Windows runners allow these changes, and whether events 5156
-  and 5157 record loopback connections, is
-  [Q90](open-questions.md#settled-by-a-test-or-prototype).
+  development machine. Whether GitHub's Windows runners allow these
+  changes, and whether events 5156 and 5157 record loopback connections,
+  is [Q90](open-questions.md#settled-by-a-test-or-prototype).
 
 **Which build the leak tier runs.** Two runs, both against the local
 homeserver through the fake SOCKS server:
@@ -789,6 +791,109 @@ homeserver through the fake SOCKS server:
 **Command:** `just leak-test` runs the in-process tier;
 `just leak-test --os` adds the OS-level tier and prints
 `SKIPPED tier=leak-os reason=not-elevated` when it lacks rights.
+
+### 12. What kyubi presents on the wire
+
+**Decided** by [D23](architecture.md#decision-records): nothing on the
+wire names kyubi, and kyubi presents itself as a plain matrix-rust-sdk
+client. The tests below are **proposed**. Each one fails when a change
+in kyubi, or a dependency bump, makes kyubi's requests differ from what
+matrix-sdk's own defaults produce. They check what a homeserver, an
+authorization server or a network observer receives; they do not check
+behaviour, where D23 lets kyubi's privacy defaults stand out.
+
+- **User-Agent equals the pinned SDK's own.** matrix-sdk 0.20.0 sends
+  `matrix-rust-sdk` only when it builds its own HTTP client: the literal
+  is in `src/http_client/native.rs` (L242 per
+  [research/privacy-fingerprinting.md](research/privacy-fingerprinting.md);
+  whether the SDK exports it as a public constant is unchecked).
+  `ClientBuilder::http_client(..)` bypasses that default, and reqwest
+  sends no User-Agent of its own, so `kyubi_net::make_http_client` sets
+  it explicitly to kyubi's pinned value. The test reads the literal from
+  the pinned SDK source (the matrix-sdk package that `cargo metadata`
+  resolves), as D23 requires, and asserts that kyubi's pinned value
+  equals it. It also sends one request through kyubi's real constructor
+  and one through the scripted-peer constructor, which calls
+  `matrix_sdk::Client::builder` without `http_client`
+  ([Test crates](#a-throwaway-local-homeserver)), to the same
+  `MatrixMockServer`, and asserts that both `User-Agent` values are
+  byte-identical, so the comparison holds for what the SDK actually
+  sends and not only for its source text. An SDK bump that changes the
+  default therefore fails here. These comparisons live in `kyubi-e2e`,
+  where the peer constructor is available. In `kyubi-net`, the
+  client-recipe differential test
+  ([layer 5](#5-property-and-model-based-tests)) asserts kyubi's pinned
+  value for every network policy's client, so a recipe that forgets the
+  header, and sends none, fails too.
+- **Header set against a golden value.** A raw loopback TCP listener,
+  not wiremock, reads the request bytes, so the order is the one on the
+  wire and not a parsed map's. For a `GET` (`/versions`), a JSON `POST`
+  (login) and a media upload, an insta snapshot records the header names
+  in order and the values of every header except `authorization`, which
+  is reduced to its scheme. The research expects
+  `authorization, content-type, accept, user-agent, accept-encoding`
+  with `accept-encoding: gzip`; that order is inferred, not captured.
+  The snapshot also fails on any `accept-language`, `cookie`, `referer`
+  or other header the SDK's own client does not send. The capture is
+  HTTP/1.1 on loopback; HTTP/2 framing is not compared.
+- **ClientHello against a golden fingerprint.** Every harness URL is
+  plain HTTP, so this test has its own listener: a loopback TCP listener
+  that reads the first TLS record, parses the ClientHello and closes,
+  with no certificate needed because the handshake never completes.
+  kyubi's real constructor connects to it at a host name, not an IP
+  literal, so SNI is sent as it is in production. The test compares the
+  JA4 fingerprint and the parsed lists of versions, cipher suites,
+  extensions, supported groups in order, signature algorithms and ALPN
+  with an insta snapshot. JA4 is used rather than JA3, because rustls
+  randomizes extension order; the extension list is compared as a set,
+  and the client random, session ID and key-share bytes are left out.
+  The research's value for rustls 0.23.46 with aws-lc-rs and without
+  `prefer-post-quantum`, which is what matrix-sdk's default feature set
+  produces, is JA4 `t13d1011h2_61a7ad8aa9b6_0d308c48d2a3` with groups
+  `X25519, secp256r1, secp384r1, X25519MLKEM768`; it was computed from
+  source and matches a public capture of plain reqwest, and has not been
+  captured from kyubi. [Q105](open-questions.md#for-the-user) settled
+  that kyubi makes no post-quantum or cipher change of its own, so a
+  diff here is a bug or an upstream change to review, never a choice.
+  The test runs for the `direct` client and, through the fake SOCKS
+  recorder forwarding to this listener, for `tor-external`. A
+  `cargo tree -e features -i rustls` check in the
+  [feature-unification audits](dependencies.md#feature-unification-audits)
+  catches a crate that would turn `prefer-post-quantum` on in the root
+  graph through feature unification.
+- **No device display name at login.** Against `MatrixMockServer`, the
+  password and SSO login requests are captured, and the test asserts
+  that the body has no `initial_device_display_name` key: absent, not
+  `null` and not `""`, because an empty name is stored and returned to
+  key queries and stands out. A dehydrated device's upload is asserted
+  the same way. matrix-sdk names a dehydrated device "Dehydrated device"
+  by default (research), and whether 0.20.0 lets a caller send no name
+  is unchecked, so this assertion may expose an SDK limit before it
+  passes. The server side, OAuth and a typed name are checked end to end
+  in the [Device names scenario](#e2ee-scenarios).
+- **Minimal OAuth client metadata.** The dynamic-registration request
+  sent to `MatrixMockServer::oauth()` is snapshotted. It never contains
+  `logo_uri`, and contains `policy_uri` or `tos_uri` only when the
+  mocked server is configured to require one. It is the one request
+  allowed to describe the client, so it is excluded from the next check.
+- **No kyubi identifiers by default.** With default settings, a T1a run
+  logs in, syncs, sends and idles against tuwunel, and the test fails if
+  any request kyubi sent (headers, paths, bodies) other than the OAuth
+  registration contains `kyubi` in any letter case, or if any event type
+  or account-data type kyubi wrote is outside the spec and SDK
+  identifiers on a reviewed list. Settings sync
+  ([Q18](open-questions.md#for-the-user)) is off by default; a view test
+  checks that turning it on shows the notice that the homeserver will
+  learn the client's name.
+
+The goldens are recorded from kyubi's own requests on the pinned graph
+and reviewed against the research values above before they are first
+accepted. A matrix-sdk, reqwest or rustls bump that changes them is a
+snapshot diff the commit justifies, under the same rule that agents
+never accept snapshots blindly ([Snapshot tests](#6-snapshot-tests)).
+
+**Command:** `just test` runs the in-process cases on every platform;
+the identifier scan runs in `just e2e`.
 
 ### Step functions and the async shell
 
@@ -850,20 +955,22 @@ skipped.
 | Tier | What runs | Windows dev | Windows CI | Linux CI |
 |---|---|---|---|---|
 | T0 mock | `MatrixMockServer` and GPUI `TestAppContext`, all in-process | yes, nothing to install | yes | yes |
-| T1a real server, headless | a throwaway homeserver, seeded; scripted matrix-sdk peers; kyubi's account actors through its real constructors, no window | Docker Desktop or WSL2 (needs the user's go-ahead) | no (see below) | every PR |
+| T1a real server, headless | a throwaway homeserver (tuwunel by default, continuwuity second), seeded; scripted matrix-sdk peers; kyubi's account actors through its real constructors, no window | tuwunel in a WSL2 distribution dedicated to the harness ([Q81](open-questions.md#for-the-user)) | no (see below) | every PR, tuwunel's binary run natively |
 | T1b real server, GUI | as T1a, plus the `kyubi` binary under automation in a live window | as T1a | no | nightly, pending [Q100](open-questions.md#settled-by-a-test-or-prototype) |
-| T2 OAuth | Synapse with Matrix Authentication Service and PostgreSQL; how the test drives MAS's login page is [Q97](open-questions.md#settled-by-a-test-or-prototype) | as T1a | no | nightly |
+| T2 OAuth | tuwunel's built-in OAuth 2.0 server; then Synapse with Matrix Authentication Service and PostgreSQL for the tests that need MAS, such as [Q12](open-questions.md#settled-by-a-test-or-prototype). How the test drives MAS's login page is [Q97](open-questions.md#settled-by-a-test-or-prototype) | tuwunel as T1a; the MAS tests are skipped | no | nightly |
 | T3 leak | the [network-leak harness](#11-the-network-leak-harness) | in-process yes; OS-level with admin | yes | yes |
 
 GitHub-hosted Windows runners cannot run Linux containers or service
-containers (search snippet only, 2026-11-28), so T1a, T1b and T2 run on
-Linux. T1b needs GPUI's wgpu renderer to present a live window under
-Xvfb with Mesa lavapipe on a GitHub runner. The research leaves that
-open ([research](research/testing-a11y-automation.md#open-questions)),
-so it is inferred, and T1b stays nightly until a first run settles
+containers (search snippet only, 2026-11-28), and a WSL2 distribution on
+them is untried, so T1a, T1b and T2 run in CI only on Linux. T1b needs
+GPUI's wgpu renderer to present a live window under Xvfb with Mesa
+lavapipe on a GitHub runner. The research leaves that open
+([research](research/testing-a11y-automation.md#open-questions)), so it
+is inferred, and T1b stays nightly until a first run settles
 [Q100](open-questions.md#settled-by-a-test-or-prototype). With no flags,
-`just e2e` runs T0, then probes for a container runtime or a WSL
-distribution with a homeserver binary. If none is found it writes
+`just e2e` runs T0, then probes for a homeserver runtime: the tuwunel
+binary on Linux, or the harness's WSL2 distribution with that binary on
+Windows. If none is found it writes
 `SKIPPED tier=real reason=no-homeserver-runtime` to the console and to
 `target/e2e/summary.json`.
 
@@ -983,37 +1090,50 @@ Windows (inferred).
 
 | Server | Version | Simplified sliding sync | OAuth | Runs on | Seeding users |
 |---|---|---|---|---|---|
-| Synapse (default) | v1.166.0; also v1.151.0, the version matrix-rust-sdk's local Dockerfile pins | on by default; advertises `org.matrix.simplified_msc3575` | through MAS (T2) | Docker; not supported natively on Windows (the docs point to WSL) | open registration with `m.login.dummy`, from matrix-rust-sdk's `ci-start.sh` recipe with every `rc_*` limiter raised |
-| tuwunel | v2.1.0 | advertises `org.matrix.simplified_msc3575` | built-in OAuth 2.0 server (`oidc_native_auth`) | Linux binaries and OCI images | registration token in `[global.registration]` |
-| continuwuity | v26.9.4 stable | advertises `org.matrix.simplified_msc3575` | native OAuth layer, `[global.oauth]` | Linux binaries and OCI images | `registration_token`; open registration needs a source build with `openreg` |
+| Server | Version | Simplified sliding sync | OAuth | Runs on | Seeding users |
+|---|---|---|---|---|---|
+| tuwunel (default, [Q81](open-questions.md#for-the-user)) | v2.1.0 | advertises `org.matrix.simplified_msc3575` | built-in OAuth 2.0 server (`oidc_native_auth`), which also covers the device authorization grant (MSC4341) | Linux binaries and OCI images; natively in Linux CI, in the dedicated WSL2 distribution on Windows | registration token in `[global.registration]` |
+| continuwuity (second) | v26.9.4 stable | advertises `org.matrix.simplified_msc3575` | native OAuth layer, `[global.oauth]` | Linux binaries and OCI images; run as tuwunel is | `registration_token`; open registration needs a source build with `openreg` |
+| Synapse (only where a test needs it) | v1.166.0; also v1.151.0, the version matrix-rust-sdk's local Dockerfile pins | on by default; advertises `org.matrix.simplified_msc3575` | through MAS (T2) | Docker; not supported natively on Windows (the docs point to WSL) | open registration with `m.login.dummy`, from matrix-rust-sdk's `ci-start.sh` recipe with every `rc_*` limiter raised |
 | MAS (T2) | v1.30.0 | n/a | the authorization server; needs PostgreSQL and Synapse 1.136.0 or later | Linux only | `mas-cli manage register-user`; `issue-compatibility-token` for scripted peers |
 
-Synapse with matrix-sdk 0.20 at v1.166 is untested upstream, which is
-why both versions run; whether v1.166 is stable enough to be the default
-is [Q92](open-questions.md#settled-by-a-test-or-prototype). tuwunel and
-continuwuity also matter for
+Every tier that needs a real server uses tuwunel unless a test names
+another server. continuwuity runs the same suite as the second server,
+so a result that holds on only one conduwuit-family server is visible.
+Synapse runs only for tests that need it, which today means the MAS half
+of T2, because MAS needs Synapse. Synapse with matrix-sdk 0.20 at v1.166
+is untested upstream, which is why both versions run where Synapse runs;
+[Q92](open-questions.md#settled-by-a-test-or-prototype) asked whether
+v1.166 could be the default, and after Q81 only the version choice for
+those tests is left. tuwunel and continuwuity also matter for
 [Q7](open-questions.md#settled-by-a-test-or-prototype).
 
 **How it starts.**
 
 - **Loopback only.** The harness server has registration open or behind
-  a fixed token, so it must not be reachable from the network. Docker
-  publishes a port on every host interface unless the mapping names an
-  address, so every mapping is written `127.0.0.1::8008` (loopback, a
-  random host port). A server run directly in WSL2 binds `127.0.0.1`,
-  never the `0.0.0.0` the research configurations use, because WSL2's
-  mirrored networking mode can expose a `0.0.0.0` listener to the LAN
-  (inferred, not tested).
-- **Linux CI:** `docker compose -p kyubi-e2e-<run-id> up -d` on random
-  loopback host ports, then poll `/_matrix/client/versions` until
-  healthy. Configuration files live under `e2e/compose/` (Synapse patch,
-  `tuwunel.toml`, `continuwuity.toml`, `mas/`). tuwunel runs with
+  a fixed token, so it must not be reachable from the network. tuwunel
+  and continuwuity, run natively on Linux or inside WSL2, bind
+  `127.0.0.1`, never the `0.0.0.0` the research configurations use,
+  because WSL2's mirrored networking mode can expose a `0.0.0.0`
+  listener to the LAN (inferred, not tested). Docker, used only for
+  Synapse, MAS and PostgreSQL, publishes a port on every host interface
+  unless the mapping names an address, so every mapping is written
+  `127.0.0.1::8008` (loopback, a random host port).
+- **Linux CI:** the harness starts the pinned tuwunel or continuwuity
+  release binary directly, with no container, on a random loopback port,
+  then polls `/_matrix/client/versions` until healthy. The tests that
+  need Synapse and MAS start them with
+  `docker compose -p kyubi-e2e-<run-id> up -d` on random loopback host
+  ports. Configuration files live under `e2e/compose/` (`tuwunel.toml`,
+  `continuwuity.toml`, the Synapse patch, `mas/`). tuwunel runs with
   `error_on_unknown_opts = true`, so a misspelled key fails loudly.
-- **Windows development:** either Docker Desktop (a system-wide install)
-  or a static Linux binary of tuwunel or continuwuity run inside WSL2,
-  reached on `localhost` from Windows (WSL2 localhost forwarding;
-  inferred). Either needs the user's go-ahead under the working
-  agreements, so the choice is [Q81](open-questions.md#for-the-user).
+- **Windows development** ([Q81](open-questions.md#for-the-user)): the
+  same Linux binaries run inside a WSL2 distribution dedicated to the
+  harness, not a distribution used for other projects, and are reached
+  on `localhost` from Windows (WSL2 localhost forwarding; inferred).
+  Docker Desktop is not used. The Synapse and MAS tests have no Windows
+  setup; on Windows they print
+  `SKIPPED tier=oauth-mas reason=linux-ci-only` and run in Linux CI.
 - `server_name` is `hs.test` and federation is off.
 
 **Test crates.** Two `publish = false` crates, both in the
@@ -1048,19 +1168,22 @@ synthetic user IDs, passwords and room IDs. The scenario lives in
 `e2e/scenarios/<name>.toml`. Whether matrix-sdk 0.20 can register
 through the registration-token UIAA stage against tuwunel and
 continuwuity without custom code is untested
-([Q91](open-questions.md#settled-by-a-test-or-prototype)).
+([Q91](open-questions.md#settled-by-a-test-or-prototype)). With tuwunel
+as the default server, Q91 decides whether the default harness can be
+seeded at all without custom code.
 
 **One command.**
-`just e2e [--tier mock|real|gui|oauth|leak|all] [--server synapse|tuwunel|continuwuity] [--scenario default] [--keep]`
-maps `mock` to T0, `real` to T1a, `gui` to T1b, `oauth` to T2 and `leak`
-to T3. When the selected tiers include T1b, it first runs
-`just automation-build`, because T1b drives that binary and
-`CARGO_BIN_EXE_*` exists only for binaries of the package under test. It
-starts the stack, seeds it, runs `cargo nextest run -p kyubi-e2e` with
-JUnit output and the built `kyubi` binary's path in `KYUBI_E2E_BIN`,
-copies the server logs to `target/e2e/artifacts/`, and tears the stack
-down unless `--keep` is given. `just e2e-up` and `just e2e-down` start
-and stop the stack alone, for live automation sessions.
+`just e2e [--tier mock|real|gui|oauth|leak|all] [--server tuwunel|continuwuity|synapse] [--scenario default] [--keep]`
+defaults to `--server tuwunel` and maps `mock` to T0, `real` to T1a,
+`gui` to T1b, `oauth` to T2 and `leak` to T3. When the selected tiers
+include T1b, it first runs `just automation-build`, because T1b drives
+that binary and `CARGO_BIN_EXE_*` exists only for binaries of the
+package under test. It starts the stack, seeds it, runs
+`cargo nextest run -p kyubi-e2e` with JUnit output and the built `kyubi`
+binary's path in `KYUBI_E2E_BIN`, copies the server logs to
+`target/e2e/artifacts/`, and tears the stack down unless `--keep` is
+given. `just e2e-up` and `just e2e-down` start and stop the stack alone,
+for live automation sessions.
 
 ### Scripted peers
 
@@ -1084,11 +1207,12 @@ session, the MCP bridge exposes them as tools
 check the matrix-sdk calls kyubi makes, on `MockClientBuilder` clients
 ([the exception](#mock-homeserver-through-kyubis-own-constructor)), so
 T0 does not exercise kyubi's constructor. In T1a kyubi's account actors,
-built through its own constructor, run against Synapse with two or three
-peers, driven through `AccountHandle` commands without a window. Steps
-that go through named actions or the semantic snapshot, such as
-accepting a verification and comparing emoji, run in a `TestAppContext`
-view test against `FakeAccount` and end to end in T1b.
+built through its own constructor, run against tuwunel (and continuwuity
+nightly) with two or three peers, driven through `AccountHandle`
+commands without a window. Steps that go through named actions or the
+semantic snapshot, such as accepting a verification and comparing emoji,
+run in a `TestAppContext` view test against `FakeAccount` and end to end
+in T1b.
 
 | Scenario | Steps | Asserted |
 |---|---|---|
@@ -1097,7 +1221,7 @@ view test against `FakeAccount` and end to end in T1b.
 | MSC4268 history sharing | One account invites another with history shared on invite | The invitee decrypts history; withheld keys show as withheld. No server feature is needed (inferred from upstream tests against plain Synapse) |
 | Own-account key share (D12) | Two kyubi accounts in one process, both joined, opted in for the pair and room | Exactly the granted `shared_history` sessions move; the timeline marks them; backup upload behaviour ([Q9](open-questions.md#settled-by-a-test-or-prototype)), strict trust ([Q10](open-questions.md#settled-by-a-test-or-prototype)) and re-decryption ([Q34](open-questions.md#settled-by-a-test-or-prototype)) are measured |
 | Key rotation | A member leaves or is banned | The next message uses a new session |
-| Device names | Log in with password and with OAuth | The device's display name is `kyubi` or the chosen generated name ([Q12](open-questions.md#settled-by-a-test-or-prototype) for MAS) |
+| Device names ([D23](architecture.md#decision-records)) | Log in with password; log in with OAuth against tuwunel's built-in server and against MAS (T2); then rename the device to a typed name | No login request carries `initial_device_display_name` ([layer 12](#12-what-kyubi-presents-on-the-wire)); after the password login, `GET /devices` shows the device with no display name. After OAuth, kyubi clears a server-derived name where the server allows it; where it does not, the test records the name the server kept and fails only if kyubi set one ([Q12](open-questions.md#settled-by-a-test-or-prototype) for MAS). The typed name is sent only after the spec's warning was shown |
 
 Complement-Crypto's scenario list (backup, rotation on leave,
 offline-server key fetch) is used as a checklist; the suite itself is
@@ -1263,8 +1387,8 @@ flowchart LR
   selects, so a `--workspace` build compiles `kyubi` against the
   `test-support` and `testing` variants of the dependencies it shares
   with the dev crates. The reviewer reproduced both in a scratch
-  workspace on Cargo 1.90; they were not re-run here, because the first
-  `cargo` command waits on [Q3](open-questions.md#for-the-user). So the
+  workspace on Cargo 1.90; they have not been re-run on the 1.100.0
+  toolchain installed under [Q3](open-questions.md#for-the-user). So the
   release job builds with `cargo build --release -p kyubi`, and the
   workspace's `default-members` lists only shipping crates, so a bare
   `cargo build` at the root builds the shipping set. `--workspace`
@@ -1764,10 +1888,15 @@ and automation. Where the two differ, ui-and-keyboard.md wins:
 
 **Proposed.** None of these exists yet. Per
 [AGENTS.md](../AGENTS.md#committing), a recipe is documented there only
-once it runs; this list is the plan. The first `cargo` command in the
-repository makes rustup download Rust 1.100.0, which waits on the user
-([Q3](open-questions.md#for-the-user)), as do nightly, Docker or WSL
-homeservers, and elevated leak runs.
+once it runs; this list is the plan. Rust 1.100.0, Verus, cargo-deny,
+cargo-nextest, cargo-vet and verusfmt are installed on the development
+machine
+([Q3](open-questions.md#for-the-user),
+[dependencies.md](dependencies.md#installed-on-the-development-machine)).
+Nightly, cargo-insta and cargo-fuzz are not; installing them, and
+elevated leak runs, still wait on the user. On Windows the homeserver
+runs in a WSL2 distribution dedicated to the harness, not an existing
+one ([Q81](open-questions.md#for-the-user)).
 
 | Recipe | Runs | Needs |
 |---|---|---|
@@ -1778,7 +1907,7 @@ homeservers, and elevated leak runs.
 | `just snapshots` | `cargo insta pending-snapshots` | cargo-insta |
 | `just verify` | `cargo verus verify` with `--no-cheating` ([verification.md](verification.md#ci)) | Verus release |
 | `just check` | `md-check`, `skills-check`, format check, `lint`, `test`, `verify` | all of the above |
-| `just e2e [--tier ..] [--server ..] [--scenario ..] [--keep]` | the [tiers](#tiers); writes `target/e2e/summary.json` with `SKIPPED` entries | container runtime or WSL for T1a, T1b and T2 |
+| `just e2e [--tier ..] [--server ..] [--scenario ..] [--keep]` | the [tiers](#tiers); writes `target/e2e/summary.json` with `SKIPPED` entries | for T1a, T1b and T2: the tuwunel binary on Linux, or the dedicated WSL2 distribution on Windows ([Q81](open-questions.md#for-the-user)); Docker on Linux for the Synapse and MAS tests |
 | `just e2e-up`, `just e2e-down` | the local homeserver stack alone | as above |
 | `just leak-test [--os]` | the [leak harness](#11-the-network-leak-harness) | sudo or admin for `--os` |
 | `just fuzz <target> [seconds]` | `cargo +<pinned nightly> fuzz run` in `fuzz/` | nightly; Linux or WSL |
@@ -1802,8 +1931,9 @@ homeservers, and elevated leak runs.
 | insta `--check --unreferenced=reject` | yes | yes | | every PR |
 | verus verify and the jobs in verification.md | yes | yes | | every PR |
 | e2e T0 | yes | yes | yes | every PR |
-| e2e T1a (Synapse v1.151.0 and v1.166.0) | | yes | | every PR |
-| e2e T1a (tuwunel, continuwuity), T1b (Synapse, live window under Xvfb), T2 (MAS) | | yes | | nightly |
+| wire identity ([layer 12](#12-what-kyubi-presents-on-the-wire)): User-Agent, header set, ClientHello, login body | yes | yes | yes | every PR |
+| e2e T1a (tuwunel, native binary) | | yes | | every PR |
+| e2e T1a (continuwuity), T1b (tuwunel, live window under Xvfb), T2 (tuwunel's OAuth server; MAS with Synapse) | | yes | | nightly |
 | leak in-process | yes | yes | yes | every PR |
 | leak OS-level | admin runner (unconfirmed) | sudo netns | | every PR touching `kyubi-net`, `kyubi-matrix` or `kyubi`; nightly |
 | fuzz smoke, then long runs | | yes | | PRs touching a parser; nightly |
@@ -1849,8 +1979,9 @@ two commands stay the gate. In addition:
 when it failed. A skipped layer exits 0 only if it printed
 `SKIPPED tier=<layer> reason=<reason>` and recorded the same entry in
 `target/check/summary.json`, and only for a reason on a fixed list: a
-tool that waits on the user ([Q3](open-questions.md#for-the-user):
-Verus, nightly), no container runtime, no elevation.
+tool not installed under [Q3](open-questions.md#for-the-user) (nightly,
+cargo-insta, cargo-fuzz), no homeserver runtime, a test that runs only
+in Linux CI (the Synapse and MAS tests on Windows), no elevation.
 
 ## Open items
 
@@ -1859,9 +1990,17 @@ Every question this document depends on is numbered in
 and Q75 were raised by the matrix-sdk and gpui skills; the rest were
 raised here.
 
-- For the user: [Q81](open-questions.md#for-the-user) (homeserver
-  runtime on Windows, and audit policy changes),
-  [Q82](open-questions.md#for-the-user) (option A or B),
+- Answered by the user on 2026-11-29:
+  [Q3](open-questions.md#for-the-user) (the stable toolchain, Verus,
+  cargo-deny, cargo-nextest, cargo-vet and verusfmt are installed;
+  nightly, cargo-insta and cargo-fuzz are not),
+  [Q81](open-questions.md#for-the-user) (tuwunel by default,
+  continuwuity second, in a dedicated WSL2 distribution on Windows and
+  natively in Linux CI) and [Q105](open-questions.md#for-the-user) (no
+  post-quantum or cipher changes; D23). Changing the audit policy on a
+  development machine for the OS-level leak tier still needs the user's
+  go-ahead, and no question records it.
+- For the user: [Q82](open-questions.md#for-the-user) (option A or B),
   [Q83](open-questions.md#for-the-user) (the data-root override),
   [Q84](open-questions.md#for-the-user) (Kani),
   [Q85](open-questions.md#for-the-user) (a separate Windows session for
@@ -1881,7 +2020,10 @@ raised here.
   [Q91](open-questions.md#settled-by-a-test-or-prototype)
   (registration-token UIAA),
   [Q92](open-questions.md#settled-by-a-test-or-prototype) (Synapse
-  v1.166.0 as the default),
+  v1.166.0 as the default; Q81 made tuwunel the default, so only the
+  Synapse version for the tests that need Synapse is left),
+  [Q12](open-questions.md#settled-by-a-test-or-prototype) (clearing a
+  device name after OAuth),
   [Q93](open-questions.md#settled-by-a-test-or-prototype) (the MCP
   revision clients negotiate),
   [Q94](open-questions.md#settled-by-a-test-or-prototype) (cargo-fuzz on
@@ -1915,4 +2057,8 @@ carries out are in [architecture.md](architecture.md#decision-records):
   `system-proxy` ban and the client-recipe differential test.
 - **D22** (proposed): [Log event names](#7-log-event-names) and the
   `logs` tool.
+- **D23** (accepted): nothing on the wire names kyubi.
+  [What kyubi presents on the wire](#12-what-kyubi-presents-on-the-wire)
+  holds its tests: the User-Agent against the pinned SDK, the header set
+  and ClientHello goldens, and no device display name at login.
 - D6, D15 and D16 throughout.
