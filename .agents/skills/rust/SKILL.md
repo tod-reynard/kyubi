@@ -189,9 +189,10 @@ Cross-cutting tasks load several:
    ones from a real account. `#[tracing::instrument]` records every
    argument unless told otherwise: always `skip_all`. Foreign errors'
    `Display` can print identifiers. Accounts are named by `acct-id`.
-   Each log event has a written-out `name:` that a test pins (D22,
-   proposed). Debug from the `kyubi logs` outline, and read a value only
-   by field name and with the user's permission for the task
+   Each log event passes a declared `log_events` constant as its
+   `name:`, and tests pin the list (D22, proposed). Debug from the
+   `kyubi logs` outline, and read a value only by field name and with
+   the user's permission for the task
    ([logging.md](references/logging.md#structured-records-d22)).
 9. **Default clippy is silent on most agent defects** (proposed).
    `unwrap()`, `let _ = result`, `todo!()` and `print!` are restriction

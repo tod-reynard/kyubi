@@ -62,30 +62,36 @@ metadata. Names and shapes are safe to read; values are not. D22
 separates the two
 ([privacy-and-security.md](../../../../docs/privacy-and-security.md#logs-and-the-verified-redactor)).
 
-- **Written-out event names.** Every kyubi event passes a string
-  constant with the macros' `name:` argument. Without one, tracing names
-  the event `"event <file>:<line>"` (`macros.rs` in tracing 0.1.44, read
-  2026-11-29), which changes whenever code moves. The name goes into a
-  `static` callsite, so it must be a constant expression. A name never
-  carries data.
+- **Written-out event names, declared once.** Each crate that logs
+  declares its events in one `log_events` module: a constant per event
+  holding its name (lowercase and dotted, such as `net.client_built`),
+  its level, and the names and JSON types of its fields. Every call site
+  passes that constant through the macros' `name:` argument; a string
+  literal, a `format!` or a missing `name:` fails the source-walk test.
+  Without a name, tracing calls the event `"event <file>:<line>"`, which
+  changes whenever code moves. tracing 0.1.44 accepts `name:` on
+  `event!` and on `info!`, `warn!` and the other level macros, before
+  `target:` and `parent:`, and stores it in the callsite's `static`
+  metadata, so it must be a constant expression (`src/macros.rs`, read
+  2026-11-29). A name never carries data. The macro or table type that
+  declares the constants is settled with the first logging code.
 
   ```rust
-  // Unchecked sketch; the event name is illustrative.
-  tracing::info!(name: "sync.started", rooms = n);
+  // Unchecked sketch; the event and module names are illustrative.
+  tracing::info!(name: log_events::SYNC_STARTED, rooms = n);
   ```
 
-  `info!`, `warn!` and the other level macros accept `name:` before
-  `target:` and `parent:` in tracing 0.1.44 (`src/macros.rs`, read
-  2026-11-29). Names such as `net.client_built` and `tor.helper_exited`
-  in the design are illustrative; the real list is written with the
-  code.
-
-- **A test pins the names.** One test holds the full list of kyubi's
-  event names with the field names each carries. Adding, renaming or
-  removing an event, or one of its fields, changes that list in the same
-  commit, so the change shows in review. The list covers the event that
-  wraps the Tor helper's stderr lines. Dependencies' events pass through
-  the same layer and redactor under whatever names they bring.
+- **Tests pin the names**
+  ([testing-and-automation.md, layer 7](../../../../docs/testing-and-automation.md#7-log-event-names)).
+  An insta snapshot per crate pins the declared list (name, level, field
+  names and types), so adding, renaming or removing an event or field is
+  a snapshot diff the commit justifies. A test in `kyubi` fails on a
+  duplicate name, a name outside the dotted form, or a field name on a
+  short deny list (`token`, `password`, `body`, `display_name` and the
+  like). A source walk checks that every event macro uses a declared
+  constant, and a capturing layer checks that emitted fields match their
+  declaration. Dependencies' events pass through the same layer and
+  redactor under whatever names they bring.
 
 - **One JSON object per line.** kyubi's own layer serializes each event
   as JSON Lines: time (UTC), level, target, event name, the fields of
@@ -106,8 +112,9 @@ separates the two
 
 - **Values by name, with permission.** `kyubi logs --show FIELD` prints
   only the named field's stored, redacted values. Run it only with the
-  user's permission for the task. The automation endpoint's log tool
-  follows the same rule (D19).
+  user's permission for the task. The automation endpoint's `logs` tool
+  follows the same rule (D19), except in a fixture automation session,
+  whose values are synthetic.
 
 ## Who installs the subscriber
 
@@ -164,9 +171,9 @@ tracker.spawn(actor.run().instrument(span));
 | Variants of kyubi's own error types | `to_string()` of a foreign error chain inside the message |
 
 - Structured fields, not interpolation:
-  `info!(name: "sync.started", rooms = n)` inside the account's span.
-  Filters, the redactor and the outline see fields; they cannot parse a
-  formatted message.
+  `info!(name: log_events::SYNC_STARTED, rooms = n)` inside the
+  account's span. Filters, the redactor and the outline see fields; they
+  cannot parse a formatted message.
 - The redactor is the second line, not the first. Its proof is relative
   to the identifier grammar: an identifier split across fields,
   base64-encoded or in a format the grammar does not cover can survive.

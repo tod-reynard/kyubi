@@ -90,7 +90,9 @@ One actor task per local account owns its `matrix_sdk::Client`,
   decides over plain data is a core function; one that converts or works
   on library types is a candidate verified island (the verus skill); the
   rest is shell code tested without a network. Await ordering,
-  cancellation and races stay in the async shell and are tested. A
+  cancellation and races stay in the async shell and are tested
+  ([testing-and-automation.md, Step functions and the async shell](../../../../docs/testing-and-automation.md#step-functions-and-the-async-shell)),
+  including a drop test at each await where a task can be cancelled. A
   decision written inside an `async fn` is a review finding
   ([verification.md, Sans-IO shells](../../../../docs/verification.md#sans-io-shells)).
 

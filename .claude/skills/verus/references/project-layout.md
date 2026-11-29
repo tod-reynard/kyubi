@@ -299,8 +299,8 @@ ledger owns the format: a `###` heading
 - component and properties (attempted, proved, not proved);
 - kind (core, or island and its crate);
 - versions (Verus release, `vstd` pin, toolchain);
-- size (exec and proof lines and their ratio, counted by Verus's
-  `line_count` tool);
+- size (exec and proof lines and their ratio; counting with Verus's
+  `line_count` tool is proposed in verification.md);
 - effort (sessions, wall-clock time, attempts, final verification time);
 - human help;
 - unsupported features met, and the workaround or the stop;

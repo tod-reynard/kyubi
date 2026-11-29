@@ -60,11 +60,10 @@ the decision records, verification.md or upstream.
    [D1](../../../docs/architecture.md#decision-records)), the Verus
    release named in
    [verification.md#pins](../../../docs/verification.md#pins) and in CI,
-   and the exact `vstd = "=0.0.0-…"` pin in the crate's `Cargo.toml`. If
-   the repository's Verus release is not `0.2026.11.22.1ce6a59`,
-   re-check every snippet you take from this skill against upstream at
-   the repository's commit, and read `source/docs/migration-*.md`
-   between the two.
+   and the exact `vstd` pin in the crate's `Cargo.toml`. If the release
+   is not `0.2026.11.22.1ce6a59`, re-check every snippet from this skill
+   against upstream at the repository's commit, and read
+   `source/docs/migration-*.md` between the two.
 2. **Read the component's section of verification.md** before touching
    its spec: its property IDs (`LT-`, `SR-`, `KS-`, ...), what is
    proved, and what is listed as not proved. The spec says what those
@@ -267,9 +266,8 @@ Each of these defeats a reasonable assumption. Hold them before writing.
 15. **Cargo metadata keys are spelled as `metadata.rs` spells them:**
     `verify`, `trusted_crates`, and hyphenated `no-vstd`, `is-vstd`,
     `fmt-as-rust`. `CARGO-VERUS.md`'s `no_vstd` and `is_vstd` are
-    silently ignored. Pin `vstd` with `=` to the exact version for the
-    release, and move it, the Verus binary and `rust-toolchain.toml` in
-    one commit ([D1](../../../docs/architecture.md#decision-records)).
+    silently ignored. Pin `vstd` with `=`, and move it, the Verus binary
+    and `rust-toolchain.toml` in one commit (D1).
 16. **Keep unsupported Rust out of `verus!{}`.** No `async`/`.await`,
     function pointers, `Pin`, std `Mutex`/`RwLock`, user `Drop`,
     `transmute`, destructuring assignment, I/O, printing, closures with

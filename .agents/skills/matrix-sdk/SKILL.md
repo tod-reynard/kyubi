@@ -110,7 +110,8 @@ The other rules:
   encrypted export file in the target's `keyshare/tmp/`
   ([Q15](../../../docs/open-questions.md#waiting-on-upstream)). No
   shared HTTP client, store, media cache, image cache, event-handler
-  state or task. Never move keys between own accounts over Matrix.
+  state or task. Never move keys between own accounts over Matrix: no
+  to-device messages, no key requests.
 - **Account actors own Clients.** The actor owns the `Client`,
   `SyncService`, `RoomListService`, open `Timeline`s, `SpaceService` and
   `ThreadListService`. The UI sends commands and receives `eyeball-im`
@@ -168,15 +169,17 @@ The other rules:
   account `kyubi-core` names for the focused panel, and no action fans
   out to several accounts at once
   ([D11](../../../docs/architecture.md#decision-records)).
-- **No URL previews** except at the one gated site
+- **No URL previews.** Never call `Media::get_media_preview` except at
+  the one gated site
   [privacy-and-security.md](../../../docs/privacy-and-security.md#matrix-leak-controls)
-  defines. **Media only through the account's own `Client`**, on
-  authenticated endpoints (gotcha 22); bytes reach GPUI as
-  `ImageSource::Image`, never as a URL.
+  defines (`privacy.url_previews.server`, never in encrypted rooms).
+  **Media only through the account's own `Client`**, on authenticated
+  endpoints (gotcha 22); bytes reach GPUI as `ImageSource::Image`, never
+  as a URL.
 - **Sliding sync by discovery**
   ([D13](../../../docs/architecture.md#decision-records)):
   `VersionBuilder::Discover`, and a "server not supported" state when it
-  fails
+  fails. No `/v3/sync` fallback
   ([Q7](../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
 - **Tests use kyubi's own constructor and harness homeservers only (D19,
   proposed).** An actor `#[tokio::test]` builds its `Client` with

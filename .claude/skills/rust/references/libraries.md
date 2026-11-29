@@ -158,6 +158,7 @@ tokio also deprecated the safe `AsyncFd::new` constructors
   (eyeball), `CC0-1.0` (notify 9.0.0; blake3 is dual-licensed and does
   not need it), `Zlib` (foldhash), `Unicode-3.0` (ICU4X), `Unlicense`
   (jiff, dual with MIT). Each addition names its crate in a comment.
-  Under D21 (kyubi is GPL-3.0-or-later) GPL-3.0-or-later and AGPL-3.0
-  crates may also be allowed, and GPL-2.0-only never; D21 does not cover
-  LGPL. The allow-list itself is kept in docs/dependencies.md.
+  Under D21 (kyubi is GPL-3.0-or-later) the list also admits
+  `GPL-3.0-or-later`, AGPL-3.0, and LGPL-2.1 or 3.0-or-later for a named
+  crate, and never GPL-2.0-only. The allow-list itself is kept in
+  [docs/dependencies.md](../../../../docs/dependencies.md#cargo-deny).

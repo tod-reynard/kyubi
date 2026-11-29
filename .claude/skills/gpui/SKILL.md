@@ -60,7 +60,7 @@ and the `gpui_platform` crate
 
 ## Kyubi's UI rules
 
-1. **The workspace is core data (D8, D17, accepted).** A workspace's
+1. **The workspace is core data (D8, D17, decided).** A workspace's
    regions (the free centre and the left, right and bottom docks), the
    layout tree in each, the panels in them and the links between panels
    live in `kyubi-core`. A layout change is a core edit; `kyubi-ui`
@@ -71,9 +71,8 @@ and the `gpui_platform` crate
      (never a dock unless a link points there), whether it focuses an
      existing panel, replaces a preview or adds one, where a thread
      opens, what a filter link filters, a dock's size and visibility,
-     and every move between regions are the core's answers. That the
-     core decides them is accepted; many specific rules are proposed in
-     ui-and-keyboard.md's
+     and every move between regions are the core's answers (D17); many
+     specific rules are proposed in ui-and-keyboard.md's
      [Regions](../../../docs/ui-and-keyboard.md#regions),
      [Navigation panels and links](../../../docs/ui-and-keyboard.md#navigation-panels-and-links)
      and
@@ -90,7 +89,7 @@ and the `gpui_platform` crate
      size to whole text units, is rendering geometry and stays in
      `kyubi-ui`.
 
-2. **Views decide nothing (D15, accepted).** Anything that can be
+2. **Views decide nothing (D15, decided).** Anything that can be
    computed over plain data once its inputs are converted is a
    `kyubi-core` function, inside `verus!`, with `ensures` clauses. A
    view reads GPUI values (`WindowAppearance`, keystrokes, bindings,
@@ -98,12 +97,8 @@ and the `gpui_platform` crate
    and renders or carries out the answer. What stays in `kyubi-ui` is
    GPUI calls and rendering plus the
    [exception classes](../../../docs/verification.md#exception-classes).
-   Which-key entries, hint labels, the theme mode, gate checks, palette
-   ranking, the `ListState` splice for each `VectorDiff` and whether a
-   receipt is sent are core work; the full table is
-   [What kyubi-core decides](../../../docs/ui-and-keyboard.md#what-kyubi-core-decides);
-   the rule is decided, each placement in it is proposed. A helper
-   written in `kyubi-ui` because it is quicker there is a defect.
+   The placements are proposed in
+   [What kyubi-core decides](../../../docs/ui-and-keyboard.md#what-kyubi-core-decides).
 
 3. **Every panel has a context.** A panel is created with its (account,
    room) or (account, space) and keeps it for life. Actions, settings
@@ -115,11 +110,9 @@ and the `gpui_platform` crate
 4. **Views talk to accounts only through `AccountHandle`.** No view
    holds a `matrix_sdk::Client`, a tokio handle or an SDK stream.
    Commands go out through the handle; `VectorDiff` batches and status
-   values come back over channels
-   ([architecture.md](../../../docs/architecture.md#runtimes-and-threads)).
-   This is what lets view tests use a fake.
+   values come back over channels, so view tests can use a fake.
 
-5. **GPUI never touches the network (D16, D20, accepted).** GPUI's
+5. **GPUI never touches the network (D16, D20, decided).** GPUI's
    `HttpClient` stays `NullHttpClient` (the default of
    `Application::with_platform`); never call
    `Application::with_http_client`. Media is fetched and decrypted by
@@ -133,7 +126,7 @@ and the `gpui_platform` crate
    gpui-component fetches URLs itself is
    [Q42](../../../docs/open-questions.md#settled-by-a-test-or-prototype).
 
-6. **Licence: GPL-3.0-or-later (D21, accepted).** Code from Zed's
+6. **Licence: GPL-3.0-or-later (D21, decided).** Code from Zed's
    GPL-3.0-or-later crates (`ui`, `workspace`, `theme`, `settings`,
    `picker`, `which_key`, ...), theGrid, Huddle and Apache-2.0 sources
    (`gpui`, `gpui_tokio`, gpui-component) may be adapted. Keep its
@@ -147,10 +140,8 @@ and the `gpui_platform` crate
 7. **One GPUI in the graph (D2, proposed).** Use the workspace alias
    `gpui = { package = "gpui-pre", version = "=<the pin>" }` and bump it
    only when gpui-component bumps. Every crate that uses GPUI declares
-   that alias directly (gotcha 22): `kyubi-ui`, `kyubi-feature-api`,
-   each `kyubi-feature-*` crate, the vendored `gpui_tokio` and the
-   `kyubi` binary
-   ([crate map](../../../docs/architecture.md#crate-map)). Only
+   that alias directly (gotcha 22;
+   [crate map](../../../docs/architecture.md#crate-map)). Only
    `kyubi-ui` uses gpui-component and gpui-base; modules draw with plain
    GPUI elements and the widget-kit trait from `kyubi-feature-api`.
    `cargo tree -d` must not list `gpui-pre`, and no git `gpui` may
@@ -187,15 +178,12 @@ it was read. All paths are relative to the crate root of the pinned
 version.
 
 1. **A view that computes an answer is in the wrong crate.** A handler
-   that picks the panel to the left from element bounds, picks the tab
-   group a room opens into, filters `possible_bindings_for_input` into
-   which-key entries, assigns hint labels, chooses light or dark,
-   decides whether a module's view appears, or checks "at the tail,
-   window active" before sending a receipt, is a decision written in
-   `kyubi-ui`. Convert the GPUI values to plain data, call the
-   `kyubi-core` function and render what it returns (rule 2). If no core
-   function exists yet, add it with its property, or leave the gap as an
-   open item. Never write a stand-in in the view.
+   that picks a focus target from element bounds, a tab group for a
+   room, which-key entries from `possible_bindings_for_input`, hint
+   labels, light or dark, or whether a receipt goes out is a decision in
+   `kyubi-ui`. Convert, call the `kyubi-core` function, render its
+   answer (rule 2). With no core function yet, add one with its property
+   or leave an open item; never a stand-in.
 2. **Docs describe APIs that do not exist.**
    `gpui-pre/docs/key_dispatch.md` shows `#[gpui::action]`;
    `gpui-pre-macros` exports no such attribute. Use
@@ -302,28 +290,18 @@ version.
 
 ## Reviewing a UI change
 
-Check each of these before calling a view, binding or test finished:
+Before calling a view, binding or test finished, check it against rules
+1 to 9 and these, which reviews miss most:
 
-- No handler or `render` computes an answer that could be computed over
-  plain data (filtering, ranking, sorting, thresholds, "should this be
-  sent or shown"); each is a call into `kyubi-core` or falls in an
-  exception class (rule 2, gotcha 1). Branching on an answer the core
-  returned, to render it, is fine.
-- Layout state comes from `kyubi-core`. An open, a dock toggle, a focus
-  move or a move between regions is a core edit, and the view adds no
-  fallback (rule 1).
-- The view reaches its account only through `AccountHandle`, and no
-  tokio future is awaited on a GPUI executor (rule 4, gotcha 6).
-- No URL reaches `img()` or an HTTP client, and any new egress has
-  passed its review (rule 5).
-- Adapted code keeps its notices and names its origin (rule 6).
-- Every new behaviour has an action and a binding; every new structural
-  control has its ID, role, label and `accessibility_id`, and its view
-  model's `Snapshot` covers it (rules 8 and 9).
-- No MXID, room ID or `acct-id` appears in a key context, element ID,
-  `accessibility_id` or snapshot (rule 3, gotcha 12).
-- The crate declares `gpui` directly if it defines actions or uses
-  `#[gpui::test]`, and only `kyubi-ui` uses gpui-component (rule 7).
+- No handler or `render` filters, ranks, sorts, applies a threshold or
+  decides "should this be sent or shown"; branching on an answer the
+  core returned, to render it, is fine (gotcha 1).
+- An open, a dock toggle, a focus move or a move between regions is a
+  core edit, with no fallback in the view.
+- Every new behaviour has an action and a binding, and every new
+  structural control its ID, role, label, `accessibility_id` and
+  `Snapshot` node, none carrying a Matrix identifier.
+- Adapted code keeps its notices and names its origin.
 - Each GPUI call was checked against the pinned source, and the tests
   assert on kyubi's state rather than on pixels.
 
