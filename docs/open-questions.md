@@ -185,6 +185,22 @@ document in brackets at the end of an entry is the one that raised it.
   `libheif-rs` (C, LGPL), dav1d through `image`'s `avif-native`, the
   platform codecs, or refusing them as images by default?
   [privacy-and-security.md]
+- **Q110. Which GPL and AGPL GPUI code to adopt.** Option A: stay on D2
+  (gpui-component on the `gpui-pre` snapshot) and adapt selected Zed
+  code (which-key, picker, keymap schema generation, fuzzy ranking).
+  Option A′: A plus a vendored Zed `ui` family as the component library.
+  Option B: move to a Zed git revision now (Q4) and depend on Zed's
+  `ui`, `theme`, `menu` and `fuzzy` directly, dropping gpui-component.
+  [research/gpl-zed-crates.md](research/gpl-zed-crates.md) recommends A.
+  [research/gpl-zed-crates.md]
+- **Q111. Licence identifiers D21 admits.** Does `deny.toml` also allow
+  `GPL-3.0-only`, `GPL-2.0-or-later` (usable as GPL-3.0) and the
+  deprecated `AGPL-3.0` identifier, or only `GPL-3.0-or-later` and
+  `AGPL-3.0-or-later` alongside the permissive licences?
+  [dependencies.md]
+- **Q112. The EXIF parser.** Which crate re-parses encoded images to
+  confirm metadata was stripped: `kamadak-exif` or `nom-exif` (already
+  in the graph for video)? [dependencies.md]
 
 ## Settled by a test or prototype
 
@@ -469,6 +485,10 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q109. Unmatched pending sequences.** When a multi-stroke sequence
   matches nothing, does GPUI type the pending keystrokes into a focused
   text input? [ui-and-keyboard.md]
+- **Q113. `kyubi logs` against a running release build.** How does the
+  log outline reach a release build's in-memory ring buffer without a
+  listening socket, which fail-closed rule 5 forbids outside the
+  dev-only automation feature (D19, D22)? [privacy-and-security.md]
 
 ## Waiting on upstream
 

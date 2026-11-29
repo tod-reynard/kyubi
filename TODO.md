@@ -73,6 +73,18 @@ Planned work, by topic. Format and rules are in
 
   Each one gets its ledger entry.
 
+- [ ] Specify the core decisions that have no property section yet. They are
+  listed in
+  [verification.md](docs/verification.md#decisions-without-a-section-yet),
+  roughly 30 of them. Each needs its owning design document read first,
+  then numbered properties written in its component's section. Two
+  smaller gaps belong with them:
+  - RS-3's 120 s window needs a timestamp on `HelperEvent::Bootstrap`;
+  - `kyubi-socks` needs a property for the per-destination pin
+    (privacy-and-security.md's `per_destination` flag).
+
+  Done when the list is empty.
+
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake, format-to-core
       conversions, and whatever else the ledger suggests. Each attempt,

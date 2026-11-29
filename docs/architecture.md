@@ -123,7 +123,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-matrix` | lib | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; key-share execution; device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
 | `kyubi-net` | lib | `make_http_client(EgressPermit)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `reqwest` with `socks`, tokio |
 | `kyubi-settings` | lib | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify` |
-| `kyubi-media` | lib | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image` and the format crates in [dependencies.md](dependencies.md) |
+| `kyubi-media` | lib | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-share policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit the pinned `gpui-pre` names | `gpui`, `gpui_util` (`gpui-pre-util`), tokio, `anyhow` |
@@ -131,8 +131,8 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-socks` | lib, Verus, in `tor/` | The SOCKS5 subset parser and the credential-to-slot map (a slot is an account's isolated client, or a throwaway or per-destination one) | `vstd` only |
 | `kyubi-automation` | lib, dev-only (optional dependency of `kyubi` behind feature `automation`; `compile_error!` without `debug_assertions`) | The automation endpoint (D19): local-socket server, token and discovery file, request routing onto the GPUI main thread, action listing and dispatch, keystrokes, layout and focus readout from `kyubi-core`, the semantic snapshot and idle signal, screenshots, the redacted log ring buffer, fixture-session checks | `kyubi-core`, `kyubi-ui`, `kyubi-matrix`, `kyubi-feature-api`, `gpui` with `test-support`, tokio, `interprocess`, `serde_json`, `schemars` |
 | `kyubi-automation-proto` | lib, dev-only; only under option A of Q82 | The automation protocol's request and response types and version, shared by both sides | `serde`, `schemars` |
-| `kyubi-mcp` | bin, dev tool; only under option A of Q82 (option B serves MCP from `kyubi-automation` itself) | The MCP server agents register (rmcp, stdio): app launcher, session log, `a11y_*` driver, scripted peers | `kyubi-automation-proto`, `kyubi-e2e-peer`, `rmcp`, tokio |
-| `kyubi-e2e-peer` | lib, dev-only, `publish = false` | Scripted Matrix peers, homeserver seeding, the fake SOCKS recorder | `matrix-sdk`, tokio |
+| `kyubi-mcp` | bin, dev tool; only under option A of Q82 (option B serves MCP from `kyubi-automation` itself) | The MCP server agents register (rmcp, stdio): app launcher, session log, `a11y_*` driver, scripted peers | `kyubi-automation-proto`, `kyubi-e2e-peer`, `rmcp`, `xa11y`, tokio |
+| `kyubi-e2e-peer` | lib, dev-only, `publish = false` | Scripted Matrix peers, homeserver seeding, the fake SOCKS recorder | `matrix-sdk`, `fast-socks5`, tokio |
 | `kyubi-e2e` | tests and the `kyubi-e2e-seed` bin, dev-only | End-to-end tests against a throwaway local homeserver | `kyubi-e2e-peer`, `kyubi` |
 
 The dev-only crates are never part of a release build
@@ -298,7 +298,10 @@ design depends on it. **Proposed** means it is the recommendation, open
 to revision before code depends on it. **Open** questions live in
 [open-questions.md](open-questions.md). Superseding a record means
 marking it superseded and adding a new one. Records are never silently
-rewritten.
+rewritten. During the first design session (2026-11-28 and 2026-11-29)
+some accepted records were refined in place before any code depended on
+them. From the commit that added this sentence on, the rule binds
+without exception.
 
 ### D1. One Rust toolchain, pinned to the Verus release's (accepted)
 

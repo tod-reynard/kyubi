@@ -18,10 +18,11 @@ and no build. What exists:
 |---|---|
 | [docs/](docs/README.md) | The design record. Start with [docs/architecture.md](docs/architecture.md): requirements, crate map, glossary, decision records |
 | [docs/open-questions.md](docs/open-questions.md) | Every open question, numbered `Q1`, `Q2`, ..., with who can answer it |
-| [docs/research/](docs/research/) | The research records of 2026-11-28 that the design cites. They are frozen evidence and are not maintained |
+| [docs/research/](docs/research/) | The dated research records the design cites. They are frozen evidence and are not maintained |
 | [TODO.md](TODO.md) | Planned work, in den's TODO format |
 | [.agents/skills/](.agents/skills/) | Skills for agents working here (see *Skills*) |
 | `justfile` | `just fmt`, `just check` and the skill-mirror recipes |
+| [LICENSE](LICENSE) | GPL-3.0; kyubi is GPL-3.0-or-later (D21) |
 | `.rumdl.toml` | Markdown formatting and lint settings (see *Markdown*) |
 
 This file says how work is done in the repository. What kyubi *is* lives

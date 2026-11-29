@@ -721,10 +721,11 @@ a feature, or at least before each kyubi release, not weekly.
 
 ### Cargo.toml
 
-**Decided** by the crate map (`verify = true` for `kyubi-core` and
-`kyubi-socks`; proposed for a shell crate that holds a verified island,
-[Verified islands](#verified-islands)). The keys below are quoted from
-[cargo_verus.md][cargo-verus-guide] at the release commit:
+**Decided** by D1 and D15 and the crate map (`verify = true` for
+`kyubi-core` and `kyubi-socks`; proposed for a shell crate that holds a
+verified island, [Verified islands](#verified-islands)). The keys below
+are quoted from [cargo_verus.md][cargo-verus-guide] at the release
+commit:
 
 ```toml
 [package.metadata.verus]

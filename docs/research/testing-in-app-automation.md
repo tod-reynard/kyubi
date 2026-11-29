@@ -1,7 +1,7 @@
 # Research: agent-driven testing, in-app-automation (2026-11-28)
 
-> Research record made on 2026-11-28 by a research agent, before the
-> design docs were written. It is kept as evidence and is not
+> Research record made on 2026-11-28 by a research agent, while the
+> design docs were being written. It is kept as evidence and is not
 > maintained: where it and the design docs disagree, the design docs
 > decide.
 
