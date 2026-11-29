@@ -34,7 +34,7 @@ depended on, **open** has a Q-number.
 - [Public API, tokens and the Rust subset](#public-api-tokens-and-the-rust-subset)
 - [Commands](#commands)
 - [Limits and attributes](#limits-and-attributes)
-- [Skill recommendations kyubi has not decided (Q32)](#skill-recommendations-kyubi-has-not-decided-q32)
+- [The skill's proof conventions (D31)](#the-skills-proof-conventions-d31)
 - [Placement, failure and sans-IO steps](#placement-failure-and-sans-io-steps)
 - [The ledger](#the-ledger)
 - [Kyubi gotchas](#kyubi-gotchas)
@@ -197,9 +197,9 @@ From
   ([Decisions without a section yet](../verification.md#decisions-without-a-section-yet)).
 - **Module order and `closed` specs** follow the skill's
   [crate-design.md](../../.agents/skills/verus/references/crate-design.md#module-shape-spec-next-to-exec)
-  until [Q32](../open-questions.md#for-the-user) is answered.
-  verification.md's sketches write `open spec fn`; they are unchecked
-  sketches and do not decide the default.
+  (rules 15 and 16, D31). verification.md's sketches write
+  `open spec fn`; they are unchecked sketches and do not decide the
+  default.
 - **The layout tree** is a flat arena with generational IDs, not a `Box`
   tree ([D8](../architecture.md#decision-records)). Its type invariant
   cannot be broken temporarily, so multi-step edits work on an inner
@@ -252,8 +252,7 @@ path
   available and every public function falls under the API-safety check:
   no `requires`, no `impl Trait` return, no specs on public trait
   methods.
-- No public traits with specs
-  ([Q32](../open-questions.md#for-the-user)); behaviour that varies goes
+- No public traits with specs (rule 17, D31); behaviour that varies goes
   in an enum the core matches on.
 - Geometry and weights are integers, never floats; floating-point pixel
   geometry stays in the shell under EX-1. Avoid `dyn` in public
@@ -268,10 +267,9 @@ path
   ([Q13](../open-questions.md#settled-by-a-test-or-prototype), answered
   2026-11-29). `Clone`, `Copy`, `PartialEq`, `Eq` and `Default` may be
   derived where a type needs them, though never `Clone` on a capability
-  token. `Debug` and `Display` wait on
-  [Q26](../open-questions.md#for-the-user), where formatting of core
-  types lives, and serde is out because the core depends on `vstd`
-  alone.
+  token. `Debug` and `Display` are written by hand in the `fmt` module
+  outside `verus!` ([D30](../architecture.md#decision-records)), and
+  serde is out because the core depends on `vstd` alone.
 
 ## Commands
 
@@ -364,14 +362,14 @@ the rlimit ceiling and not weakening a spec come from
 `assume` or `external_body` outside the trusted module and not moving
 the hard part out of the proof come from
 [D15](../architecture.md#decision-records) (decided); avoiding
-`loop_isolation(false)` is a Q32 item; looking `vstd` names up is rule 7
-of Proof maintenance.
+`loop_isolation(false)` is rule 12 (D31); looking `vstd` names up is
+rule 7 of Proof maintenance.
 
-## Skill recommendations kyubi has not decided (Q32)
+## The skill's proof conventions (D31)
 
-The skill states these as its own recommendations. kyubi has not adopted
-them; [Q32](../open-questions.md#for-the-user) asks the user whether to,
-and if so they move into
+The owner adopted the skill's recommendations as kyubi rules on
+2026-11-29 ([Q32](../open-questions.md#for-the-user),
+[D31](../architecture.md#decision-records)). They are rules 12 to 17 of
 [Proof maintenance](../verification.md#proof-maintenance):
 
 - leave `loop_isolation` at its default (`true`) and restate in the
@@ -383,12 +381,9 @@ and if so they move into
 - public spec functions `closed` unless other modules must unfold them;
 - no public traits with specs in the verified crates.
 
-Until Q32 is answered, follow the skill's recommendation and cite Q32
-when a change depends on it. A departure is a question for the user, not
-a defect. One kyubi reason already bears on the termination items: every
-component lists totality as a property, and an
-`exec_allows_no_decreases_clause` loop would drop the termination check
-that property rests on.
+A departure is a defect. The termination items protect the totality
+property every component lists: an `exec_allows_no_decreases_clause`
+loop would drop the termination check that property rests on.
 
 ## Placement, failure and sans-IO steps
 
@@ -544,10 +539,6 @@ the consequence for the shell. For a misplaced function, name it and the
 The questions an implementer meets here, all in
 [open-questions.md](../open-questions.md):
 
-- [Q26](../open-questions.md#for-the-user): where `Debug` and `Display`
-  for core types live.
-- [Q32](../open-questions.md#for-the-user): the skill's conventions
-  listed above.
 - [Q50](../open-questions.md#settled-by-a-test-or-prototype): which
   build produces release binaries, and island crates that depend on
   matrix-sdk, arti or GPUI. Verifying through the whole graph works and

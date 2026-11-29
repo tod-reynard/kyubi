@@ -52,6 +52,8 @@ document in brackets at the end of an entry is the one that raised it.
   keys such as `j`, `k`, `r`, `e`, `space`, `f` on non-text elements) as
   the default, or a chord-only "standard" preset, with the other opt-in?
   The design recommends the vim-like preset. [ui-and-keyboard.md]
+  *Answered by the user, 2026-11-29:* the vim-like preset is the
+  default; `standard` is opt-in. Recorded as D28.
 - **Q18. Namespace for kyubi's own Matrix identifiers.** The
   settings-sync account-data type and its secret-storage name need a
   reversed-domain namespace. The project has no domain, and `kyubi.dev`
@@ -90,7 +92,8 @@ document in brackets at the end of an entry is the one that raised it.
   shows a start panel (recent contexts and the main keys), so the
   workspace is never empty. Should an explicitly empty centre be allowed
   instead, which changes the layout invariants? [verification.md,
-  ui-and-keyboard.md]
+  ui-and-keyboard.md] *Answered by the user, 2026-11-29:* no. The centre
+  is never empty; the start panel stays. Recorded as D29.
 - **Q25. What the log redactor redacts.** Which categories (user IDs,
   room IDs, aliases, event IDs, `mxc` URIs, server names, bearer tokens,
   `access_token` query values, others), which placeholders, and is the
@@ -100,7 +103,9 @@ document in brackets at the end of an entry is the one that raised it.
   crate implementing `Display` or `Debug` for a `kyubi-core` type. May
   `kyubi-core` hold a small formatting module outside `verus!`, or must
   every core value be mapped into a shell type to be printed? [rust
-  skill, verification.md]
+  skill, verification.md] *Answered by the user, 2026-11-29:*
+  `kyubi-core` may hold one formatting module, `fmt`, outside `verus!`,
+  with `Debug` and `Display` impls only. Recorded as D30.
 - **Q27. Where the tracing filter comes from.** A setting, `RUST_LOG`,
   or both, given that no filter may disable the redactor? [rust skill]
 - **Q28. Windows platform calls.** Which binding crate (`windows` or
@@ -132,6 +137,8 @@ document in brackets at the end of an entry is the one that raised it.
   them; no public traits with specs in verified crates (API-safety
   checking rejects them)? If so, they move into
   [verification.md](verification.md). [verus skill]
+  *Answered by the user, 2026-11-29:* yes, all of them. Recorded as D31
+  and as rules 12 to 17 of verification.md's Proof maintenance.
 - **Q67. How far D15 reaches.** *Answered by the user, 2026-11-29:* as
   far as Verus can express. Kyubi is itself the experiment in how far
   AI-written, Verus-verified code reaches in a practical application, so

@@ -1009,7 +1009,7 @@ security-ordered, with the safe end first.
 | `appearance.mode` | **`system`**, `light`, `dark` | application | replace | R3. Application scope while gpui-component's theme is one global ([ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance)) |
 | `appearance.light_theme` | theme name (runtime enum), default `kyubi-light` | application | replace | same reason |
 | `appearance.dark_theme` | theme name (runtime enum), default `kyubi-dark` | application | replace | same reason |
-| `keymap.preset` | `vim-like`, `standard` | application | replace | the default keymap's preset; which one is the default is [Q17](open-questions.md#for-the-user) |
+| `keymap.preset` | `vim-like`, `standard` | application | replace | the default keymap's preset; default `vim-like` ([D28](architecture.md#decision-records)) |
 | `keyboard.which_key_delay` | milliseconds, bounded, default 300 | profile | replace | kyubi's overlay delay, not GPUI's fixed chord timeout |
 | `keyboard.hint_alphabet` | string of hint characters, default `asdfghjkl` | profile | replace | |
 | `keyboard.focus_enters_docks` | **`true`**, `false` | profile | replace | whether a directional focus move that finds no tab group in its own region crosses into the adjacent one (the centre to the dock on that side, a dock to the centre); `false` keeps focus at the region's edge, and docks are then reached by their own keys ([ui-and-keyboard.md](ui-and-keyboard.md#directional-focus), [D17](architecture.md#decision-records)). `kyubi-core`'s `focus_move` takes the resolved value as its `enters_docks` input ([verification.md](verification.md)) |
@@ -1995,7 +1995,6 @@ For the user:
   own default profile in a shared window.
 - [Q16](open-questions.md#for-the-user): the default of
   `room_list.merge_shared_rooms`.
-- [Q17](open-questions.md#for-the-user): the default of `keymap.preset`.
 - [Q18](open-questions.md#for-the-user): the namespace for kyubi's own
   account-data type and secret name.
 - [Q19](open-questions.md#for-the-user): calls on `proxy` accounts.

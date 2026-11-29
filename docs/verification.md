@@ -58,6 +58,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [16. Rich-text sanitizer](#16-rich-text-sanitizer)
   - [17. Attachment decisions](#17-attachment-decisions)
   - [18. Account state](#18-account-state)
+  - [19. Data root and the automation gate](#19-data-root-and-the-automation-gate)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -93,12 +94,13 @@ are listed there. Every attempt, successful or not, is recorded in
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
 | 13 | Network decisions | `kyubi-core::egress` (the route and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-13, LA-1 to LA-7, NP-1 to NP-7, RS-1 to RS-6 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper restarts by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
 | 14 | Room list | `kyubi-core::room_list` | RL-1 to RL-9 | The merged order, the account filter and the folding of shared rooms show every matching context exactly once, and open through an account joined to the room; a panel's own account filter overrides a linked one |
-| 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-8 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target |
+| 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-8 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-3 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so |
+| 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-4 | An override always shows the portable indicator, the environment never redirects a release build, and the automation endpoint never starts outside an isolated harness root |
 
-Components 8 to 18 are decisions that
+Components 8 to 19 are decisions that
 [D15](architecture.md#decision-records) moves into the core
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
@@ -210,7 +212,7 @@ what stays unverified around it.
 | serde, JSON Schema, JSONC, YAML and TOML parsing and lossless editing in `kyubi-settings` | `Debug` and `serde::Serialize` are listed as not supported ([features.md][features]), and the editors are third-party CSTs. Property tests and fuzzing cover them ([configuration.md](configuration.md)). The conversion of parsed documents into core layers is a candidate island. |
 | Decoding, re-encoding and metadata parsing in `kyubi-media` | Library work (`image`, `moxcms` and the metadata parsers in [privacy-and-security.md](privacy-and-security.md#metadata-in-content)), EX-3 and EX-5. What is sent is component 17's decision; converting the parsers' findings into its inventory is a candidate island. |
 | Cryptography: Megolm, Olm, store encryption, Argon2id, key export files | Owned by matrix-sdk-crypto and audited crates. kyubi decides *whether* a key moves, never *how* it is encrypted. |
-| `Debug`, `Display` and log formatting | Unsupported for verification; implemented outside `verus!{}`. Whether `kyubi-core` may hold a small formatting module outside `verus!{}`, since the orphan rule stops a shell crate implementing these traits for core types, is [Q26](open-questions.md#for-the-user). |
+| `Debug`, `Display` and log formatting | Unsupported for verification; implemented outside `verus!{}`. `kyubi-core` holds them in one module, `fmt`, outside `verus!{}`: impls only, no logic ([D30](architecture.md#decision-records), [Q26](open-questions.md#for-the-user)). |
 
 `kyubi-core` never holds secrets: the key-share policy sees session IDs
 and flags, never key material. `kyubi-socks` is the exception by design.
@@ -352,11 +354,10 @@ a component section with properties here before its code lands, and none
 may be written in a shell crate meanwhile:
 
 - from [ui-and-keyboard.md](ui-and-keyboard.md#what-kyubi-core-decides):
-  palette and switcher ranking; keymap conflict findings; timeline
-  selection, `VectorDiff` splices and the back-pagination trigger;
-  mention ranges in the draft and the order in which `escape` unwinds
-  composer state; announcements; account badge shapes and theme contrast
-  checks;
+  keymap conflict findings; timeline selection, `VectorDiff` splices and
+  the back-pagination trigger; mention ranges in the draft and the order
+  in which `escape` unwinds composer state; announcements; account badge
+  shapes and theme contrast checks;
 - from [accounts-and-crypto.md](accounts-and-crypto.md): the
   cross-verify key comparison and its permission to sign; the
   account-state transitions other than `UnknownToken` (component 18), if
@@ -379,12 +380,6 @@ may be written in a shell crate meanwhile:
   aggregation, such as a poll tally; thread badge, notify and
   treat-as-subscribed rules (the room predicates, "can send" in rooms of
   version 12 included, are GT-6);
-- from [architecture.md](architecture.md#decision-records) (D26,
-  accepted 2026-11-29): which configuration, data and cache directories
-  kyubi uses, from the platform defaults, the `--data-root` flag, the
-  `KYUBI_DATA_ROOT` value where the build allows it (development builds
-  only) and the build kind, and so whether the "portable data root"
-  indicator of a release build shows.
 
 Until a decision has property IDs, nothing checks that its code is
 properly verified, so this list is the record of that gap and shrinks
@@ -394,9 +389,10 @@ fold into [13. Network decisions](#13-network-decisions), beside the
 egress route; the rest of the attachment table and the saved-file name
 rule into [17. Attachment decisions](#17-attachment-decisions); the
 other account-state transitions into
-[18. Account state](#18-account-state); the keymap conflict findings and
-palette ranking into [15. Keyboard tools](#15-keyboard-tools). The rest
-need sections of their own.
+[18. Account state](#18-account-state); the keymap conflict findings
+into [15. Keyboard tools](#15-keyboard-tools), where palette ranking
+landed on 2026-11-29 (KT-9 to KT-11). The rest need sections of their
+own.
 
 ### What counts as verified
 
@@ -842,12 +838,11 @@ been run against the full workspace graph
 - No closures with mutable captures; avoid `dyn` in public signatures.
   No `impl Trait` return types: the API-safety check rejects them
   outright ([`safe_api.rs`][safe-api-rs]).
-- No public traits with specs (proposed;
-  [Q32](open-questions.md#for-the-user)). The API-safety check rejects
-  almost every spec on a public safe trait's methods, and it requires
-  their `ensures` to hold for an implementation that returns arbitrary
-  values ([API-safety check](#api-safety-check)). Behaviour that varies
-  goes in an enum the core matches on.
+- No public traits with specs (rule 17 of Proof maintenance, D31). The
+  API-safety check rejects almost every spec on a public safe trait's
+  methods, and it requires their `ensures` to hold for an implementation
+  that returns arbitrary values ([API-safety check](#api-safety-check)).
+  Behaviour that varies goes in an enum the core matches on.
 - Exec integers are fixed-width and overflow-checked by Verus; specs use
   `int` and `nat`. Geometry and weights are integers, never floats.
 - Maps are `Vec`-backed or keyed by `String` or integer types. `HashMap`
@@ -864,9 +859,9 @@ been run against the full workspace graph
   ([Q13](open-questions.md#settled-by-a-test-or-prototype), answered
   2026-11-29), so `Clone`, `Copy`, `PartialEq`, `Eq` and `Default` may
   be derived (never `Clone` on a capability token). `Debug` and
-  `Display` wait on [Q26](open-questions.md#for-the-user), where
-  formatting of core types lives. Serialization belongs to the shell
-  crates.
+  `Display` are written by hand in the `fmt` module outside `verus!`
+  ([D30](architecture.md#decision-records)). Serialization belongs to
+  the shell crates.
 - No `unsafe` code, so every public function falls under the API-safety
   check: no `requires`, no `impl Trait` return, and no specs on public
   trait methods.
@@ -1011,9 +1006,9 @@ For every exec method declared in a public safe trait, it also adds an
 SMT obligation that the declaration's `ensures` holds for a body that
 returns arbitrary values, with the trait's spec functions at their
 defaults. In practice only a trivially true `ensures` passes, so the
-verified crates declare no public traits with specs (proposed,
-[Q32](open-questions.md#for-the-user)). The check does not look at type
-invariants or capability tokens; those rest on Rust's privacy rules.
+verified crates declare no public traits with specs (rule 17, D31). The
+check does not look at type invariants or capability tokens; those rest
+on Rust's privacy rules.
 
 ### Precondition-free public APIs
 
@@ -1321,8 +1316,8 @@ rules ([Where an open lands](ui-and-keyboard.md#where-an-open-lands)).
 Each region's tree is laid out in its own square, so LT-9 holds per
 region. The centre is never an empty tree: when its last panel goes, a
 start panel takes its place. A dock may be empty, with no tree at all.
-Whether the centre may have no panels instead is
-[Q24](open-questions.md#for-the-user).
+The centre always has panels ([D29](architecture.md#decision-records),
+Q24).
 
 **Properties to prove.**
 
@@ -3409,6 +3404,31 @@ pub fn hint_narrow(labels: &[(TargetId, Label)], typed: &[u8], key: HintKey) -> 
   error and hint mode does not start (proposed).
 - KT-8. Totality. No function panics, and label lengths cannot overflow.
 
+Palette and switcher ranking (added 2026-11-29 for M1, the proposed home
+named under
+[Decisions without a section yet](#decisions-without-a-section-yet)).
+The shell case-folds each entry's name and the query into sequences of
+code points (EX-3) and passes them in; the score is integer, after Zed's
+`fuzzy` as D24 item 5 names it:
+
+```rust
+pub fn rank(query: &[u32], entries: &[Vec<u32>]) -> (r: Vec<usize>);   // indices into `entries`
+```
+
+- KT-9. Matches. Index `i` is in the result exactly when `query` is a
+  subsequence of `entries[i]`; an empty query matches every entry. Each
+  index appears at most once.
+- KT-10. Order. The result is sorted by the spec function
+  `score(query, entries[i])` from highest to lowest, ties broken by the
+  lower index first, so the order depends only on the inputs and not on
+  any hash or iteration order.
+- KT-11. Score. `score` is the best total over the ways of matching
+  `query` as a subsequence: one point per matched code point, plus a
+  bonus of 2 for each matched code point directly after the previous
+  matched one, plus 3 when the first matched code point is the entry's
+  first. An entry equal to the query, or having it as a prefix, scores
+  at least as high as any entry that only contains it scattered.
+
 **Not proved.** GPUI's pending-input behaviour, including its 1 s
 timeout and what `escape` does during a sequence
 ([Q43](open-questions.md#settled-by-a-test-or-prototype)); that the
@@ -3644,6 +3664,62 @@ the SDK reports the flag the server sent; the other transitions of the
 States diagram, which are not yet placed in the core.
 
 **Effort.** 10 to 30 exec lines; 30 to 80 proof lines; a day.
+
+### 19. Data root and the automation gate
+
+**Purpose.** Two decisions of D26 (accepted 2026-11-29): which
+configuration, data and cache directories kyubi uses, and whether a
+development build may start the automation endpoint
+([testing-and-automation.md](testing-and-automation.md#gating-dev-builds-only)).
+Both are functions over plain data, so they are core decisions under
+D15. Added 2026-11-29 for M1; until then they were listed under
+[Decisions without a section yet](#decisions-without-a-section-yet).
+
+*Unchecked sketch:*
+
+```rust
+pub enum BuildKind { Development, Release }
+pub enum RootSource { PlatformDefaults, Flag, Environment }
+pub struct RootChoice { pub source: RootSource, pub portable_indicator: bool }
+pub fn choose_root(build: BuildKind, flag: bool, env: bool) -> (r: RootChoice);
+pub enum GateRefusal { ReleaseBuild, NoFlag, NoOverride, NoHarness, EmptyAllowlist, ForeignAccount }
+pub fn automation_may_start(build: BuildKind, flag: bool, root: RootSource, harness: Option<&[String]>,
+                            stored: &[String]) -> (r: Result<AutomationPermit, GateRefusal>);
+```
+
+`flag` and `env` say whether `--data-root` and `KYUBI_DATA_ROOT` were
+given; the shell keeps the paths and joins the core's fixed subdirectory
+names `config`, `data` and `cache` onto the chosen root. `harness` is
+the harness file's homeserver allowlist when the root holds one, and
+`stored` the homeservers of the accounts already stored in the root.
+`AutomationPermit` is a capability token with a private field and no
+`Clone`; the endpoint's start function takes it by value.
+
+- DR-1. Flag first. With `flag`, the source is `Flag` in every build.
+- DR-2. Environment only in development builds. Without `flag`, the
+  source is `Environment` exactly when `env` holds and the build is
+  `Development`; in a `Release` build `env` never changes the result.
+- DR-3. Defaults. Otherwise the source is `PlatformDefaults`.
+- DR-4. Indicator. `portable_indicator` holds exactly when the source is
+  not `PlatformDefaults`, so every result that uses an override sets it.
+- AG-1. Exactness. `automation_may_start` returns `Ok` exactly when the
+  build is `Development`, `flag` (`--automation`) holds, `root` is not
+  `PlatformDefaults`, `harness` is present, its allowlist is non-empty,
+  and every entry of `stored` is in it.
+- AG-2. Never beside real accounts. In particular `Ok` is never returned
+  with an empty or absent allowlist, or with a stored homeserver outside
+  it.
+- AG-3. Reasons. On refusal the reason is the first failing condition in
+  the order of `GateRefusal`'s variants.
+- AG-4. Totality. Neither function panics.
+
+**Not proved.** That the shell passes the flags, the environment and the
+harness file's contents truthfully, reads `KYUBI_DATA_ROOT` only in
+development builds, and draws the indicator; the platform defaults from
+`directories`; that the endpoint's start function is the only way to
+start it (a shell integration test).
+
+**Effort.** Under 150 exec lines and 400 proof lines; a few days.
 
 ## Order of work
 
@@ -3921,6 +3997,25 @@ crates.
     Human help and failures are recorded as plainly as successes
     ([D18](architecture.md#decision-records)).
 
+Rules 12 to 17 are decided by D31 (2026-11-29,
+[Q32](open-questions.md#for-the-user)); a departure from them is a
+defect.
+
+12. **Loop isolation stays on.** `loop_isolation` keeps its default,
+    `true`, and each loop invariant restates what the body needs.
+13. **Every loop and recursion terminates provably.** Never add
+    `#[verifier::exec_allows_no_decreases_clause]`; totality is a
+    property of every component.
+14. **Current mutable-reference style.** Never add
+    `#[verifier::deprecated_postcondition_mut_ref_style(true)]`.
+15. **Module order.** Spec model, then exec types with `View` and type
+    invariant, then exec functions, then property lemmas.
+16. **Closed public specs.** Public spec functions are `closed` unless
+    another module must unfold them.
+17. **No specs on public traits.** No public trait in a verified crate
+    carries a spec; behaviour that varies goes in an enum the code
+    matches on.
+
 ## Expected scale
 
 Published Verus projects, as reported by their authors
@@ -3983,13 +4078,9 @@ The questions this design depends on, all held in
   two accounts joined; RL-2), [Q19](open-questions.md#for-the-user)
   (calls on proxy accounts; EG-6), [Q21](open-questions.md#for-the-user)
   (the shape of a key-share opt-in; KS-4, KS-5, KS-14),
-  [Q24](open-questions.md#for-the-user) (a centre with no panels; LT-4,
-  LT-14), [Q25](open-questions.md#for-the-user) (what the redactor
-  redacts; LR-4), [Q26](open-questions.md#for-the-user) (formatting for
-  core types), [Q31](open-questions.md#for-the-user) (the space order
-  behind SR-6), [Q32](open-questions.md#for-the-user) (the verus skill's
-  conventions), [Q68](open-questions.md#for-the-user) (the `m.tz` write
-  gate).
+  [Q25](open-questions.md#for-the-user) (what the redactor redacts;
+  LR-4), [Q31](open-questions.md#for-the-user) (the space order behind
+  SR-6), [Q68](open-questions.md#for-the-user) (the `m.tz` write gate).
 - Answered by the user: [Q67](open-questions.md#for-the-user) (how far
   D15 reaches), answered on 2026-11-29: as far as Verus can express,
   recorded as R8 and D18

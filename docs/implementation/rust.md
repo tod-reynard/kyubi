@@ -131,11 +131,11 @@ skill's gotchas cover Rust in general.
 7. **The key-share token is `KeySharePermit`.** Older text said
    `ShareGrant`; no design document uses that name
    ([verification.md](../verification.md#how-the-shell-uses-the-core)).
-8. **No formatting inside `kyubi-core` yet.** The orphan rule stops a
-   shell crate implementing `Display` for a core type, and whether the
-   core may hold a formatting module outside `verus!` is
-   [Q26](../open-questions.md#for-the-user). Until then the shell maps
-   each core value into its own type with an exhaustive `match`.
+8. **Core formatting lives in `kyubi-core::fmt`.** The orphan rule stops
+   a shell crate implementing `Display` for a core type, so `kyubi-core`
+   holds `Debug` and `Display` impls in one module outside `verus!`,
+   impls only and no logic ([D30](../architecture.md#decision-records),
+   Q26).
 9. **Never `panic = "abort"`.** Account actors are supervised through
    `JoinError`; an abort turns one account's panic into the whole
    window's exit ([Manifests and profiles](#manifests-and-profiles)).
@@ -396,7 +396,7 @@ The skill's `errors-and-api.md` holds the rules; kyubi's placement
 
 | Crate | Error type | Why |
 |---|---|---|
-| `kyubi-core`, `kyubi-socks` | Plain enums of reasons inside `verus!`; `PartialEq` and `Eq` derives allowed ([Q13](../open-questions.md#settled-by-a-test-or-prototype)), `Debug` waiting on [Q26](../open-questions.md#for-the-user) | The verified subset excludes serde, and formatting of core types is Q26 ([verus.md](verus.md#public-api-tokens-and-the-rust-subset)) |
+| `kyubi-core`, `kyubi-socks` | Plain enums of reasons inside `verus!`; `PartialEq` and `Eq` derives allowed ([Q13](../open-questions.md#settled-by-a-test-or-prototype)), `Debug` and `Display` in the `fmt` module (D30) | The verified subset excludes serde ([verus.md](verus.md#public-api-tokens-and-the-rust-subset)) |
 | Library crates: `kyubi-net`, `kyubi-matrix`, `kyubi-settings`, `kyubi-ui`, `kyubi-feature-*` | `thiserror` 2 enums, one per unit of fallibility | Callers branch on the variant: retry, show "server not supported", fail closed |
 | `kyubi`, `kyubi-tor` | `anyhow::Result` in `main` and startup wiring | Nobody matches on a startup failure |
 | The GPUI boundary in `kyubi-ui` | `anyhow::Error` where a GPUI API returns or expects `anyhow::Result` (task results, `gpui_tokio::Tokio::spawn_result`) | That is GPUI's signature; convert kyubi's typed error at that call, never earlier |

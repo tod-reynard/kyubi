@@ -469,9 +469,8 @@ contexts, taken from the session-only jump list, so nothing new is
 stored at rest (**proposed**), and the main keys. It is not a required
 view: it holds no context of its own, and the next open into its group
 replaces it (rule 5 above). It lives only in centre groups, so it never
-keeps a dock alive (invariant 9). Whether the centre should be allowed
-to be an empty tree instead is
-[Q24](open-questions.md#for-the-user).
+keeps a dock alive (invariant 9). The centre is never an empty tree
+([D29](architecture.md#decision-records)).
 
 ### Layout presets and saved layouts
 
@@ -808,9 +807,8 @@ The loading functions `from_nested`, `normalize_weights`,
 **Closing the last panel.** No region's tree is ever an empty tree: a
 dock without panels has no tree at all, and the centre falls back to the
 start panel. Closing the window is a separate action,
-`workspace::CloseWindow`. Whether the centre should be allowed to have
-no panels instead of a start panel is
-[Q24](open-questions.md#for-the-user).
+`workspace::CloseWindow`. The centre always has a start panel when
+nothing else is open ([D29](architecture.md#decision-records), Q24).
 
 ### Directional focus
 
@@ -1214,9 +1212,9 @@ cannot get out of sync because the mode *is* the focus. The chord layer
 means a user who never learns the bare keys can still drive everything
 from the palette.
 
-Whether the vim-like preset or a chord-only "standard" preset is the
-default is [Q17](open-questions.md#for-the-user). The tables below are
-the vim-like preset.
+The vim-like preset is the default
+([D28](architecture.md#decision-records), Q17); the chord-only
+`standard` preset is opt-in. The tables below are the vim-like preset.
 
 ### Key contexts
 
@@ -1461,7 +1459,8 @@ the current row or column, which is where vim's `CTRL-W x` stops (Vim's
 work only outside text; from the composer, press `escape` first, or use
 the palette. The which-key group names are `space d` "Docks", `space m`
 "Move to", `space l` "Links" and `space w` "Layouts and windows". These
-tables are the vim-like preset ([Q17](open-questions.md#for-the-user)).
+tables are the vim-like preset, the default
+([D28](architecture.md#decision-records)).
 The chord-only preset has no bindings for the `space`-prefixed actions
 yet; until it does, they are reached through the palette.
 
@@ -2692,14 +2691,10 @@ Questions this document depends on, all held in
   `room_list.merge_shared_rooms` defaults to one merged entry with a
   chip per account (proposed) or one room-list entry per (account, room)
   context.
-- [Q17](open-questions.md#for-the-user): the vim-like preset or a
-  chord-only preset as the default.
 - [Q18](open-questions.md#for-the-user): the namespace for kyubi's own
   Matrix identifiers, which settings sync writes.
 - [Q22](open-questions.md#for-the-user): protecting
   `session/windows.json` and named layouts saved with contexts.
-- [Q24](open-questions.md#for-the-user): whether the centre may have no
-  panels instead of a start panel.
 - [Q43](open-questions.md#settled-by-a-test-or-prototype):
   `ctrl-letter` and `key_char` on macOS and Linux, and `escape` during a
   pending sequence.

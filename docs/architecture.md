@@ -1045,3 +1045,74 @@ Reason: every licence on the list can lawfully be combined into a
 GPL-3.0 binary. Refusing them would close off code without protecting
 anything the owner wants, and the forms that cannot be combined still
 fail the check.
+
+### D28. The vim-like keymap preset is the default (accepted)
+
+The owner chose it on 2026-11-29 (Q17). `keymap.preset` defaults to
+`vim-like`: bare keys such as `j`, `k`, `r`, `e`, `space` and `f` act on
+elements that take no text, and `space`-led sequences open the which-key
+groups, as the tables in
+[ui-and-keyboard.md](ui-and-keyboard.md#default-keymap) give them. The
+chord-only `standard` preset stays available as an opt-in; which chords
+it gives the `space` actions is Q102.
+
+Reason: the design was written for the vim-like preset, and every action
+stays reachable from the palette for a user who never learns the bare
+keys.
+
+### D29. The centre is never empty (accepted)
+
+The owner chose it on 2026-11-29 (Q24). The centre always has a tree.
+When its last panel goes, a start panel (recent contexts and the main
+keys) takes its place, as
+[ui-and-keyboard.md](ui-and-keyboard.md#edit-operations) and
+[verification.md](verification.md#1-workspace-and-layout-tree) (WF-1,
+WF-10, LT-4) already state. Docks may still be empty.
+
+Reason: the layout invariants and their proofs stay as written, and the
+user always has something to act on in the centre.
+
+### D30. `kyubi-core` holds one formatting module outside `verus!` (accepted)
+
+The owner chose it on 2026-11-29 (Q26). The orphan rule stops a shell
+crate implementing `Debug` or `Display` for a core type, so `kyubi-core`
+has one module, `fmt`, outside `verus!{}`, holding only `Debug` and
+`Display` impls for core types.
+
+- It holds no logic: an impl writes fields or names variants and decides
+  nothing. Anything that chooses what to show belongs in `verus!` or in
+  the shell.
+- It adds no dependency (`std::fmt` only) and does no I/O.
+- Core types carry no Matrix identifiers (they hold interned keys and
+  counters), so the output carries none either. A type that ever holds a
+  secret or an identifier writes its `Debug` by hand to omit it.
+- It is listed with the other code outside `verus!` in
+  [verification.md](verification.md#what-is-never-verified).
+
+Reason: mapping every core value into a shell type before it can be
+printed duplicates every enum in every shell crate, for no gain in what
+is verified.
+
+### D31. The verus skill's proof conventions are kyubi rules (accepted)
+
+The owner chose it on 2026-11-29 (Q32). In `kyubi-core`, `kyubi-socks`
+and every verified island:
+
+- `loop_isolation` stays at its default (`true`); a loop invariant
+  restates what the body needs;
+- no `#[verifier::exec_allows_no_decreases_clause]`, since totality is a
+  property of every component;
+- no `#[verifier::deprecated_postcondition_mut_ref_style(true)]`;
+- a module is ordered as spec model, exec types with `View` and type
+  invariant, exec functions, then property lemmas;
+- public spec functions are `closed` unless another module must unfold
+  them;
+- no public trait in a verified crate carries a spec, because the
+  API-safety check rejects them; behaviour that varies goes in an enum.
+
+They are rules 12 to 17 of
+[verification.md, Proof maintenance](verification.md#proof-maintenance),
+and a departure is a defect.
+
+Reason: they are what the skill found to keep proofs stable and
+reviewable, and the termination rules protect the totality properties.
