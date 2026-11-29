@@ -42,6 +42,7 @@ the document that designs it.
 | R5 | Privacy and security first: no PII in device display names, built-in optional Tor routing, and the rest | [privacy-and-security.md](privacy-and-security.md) |
 | R6 | Threads, spaces and modern MSCs, with an architecture that makes new features and MSCs easy to add | [features-and-mscs.md](features-and-mscs.md) |
 | R7 | Highly configurable: profiles, scopes (per room or space), defaults, descriptions, editable in the UI and in JSONC, YAML and TOML files, with schema validation | [configuration.md](configuration.md) |
+| R8 | An experiment in its own right: how far AI-written, Verus-verified code reaches in a practical application. Kyubi is built to answer that, and records the answer (added 2026-11-29) | D15, D18; [verification.md](verification.md); [verification-ledger.md](verification-ledger.md) |
 
 R4's "sharing session keys" is read as making Megolm room keys that one
 of the user's own local accounts holds usable by another of them, where
@@ -58,7 +59,7 @@ flowchart TB
         ui["kyubi-ui<br/>GPUI views, workspace, keymap, themes"]
         features["feature modules<br/>threads, spaces, polls, ..."]
         settings["kyubi-settings<br/>files, schema, edits, watch"]
-        core["kyubi-core (Verus)<br/>layout, resolver, key-share policy,<br/>identifiers, device names"]
+        core["kyubi-core (Verus)<br/>layout, resolver, gates, key-share policy,<br/>identifiers, device names, redaction spans"]
         matrix["kyubi-matrix<br/>one actor per account<br/>matrix-sdk Clients"]
         net["kyubi-net<br/>the one HTTP client constructor"]
         ui --> features
@@ -112,21 +113,35 @@ All crates live under `crates/` in one Cargo workspace, except
 
 | Crate | Kind | Holds | Depends on |
 |---|---|---|---|
-| `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window | everything below |
-| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-feature-api`, `gpui`, `gpui-component` |
-| `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, and the renderer, action, keybinding and settings registries | `kyubi-settings`, `ruma` types, `gpui` |
-| `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix` |
-| `kyubi-matrix` | lib | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI; key-share execution; device naming | `kyubi-core`, `kyubi-net`, `matrix-sdk`, `matrix-sdk-ui`, tokio |
-| `kyubi-net` | lib | `make_http_client(account, NetworkPolicy)`, the Tor helper supervisor, the bootstrap status stream | `reqwest` with `socks`, tokio |
+| `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|convert` subcommands | everything below, `gpui-pre-platform` |
+| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
+| `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `inventory` |
+| `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths) |
+| `kyubi-matrix` | lib | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; key-share execution; device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
+| `kyubi-net` | lib | `make_http_client(account, NetworkPolicy)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `reqwest` with `socks`, tokio |
 | `kyubi-settings` | lib | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify` |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
-| `kyubi-core` | lib, Verus `verify = true` | The layout tree, the settings resolver, the key-share policy, Matrix identifier and URI parsers, the device-name generator, the log redactor | `vstd` only |
-| `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice | `gpui`, tokio |
+| `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-share policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
+| `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit the pinned `gpui-pre` names | `gpui`, `gpui_util` (`gpui-pre-util`), tokio, `anyhow` |
 | `kyubi-tor` | bin, separate workspace `tor/` | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
 | `kyubi-socks` | lib, Verus, in `tor/` | The SOCKS5 subset parser and the credential-to-account map | `vstd` only |
+| `kyubi-automation` | lib, dev-only (optional dependency of `kyubi` behind feature `automation`; `compile_error!` without `debug_assertions`) | The automation endpoint (D19): local-socket server, token and discovery file, request routing onto the GPUI main thread, action listing and dispatch, keystrokes, layout and focus readout from `kyubi-core`, the semantic snapshot and idle signal, screenshots, the redacted log ring buffer, fixture-session checks | `kyubi-core`, `kyubi-ui`, `kyubi-matrix`, `kyubi-feature-api`, `gpui` with `test-support`, tokio, `interprocess`, `serde_json`, `schemars` |
+| `kyubi-automation-proto` | lib, dev-only | The automation protocol's request and response types and version, shared by both sides | `serde`, `schemars` |
+| `kyubi-mcp` | bin, dev tool | The MCP server agents register (rmcp, stdio): app launcher, session log, `a11y_*` driver, scripted peers | `kyubi-automation-proto`, `kyubi-e2e-peer`, `rmcp`, tokio |
+| `kyubi-e2e-peer` | lib, dev-only, `publish = false` | Scripted Matrix peers, homeserver seeding, the fake SOCKS recorder | `matrix-sdk`, tokio |
+| `kyubi-e2e` | tests and the `kyubi-e2e-seed` bin, dev-only | End-to-end tests against a throwaway local homeserver | `kyubi-e2e-peer`, `kyubi` |
 
-Feature modules depend on `kyubi-feature-api` and `kyubi-matrix`, never
-on each other or on `kyubi-ui`'s internals. The rule keeps a module
+The dev-only crates are never part of a release build
+([testing-and-automation.md](testing-and-automation.md)); D19 describes
+how that is checked. The recommended automation shape (a stdio MCP
+bridge talking to an in-app endpoint) is still a choice left open in
+that document.
+
+Feature modules depend on `kyubi-feature-api`, `kyubi-matrix` and
+`gpui`, never on each other or on `kyubi-ui`'s internals. They draw with
+plain GPUI elements and the widget-kit trait. A module whose view needs
+`kyubi-ui`'s timeline, composer or list components has that view hosted
+in `kyubi-ui`, and the module's gate enables it. The rule keeps a module
 removable by deleting its crate and its line in `kyubi`'s feature list
 ([features-and-mscs.md](features-and-mscs.md)).
 
@@ -143,8 +158,11 @@ removable by deleting its crate and its line in `kyubi`'s feature list
   `matrix_sdk::Client`, its `SyncService`, its `RoomListService` and its
   open `Timeline`s. The UI sends it commands over an mpsc channel. It
   answers with streams of `eyeball-im` `VectorDiff`s and status values.
-  A GPUI-side `cx.spawn` loop drains each stream, applies the diffs, for
-  example `ListState::splice` for a timeline, and calls `cx.notify()`.
+  Timeline items cross as kyubi-owned `TimelineRow`s, converted by the
+  actor, because matrix-sdk-ui's `TimelineItem` cannot be constructed
+  outside the SDK and view tests need fakes. A GPUI-side `cx.spawn` loop
+  drains each stream, applies the diffs, for example `ListState::splice`
+  for a timeline, and calls `cx.notify()`.
 - **Background work that is neither** (image decoding, search indexing,
   schema validation of a large file) runs on GPUI's background executor.
 - **Tests.** GPUI's deterministic test dispatcher does not run tokio
@@ -173,10 +191,12 @@ echo appears at once.
 
 **A setting changes.** An edit made in the UI becomes a `SettingEdit`
 for one scope file. The format adapter applies it without disturbing the
-rest of the file and writes the file atomically. The watcher sees the
-write and the store reparses. `kyubi-core` resolves the new value for
-every affected context, and the subscribers that depend on that key are
-notified.
+rest of the file and writes the file atomically. The store takes the new
+values from the text it has just parsed and verified. The watcher
+recognises the write by its content hash and ignores it, and reparses
+only on edits made outside kyubi. `kyubi-core` resolves the new value
+for every affected context, and the subscribers that depend on that key
+are notified.
 
 ## On-disk layout
 
@@ -185,27 +205,49 @@ crate (`ProjectDirs` for `kyubi`). Nothing under them is named with an
 MXID, a room ID or a homeserver name.
 
 ```text
-<config>/                      plain text; the user edits it
-  settings.{jsonc|yaml|toml}   application scope
-  keymap.{jsonc|yaml|toml}     user keymap
-  profiles/<name>/settings.*   profile scope
-  accounts/<acct-id>/settings.*  account scope, including its space and room tables
-  schemas/                     generated JSON Schemas, one per scope
-  policy.{jsonc|yaml|toml}     optional user lock file (machine policy lives elsewhere)
+<config>/                        plain text; the user edits it
+  settings.{jsonc|yaml|toml}     application scope
+  keymap.{jsonc|yaml|toml}       user keymap
+  profiles/<name>/settings.*     profile scope
+  profiles/<name>/keymap.*       optional per-profile keymap
+  accounts/<acct-id>/settings.*  account scope, with its space and room tables
+  layouts/<name>.*               named saved layouts
+  themes/                        theme files
+  schemas/                       generated JSON Schemas: application, profile,
+                                 account (space and room as $defs), policy,
+                                 keymap, theme
+  policy.{jsonc|yaml|toml}       optional user lock file (machine policy lives elsewhere)
 <data>/
-  accounts.json                registry: acct-id to display label, homeserver, network policy
-  accounts/<acct-id>/sdk/      matrix-sdk SQLite stores, encrypted with the account key
-  accounts/<acct-id>/media/    kyubi's own encrypted caches
-  tor/state/                   arti state (guard selection)
+  accounts.json                  registry: acct-id to label, homeserver, network
+                                 policy, order, enabled
+  accounts/<acct-id>/sdk/        matrix-sdk state and crypto stores, encrypted
+  accounts/<acct-id>/media/      kyubi's own encrypted caches
+  accounts/<acct-id>/keyshare/   encrypted ledger of imported sessions; tmp/ for
+                                 the export file while a share runs
+  accounts/<acct-id>/session.enc session, when it does not fit the keyring
+  keys.enc                       passphrase-wrapped keys, where no keyring exists
+  session/windows.json           per-window layouts restored at start
+  tor/state/                     arti state (guard selection)
 <cache>/
-  tor/                         arti directory cache
-  accounts/<acct-id>/          disposable caches
+  tor/                           arti directory cache
+  accounts/<acct-id>/            matrix-sdk event-cache and media stores; other
+                                 disposable caches
+  logs/                          opt-in log files, redacted
 ```
 
-`acct-id` is `acct-` followed by a random UUID. The account key and the
-serialized session live in the OS keyring, under that ID and never under
-the MXID
-([privacy-and-security.md](privacy-and-security.md#at-rest)).
+`acct-id` is `acct-` followed by a random UUID. The account key, and the
+serialized session where it fits, live in the OS keyring under that ID
+and never under the MXID
+([privacy-and-security.md](privacy-and-security.md#at-rest)). A
+serialized OAuth session may exceed Windows Credential Manager's
+2,560-byte limit. It is then written encrypted to `session.enc`, with
+only the key in the keyring.
+
+Some of these files name rooms or accounts in plain text: account
+settings files key rooms by room ID, `accounts.json` names homeservers,
+and `session/windows.json` names contexts. Whether to encrypt them or
+key them by opaque IDs is Q22 in
+[open-questions.md](open-questions.md).
 
 ## Glossary
 
@@ -218,19 +260,27 @@ and skill.
 | **account actor** | The tokio task that owns one account's `Client` and services and talks to the UI over channels. |
 | **context** | The pair (account, room) or (account, space) that a panel, a setting lookup or an action applies to. Rooms are always seen *through* an account. |
 | **window** | One OS window. It has one active **profile** and one **workspace**. |
-| **workspace** | A window's layout tree and the panels in it. |
-| **layout tree** | The verified data structure in `kyubi-core::layout`. Its interior nodes are **splits** (an axis, two or more children, integer weights). Its other nodes are **tab groups** (an ordered list of panels, one active). Every panel lives in exactly one tab group. |
+| **workspace** | A window's regions (the centre and three docks), the layout tree in each, the panels in them and the links between them (D17). |
+| **region** | One part of a workspace: the **centre**, a free tiling layout tree, or one of the three **docks** (left, right, bottom), edge regions with their own size in text units that centre-wide operations leave alone (D17). |
+| **layout tree** | The verified data structure in `kyubi-core::layout` that each region holds. Its interior nodes are **splits** (an axis, two or more children, integer weights). Its other nodes are **tab groups** (an ordered list of panels, one active). Every panel lives in exactly one tab group of exactly one region. |
 | **panel** | A leaf of the workspace: one view instance with its context, for example the timeline of (account A, room R) or a thread of it. |
-| **view** | A kind of panel: room list, timeline, thread, thread list, members, space browser, settings, log, account manager, and the rest. |
+| **view** | A kind of panel: account list, space list, room list, timeline, thread, thread list, members, space browser, settings, log, account manager, and the rest. Any view may be placed in a dock or in the centre (D17). |
+| **navigation panel** | A panel whose view lists things to open: account list, space list, room list, thread list, member list, search results. It may have a target and filter links (D17). |
+| **link** | A relation between panels in a workspace. A *target link* says which tab group a navigation panel opens into. A *filter link* says which panel's selection filters another's contents, such as a space list filtering a room list. Links are data in the workspace, decided by `kyubi-core` (D17). |
+| **preview panel** | A panel opened only to glance at. The next open from the same navigation panel replaces it, until the user interacts with it. |
+| **collapsed panel** | A panel shrunk to a strip at the edge of its split, its weight kept, restored by a key. |
 | **focus** | The one panel that receives keystrokes. It is also the context that receipts and typing notices may be sent from (D11). |
 | **action** | A named GPUI action, `namespace::Name`, optionally with JSON arguments. It is what a key binding, a palette entry or a menu item invokes. |
 | **key context** | A GPUI key-context identifier on the element tree (`Workspace`, `RoomList`, `Timeline`, `Composer`, ...). Bindings are matched against it. |
-| **scope** | One configuration layer: `default`, `application`, `profile`, `account`, `space`, `room`, `session`, `policy`, in increasing precedence ([configuration.md](configuration.md#scopes)). |
+| **scope** | One configuration layer: `default`, `application`, `profile`, `account`, `space`, `room`, `session`, `policy`, in increasing precedence ([configuration.md](configuration.md#scopes)). The `policy` scope has three sources, in increasing precedence: **derived policy values** computed in memory (for example `network.require_tor` on Tails or Whonix, `features.calls` off for Tor accounts), the machine policy file, and the user's lock file. |
 | **condition block** | A key such as `"[dm]"` or `"[encrypted]"` inside a scope's file, holding overrides that apply where the condition holds. It is the analogue of VS Code's `"[python]"`. |
 | **max scope** | The narrowest scope at which a setting may be set. A value written at a narrower scope is ignored with a diagnostic. |
 | **merge kind** | How a setting combines across scopes: `replace`, `deep-merge`, `union`, or `tighten-only` (a narrower scope may only move the value toward the safe end of its order). |
 | **feature module** | A crate implementing `FeatureModule`. It contributes event types, timeline renderers, actions, key bindings, settings and composer commands for one feature or MSC. |
-| **gate** | The four checks a feature module passes before it is active for a context. They are *build* (compiled in), *flag* (enabled by setting), *server* (spec version or `unstable_features` flag, per account), and *room* (room version or state). |
+| **gate** | The four checks a feature module passes before it is active for a context. They are *build* (compiled in), *flag* (enabled by setting), *server* (per account: spec version, then the `.stable` and unstable `unstable_features` flags, `/capabilities`, and the account's network policy), and *room* (room version or state). Gate evaluation is a `kyubi-core` decision. |
+| **safety order** | For a security- or privacy-relevant setting, the order of its values from safest to least safe. A `tighten-only` merge and an untrusted layer may only move along it toward the safe end ([configuration.md](configuration.md)). |
+| **untrusted layer** | A layer whose contents other people can influence: a space layer the user has not pinned, and condition blocks whose facts come from room state other members control (such as `[public]` or `[encrypted]`). It can only tighten settings that have a safety order. |
+| **row**, `TimelineRow` | Kyubi's own representation of one timeline item, converted from matrix-sdk-ui's by the account actor. It is what views, renderers and test fakes see. An item in the room list is an **entry**, not a row. |
 | **network policy** | Per account: `tor` (embedded helper), `tor-external` (user's SOCKS endpoint), `proxy` (user's proxy, not anonymous), or `direct`. |
 | **key share** | Copying Megolm inbound sessions from one local account's crypto store into another's, under the key-share policy ([accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)). |
 | **verified** | Proved by Verus against a written specification. Tests passing is "tested", never "verified". |
@@ -262,10 +312,11 @@ machine on 2026-11-28, cannot build matrix-sdk 0.20.
 
 Depend on `gpui-component` 0.11 and on
 `gpui = { package = "gpui-pre", version = "=0.3.14" }`, exactly the
-snapshot it pins. Bump only when gpui-component bumps. Views import GPUI
-through `kyubi-ui`. No other crate uses gpui-component directly, so
-moving to a git dependency on `zed-industries/zed` later stays a change
-to one crate's imports.
+snapshot it pins. Bump only when gpui-component bumps. Only `kyubi-ui`
+uses gpui-component and gpui-base. Feature crates and
+`kyubi-feature-api` use plain `gpui` through the workspace alias, as its
+macros require. Moving to a git dependency on `zed-industries/zed` later
+is then a change to the alias and to `kyubi-ui`'s component imports.
 
 Reason: the official `gpui` crate on crates.io (0.2.2, 2025-10-22) is 13
 months stale. It lacks AccessKit and `ListState::set_follow_mode`.
@@ -362,7 +413,11 @@ implementing `FeatureModule`, registered with `inventory`. That includes
 threads, spaces, polls, image packs, location and calls. Each module is
 gated on build, user flag, the server (per account) and the room. The
 timeline's event filter and renderer registry are composed from the
-active modules. Unknown events always render through a generic fallback
+active modules. An event no module claims renders through a generic
+fallback, unless it is an SDK aggregation (an edit, a reaction) or
+protocol traffic the design deliberately hides. That needs a third term
+in the composed filter, because matrix-sdk-ui's `default_event_filter`
+drops unknown message-like types
 ([features-and-mscs.md](features-and-mscs.md)).
 
 ### D11. Accounts must not be linked by timing (proposed)
@@ -378,12 +433,15 @@ their circuits apart.
 
 Kyubi uses MSC4268 history sharing when one local account invites
 another, which is the SDK default. For rooms both accounts already
-share, it copies keys in-process from one crypto store to the other,
-never over Matrix. It does so only when the verified key-share policy
-allows it: both accounts joined, the session marked `shared_history`,
-and the user opted in for that account pair and room or space. Keys
-received this way are marked in the timeline as decrypted with the other
-account's keys. Default: off
+share, it copies keys locally from one crypto store to the other, never
+over Matrix. With matrix-sdk 0.20 the only public route is an encrypted
+export file, written to an owner-only directory with a passphrase held
+only in memory, and deleted after import (Q15). It does so only when the
+verified key-share policy allows it: both accounts joined, the session
+marked `shared_history`, and the user opted in for that account pair and
+room or space. Keys received this way are marked in the timeline as
+decrypted with the other account's keys, from kyubi's own ledger,
+because the SDK keeps no forwarder for file imports. Default: off
 ([accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)).
 
 ### D13. Simplified sliding sync required for the first release (proposed)
@@ -456,3 +514,228 @@ Reason: verification only pays off if the logic is actually inside it.
 Helpers written in a shell crate for convenience accumulate exactly the
 decisions the core exists to get right. The core's boundary would then
 be correct and empty.
+
+### D16. Every egress path is inventoried and decided by the core (accepted)
+
+Every way kyubi sends data off the machine is listed in the egress
+inventory in [privacy-and-security.md](privacy-and-security.md). For
+each path the inventory records its destination class (the account's
+homeserver, another homeserver reached through it, a third party, or the
+operating system), what it reveals, and how each network policy routes
+it. Whether a request may leave, and by which route, is a `kyubi-core`
+decision. Its inputs are the account's network policy, the destination
+class, the transport (TCP or UDP), and the settings in force.
+`kyubi-net` carries the decision out. Verus proves the decision's safety
+properties: an account with a `tor` or `tor-external` policy is never
+routed directly, UDP is never allowed for those policies, and no
+third-party destination is reached unless its setting is on for that
+context.
+
+A feature that contacts any host other than the account's own homeserver
+passes the third-party egress review in
+[privacy-and-security.md](privacy-and-security.md) before it is merged.
+The review requires that:
+
+- the feature is off by default;
+- its requests go through `kyubi-net` under the account's network
+  policy;
+- over Tor, each request gets its own isolation token;
+- it states what the third party learns, including the real address
+  behind a VPN or Tor (WebRTC ICE candidates, IPv6, DNS, UDP);
+- it adds its row to the inventory.
+
+Content leaves too, and the same review covers it: attachment metadata
+such as EXIF location, local file names, fallback text in the UI's
+language, and times that reveal the timezone.
+
+Reason: a privacy client fails through the feature nobody thought of as
+networking: a link preview, a GIF search, a map tile, a call. Making
+egress a single verified decision, behind a mandatory review, means a
+new feature cannot quietly add a path.
+
+### D17. Docks at the edges, a free centre, and links between panels (accepted)
+
+A workspace has two kinds of region.
+
+- **Docks.** A window has a left, a right and a bottom dock. Each dock
+  holds a tab group or a small layout tree of its own, for example
+  spaces stacked above rooms.
+  - A dock's size is its own, measured in text units (a list's width,
+    not a share of the window), and window resizes and centre edits
+    leave it alone.
+  - Centre-wide operations skip docks: equalize, rotate, close-others
+    and moving focus across the centre. Zoom hides the docks until
+    unzoom.
+  - Content opened from a navigation panel never lands in a dock, unless
+    the user links it there on purpose.
+  - Each dock can be shown, hidden or set to auto-hide from the
+    keyboard.
+- **The centre.** A free tiling layout tree: any splits, any tab groups,
+  two chats side by side, panels merged into tabs and split out again.
+
+What the user may arrange freely is *which views go where*. Every view
+can live in a dock or in the centre. This includes the account list,
+space list, room list, thread list, member list, search results and
+timelines. Any panel moves by keyboard between the centre and any dock,
+and within a region it can be split, merged into a tab group, split back
+out, collapsed, zoomed or moved to another window. A view may have
+several panels at once, for example a room list per account. No view is
+required: the command palette and the quick switcher reach everything in
+any layout. The default layout puts the space and room lists in the left
+dock and a timeline in the centre.
+
+What keeps a free arrangement working as a chat client is **links**.
+
+- A navigation panel has a *target*: the tab group where what it opens
+  lands. With no explicit target, that is the most recently focused tab
+  group in the centre.
+- A navigation panel may also drive other panels' *filters*. Selecting a
+  space filters a linked room list, and selecting an account filters
+  both.
+- Links show in every panel's header and are re-pointed from the
+  keyboard.
+- Opening a context that is already open focuses its panel rather than
+  duplicating it.
+- A panel opened only to glance at stays a *preview*: the next open
+  replaces it, until the user interacts with it.
+- Threads open beside their timeline and reuse that place.
+
+The regions, the layout trees in them, the link graph and the opening
+rules are `kyubi-core` data and decisions (D8, D15). Verus proves
+several properties of them:
+
+- every panel lives in exactly one region and one tab group;
+- moves between regions lose no panel;
+- centre-wide operations do not change docks;
+- filter links have no cycles;
+- no link dangles when its target closes. The link moves to the target's
+  nearest surviving neighbour, or is cleared.
+
+[ui-and-keyboard.md](ui-and-keyboard.md) has the design and
+[verification.md](verification.md) has the properties.
+
+Reason: freedom only feels good if each region behaves the way its
+contents want. A tree view or room list dropped into an ordinary split,
+as vim plugins such as NERDTree are, gets equalized to half the screen,
+swallowed by close-others, and filled with opened files. Docks give
+lists a stable home without fixing which lists go there. Links keep a
+moved room list knowing where rooms should open.
+
+### D18. Verification reaches as far as it can, and its limits are recorded (accepted)
+
+Kyubi is an experiment in how far AI-written, Verus-verified code
+reaches in a practical application (R8). The scope of verification is
+therefore set by what Verus can express, not by what is cheapest. D15 is
+never narrowed to save effort.
+
+- **The pure core first.** Every decision that can be written over plain
+  data lives in `kyubi-core` and is verified (D15).
+- **Then verified islands.** Beyond the core, agents also try
+  *verified islands*: synchronous kernels inside shell crates that touch
+  library types. Examples are timeline merging and local-echo
+  reconciliation in `kyubi-matrix`, the SOCKS handshake in `kyubi-tor`,
+  and conversions between wire or file formats and core types in
+  `kyubi-settings`. An island describes the library calls it makes with
+  `assume_specification` or `external_type_specification` in its crate's
+  trusted module. Each such assumption is listed in the verification
+  ledger, so every result states exactly what it rests on. An island
+  that will not verify is not deleted. It stays as ordinary code with
+  its attempt recorded.
+- **Shells are written sans-IO.** Async code keeps every `.await`, task
+  and timeout. The logic between two awaits is a synchronous step
+  function: the input that just arrived and the current state go in, and
+  the next state and the actions to perform come out. `rustls` and
+  `quinn-proto` are built the same way. A step function is what a core
+  function or a verified island can take over, and it can be tested
+  without a network. Await ordering, cancellation and races stay in the
+  async shell, where Verus cannot follow them, and are tested
+  ([testing-and-automation.md](testing-and-automation.md)).
+- **Failures are data.**
+  [verification-ledger.md](verification-ledger.md) gets one entry per
+  component or attempt, written by the agent that did the work. Each
+  entry records:
+  - exec and proof line counts;
+  - agent time and number of attempts;
+  - human-written skeletons needed;
+  - unsupported Verus features met, and the workaround or the stop;
+  - trusted assumptions added;
+  - what broke on each Verus upgrade;
+  - what was left unverified, and why.
+- **The boundary is maintained.** Code left unverified on purpose is
+  listed by exception class in [verification.md](verification.md). The
+  list is the experiment's map of where verification stopped.
+
+Reason: the owner's question is what AI can build with Verus, on the
+theory that Verus is the most practical choice for formally verifying a
+real application. A pilot that narrows the scope when proofs get
+expensive would answer a different question. Honest records of the
+failures are as much a result as the proofs.
+
+### D19. Agent-drivable automation is a dev-only, feature-gated MCP endpoint (proposed)
+
+Kyubi's code is written by coding agents, so an agent must be able to
+drive the running application and read its state without screenshots and
+coordinate clicks. Kyubi provides this through a crate,
+`kyubi-automation`, compiled into development builds of the `kyubi`
+binary behind the cargo feature `automation`, and through an MCP server
+that agents register as a tool.
+
+- **Dev-only.** The crate fails to compile without `debug_assertions`.
+  Release artifacts are built with `-p kyubi` alone, so no dev crate's
+  features are unified into them. CI checks every release artifact: the
+  release feature set contains no dev crate and neither GPUI's
+  `test-support` nor matrix-sdk's `testing`, and a sentinel string that
+  endpoint code which always runs returns to its client is absent from
+  the binary.
+- **Opt-in at run time.** The endpoint starts only with
+  `KYUBI_AUTOMATION=1` and an isolated configuration, data and cache
+  root, and refuses the user's default directories. Credentials live in
+  a file-backed fixture store inside that root, never the OS keyring.
+- **Harness homeservers only.** In a dev build on an isolated root, the
+  core's account-start decision receives the harness allowlist: it
+  admits the harness's `http://` homeservers and refuses every other
+  homeserver, so the app cannot be driven to log in to a real server.
+  This is a `kyubi-core` decision under D15.
+- **Local and authenticated.** It listens on a per-user local socket (a
+  named pipe admitting only the current user on Windows, a Unix socket
+  inside a 0700 directory elsewhere) or, only where that is impossible,
+  on `127.0.0.1`. Every connection presents a 256-bit random token from
+  an owner-only discovery file, and the server checks the peer's
+  credentials where the transport provides them. Loopback HTTP validates
+  `Origin`, as the MCP specification requires. The endpoint is safe
+  against other users and remote hosts; it trusts the user's own
+  processes while it is enabled, because any process running as the same
+  user can read the discovery file.
+- **Actions are the interface.** Tools list GPUI's action registry with
+  its schemas, dispatch actions by name with JSON arguments, send
+  keystrokes through the real keymap, read the core's regions, layout
+  trees, links and focus, read panel view models, return a semantic text
+  snapshot built from kyubi's own view models, wait for idle, tail the
+  redacted log, take window screenshots where the platform allows, and
+  control fixture accounts on a local test homeserver. Every behaviour
+  in kyubi is reachable through a named action, and a test enforces that
+  every action is documented and buildable.
+- **Reviewed as egress (D16).** What the endpoint returns leaves the
+  process and may reach the agent's model provider. It has a row in the
+  egress inventory. This record amends fail-closed rule 5 in
+  privacy-and-security.md, a detail of D6, which says that only
+  `kyubi-net` opens sockets: the endpoint's listening local socket is an
+  exception, limited to the `automation` feature. D6 itself is
+  unchanged. Identifiers become automation aliases and text is redacted
+  by default. Unredacted text, screenshots and the OS accessibility
+  tools are allowed only when every account in the automation session is
+  on the local test homeserver; whether a field may be revealed is a
+  `kyubi-core` decision.
+
+The OS accessibility APIs (UI Automation, AT-SPI, AX through GPUI's
+AccessKit bridge) are a second, black-box channel that needs no endpoint
+and also tests kyubi's accessibility.
+
+Reason: the keyboard-only design already makes GPUI's self-describing
+action registry a complete command interface, so exposing it costs one
+small crate. Driving the real binary lets an agent check its own work
+end to end, as browser tools let agents check a web application.
+Compiling the endpoint out of release builds, binding it locally behind
+a token, and redacting by default keep a debugging tool from becoming a
+way to read a user's messages. See
+[testing-and-automation.md](testing-and-automation.md#live-automation-of-the-running-app).

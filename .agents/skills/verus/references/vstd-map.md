@@ -220,7 +220,7 @@ pinned commit: `alloc.rs`, `array.rs`, `atomic.rs`, `bits.rs`,
 2. If neither works, the missing spec is an assumption. It goes in the
    crate's `src/trusted.rs` as an `assume_specification`, with a comment
    naming the std API, why it is needed and the test that exercises it,
-   and it needs a second maintainer's review
+   and it needs the user's review, recorded in the commit
    ([project-layout.md](project-layout.md#the-trusted-module)). Stop and
    raise it rather than adding it on your own.
 3. A duplicate of a spec `vstd` already has is rejected by Verus.

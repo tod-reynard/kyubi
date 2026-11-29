@@ -375,7 +375,8 @@ the removed interface ([migration-iterators.md][it-mig]).
 or loop lets the body see facts about variables the loop does not
 mutate. This skill proposes keeping the default (`true`) in kyubi and
 restating what the body needs in the invariant; verification.md does not
-decide it. Described in [while.md][while-guide] and
+decide it ([Q32](../../../../docs/open-questions.md#for-the-user)).
+Described in [while.md][while-guide] and
 [reference-attributes.md][attrs].
 
 ## View and the @ operator
@@ -974,14 +975,19 @@ mod trusted;
 
 `#[verifier::external]` tells Verus to ignore an item entirely; verified
 code cannot call it. Code outside `verus!{}` is external already
-([reference-attributes.md][attrs]).
+([reference-attributes.md][attrs]). `--no-cheating` does not reject
+either, because neither adds an assumption. In kyubi neither is used to
+take deciding logic out of a proof
+([D15](../../../../docs/architecture.md#decision-records)); only review
+catches it.
 
 ## Attributes worth knowing
 
 Effects from [reference-attributes.md][attrs] at the pinned commit. The
 last column is kyubi policy where verification.md sets it (`rlimit`,
 `spinoff_prover`, type invariants, trusted-only items) and this skill's
-proposal otherwise.
+proposal otherwise
+([Q32](../../../../docs/open-questions.md#for-the-user)).
 
 | Attribute | Effect | kyubi use |
 |---|---|---|
@@ -995,7 +1001,7 @@ proposal otherwise.
 | `#[verifier::when_used_as_spec(f)]` | Let an exec fn's name stand for spec `f` in specs | Accessors such as `len` |
 | `#![verifier::proof_note("text")]` | Attach text to a `requires`/`ensures` failure | Property IDs on clauses |
 | `#[verifier::exec_allows_no_decreases_clause]` | Drop the termination lint | Not used |
-| `#[verifier::external_body]`, `external`, `assume_termination` | Trust or ignore code | `src/trusted.rs` only |
+| `#[verifier::external_body]`, `external`, `assume_termination` | Trust or ignore code | `src/trusted.rs` only; never to escape a proof (D15) |
 
 [cargo-guide]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/docs/guide/src/cargo_verus.md
 [syn-modes]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/examples/syntax.rs#L17-L66

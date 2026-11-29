@@ -125,27 +125,55 @@ have no network path (SKILL.md, "GPUI never touches the network").
 
 ## The workspace reconciles from the layout tree
 
-**Decided (D8):** the layout lives in `kyubi-core::layout`, and
-`kyubi-ui` reconciles GPUI entities from it. The mechanics are
-**proposed** in
+**Decided (D8, D17):** the workspace lives in `kyubi-core`, and
+`kyubi-ui` reconciles GPUI entities from it. Under D17 the workspace has
+regions (the free centre and the left, right and bottom docks), each
+holding its own layout tree, and links between panels
+([glossary](../../../../docs/architecture.md#glossary)). The mechanics
+are **proposed** in
 [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#reconcile-into-gpui-entities):
-the `Workspace` entity owns the `Layout` value and a map from `PanelId`
-to the panel's `AnyView`; an action handler calls a core edit, and on
-`Ok` creates views for new panel IDs, drops views for removed ones, and
-calls `cx.notify()`.
+`kyubi-ui`'s `Workspace` entity owns the core's `Workspace` value and a
+map from `PanelId` to the panel's view; an action handler calls a core
+edit, and on `Ok` creates views for new panel IDs, drops views for
+removed ones, and calls `cx.notify()`.
 
 Rules when writing that code:
 
-- `render` walks the tree. A split is a flex row or column whose
-  children get `flex_grow` from the integer weights. A tab group is a
-  tab bar plus the active panel's view. Inactive panels keep their
-  entities and are not drawn.
-- Element IDs come from `NodeId` and `PanelId` (index and generation),
-  never from a position in a `Vec`, so they stay stable across frames.
-- A divider drag produces one `resize` edit when the drag ends. Nothing
-  writes pixel sizes back into a view.
+- `render` asks the core which docks are drawn and at what size in text
+  units (`dock_extents` in ui-and-keyboard.md), converts the text units
+  to pixels, lays out the docks and the centre, then walks each drawn
+  region's tree. Converting text units to pixels is rendering; which
+  docks are shown, auto-hidden or yield to a narrow window is the core's
+  answer ([Regions](../../../../docs/ui-and-keyboard.md#regions)). Zoom
+  hides the docks because the core's state says so.
+- A split is a flex row or column whose children get `flex_grow` from
+  the integer weights. A tab group is a tab bar plus the active panel's
+  view. Inactive panels and the panels of hidden docks keep their
+  entities and are not drawn. A collapsed child draws as a fixed strip.
+- A navigation panel's header shows the link chips for its target and
+  filter links as the core reports them. Opening an entry is a core
+  `open` edit given the workspace, the opening panel, the context key
+  and the kind of open; the core answers where it lands, whether it
+  focuses an existing panel and whether it replaces a preview panel
+  ([Where an open lands](../../../../docs/ui-and-keyboard.md#where-an-open-lands)).
+  The view never picks the tab group or the region.
+- Element IDs come from the region and a `NodeId`, or from a `PanelId`
+  (index and generation), never from a position in a `Vec`, so they stay
+  stable across frames.
+- A divider drag produces one `resize` edit when the drag ends, and a
+  dock-edge drag one `resize_dock` edit in whole text units. Turning the
+  pixel delta into weights or text units is floating-point pixel
+  geometry, a D15 exception, and stays in `kyubi-ui`; clamping and the
+  new sizes are the core's. Nothing writes pixel sizes back into a view.
+- What a panel shows for its context is the core's answer. A view that a
+  feature module enables (thread panel, thread list, space browser) is
+  offered only while `kyubi-core`'s gate evaluation says the module's
+  gate is open for that context
+  ([ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#views)). The
+  workspace does not check flags, spec versions or room state itself.
 - gpui-component's `DockArea`, `PaneTree` and `DockAreaState` are not
-  used for layout data.
+  used for layout data. Kyubi's docks are core regions, not these types
+  ([gpui-component.md](gpui-component.md#the-dock-data-model)).
 
 ## Styling with div
 
@@ -252,18 +280,24 @@ proposed):
   `ListState` together, then `cx.notify()` once. The diff-to-splice
   table is in
   [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#applying-vectordiffs).
-  A stored `cx.spawn` task drains the account stream and applies the
-  batches.
+  The mapping is a `kyubi-core` function over row IDs and kinds (D15);
+  the view makes the `ListState` calls it returns. A stored `cx.spawn`
+  task drains the account stream and applies the batches
+  ([async-and-tokio.md](async-and-tokio.md#applying-vectordiff-batches)).
 - Rows that hold a focus handle are always spliced with
   `splice_focusable`, passing the existing handle, so a `Set` diff does
   not drop focus.
-- Selection is the row's stable ID, re-resolved to an index after each
-  batch.
+- Selection is the row's stable ID. Re-resolving it to an index after
+  each batch, and selection moves that skip virtual items, are core
+  functions too.
 - A row whose height can change later (media, link previews, an edit)
   either reserves its final size up front or is remeasured with
   `remeasure_items`.
-- Back-pagination is triggered from the scroll handler by comparing
-  `event.visible_range.start` with a threshold. Calling
+- Back-pagination is triggered from the scroll handler. The handler
+  reads `event.visible_range` and passes it, with the loaded count and
+  whether a request is in flight, to `kyubi-core`, which answers
+  paginate or not; the view does not compare against a threshold itself.
+  On "paginate", it sends one command through `AccountHandle`. Calling
   `list_state.logical_scroll_top()` inside the handler panics on the
   borrow.
 - gpui-component's `MessageScrollerState` uses `ListAlignment::Top` with
@@ -302,7 +336,8 @@ div()
   any `.image_cache(…)` (`ImageSource::use_data`). No eviction tied to a
   view's release was found in `src/asset_cache.rs`, so call
   `image.remove_asset(cx)` when the row or panel that showed it goes
-  away.
+  away. Whether that actually frees the decoded data and textures is
+  [Q59](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
 - For media kyubi decodes on the background executor, pass
   `Arc<RenderImage>` and release its GPU textures with
   `cx.drop_image(render_image, Some(window))` (`src/app.rs`).

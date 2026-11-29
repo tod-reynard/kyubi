@@ -158,47 +158,38 @@ The account actor converts matrix-sdk-ui's `TimelineItem`s into kyubi's
 ([ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#what-the-timeline-stream-carries),
 proposed). The view applies each diff to its row mirror and its
 `gpui::ListState` together. The mapping table is in
-[ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#applying-vectordiffs);
-in code:
+[ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#applying-vectordiffs).
+The mapping, the re-resolution of the selected stable ID and selection
+moves are `kyubi-core` functions over row IDs and kinds (D15). The view
+converts each diff's shape to plain data, asks the core which
+`ListState` call to make, and makes it:
 
 ```rust
-// VectorDiff variants as listed for eyeball-im 0.9.1 in ui-and-keyboard.md;
+// Illustrative: the kyubi-core function and the plain-data types are not designed yet.
 // ListState calls from gpui-pre src/elements/list.rs. Unchecked against a compiler.
 fn apply_diff(&mut self, diff: VectorDiff<TimelineRow>) {
-    let len = self.rows.len();
-    match diff {
-        VectorDiff::Append { values } => {
-            let n = values.len();
-            self.rows.extend(values);
-            self.list.splice(len..len, n);
-        }
-        VectorDiff::PushBack { value } => { self.rows.push_back(value); self.list.splice(len..len, 1); }
-        VectorDiff::PushFront { value } => { self.rows.push_front(value); self.list.splice(0..0, 1); }
-        VectorDiff::Insert { index, value } => { self.rows.insert(index, value); self.list.splice(index..index, 1); }
-        VectorDiff::Set { index, value } => {
-            let handle = self.rows[index].focus_handle.clone();   // Option<FocusHandle>; keeps focus on edits
-            self.rows[index].replace_content(value);
+    // Convert: variant, indices and lengths, plus row IDs and kinds.
+    let shape = diff_shape(&diff, self.rows.len());            // kyubi-ui conversion
+    // Decide.
+    let call = kyubi_core::timeline::list_call(&shape);
+    // Carry out: update the mirror, then make the call the core returned.
+    self.update_mirror(diff);                                   // on Set, keeps the row's focus handle
+    match call {
+        ListCall::Splice { start, end, count } => self.list.splice(start..end, count),
+        ListCall::SpliceKeepingFocus { index } => {
+            let handle = self.rows[index].focus_handle.clone(); // Option<FocusHandle>
             self.list.splice_focusable(index..index + 1, [handle]);
         }
-        VectorDiff::Remove { index } => { self.rows.remove(index); self.list.splice(index..index + 1, 0); }
-        VectorDiff::PopBack => { self.rows.pop_back(); self.list.splice(len - 1..len, 0); }
-        VectorDiff::PopFront => { self.rows.pop_front(); self.list.splice(0..1, 0); }
-        VectorDiff::Truncate { length } => { self.rows.truncate(length); self.list.splice(length..len, 0); }
-        VectorDiff::Clear => { self.rows.clear(); self.list.reset(0); }
-        VectorDiff::Reset { values } => {
-            let n = values.len();
-            self.rows = values.into_iter().collect();
-            self.list.reset(n);
-        }
+        ListCall::Reset { count } => self.list.reset(count),
     }
 }
 ```
 
-After the batch, re-resolve the selection from its stable ID. Rows that
-carry a focus handle must always be spliced with `splice_focusable` so
-that a focused row keeps rendering when it scrolls off screen; the
-`Insert`/`Push*` arms above pass no handle because a new row has none
-yet.
+After the batch, pass the row IDs and the selected stable ID to the core
+and take the selection index it returns. Rows that carry a focus handle
+must always be spliced with `splice_focusable` so that a focused row
+keeps rendering when it scrolls off screen. Inserted rows have no handle
+yet, so the core answers `Splice` for them.
 
 ## Background work and timers
 
@@ -207,5 +198,7 @@ yet.
   `cx.spawn` to bring the result to the view.
 - Delays (which-key's show delay, coalescing announcements) are
   `cx.background_executor().timer(Duration)` awaited in a stored task.
-  Under `#[gpui::test]` these advance with
-  `cx.executor().advance_clock(d)`.
+  Waiting is async control flow and stays in `kyubi-ui`; what happens
+  when the timer fires (show the overlay, announce which text) is asked
+  of `kyubi-core` with the elapsed time as input (D15). Under
+  `#[gpui::test]` these advance with `cx.executor().advance_clock(d)`.

@@ -65,7 +65,9 @@ Import paths, checked in source:
 | `EncryptionSettings`, `BackupDownloadStrategy` | `matrix_sdk::encryption::` | `matrix-sdk/src/encryption/mod.rs` L265, L286 |
 | `CollectStrategy`, `DecryptionSettings`, `TrustRequirement` | `matrix_sdk_base::crypto::` only; matrix-sdk does not re-export them | `matrix-sdk/src/client/builder/mod.rs` L38 imports them this way |
 
-`kyubi-matrix` therefore needs a direct `matrix-sdk-base` dependency at
+For these types the
+[crate map](../../../../docs/architecture.md#crate-map) lists
+`matrix-sdk-base` as a direct dependency of `kyubi-matrix`. Keep it at
 the same version as `matrix-sdk`.
 
 Builder defaults (`ClientBuilder::new`,
@@ -82,7 +84,7 @@ Builder defaults (`ClientBuilder::new`,
 | Share history on invite | on (L181) | on (D12) | `with_enable_share_history_on_invite` L580 |
 | Event cache | on (L184) | on | `with_event_cache` L610 |
 | Threading | `Disabled` (L187) | `Enabled` when `features.threads` is on | `with_threading_support` L635 |
-| Media fetcher | `DefaultMediaFetcher` (L195) | proposed: kyubi's, authenticated only (SKILL.md gotcha 22) | `media_fetcher` L201 |
+| Media fetcher | `DefaultMediaFetcher` (L195) | proposed: kyubi's, authenticated only (SKILL.md gotcha 22; design open, [Q73](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)) | `media_fetcher` L201 |
 
 The recipient strategy, decryption settings and threading support exist
 only as builder inputs. Changing one means the actor drops the `Client`
@@ -96,7 +98,9 @@ event-cache and media stores under `cache` with the same config and key
 is run over it" (`matrix-sdk-sqlite/src/lib.rs` L207–214); `passphrase`
 runs the KDF on every open (L174). `with_low_memory_config` (L147) is
 kyubi's default for many accounts
-([accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#store-configuration-with-many-accounts)).
+([accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#store-configuration-with-many-accounts));
+its cost per account is unmeasured
+([Q33](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
 
 ## What the builder does on the network
 
@@ -115,25 +119,43 @@ kyubi's default for many accounts
    (`sliding_sync/client.rs` L169–179), surfaced as
    `ClientBuildError::SlidingSyncVersion` (builder L1004).
 
-Both requests go through the account's own HTTP client, so they obey its
-network policy.
+Both requests go through the HTTP client given to `http_client`
+(`discover_homeserver`, `homeserver_config.rs` L194–213), so they obey
+that client's network policy.
 
 **Login** uses `server_name_or_homeserver_url` and `Discover`. A
 `SlidingSyncVersion` error becomes the account's `Unsupported` state
 before the user types credentials
 ([accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#adding-an-account)).
+Discovery for a typed server name happens before the account exists, and
+it is a path in the
+[egress inventory](../../../../docs/privacy-and-security.md#egress-inventory)
+(D16). Its route is **proposed** in
+[privacy-and-security.md, Onboarding](../../../../docs/privacy-and-security.md#network-policies):
+
+- the user chooses the network policy first, and `kyubi-net` builds that
+  policy's client before `build()` is called;
+- discovery runs when the user submits the server name, never per
+  keystroke, because each partial domain is a different host;
+- under `tor` and `tor-external`, requests made before the account
+  exists use a throwaway slot, so a failed attempt is not linked to the
+  account created later;
+- once login succeeds, the actor rebuilds the `Client` with a
+  `kyubi-net` client on the account's own slot, restores the session it
+  just obtained, and the throwaway slot is removed;
+- the `m.identity_server`, `m.tile_server` and `m.integrations` keys in
+  the answer are never acted on automatically.
 
 **Restore at startup while offline** fails at step 2 if the recipe above
-is used unchanged. That is an open design point (see
-[open-questions.md](../../../../docs/open-questions.md)). One option,
-**proposed and not decided**: store the resolved homeserver URL and the
-selected `Version` in the account registry, rebuild with
+is used unchanged. How kyubi restores offline is open
+([Q71](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+One option, **proposed and not decided**: store the resolved homeserver
+URL and the selected `Version` in the account registry, rebuild with
 `homeserver_url(saved)` and `VersionBuilder::Stable` or `Unstable`,
 then, once online, compare with
 `client.available_sliding_sync_versions()` (`sliding_sync/client.rs`
 L194) and call `client.set_sliding_sync_version(..)` (`client/mod.rs`
-L825) or restart the actor. Do not implement it until the question is
-answered.
+L825) or restart the actor. Do not implement it until Q71 is answered.
 
 ## Sessions: login, persist, restore, refresh
 
@@ -148,9 +170,37 @@ the first call the SDK sends no display name at all.
 (`authentication/oauth/mod.rs` L941) returns a URL builder; finish with
 `finish_login(UrlOrQuery)` (L976). Then call
 `client.rename_device(device_id, name)` (`client/mod.rs` L3549) at once
-(D7, [Q12](../../../../docs/open-questions.md)). For Tor accounts the
-browser step leaves Tor; see
-[privacy-and-security.md](../../../../docs/privacy-and-security.md#login-without-leaving-tor).
+(D7,
+[Q12](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+The browser step is the one part of OAuth login that does not use the
+account's HTTP client: the system browser contacts the authorization
+server from the user's real address, outside any proxy. It is a path in
+the
+[egress inventory](../../../../docs/privacy-and-security.md#egress-inventory)
+(D16). For `tor` and `tor-external` accounts kyubi never opens the
+browser itself; it shows the URL to copy or scan and accepts the
+redirect URL pasted back into `finish_login` (**proposed**,
+[privacy-and-security.md](../../../../docs/privacy-and-security.md#login-without-leaving-tor)).
+
+`registration_data` is a `ClientRegistrationData` holding a
+`Raw<ClientMetadata>` (`oauth/mod.rs` L1891–1894; the `login` doc
+example converts the `Raw` with `.into()`, L923). Build the metadata
+with `ClientMetadata::new` (`authentication/oauth/registration.rs`
+L133), which leaves `logo_uri`, `policy_uri` and `tos_uri` as `None`
+(L143–145), set `client_name` to `kyubi`, and never assign `logo_uri`.
+MAS's consent page renders the logo as an `<img>` in the user's browser,
+so kyubi's project host would see every user's real address at login
+([research/privacy-fingerprinting.md](../../../../docs/research/privacy-fingerprinting.md#ip-leak-oauth-logo_uri-is-fetched-by-the-system-browser-outside-tor)).
+The no-`logo_uri` rule is **proposed** in
+[privacy-and-security.md, Login without leaving Tor](../../../../docs/privacy-and-security.md#login-without-leaving-tor),
+item 6. The full metadata, byte-identical across installs, is also
+**proposed**, in
+[privacy-and-security.md, OAuth client metadata](../../../../docs/privacy-and-security.md#oauth-client-metadata).
+
+Login with the OAuth device authorization grant (MSC4341) has no public
+API in 0.20: `request_device_authorization` is private and used only by
+QR login
+([Q64](../../../../docs/open-questions.md#waiting-on-upstream)).
 
 **Persist.** The SDK persists the crypto and state stores, not the
 tokens. The OAuth module docs say to "listen to session tokens changes
@@ -169,17 +219,18 @@ while let Ok(change) = changes.recv().await {
     match change {
         SessionChange::TokensRefreshed => keyring.store_session(&acct.id, client.session())?,
         SessionChange::UnknownToken(info) => {
-            // info.soft_logout decides SoftLoggedOut vs SignedOut (accounts-and-crypto.md#states)
-            self.publish_state(state_for_unknown_token(&info));
+            // info.soft_logout selects SoftLoggedOut or SignedOut (accounts-and-crypto.md#states).
+            // Under D15 that transition is a kyubi-core decision; the design does not place it yet.
+            // The actor passes the flag to the core and publishes the state it returns.
         }
     }
 }
 ```
 
 **Restore.** Build exactly as at login (but see the offline caveat
-above), then `client.restore_session(session)` (`client/mod.rs` L1848).
-It panics if a session was already restored or logged in, so the actor
-calls it once per `Client`.
+above, Q71), then `client.restore_session(session)` (`client/mod.rs`
+L1848). It panics if a session was already restored or logged in, so the
+actor calls it once per `Client`.
 
 ## Privacy defaults after every build
 
@@ -203,7 +254,10 @@ Receipts and typing have no client-wide switch. The actor passes
 `ReceiptType::ReadPrivate` to `Timeline::mark_as_read` unless
 `privacy.receipts.public` resolves true for (account, room), and never
 calls `Room::typing_notice` unless `privacy.typing.send` is on. Which
-account may send is a `kyubi-core` decision (D11, D15).
+account may send is a `kyubi-core` decision over the focus and the
+panel's context (D11, D15). The core returns one `acct-id` or none, and
+an actor sends only with that answer
+([accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#no-side-effects-across-accounts)).
 
 ## SyncService
 
@@ -235,10 +289,13 @@ once; `stop()` returns to `Idle`. Every account with offline mode on
 probes on the same schedule, so when the network comes back all of them
 resume within about a second of each other, which D11 treats as a
 linkage signal. Whether kyubi uses offline mode or restarts each actor
-after its own random delay is open (see
-[open-questions.md](../../../../docs/open-questions.md)).
+after its own random delay is open
+([Q72](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
 
 Each account's start is preceded by its random per-account delay (D11).
+`kyubi-core` computes the order and every delay from a seed the shell
+supplies; the actor only waits
+([accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#restoring-at-startup)).
 Never start several accounts' sync services in one loop without those
 delays.
 
@@ -271,16 +328,24 @@ controller.add_one_page();                                       // L440, when t
 - `set_room_subscriptions(&[..])` (L497) for rooms with an open panel,
   so their events arrive whatever the list window is.
 
-The merged room list across accounts is built in the UI from each
-account's stream; each row keeps its `acct-id`
+Each account's stream stays separate in `kyubi-matrix`, tagged with its
+`acct-id`. The merged list's order, the account filter and the folding
+of shared rooms are `kyubi-core` decisions over plain keys (`acct-id`,
+room ID, recency, unread counts), and `kyubi-ui` renders the order the
+core returns
 ([accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#the-merged-room-list)).
+The default for a room two accounts share is
+[Q16](../../../../docs/open-questions.md#for-the-user).
 Space filtering uses `new_filter_identifiers` over that account's
 `SpaceFilter.descendants`
 ([features-and-mscs.md](../../../../docs/features-and-mscs.md#spaces)).
 
 ## The send queue
 
-Every `Client` has a send queue, enabled at build (builder L745).
+Every `Client` has a send queue, enabled at build (builder L745). The
+actor's send path takes the send permit from `kyubi-core`'s send-as
+check by value, so nothing reaches the queue without that check
+([accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#never-sending-from-the-wrong-account)).
 
 - `room.send_queue()` (`send_queue/mod.rs` L514) gives a
   `RoomSendQueue`: `send(AnyMessageLikeEventContent)` (L665),
@@ -298,18 +363,58 @@ Every `Client` has a send queue, enabled at build (builder L745).
 
 ## Testing an actor against a mock homeserver
 
-matrix-sdk's `testing` feature provides
-`test_utils::mocks::MatrixMockServer`
-(`matrix-sdk/src/test_utils/mocks/mod.rs`): `new()` L198,
-`client_builder()` L224, `mock_versions()` L1192 (with
-`.with_versions(..)`, `.with_feature(..)`), `mock_sliding_sync()` L402,
-`mock_room_send()` L503, `mock_media_download()` L1676.
-`MockClientBuilder::on_builder(|b| ..)` (`test_utils/client.rs` L124)
-lets a test pass the builder through kyubi's own settings, including a
-`kyubi-net` client with policy `direct` (the mock server listens on
-loopback).
+**Status: proposed.** An actor test drives kyubi's real constructor,
+`kyubi_matrix::account::build_client`, pointed at matrix-sdk's
+`MatrixMockServer`. That way the test covers what ships: the `kyubi-net`
+HTTP client, the store recipe, the builder settings above and the
+session restore.
 
-Tests to keep, all `#[tokio::test]` in `kyubi-matrix`:
+matrix-sdk's `testing` feature (in `[dev-dependencies]` only) provides
+`test_utils::mocks::MatrixMockServer`
+(`matrix-sdk/src/test_utils/mocks/mod.rs`): `new()` L198, `uri()` L234,
+`mock_versions()` L1192 (with `.with_simplified_sliding_sync()` L4129,
+`.with_versions(..)` L4150, `.with_feature(..)` L4113),
+`mock_well_known()` L1238, `mock_login()` L1585, `mock_sliding_sync()`
+L402, `mock_room_send()` L503, `mock_media_download()` L1676.
+
+```rust
+// kyubi-matrix test (planned). Not compiled.
+#[tokio::test]
+async fn restored_account_reaches_syncing() {
+    let server = MatrixMockServer::new().await;
+    server.mock_versions().with_simplified_sliding_sync().ok().mount().await;
+    // An account record whose homeserver is server.uri() (http://127.0.0.1:port),
+    // network policy direct, a temporary data directory and a random store key.
+    let client = kyubi_matrix::account::build_client(/* that account */).await?;
+    client.restore_session(mock_matrix_session()).await?; // test_utils/client.rs L266
+    // drive the actor; assert on the requests the server saw
+}
+```
+
+- With `server_name_or_homeserver_url`, the `.well-known` request gets a
+  404 from the mock server and discovery falls through to `/versions` at
+  the same URL (`client/builder/homeserver_config.rs` L163–185), so
+  mounting `mock_versions()` is enough. Mount `mock_well_known()` only
+  to test delegation.
+- `mock_matrix_session()` carries the access token the mock endpoints
+  expect by default (`expect_default_access_token`).
+- `MatrixMockServer` serves plain HTTP on loopback, and
+  [privacy-and-security.md](../../../../docs/privacy-and-security.md#onion-homeservers)
+  accepts `http://` only for `.onion` hosts, through a `kyubi-core`
+  check. How tests pass that check is open
+  ([Q74](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+  Do not weaken the check itself to make a test pass.
+- `MockClientBuilder` (`server.client_builder()`, L224) is for tests of
+  SDK behaviour in isolation, such as checking what an SDK call sends
+  before kyubi relies on it. It builds with
+  `Client::builder().homeserver_url(..)`, retries off, preset server
+  versions, in-memory stores, no `.http_client(..)`, and a restored mock
+  session (`test_utils/client.rs` L41–56, L130–141). Passing kyubi's
+  settings through `on_builder` (L124) still skips `build_client`, so it
+  does not stand in for an actor test.
+
+Tests to keep, all `#[tokio::test]` in `kyubi-matrix`, through
+`build_client`:
 
 - A server without either MSC4186 flag yields the `Unsupported` state,
   from a `ClientBuildError::SlidingSyncVersion`.

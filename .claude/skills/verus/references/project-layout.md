@@ -33,7 +33,7 @@ exists yet; every path below is planned.
 
 | Crate | Workspace | Modules | Depends on |
 |---|---|---|---|
-| `kyubi-core` | root workspace, under `crates/` | `layout`, `settings`, `keyshare`, `ids`, `device_name`, `redact`, `trusted` | `vstd` only |
+| `kyubi-core` | root workspace, under `crates/` | `layout`, `settings`, `key_share`, `ids`, `device_name`, `redact`, `gate`, `send`, `notify`, `timing`, `appearance`, `trusted`, and a module for each further decision D15 places there | `vstd` only |
 | `kyubi-socks` | `tor/` (separate workspace, [D5](../../../../docs/architecture.md#decision-records)) | SOCKS5 subset parser, credential map, `trusted` | `vstd` only |
 
 Both are pure: synchronous, deterministic, no I/O, no async, no GPUI,
@@ -41,6 +41,14 @@ matrix-sdk, ruma, tokio or serde. Randomness arrives as a seed argument
 and time is never read
 ([verification.md, The two verified crates](../../../../docs/verification.md#the-two-verified-crates)).
 No other crate sets `verify = true`.
+
+`kyubi-core` is where logic goes by default
+([D15](../../../../docs/architecture.md#decision-records)). A new
+decision gets a module here, with a section and property IDs in
+verification.md, rather than a helper in the shell crate that needed it.
+The decisions already placed and those still waiting for a section are
+listed in
+[verification.md, Placement under D15](../../../../docs/verification.md#placement-under-d15).
 
 Commands for `kyubi-socks` run against the `tor/` workspace:
 `--manifest-path tor/Cargo.toml -p kyubi-socks`.
@@ -51,9 +59,10 @@ Commands for `kyubi-socks` run against the `tor/` workspace:
 impls, type invariants, lemmas named by property ID) are from
 [verification.md](../../../../docs/verification.md#verified-components)
 and [research/verus.md](../../../../docs/research/verus.md). The order
-and the `closed` default are this skill's proposal; verification.md's
-sketches write `open spec fn` and do not decide it. Each component
-module holds, in this order:
+and the `closed` default are this skill's proposal
+([Q32](../../../../docs/open-questions.md#for-the-user));
+verification.md's sketches write `open spec fn` and do not decide it.
+Each component module holds, in this order:
 
 1. **The spec model.** `spec fn`s over `Seq`, `Map`, `Set`, `int` and
    `nat` that define what the component means. Each carries a doc
@@ -66,7 +75,9 @@ module holds, in this order:
    well-formedness ([syntax.md, View](syntax.md#view-and-the--operator)
    and [Type invariants](syntax.md#type-invariants)).
 3. **The exec functions**, each `ensures` stated against the spec model
-   through `@`.
+   through `@`. A public exec function whose `ensures` is missing or
+   trivially true is a defect
+   ([verification.md, What counts as verified](../../../../docs/verification.md#what-counts-as-verified)).
 4. **The property lemmas**, named with the property ID
    (`lemma_lt3_split_adds_one_panel`), and private helper lemmas.
 
@@ -101,14 +112,18 @@ introduce either without a design change in verification.md.
   lives there and nowhere else. `--no-cheating` rejects them elsewhere.
 - Its expected content is nothing. An item added to it carries a comment
   naming the upstream API it describes, why `vstd` does not cover it,
-  and the test that exercises it, and it needs a second maintainer's
-  review.
+  and the test that exercises it. It needs the user's review, and the
+  commit that adds it says so
+  ([D15](../../../../docs/architecture.md#decision-records)).
 - Trusted code must be transitively closed within its crate: every local
   item it references must also be trusted ([tcb.md][tcb]). Untrusted
   code may reference trusted code freely.
 - `#[verus::trusted(spec)]` trusts only a function's interface, leaving
   its body checked ([tcb.md][tcb]). It is still a trusted item and still
   goes through review.
+- The trusted module is not a way around a hard proof. A function you
+  cannot prove stays in its component module with its real `ensures`,
+  failing, and is reported as an open item.
 - `vstd`'s own assumptions are trusted as a whole; `--no-cheating`
   exempts them
   ([verification.md, What kyubi trusts](../../../../docs/verification.md#what-kyubi-trusts)).
@@ -154,8 +169,9 @@ caller that nothing checks
     such a trait.
 
   So keep traits in the verified crates private, or give their methods
-  no specs. The check does not look at type invariants or tokens, which
-  rest on Rust privacy
+  no specs (proposed by this skill,
+  [Q32](../../../../docs/open-questions.md#for-the-user)). The check
+  does not look at type invariants or tokens, which rest on Rust privacy
   ([verification.md, API-safety check](../../../../docs/verification.md#api-safety-check)).
 
 ## Capability tokens
@@ -165,8 +181,9 @@ caller that nothing checks
 
 A permission the shell must hold before an effect is a value only the
 core can construct: `ShareGrant` for a key share in
-`kyubi-core::keyshare`, `Authorized` for a SOCKS connection in
-`kyubi-socks`. A token:
+`kyubi-core::key_share`, `SendPermit` for a message and `ReceiptPermit`
+for a receipt or typing notice in `kyubi-core::send`, and `Authorized`
+for a SOCKS connection in `kyubi-socks`. A token:
 
 - is a `pub struct` with private fields, so code outside the crate
   cannot build or alter one;
@@ -177,11 +194,11 @@ core can construct: `ShareGrant` for a key share in
   when it was issued, which Verus requires of every constructor
   ([reference-type-invariants.md][type-inv]).
 
-The effect code in the shell (`kyubi-matrix`'s key-export executor,
-`kyubi-tor`'s connect path) accepts only the token. The core can make a
-permission unforgeable; it cannot make the shell ask for one, so an
-integration test in the shell checks that the effect path takes the
-token
+The effect code in the shell (`kyubi-matrix`'s key-export executor and
+send paths, `kyubi-tor`'s connect path) accepts only the token. The core
+can make a permission unforgeable; it cannot make the shell ask for one,
+so an integration test in the shell checks that the effect path takes
+the token
 ([verification.md, Property tests in the shell](../../../../docs/verification.md#property-tests-in-the-shell)).
 
 ## Property tests live in the shell
@@ -230,6 +247,15 @@ Rules:
   and `is_vstd`, which are not read.
 - **`trusted_crates = ["vstd"]`** in each verified crate's metadata
   (proposed) makes cargo-verus compile `vstd` without re-verifying it.
+  Whether that saves meaningful time is part of
+  [Q51](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
+- **Edition and lints.** Whether a `verify = true` crate may use edition
+  2024 while `vstd` is 2021 is
+  [Q55](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
+  Whether the workspace lint table passes on code inside `verus!{}` is
+  [Q56](../../../../docs/open-questions.md#settled-by-a-test-or-prototype);
+  verified crates must inherit it, because Cargo forbids mixing
+  `[lints] workspace = true` with crate-level keys.
 - **`vstd` is pinned exactly**, `vstd = "=0.0.0-2026-11-22-0344"` for
   release `0.2026.11.22.1ce6a59` (read the current pin in
   [verification.md, Pins](../../../../docs/verification.md#pins)). Both
@@ -265,7 +291,7 @@ Flags on `verify`, `focus`, `build` and `check`:
 
 | Flag | Effect |
 |---|---|
-| `--fwd-verus-args-to all\|roots\|deps` | Which crates receive the arguments after `--`; default `all`, `roots` for `focus`. kyubi always uses `roots` (SKILL.md gotcha 5) |
+| `--fwd-verus-args-to all\|roots\|deps` | Which crates receive the arguments after `--`; default `all`, `roots` for `focus`. kyubi always uses `roots` (SKILL.md gotcha 6; [Q51](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)) |
 | `--check-toolchain` | Checks that the Verus and `vstd` versions match |
 | `--verify-trusted` | Verifies `trusted_crates` too |
 | `--override-verus-version V` | Overrides the version `verus --version` reports |
@@ -285,10 +311,10 @@ After `--`. From [`config.rs`][config-rs]; debugging flags are in
 
 | Flag | When |
 |---|---|
-| `--no-cheating` | Every gate and CI run. Rejects assumptions outside `#[verus::trusted]`, and also rejects the focus flags and `--is-vstd` |
+| `--no-cheating` | Every gate and CI run. Rejects assumptions outside `#[verus::trusted]`, and also rejects the focus flags and `--is-vstd`. It does not reject `#[verifier::external]` or code moved outside `verus!{}` (SKILL.md gotcha 1) |
 | `-V check-api-safety` | Every gate and CI run (marked experimental upstream) |
 | `--expand-errors` | Every iterate run |
-| `--verify-module M`, `--verify-function F` | Iterate runs only |
+| `--verify-module M`, `--verify-function F` | Iterate runs only, never with `--no-cheating` |
 | `--time` | CI, saved as an artifact |
 | `--rlimit` | Never raised (lowered to 1 only with `--profile`); per-function `#[verifier::rlimit(n)]`, `n <= 30` |
 
@@ -304,23 +330,27 @@ Linux x86_64 and Windows x86_64:
    `rust-toolchain.toml`, then run `cargo verus verify` with
    `--fwd-verus-args-to roots --check-toolchain` and
    `-- --no-cheating -V check-api-safety`, once for the root workspace
-   and once with `--manifest-path tor/Cargo.toml`.
+   and once with `--manifest-path tor/Cargo.toml`. Whether the root
+   workspace run covers the whole graph or narrows to `-p kyubi-core` is
+   [Q50](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
 2. **`verus-fmt`.** `cargo verus fmt --check` in both workspaces with
    verusfmt 0.7.4 on `PATH`.
 3. **`erasure`.** Plain `cargo build` and `cargo test` of both
    workspaces on the same toolchain with no Verus on `PATH`
-   ([Q13](../../../../docs/open-questions.md)).
+   ([Q13](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
 4. **`pins`.** Compare `rust-toolchain.toml`, both `vstd` pins, both
    lockfiles and the CI release name with the release's toolchain
    manifest.
 5. **`trust-audit`.** Grep both verified crates for `assume`, `admit`,
    `external_body`, `assume_specification`, `axiom`, `#[verus::trusted]`
-   and `cfg(verus_only)` outside their allowed places.
+   and `cfg(verus_only)` outside their allowed places. It cannot tell
+   whether deciding code was placed in a shell crate; review checks that
+   (SKILL.md, Reviewing a Verus diff).
 6. **`verus-times`.** Keep the `--time` output as an artifact.
 
 On Windows, run the cargo steps under PowerShell, or put the MSVC tools
 ahead of Git's `/usr/bin` on `PATH`, and print which `link` resolves
-first (SKILL.md gotcha 16).
+first (SKILL.md gotcha 17).
 
 ## Updating Verus
 

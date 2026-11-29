@@ -15,6 +15,8 @@ questions are numbered Q1, Q2, ... in
 | [configuration.md](configuration.md) | R7: scopes, profiles, condition blocks, the setting registry, the three file formats and lossless editing, validation, the settings UI |
 | [features-and-mscs.md](features-and-mscs.md) | R6: the feature-module system, gates, threads, spaces, the MSC roadmap |
 | [verification.md](verification.md) | R1: what Verus proves, about which components, and how proofs are kept healthy |
+| [verification-ledger.md](verification-ledger.md) | R8: the record of every verification attempt, its cost and where it stopped |
+| [testing-and-automation.md](testing-and-automation.md) | How agents test and drive kyubi: assurance layers for the unverified shell, end-to-end Matrix tests against a throwaway homeserver, the leak harness, and live automation of the running app through a dev-only MCP endpoint (D19) |
 | [dependencies.md](dependencies.md) | Toolchain, every planned dependency with version and date, rejected crates, supply-chain policy |
 | [open-questions.md](open-questions.md) | Every open question, with who can answer it |
 | [research/](research/) | The research records of 2026-11-28: [gpui](research/gpui.md), [verus](research/verus.md), [matrix-sdk](research/matrix-sdk.md), [tor-privacy](research/tor-privacy.md), [config](research/config.md), [prior-art](research/prior-art.md) |

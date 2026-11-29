@@ -5,11 +5,19 @@ that depends on an answer links here by ID instead of restating the
 question. When a question is answered, record the answer and its date
 here, update the documents that depended on it, and turn the answer into
 a decision record in [architecture.md](architecture.md#decision-records)
-if code will depend on it.
+if code will depend on it. IDs are never reused; an answered question
+keeps its number.
 
 Each entry says who can answer it: **user** (a choice only the project's
 owner makes), **test** (a prototype or measurement settles it), or
-**upstream** (it depends on another project's release or answer).
+**upstream** (it depends on another project's release or answer). The
+document in brackets at the end of an entry is the one that raised it.
+
+## Contents
+
+- [For the user](#for-the-user)
+- [Settled by a test or prototype](#settled-by-a-test-or-prototype)
+- [Waiting on upstream](#waiting-on-upstream)
 
 ## For the user
 
@@ -18,21 +26,144 @@ owner makes), **test** (a prototype or measurement settles it), or
   local account holds, for rooms both are in
   ([accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)).
   Another reading is one shared crypto identity or device across
-  accounts. Matrix does not allow that, because a device belongs to
+  accounts; Matrix does not allow that, because a device belongs to
   exactly one user. A third is sharing the local secret store and
   keyring unlock. Confirm the reading.
 - **Q2. Kyubi's licence.** Undecided. MIT/Apache-2.0 keeps the door open
   to vendoring permissive code and to downstream reuse. GPL-3.0-or-later
   would allow learning from, and eventually reusing, Zed's GPL crates
   and the GPL GPUI Matrix clients. Until it is chosen, D3 applies.
-- **Q3. Installing the toolchains on the development machine.** Rust
-  1.100.0 (rustup installs it on first use once `rust-toolchain.toml`
-  exists), the Verus release zip, and, on Windows, the MSVC C++ build
-  tools. Without the build tools no MSVC-target crate links. Installing
-  them needs the user's go-ahead.
+- **Q3. Installing tools on the development machine.** Rust 1.100.0
+  (rustup installs it on first use once `rust-toolchain.toml` exists),
+  the Verus release zip, on Windows the MSVC C++ build tools (without
+  them no MSVC-target crate links), and the development tools
+  cargo-deny, cargo-vet, cargo-nextest and verusfmt
+  ([dependencies.md](dependencies.md) has versions). Installing them
+  needs the user's go-ahead.
 - **Q5. Profiles per window or per account.** A window has one active
   profile in the current design. Should an account be able to name its
   own default profile when several accounts share a window?
+  [configuration.md]
+- **Q16. A room joined by two local accounts in the room list.** One
+  merged row with a chip per account, opening through the account last
+  used for it, or one row per (account, room) context?
+  [accounts-and-crypto.md]
+- **Q17. The default keymap preset.** Ship the vim-like preset (bare
+  keys such as `j`, `k`, `r`, `e`, `space`, `f` on non-text elements) as
+  the default, or a chord-only "standard" preset, with the other opt-in?
+  The design recommends the vim-like preset. [ui-and-keyboard.md]
+- **Q18. Namespace for kyubi's own Matrix identifiers.** The
+  settings-sync account-data type and its secret-storage name need a
+  reversed-domain namespace. The project has no domain, and `kyubi.dev`
+  belongs to an unrelated product, so `dev.kyubi.*` should not be used.
+  [configuration.md]
+- **Q19. Calls on proxy accounts.** MatrixRTC media over WebRTC bypasses
+  a user's HTTP proxy and reveals the real IP to the media server. The
+  design disables calls for `tor` and `tor-external` and defaults them
+  off with a warning for `proxy`. Is that right? [features-and-mscs.md]
+- **Q20. Accepted-but-unreleased MSCs in stable releases.** Which
+  modules for MSCs that passed FCP but are not in a released spec
+  version (polls with unstable identifiers, for example) ship enabled by
+  default, given the spec's advice that clients avoid unstable features
+  in stable releases? [features-and-mscs.md]
+- **Q21. The shape of a key-share opt-in.** Directional (A to B does not
+  imply B to A) or symmetric? The exact Tor rule (proposed: never share
+  if either account is marked isolated; if either uses `tor` or
+  `tor-external`, share only with an explicit per-pair linkability
+  acknowledgement)? Should a space-level opt-in cover a room only when
+  the room's `m.space.parent` and the space's `m.space.child` agree, or
+  only after the user confirms the binding locally, since a space admin
+  can attach any room? [verification.md, accounts-and-crypto.md]
+- **Q22. Identifiers at rest in plain text.** `accounts.json` names
+  homeservers, account settings files key room and space tables by ID
+  (pre-v12 room IDs contain server names), and `session/windows.json`
+  names contexts. Encrypt them, key them by opaque IDs, or accept plain
+  text, perhaps only outside the built-in "private" profile?
+  [privacy-and-security.md, configuration.md, ui-and-keyboard.md]
+- **Q23. Account-wide settings across windows with different profiles.**
+  Settings whose effect is per account (presence, notification delivery,
+  notification content) skip the profile layer, so one account has one
+  value. Should a profile such as "private" be able to tighten them
+  process-wide, for example by taking the safest value across all open
+  windows' profiles? [configuration.md]
+- **Q24. A workspace with no panels.** The layout tree's invariant
+  requires at least one panel, so closing the last panel is refused.
+  Should an explicitly empty workspace be allowed instead?
+  [verification.md]
+- **Q25. What the log redactor redacts.** Which categories (user IDs,
+  room IDs, aliases, event IDs, `mxc` URIs, server names, bearer tokens,
+  `access_token` query values, others), which placeholders, and is the
+  no-residue property (redacted output contains no further match)
+  required? [verification.md]
+- **Q26. Formatting for core types.** The orphan rule stops a shell
+  crate implementing `Display` or `Debug` for a `kyubi-core` type. May
+  `kyubi-core` hold a small formatting module outside `verus!`, or must
+  every core value be mapped into a shell type to be printed? [rust
+  skill, verification.md]
+- **Q27. Where the tracing filter comes from.** A setting, `RUST_LOG`,
+  or both, given that no filter may disable the redactor? [rust skill]
+- **Q28. Windows platform calls.** Which binding crate (`windows` or
+  `windows-sys`) wraps `WerAddExcludedApplication`,
+  `SetWindowDisplayAffinity`, owner-only directory ACLs and clipboard
+  formats for secrets, and which kyubi crate creates the data
+  directories and carries the ACL code? [rust skill,
+  privacy-and-security.md]
+- **Q29. NASM for `aws-lc-sys` on Windows.** Install NASM (needs
+  approval) or build with upstream's checked-in prebuilt NASM objects,
+  which puts upstream-built binaries in the build? [dependencies.md]
+- **Q30. Pluggable transports.** Which transport binaries
+  (lyrebird/obfs4, snowflake) could kyubi bundle per platform, under
+  which licences? The first release ships none and asks for paths.
+  [privacy-and-security.md]
+- **Q31. The space order behind the primary-parent tie-break.** Kyubi's
+  own local order per account, or a synced ordering such as MSC3230 (not
+  yet checked)? [configuration.md]
+- **Q32. Verification conventions proposed by the verus skill.** Adopt
+  as rules: `loop_isolation` left at its default; never
+  `exec_allows_no_decreases_clause` or
+  `deprecated_postcondition_mut_ref_style`; module order (spec model,
+  exec types with `View` and type invariant, exec functions, property
+  lemmas); public spec functions closed unless other modules must unfold
+  them; no public traits with specs in verified crates (API-safety
+  checking rejects them)? If so, they move into
+  [verification.md](verification.md). [verus skill]
+- **Q67. How far D15 reaches.** *Answered by the user, 2026-11-29:* as
+  far as Verus can express. Kyubi is itself the experiment in how far
+  AI-written, Verus-verified code reaches in a practical application, so
+  D15 is never narrowed to save effort. Verification also pushes into
+  verified islands in the shell, and every attempt is recorded in
+  [verification-ledger.md](verification-ledger.md). Recorded as R8 and
+  D18 in [architecture.md](architecture.md#decision-records).
+- **Q68. Never publishing the timezone.** Make "`m.tz` is never
+  published" a fixed rule with no setting, instead of a privacy setting
+  whose default is off? [privacy-and-security.md]
+- **Q69. Blend in or name ourselves.** Send matrix-rust-sdk's default
+  User-Agent and no device display name, so kyubi users look like the
+  larger population of matrix-rust-sdk clients, or send `kyubi` for both
+  (D7)? The first gives a bigger anonymity set; the second lets server
+  admins tell users apart. [research/privacy-fingerprinting.md]
+- **Q70. What a failed history share does to an invite.** When MSC4268
+  sharing fails and aborts an invite, does kyubi offer only a retry, or
+  also an invite without history? [matrix-sdk skill]
+- **Q81.** Which local homeserver runtime on the Windows development
+  machine: Docker Desktop (a system-wide install) or a static tuwunel or
+  continuwuity binary in WSL2? And may the OS-level leak tier change
+  audit and firewall policy there? [testing-and-automation.md]
+- **Q82.** Process split for the automation endpoint: option A (in-app
+  socket server plus a `kyubi-mcp` stdio bridge, which adds `kyubi-mcp`
+  and a protocol-types crate) or option B (MCP over loopback HTTP inside
+  the app, one crate)? [testing-and-automation.md]
+- **Q83.** A data-root override for `kyubi` (a flag or environment
+  variable that points configuration, data and cache at one directory),
+  needed for isolated automation and leak runs, and the condition under
+  which kyubi selects the fixture credential store and reads the harness
+  file. Its name and whether release builds keep it.
+  [testing-and-automation.md]
+- **Q84.** Adopt Kani as a Linux-only nightly job, given that its
+  install guide lists no Windows build? [testing-and-automation.md]
+- **Q85.** Should live automation sessions that synthesize OS keystrokes
+  run only in a separate Windows session (VM, Windows Sandbox or a
+  second user), and is one available? [testing-and-automation.md]
 
 ## Settled by a test or prototype
 
@@ -45,13 +176,20 @@ owner makes), **test** (a prototype or measurement settles it), or
   Conduit. Is a `/v3/sync` fallback worth its cost? Until then, D13.
 - **Q8. Lossless YAML editing.** Does `yaml-edit` 0.3.x round-trip
   comments under set and remove on nested mappings, flow style and
-  anchors? A property test decides whether YAML is editable from the UI
-  or read-only there (D9).
-- **Q9. Imported keys and server-side backup.** Do sessions copied into
-  account B get uploaded to B's key backup (`backed_up = false` on
-  import)? If so, B's homeserver learns session IDs that A's homeserver
-  also holds, which may link the accounts. Can backup of imported
-  sessions be suppressed?
+  anchors? Do `serde-saphyr` (the reader) and `yaml-edit` (the editor)
+  agree on every scalar and key, including YAML 1.1 versus 1.2 typing of
+  bare `on`/`off`/`yes`/`no`, keys containing dots, aliases and merge
+  keys? A property test decides whether YAML is editable from the UI or
+  read-only there (D9).
+- **Q9. Imported keys and server-side backup.**
+  *Partly answered from source, 2026-11-28, untested:*
+  `Client::import_room_keys` passes no backup version, so imported
+  sessions stay `backed_up = false`, and it then calls
+  `backups().maybe_trigger_backup()`. Imported sessions are therefore
+  uploaded to the target's backup whenever backups are enabled, and B's
+  homeserver learns session IDs that A's homeserver also holds. Still
+  open: confirm against a server, and find a way to suppress backup of
+  imported sessions. [accounts-and-crypto.md]
 - **Q10. Imported keys under strict trust.** With
   `TrustRequirement::CrossSignedOrLegacy`, do file-imported sessions
   still decrypt after sender-data recalculation? An integration test
@@ -69,6 +207,234 @@ owner makes), **test** (a prototype or measurement settles it), or
 - **Q14. Onion homeservers.** Do matrix-sdk discovery and login work end
   to end against an `http://….onion` homeserver through the SOCKS
   bridge?
+- **Q33. Memory per account.** What do memory, file handles and SQLite
+  connections cost per account with
+  `SqliteStoreConfig::with_low_memory_config` versus the default (four
+  stores per account, each pooling up to `max(2, physical_cpus * 4)`
+  connections)? At what account count does the default become a problem?
+  [accounts-and-crypto.md]
+- **Q34. Re-decryption after a key import.** After `import_room_keys`
+  into account B, does the event cache's redecryptor re-decrypt
+  undecryptable events in B's open timelines without a reload, and are
+  older events decrypted on back-pagination? [accounts-and-crypto.md]
+- **Q35. arti guard sharing.** Do `isolated_client()` handles share one
+  guard set, as the design assumes? Confirm in the `tor-circmgr` and
+  `tor-guardmgr` source. [privacy-and-security.md]
+- **Q36. OAuth through Tor Browser.** Does a loopback redirect URI reach
+  kyubi when the user opens the authorization URL in Tor Browser, or
+  must Tor accounts always paste the redirect URL back?
+  [privacy-and-security.md]
+- **Q37. Sessions in Windows Credential Manager.** Does a serialized
+  `MatrixSession` or `OAuthSession` fit the 2,560-byte credential blob,
+  and does `windows-native-keyring-store` 1.1.0 handle larger secrets?
+  The design falls back to `session.enc` if not.
+  [privacy-and-security.md]
+- **Q38. Crash dumps on Windows.** Does
+  `WerAddExcludedApplication(exe, FALSE)` also suppress WER LocalDumps
+  an administrator configured? [privacy-and-security.md]
+- **Q39. Native window handles in the pinned GPUI.** Does `gpui-pre`
+  0.3.14 implement `raw_window_handle::HasWindowHandle` for `Window`, so
+  kyubi can call `SetWindowDisplayAffinity` and set
+  `NSWindow.sharingType`? [privacy-and-security.md]
+- **Q40. Clipboard formats in the pinned GPUI.** Can `gpui-pre` 0.3.14's
+  clipboard write custom formats (Windows registered formats,
+  `org.nspasteboard.ConcealedType`, `x-kde-passwordManagerHint`)? If
+  not, secret copies need platform clipboard code in `kyubi-ui`.
+  [privacy-and-security.md]
+- **Q41. Timeouts with a custom HTTP client.** When matrix-sdk 0.20 gets
+  a `reqwest::Client` through `http_client()`, do `RequestConfig`
+  timeouts still apply per request, or must every timeout be set on the
+  reqwest builder? Tor needs longer connect timeouts.
+  *Partly answered from source, 2026-11-28, untested:*
+  `RequestConfig::timeout` applies per request to a custom client,
+  `read_timeout` reaches only clients the SDK builds itself, and media
+  downloads use `Duration::MAX`. [privacy-and-security.md]
+- **Q42. Does gpui-component fetch URLs?** Does `gpui-component` 0.11
+  call `App::set_http_client` or `Application::with_http_client`, or
+  fetch URLs itself (for example in its Markdown or HTML renderer)?
+  Kyubi relies on GPUI's HTTP client staying `NullHttpClient`.
+  [privacy-and-security.md]
+- **Q43. Multi-stroke edge cases.** On macOS and Linux, do ctrl-letter
+  keystrokes carry a `key_char` that would arm GPUI's 1 s pending-input
+  timeout inside text inputs? When escape is pressed during a pending
+  sequence, does GPUI deliver escape to the focused element afterwards?
+  [ui-and-keyboard.md]
+- **Q44. Composer overrides.** Do the composer's overrides of gpui-base
+  `Input`'s enter, escape, up and tab, and parenthesized predicates such
+  as `(Composer && empty) > Input`, parse and work without breaking IME
+  composition or the input's own menus? [ui-and-keyboard.md]
+- **Q45. Layout-dependent keys.** Do bindings written as `?`, `<`, `>`,
+  `+`, `:` and `alt-1..9` match as intended on non-US keyboard layouts
+  and on macOS (where Option-digit types a character)?
+  [ui-and-keyboard.md]
+- **Q46. Relative `$schema` paths.** Do editors (VS Code's JSON language
+  service in particular) resolve a relative `"$schema"` path in a JSONC
+  file from the file's own location? Kyubi writes relative paths so no
+  file carries an absolute path containing a username.
+  [configuration.md]
+- **Q47. Reopening a timeline after a gate change.** When a gate change
+  alters a timeline's composed event filter, what does reopening it cost
+  (re-pagination, event-cache reads), and can the scroll position be
+  restored by event ID? Measure with a large room.
+  [features-and-mscs.md]
+- **Q48. Raw JSON of encrypted items.** For an item that arrived
+  encrypted, does `original_json()` / `latest_json()` return the
+  decrypted event that module renderers need, or the `m.room.encrypted`
+  envelope? [features-and-mscs.md]
+- **Q49. Reactions on custom-type items.** Does matrix-sdk-ui 0.20
+  aggregate `m.reaction` onto `MsgLikeKind::Other` items, or must
+  modules aggregate reactions themselves? [features-and-mscs.md]
+- **Q50. Verifying through the whole graph.** Does `cargo verus verify`
+  (and `cargo verus build`) work through the root workspace graph, GPUI
+  and matrix-sdk included, in acceptable CI time, or should verification
+  narrow to `-p kyubi-core`? Which build produces release binaries:
+  `cargo verus build --release` or plain `cargo build --release`?
+  [verification.md]
+- **Q51. `--no-cheating` and vstd.** Does
+  `cargo verus verify -- --no-cheating` fail on vstd, because
+  cargo-verus forwards arguments to every verified package and
+  `rust_verify` rejects `--is-vstd` with `--no-cheating`? Does
+  `--fwd-verus-args-to roots` avoid it, and does
+  `trusted_crates = ["vstd"]` save meaningful time? Read from source,
+  not yet run. [verification.md]
+- **Q52. The first Windows build.** Does the vendored `gpui_tokio`
+  compile against `gpui-pre` 0.3.14 and `gpui-pre-util` with only the
+  renames? Settle it with the first MSVC build of the whole graph
+  (bundled SQLite, aws-lc-rs) and the feature-unification audits: no
+  reqwest system proxy, one GPUI, one TLS provider. [dependencies.md]
+- **Q53. `inventory` under `forbid(unsafe_code)`.** `inventory::submit!`
+  expands an unsafe block, an `unsafe extern "C"` function and
+  `link_section` statics into the calling crate. Does a crate that uses
+  it compile under `#![forbid(unsafe_code)]` on Rust 1.100.0? If not,
+  the unsafe policy needs a reasoned exception for macro-generated
+  registration. [rust skill]
+- **Q54. `disallowed-methods` across the workspace.** How does clippy
+  treat a disallowed path such as `reqwest::Client::builder` in a crate
+  that does not depend on reqwest: error, warning, or silence? Settle it
+  with a canary that proves the lint fires outside `kyubi-net`. [rust
+  skill]
+- **Q55. The edition of verified crates.** `vstd` is edition 2021, while
+  the rest of the graph is 2024. Does a `verify = true` crate in edition
+  2024 verify and build under cargo-verus on the pinned release? [rust
+  skill]
+- **Q56. Workspace lints on verified crates.** Does the workspace lint
+  table (clippy `all` and `pedantic`, the restriction lints,
+  `unexpected_cfgs` for `verus_only`) pass on a crate whose code is
+  inside `verus!`? Verified crates must inherit it, because Cargo
+  forbids mixing `[lints] workspace = true` with crate-level keys. [rust
+  skill]
+- **Q57. Build-script allowlist.** Should `deny.toml` adopt cargo-deny's
+  `[bans.build]` allowlist of crates permitted to run build scripts?
+  Decide once the first lockfile shows them. [rust skill]
+- **Q58. Testing the appearance glue.**
+  `TestWindow::simulate_appearance_change` is not reachable from
+  downstream crates in `gpui-pre` 0.3.14. The design moves the decision
+  into `kyubi-core` and tests the workspace method directly, which
+  leaves one line of glue to an upstream change or a manual check per
+  OS. Is there a better seam? [gpui skill]
+- **Q59. Lifetime of decrypted images in GPUI.** Images handed over as
+  `ImageSource::Image` go into the app's asset cache keyed by a hash of
+  their bytes, with no eviction tied to view release. Does
+  `Image::remove_asset`, or `ImageSource::Render` plus
+  `App::drop_image`, actually free decoded data and textures when a
+  panel closes? [gpui skill]
+- **Q60. Restoring component default bindings.** After
+  `App::clear_key_bindings`, how are gpui-component's and gpui-base's
+  own default bindings restored when their init functions are
+  crate-private? The proposal (snapshot the bindings right after
+  `gpui_component::init` and re-add them first on every keymap rebuild)
+  is untried. [gpui skill]
+- **Q71. Restoring an account offline.** `ClientBuilder::build()` with
+  sliding-sync discovery needs the network. How does an account restore
+  and show its cached rooms while offline? [matrix-sdk skill]
+- **Q72. Offline mode versus staggered restarts.** `SyncService` offline
+  mode probes and brings every account back within about a second, which
+  defeats D11's independent delays. Use it, or restart each account
+  actor after its own random delay? [matrix-sdk skill]
+- **Q73. An authenticated-only media fetcher.** How is the media fetcher
+  built so it can never fall back to unauthenticated media endpoints,
+  and how are its caches keyed per account? [matrix-sdk skill,
+  privacy-and-security.md]
+- **Q74. Loopback homeservers in tests.** The accepted homeserver URLs
+  allow `http://` only for `.onion` hosts, but matrix-sdk's
+  `MatrixMockServer` and local test homeservers serve plain HTTP on
+  loopback. How do tests pass without weakening the production rule?
+  [matrix-sdk skill]
+- **Q75. gpui-base's test support.** Is gpui-base's `test_support`
+  module (and gpui-kit's query helpers) suitable for kyubi's
+  accessibility assertions under `gpui-pre`? [gpui skill]
+- **Q76. Revocation checks outside the proxy.** On Windows, and possibly
+  macOS, the platform certificate verifier can fetch CRLs or OCSP
+  responses itself, outside the account's proxy and outside Tor. Does
+  it, and should Tor and proxy accounts use a bundled root store without
+  OS revocation fetching? [research/privacy-third-party-egress.md]
+- **Q77. WebRTC with relay-only ICE.** With `ice_transport_type` relay,
+  does libwebrtc still open TURN allocations on every interface,
+  exposing the ISP address under split tunnelling? Does forced relay
+  work against LiveKit's built-in TURN?
+  [research/privacy-third-party-egress.md]
+- **Q78. IME and on-screen keyboard cloud suggestions.** Do Windows IME
+  cloud suggestions or touch-keyboard prediction send composer text off
+  the machine, and can a GPUI input opt out?
+  [research/privacy-third-party-egress.md]
+- **Q79. The rustls extension order seed.** Is rustls's ClientHello
+  extension order seeded per connection or per client configuration? If
+  per configuration, a stable order could link an account's
+  reconnections across Tor circuits.
+  [research/privacy-fingerprinting.md]
+- **Q86.** Does `Window::render_to_image()` work on a live Windows
+  window, including hidden, minimized, occluded and rescaled windows,
+  and on macOS? [testing-and-automation.md]
+- **Q87.** Can GPUI's AccessKit tree be activated deterministically for
+  the in-app endpoint, for example by an in-process `WM_GETOBJECT` on
+  Windows or by setting `org.a11y.Status.IsEnabled` on Linux, or does it
+  need an external client, or an upstream test-support switch (a
+  `[patch]` is awkward under gpui-component's exact pin,
+  [Q4](#settled-by-a-test-or-prototype))? [testing-and-automation.md]
+- **Q88.** On Windows 11, does a fresh kyubi window expose a populated
+  UIA tree with the expected AutomationIds to xa11y without switching
+  windows, and do Invoke and `ValuePattern.SetValue` reach `on_click`
+  and gpui-component's Input? [testing-and-automation.md]
+- **Q89.** Does Xvfb with `at-spi-bus-launcher` and `IsEnabled = true`
+  activate `accesskit_unix` without Orca, so the AT-SPI smoke test can
+  run on a stock GitHub runner? [testing-and-automation.md]
+- **Q90.** Do GitHub's Windows runners allow `auditpol` and firewall
+  changes, and do Filtering Platform events 5156 and 5157 record
+  loopback connections? [testing-and-automation.md]
+- **Q91.** Can matrix-sdk 0.20 register through the registration-token
+  UIAA stage against tuwunel v2.1.0 and continuwuity v26.9.4 without
+  custom code? [testing-and-automation.md]
+- **Q92.** Is Synapse v1.166.0 with matrix-sdk 0.20 stable enough to be
+  the default T1a server, given upstream tests v1.117 and v1.151?
+  [testing-and-automation.md]
+- **Q93.** Which MCP revision do current Claude Code and Codex clients
+  negotiate with an rmcp 3.12 stdio server? [testing-and-automation.md]
+- **Q94.** Does cargo-fuzz work on Windows with MSVC AddressSanitizer on
+  the pinned nightly, as the Rust Fuzz Book describes and the cargo-fuzz
+  README denies? [testing-and-automation.md]
+- **Q95.** Can the Matrix proxy for coding agents be pointed at the
+  local harness homeserver with throwaway accounts?
+  [testing-and-automation.md]
+- **Q96.** Does enabling GPUI's `test-support` in an automation build
+  change runtime behaviour on Windows beyond the extra dependencies?
+  [testing-and-automation.md]
+- **Q97.** How should the real MAS login page be driven in the nightly
+  T2 test: a headless browser limited to the MAS page, or an HTTP client
+  posting the form? [testing-and-automation.md]
+- **Q98.** How is real IME composition (CJK input) tested, given that
+  `dispatch_keystroke` simulates IME? [testing-and-automation.md]
+- **Q99.** Can a client built through kyubi's `build_client` take part
+  in matrix-sdk 0.20's encryption mocks by restoring the session token
+  that `client_builder_for_crypto_end_to_end` registered, so the T0 E2EE
+  scenarios also run through kyubi's own constructor?
+  [testing-and-automation.md]
+- **Q100.** Does GPUI's wgpu renderer present a live window under Xvfb
+  with Mesa lavapipe on a GitHub runner, so T1b and the Linux automation
+  smoke test can run there? [testing-and-automation.md]
+- **Q101.** Does interprocess 2.4.10 expose the peer's credentials
+  (`SO_PEERCRED`, `getpeereid`, the named-pipe client's process ID and
+  SID) without `unsafe`, or does the peer-credential check need a small
+  crate that is allowed `unsafe` code? [testing-and-automation.md]
 
 ## Waiting on upstream
 
@@ -79,6 +445,35 @@ owner makes), **test** (a prototype or measurement settles it), or
   closed.
 - **Q15. An in-memory room-key export and import API.** matrix-sdk
   exposes only file-based `export_room_keys` and `import_room_keys` on
-  `Client`. The `OlmMachine` is `pub(crate)`. An upstream API for
+  `Client`; the `OlmMachine` is `pub(crate)`. An upstream API for
   store-to-store export, or a public "share history now" for MSC4268,
   would remove the temporary file from key sharing.
+- **Q61. Forgetting imported sessions.** matrix-sdk 0.20 has no public
+  API to delete an inbound group session, so turning a key share off
+  cannot revoke keys already copied. [accounts-and-crypto.md]
+- **Q62. High-contrast detection.** Neither `gpui-pre` 0.3.14 nor
+  gpui-component 0.11 reads the OS high-contrast setting. Read it in
+  kyubi per platform, get it added upstream, or keep high contrast as a
+  user-chosen theme only? [ui-and-keyboard.md]
+- **Q63. Stable poll aggregation.** matrix-sdk-ui 0.20 aggregates only
+  `org.matrix.msc3381.poll.*`; stable `m.poll.start` becomes
+  `MsgLikeKind::Other`. Until it aggregates stable polls, the polls
+  module sends unstable identifiers and aggregates stable responses
+  itself. [features-and-mscs.md]
+- **Q64. Device authorization grant.** matrix-sdk 0.20 has no public API
+  to log in with the OAuth device authorization grant (MSC4341, spec
+  v1.18); `request_device_authorization` is private and used only by QR
+  login. [features-and-mscs.md]
+- **Q65. MatrixRTC event types in ruma.** ruma-events 0.36 has only
+  `m.rtc.notification` and `m.rtc.decline`, so a calls module defines
+  its own `EventContent` types until ruma adds `m.rtc.member`,
+  `m.rtc.slot` and `m.rtc.encryption_key`. [features-and-mscs.md]
+- **Q66. `LiveRegion` in a pinned gpui-component.** It exists on
+  gpui-kit main but not in gpui-component 0.11.0 or gpui-base 0.11.0.
+  Until a pinned release has it, kyubi carries its own announcer built
+  on `Element::a11y_role` and `write_a11y_info`. [ui-and-keyboard.md,
+  gpui skill]
+- **Q80. LiveKit's client fields.** LiveKit's signalling sends the OS,
+  OS version and device model. Will upstream accept a way to suppress
+  them, or must kyubi fork its signalling crate?
+  [research/privacy-third-party-egress.md]

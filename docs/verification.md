@@ -24,18 +24,29 @@ Sketches show the shape of a spec; the syntax must be checked against
 - [Summary](#summary)
 - [Why Verus](#why-verus)
 - [Verified core, unverified shell](#verified-core-unverified-shell)
+- [Placement under D15](#placement-under-d15)
 - [Toolchain and pinning](#toolchain-and-pinning)
 - [Crate configuration](#crate-configuration)
 - [Trusted computing base](#trusted-computing-base)
 - [Verified components](#verified-components)
-  - [1. Layout tree](#1-layout-tree)
+  - [1. Workspace and layout tree](#1-workspace-and-layout-tree)
   - [2. Settings resolver](#2-settings-resolver)
   - [3. Key-share policy](#3-key-share-policy)
   - [4. Matrix identifier and URI parsers](#4-matrix-identifier-and-uri-parsers)
   - [5. Device-name generator](#5-device-name-generator)
   - [6. Log redactor](#6-log-redactor)
   - [7. kyubi-socks](#7-kyubi-socks)
+  - [8. Gate evaluation](#8-gate-evaluation)
+  - [9. Sending-account checks](#9-sending-account-checks)
+  - [10. Notification decision](#10-notification-decision)
+  - [11. Timing schedule](#11-timing-schedule)
+  - [12. Appearance resolution](#12-appearance-resolution)
+  - [13. Network decisions](#13-network-decisions)
+  - [14. Room list](#14-room-list)
+  - [15. Keyboard tools](#15-keyboard-tools)
+  - [16. Rich-text sanitizer](#16-rich-text-sanitizer)
 - [Order of work](#order-of-work)
+- [Pilot and exit criteria](#pilot-and-exit-criteria)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
 - [Proof maintenance](#proof-maintenance)
@@ -51,18 +62,32 @@ its answers as decisions.
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Layout tree | `kyubi-core::layout` | LT-0 to LT-12 | Every edit keeps the tree well formed and loses no panel ([D8](architecture.md#decision-records)) |
-| 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-10 | Room and space state cannot change a setting whose max scope is broader ([D9](architecture.md#decision-records)) |
-| 3 | Key-share policy | `kyubi-core::keyshare` | KS-0 to KS-10 | Keys move only between local, confirmed, joined, opted-in accounts, and only `shared_history` sessions ([D12](architecture.md#decision-records)) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-37 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)) |
+| 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-20 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, and derived policy values only tighten ([D9](architecture.md#decision-records)) |
+| 3 | Key-share policy | `kyubi-core::key_share` | KS-0 to KS-16 (KS-6 retired) | Keys move only between registered, joined, opted-in accounts, only `shared_history` sessions of the permit's room, and the import is checked against the export ([D12](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-11 | Accepted exactly when the spec grammar holds; round-trip |
-| 5 | Device-name generator | `kyubi-core::device_name` | DN-1 to DN-5 | Output drawn only from fixed word lists and alphabet ([D7](architecture.md#decision-records)) |
-| 6 | Log redactor | `kyubi-core::redact` | LR-1 to LR-6 | Every matched identifier or secret replaced; bounded output |
+| 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-8 | Generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D7](architecture.md#decision-records)) |
+| 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | Every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-8 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
+| 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-7 | A feature module is active only when all four checks pass ([D10](architecture.md#decision-records)) |
+| 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-8 | Receipts and typing notices come only from the focused panel's account; a message is sent only by the account bound to its context ([D11](architecture.md#decision-records)) |
+| 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-8 | A notification is shown only when the resolved settings allow it, and reveals no more than they allow |
+| 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-8 | Every delay stays within its bounds, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
+| 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
+| 13 | Network decisions | `kyubi-core::network` | EG-1 to EG-10, NP-1 to NP-7, RS-1 to RS-6 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on; only accepted URLs and policies; the Tor helper restarts by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
+| 14 | Room list | `kyubi-core::room_list` | RL-1 to RL-8 | The merged order, the account filter and the folding of shared rooms show every matching context exactly once, and open through an account joined to the room |
+| 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-8 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target |
+| 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 
-CI runs `cargo verus verify` with `--no-cheating` and the API-safety
-check on both workspaces, checks formatting with verusfmt, and builds
-and tests both workspaces with plain `cargo` on the same toolchain to
-prove ghost erasure.
+Components 8 to 16 are decisions that
+[D15](architecture.md#decision-records) moves into the core
+([Placement under D15](#placement-under-d15)). Their module names are
+proposed.
+
+CI runs `cargo verus verify` unfocused, with `--no-cheating` and the
+API-safety check, on both workspaces. It checks formatting with
+verusfmt, and it builds and tests both workspaces with plain `cargo` on
+the same toolchain to prove ghost erasure.
 
 ## Why Verus
 
@@ -83,7 +108,8 @@ input. Verus fits this shape for four reasons.
   thousand lines of exec code at proof-to-code ratios between 2.9 and
   13.3, most in under a minute on 8 cores
   ([Expected scale](#expected-scale)). kyubi's core is estimated at
-  2,400 to 3,800 lines of exec code.
+  about 4,900 to 8,000 lines of exec code for the sixteen components
+  specified here.
 - **It confines assumptions.** `--no-cheating` rejects `assume`,
   `admit`, `external_body` and `assume_specification` outside code
   marked `#[verus::trusted]` ([tcb.md][tcb]). That makes the trusted
@@ -101,11 +127,15 @@ workspace to that toolchain.
 first boundary in
 [Shape of the system](architecture.md#shape-of-the-system)).
 
-- **`kyubi-core`** holds the layout tree, the settings resolver, the
-  key-share policy, the Matrix identifier and URI parsers, the
-  device-name generator and the log redactor. It is synchronous and
-  deterministic, does no I/O, and depends on `vstd` only: no GPUI,
-  matrix-sdk, ruma, tokio or serde.
+- **`kyubi-core`** holds the workspace and its layout trees, the
+  settings resolver, gate evaluation, the key-share policy, the Matrix
+  identifier and URI parsers, the device-name generator and typed-name
+  checker, the log redactor's span finder, the egress decision, and
+  every other decision D15 places there (components 8 to 16 below, and
+  those listed under
+  [Decisions without a section yet](#decisions-without-a-section-yet)).
+  It is synchronous and deterministic, does no I/O, and depends on
+  `vstd` only: no GPUI, matrix-sdk, ruma, tokio or serde.
 - **`kyubi-socks`** lives in the `tor/` workspace
   ([D5](architecture.md#decision-records)) and holds the SOCKS5 subset
   parser and the credential-to-account map used by `kyubi-tor`. It also
@@ -121,16 +151,18 @@ flowchart LR
         settings["kyubi-settings<br/>files, schema, serde"]
         matrix["kyubi-matrix<br/>matrix-sdk actors"]
         tor["kyubi-tor<br/>arti, tokio I/O"]
+        net["kyubi-net<br/>reqwest, Tor supervisor"]
     end
     subgraph verified["verified (Verus)"]
-        core["kyubi-core<br/>layout, resolver, key-share policy,<br/>ids, device names, redactor"]
+        core["kyubi-core<br/>workspace, resolver, gates, key-share policy,<br/>ids, device names, redactor spans, egress,<br/>send checks, notifications, timing, appearance,<br/>room list, keyboard tools, sanitizer"]
         socks["kyubi-socks<br/>SOCKS5 parser, credential map"]
         tcb1["kyubi-core::trusted"]
         tcb2["kyubi-socks::trusted"]
     end
-    ui -- "edits, focus moves" --> core
-    settings -- "layer stacks" --> core
-    matrix -- "snapshots, share requests" --> core
+    ui -- "edits, opens, focus moves, keystrokes,<br/>HTML node trees, OS appearance" --> core
+    settings -- "layers, facts" --> core
+    matrix -- "snapshots, share and send requests,<br/>event facts, room-list keys" --> core
+    net -- "policies, destinations, helper events" --> core
     tor -- "bytes, read sizes" --> socks
     core --- tcb1
     socks --- tcb2
@@ -143,13 +175,13 @@ recorded here.
 
 | Never verified | Reason |
 |---|---|
-| GPUI views, focus handling, rendering, reconciliation of the layout tree into entities | GPUI's types and closures are outside Verus's supported subset, and their correctness is visual. `kyubi-ui` is tested with GPUI's test dispatcher. |
-| Async code: account actors, sync loops, the Tor supervisor, file watching | Verus does not support `async fn`, async blocks or `.await` ([features.md][features]). |
-| Networking: `kyubi-net`, reqwest, SOCKS I/O in `kyubi-tor`, arti | I/O is unsupported, and the property that matters (fail-closed routing) is about configuration. [privacy-and-security.md](privacy-and-security.md#tor) tests it. |
+| GPUI views, GPUI focus handles, rendering, reconciliation of the layout tree into entities | GPUI's types and closures are outside Verus's supported subset, and their correctness is visual. `kyubi-ui` is tested with GPUI's test dispatcher. Which panel receives focus, and where an opened panel lands, are core decisions (LT-8, LT-16, LT-19); only carrying them out in GPUI is shell code. |
+| Async code: account actors, sync loops, the Tor supervisor, file watching | Verus does not support `async fn`, async blocks or `.await` ([features.md][features]). The supervisor's restart decisions are core decisions (component 13); only the waiting and spawning are shell code. |
+| Networking I/O: `kyubi-net`'s reqwest clients, SOCKS I/O in `kyubi-tor`, arti | I/O is unsupported. Whether a request may leave, and by which route, is the core's egress decision ([D16](architecture.md#decision-records), component 13), and that decision is verified. That `kyubi-net` builds the client the decision names, and that reqwest honours it, is tested ([privacy-and-security.md](privacy-and-security.md#fail-closed-rules)). |
 | matrix-sdk and ruma glue in `kyubi-matrix` | Third-party types and async APIs. The glue converts SDK state into the plain snapshots the core decides on. |
 | serde, JSON Schema, JSONC, YAML and TOML parsing and lossless editing in `kyubi-settings` | `Debug` and `serde::Serialize` are listed as not supported ([features.md][features]), and the editors are third-party CSTs. Property tests and fuzzing cover them ([configuration.md](configuration.md)). |
 | Cryptography: Megolm, Olm, store encryption, Argon2id, key export files | Owned by matrix-sdk-crypto and audited crates. kyubi decides *whether* a key moves, never *how* it is encrypted. |
-| `Debug`, `Display` and log formatting | Unsupported for verification; implemented outside `verus!{}`. |
+| `Debug`, `Display` and log formatting | Unsupported for verification; implemented outside `verus!{}`. Whether `kyubi-core` may hold a small formatting module outside `verus!{}`, since the orphan rule stops a shell crate implementing these traits for core types, is [Q26](open-questions.md#for-the-user). |
 
 `kyubi-core` never holds secrets: the key-share policy sees session IDs
 and flags, never key material. `kyubi-socks` is the exception by design.
@@ -173,7 +205,7 @@ the proofs:
    no `requires`. CI enforces this with the API-safety check
    ([below](#api-safety-check)).
 2. **Invariants live in types.** Structured state (`Layout`,
-   `LayerStack`, `KeySharePolicy`, `CredentialMap`) is a struct with
+   `LayerStack`, `KeySharePermit`, `CredentialMap`) is a struct with
    crate-private fields and a `#[verifier::type_invariant]`. The shell
    cannot construct or mutate it except through verified functions.
 3. **Checked constructors for outside data.** Anything that arrives from
@@ -183,13 +215,150 @@ the proofs:
    SX-4).
 4. **Capability tokens for permissions.** A permission the shell must
    hold before an effect is a value only the core can construct:
-   `ShareGrant` for a key share, `Authorized` for a SOCKS connection. It
-   has private fields, no public constructor and no `Clone`. Its type
-   invariant records the facts that held when it was issued.
+   `KeySharePermit` for a key share, `SendPermit` for a message,
+   `ReceiptPermit` for a receipt or typing notice, `EgressPermit` for a
+   route out of the machine, `Authorized` for a SOCKS connection. It has
+   private fields, no public constructor and no `Clone`, and the shell's
+   effect function takes it by value. Its type invariant records the
+   facts that held when it was issued.
 
 Errors are `Result` values with enumerated reasons that the shell maps
 to UI text. The core never panics on any input; every component lists
 totality as a property.
+
+## Placement under D15
+
+**Decided** by [D15](architecture.md#decision-records): logic goes in
+the verified core by default. This section lists the exception classes
+D15 refers to, the decisions it adds to the core, and what "verified"
+requires of each function there.
+
+### The placement test
+
+A function belongs in `kyubi-core` if it could be written over plain
+data (integers, strings, `Vec`, enums, structs) once its inputs were
+converted. The shell converts the inputs, calls the core and carries out
+the answer. Where the answer authorizes an effect, it is a capability
+token ([rule 4](#how-the-shell-uses-the-core)). A helper that decides
+something is not written in a shell crate for convenience, and logic is
+not moved out of `verus!{}` with `#[verifier::external]` or into a shell
+crate to escape a hard proof. A proof that cannot be finished stays an
+open, failing item, and the user is asked.
+
+### Exception classes
+
+**Decided** by [D15](architecture.md#decision-records), which names EX-1
+to EX-4 and puts the list here (AGENTS.md points here too). EX-5 is the
+parsing and serializing that D15 leaves to shell crates, listed so that
+a parser which starts to decide is caught. The IDs, the examples and the
+comment rule are **proposed**. This is the complete list. Code that
+decides something stays out of `kyubi-core` only when it falls in one of
+these classes, and a comment at the code names its class by ID. "Faster
+to write outside the core" is not a class.
+
+| ID | Class | Why it stays in the shell | Examples | How it is covered |
+|---|---|---|---|---|
+| EX-1 | Floating-point pixel geometry | The guide lists floating point as "Partially supported" ([features.md][features]), and kyubi's proofs use integers only | element bounds, a divider drag's pixel delta before it is rounded to integer weights, converting a dock's text-unit size to pixels | GPUI tests with recorded layouts |
+| EX-2 | Text shaping | Done by GPUI's text system and the platform | line breaking, glyph widths, truncation with an ellipsis, the width of a text unit | GPUI tests; visual review |
+| EX-3 | Unicode tables and other work delegated to a library | The tables and algorithms are owned by a library; re-proving them would mean re-implementing it | case folding for palette matching, grapheme boundaries, the HTML parser behind the sanitizer, the log redactor's keyed hash, AEAD encryption of the settings-sync blob | the library's own tests; property tests at the boundary |
+| EX-4 | Async control flow | Verus does not support `async` ([features.md][features]) | account actors, draining diff streams, waiting for a delay the core computed, the Tor connect gate reading the state the core computed, spawning the helper | `#[tokio::test]` and GPUI test-dispatcher tests |
+| EX-5 | Parsing and serializing file and wire formats | serde and the CST editors are third-party and outside the supported subset ([features.md][features]) | JSONC, YAML and TOML in `kyubi-settings`, saved layouts, the helper's stdout protocol, splitting a URL into scheme and host | property tests and fuzzing |
+
+What is not an exception, because it decides nothing: I/O itself
+(reading marker files, mode bits and ACLs, files, sockets), calls into
+matrix-sdk, arti, GPUI and the OS, rendering, and the conversion of
+library types into core types at the boundary. That code holds no
+choice. When a conversion would need one (which flags to keep, which
+state counts), the choice goes to the core and the conversion passes raw
+facts.
+
+Code under an exception is kept as thin as the library allows. Its
+output is converted into core types, and any decision over that output
+is made by the core. For example, `kyubi-ui` rounds pixel bounds to
+integers and the core picks the focus target; an HTML library parses
+`formatted_body` and the core's sanitizer decides what is kept; the
+supervisor waits and spawns, and the core decides when.
+
+Adding a class is a change to this table and to D15's reasoning. It
+needs a reason why Verus cannot reasonably prove the code, and the
+user's review (proposed).
+
+### Decisions D15 adds to the core
+
+Besides components 1 to 7, the sibling documents place these decisions
+in `kyubi-core`. Each has a component section below or is folded into an
+existing one:
+
+| Decision | Where it is specified | Owner of the rule |
+|---|---|---|
+| Regions, links, previews, collapsed groups, what each group draws, where an opened panel lands, the closed-panel list, the jump list, layout undo and the layout loaders | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-13 to LT-37 | [D17](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-layout-tree) |
+| The directional focus target, its edge step into an adjacent region, and reading order | folded into the layout tree, LT-8 and LT-21 | [ui-and-keyboard.md](ui-and-keyboard.md#directional-focus) |
+| The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge | [2. Settings resolver](#2-settings-resolver), SR-15 to SR-20 | [configuration.md](configuration.md#properties-verificationmd-proves) |
+| The key-share recheck and post-check (`still_holds`, `post_check`) | [3. Key-share policy](#3-key-share-policy), KS-14 and KS-15 | [accounts-and-crypto.md](accounts-and-crypto.md#the-permit-a-capability-token) |
+| Whether a feature module's gate is open for a context | [8. Gate evaluation](#8-gate-evaluation) | [features-and-mscs.md](features-and-mscs.md#the-gate) |
+| Which account may send a receipt or typing notice | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
+| The send-as check and its send permit | [9. Sending-account checks](#9-sending-account-checks) | [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account) |
+| Whether a notification is shown, and with what content | [10. Notification decision](#10-notification-decision) | [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts), [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls) |
+| Start, rotation, batching, leave and upload delays and orders, from a seed the shell supplies | [11. Timing schedule](#11-timing-schedule) | [accounts-and-crypto.md](accounts-and-crypto.md#timing-linkage-d11), [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob), [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated) |
+| The theme mode | [12. Appearance resolution](#12-appearance-resolution) | [ui-and-keyboard.md](ui-and-keyboard.md#following-the-os) |
+| Whether a request may leave and by which route; which network policies an account may have; accepted homeserver and proxy URLs; the Tor helper's restart rule | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#tor) |
+| The merged room-list order, the account filter, folding shared rooms, which account opens a shared entry, the space union and the space-edit power check | [14. Room list](#14-room-list) | [accounts-and-crypto.md](accounts-and-crypto.md#the-merged-room-list) |
+| Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
+| The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
+
+#### Decisions without a section yet
+
+The sibling documents also place these decisions in the core. Each needs
+a component section with properties here before its code lands, and none
+may be written in a shell crate meanwhile:
+
+- from [ui-and-keyboard.md](ui-and-keyboard.md#what-kyubi-core-decides):
+  palette and switcher ranking; keymap conflict findings; timeline
+  selection, `VectorDiff` splices and the back-pagination trigger;
+  mention ranges in the draft and the order in which `escape` unwinds
+  composer state; announcements; account badge shapes and theme contrast
+  checks;
+- from [accounts-and-crypto.md](accounts-and-crypto.md): the
+  cross-verify key comparison and its permission to sign; the
+  `UnknownToken` transition to a signed-out state (not yet placed there
+  by name);
+- from [privacy-and-security.md](privacy-and-security.md): whether a
+  homeserver URL preview is requested; whether one media item autoloads;
+  the Unix mode-bit predicate;
+- from [features-and-mscs.md](features-and-mscs.md): filter terms 2 and
+  3, the claim set and the deny-list table; the renderer key and
+  fallback-row choice; duplicate detection at startup; the slash-command
+  split; which account pages a space's hierarchy; module-side
+  aggregation, such as a poll tally; thread badge, notify and
+  treat-as-subscribed rules (the room predicates, "can send" in rooms of
+  version 12 included, are GT-6).
+
+### What counts as verified
+
+A function in a verified crate counts as verified only when all of these
+hold:
+
+1. **Every public exec function's `ensures` states its documented
+   property.** The doc comment names the property IDs from this
+   document, and the `ensures` clauses state them. Verus's default
+   checks (no overflow, no out-of-bounds indexing, termination) are not
+   a property. A public exec function with no `ensures` is a defect.
+2. **No `ensures` is trivially true.** Review checks each new or changed
+   `ensures` against the property it names and rejects one that holds
+   for every implementation, such as `r == r`, a clause implied by the
+   return type, or a clause that only restates a `requires`. The
+   property tests ([below](#property-tests-in-the-shell)) are the second
+   check: a spec they cannot tell apart from a wrong implementation is
+   too weak.
+3. **Assumptions stay in the trusted module, and changes to it need the
+   user's review.** `assume`, `admit`, `external_body` and
+   `assume_specification` appear only in the crate's one
+   `#[verus::trusted]` module
+   ([below](#one-trusted-module-per-verified-crate)). The commit that
+   adds to it says so.
+4. **The gate run passes.** The unfocused `cargo verus verify` run with
+   `--no-cheating` and `-V check-api-safety` succeeds
+   ([No-cheating mode](#no-cheating-mode)).
 
 ## Toolchain and pinning
 
@@ -254,7 +423,7 @@ The zip contains `cargo-verus`, so the crates.io `cargo-verus 0.0.0`
 placeholder is never installed ([research/verus.md](research/verus.md)).
 Installing the toolchain and the release on the development machine
 needs the user's go-ahead
-([Q3](open-questions.md)).
+([Q3](open-questions.md#for-the-user)).
 
 ### Updating Verus
 
@@ -318,7 +487,13 @@ For member crates the guide writes `[lints.rust] workspace = true`. The
 Cargo reference's form is a top-level `[lints]` table with
 `workspace = true` ([Cargo workspaces, the lints table][cargo-lints]);
 kyubi uses Cargo's form. Both workspace roots carry the declaration,
-because `tor/` is a separate workspace.
+because `tor/` is a separate workspace. Cargo forbids mixing
+`[lints] workspace = true` with crate-level lint keys, so the verified
+crates inherit the whole workspace lint table. Whether that table passes
+on code inside `verus!{}` is
+[Q56](open-questions.md#settled-by-a-test-or-prototype). Whether a
+verified crate may use edition 2024, while `vstd` is edition 2021, is
+[Q55](open-questions.md#settled-by-a-test-or-prototype).
 
 **Proposed.** Each verified crate adds `trusted_crates = ["vstd"]` to
 its `[package.metadata.verus]`. cargo-verus then compiles `vstd` without
@@ -374,15 +549,16 @@ nightly features sit behind a cfg that plain builds do not set
 ([research/verus.md](research/verus.md)). This is documented, not yet
 tested for kyubi: whether `kyubi-core` builds and tests with plain
 `cargo` on 1.100.0, and how derives behave inside `verus!{}`, is
-question [Q13](open-questions.md). The erasure job in [CI](#ci) settles
-it.
+question [Q13](open-questions.md#settled-by-a-test-or-prototype). The
+erasure job in [CI](#ci) settles it.
 
 Which build produces release binaries is open:
 `cargo verus build --release` compiles the verified crates in the same
 run that verified them, while plain `cargo build --release` trusts the
 erasure macros to produce the verified code. Both are expected to work
 on the [D1](architecture.md#decision-records) toolchain, but neither has
-been run against the full workspace graph (see open-questions.md).
+been run against the full workspace graph
+([Q50](open-questions.md#settled-by-a-test-or-prototype)).
 
 ### Rust subset inside `verus!{}`
 
@@ -392,20 +568,34 @@ been run against the full workspace graph (see open-questions.md).
 
 - No `async`, function pointers, `Pin`, std `Mutex` or `RwLock`, user
   `Drop`, `transmute`, destructuring assignment, I/O or printing.
-- No closures with mutable captures; avoid `dyn` and `impl Trait` in
-  public signatures. The API-safety check rejects `impl Trait` return
-  types outright ([`safe_api.rs`][safe-api-rs]).
+- No closures with mutable captures; avoid `dyn` in public signatures.
+  No `impl Trait` return types: the API-safety check rejects them
+  outright ([`safe_api.rs`][safe-api-rs]).
+- No public traits with specs (proposed;
+  [Q32](open-questions.md#for-the-user)). The API-safety check rejects
+  almost every spec on a public safe trait's methods, and it requires
+  their `ensures` to hold for an implementation that returns arbitrary
+  values ([API-safety check](#api-safety-check)). Behaviour that varies
+  goes in an enum the core matches on.
 - Exec integers are fixed-width and overflow-checked by Verus; specs use
   `int` and `nat`. Geometry and weights are integers, never floats.
 - Maps are `Vec`-backed or keyed by `String` or integer types. `HashMap`
   specs need `obeys_key_model::<K>()`, which vstd provides for `String`,
   `str`, integers, `bool` and some `Box` types, and a custom key type
   would need an assumption ([research/verus.md](research/verus.md)).
+  They also need `builds_valid_hashers` for the hasher. For std's
+  default `RandomState`, vstd provides it as
+  `axiom_random_state_builds_valid_hashers`, part of `group_hash_axioms`
+  in `group_vstd_default` ([`std_specs/hash.rs`][vstd-hash]). So
+  `HashMap<String, V>` with the default hasher needs no assumption in
+  kyubi's trusted module.
 - No `Debug`, `Display` or serde derives inside `verus!{}` until
-  [Q13](open-questions.md) is answered. The shell crates own all
-  formatting and serialization.
-- No `unsafe` code. With no public `unsafe fn`, the API-safety check
-  reduces to "no public function has a `requires` clause".
+  [Q13](open-questions.md#settled-by-a-test-or-prototype) is answered.
+  Serialization belongs to the shell crates. Where formatting of core
+  types lives is [Q26](open-questions.md#for-the-user).
+- No `unsafe` code, so every public function falls under the API-safety
+  check: no `requires`, no `impl Trait` return, and no specs on public
+  trait methods.
 
 ## Trusted computing base
 
@@ -422,7 +612,7 @@ of them is proved by kyubi.
 2. **Verus and Z3.** `rust_verify`, its VIR and AIR encodings, and Z3
    4.16.0.
 3. **rustc 1.100.0** code generation, and ghost erasure
-   ([Q13](open-questions.md)).
+   ([Q13](open-questions.md#settled-by-a-test-or-prototype)).
 4. **`vstd`.** Its specifications of `std` (`assume_specification`
    items) and its axioms. At the release commit, Verus treats
    assumptions inside `vstd` as allowed under `--no-cheating`
@@ -460,9 +650,9 @@ a `std` method that `vstd` does not specify), the item goes into
 `trusted.rs` with a comment that names the upstream API, why it is
 needed, and the test that exercises it.
 
-Changes to `trusted.rs` need review by a second maintainer
-(**proposed**: a CODEOWNERS entry for both files). A non-empty trusted
-module is listed in this section with one line per item.
+Changes to `trusted.rs` need the user's review, and the commit that
+makes one says so ([D15](architecture.md#decision-records)). A non-empty
+trusted module is listed in this section with one line per item.
 
 ### No-cheating mode
 
@@ -478,7 +668,21 @@ first commit. `--no-cheating` rejects, anywhere not marked
 - calls enabled by `externals_available_without_declaration`.
 
 `#[verifier::external]` is not affected, because on its own it adds no
-assumption.
+assumption. D15 forbids using it to move logic out of `verus!{}`, and
+the `trust-audit` job in [CI](#ci) flags it.
+
+`--no-cheating` also refuses some command-line flags. At the release
+commit [`config.rs`][config-rs] lists `--verify-root`,
+`--verify-module`, `--verify-only-module` and `--verify-function` as
+"not allowed with `--no-cheating`", together with `--no-lifetime`,
+`--no-erasure-check`, `--no-trait-conflicts`, `--is-vstd` and
+`--is-core`. Work therefore runs in two phases:
+
+- **Iterate.** While writing a proof, run a focused check
+  (`--verify-module` or `--verify-function`) without `--no-cheating`.
+- **Gate.** Before calling work done, and in CI, run the unfocused
+  `cargo verus verify` with `--no-cheating` and `-V check-api-safety`.
+  Only this run counts.
 
 At the release commit, `rust_verify` refuses to combine `--no-cheating`
 with `--is-vstd` ([`config.rs`][config-rs] lists `--is-vstd` among the
@@ -489,8 +693,8 @@ flags "not allowed with `--no-cheating`"), and cargo-verus passes
 `cargo verus verify -- --no-cheating` would fail while processing
 `vstd`. kyubi therefore forwards Verus arguments to the root crates
 only, with `--fwd-verus-args-to roots`. This conclusion comes from
-reading the source; the first CI run confirms it (see
-open-questions.md).
+reading the source; the first CI run confirms it
+([Q51](open-questions.md#settled-by-a-test-or-prototype)).
 
 ### API-safety check
 
@@ -502,12 +706,23 @@ spells it **`-V check-api-safety`** ([`config.rs`][config-rs],
 error ("unexpected extended option"). kyubi uses `-V check-api-safety`.
 
 The option is marked "Experimental". Its implementation
-([`vir/src/safe_api.rs`][safe-api-rs]) rejects a public, non-`unsafe`
-exec function with a non-trivial `requires`, a provided trait method
-with one, a trait-method implementation of a public trait whose
-declaration has one, and any `impl Trait` return type. It does not check
-type invariants or capability tokens; those rest on Rust's privacy
-rules.
+([`vir/src/safe_api.rs`][safe-api-rs]) rejects:
+
+- a public, non-`unsafe` exec function with a non-trivial `requires`;
+- a provided method of a public trait with one, and an implementation of
+  a public trait's method whose declaration has one;
+- any `impl Trait` return type;
+- an exec method declared in a public safe trait with a non-default
+  unwind spec, or with an `opens_invariants` clause that restricts
+  implementations.
+
+For every exec method declared in a public safe trait, it also adds an
+SMT obligation that the declaration's `ensures` holds for a body that
+returns arbitrary values, with the trait's spec functions at their
+defaults. In practice only a trivially true `ensures` passes, so the
+verified crates declare no public traits with specs (proposed,
+[Q32](open-questions.md#for-the-user)). The check does not look at type
+invariants or capability tokens; those rest on Rust's privacy rules.
 
 ### Precondition-free public APIs
 
@@ -556,9 +771,12 @@ Conventions for this section:
 
 - **Sketches.** Spec signatures are unchecked sketches. Most omit
   bodies, end a signature with `;` where a body would go, and use names
-  (`Rect`, `Facts`, `AccountSlot`) that the implementation defines.
-  Postconditions on `&mut` parameters use the current form, quoted here
-  from [migration-mut-ref.md][mut-ref]: `*old(x)` is the entry value and
+  (`Rect`, `Facts`, `AccountSlot`) that the implementation defines. Some
+  sketches also leave out `ensures` to show only a shape; the
+  implementation may not
+  ([What counts as verified](#what-counts-as-verified)). Postconditions
+  on `&mut` parameters use the current form, quoted here from
+  [migration-mut-ref.md][mut-ref]: `*old(x)` is the entry value and
   `*final(x)` the updated value.
 
   ```rust
@@ -570,195 +788,638 @@ Conventions for this section:
   }
   ```
 
-  A bare `*x` in an `ensures` clause now means the entry value. Agents
-  trained on older Verus get this wrong.
+  A bare `*x` of a `&mut` parameter in an `ensures` clause is an error
+  at the pinned commit: "to dereference a mutable reference parameter in
+  a postcondition, disambiguate by wrapping it in either `old` or
+  `final`" ([`rust_to_vir_expr.rs`][rust-to-vir-expr]). The migration
+  page says the same: "You always need to use `old` or `final`." In a
+  `requires` clause, `*x` and `*old(x)` both mean the entry value.
+  Agents trained on older Verus, where a bare `*x` in `ensures` meant
+  the updated value, get this wrong.
 
 - **Effort** figures are estimates: exec lines, proof lines (specs,
   lemmas and hints together, at the 3x to 5x ratio from
   [Expected scale](#expected-scale)), and engineer-weeks for someone
   already fluent in Verus. They have not been validated.
 
-### 1. Layout tree
+### 1. Workspace and layout tree
 
-**Purpose.** The workspace of each window is a layout tree
+**Purpose.** A window's workspace (glossary) is its regions, the centre
+and the left, right and bottom docks, with a layout tree in each, the
+panels in them and the links between them
 ([D8](architecture.md#decision-records),
-[ui-and-keyboard.md](ui-and-keyboard.md#the-layout-tree)): splits with
-an axis, two or more children and integer weights, and tab groups
-holding an ordered list of panels with one active. Every panel lives in
-exactly one tab group. `kyubi-ui` reconciles the tree into GPUI
-entities; the tree, not gpui-component's dock widgets, is the source of
-truth.
+[D17](architecture.md#decision-records),
+[ui-and-keyboard.md](ui-and-keyboard.md#the-layout-tree)). A layout tree
+has splits with an axis, two or more children and integer weights, and
+tab groups holding an ordered list of panels with one active. The centre
+is a free tiling tree. A dock holds a tab group or a small tree of its
+own, has its own size in text units, and is left alone by centre-wide
+operations. Links say where a navigation panel opens things (target
+links) and whose selection filters whose contents (filter links).
+`kyubi-ui` reconciles the workspace into GPUI entities; the core's
+value, not gpui-component's dock widgets, is the source of truth.
+
+This component is the verification pilot
+([Pilot and exit criteria](#pilot-and-exit-criteria)).
 
 **Exec data structure.** A flat arena with generational IDs (decided,
-[D8](architecture.md#decision-records)). A flat arena rather than a
+[D8](architecture.md#decision-records)), holding the nodes of every
+region, with one root per region (proposed). A flat arena rather than a
 `Box` tree follows the Atmosphere result that a flat page table verified
 at a 4.3:1 ratio against 13.3:1 for a recursive one
-([research/verus.md](research/verus.md)).
+([research/verus.md](research/verus.md)). One arena for all regions
+means a move between regions is a move inside one structure, so "no
+panel is lost" is one proof rather than a proof per pair of trees.
 
-*Unchecked sketch:*
+*Unchecked sketch*, matching the data model in
+[ui-and-keyboard.md](ui-and-keyboard.md#data-model):
 
 ```rust
-pub struct NodeId { index: u32, generation: u32 }
-pub struct PanelId { raw: u64 }
+pub struct NodeId     { index: u32, generation: u32 }   // unique in the workspace's arena
+pub struct PanelId    { raw: u64 }                      // unique in the workspace, from a counter
+pub struct ContextKey { raw: u64 }                      // interned by kyubi-ui: view kind plus context
+pub struct AcctRef    { raw: u32 }                      // interned by kyubi-ui from an acct-id
 pub enum Axis { Horizontal, Vertical }
+pub enum Region { Centre, Left, Right, Bottom }
+pub enum Visibility { Shown, Hidden, AutoHide }
+pub enum PanelRole { Start, Navigation, Timeline, Other }
+pub enum PanelAccounts { NoAccount, One(AcctRef), All }  // the accounts a panel's context names
+pub enum OpenedAs { Preview, Thread }
 
 enum Node {
     Split { parent: Option<NodeId>, axis: Axis, children: Vec<NodeId>, weights: Vec<u32> },
-    Tabs { parent: Option<NodeId>, panels: Vec<PanelId>, active: usize },
+    TabGroup { parent: Option<NodeId>, panels: Vec<PanelId>, active: usize, collapsed: bool },
 }
 
 struct Slot { generation: u32, node: Option<Node> }
 
-struct Arena {
+struct Dock { root: Option<NodeId>, size: u32, visibility: Visibility }   // size in em or lines
+
+pub enum Link {
+    Target { from: PanelId, to: NodeId },    // `from` opens into tab group `to`; a timeline's is its thread place
+    Filter { from: PanelId, to: PanelId },   // `from`'s selection filters `to`'s contents
+}
+
+struct PanelInfo {
+    context: ContextKey,
+    role: PanelRole,
+    accounts: PanelAccounts,
+    per_room: bool,                          // the context names a room, thread or space
+    opened_by: Option<(PanelId, OpenedAs)>,  // a navigation panel's preview, or a timeline's replaceable thread panel
+}
+
+struct Arena {                   // everything layout undo restores
     slots: Vec<Slot>,
     free: Vec<u32>,
-    root: NodeId,
-    focus: PanelId,
+    centre: NodeId,              // the centre always has a tree
+    docks: [Dock; 3],            // left, right, bottom; a dock may be empty
+    panels: Vec<(PanelId, PanelInfo)>,
+    links: Vec<Link>,
+    focus: NodeId,               // a tab group in any region; the focused panel is its active panel
+    zoomed: Option<NodeId>,      // a tab group, or none; while set, no other group is drawn
+    mru: Vec<NodeId>,            // focus history of tab groups in every region, most recent first, bounded
+}
+
+pub struct Layout {
+    arena: Arena,
+    closed: Vec<(PanelInfo, NodeId, usize)>,  // recently closed: facts, old group (may be stale), tab index
+    jumps: Vec<PanelInfo>,                    // jump list of focused room, thread and space panels, oldest first
+    jump_at: usize,
+    undo: Vec<Arena>,                         // earlier arrangements, most recent last
+    redo: Vec<Arena>,
     next_panel: u64,
 }
 
-pub struct Layout { arena: Arena }
-
 impl Layout {
     #[verifier::type_invariant]
-    spec fn inv(self) -> bool { self.arena@.wf() }
+    spec fn inv(self) -> bool { self@.wf() }
 }
 ```
 
-The core allocates `PanelId`s from a counter, so uniqueness holds by
-construction; the shell maps each `PanelId` to its GPUI entity and its
-context. Counter exhaustion returns an error instead of wrapping. Edits
-are methods on `Layout` that call private `Arena` functions taking
-`&mut self.arena`, which carry `requires` and `ensures` on `wf()`;
-`Layout`'s type invariant is re-established when they return.
+`Layout` is the whole workspace's value; `kyubi-ui`'s `Workspace` entity
+owns it. The core allocates `PanelId`s from a counter, so uniqueness
+holds by construction across every region, and a panel keeps its ID when
+it moves between regions; the shell maps each `PanelId` to its GPUI
+entity and view state. Counter exhaustion returns an error instead of
+wrapping. The core sees each panel's context only as the `ContextKey`
+that `kyubi-ui` interns, so no identifier enters the core, and "is this
+context already open" is a comparison of keys (LT-19). Three more plain
+facts per panel stand in for identifiers: `accounts` (an interned
+`AcctRef`, so `close_account` and filter compatibility need no
+`acct-id`), `per_room` (for shape-only saves) and `opened_by` (previews
+and thread replacement). Edits are methods on `Layout` that call private
+`Arena` functions taking `&mut self.arena`, which carry `requires` and
+`ensures` on `wf()`; `Layout`'s type invariant is re-established when
+they return.
 
-**Spec model.** `Arena` implements `View` as a `LayoutModel`.
+**Spec model.** `Arena` implements `View` as a `LayoutModel`, and
+`Layout` as a `WorkspaceModel` that adds the histories.
 
 *Unchecked sketch:*
 
 ```rust
 pub struct LayoutModel {
     pub nodes: Map<NodeId, NodeModel>,
-    pub root: NodeId,
-    pub focus: PanelId,
+    pub roots: Map<Region, NodeId>,          // the centre always; a dock only when non-empty
+    pub dock_size: Map<Region, nat>,
+    pub dock_visibility: Map<Region, Visibility>,
+    pub info: Map<PanelId, PanelInfoModel>,
+    pub links: Set<LinkModel>,
+    pub focus: NodeId,
+    pub zoomed: Option<NodeId>,
+    pub mru: Seq<NodeId>,
 }
 
 pub enum NodeModel {
     Split { parent: Option<NodeId>, axis: Axis, children: Seq<NodeId>, weights: Seq<nat> },
-    Tabs { parent: Option<NodeId>, panels: Seq<PanelId>, active: nat },
+    TabGroup { parent: Option<NodeId>, panels: Seq<PanelId>, active: nat, collapsed: bool },
 }
 
 impl LayoutModel {
     pub open spec fn panels(self) -> Set<PanelId>;          // union of every tab group's panels
     pub open spec fn group_of(self, p: PanelId) -> NodeId;   // the tab group holding p
-    pub open spec fn depth(self, n: NodeId) -> nat;          // steps from n to the root
-    pub open spec fn wf(self) -> bool;                       // WF-1 to WF-8 below
-    pub open spec fn rects(self, area: Rect) -> Map<NodeId, Rect>;
+    pub open spec fn region_of(self, n: NodeId) -> Region;   // the region whose root n reaches
+    pub open spec fn depth(self, n: NodeId) -> nat;          // steps from n to its region's root
+    pub open spec fn wf(self) -> bool;                       // WF-1 to WF-8, WF-10 to WF-16 below
+    pub open spec fn rects(self, r: Region, area: Rect) -> Map<NodeId, Rect>;
+    pub open spec fn draw_state(self, g: NodeId, win: WindowUnits) -> Drawn;  // Hidden, Strip or Full (LT-27)
+}
+
+pub struct WorkspaceModel {
+    pub now: LayoutModel,
+    pub closed: Seq<(PanelInfoModel, NodeId, nat)>,
+    pub jumps: Seq<PanelInfoModel>,
+    pub jump_at: nat,
+    pub undo: Seq<LayoutModel>,
+    pub redo: Seq<LayoutModel>,
+    pub next_panel: nat,
+}
+
+impl WorkspaceModel {
+    pub open spec fn wf(self) -> bool;                       // now.wf(), WF-9 and WF-17
 }
 ```
 
-**Well-formedness** (`wf`, the type invariant):
+**Well-formedness** (`wf`, the type invariant). ui-and-keyboard.md's
+thirteen numbered conditions are the same invariant, split differently.
 
-- WF-1. The root is in `nodes` and has no parent.
+- WF-1. Every root in `roots` is in `nodes` and has no parent. The
+  centre has a root. No node is the root of two regions.
 - WF-2. Every non-root node has a parent in `nodes`, and appears exactly
   once among that parent's children.
 - WF-3. Every child listed by a split is in `nodes` and names that split
   as its parent.
 - WF-4. The parent relation is acyclic: `depth` is defined for every
-  node and is less than the number of nodes.
-- WF-5. Every split has at least two children, one weight per child,
-  every weight at least `MIN_WEIGHT`, and weights summing to
-  `WEIGHT_TOTAL`.
+  node and is less than the number of nodes. Every node's chain of
+  parents ends at a root, so `region_of` is defined for every node.
+- WF-5. Every split has from two to `MAX_CHILDREN` children, one weight
+  per child, every weight at least `MIN_WEIGHT`, and weights summing to
+  `WEIGHT_TOTAL`. No path from a root passes more than `MAX_DEPTH`
+  splits.
 - WF-6. Every tab group has at least one panel, and `active` indexes one
   of them.
 - WF-7. Every `PanelId` appears in at most one tab group, at most once;
   `panels()` is non-empty.
-- WF-8. `focus` is in `panels()`. Every `NodeId` in the model resolves
-  to a live slot whose generation matches; free slots hold no node.
-- WF-9. Every live `PanelId` is below `next_panel`, so the next
-  allocated ID is fresh.
+- WF-8. `focus` is a live tab group, `zoomed` is none or a live tab
+  group, and `mru` holds only live tab groups, with no duplicates. Every
+  `NodeId` in the model resolves to a live slot whose generation
+  matches; free slots hold no node.
+- WF-9. Every `PanelId` in `now`, `undo`, `redo`, `closed` and `jumps`
+  is below `next_panel`, so the next allocated ID is fresh and is never
+  one that an undo could bring back.
+- WF-10. Panel records. `info` has exactly one entry for each panel in
+  `panels()`, and none for any other ID. A start panel is only ever the
+  single panel of a centre tab group (ui-and-keyboard.md's condition 9),
+  so `move`, `move_group`, `split_out`, `transfer`, `replace_context`
+  and `split` refuse one with `StartPanel`. No start panel is recorded
+  in `closed` or `jumps`.
+- WF-11. Links. A target link's `from` is a live navigation panel or
+  timeline, and its `to` a live tab group; each panel has at most one
+  target link. A filter link's `from` is a live navigation panel and its
+  `to` another live panel. The filter links, read as edges from `from`
+  to `to`, form no cycle.
+- WF-12. Marks. A panel's `opened_by` of kind `Preview` names a live
+  navigation panel, and one of kind `Thread` a live timeline. Each panel
+  is named, for each kind, by at most one panel's `opened_by`.
+- WF-13. Docks. Every dock's size lies between that dock's minimum and
+  `DOCK_MAX`.
+- WF-14. Collapse. Only tab groups carry the collapsed flag, and every
+  split keeps at least one child that is not a collapsed tab group, so
+  every region with a tree shows at least one group.
+- WF-15. Focus is drawn. `focus` is not in a dock whose visibility is
+  `Hidden`, and when `zoomed` is set, `focus == zoomed`.
+- WF-16. No self-target. No target link's `to` is the tab group that
+  holds its `from`.
+- WF-17. Histories. `closed`, `jumps`, `undo` and `redo` are no longer
+  than `CLOSED_MAX`, `JUMPS_MAX`, `UNDO_MAX` and `UNDO_MAX`, `jump_at`
+  is at most the length of `jumps`, and every model in `undo` and `redo`
+  satisfies `LayoutModel::wf`.
 
-`MIN_WEIGHT` and `WEIGHT_TOTAL` are constants owned by
-[ui-and-keyboard.md](ui-and-keyboard.md#the-layout-tree) (proposed
-defaults: 1 and 10,000). Whether a window may hold zero panels is also
-owned there. This design assumes it may not: closing the last panel
-returns an error and the UI shows its empty state some other way (see
-open-questions.md).
+`MIN_WEIGHT`, `WEIGHT_TOTAL`, `MAX_CHILDREN`, `MAX_DEPTH`, the extent of
+each region's root square, the dock minimums, `DOCK_MAX`, `CENTRE_MIN`,
+`CLOSED_MAX`, `JUMPS_MAX` and `UNDO_MAX` are constants owned by
+[ui-and-keyboard.md](ui-and-keyboard.md#weights-and-integer-geometry)
+(proposed there: 500, 10,000, 20, 8, 2^40; 12 em for a side dock and 4
+lines for the bottom one; 120 em and 40 lines; 30 em by 8 lines; 20, 100
+and 50), as are the edit semantics
+([Edit operations](ui-and-keyboard.md#edit-operations)) and the opening
+rules ([Where an open lands](ui-and-keyboard.md#where-an-open-lands)).
+Each region's tree is laid out in its own square, so LT-9 holds per
+region. The centre is never an empty tree: when its last panel goes, a
+start panel takes its place. A dock may be empty, with no tree at all.
+Whether the centre may have no panels instead is
+[Q24](open-questions.md#for-the-user).
 
 **Properties to prove.**
 
-- LT-0. Every public constructor (`Layout::single()`, one panel) returns
-  a well-formed layout. With the type invariant, this and LT-1 are proof
+- LT-0. Every public constructor (`Layout::single()`: one start panel in
+  the centre, empty docks, no links, empty histories) returns a
+  well-formed layout. With the type invariant, this and LT-1 are proof
   obligations Verus raises automatically.
-- LT-1. Every edit (`split`, `close`, `move`, `swap`, `resize`,
-  `focus_move`, and `set_active`) leaves the layout well formed
-  ([D8](architecture.md#decision-records)).
+- LT-1. Every edit leaves the layout well formed
+  ([D8](architecture.md#decision-records)): D8's `split`, `close`,
+  `move`, `swap`, `resize` and `focus_move`, and the operations
+  ui-and-keyboard.md proposes: `insert`, `activate`, `focus`,
+  `toggle_zoom`, `equalize`, `rotate`, `close_others`, `merge`,
+  `split_out`, `collapse`, `restore`, `open`, `transfer`, `focus_dock`,
+  `toggle_dock_focus`, `set_dock_visibility`, `resize_dock`, `link`,
+  `unlink`, `clear_links`, `clear_incoming`, `pin_preview`, `swap_next`,
+  `flip_axis`, `close_group`, `close_other_tabs`, `move_group`,
+  `replace_context`, `close_account`, `reopen_closed`, `jump`, `undo`
+  and `redo`. The queries (`reading_order`, `default_target`,
+  `dock_extents`, `draw_state`, `filters_for`, `find`) change nothing.
+  The loaders (`from_nested`, `restore_session`, `normalize_weights`,
+  `prune`, `shape_only`, `apply_layout`) are LT-12 and LT-37.
 - LT-2. Every edit that returns an error leaves the layout unchanged.
-- LT-3. `split(p, axis, side)` succeeds only if `p` is a panel, and then
-  adds exactly one panel: the new panel set is the old set plus one
-  fresh `PanelId`, which is returned and focused.
-- LT-4. `close(p)` on a panel of a layout with two or more panels
-  removes exactly `p`: the new panel set is the old set minus `p`. No
-  other panel is lost ([D8](architecture.md#decision-records)). A split
-  left with one child is replaced in its parent by that child. If `p`
-  had focus, focus moves to a panel chosen by a stated rule (the next
-  active panel in the same tab group, else the nearest tab group in tree
-  order).
-- LT-5. `move(p, target_group, index)` leaves the panel set unchanged
-  and puts `p` in `target_group` at `index`. The source group, if
-  emptied, is removed as in LT-4.
-- LT-6. `swap(a, b)` leaves the panel set unchanged and exchanges the
-  tab group and position of `a` and `b`.
+- LT-3. `split(group, axis, side)` succeeds only if `group` is a live
+  tab group, and then adds exactly one panel in `group`'s region: the
+  new panel set is the old set plus one fresh `PanelId`, which is
+  returned, and the new tab group holding it is focused. `insert`, and
+  an `open` that creates a panel, add exactly one panel in the same way.
+- LT-4. `close(p)` removes exactly `p`: the new panel set is the old set
+  minus `p`, plus one fresh start panel when `p` was the centre's last
+  panel. No other panel is lost
+  ([D8](architecture.md#decision-records)). Closing a start panel that
+  is the centre's only panel returns `LastPanel`. A split left with one
+  child is replaced in its parent by that child. A dock whose last panel
+  closes becomes empty. Focus moves as
+  [Edit operations](ui-and-keyboard.md#edit-operations) defines: to the
+  most recent live group of the same region in `mru`, else to the
+  promoted node's first tab group; from an emptied dock, to the most
+  recent live group in `mru`, else the centre's first tab group. An
+  emptied dock is set to `Hidden` (LT-23). `p`'s facts go to the front
+  of `closed`. Links are repaired as LT-18 states.
+- LT-5. `move(p, dest)`, with `dest` one of `Into(group, index)`,
+  `Beside(group, direction)` or `Region(region)`, puts `p` at `dest`, in
+  the same region or another (LT-14). The source group, if emptied, is
+  removed as in LT-4. A navigation panel moved by `Region(Centre)` from
+  a dock lands `Beside` the most recent centre group on the edge nearest
+  that dock, and becomes a tab only when that split fails. A moved
+  panel's `opened_by` is cleared.
+- LT-6. `swap(a, b)` on two tab groups of one region leaves the panel
+  set unchanged and exchanges the two groups' positions in the tree; the
+  weights stay with the positions. `swap_next(g)` is `swap(g, h)` for
+  the group `h` after `g` in `reading_order`, or before it when `g` is
+  last, and fails with `Alone` when `g` is its region's only group.
 - LT-7. `resize(split, child, delta)` changes only that split's weights,
   keeps their sum at `WEIGHT_TOTAL` and every weight at least
   `MIN_WEIGHT`, and clamps rather than fails when `delta` would break a
   bound.
-- LT-8. `focus_move(dir)` is total. It either returns `None` and leaves
-  the layout unchanged, or sets focus to `q` and returns `Some(q)`,
-  where `q` is in the panel set, `q` is not the focused panel, and `q`'s
-  tab group lies in direction `dir` from the focused tab group in
-  `rects`. It never changes the tree's structure. Among candidates it
-  picks by a stated rule (largest overlap on the cross axis, then
-  smallest coordinate, then smallest `NodeId`), so the result is a
-  function of the tree alone. Geometry is the tree's own integer
-  geometry, not pixels ([D8](architecture.md#decision-records)).
-- LT-9. `rects(area)` for an area at least the minimum size: the
-  rectangles of the tab groups lie within `area` and are pairwise
-  disjoint, and along each split's axis the children's extents sum to
-  the split's extent. All arithmetic is on integers, with remainders
-  assigned to the last child.
+- LT-8. Directional focus target. `focus_move(dir)` is total and is the
+  only place the focus target for a direction is computed; `kyubi-ui`
+  carries out the answer. It either returns `None` and leaves the layout
+  unchanged, or sets focus to a live tab group `q` other than the
+  focused group `F` and returns `Some(q)`. Either `q` is in `F`'s
+  region, and `q`'s rectangle in `rects` shares `F`'s edge in direction
+  `dir` and overlaps `F` on the cross axis; or no group of `F`'s region
+  qualifies, `enters_docks` (the resolved `keyboard.focus_enters_docks`)
+  holds, and `q` is chosen in the adjacent region by
+  `edge_step(m, F, dir)`, a spec function ui-and-keyboard.md owns (step
+  3 of its rule): centre to the dock on that side, a dock's inner edge
+  to the centre, never into a dock with no tree or a `Hidden` one, among
+  the entered region's groups on the facing edge. It returns `None`
+  exactly when neither yields a group: there is no wrap. Among
+  candidates it picks by the rule in
+  [ui-and-keyboard.md](ui-and-keyboard.md#directional-focus): first in
+  `mru`, else largest overlap, else smallest cross-axis start, so the
+  result is a function of the workspace, `mru` and `enters_docks` alone.
+  A move whose candidates inside the centre exist never leaves the
+  centre. Collapsed groups are candidates like any other. It pushes the
+  old focus onto `mru`, clears any zoom, and changes nothing else.
+  Geometry is the tree's own integer geometry, not pixels
+  ([D8](architecture.md#decision-records)).
+- LT-9. `rects(r, area)` for each region `r` with a tree and an area at
+  least the minimum size: the rectangles of the region's tab groups lie
+  within `area` and are pairwise disjoint, and along each split's axis
+  the children's extents sum to the split's extent. All arithmetic is on
+  integers, with remainders assigned to the last child. Collapsing a
+  group does not change any rectangle; only the drawing differs.
 - LT-10. Stale or unknown IDs (wrong generation, freed slot, absent
   panel) make every edit return an error, never act on another node.
 - LT-11. Edits never change any panel's identity: a `PanelId` present
-  before and after an edit refers to the same panel (the shell's entity
-  map stays valid).
-- LT-12. `Layout::from_parts(nodes, root, focus)`, used to restore a
-  saved layout, returns `Ok` exactly when its input satisfies WF-1 to
-  WF-8. It sets `next_panel` to one more than the largest `PanelId`
-  present, which establishes WF-9.
+  before and after an edit refers to the same panel, with the same
+  `ContextKey` and role (the shell's entity map stays valid).
+- LT-12. The restoring constructor (`Layout::from_nested` in
+  ui-and-keyboard.md), given the regions' nodes and roots, dock sizes
+  and visibility, panel records, links, focus and `mru`, returns `Ok`
+  exactly when its input satisfies WF-1 to WF-8 and WF-10 to WF-16. A
+  restored layout starts with no zoom, no panel marked `Preview`, and
+  empty histories (proposed); `Thread` marks are kept as given. An
+  absent `mru` is taken as `[focus]` followed by each region's groups in
+  `reading_order`, centre first. It sets `next_panel` to one more than
+  the largest `PanelId` present, which establishes WF-9 and WF-17.
+  Presets go through the same constructor.
+
+**Workspace properties** (D17). LT-13 to LT-19 state the seven rules D17
+gives, and are decided; LT-20 to LT-37 are proposed. Each rule a
+statement relies on is a spec function whose definition
+ui-and-keyboard.md owns:
+
+- `default_target(m, from)`: the centre's most recently focused tab
+  group; if `from` is itself in that group, the most recent other centre
+  group; if the centre has no other group, a new group to the right of
+  `from`'s group, without a link
+  ([Navigation panels and links](ui-and-keyboard.md#navigation-panels-and-links)).
+  It is always a centre group. ui-and-keyboard.md proposes that it skip
+  groups that are a live thread place unless every centre group is one;
+  that needs D17's wording amended first, so the spec stays D17's until
+  then.
+- `same_context(a, b)`: the two panels have equal `ContextKey`s.
+- `repair(m, removed)`: the link repair rule in the same section. A
+  target link follows a merged group's panels into the group they
+  joined; for a group removed by `close` or by a move that collapses it,
+  it moves to the sibling that took the group's weight if that is a tab
+  group, else to that sibling's tab group nearest the removed one. It is
+  cleared when the group was the last in its region, when the link is a
+  thread place and `close` removed its group, and when the group it
+  would move to holds the link's own `from` (WF-16).
+- `reading_order(r)`: region `r`'s tab groups by `y0`, then `x0`, on the
+  region's geometry
+  ([Directional focus](ui-and-keyboard.md#directional-focus)).
+- `region_wide(op)`: the operations that act only on the region holding
+  focus: `equalize`, `rotate`, `close_others`, `focus_move` and cycling
+  in `reading_order` (`ctrl-w w`, `secondary-1..9`)
+  ([Regions](ui-and-keyboard.md#regions)).
+
+The properties:
+
+- LT-13. One region, one tab group. In every reachable state, every
+  panel lives in exactly one region and one tab group
+  ([D17](architecture.md#decision-records)). It follows from WF-1, WF-4
+  and WF-7 holding as the type invariant.
+- LT-14. Moves between regions lose no panel
+  ([D17](architecture.md#decision-records)). `move(p, dest)` with `dest`
+  in any region leaves every panel's `PanelId`, `ContextKey` and role
+  unchanged, and the panel set unchanged except for one fresh start
+  panel when the move empties the centre (LT-4). Afterwards `p` is in
+  `dest`'s group and region; `Region(d)` into an empty dock makes `p`
+  that dock's single group and shows the dock. A dock emptied by the
+  move becomes empty.
+- LT-15. Centre-wide operations do not change docks
+  ([D17](architecture.md#decision-records)). For every `op` with
+  `region_wide(op)`, the nodes, panels, weights, collapsed flags, size
+  and visibility of every region other than the focused one are the same
+  after `op` as before, so with focus in the centre the docks are
+  unchanged; links are repaired by LT-18 alone. Reading-order cycling
+  never selects a group in another region, and `focus_move` selects one
+  only by LT-8's edge step, when its own region has no candidate, so a
+  move across the centre never stops in a dock. `toggle_zoom` changes
+  only `zoomed` and focus, so the docks reappear unchanged on unzoom.
+- LT-16. Opened content stays out of docks without an explicit link
+  ([D17](architecture.md#decision-records)). An `open` that creates a
+  panel puts it in a dock group only when that dock holds the group the
+  opening panel's target link names (a `Beside` open may then make a new
+  group in that dock). Otherwise it lands in `default_target`, a centre
+  group, or replaces a preview or the start panel there, by the rules in
+  [Where an open lands](ui-and-keyboard.md#where-an-open-lands). A
+  thread opened from a timeline lands in the timeline's thread place, a
+  target link, so a timeline in a dock with no thread place opens its
+  threads in the centre.
+- LT-17. Filter links have no cycles
+  ([D17](architecture.md#decision-records)). WF-11 holds after every
+  edit, and `link(Filter { from, to })` returns `Cycle` and changes
+  nothing when the new edge would close a cycle.
+- LT-18. No link dangles after any close
+  ([D17](architecture.md#decision-records)). After every edit that
+  removes a panel or a tab group (`close`, `close_others`,
+  `close_group`, `close_other_tabs`, `close_account`, `merge`, a `move`
+  or `move_group` that empties a group, an `open` that replaces a
+  preview, a thread panel or the start panel, `replace_context`,
+  `transfer`, `undo`, `redo`), no link names a removed panel or group. A
+  target link whose group was removed points where `repair` says, and is
+  otherwise cleared, so its source falls back to `default_target`. A
+  link whose `from` was removed, and a filter link whose `to` was
+  removed, is cleared. A panel transferred alone loses every link it was
+  an end of; for a group transferred whole, LT-25 states which links go
+  with it. `replace_context` moves the replaced panel's links to its
+  successor (LT-31). No other link changes.
+- LT-19. Opening an open context focuses it
+  ([D17](architecture.md#decision-records)). When some live panel has
+  `same_context` with the key being opened, anywhere in the workspace,
+  `open` creates nothing: it focuses that panel (the one whose group is
+  most recent in `mru`, if there are several), activates its tab, shows
+  its region, and leaves the panel set and the links unchanged. An open
+  of kind `Preview` reveals the panel without focusing it (LT-29). So no
+  `open` makes a second panel of a context already open. `split`
+  (`ctrl-w v`, `ctrl-w s`) is the one edit that does so on purpose.
+  `insert`, `transfer` and `from_nested` take keys as given; that they
+  are not used to duplicate a context is the shell's (not proved).
+- LT-20. Previews. An `open` of kind `Preview` from navigation panel `N`
+  marks the new panel as `N`'s preview and leaves focus on `N`. The next
+  `open` from `N` that creates a panel puts it in the preview's group at
+  the preview's tab index and closes the preview; no other panel is
+  removed. `pin_preview(p)`, and `focus` entering `p`, end the preview
+  and change nothing else. So that a preview's place is always one the
+  opening rules allow, a `move` of a preview and any change to `N`'s
+  target link also end `N`'s preview (proposed; without it, a preview
+  left in a dock after its link is cleared would let the next open land
+  there). A `Preview` open whose new panel lands outside `zoomed` clears
+  the zoom, although focus stays on `N`. LT-29 covers a `Preview` open
+  of a context that is already open.
+- LT-21. Dock focus and reading order. `focus_dock(d)` focuses `d`'s
+  first group in `mru`, else its first group in `reading_order`, shows
+  `d` if hidden and clears any zoom; on a dock with no tree it returns
+  `EmptyDock`. `toggle_dock_focus` goes from the centre to the dock
+  whose group comes first in `mru`, else to the first dock with a tree
+  in the order left, right, bottom, and returns `NoDock` when no dock
+  has one; from a dock it goes to the centre's first group in `mru`,
+  else the centre's first in `reading_order`. `focus(g)` on a group in a
+  hidden dock shows the dock, and `focus(g)` with `g` not the zoomed
+  group clears the zoom. `reading_order(r)` lists every tab group of `r`
+  exactly once.
+- LT-22. Collapse. `collapse(g)` and `restore(g)` change only `g`'s
+  collapsed flag, and `collapse` of the focused group also moves focus
+  to the most recent other expanded group of `g`'s region in `mru`, else
+  its first in `reading_order`, pushing `g` onto `mru`. Weights, panels,
+  links and rectangles stay as they were (glossary: the weight is kept),
+  and `restore` after `collapse` gives back the previous model except
+  for that focus move. `collapse` returns `LastExpanded` when it would
+  break WF-14 or when `g` is its region's only group.
+- LT-23. Dock size, visibility and extents. `resize_dock(d, delta)`
+  changes only `d`'s size, clamped between `d`'s minimum and `DOCK_MAX`.
+  `set_dock_visibility(d, v)` changes only `d`'s visibility, except that
+  hiding the dock that holds focus moves focus to the centre's first
+  group in `mru`. Every edit that removes a dock's last panel sets its
+  visibility to `Hidden` and keeps its size; `set_dock_visibility` may
+  still show an empty dock. No edit to the centre changes a dock's size.
+  `dock_extents(window_em, window_lines)` changes no stored size or
+  visibility. It draws a shown dock as an overlay only when the centre
+  would otherwise get less than `CENTRE_MIN`, yielding the right dock
+  first, then the bottom, then the left, and no more of them than
+  needed. An auto-hide or yielded dock is drawn exactly when the model's
+  `focus` is in it; the shell's GPUI focus, which overlays take, is not
+  an input.
+- LT-24. Links are checked when made. `link` and `unlink` change only
+  the link set. `link(Target { from, to })` returns `NotNavigation`
+  unless `from` is a live navigation panel or timeline, returns
+  `SelfTarget` when `to` holds `from`, needs `to` to be a live tab
+  group, replaces `from`'s previous target link, and ends `from`'s
+  preview. `link(Filter { .. })` returns `Cycle` or `Incompatible` when
+  WF-11 or the views' supported pairs forbid it; an account-list driver
+  and a driven panel whose `accounts` is `One(_)` are always
+  `Incompatible`. `clear_links(p)` removes `p`'s links and no other, and
+  `clear_incoming(g)` removes exactly the target links whose `to` is
+  `g`.
+- LT-25. Transfer between windows. `transfer(item, to, dest)` with
+  `item` a panel `p` removes exactly `p` from the source workspace (with
+  LT-4's start-panel rule) and adds exactly one panel to the
+  destination: a fresh `PanelId` from the destination's counter, with
+  `p`'s `ContextKey`, role and account facts. With `item` a group, it
+  does the same for each of the group's panels, in order, as one new
+  group, and carries every link whose two ends both moved, renamed to
+  the fresh IDs. It returns the map from old to new IDs and whether a
+  thread place was lost. It empties `undo` and `redo` in both
+  workspaces. Both workspaces stay well formed.
+- LT-26. Merge and split-out. `merge(g, into)` moves all of `g`'s panels
+  in order after `into`'s active tab, removes `g` by LT-4's collapse
+  rules, moves links naming `g` to `into`, focuses `into`, and leaves
+  the panel set unchanged. `split_out(p, axis, side)` leaves the panel
+  set unchanged and returns `Alone` when `p` is its group's only panel.
+- LT-27. The focused group is drawn in full. `draw_state(m, g, win)`,
+  where `win` is the window's size in whole text units, is `Hidden` when
+  `g` is in a `Hidden` dock, in an auto-hide or yielded dock that does
+  not hold `focus`, or outside `zoomed` while it is set; `Strip` when
+  `g` is collapsed and is not `focus`; and `Full` otherwise; whether a
+  shown dock has yielded is `dock_extents(win)`'s answer. In every
+  reachable state and for every `win`,
+  `draw_state(m, m.focus, win) == Full`. This follows from WF-15 and the
+  definition. It is what makes SA-2's read-receipt condition safe: a
+  focused timeline at its tail is on screen.
+- LT-28. No self-target. WF-16 holds after every edit. In particular a
+  `move`, `move_group` or `merge` that puts a link's `from` into its
+  `to` clears that link, and `repair` never produces a self-target.
+- LT-29. Preview of an open context. An `open` of kind `Preview` whose
+  key matches a live panel `q` changes only `q`'s group's active index,
+  the visibility of `q`'s dock when it was `Hidden`, and `zoomed`, which
+  it clears when `q` is outside it. `focus` is unchanged, no panel is
+  created or closed, no `opened_by` changes, and the links are
+  unchanged.
+- LT-30. Thread replacement. An `open` of kind `Thread` from timeline
+  `T` that creates a panel, while a panel `u` with
+  `opened_by == Some((T, Thread))` is in the group `T`'s thread place
+  names, puts the new panel at `u`'s tab index, makes it active, marks
+  it `(T, Thread)` and closes `u`; no other panel is removed. Otherwise
+  it inserts the new panel by LT-16 and marks it. With
+  `threads.open_in = "tab"` no thread place is set (WF-16).
+  `pin_preview(u)` clears the mark; `focus` entering `u` does not.
+- LT-31. Send-as. `replace_context(p, k, info)`, when no live panel has
+  key `k`, gives the panel set `old - p + n` for a fresh `n` with key
+  `k` in `p`'s group at `p`'s tab index, rewrites every link end and
+  `opened_by` that named `p` to name `n`, and returns `n`. When a live
+  panel has key `k`, it focuses that panel by LT-19 and changes nothing
+  else. LT-11 is untouched: `p`'s `ContextKey` never changes; `p` goes.
+- LT-32. Account removal. After `close_account(a)` no live panel, no
+  `closed` entry and no `jumps` entry has `accounts == One(a)`, and
+  exactly the panels that had it are removed, by LT-4's rules (one fresh
+  start panel if the centre empties). Panels whose `accounts` is `All`
+  or `NoAccount` stay. `undo` and `redo` are emptied, so no undo brings
+  back a panel of the removed account.
+- LT-33. Group-level edits. `move_group(g, dest)` leaves the panel set
+  unchanged, keeps `g`'s panels in order with the same active panel, and
+  moves the links whose ends are `g` or its panels with them.
+  `close_group(g)` removes exactly `g`'s panels, and
+  `close_other_tabs(g)` exactly `g`'s panels other than its active one.
+  `flip_axis(g)` changes only the axis of `g`'s parent split.
+- LT-34. Reopen. `reopen_closed()` removes the front of `closed` and
+  then behaves as `open` of its key: open-existing first, else into its
+  recorded group at its recorded index when that `NodeId` is still live
+  in the same region, else `default_target`. It returns `NothingClosed`
+  on an empty list.
+- LT-35. Jump list. Whenever `focus` moves to a panel with `per_room`
+  whose key differs from `jumps[jump_at - 1]`, its facts are written at
+  `jump_at` and the entries after it are dropped, keeping `JUMPS_MAX`.
+  `jump(back)` and `jump(forward)` move `jump_at` by one within bounds
+  and focus the entry's panel, or open it in `default_target` when it is
+  closed; at either end they change nothing.
+- LT-36. Layout undo. `undo()` with a non-empty `undo` stack makes `now`
+  equal to its top entry up to a renaming of `NodeId`s in which every
+  restored node's generation is greater than any generation its slot had
+  in the old `now` or the entry. So no `NodeId` that was live or stale
+  before the call resolves afterwards (LT-10 holds across it). The old
+  `now` is pushed onto `redo`, and `next_panel` does not decrease, so no
+  `PanelId` is ever reused (WF-9). `redo()` is symmetric. Every other
+  edit that changes a tree, the panel set, a dock's visibility or the
+  links pushes the old `now` onto `undo` and empties `redo`; consecutive
+  `resize` steps of one split replace the top entry instead of pushing.
+  Focus moves, `activate` and `toggle_zoom` push nothing.
+- LT-37. Loaders. `normalize_weights(ws)` returns weights that sum to
+  `WEIGHT_TOTAL`, are each within one unit of the exact share (largest
+  remainder), and are returned unchanged when `ws` already sums to
+  `WEIGHT_TOTAL`. `restore_session(nested, fallback)` always returns a
+  well-formed workspace and a rejection list. Every region that passes
+  its own check is loaded as written, and every region that fails is
+  `fallback`'s. Links with an end in a replaced region are dropped, and
+  focus and `mru` entries in it are dropped, focus falling back to the
+  first remaining `mru` entry, else the centre's first group.
+  `prune(nested, unavailable)` removes exactly the named panels, their
+  links, and the groups and docks they leave empty, re-normalizing the
+  weights of each split that loses a child. `shape_only(m)` removes
+  exactly the panels with `per_room` and their links, gives each centre
+  group left empty one start panel, and removes each emptied dock group.
+  `apply_layout(m, nested)` returns `from_nested(nested)`'s workspace,
+  except that when `m`'s focused panel has `per_room` and its key is not
+  in the result, the panel is in the result's first centre group in
+  `reading_order`, replacing a start panel there.
 
 *Unchecked sketch* of one edit's contract:
 
 ```rust
-pub fn close(&mut self, p: PanelId) -> (r: Result<(), CloseError>)
+pub fn close(&mut self, p: PanelId) -> (r: Result<Option<PanelId>, CloseError>)   // Some(start panel) if one was made
     ensures
-        r is Ok ==> (*final(self))@.panels() == (*old(self))@.panels().remove(p),
+        r matches Ok(None) ==> (*final(self))@.panels() == (*old(self))@.panels().remove(p),
+        r matches Ok(Some(s)) ==> (*final(self))@.panels() == (*old(self))@.panels().remove(p).insert(s),
+        r is Ok ==> no_dangling_links((*final(self))@),
         r is Err ==> (*final(self))@ == (*old(self))@,
 ```
 
-**Not proved.** That the GPUI reconciliation renders the tree
-faithfully; pixel rounding when integer units become pixels;
-drag-and-drop and mouse gestures; the keymap that maps keys to edits;
-the serialization format of saved layouts (only that restoring checks
-well-formedness, LT-12); and that the focus rule matches what users
-expect (a property test with hand-drawn layouts from ui-and-keyboard.md
-checks it). A normal form, such as "no split has a child split on the
-same axis", is not part of `wf`; adding it later is a strengthening.
+**Not proved.** That the GPUI reconciliation renders the workspace
+faithfully; pixel rounding when integer units become pixels, and how
+many pixels a dock's text units are (EX-1, EX-2); the conversion of the
+window's size into whole text units for `dock_extents`; drag-and-drop
+and mouse gestures; auto-hide drawing; the keymap that maps keys to
+edits; that `kyubi-ui` interns `ContextKey`s so that equal keys mean the
+same view and context, and the `accounts` and `per_room` facts
+truthfully; that the interner keeps the spec behind every key that
+`closed`, `jumps`, `undo` or `redo` names; that the shell runs
+`close_account` in every window when an account is removed; that it
+draws each group as `draw_state` says; that the shell does not duplicate
+a context through `insert`, `transfer` or a saved layout; the
+serialization format of saved layouts (only that loading checks
+well-formedness, LT-12 and LT-37) and the renaming of a rejected session
+file; and that the focus, opening and link-repair rules match what users
+expect (property tests with hand-drawn workspaces from
+ui-and-keyboard.md check them). A normal form, such as "no split has a
+child split on the same axis", is not part of `wf`; adding it later is a
+strengthening.
 
-**Effort.** 700 to 1,000 exec lines; 2,500 to 5,000 proof lines; 5 to 8
-weeks. The inductive invariant (WF-2 to WF-4 under `close` with
-promotion, and `move` between groups) is the hard part and needs a
-human-written skeleton.
+**Effort.** 1,400 to 2,100 exec lines; 4,800 to 9,500 proof lines; 9 to
+14 weeks (raised on 2026-11-29 from 1,000 to 1,500, 3,500 to 7,000 and 7
+to 11 for LT-27 to LT-37). The inductive invariant (WF-2 to WF-4 under
+`close` with promotion, and `move` between groups and regions), the link
+repair of LT-18 and the generation renaming of LT-36 are the hard parts
+and need human-written skeletons. The pilot's scope, LT-0 to LT-26 over
+the full invariant, keeps the earlier 7 to 11 weeks; LT-27 to LT-37 add
+the rest. The pilot measures these figures.
 
 ### 2. Settings resolver
 
@@ -767,126 +1428,252 @@ the one effective value for a context
 ([D9](architecture.md#decision-records),
 [configuration.md](configuration.md#scopes)). The scopes, in increasing
 precedence, are `default`, `application`, `profile`, `account`, `space`,
-`room`, `session` and `policy`. Each setting has a max scope and a merge
-kind (`replace`, `deep-merge`, `union`, `tighten-only`), and scope files
-may hold condition blocks such as `"[dm]"`. `kyubi-settings` parses the
-files, validates them against the schema and converts them into the
-resolver's layer model; the resolver decides.
+`room`, `session` and `policy`. Each setting has a max scope, a merge
+kind (`replace`, `deep-merge`, `union`, `tighten-only`) and, if it is
+security- or privacy-relevant, a safety order. Scope files may hold
+condition blocks such as `"[dm]"`. `kyubi-settings` parses the files,
+validates them against the schema and converts them into the resolver's
+layer model; the resolver decides. The rules it implements are
+[configuration.md](configuration.md)'s: the
+[layer order](configuration.md#layer-order), the
+[layer-trust rule](configuration.md#layer-trust) and the
+[resolution fold](configuration.md#the-resolution-fold).
 
 The security reason to verify it: room state and space membership are
 controlled by other users (a space admin can attach any room to a space,
 [research/config.md](research/config.md)). The resolver must guarantee
 that such state cannot change settings that were meant to be set only at
-broader scopes, such as network policy or key sharing.
+broader scopes, such as network policy or key sharing, and that an
+untrusted layer can only tighten a setting that has a safety order.
 
 **Exec data structure.** *Unchecked sketch:*
 
 ```rust
 pub enum Scope { Default, Application, Profile, Account, Space, Room, Session, Policy }
 pub enum MergeKind { Replace, DeepMerge, Union, TightenOnly }
-pub enum Value { Bool(bool), Int(i64), Str(String), List(Vec<Value>), Map(Vec<(String, Value)>) }
+pub enum Source { File, Sync, Session, MachinePolicy, Derived }
+pub enum Value { Bool(bool), Int(i64), Enum(u16), Str(String), List(Vec<Value>), Map(Vec<(String, Value)>) }
 
 pub struct SettingMeta {
     max_scope: Scope,
     merge: MergeKind,
-    order: Vec<Value>,        // tighten-only: values from safest to least safe
+    order: Option<SafeOrder>,   // the safety order; Some = security-ordered
+    effect_account: bool,       // effect = account: the profile layer is skipped
+    session: bool,              // may be set at session scope
+    restricted: bool,           // never from settings sync or session
+    on_homeserver: bool,        // storage = homeserver(...): no file layers
     default: Value,
 }
 
 pub struct Layer {
     scope: Scope,
-    space_depth: u8,                  // position in the space chain, outermost first
-    block: Option<Vec<Condition>>,    // None for plain values, Some for a condition block
+    depth: u8,                        // position in the profile chain or the space chain
+    condition: Option<Vec<Condition>>,// None for plain values, Some for a condition block
+    source: Source,
     entries: Vec<(String, Value)>,
 }
 
-pub struct LayerStack { layers: Vec<Layer> }   // sorted by the core, type invariant
-
-pub struct Resolved { value: Value, source: Option<LayerRef>, ignored: Vec<Ignored> }
+pub struct LayerStack { layers: Vec<(Layer, Trust)> }   // sorted, trust derived by the core
 
 pub fn resolve(stack: &LayerStack, key: &str, meta: &SettingMeta, facts: &Facts) -> (r: Resolved)
     ensures r@ == spec_resolve(stack@, key@, meta@, facts@);
+pub fn inspect(stack: &LayerStack, key: &str, meta: &SettingMeta, facts: &Facts) -> (i: Inspection)
+    ensures i.value@ == spec_resolve(stack@, key@, meta@, facts@).value;
 ```
 
-`LayerStack::new(layers)` sorts the layers itself, so the result cannot
-depend on the order the shell supplied them in. `String` keys keep
-`HashMap` usable without assumptions if a later index needs one.
+`LayerStack::new(layers, chain)` sorts the layers itself, so the result
+cannot depend on the order the shell supplied them in. It takes the
+`SpaceChain` value that `space_chain` returned (SR-6), which records for
+each hop whether a `settings_parent` pin brought it in. It checks those
+pins against the `settings_parent` entries of the room and space layers
+it was given, and it computes each layer's trust from the pins and from
+the layer's conditions. The shell never labels a layer trusted (SR-13).
+`String` keys keep `HashMap` usable without assumptions if a later index
+needs one.
 
-**Spec model.** `LayerStack` views as `Seq<LayerModel>` in application
-order; `LayerModel` views its entries as `Map<Seq<char>, ValueModel>`.
-`spec_resolve` is written as a fold over that sequence. Three spec
-functions encode rules that [configuration.md](configuration.md) owns;
-their definitions below are the proposed defaults:
+**Spec model.** `LayerStack` views as `Seq<(LayerModel, Trust)>` in
+application order; `LayerModel` views its entries as
+`Map<Seq<char>, ValueModel>`. `spec_resolve` is written as the fold in
+[configuration.md](configuration.md#the-resolution-fold). Four spec
+functions encode rules that configuration.md owns:
 
-- `applicable(layer, meta)`: the layer counts for this setting. Default
-  reading: `default`, `session` and `policy` layers always count;
-  `application` to `room` layers count when their scope is not narrower
-  than `meta.max_scope`.
-- `block_applies(layer, meta, facts)`: a condition block's conditions
-  hold for the context, and the setting may be set in condition blocks.
-  Condition facts come from room state, so the proposed rule treats them
-  as room-scope input: a condition block may set a setting only if its
-  max scope is `room` (see open-questions.md).
-- `locked(stack, key)`: the policy layer defines the key.
+- `permitted(layer, meta)`: the layer may set this setting. `default`
+  and policy layers always may. An `application` to `room` layer may
+  when its scope is not narrower than `meta.max_scope`; a profile layer
+  only when `meta.effect_account` is false; a condition block only when
+  `meta.max_scope` is `room`
+  ([content rule](configuration.md#syntax-and-content)); a layer from
+  settings sync only when `meta.restricted` is false. A session layer
+  may only when `meta.session` is true and `meta.restricted` is false
+  ([session](configuration.md#session)).
+- `block_applies(layer, facts)`: a condition block's conditions all hold
+  for the context.
+- `trusted(layer, chain)`: false for a space layer whose binding is not
+  pinned, and false for a condition block with any condition other than
+  `[thread]`; true otherwise
+  ([layer trust](configuration.md#layer-trust)).
+- `locked(stack, key)`: some policy layer defines the key.
 
-**Properties to prove.**
+**Properties to prove.** The IDs map onto the fourteen properties
+[configuration.md](configuration.md#properties-verificationmd-proves)
+lists. SR-1 to SR-7 are its 1 to 7, SR-8 is its 11, SR-9 its 9, SR-11
+its 8, SR-12 its 10, and SR-15 to SR-17 its 12 to 14. SR-18 to SR-20
+cover the other decisions that document places in `kyubi-core`.
 
 - SR-0. `LayerStack::new` returns `Ok` exactly when no two layers share
-  `(scope, space_depth, block)` and no layer defines a key twice. The
-  result is sorted scope-major (SR-7).
-- SR-1. Precedence. For `replace`: if an applicable layer defines the
-  key, the result is the value of the highest such layer; otherwise it
-  is `meta.default`. For `deep-merge`: at every path inside nested maps,
-  the value is that of the highest applicable layer defining the path,
-  and a non-map value replaces a map. For `union`: the result is the
-  applicable layers' lists concatenated in precedence order, with later
-  duplicates of an element removed.
+  `(scope, depth, condition, source)`, no layer defines a key twice, and
+  no policy layer holds a condition block. The result is sorted
+  scope-major (SR-7), and each layer carries the trust SR-13 defines.
+- SR-1. Precedence. For a `replace` setting that is not
+  security-ordered: if a permitted layer that applies defines the key,
+  the result is the value of the highest such layer; otherwise it is
+  `meta.default`. The same holds for a security-ordered `replace`
+  setting when every layer that defines it is trusted. For `deep-merge`:
+  at every path inside nested maps, the value is that of the highest
+  permitted layer defining the path, and a non-map value replaces a map.
+  For `union`: the result is the union of the default's set and every
+  permitted layer's set.
 - SR-2. Scope non-interference (the key security property). For a
   setting with max scope `s`, two stacks that differ only in layers
-  narrower than `s`, or only in condition facts when the setting may not
-  be set in condition blocks, resolve to the same value. In particular,
-  nothing in a room's state, its space chain or its condition blocks can
-  change an `application` or `account` setting.
-- SR-3. Tighten-only. Unless the key is locked by policy (SR-4), the
-  result is no less safe than any applicable layer's value in
-  `meta.order`, and it is one of those values or the default. A narrower
-  value that would loosen is not applied and is listed in `ignored` with
-  its layer, so the UI can show a diagnostic (glossary, *merge kind*).
+  narrower than `s` resolve to the same value. When `s` is broader than
+  `room`, the same holds for two stacks that differ only in condition
+  blocks or condition facts, because no block may set such a setting. In
+  particular, nothing in a room's state, its space chain or its
+  condition blocks can change an `application` or `account` setting.
+- SR-3. Tighten-only. For a `tighten-only` setting that no policy layer
+  pins, call the first permitted layer that defines the key the anchor.
+  If the anchor is trusted, the result is the meet of its value and the
+  value of every later permitted layer, so it is ⊑ each of them; the
+  anchor itself may be less safe than the default, which is how the user
+  loosens a setting at the broadest scope they choose. If the anchor is
+  untrusted, the result is also ⊑ the default. A value that would loosen
+  is not applied and appears in the inspection's `clamped_by` with its
+  layer, so the UI can show a diagnostic (glossary, *merge kind*).
 - SR-4. Policy dominance. If `locked(stack, key)`, the result is the
-  policy layer's value whatever the other layers hold and whatever the
-  merge kind. This lock semantics is proposed; configuration.md owns it.
-- SR-5. Edit and reset correctness. After a `Set(s, key, v)` edit
-  applied to layer `s` with `merge = replace`, if layer `s` is
-  applicable and no higher applicable layer defines the key, the result
-  is `v`. After `Remove(s, key)`, the result equals the result for the
-  stack with that one entry deleted, which is the next-lower defining
-  layer's value or the default. Edits to one key never change the result
-  for another key.
-- SR-6. Primary-parent chain selection. Given a room and the space graph
-  as the shell observed it (candidate parents with their pinned,
-  canonical, validity and joined-by-this-account flags and the user's
-  sidebar order), `space_chain` returns the chain of spaces whose layers
-  apply, using the primary-parent rule from
-  [research/config.md](research/config.md) (user-pinned parent, then
-  valid canonical parents by lowest room ID, then joined spaces in
-  sidebar order, then lowest room ID). It terminates; it is a function
-  of the graph alone and does not depend on the order candidates are
-  listed in; it contains no duplicates and never the room itself; its
-  length is at most `DEPTH_CAP` (proposed 8); each element is a parent
-  candidate of the element before it.
+  value of the highest-precedence policy layer that defines the key,
+  whatever the other layers hold and whatever the merge kind. The three
+  policy sources rank, from highest: the
+  [derived policy values](configuration.md#derived-policy-values), then
+  the machine policy file, then the user lock file (layer order step 8
+  applies them in the reverse order, so the last applied wins). Policy
+  pins for every merge kind, and policy layers hold plain values only
+  ([policy](configuration.md#policy)). The derived values are computed
+  in `kyubi-core` from environment and registry facts, never from room
+  state or account data (SR-15).
+- SR-5. Edit and reset correctness. For a `replace` setting, after a
+  `Set(L, key, v)` edit on a trusted, permitted layer `L` with no higher
+  permitted layer defining the key and no later untrusted layer that
+  clamps it, the result is `v`. After `Remove(L, key)`, the result
+  equals the result for the stack with that one entry deleted. Edits to
+  one key never change the result for another key.
+- SR-6. Primary-parent chain selection. Given a room and the raw space
+  facts `kyubi-matrix` observed (the `m.space.child` and
+  `m.space.parent` edges, the account's memberships, the `canonical`
+  flags, each parent event's sender power level and the level the space
+  requires for `m.space.child`, the `settings_parent` pins and the
+  account's sidebar ranks), `space_chain` decides candidacy and
+  parent-event validity itself: a candidate is a joined space that lists
+  the room as a child or is named by a valid parent event, and a parent
+  event is valid exactly when a matching child event exists or its
+  sender may send `m.space.child` in the parent
+  ([facts from the spec](configuration.md#facts-from-the-spec)). It then
+  returns the chain of spaces whose layers apply, using the
+  [primary-parent rule](configuration.md#the-primary-parent-rule): the
+  pinned parent, then valid canonical parents by lowest room ID, then
+  sidebar order, then lowest room ID. It terminates; it is a function of
+  the graph alone and does not depend on the order candidates are listed
+  in; it contains no duplicates and never the room itself; its length is
+  at most 8; each element is the primary parent of the element before
+  it; and each hop records whether a pin selected it. Where the sidebar
+  order comes from is [Q31](open-questions.md#for-the-user).
 - SR-7. Condition-block ordering. Layers apply scope-major: every layer
   of a scope precedes every layer of a higher-precedence scope. Within a
-  scope, plain values apply first, then single-condition blocks, then
-  combined blocks, with ties broken by the sorted list of condition
-  names. The space chain applies outermost first.
-- SR-8. Source attribution. `source` names the layer whose value was
-  returned (for `replace` and `tighten-only`), and the layers listed as
-  overridden are exactly the other applicable layers that define the
-  key. The UI's "Overridden by" text comes from this.
+  scope, plain values apply first, then blocks by their number of
+  conditions, fewest first, with ties broken by the alphabetically
+  sorted list of condition names
+  ([ordering](configuration.md#ordering)). The profile chain applies
+  from its root to the window's profile, and the space chain outermost
+  first.
+- SR-8. Inspect agrees with resolve. `inspect(...).value` equals
+  `resolve(...)`. Its `winner` names the layer whose value was returned
+  (for `replace` and `tighten-only`), `clamped_by` names exactly the
+  layers whose meet changed the result, and `overridden` names exactly
+  the other permitted layers that define the key. The UI's "Overridden
+  by" and "Limited by" text comes from this.
 - SR-9. Storage-order independence. `resolve` gives the same result for
   every permutation of the layers passed to `LayerStack::new`.
 - SR-10. Totality. `resolve` never panics, and deep-merge recursion
   terminates (decreasing on value size).
+- SR-11. Untrusted layers never loosen. For a security-ordered setting
+  of any merge kind, removing any set of untrusted layers from a stack
+  gives a result at least as unsafe: `resolve(with) ⊑ resolve(without)`
+  in the setting's safety order.
+- SR-12. Profile locality. Changing the window's profile changes a
+  setting's result only if the two profiles' layers differ for that key.
+  A setting with `effect = account` or max scope `application` gives the
+  same result under every profile.
+- SR-13. Trust is derived. A layer's trust is `trusted(layer, chain)`,
+  computed by `LayerStack::new`; no input field lets the shell mark a
+  layer trusted. A space layer is trusted exactly when every hop from
+  the room to that space was selected by a pin, and `LayerStack::new`
+  returns `Err` when a hop's pin does not match the `settings_parent`
+  entry in the layers it holds.
+- SR-14. Permission. A layer that is not `permitted` for a setting
+  (narrower than its max scope, a condition block for a setting whose
+  max scope is not `room`, a session value without the `session` flag, a
+  `restricted` setting from settings sync or session, a profile value of
+  an `effect = account` setting, a file value of an `on_homeserver`
+  setting) never affects the result, and `inspect` lists it in `ignored`
+  with that reason. The diagnostics and the schemas call the same
+  `permits` function.
+- SR-15. Derived values only tighten (configuration.md's 12).
+  `derived_policy(env, detect_environment, account)` returns a policy
+  layer whose every value is the safe end of its key's safety order, so
+  for every key `resolve(with derived) ⊑ resolve(without)`. It returns
+  `network.require_tor = true` exactly when the environment facts
+  classify as Tails or Whonix and `detect_environment` is true, and
+  `features.calls = false` exactly when `account` is `tor` or
+  `tor-external`. Its result depends on those three inputs alone. Which
+  marker findings classify as Tails or Whonix is NP-6.
+- SR-16. Profile chain and pick (configuration.md's 13).
+  `profile_chain(profiles, active)` terminates, ends at the active
+  profile, repeats no profile, has at most 8 entries, and stops just
+  before the first repeated, missing or ninth profile. The window's
+  profile is the first present of: the command-line name (first window
+  only), the name saved with the window, `window.default_profile`, then
+  `default`
+  ([How a window picks its profile](configuration.md#how-a-window-picks-its-profile)).
+- SR-17. Sync merge (configuration.md's 14). Per key, the three-way
+  merge takes the remote value only when the local value equals the base
+  and the key is not `restricted`; it keeps the local value otherwise.
+  It reports a conflict exactly when both sides differ from the base and
+  from each other. It never takes a `restricted` key or a key whose
+  `sync` excludes it, and the set of keys it may upload is exactly the
+  account-scope keys whose `sync` is `default`, or `opt-in` and chosen
+  by the user
+  ([settings sync](configuration.md#optional-settings-sync-one-encrypted-blob)).
+  The padded size is the smallest multiple of 4 KiB at least the
+  serialized length. Upload delays are TM-6.
+- SR-18. Conditions. `block_applies` evaluates each condition of
+  [the initial set](configuration.md#the-initial-set) from the context's
+  facts as that table defines it. `[public]` holds exactly when the join
+  rule is not `invite`, `knock`, `restricted` or `knock_restricted`, an
+  unknown join rule included. Every condition except `[thread]` makes
+  its block untrusted (SR-13).
+- SR-19. Homeserver media constraint. The two `on_homeserver` settings
+  resolve, per property, to the room event's value, else the global
+  event's, else `on`, with unrecognised values read as `off` and the
+  stable event type read before the unstable one. The autoload value
+  kyubi uses is the meet of the locally resolved
+  `privacy.media.autoload` and the constraint: `off` gives `never`,
+  `private` gives `never` unless the room is private by SR-18's
+  join-rule test, and `on` imposes nothing
+  ([m.media_preview_config](configuration.md#mmedia_preview_config)).
+- SR-20. Expected values after an edit. For a `SettingEdit` on a layer,
+  the expected values the write procedure compares the re-read file with
+  are exactly the old values with that one edit applied: `Set` changes
+  one key's value, `Remove` deletes one key, and no other key changes
+  ([Write procedure](configuration.md#write-procedure), step 5).
 
 *Unchecked sketch* of the non-interference lemma:
 
@@ -900,31 +1687,36 @@ proof fn lemma_sr2_non_interference(a: StackModel, b: StackModel, key: Seq<char>
 
 **Not proved.** File discovery, parsing, schema validation and lossless
 editing in `kyubi-settings`; the conversion from parsed values into
-`Value`; that `kyubi-settings` builds the right stack for a context (the
-right account file, the right room table); that each setting's metadata
-(max scope, merge kind, order) is the right choice, which is a review
-question for each `#[derive(Setting)]`; that the space graph the shell
-observed matches the homeserver's; file watching; and display in the
-settings editor.
+`Value`; that `kyubi-settings` builds the right layers for a context
+(the right account file, the right room table) and computes the
+condition facts correctly; that each setting's metadata (max scope,
+merge kind, safety order, flags) is the right choice, which is a review
+question for each `#[derive(Setting)]` and, for the tag rule, a registry
+test; that the space graph `kyubi-matrix` observed matches the
+homeserver's; that a pin in a file is what the user meant; file
+watching; display in the settings editor; reading the Tails and Whonix
+markers; the account-data I/O, AEAD encryption and key storage of
+settings sync (EX-3); and that the format adapter's re-read is compared
+with SR-20's answer.
 
-**Effort.** 400 to 700 exec lines; 1,500 to 3,000 proof lines; 3 to 5
-weeks. SR-2 and SR-9 are relational (two runs compared) and are the most
-work; SR-1, SR-3 and SR-4 are direct from the fold.
+**Effort.** 650 to 1,050 exec lines; 2,500 to 4,800 proof lines; 5 to 7
+weeks. SR-2, SR-9, SR-11 and SR-12 are relational (two runs compared)
+and are the most work; SR-1, SR-3 and SR-4 are direct from the fold.
 
 ### 3. Key-share policy
 
 **Purpose.** R4's "sharing session keys" is read as making Megolm room
 keys that one local account holds usable by another, where both are
 members of the room
-([Q1](open-questions.md)).
-[D12](architecture.md#decision-records) makes the in-process copy opt-in
-and local, and allows it only when the verified policy says so: both
-accounts joined, the session marked `shared_history`, and the user opted
-in for that account pair and room or space. The policy decides; the
-copying is matrix-sdk's file export and import, executed by
+([Q1](open-questions.md#for-the-user)).
+[D12](architecture.md#decision-records) makes the copy between crypto
+stores opt-in and local, and allows it only when the verified policy
+says so: both accounts joined, the session marked `shared_history`, and
+the user opted in for that account pair and room or space. The policy
+decides; the copying is matrix-sdk's file export and import, executed by
 `kyubi-matrix`
 ([accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts),
-[Q15](open-questions.md)).
+[Q15](open-questions.md#waiting-on-upstream)).
 
 The spec defines a session as shareable when, among other cases, its
 keys arrived in an `m.room_key` with `shared_history` set to true, or it
@@ -932,139 +1724,169 @@ was created while history visibility was `shared` or `world_readable`
 ([spec v1.19, Shareable encryption sessions][spec-shareable]). The
 policy relies on the flag matrix-sdk records; it does not recompute it.
 
-**Exec data structure.** *Unchecked sketch:*
+The policy runs in two stages, because the public SDK API cannot list
+the source's inbound sessions; the export predicate is the only public
+code that visits them. Stage 1, `decide`, runs on the pair and room
+facts before the export and returns a `KeySharePermit` or the full set
+of refusal reasons. Stage 2, `admit`, runs inside the export predicate
+once for each session. Two checks close the gap around the I/O:
+`still_holds` before the import and `post_check` after it. The rules
+(numbered 1 to 9), the facts and the API are owned by
+[accounts-and-crypto.md](accounts-and-crypto.md#the-key-share-policy);
+this section states their properties.
+
+**Exec data structure.** *Unchecked sketch*, following the API there:
 
 ```rust
-pub enum NetworkKind { Direct, Proxy, Tor, TorExternal }
-
-pub struct AccountInfo {
-    acct: AcctId,              // the local acct-id
-    owner_confirmed: bool,     // the user confirmed this account is theirs
-    network: NetworkKind,
-    isolated: bool,
-    joined: Vec<RoomId>,       // rooms this account is joined to, from its sync state
-}
-
-pub struct SessionInfo { session_id: String, room: RoomId, shared_history: bool }
-
-pub struct ShareRequest {
-    from: AcctId,
-    to: AcctId,
+pub struct KeySharePairFacts {
+    source: AcctId, target: AcctId,                // the request
+    source_usable: bool, target_usable: bool,      // registered, signed in, unlocked
+    target_receive_from: ReceiveFrom,              // resolved encryption.receive_from
+    source_user: UserId, target_user: UserId,
     room: RoomId,
-    covering_spaces: Vec<RoomId>,   // spaces in the room's chain (SR-6) as seen by `to`
-    sessions: Vec<SessionInfo>,
+    source_membership: Membership, target_membership: Membership,
+    history_visibility: HistoryVisibility,         // the source's current room state
+    allowed: bool,                                 // resolved key_share.allowed
+    share_with: Vec<AcctId>,                       // resolved key_share.share_with for (source, room)
+    source_network: NetworkKind, target_network: NetworkKind,
+    link_acknowledged: bool,                       // key_share.link_acknowledged for the pair
+    target_backup_enabled: bool,
+    withheld: Vec<(SessionId, WithheldCode)>,      // codes the target holds in this room
 }
 
-pub enum OptInTarget { Room(RoomId), Space(RoomId) }
-pub struct OptIn { from: AcctId, to: AcctId, target: OptInTarget, linkability_ack: bool }
+pub struct SessionFact { room: RoomId, session_id: SessionId, shared_history: bool }
 
-pub struct KeySharePolicy { opt_ins: Vec<OptIn>, epoch: u64 }   // type invariant
-
-pub struct ShareGrant {          // capability token: private fields, no Clone
-    from: AcctId, to: AcctId, room: RoomId, session_ids: Vec<String>, epoch: u64,
+pub struct KeySharePermit {            // capability token: private fields, no Clone
+    source: AcctId, target: AcctId, room: RoomId,
+    withheld: WithheldBySession,
+    admitted: SortedSessionIds,        // grows only through admit()
+    membership: MembershipSnapshot,    // what decide assumed
 }
 
-impl KeySharePolicy {
-    pub fn new() -> Self;                                  // no opt-ins
-    pub fn add_opt_in(&mut self, o: OptIn);
-    pub fn revoke(&mut self, which: Revocation);           // bumps epoch
-    pub fn decide(&self, accounts: &[AccountInfo], req: &ShareRequest)
-        -> (r: Result<ShareGrant, Denial>)
-        ensures r is Ok ==> spec_allowed(self@, accounts@, req@, r->Ok_0@);
-    pub fn admits(&self, g: &ShareGrant) -> bool;          // still valid at this epoch
-}
-```
+pub enum KeyShareDecision { Permit(KeySharePermit), Refuse(RefusalSet) }
 
-`RoomId` is the parsed type from component 4. `kyubi-matrix` builds
-`AccountInfo` and `ShareRequest` from its actors' state, calls `decide`,
-then calls `admits` immediately before the import and passes the grant's
-session IDs as the export predicate. No key material passes through the
-core.
+pub fn decide(facts: &KeySharePairFacts) -> (d: KeyShareDecision)
+    ensures d is Permit <==> rules_1_to_6(facts@),
+            d is Refuse ==> d->Refuse_0@ == failed_rules(facts@) && !d->Refuse_0@.is_empty();
 
-**Spec model.** `KeySharePolicy` views as `(Set<OptInModel>, nat)`;
-accounts view as `Map<AcctId, AccountModel>`; a grant views as its
-fields with `session_ids` as a set. Two spec functions encode rules
-owned elsewhere, with proposed definitions:
-
-- `covers(opt_in, req)`: same ordered pair `(from, to)`, and the target
-  is the room or one of `covering_spaces`. Opt-ins are directional;
-  whether the UI always sets both directions together is owned by
-  accounts-and-crypto.md (see open-questions.md).
-- `isolation_forbids(a, b, opt_in)`: true if either account is marked
-  isolated, or if either uses network policy `tor` or `tor-external` and
-  the opt-in lacks `linkability_ack`. Owned by
-  [privacy-and-security.md](privacy-and-security.md#tor) and
-  accounts-and-crypto.md (see open-questions.md).
-
-**Properties to prove.**
-
-- KS-0. `KeySharePolicy::new()` holds no opt-ins, so with no user action
-  every request is denied ([D12](architecture.md#decision-records)
-  default off).
-- KS-1. Locality and ownership. A grant names two different accounts,
-  both present in the account snapshot (that is, local), both with
-  `owner_confirmed`.
-- KS-2. Membership. A grant for room R exists only if both accounts list
-  R among their joined rooms in the snapshot
-  ([D12](architecture.md#decision-records)).
-- KS-3. Session filter. A grant's sessions are a subset of the request's
-  sessions, and every one has `shared_history` true and belongs to room
-  R ([D12](architecture.md#decision-records)). Sessions left out are
-  returned in the denial or withheld list with a reason.
-- KS-4. Opt-in. A grant exists only if some opt-in `covers` the request
-  ([D12](architecture.md#decision-records)).
-- KS-5. Network isolation. No grant exists where `isolation_forbids`
-  holds for the pair and the covering opt-in.
-- KS-6. Revocation. After `revoke` of an opt-in, an account or an
-  account pair, `decide` denies every request that only the revoked item
-  covered, and `admits` returns false for every grant issued before the
-  revocation.
-- KS-7. Anti-monotonicity. Removing an opt-in, an account, a joined
-  room, an owner confirmation or a `shared_history` flag from the inputs
-  never adds a session to any grant.
-- KS-8. Token integrity. Every `ShareGrant` value satisfies its type
-  invariant: a non-empty session list, `from != to`, and the epoch it
-  was issued at. Only `decide` constructs one. (Unforgeability itself is
-  Rust privacy plus the absence of `Clone`, not a Verus proof.)
-- KS-9. Determinism. The decision is a function of the policy, the
-  snapshot and the request, independent of the order of accounts,
-  opt-ins and sessions in their vectors.
-- KS-10. Totality. `decide`, `admits` and the mutators never panic, and
-  the epoch counter's exhaustion is an error, not a wrap.
-
-*Unchecked sketch* of the safety predicate:
-
-```rust
-pub open spec fn spec_allowed(p: PolicyModel, accts: Map<AcctId, AccountModel>,
-                              req: RequestModel, g: GrantModel) -> bool {
-    &&& g.from == req.from && g.to == req.to && g.room == req.room && g.from != g.to
-    &&& accts.contains_key(g.from) && accts[g.from].owner_confirmed
-    &&& accts.contains_key(g.to) && accts[g.to].owner_confirmed
-    &&& accts[g.from].joined.contains(g.room) && accts[g.to].joined.contains(g.room)
-    &&& exists|o: OptInModel| p.opt_ins.contains(o) && covers(o, req)
-            && !isolation_forbids(accts[g.from], accts[g.to], o)
-    &&& forall|s| g.sessions.contains(s) ==> req.sessions.contains(s)
-            && s.shared_history && s.room == g.room
-    &&& g.epoch == p.epoch
+impl KeySharePermit {
+    pub fn admit(&mut self, s: &SessionFact) -> (r: bool)
+        ensures r == rules_7_to_9((*old(self))@, s@),
+                (*final(self))@.admitted == if r { (*old(self))@.admitted.insert(s@.session_id) }
+                                            else { (*old(self))@.admitted };
+    pub fn still_holds(&self, now: &MembershipSnapshot) -> (r: bool)
+        ensures r == (now@ == self@.membership);
+    pub fn post_check(&self, imported: &ImportedKeys) -> (r: Result<(), Mismatch>)
+        ensures r is Ok <==> forall|k| imported@.contains(k)
+                    ==> k.room == self@.room && self@.admitted.contains(k.session_id);
 }
 ```
 
-**Not proved.** That the snapshot is true: membership comes from each
-account's sync state, which its homeserver controls and which may lag.
-That `kyubi-matrix` calls `admits` before importing, and passes exactly
-the grant's session IDs to `export_room_keys`; integration tests in
-`kyubi-matrix` check both. The export and import mechanics, the
-temporary file and its passphrase ([Q15](open-questions.md)). Whether
-account B's key backup uploads imported sessions
-([Q9](open-questions.md)). How imported sessions decrypt under strict
-trust ([Q10](open-questions.md)). Timing correlation between accounts
-([D11](architecture.md#decision-records)). The cryptography. That the
-user understood the opt-in prompt. Whether `covering_spaces` reflects a
-space the user meant: space membership is attacker-influenced, so a
-space-level opt-in reaches rooms a space admin attached (see
-open-questions.md).
+`RoomId`, `UserId` and the session ID types are component 4's.
+`kyubi-matrix` gathers the facts from both actors and the resolved
+settings, calls `decide`, passes
+`|s| permit.admit(&SessionFact::from_sdk(s))` as the export predicate,
+rereads both memberships and calls `still_holds` before the import, and
+converts the import result to `ImportedKeys` for `post_check`. No key
+material passes through the core.
 
-**Effort.** 200 to 350 exec lines; 600 to 1,500 proof lines; 2 to 3
+**Spec model.** The facts view as the record of the same fields with
+sets for the vectors; a permit views as its fields with `admitted` as a
+`Set`. The rule predicates are written from the rules as
+accounts-and-crypto.md numbers them. Two of them depend on rules another
+document owns:
+
+- `opted_in(f)`: `allowed` is true and `share_with` contains `target`.
+  Which layers may contribute to `share_with` (a space layer only when
+  pinned; a non-empty value only at space or room scope) is the
+  resolver's, so this predicate reads the resolved value only (SR-3,
+  SR-11).
+- `link_rule(f)`: if either network is `tor` or `tor-external`, or the
+  target's backup is enabled, `link_acknowledged` is true. The exact Tor
+  rule is part of [Q21](open-questions.md#for-the-user).
+
+**Properties to prove.** The numbering of the earlier draft is kept;
+KS-6 is retired rather than reused.
+
+- KS-0. Default off. With every setting at its default (`allowed` false,
+  `share_with` empty), `decide` refuses every request
+  ([D12](architecture.md#decision-records)).
+- KS-1. Accounts (rules 1 and 2). A permit names two different accounts,
+  both usable, a target whose `receive_from` is not `cross-signed`, and
+  two different user IDs.
+- KS-2. Membership (rule 3). A permit for room R exists only if both
+  memberships are `Joined` ([D12](architecture.md#decision-records)).
+- KS-3. Session filter (rules 7 to 9). `admit(s)` returns true exactly
+  when `s`'s room is the permit's room, its `shared_history` flag is
+  true, and KS-12 does not block it
+  ([D12](architecture.md#decision-records)).
+- KS-4. Opt-in (rule 4). A permit exists only if `opted_in` holds
+  ([D12](architecture.md#decision-records)).
+- KS-5. Linkability (rule 6). No permit exists where `link_rule` fails.
+- KS-6. *Retired.* It stated revocation through a policy epoch. The
+  opt-in is now a resolved setting, read once by `decide`; see "Not
+  proved".
+- KS-7. Anti-monotonicity. Removing a joined membership, a usable
+  account, the `allowed` switch, a target from `share_with`, the link
+  acknowledgement or a `shared_history` flag from the inputs never turns
+  a refusal into a permit or a false `admit` into a true one.
+- KS-8. Token integrity. Every `KeySharePermit` satisfies its type
+  invariant: `source != target`, the room and membership snapshot it was
+  decided on, and an `admitted` set in which every session passed rules
+  7 to 9. Only `decide` constructs one. (Unforgeability itself is Rust
+  privacy plus the absence of `Clone`, not a Verus proof.)
+- KS-9. Determinism. The decision is a function of the facts,
+  independent of the order of `share_with`, `withheld` and the sessions.
+- KS-10. Totality. `decide`, `admit`, `still_holds` and `post_check`
+  never panic.
+- KS-11. History visibility (rule 5). A permit exists only if the
+  current history visibility is `shared` or `world_readable`.
+- KS-12. Withheld codes (rule 9). `admit(s)` returns false when the
+  target holds a blocking withheld code for `s`'s session:
+  `m.blacklisted`, `m.unverified`, `m.unauthorised`,
+  `m.history_not_shared` or an unknown code. `m.no_olm` and
+  `m.unavailable` do not block.
+- KS-13. Admission only grows. A new permit has no admitted sessions;
+  `admit` adds exactly the session it accepted and nothing else, and no
+  call removes one.
+- KS-14. Recheck. `still_holds(now)` returns true exactly when `now`
+  equals the membership snapshot the permit was decided on.
+- KS-15. Post-check. `post_check(imported)` returns `Ok` exactly when
+  every imported (room, session) pair has the permit's room and a
+  session ID in `admitted`.
+- KS-16. Refusal reasons. On refusal the reason set is non-empty and is
+  exactly the set of rules 1 to 6 that failed, so the UI can explain all
+  of them.
+
+**Not proved.** That the facts are true: memberships come from each
+account's sync state, which its homeserver controls and which may lag,
+and withheld codes are known only for sessions the target already holds
+undecryptable events for. That `kyubi-matrix` calls `still_holds` and
+`post_check` and acts on their answers (abort; on a mismatch, no ledger
+entries and sharing disabled for the pair), and passes the permit's
+admissions as the export predicate; integration tests in `kyubi-matrix`
+check these. The conversions `SessionFact::from_sdk` and `ImportedKeys`
+(boundary conversion). The export and import mechanics, the temporary
+file and its passphrase ([Q15](open-questions.md#waiting-on-upstream)).
+What account B's key backup does with imported sessions: read from
+source but not tested, they are uploaded whenever B has backup enabled,
+and how to suppress that is open
+([Q9](open-questions.md#settled-by-a-test-or-prototype)). How imported
+sessions decrypt under strict trust
+([Q10](open-questions.md#settled-by-a-test-or-prototype)). Timing
+correlation between accounts ([D11](architecture.md#decision-records)),
+beyond the schedule component 11 computes. The cryptography. That the
+user understood the opt-in prompt. Whether a pinned space reflects what
+the user meant ([Q21](open-questions.md#for-the-user)).
+
+`still_holds` compares memberships only. An opt-in turned off, or
+`key_share.allowed` locked to `false`, between `decide` and the import
+is not caught by the recheck, and keys already imported cannot be taken
+back ([Q61](open-questions.md#waiting-on-upstream)). Closing that gap
+needs the recheck to cover the resolved opt-in too, which is a change to
+accounts-and-crypto.md's API.
+
+**Effort.** 250 to 400 exec lines; 800 to 1,800 proof lines; 2 to 3
 weeks.
 
 ### 4. Matrix identifier and URI parsers
@@ -1192,95 +2014,133 @@ dominate.
 
 **Purpose.** [D7](architecture.md#decision-records): the default device
 display name is `kyubi`, and a user who wants to tell devices apart may
-pick a name from the verified generator. Device display names are
-publicly visible ([spec v1.19, device management][spec-devices]), so the
-generator must be unable to emit a hostname, an OS user name or an MXID.
-Proving that the output is drawn only from fixed word lists is easier
-and stronger than proving the absence of PII substrings
-([research/verus.md](research/verus.md)).
+pick a name from the verified generator or type one. Device display
+names are publicly visible
+([spec v1.19, device management][spec-devices]), so the generator must
+be unable to emit a hostname, an OS user name or an MXID. Proving that
+the output is drawn only from fixed word lists is easier and stronger
+than proving the absence of PII substrings
+([research/verus.md](research/verus.md)). A typed name passes through a
+checker that flags it if it contains a string the user would not want to
+publish ([privacy-and-security.md](privacy-and-security.md)).
 
 **Exec data structure.** Two constant word lists in
-`kyubi-core::device_name` (`FIRST: [&[u8]; N]`, `SECOND: [&[u8]; M]`)
-and `pub fn generate(seed: u64) -> String`. The shell draws the seed
-from the OS random number generator. The output format (proposed:
-`first-second`, lowercase ASCII) and the word lists are owned by
+`kyubi-core::device_name` (`FIRST: [&[u8]; N]`, `SECOND: [&[u8]; M]`),
+`pub fn generate(i: u16, j: u16) -> String`, and
+`pub fn check_typed(name: &str, avoid: &[String]) -> Verdict`. The shell
+draws the indices from the OS random number generator, and collects the
+`avoid` list locally (the MXID localpart, the server name, the OS host
+name and the OS user name). The output format (proposed there:
+`kyubi-<word>-<word>`, two lists of 256 lowercase ASCII words, at most
+64 bytes) and the word lists are owned by
 [privacy-and-security.md](privacy-and-security.md).
 
 **Spec model.** `spec fn language() -> Set<Seq<u8>>` = every
-`f + "-" + s` with `f` in `FIRST` and `s` in `SECOND`.
+`"kyubi-" + f + "-" + s` with `f` in `FIRST` and `s` in `SECOND`.
+`spec fn contains_folded(name, s)` holds when `s` occurs in `name` with
+ASCII letters compared case-insensitively.
 
 **Properties to prove.**
 
-- DN-1. Language. For every seed, `generate(seed)@` is in `language()`.
+- DN-1. Language. For all indices, `generate(i, j)@` is in `language()`.
+  Indices out of range are reduced modulo the list length.
 - DN-2. Alphabet. Every byte of the output is in `a-z` or is `-`. Proved
   for the constant word lists themselves, for example with
   `assert(...) by (compute)` over the constants (unchecked: whether
   `compute` mode handles the arrays as written).
-- DN-3. Length. The output is at most `max(FIRST) + 1 + max(SECOND)`
-  bytes.
-- DN-4. Coverage. Every element of `language()` is produced by some
-  seed.
+- DN-3. Length. The output is at most 64 bytes.
+- DN-4. Coverage. Every element of `language()` is produced by some pair
+  of indices.
 - DN-5. Totality. `generate` never panics.
+- DN-6. Checker exactness. `check_typed` returns `Flagged(k)` exactly
+  when the `k`-th non-empty string in `avoid` satisfies
+  `contains_folded(name, avoid[k])`, naming the first such `k`, and
+  `Clear` when none does.
+- DN-7. The checker decides and changes nothing. It returns a verdict,
+  never an altered name, so the shell sends either the user's text or
+  nothing.
+- DN-8. Totality. `check_typed` never panics, on any UTF-8 input and any
+  list.
 
-The function's only input is the seed. That it cannot read the hostname
-or any account data is a fact about its signature and the crate's lack
-of I/O, not a proof.
+The generator's only inputs are the indices. That it cannot read the
+hostname or any account data is a fact about its signature and the
+crate's lack of I/O, not a proof.
 
 **Not proved.** That the words are inoffensive and non-identifying
-(reviewed by hand); seed quality and uniformity of the distribution;
-that the shell sends this string and not another; that the homeserver
-keeps the name, including after OAuth login ([Q12](open-questions.md)).
+(reviewed by hand); index quality and uniformity of the distribution;
+that the `avoid` list holds the right strings; that the checker catches
+identifying names it was not given (a nickname, a street); that the
+shell sends this string and not another; that the homeserver keeps the
+name, including after OAuth login
+([Q12](open-questions.md#settled-by-a-test-or-prototype)).
 
-**Effort.** 50 to 100 exec lines; 100 to 300 proof lines; 2 to 4 days.
+**Effort.** 100 to 200 exec lines; 300 to 700 proof lines; 1 to 2 weeks.
 
 ### 6. Log redactor
 
 **Purpose.** Logs must not carry MXIDs, room IDs, other identifiers or
 secrets ([privacy-and-security.md](privacy-and-security.md)). The
-shell's log writer passes every formatted record through `redact` before
-it reaches a file or a terminal.
+logging layer passes every formatted record through the redactor before
+it reaches the in-memory log, a file or a terminal. `kyubi-core` has no
+keyed hash and no randomness, so the redactor is split, as the
+[crate map](architecture.md#crate-map) says: the core finds the spans
+and substitutes them, and the logging layer computes each span's tag as
+a keyed hash under a key generated at startup.
 
-**Exec data structure.** `pub fn redact(input: &[u8]) -> Vec<u8>`, a
-single left-to-right scan. At each position it tries each pattern and
-takes the leftmost, longest match, emits that pattern's placeholder, and
-continues after the match. The patterns are the identifier grammars from
-component 4 (broad forms, including historical user IDs) and secret
-patterns such as bearer tokens and `access_token=` query values. The
-categories, placeholders and secret patterns are owned by
-privacy-and-security.md (see open-questions.md); the proposed
-placeholders are short ASCII strings such as `[user]` and `[room]`.
+**Exec data structure.** `pub fn find(input: Vec<u8>) -> Found`, a
+single left-to-right scan that at each position takes the leftmost,
+longest match and continues after it. `Found` keeps the input and its
+spans in private fields and exposes the spans' text and kinds read-only,
+so the logging layer can hash them.
+`pub fn apply(found: Found, tags: &[Tag]) -> Vec<u8>` replaces each span
+with `<kind:tag>`. Because `apply` takes a `Found`, it cannot be handed
+spans that `find` did not compute for that input. `Tag::new` accepts 4
+to 16 characters of `[0-9a-f]`. The patterns are the identifier grammars
+from component 4 (broad forms, including historical user IDs and the
+percent-encoded forms of request paths) and secret patterns such as
+`Authorization` header values and `access_token=` query values. The
+categories, the placeholder form and the secret patterns are owned by
+[privacy-and-security.md](privacy-and-security.md); which of them are
+required is [Q25](open-questions.md#for-the-user).
 
 **Spec model.**
 `spec fn next_match(s: Seq<u8>, i: nat) -> Option<(nat, nat, Kind)>`
-(leftmost, longest), and `spec fn spec_redact(s) -> Seq<u8>` defined by
-recursion on the scan position.
+(leftmost, longest), `spec fn spec_find(s) -> Seq<SpanModel>` defined by
+recursion on the scan position, and
+`spec fn spec_apply(s, spans, tags)`.
 
 **Properties to prove.**
 
-- LR-1. Functional correctness. `redact(input)@` equals
-  `spec_redact(input@)`, truncated as in LR-5.
-- LR-2. Coverage. For every match the scan finds, the output holds that
-  kind's placeholder in its place, and no byte of the matched span is
-  copied to the output.
-- LR-3. Preservation. Bytes outside matches are copied unchanged and in
+- LR-1. Span finding. The spans of `find(input)` equal
+  `spec_find(input@)`: they are in order, do not overlap, and are
+  exactly the leftmost, longest matches.
+- LR-2. Coverage. With one tag per span, the output holds `<kind:tag>`
+  in place of each span, and no byte of a matched span is copied to the
+  output. With the wrong number of tags, `apply` returns a fixed marker
+  and none of the input.
+- LR-3. Preservation. Bytes outside spans are copied unchanged and in
   order, so redacted logs stay readable.
-- LR-4. No residue (stretch goal). `spec_redact` is idempotent: the
-  output contains no match. This holds only if placeholders and their
-  neighbours cannot combine into a new match, so it constrains the
-  placeholder design.
-- LR-5. Bounded output. The output is at most `MAX_RECORD_BYTES`
-  (proposed 16 KiB). Truncation is applied after redaction, so a cut can
-  never expose part of a matched span, and a truncated record ends with
-  a fixed marker.
-- LR-6. Totality. `redact` never panics on any bytes, including invalid
-  UTF-8.
+- LR-4. No residue (required or a stretch goal, per
+  [Q25](open-questions.md#for-the-user)). No substring of `apply`'s
+  output is accepted by component 4's parsers or matched by a secret
+  pattern. This holds only if the placeholder and its neighbours cannot
+  combine into a new match, so it constrains the placeholder design.
+- LR-5. Tags. `Tag::new` returns `Ok` exactly for 4 to 16 bytes of
+  `[0-9a-f]`, so no tag can itself form an identifier.
+- LR-6. Bounded output. The output is at most `MAX_RECORD_BYTES`
+  (proposed 16 KiB). Truncation is applied after substitution, so a cut
+  can never expose part of a matched span, and a truncated record ends
+  with a fixed marker.
+- LR-7. Totality. `find` and `apply` never panic on any bytes, including
+  invalid UTF-8.
 
 **Not proved.** That the pattern list catches every kind of PII: display
 names, room names and message bodies have no pattern and must never be
 logged, which is a shell rule enforced by review and tests. That every
-log path uses the redactor, including panic messages and third-party
-crates' log records. Running time (Verus proves termination, not
-complexity); a benchmark covers it.
+log path uses the redactor, including panic messages, the helper's
+stderr and third-party crates' log records. That the keyed hash hides
+the identifier (it is outside the core). Running time (Verus proves
+termination, not complexity); a benchmark covers it.
 
 **Effort.** 300 to 500 exec lines; 1,000 to 2,500 proof lines; 3 to 4
 weeks, after component 4.
@@ -1377,59 +2237,826 @@ account; the helper's stdout protocol.
 is about 200, [research/tor-privacy.md](research/tor-privacy.md)); 600
 to 1,500 proof lines; 2 to 3 weeks.
 
+### 8. Gate evaluation
+
+**Purpose.** A feature module is active for a context only when four
+checks pass, in order: *build*, *flag*, *server* and *room*
+([glossary](architecture.md#glossary),
+[D10](architecture.md#decision-records)). A module declares its gate as
+data; `kyubi-core::gate` evaluates it. The gate's data model, the tier
+order and the reasons are owned by
+[features-and-mscs.md](features-and-mscs.md#the-gate).
+
+**Exec data structure.** *Unchecked sketch*, following the data model
+there:
+
+```rust
+pub fn resolve(gate: &CoreGate, flag: bool, server: &ServerFacts,
+               room: Option<&RoomFacts>) -> (r: Resolution)
+    ensures r@ == spec_gate(gate@, flag, server@, room.map(|f| f@));
+```
+
+`CoreGate` is the module's declared `Gate` converted to core types: its
+maturity, server requirement (client-only, or a spec version and stable
+and unstable `unstable_features` flags), an optional `/capabilities`
+key, its transport needs and an optional `RoomPredicate`, which is data,
+not a function. `ServerFacts` holds the account's advertised versions as
+(major, minor) pairs, its `unstable_features` flags as strings, its
+capabilities and its network policy. `RoomFacts` holds the room version
+and the rule properties the predicates use, the creator set, the user's
+power level and the levels the module's event types require, the
+encryption state, the join rule and the room type. `flag` is the
+resolved value of `features.<id>` for the context, from component 2. The
+build check happened at compile time: only linked modules are evaluated.
+
+**Properties to prove.**
+
+- GT-1. Conjunction. `r.active` holds exactly when the flag is on, the
+  module's transport is allowed by the account's network policy
+  (`transport_allowed`, owned by features-and-mscs.md), the server tier
+  is not `Unsupported`, the capability, if the module names one, is not
+  advertised as disabled, and, for a room context, the room predicate
+  holds. These are checked in the flowchart's order.
+- GT-2. Tier. The tier is `Spec` if the advertised versions contain a
+  version at or after the required one; otherwise `StableFlag` if the
+  stable flag is advertised as `true`; otherwise `Unstable` if the
+  unstable flag is advertised as `true` or the module is client-only;
+  otherwise `Unsupported`. A flag advertised as `false` counts as
+  absent.
+- GT-3. Network policy. A module whose transport is not `HttpOnly` is
+  never active for an account whose network policy is `tor` or
+  `tor-external`.
+- GT-4. Reason. `r.reason` names the first check that failed, in the
+  order of the flowchart in features-and-mscs.md, or the tier when the
+  module is active.
+- GT-5. Determinism and totality. The result is a function of its
+  inputs, independent of the order of entries in `unstable_features` and
+  in the capabilities, and `resolve` never panics.
+- GT-6. Room predicates. `RoomPredicate` evaluates over `RoomFacts`
+  alone: `CanSend(t)` and `CanSendState(t)` hold exactly when the user's
+  power level reaches the level required for `t`, with a creator of a
+  room whose version gives creators unlimited power (version 12,
+  MSC4289) treated as above every level
+  ([features-and-mscs.md](features-and-mscs.md#room-version-12-consequences));
+  `IsSpace`, `Encrypted` and `RoomVersionFeature` read the matching
+  fact; `All` and `Any` are conjunction and disjunction, and an empty
+  `All` holds while an empty `Any` does not.
+- GT-7. Identifiers from the tier. The identifier set the module sends
+  is the stable one for `Spec` and `StableFlag`, the unstable one for
+  `Unstable`, and none when the module is inactive or `Unsupported`. The
+  account-data rule follows the same
+  [table](features-and-mscs.md#how-the-tier-selects-identifiers): read
+  both, write the one the tier sends, never delete the unstable copy.
+
+**Not proved.** That `ServerFacts` and `RoomFacts` match what the server
+and the room state say, and are refreshed when they change; that the
+composed event filter and the renderer registry follow the active set;
+the Cargo feature that decides the build check.
+
+**Effort.** 200 to 350 exec lines; 400 to 1,000 proof lines; 1 to 2
+weeks.
+
+### 9. Sending-account checks
+
+**Purpose.** Two decisions keep an account from acting in another
+account's name. Receipts and typing notices go only from the focused
+panel's account ([D11](architecture.md#decision-records)), under the
+conditions in [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules). A
+message, reply, edit or reaction goes only through the account bound to
+its context, under the send-as check in
+[accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account).
+Both answers authorize an effect, so both are capability tokens.
+
+**Exec data structure.** *Unchecked sketch:*
+
+```rust
+pub enum ReceiptKind { Read, Typing }
+pub struct ReceiptPermit { acct: AcctId, room: RoomId, kind: ReceiptKind }   // token
+
+pub fn receipt_permit(focus: &FocusFacts, acct: AcctId, room: &RoomId, kind: ReceiptKind)
+    -> (r: Option<ReceiptPermit>)
+    ensures r is Some <==> receipt_allowed(focus@, acct, room@, kind);
+
+pub struct SendPermit { acct: AcctId, room: RoomId }                          // token
+pub enum SendAnswer { Permit(SendPermit), NeedsConfirmation, Refused(Refusal) }
+
+pub fn send_check(cmd: &SendFacts, actor: AcctId, joined: bool,
+                  confirm: ConfirmSend, confirmed_this_session: bool) -> (r: SendAnswer)
+    ensures r@ == spec_send(cmd@, actor, joined, confirm, confirmed_this_session);
+```
+
+`FocusFacts` holds the focused panel's context (or none, for a panel
+that spans accounts), whether its composer has focus with a non-empty
+draft, whether its timeline is at its tail, and whether the window is
+active. `SendFacts` holds the command's `acct-id` and room and, for a
+relation, the context of its target event. `ConfirmSend` is the resolved
+`composer.confirm_send`.
+
+**Properties to prove.**
+
+- SA-1. Focused account only. A `ReceiptPermit` is returned exactly when
+  `receipt_allowed` holds, and `receipt_allowed` requires the account
+  and room of the focused panel. A focused panel without one account
+  gets none.
+- SA-2. Conditions. A typing permit is returned exactly when that
+  panel's composer has focus with a non-empty draft. A read-receipt
+  permit is returned exactly when its timeline is at its tail and the
+  window is active. `receipt_allowed` states these as ui-and-keyboard.md
+  defines them.
+- SA-3. One account. For any focus state, at most one account can
+  receive a `ReceiptPermit`.
+- SA-4. Binding. The answer is a `SendPermit` exactly when the command's
+  `acct-id` is the actor's own, that account is joined to the room, any
+  relation passes SA-5, and no confirmation is due under SA-6. The
+  permit names that account and room.
+- SA-5. No cross-context relation. For a reply, quote, edit or reaction,
+  the answer is `Refused` when the target event's context is not the
+  command's (account, room).
+- SA-6. Confirmation. With `confirm_send` set to `always`, or to
+  `first-in-session` before the session's first confirmation, the answer
+  is `NeedsConfirmation` unless the command carries the user's
+  confirmation for that account.
+- SA-7. Tokens. Both permits satisfy type invariants recording the facts
+  above, have private fields, no public constructor and no `Clone`, and
+  are consumed by value by the actor's send path. (Unforgeability is
+  Rust privacy, as for KS-8.)
+- SA-8. Totality and determinism. Both functions never panic, and their
+  answers depend only on their inputs.
+
+**Not proved.** That `kyubi-ui` reports the focus, draft and tail state
+truthfully; that the actor's send path is the only route to matrix-sdk's
+send queue; membership truth (as for KS-2); forwarding's re-upload
+through the target account's client.
+
+**Effort.** 100 to 200 exec lines; 300 to 700 proof lines; 1 to 2 weeks.
+
+### 10. Notification decision
+
+**Purpose.** Whether an event produces an OS notification, what it
+contains, how notifications from several local accounts are merged, and
+the badge total are core decisions over the resolved settings and plain
+event facts
+([accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts)).
+What a notification may reveal follows the privacy defaults, which
+[privacy-and-security.md](privacy-and-security.md) owns. The shell posts
+what the core returns.
+
+**Exec data structure.** *Unchecked sketch:*
+
+```rust
+pub fn decide_notification(ev: &EventFacts, s: &NotifySettings, own: &[UserIdRef],
+                           already: &[(EventIdRef, AcctId)]) -> (r: NotifyAnswer)
+    ensures r@ == spec_notify(ev@, s@, own@, already@);
+pub fn badge_total(accounts: &[AccountCounts]) -> (t: u64)
+    ensures t as int == spec_unmuted_highlights(accounts@);
+```
+
+`EventFacts` holds the account, room, event ID, sender, whether the room
+is encrypted, whether the SDK's push-rule evaluation says notify or
+highlight, and the text fields a notification could carry.
+`NotifySettings` holds the values component 2 resolved for that context:
+whether notifications are enabled, the content level,
+`notifications.show_account`, `notifications.from_own_accounts`, and the
+account's mute and do-not-disturb state.
+
+**Properties to prove.**
+
+- NT-1. Shown only when allowed. A notification is shown only when the
+  push-rule result says notify, notifications are enabled for the
+  context, and the account is neither muted nor in do-not-disturb.
+- NT-2. Content. A notification's fields are no more revealing than the
+  resolved `notifications.content` level allows, by `content_allowed`
+  (owned by
+  [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)).
+  At `generic`, the default, it carries the fixed text "New message" and
+  the local account label only, with no sender and no body. At `sender`
+  it may add the sender but no body. Only `full` may carry message text,
+  and then only as `content_allowed` permits for an encrypted room. What
+  else each level may show is `content_allowed`'s to define.
+- NT-3. Own accounts. An event whose sender is one of the user's local
+  accounts' user IDs produces no notification unless `from_own_accounts`
+  is true for that context.
+- NT-4. Deduplication. For one event ID, at most one notification is
+  shown, and it names every local account that would have shown one.
+- NT-5. Totals. `badge_total` is the sum of highlight counts over the
+  accounts that are not muted, and does not overflow.
+- NT-6. Totality and determinism. Both functions never panic, and their
+  answers depend only on their inputs.
+- NT-7. Account label and images. The account label appears exactly when
+  `notifications.show_account` is true for the context. An image is
+  included only when `notifications.images` is true, and the answer
+  never contains a URL for the OS to fetch.
+- NT-8. Activation. The context a notification opens on activation is
+  the notifying event's (account, room), and for a deduplicated
+  notification one of the accounts it names.
+
+**Not proved.** The SDK's push-rule evaluation and unread counts; that
+the OS shows what kyubi posts; what the OS notification centre stores or
+syncs; writing a decrypted avatar file for the OS when images are on.
+
+**Effort.** 150 to 300 exec lines; 400 to 1,000 proof lines; 1 to 2
+weeks.
+
+### 11. Timing schedule
+
+**Purpose.** Accounts that act together can be linked by colluding
+homeservers ([D11](architecture.md#decision-records)). Every delay,
+order and window in
+[accounts-and-crypto.md's timing table](accounts-and-crypto.md#timing-linkage-d11)
+is computed by `kyubi-core::timing` from a random seed that the shell
+draws from the OS and passes in. So are the delays other documents place
+in the core: the settings-sync upload delays
+([configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob)),
+the per-account refresh phase of server facts
+([features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated)),
+and the delay before the second half of a mutual cross-verification
+([accounts-and-crypto.md](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)).
+The shell only waits for the durations the core returns.
+
+**Exec data structure.** *Unchecked sketch:*
+
+```rust
+pub fn startup_schedule(seed: u64, accounts: &[AcctId], max_secs: u32) -> (r: Vec<(AcctId, u32)>)
+    ensures startup_ok(r@, accounts@, max_secs), r@ == spec_startup(seed, accounts@.to_set(), max_secs);
+pub fn fan_out_schedule(seed: u64, accounts: &[AcctId], bounds: Bounds) -> (r: Vec<(AcctId, u32)>)
+    ensures fan_out_ok(r@, accounts@, bounds@), r@ == spec_fan_out(seed, accounts@.to_set(), bounds@);
+pub fn delay_in(seed: u64, lo: u32, hi: u32) -> (r: u32)                // one bounded delay
+    ensures lo <= hi ==> lo <= r <= hi, lo > hi ==> r == lo;
+pub fn phase_in(seed: u64, period: u32) -> (r: u32)                     // a timer's offset
+    ensures period > 0 ==> r < period, period == 0 ==> r == 0;
+```
+
+`startup_schedule` also serves resuming several paused accounts at once.
+`fan_out_schedule` serves every explicit multi-account action ("leave
+with all my accounts", mutual cross-verification) and several accounts'
+pending settings-sync uploads. `delay_in` gives the bulk-share delay
+after an opt-in and the 5 to 60 second batching window for shares
+triggered by decryption failures. `phase_in` gives the weekly
+dehydrated-device rotation offset and the server-facts refresh phase.
+Taking `lo > hi` and `period == 0` as fixed answers is a proposed choice
+that keeps the functions total.
+
+The bounds (`privacy.timing.startup_delay_max_secs`, default 30; the key
+share batching window of 5 to 60 seconds; the per-account rotation
+offset; the minimum gap between accounts in a fan-out, `MIN_GAP`, which
+accounts-and-crypto.md has yet to name) are owned by
+accounts-and-crypto.md and arrive as resolved settings or constants.
+Start delays are independent draws, so two accounts may start in the
+same second; the separation property applies to explicit multi-account
+actions only, as the timing table states.
+
+**Properties to prove.**
+
+- TM-1. Bounds. Every delay lies within its stated bounds.
+- TM-2. Permutation. The schedule lists every given account exactly
+  once, and no other.
+- TM-3. Separation. In a fan-out schedule, consecutive actions are
+  separated by at least `MIN_GAP`, so no two accounts act in the same
+  instant.
+- TM-4. Determinism. The schedule is a function of the seed, the set of
+  accounts and the bounds, independent of the order the accounts are
+  listed in.
+- TM-5. Totality. No function panics or overflows.
+- TM-6. Several accounts, one kind of action. Whenever more than one
+  account has the same kind of timed action pending (settings-sync
+  uploads, resumes, the halves of a mutual cross-verification), their
+  delays come from one schedule, so TM-2 holds, and TM-3 holds for every
+  fan-out.
+- TM-7. Phases. Each rotation offset and refresh phase lies in
+  `[0, period)` and is a function of the seed passed for that account
+  alone, never of another account's timer.
+- TM-8. Batching window. A decryption-failure batch closes at the window
+  `delay_in` returned, between 5 and 60 seconds after its first event,
+  and the bulk-share delay lies within the bound accounts-and-crypto.md
+  sets for it (not yet stated there).
+
+**Not proved.** The seed's quality and the uniformity of the resulting
+distribution; that the shell draws an independent seed per account and
+per draw; that the shell waits as told; that random delays defeat a
+correlating observer, which they do not fully do (accounts-and-crypto.md
+says what they cannot fix).
+
+**Effort.** 80 to 150 exec lines; 250 to 600 proof lines; 1 week.
+
+### 12. Appearance resolution
+
+**Purpose.** R3: light and dark themes, following the system by default.
+The decision is a function over two enums: the setting `appearance.mode`
+(`system`, `light`, `dark`) and the OS appearance (`light`, `dark`), as
+[ui-and-keyboard.md](ui-and-keyboard.md#following-the-os) designs it.
+`kyubi-ui` converts GPUI's `WindowAppearance` into the OS enum and
+applies the answer to the global theme.
+
+**Properties to prove.**
+
+- AP-1. Mode. `light` and `dark` return themselves whatever the OS says;
+  `system` returns the OS appearance.
+- AP-2. Totality. The function never panics.
+
+**Not proved.** The conversion from `WindowAppearance`, the callback
+that delivers OS changes
+([Q58](open-questions.md#settled-by-a-test-or-prototype)), and the theme
+files.
+
+**Effort.** Under 50 exec lines and 100 proof lines; a day.
+
+### 13. Network decisions
+
+**Purpose.** [D16](architecture.md#decision-records) makes whether a
+request may leave the machine, and by which route, a `kyubi-core`
+decision, and [D6](architecture.md#decision-records) makes Tor fail
+closed. [privacy-and-security.md](privacy-and-security.md#tor) places
+two more network decisions in the core: which network policies an
+account may have, with the URLs it accepts, and the Tor helper's restart
+rule. `kyubi-net` and the onboarding view convert inputs, call the core
+and carry out its answers; they never re-check the rules themselves. The
+egress inventory and the third-party egress review are D16's and live in
+[privacy-and-security.md](privacy-and-security.md); the inventory's
+draft, with each path's destination class and transport, is in
+[research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#egress-inventory-proposed).
+
+#### The egress route
+
+*Unchecked sketch:*
+
+```rust
+pub enum NetworkPolicy { Tor, TorExternal, Proxy, Direct }
+pub enum Destination { Homeserver, OtherHomeserver, ThirdParty(FeatureId), OperatingSystem }
+pub enum Transport { Tcp, Udp }
+pub enum Stage { Onboarding, Account }             // onboarding: before the account exists
+pub enum Slot { Account, Throwaway, PerDestination }
+pub enum Route { Direct, UserProxy, Tor(Slot) }
+
+pub struct EgressSettings {
+    third_party_on: bool,   // the resolved setting of that feature for the context
+    require_tor: bool,      // the resolved network.require_tor
+}
+
+pub struct EgressPermit { route: Route, bypasses_proxy: bool }   // token: private fields, no Clone
+
+pub fn route(policy: Option<NetworkPolicy>, dest: Destination, transport: Transport,
+             stage: Stage, s: &EgressSettings) -> (r: Result<EgressPermit, Denial>)
+    ensures r is Ok ==> egress_safe(policy, dest, transport, stage, s@, r->Ok_0@);
+```
+
+The route is decided when `kyubi-net` builds a client for an account and
+destination class, and when a feature asks to reach a third party.
+`make_http_client` takes the `EgressPermit` by value, so no client
+exists without a decision. Requests matrix-sdk makes through the
+account's client are covered by that client's decision.
+
+- EG-1. Tor is never direct (D6, D16). For `tor` and `tor-external`,
+  every permit's route is `Tor(_)`, never `Direct` and never
+  `UserProxy`.
+- EG-2. No UDP over Tor (D16). For `tor` and `tor-external`, a request
+  with transport `Udp` is denied, whatever the destination and settings.
+- EG-3. Third parties only when their setting is on (D16). A
+  `ThirdParty` destination is allowed only when `third_party_on` is true
+  for the context, under every policy.
+- EG-4. Isolation per destination over Tor. For `tor` and
+  `tor-external`, a permit for a `ThirdParty` destination has route
+  `Tor(PerDestination)`, so `kyubi-net` must give it a fresh isolation
+  token for that destination and never the account's slot
+  ([privacy-and-security.md](privacy-and-security.md#isolation-between-accounts-over-tor)).
+- EG-5. Homeserver traffic over Tor uses the account's slot (D6), and
+  onboarding requests, made before the account exists, use
+  `Tor(Throwaway)`, so a failed attempt is not linked to the account
+  (inventory row 1).
+- EG-6. Proxy accounts. For `proxy`, every allowed `Tcp` request goes
+  through `UserProxy`, never `Direct`. A `Udp` request is allowed only
+  for a `ThirdParty` destination whose setting is on, and its permit
+  carries `bypasses_proxy`, so the UI can warn (proposed;
+  [Q19](open-questions.md#for-the-user)).
+- EG-7. Require Tor. When `require_tor` is true, every request of a
+  `direct` or `proxy` account is denied, which matches NP-4.
+- EG-8. No policy, no request. With no network policy, every request is
+  denied (the review's ordering rule: nothing leaves before the
+  account's network policy exists).
+- EG-9. The operating system. An `OperatingSystem` destination that
+  makes the OS fetch from the network, such as a revocation fetch or a
+  link handed to the browser, is denied for `tor` and `tor-external`
+  (inventory rows 4 and 17, proposed). Local OS paths that reach no
+  network, such as notifications and saved files (row 20), are not
+  egress routes and are decided by their own components (component 10).
+- EG-10. Determinism and totality. `route` is a function of its inputs
+  and never panics.
+
+#### Account policy and accepted URLs
+
+*Unchecked sketch:*
+
+```rust
+pub struct UrlParts { scheme: String, host: String }   // split by a URL library (EX-5)
+pub enum Environment { Plain, Tails, Whonix }
+
+pub fn policy_check(homeserver: &UrlParts, policy: NetworkPolicy, proxy: Option<&UrlParts>,
+                    require_tor: bool, env: Environment) -> (r: PolicyAnswer)
+    ensures r@ == spec_policy(homeserver@, policy, proxy.map(|p| p@), require_tor, env);
+pub fn classify_environment(found: &EnvFindings) -> (e: Environment)
+    ensures e == spec_classify(found@);
+```
+
+`PolicyAnswer` says whether the homeserver URL is accepted, which
+policies the account may have, whether it may start, the onboarding
+preselection, and every reason for a refusal. The rules are
+[privacy-and-security.md](privacy-and-security.md#network-policies)'s.
+
+- NP-1. Homeserver URLs. A homeserver URL is accepted exactly when its
+  scheme is `https`, or its scheme is `http` and its host ends in
+  `.onion`
+  ([Onion homeservers](privacy-and-security.md#onion-homeservers)).
+  Scheme and host compare ASCII case-insensitively (proposed). How tests
+  reach a loopback homeserver without weakening this is
+  [Q74](open-questions.md#settled-by-a-test-or-prototype); whether onion
+  homeservers work end to end is
+  [Q14](open-questions.md#settled-by-a-test-or-prototype).
+- NP-2. Onion homeservers. An account whose homeserver host ends in
+  `.onion` may have only `tor` or `tor-external` (fail-closed rule 4).
+- NP-3. Proxy URLs. `tor-external` accepts only `socks5h`. `proxy`
+  accepts `http`, `https` and `socks5h`. `socks5` and `socks4` are never
+  accepted, because they resolve names locally.
+- NP-4. Require Tor. When `network.require_tor` resolves true, an
+  account whose policy is `direct` or `proxy` may not start, and
+  onboarding offers only `tor` and `tor-external`.
+- NP-5. Tails and Whonix. When the environment is `Tails` or `Whonix`,
+  `tor` is refused, because it would be Tor over Tor, and onboarding
+  preselects `tor-external`; otherwise it preselects the resolved
+  `network.default_policy`.
+- NP-6. Environment. `classify_environment` returns `Whonix` exactly
+  when a Whonix-Workstation marker was found, `Tails` exactly when the
+  Tails marker was found and no Whonix marker was, and `Plain`
+  otherwise. The `TOR_SOCKS_*` variables never change the
+  classification; they only prefill a new account's endpoint field. The
+  marker list is
+  [privacy-and-security.md](privacy-and-security.md#tails-and-whonix)'s.
+- NP-7. Determinism and totality. Both functions never panic, and a
+  refusal lists every rule that failed.
+
+#### Tor helper restart
+
+*Unchecked sketch:*
+
+```rust
+pub enum HelperEvent { Exited { code: Option<i32>, at_secs: u64 }, Listening { port: u16 },
+                       Bootstrap { ready: bool }, UserRestart }
+pub enum Command { CloseGates, Spawn { after_secs: u32, port_hint: u16 }, Resend,
+                   RebuildClients, OpenGates, GiveUp { maybe_outdated: bool } }
+
+pub fn restart_step(s: &SupervisorState, ev: HelperEvent) -> (r: (SupervisorState, Vec<Command>))
+    ensures restart_ok(s@, ev, r.0@, r.1@);
+```
+
+The supervisor in `kyubi-net` turns stdout EOF, child exits and helper
+messages into `HelperEvent`s with timestamps, calls `restart_step`, and
+carries out the commands in order. The rule is
+[privacy-and-security.md](privacy-and-security.md#restart)'s.
+
+- RS-1. Gates close at once. On `Exited`, the first command closes every
+  Tor account's connect gate, before any spawn.
+- RS-2. Backoff. The `n`-th consecutive restart waits `min(2^(n-1), 60)`
+  seconds.
+- RS-3. Giving up. After five exits within ten minutes, the answer is
+  `GiveUp` and no `Spawn` follows until `UserRestart`. `maybe_outdated`
+  is set when the exits were code 1 soon after bootstrap; "soon" is a
+  constant privacy-and-security.md has yet to set.
+- RS-4. Port. Every `Spawn` carries the last port as its hint. A
+  `Listening` event with the same port issues no `RebuildClients`; a
+  different port issues it exactly once.
+- RS-5. Gates open only when ready. `OpenGates` is issued only on a
+  `Bootstrap { ready: true }` event after the last `Listening` and, when
+  the port changed, after `RebuildClients`.
+- RS-6. Determinism and totality. `restart_step` never panics, and the
+  exit history it keeps is bounded.
+
+**Not proved.** That `kyubi-net` builds the reqwest client the permit
+names and that reqwest honours it, including redirects and every URL
+shape (the test `tor_policy_never_connects_directly`,
+[fail-closed rules](privacy-and-security.md#fail-closed-rules)); that
+every egress path asks the core, which rests on the clippy rules, the
+dependency audits and the egress review; that the inventory is complete;
+egress the operating system makes on its own, such as revocation fetches
+([Q76](open-questions.md#settled-by-a-test-or-prototype)) and IME cloud
+suggestions ([Q78](open-questions.md#settled-by-a-test-or-prototype));
+WebRTC's own candidates
+([Q77](open-questions.md#settled-by-a-test-or-prototype)); that the
+connect gate refuses connections while closed (EX-4); arti's isolation
+between tokens and handles; the URL library's split into scheme and host
+(EX-5); that the marker files say what they seem to.
+
+**Effort.** 330 to 600 exec lines; 900 to 2,100 proof lines; 2 to 4
+weeks.
+
+### 14. Room list
+
+**Purpose.** The room-list view merges the room lists of every syncing
+account. The combined order, the account filter, the folding of a room
+joined by several local accounts into one entry, and which account opens
+a shared entry are `kyubi-core` decisions over plain entry keys
+([accounts-and-crypto.md](accounts-and-crypto.md#the-merged-room-list)).
+So are the union of a space's children across accounts and the
+power-level check for space edits
+([Spaces across accounts](accounts-and-crypto.md#spaces-across-accounts)).
+`kyubi-ui` renders the order the core returns. An item in the room list
+is an *entry* (glossary).
+
+*Unchecked sketch:*
+
+```rust
+pub struct ContextFacts { acct: AcctId, room: RoomId, recency: u64, unread: u32, highlight: u32 }
+pub struct Entry { room: RoomId, chips: Vec<ContextFacts> }   // one chip per account
+
+pub fn merged(contexts: &[ContextFacts], filter: &AccountFilter, sort: Sort,
+              merge_shared: bool) -> (r: Vec<Entry>)
+    ensures r@ == spec_merged(contexts@.to_set(), filter@, sort, merge_shared);
+pub fn open_account(e: &Entry, last_use: &[(AcctId, u64)], explicit: Option<AcctId>)
+    -> (r: Option<AcctId>);
+```
+
+- RL-1. Coverage. Every input context whose account passes the filter
+  appears in exactly one entry, and no entry holds a context that was
+  not in the input or whose account the filter excludes.
+- RL-2. Folding. With `room_list.merge_shared_rooms` on, contexts with
+  the same room ID share one entry with one chip per account; with it
+  off, each context has its own entry. Which is the default is
+  [Q16](open-questions.md#for-the-user).
+- RL-3. Counts stay per account. Each chip's unread and highlight counts
+  are its own context's, never combined with another account's.
+- RL-4. Order. Entries follow the chosen sort, by recency by default,
+  where an entry's recency is the latest of its chips'. Ties break by
+  room ID (proposed), so the order is total and independent of the input
+  order.
+- RL-5. Opening a shared entry. With no explicit account, the answer is
+  the entry's account with the latest last-use time for that room, or,
+  with none recorded, the first of its accounts in registry order
+  (proposed). With `room_list::OpenAs`, the answer is that account if it
+  has a chip in the entry and none otherwise. The answer is always an
+  account joined to the room through the entry.
+- RL-6. Space union. A space joined by several local accounts appears
+  once. Its children are the union of the children each account reports,
+  and each child names exactly the accounts that report it.
+- RL-7. Space edits. The accounts offered for a space edit are exactly
+  those whose power level in the space reaches the level `m.space.child`
+  requires, with creators treated as in GT-6.
+- RL-8. Determinism and totality. All functions never panic and depend
+  only on their inputs.
+
+**Not proved.** That each account's `RoomListService` stream is right;
+that `kyubi-ui` applies each account's diffs to its own segment; the SDK
+filters (unread, DMs, favourites, space, name) that run per account
+before the merge; that last-use times are recorded.
+
+**Effort.** 150 to 250 exec lines; 400 to 900 proof lines; 1 to 2 weeks.
+
+### 15. Keyboard tools
+
+**Purpose.** The which-key overlay and hint mode decide what to show and
+what a keystroke means; `kyubi-ui` makes the GPUI calls and converts
+their results
+([which-key](ui-and-keyboard.md#which-key-overlay),
+[hint mode](ui-and-keyboard.md#hint-mode)).
+
+*Unchecked sketch:*
+
+```rust
+pub fn which_key(pending: &[Keystroke], bindings: &[(Vec<Keystroke>, ActionName)],
+                 groups: &GroupRegistry, docs: &ActionDocs, elapsed_ms: u32, delay_ms: u32)
+    -> (r: Option<Vec<WhichKeyEntry>>);
+pub fn hint_labels(targets: &[(TargetId, IntRect)], alphabet: &[u8]) -> (r: Result<Vec<(TargetId, Label)>, HintError>);
+pub fn hint_narrow(labels: &[(TargetId, Label)], typed: &[u8], key: HintKey) -> (r: HintState);
+```
+
+- KT-1. Delay. The overlay is shown exactly when the pending sequence is
+  non-empty and `elapsed_ms` is at least `keyboard.which_key_delay`.
+- KT-2. Exactly the pending bindings. Each entry stands for the bindings
+  whose sequence extends the pending one by that entry's next keystroke,
+  and every such binding is under exactly one entry. No binding that
+  does not extend the pending sequence is shown.
+- KT-3. Labels and order. An entry that completes a binding is labelled
+  with the first line of its action's documentation; a prefix is
+  labelled with its group name from the key-group registry. Entries are
+  ordered by next keystroke (proposed), independent of the order GPUI
+  returned the bindings in.
+- KT-4. One label per target. With `n` targets and an alphabet of `k`
+  distinct letters, `k` at least 2, every target gets exactly one label,
+  the labels are distinct, and every label has length
+  `max(1, ceil(log_k n))`. Equal lengths make the set prefix-free.
+- KT-5. Reading order. Labels in the alphabet's lexicographic order go
+  to the targets in `reading_order` of their integer bounds, a rule
+  ui-and-keyboard.md owns.
+- KT-6. Narrowing. After typed letters `t`, the remaining targets are
+  exactly those whose label starts with `t`. When one label equals `t`,
+  the answer is that target, completed. A letter that leaves no label,
+  or `escape`, cancels. `backspace` removes the last typed letter.
+- KT-7. Alphabet. An alphabet with fewer than two distinct letters is an
+  error and hint mode does not start (proposed).
+- KT-8. Totality. No function panics, and label lengths cannot overflow.
+
+**Not proved.** GPUI's pending-input behaviour, including its 1 s
+timeout and what `escape` does during a sequence
+([Q43](open-questions.md#settled-by-a-test-or-prototype)); that the
+bindings `kyubi-ui` passes are what GPUI's matcher returned; rounding
+element bounds to integers (EX-1); dispatching the chosen action.
+
+**Effort.** 150 to 250 exec lines; 400 to 900 proof lines; 1 to 2 weeks.
+
+### 16. Rich-text sanitizer
+
+**Purpose.** Received `formatted_body` HTML is never rendered as HTML.
+An HTML parser library in `kyubi-ui` produces a plain node tree (EX-3,
+EX-5), and the sanitizer in `kyubi-core` maps it onto kyubi's `RichText`
+model under the allowlist and limits in
+[ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model),
+which follows the spec's suggested tags and attributes
+([spec v1.19, m.room.message msgtypes][spec-msgtypes]).
+
+*Unchecked sketch:*
+
+```rust
+pub enum HtmlNode { Element { tag: String, attrs: Vec<(String, String)>, children: Vec<HtmlNode> },
+                    Text(String) }
+pub fn sanitize(root: &HtmlNode, limits: &Limits, theme: &ThemeColours) -> (r: Sanitized)
+    ensures sanitized_ok(root@, limits@, theme@, r@);
+```
+
+- HS-1. Tags. Every block and inline in the output comes from a tag in
+  the allowlist. Any other tag is dropped and its text kept, except
+  `mx-reply`, `script` and `style`, which are dropped with their
+  content.
+- HS-2. Attributes. Only the listed attributes survive. A link keeps its
+  `href` only for the schemes `https`, `http`, `ftp`, `mailto` and
+  `magnet`. An image keeps its source only for `mxc://`, so a remote
+  `<img src="https://…">` produces no image and nothing to fetch.
+  Colours survive only as `#RRGGBB`.
+- HS-3. Matrix links. A `matrix:` or `https://matrix.to/#/` link becomes
+  in-app navigation or a mention only when component 4's parser accepts
+  it; otherwise it is an ordinary link under HS-2.
+- HS-4. Nesting. No output path is deeper than 32 levels; content below
+  that is flattened into its parent block, in order.
+- HS-5. Size. Output spans and text length stay within the per-event
+  limits, constants ui-and-keyboard.md has yet to set, and the output
+  size is bounded by a linear function of the input size.
+- HS-6. Text kept in order. The output's text is the input's text in
+  order, minus the content of the elements HS-1 drops with their
+  content, cut only where HS-5 requires.
+- HS-7. Colour contrast. A kept colour is adjusted to at least 4.5:1
+  contrast against the theme's background, computed in integers, and
+  dropped under a high-contrast theme.
+- HS-8. Totality. `sanitize` never panics. An empty result is reported
+  as such, so the shell shows `body` as plain text.
+
+**Not proved.** That the HTML parser builds the tree the input means,
+which fuzzing checks; that GPUI draws the model faithfully; that the
+integer linearization table for contrast is correct, which is
+ui-and-keyboard.md's proposal and unchecked; that the composer's
+Markdown output stays within the same allowlist, unless the composer
+passes it through `sanitize` too (proposed).
+
+**Effort.** 300 to 500 exec lines; 900 to 2,000 proof lines; 2 to 3
+weeks.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
-commit. Code may land with weaker `ensures` (at first, only what Verus
-checks by default: no overflow, no out-of-bounds indexing, termination),
-and the functional properties are added later. Postconditions only ever
-get stronger. This lets the shell build against a stable API while
-proofs catch up.
+commit, and it lands with the `ensures` that state its documented
+property ([What counts as verified](#what-counts-as-verified)). There is
+no stage in which exec code lands with only Verus's default checks and
+gains its properties later. A component's public signatures and
+`ensures` are written first, from this document, so the shell can be
+designed against them. If a proof cannot be finished, the function and
+its full `ensures` stay an open, failing item, recorded in `TODO.md`,
+and the user is asked. The `ensures` is never weakened to land it.
 
 ```mermaid
 flowchart LR
     p0["0. Plumbing<br/>pins, CI, empty trusted.rs,<br/>erasure job (Q13)"]
-    sr["1. Settings resolver<br/>SR-0 to SR-10"]
-    lt["2. Layout tree<br/>LT-0 to LT-12"]
-    id["3. Identifier parsers<br/>ID-1 to ID-11"]
-    ks["4. Key-share policy<br/>KS-0 to KS-10"]
-    dn["5. Device names<br/>DN-1 to DN-5"]
-    lr["6. Log redactor<br/>LR-1 to LR-6"]
-    sx["7. kyubi-socks<br/>SX-1 to SX-8"]
-    p0 --> sr --> lt
-    p0 --> id --> ks
+    lt["1. Pilot: workspace and layout tree<br/>LT-0 to LT-26"]
+    q67{"Q67: keep or<br/>narrow D15"}
+    eg["2. Network decisions<br/>EG, NP, RS"]
+    sr["3. Settings resolver<br/>SR-0 to SR-20"]
+    id["4. Identifier parsers<br/>ID-1 to ID-11"]
+    ks["5. Key-share policy<br/>KS-0 to KS-16"]
+    dn["6. Device names<br/>DN-1 to DN-8"]
+    lr["7. Log redactor<br/>LR-1 to LR-7"]
+    sx["8. kyubi-socks<br/>SX-1 to SX-8"]
+    small["9. Smaller decisions<br/>GT, SA, NT, TM, AP,<br/>RL, KT, HS"]
+    p0 --> lt --> q67
+    q67 --> eg
+    q67 --> sr
+    q67 --> id
     sr --> ks
+    id --> ks
     id --> lr
-    p0 --> dn
+    q67 --> dn
     p0 --> sx
+    q67 --> small
+    sr --> small
+    id --> small
 ```
 
 0. **Plumbing first.** Pins, both trusted modules (empty), the CI jobs,
-   and one trivial verified function per crate. The erasure job answers
-   [Q13](open-questions.md) before anything depends on it.
-1. **The settings resolver first among components.** Its data is
-   sequences of maps, its main properties are functional correctness
-   against a fold, and its security property (SR-2) is the one R5 and R7
-   lean on most. It is the cheaper of the two candidates for "first real
-   proof" and exercises the parts of the toolchain every later proof
-   needs (`Seq` and `Map` models, `View`, type invariants, a relational
-   lemma) on a problem whose spec is easy to state. The key-share policy
-   later reuses its chain selection (SR-6).
-2. **The layout tree second**, started as soon as the resolver's CI is
-   green. The UI needs the layout tree early, so its API and exec code
-   land first with safety-only `ensures`, and LT-1 to LT-12 follow while
-   `kyubi-ui` builds against it. Starting here instead would front-load
-   the hardest inductive invariant onto a team still learning the tool.
-3. **Identifier parsers**, because the key-share policy and the redactor
-   use their types and grammars.
-4. **Key-share policy**, before
-   [D12](architecture.md#decision-records)'s in-process copy is enabled
-   in any build. Until its proofs pass, key sharing stays compiled out.
-5. **Device-name generator**, small, any time before the first release
-   ([D7](architecture.md#decision-records)).
-6. **Log redactor**, after the parsers.
-7. **kyubi-socks**, before Tor routing ships. It is independent of the
+   and one verified function per crate whose `ensures` states a real
+   property. The erasure job answers
+   [Q13](open-questions.md#settled-by-a-test-or-prototype) before
+   anything depends on it.
+1. **The workspace and layout tree first, as the pilot.** It is the
+   hardest proof in the core: an inductive invariant over an arena,
+   edits that restructure the tree, moves between regions and link
+   repair. That makes it the right measurement of what D15 costs, which
+   the resolver, with its easier fold, would understate. The UI also
+   needs it before anything else. It runs under the budget and exit
+   criteria in [Pilot and exit criteria](#pilot-and-exit-criteria), and
+   its result answers [Q67](open-questions.md#for-the-user) before the
+   other components start. The risk is front-loading the hardest
+   invariant onto people still learning the tool. The budget bounds that
+   risk, and the human-written skeletons it counts are the mitigation.
+2. **Network decisions** next, because the egress decision (D16) gates
+   every network feature and is small. They must pass before any
+   third-party feature or Tor routing ships.
+3. **Settings resolver.** Its security properties (SR-2 and SR-11) are
+   the ones R5 and R7 lean on most, and gate evaluation, the
+   notification decision and the key-share policy take its resolved
+   values.
+4. **Identifier parsers**, because the key-share policy, the redactor,
+   the sanitizer and the sending-account checks use their types and
+   grammars.
+5. **Key-share policy**, before
+   [D12](architecture.md#decision-records)'s local copy is enabled in
+   any build. Until its proofs pass, key sharing stays compiled out.
+6. **Device-name generator and checker**, small, any time before the
+   first release ([D7](architecture.md#decision-records)).
+7. **Log redactor**, after the parsers.
+8. **kyubi-socks**, before Tor routing ships. It is independent of the
    others and can run in parallel from step 0.
+9. **The smaller decisions** (components 8 to 12 and 14 to 16), each
+   before the shell code that would otherwise make the decision. Under
+   D15 that shell code is not written first: the feature-module
+   registry, the actor's send path, the notification poster, the startup
+   sequence, the room-list view, the which-key overlay, hint mode and
+   the timeline renderer call the core from their first commit. If Q67
+   narrows D15, the narrowed rule decides which of them stay verified.
+
+## Pilot and exit criteria
+
+**Proposed**, as TODO.md's verification pilot describes it. Whether D15
+stays as written or narrows is the user's decision
+([Q67](open-questions.md#for-the-user)). The pilot supplies the
+evidence, and this section says what it measures and what result would
+argue for narrowing.
+
+**Scope.** Component 1: every edit and constructor in
+`kyubi-core::layout`, with LT-0 to LT-26 stated in `ensures` and proved.
+The type invariant includes WF-15 to WF-17, so every pilot edit keeps
+them; the operations and properties added on 2026-11-29 (LT-27 to LT-37)
+follow the pilot and are outside its budget.
+
+**Done when** every operation verifies in the unfocused gate run with
+`--no-cheating` and `-V check-api-safety`
+([No-cheating mode](#no-cheating-mode)); a property test in `kyubi-ui`
+drives the workspace with random edit sequences and checks the panel
+set, the tiling and the link graph against an independently written
+model; and the measurements below and a recommendation on Q67 are
+recorded in `TODO.md`.
+
+**Budget.** 11 engineer-weeks, the upper end of the estimate for the
+pilot's scope, counted as the elapsed working time of whoever drives the
+proofs, agent or human. At 8 weeks a progress check compares the
+properties proved with the time spent. When the budget runs out, work
+stops whatever the state. The unproved properties stay open, failing
+items with their full `ensures` ([Order of work](#order-of-work)), the
+measurements are recorded as they stand, and the recommendation is
+written from them. Nothing is weakened or moved out of `verus!{}` to
+finish inside the budget.
+
+**Measurements.**
+
+| Measure | How it is taken |
+|---|---|
+| Proof-to-code ratio | Verus's `line_count` tool at the pinned commit, which sorts lines into trusted, spec, proof and exec by syntax ([`line_count` README][line-count]); the ratio is (spec + proof) lines over exec lines. The tool builds from the Verus source; whether the release zip ships it has not been checked. |
+| Agent time | Wall-clock time of agent sessions on the pilot, and the human review time beside it, logged per property. |
+| Human-written skeletons | The number of proofs (lemmas or invariant sets) that needed a human-written skeleton before an agent could finish them ([Proof maintenance](#proof-maintenance), rule 6), and which properties they belong to. |
+| Breakage on a Verus upgrade | After the pilot passes, one Verus update by the [Updating Verus](#updating-verus) steps, to the newest weekly release then available: the number of functions that stop verifying, the time to repair them, and whether any repair needed a change to a spec. |
+| Verification time | The `verus-times` output of the gate run for the module. |
+
+**What would argue for narrowing D15.** These thresholds are proposed;
+any one of them is enough to put the narrowing to the user under Q67:
+
+- the proof-to-code ratio for component 1 is above 8, nearly twice the
+  4.3 that Atmosphere's flat page table reached
+  ([Expected scale](#expected-scale));
+- the pilot does not finish within the budget;
+- more than half of the proofs of LT-1 to LT-26 needed a human-written
+  skeleton, so agents alone could not carry the cost the remaining
+  components would add;
+- the Verus upgrade breaks more than a quarter of the module's
+  functions, or its repair takes more than a week or needs a spec
+  change.
+
+Narrowing would keep in the core the decisions that are security
+relevant or rich in invariants and move the rest to tested shell code.
+Which components count is the user's call under Q67; a first reading
+(proposed) is components 1 to 7, 9 and 13. Meeting every threshold
+argues for keeping D15 as written. The thresholds are a first guess, not
+a measured standard; the recommendation records the numbers either way.
 
 ## Property tests in the shell
 
@@ -1446,16 +3073,32 @@ never arises. `kyubi-socks` tests live in `kyubi-tor`.
 | Component | Test crate | What the tests check, written independently of the spec |
 |---|---|---|
 | Settings resolver | `kyubi-settings` | Random layer stacks against a naive reference resolver written from configuration.md's prose; the worked examples in configuration.md as fixed cases; "a room-scope change never alters an account-only setting" as an executable check |
-| Layout tree | `kyubi-ui` | Random edit sequences conserve the panel set and tile the area; hand-drawn layouts from ui-and-keyboard.md with expected `focus_move` answers |
-| Key-share policy | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md; an integration test that the executor calls `admits` and exports only the grant's sessions |
+| Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers |
+| Key-share policy | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md's rules 1 to 9; integration tests that the executor exports only through `admit`, aborts when `still_holds` is false, and disables the pair when `post_check` fails |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples |
-| Device names | `kyubi-matrix` | Every output over many seeds is in the reviewed word lists |
+| Device names | `kyubi-matrix` | Every output over many index pairs is in the reviewed word lists; typed names built from a seeded MXID, host name and user name in mixed case are flagged |
 | Log redactor | `kyubi` (the binary's log setup) | A corpus of realistic log lines with seeded identifiers and tokens; nothing seeded survives; placeholders stay readable |
 | kyubi-socks | `kyubi-tor` | Handshake bytes recorded from reqwest's SOCKS5 client as fixtures; random and truncated inputs; a fuzz target on `feed` |
+| Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md |
+| Sending-account checks | `kyubi-matrix`, `kyubi-ui` | Focus scenarios from ui-and-keyboard.md's focus rules; an actor test that a mismatched or relation-crossing send is refused |
+| Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level |
+| Timing schedule | `kyubi` | Many seeds: every delay in bounds, every account once, gaps respected |
+| Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
+| Network decisions | `kyubi-net` | Every row of the egress inventory under every network policy and transport; homeserver and proxy URL tables, onion and loopback cases included; recorded helper event sequences (crash, crash loop, port change) with the expected commands |
+| Room list | `kyubi-ui` | Random context sets for several accounts, with and without folding and filters, against a naive merge; the shared-room scenarios in accounts-and-crypto.md |
+| Keyboard tools | `kyubi-ui` | Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path |
+| Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
 
 Each test names the property IDs it exercises. When a test and a proof
 disagree about intent, the spec is wrong: fix the spec, re-prove, and
 add the case as a fixed test.
+
+How the unverified shell itself is tested (GPUI view tests, account
+actors against a mock homeserver, the Tor helper, end-to-end runs and CI
+automation) is designed in
+[testing-and-automation.md](testing-and-automation.md), which is being
+written. This document covers only the tests that check the core's specs
+against their intent.
 
 ## CI
 
@@ -1465,11 +3108,11 @@ Windows x86_64 (both first-tier in Verus's `INSTALL.md`, per
 
 | Job | Runs | Fails when |
 |---|---|---|
-| `verus-verify` | For the root workspace and for `tor/`: download the pinned zip, check SHA-256, put it on `PATH`, then `cargo verus verify` with `--no-cheating` and `-V check-api-safety` | Any proof fails, any assumption appears outside `trusted.rs`, or a public function has a `requires` |
+| `verus-verify` | For the root workspace and for `tor/`: download the pinned zip, check SHA-256, put it on `PATH`, then the unfocused `cargo verus verify` with `--no-cheating` and `-V check-api-safety` | Any proof fails, any assumption appears outside `trusted.rs`, a public function has a `requires` or returns `impl Trait`, or a public safe trait method carries a spec the API-safety check rejects |
 | `verus-fmt` | `cargo verus fmt --check` in both workspaces, with verusfmt 0.7.4 on `PATH` | Formatting differs |
-| `erasure` | Plain `cargo build` and `cargo test` of both workspaces on the same 1.100.0 toolchain, no Verus on `PATH` | Ghost code is not erased, or a shell crate cannot link the core ([Q13](open-questions.md)) |
+| `erasure` | Plain `cargo build` and `cargo test` of both workspaces on the same 1.100.0 toolchain, no Verus on `PATH` | Ghost code is not erased, or a shell crate cannot link the core ([Q13](open-questions.md#settled-by-a-test-or-prototype)) |
 | `pins` | A script that compares `rust-toolchain.toml`, both `vstd` pins, both lockfiles and the CI release name with the release's toolchain manifest | Any pin disagrees |
-| `trust-audit` | A grep over both verified crates for `assume`, `admit`, `external_body`, `assume_specification`, `axiom`, `#[verus::trusted]` and `cfg(verus_only)` outside their allowed places | One appears elsewhere (a second check behind `--no-cheating`) |
+| `trust-audit` | A grep over both verified crates for `assume`, `admit`, `external_body`, `assume_specification`, `axiom`, `#[verus::trusted]`, `#[verifier::external]` and `cfg(verus_only)` outside their allowed places | One appears elsewhere (a second check behind `--no-cheating`); a diff to `trusted.rs` also needs the user's review |
 | `verus-times` | `--time` output saved as an artifact | Never fails; reviewers compare it across pull requests |
 
 *Unchecked sketch* of the `verus-verify` steps (POSIX shell, Linux; the
@@ -1503,7 +3146,7 @@ compiles unverified crates with the pinned rustc
 ([research/verus.md](research/verus.md)). If that proves slow or
 fragile, the job narrows to `-p kyubi-core`, which compiles only `vstd`
 and its dependencies. Which form CI keeps is settled by the first runs
-(see open-questions.md).
+([Q50](open-questions.md#settled-by-a-test-or-prototype)).
 
 **Windows.** Rust's MSVC target needs the MSVC linker, and Git for
 Windows puts its coreutils `link` on `PATH`, where it can shadow
@@ -1513,7 +3156,7 @@ cargo steps under PowerShell rather than Git Bash, or put the MSVC tools
 directory ahead of Git's `/usr/bin` on `PATH`, and print which `link`
 resolves before building. Developers on Windows need the MSVC C++ build
 tools, which needs the user's go-ahead
-([Q3](open-questions.md)).
+([Q3](open-questions.md#for-the-user)).
 
 ## Proof maintenance
 
@@ -1552,13 +3195,23 @@ crates.
    invariants, opaque specs and relational properties get a
    human-written skeleton first.
 7. **Read vstd, do not guess.** Look up lemma names in `vstd` at the
-   pinned commit; use `*final(x)` and `*old(x)` in postconditions; use
-   the iterator API from `docs/migration-iterators.md`; restate
-   preconditions inside loop invariants, since loops are isolated by
-   default ([research/verus.md](research/verus.md)).
+   pinned commit; use `*final(x)` and `*old(x)` in postconditions, never
+   a bare `*x`; use the iterator API from `docs/migration-iterators.md`;
+   restate preconditions inside loop invariants, since loops are
+   isolated by default ([research/verus.md](research/verus.md)).
 8. **Keep verification fast.** The whole of `kyubi-core` should verify
    in under a minute on a CI runner. A pull request that adds more than
    10 seconds explains why.
+9. **Iterate focused, finish unfocused.** Focused runs
+   (`--verify-module`, `--verify-function`) are for iteration and cannot
+   take `--no-cheating`. Work is done only when the unfocused gate run
+   passes ([No-cheating mode](#no-cheating-mode)).
+10. **Review against the property, not the proof.** Every review of a
+    verified crate applies
+    [What counts as verified](#what-counts-as-verified): each public
+    exec function's `ensures` states its documented property, none is
+    trivially true, and any change to `trusted.rs` has the user's
+    review.
 
 ## Expected scale
 
@@ -1583,53 +3236,89 @@ kyubi's estimate, from the component sections:
 
 | Component | Exec lines | Proof lines | Weeks |
 |---|---|---|---|
-| Layout tree | 700 to 1,000 | 2,500 to 5,000 | 5 to 8 |
-| Settings resolver | 400 to 700 | 1,500 to 3,000 | 3 to 5 |
-| Key-share policy | 200 to 350 | 600 to 1,500 | 2 to 3 |
+| Workspace and layout tree | 1,400 to 2,100 | 4,800 to 9,500 | 9 to 14 |
+| Settings resolver | 650 to 1,050 | 2,500 to 4,800 | 5 to 7 |
+| Key-share policy | 250 to 400 | 800 to 1,800 | 2 to 3 |
 | Identifier parsers | 500 to 800 | 1,500 to 3,000 | 3 to 5 |
-| Device names | 50 to 100 | 100 to 300 | 0.5 to 1 |
+| Device names and checker | 100 to 200 | 300 to 700 | 1 to 2 |
 | Log redactor | 300 to 500 | 1,000 to 2,500 | 3 to 4 |
 | kyubi-socks | 200 to 300 | 600 to 1,500 | 2 to 3 |
-| **Total** | **about 2,400 to 3,800** | **about 7,800 to 16,800** | **about 19 to 29** |
+| Gate evaluation | 200 to 350 | 400 to 1,000 | 1 to 2 |
+| Sending-account checks | 100 to 200 | 300 to 700 | 1 to 2 |
+| Notification decision | 150 to 300 | 400 to 1,000 | 1 to 2 |
+| Timing schedule | 80 to 150 | 250 to 600 | 1 |
+| Appearance resolution | 20 to 50 | 50 to 100 | 0.2 |
+| Network decisions | 330 to 600 | 900 to 2,100 | 2 to 4 |
+| Room list | 150 to 250 | 400 to 900 | 1 to 2 |
+| Keyboard tools | 150 to 250 | 400 to 900 | 1 to 2 |
+| Rich-text sanitizer | 300 to 500 | 900 to 2,000 | 2 to 3 |
+| **Total** | **about 4,900 to 8,000** | **about 15,500 to 33,100** | **about 35 to 56** |
 
-That is roughly half of Atmosphere's exec size, at a similar ratio, for
-roughly 4 to 7 person-months of verification work. The trusted modules
+That is roughly four-fifths to one and a third times Atmosphere's exec
+size, at a similar ratio, for roughly 8 to 13 person-months of
+verification work. The totals leave out the decisions listed under
+[Decisions without a section yet](#decisions-without-a-section-yet),
+which have no estimate until their sections exist. The trusted modules
 are expected to stay empty. These figures are estimates for planning,
-not measurements.
+not measurements; the pilot measures the first of them
+([Pilot and exit criteria](#pilot-and-exit-criteria)).
 
 ## Open questions
 
-Existing questions this design depends on:
+The questions this design depends on, all held in
+[open-questions.md](open-questions.md):
 
-- [Q1](open-questions.md): the reading of "sharing session keys" that
-  the key-share policy implements.
-- [Q3](open-questions.md): installing Rust 1.100.0, the Verus release
-  and the MSVC build tools on the development machine.
-- [Q9](open-questions.md), [Q10](open-questions.md),
-  [Q15](open-questions.md): what happens to keys after the policy grants
-  a share.
-- [Q12](open-questions.md): whether a generated device name survives
-  OAuth login.
-- [Q13](open-questions.md): plain-`cargo` builds of erased `vstd` and
-  derives inside `verus!{}`.
+- For the user: [Q1](open-questions.md#for-the-user) (the reading of
+  "sharing session keys" the key-share policy implements),
+  [Q3](open-questions.md#for-the-user) (installing the toolchain, the
+  Verus release and the MSVC build tools),
+  [Q16](open-questions.md#for-the-user) (folding a room two accounts
+  joined; RL-2), [Q19](open-questions.md#for-the-user) (calls on proxy
+  accounts; EG-6), [Q21](open-questions.md#for-the-user) (the shape of a
+  key-share opt-in; KS-4, KS-5), [Q24](open-questions.md#for-the-user)
+  (a workspace with no panels; LT-4, LT-14),
+  [Q25](open-questions.md#for-the-user) (what the redactor redacts;
+  LR-4), [Q26](open-questions.md#for-the-user) (formatting for core
+  types), [Q31](open-questions.md#for-the-user) (the space order behind
+  SR-6), [Q32](open-questions.md#for-the-user) (the verus skill's
+  conventions), [Q67](open-questions.md#for-the-user) (how far D15
+  reaches; the pilot's result).
+- Settled by a test:
+  [Q9](open-questions.md#settled-by-a-test-or-prototype) and
+  [Q10](open-questions.md#settled-by-a-test-or-prototype) (imported keys
+  after a share),
+  [Q12](open-questions.md#settled-by-a-test-or-prototype) (device names
+  under OAuth), [Q13](open-questions.md#settled-by-a-test-or-prototype)
+  (erased `vstd` on stable),
+  [Q14](open-questions.md#settled-by-a-test-or-prototype) (onion
+  homeservers; NP-1),
+  [Q43](open-questions.md#settled-by-a-test-or-prototype) (pending input
+  in GPUI; KT-1),
+  [Q50](open-questions.md#settled-by-a-test-or-prototype) (verifying
+  through the whole graph, and the release build),
+  [Q51](open-questions.md#settled-by-a-test-or-prototype)
+  (`--no-cheating` and `vstd`),
+  [Q55](open-questions.md#settled-by-a-test-or-prototype) (the edition
+  of verified crates),
+  [Q56](open-questions.md#settled-by-a-test-or-prototype) (workspace
+  lints on verified crates),
+  [Q58](open-questions.md#settled-by-a-test-or-prototype) (testing the
+  appearance glue),
+  [Q74](open-questions.md#settled-by-a-test-or-prototype) (loopback
+  homeservers in tests against NP-1),
+  [Q76](open-questions.md#settled-by-a-test-or-prototype),
+  [Q77](open-questions.md#settled-by-a-test-or-prototype) and
+  [Q78](open-questions.md#settled-by-a-test-or-prototype) (egress the
+  core's decision cannot see).
+- Waiting on upstream: [Q15](open-questions.md#waiting-on-upstream) (an
+  in-memory key export and import API),
+  [Q61](open-questions.md#waiting-on-upstream) (forgetting imported
+  sessions; KS-6's retirement).
 
-New questions raised here (see open-questions.md):
-
-- Whether `cargo verus verify --workspace` and `cargo verus build` work
-  through the whole root workspace graph in acceptable time, and which
-  build produces release binaries.
-- Whether the first CI run confirms that forwarding `--no-cheating` to
-  `vstd` fails, and that `--fwd-verus-args-to roots` avoids it.
-- Which settings may be set inside condition blocks, and how a policy
-  lock combines with non-`replace` merge kinds (SR-2, SR-4).
-- Whether key-share opt-ins are directional, and the exact Tor and
-  isolation rule (KS-4, KS-5).
-- Whether a space-level key-share opt-in should cover a room only when
-  the room's `m.space.parent` and the space's `m.space.child` agree,
-  given that a space admin can attach any room.
-- What a window holds when its last panel closes (LT-4).
-- The redaction categories, placeholders and secret patterns, and
-  whether the no-residue property LR-4 is required.
+Two questions this document raised earlier are answered in
+[configuration.md](configuration.md): a condition block may set only
+settings whose max scope is `room`, and policy pins the result for every
+merge kind, with policy files holding plain values only (SR-2, SR-4).
 
 <!-- Upstream references. Verus links point at the release commit unless noted. -->
 
@@ -1674,3 +3363,7 @@ New questions raised here (see open-questions.md):
 [rfc1928]: https://www.rfc-editor.org/rfc/rfc1928
 [rfc1929]: https://www.rfc-editor.org/rfc/rfc1929
 [rfc3629]: https://www.rfc-editor.org/rfc/rfc3629#section-1
+[vstd-hash]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/vstd/std_specs/hash.rs
+[rust-to-vir-expr]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/rust_verify/src/rust_to_vir_expr.rs
+[spec-msgtypes]: https://spec.matrix.org/v1.19/client-server-api/#mroommessage-msgtypes
+[line-count]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/tools/line_count/README.md

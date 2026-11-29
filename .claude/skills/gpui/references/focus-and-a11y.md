@@ -63,8 +63,9 @@ input. `gpui-pre/examples/tab_stop.rs` shows nested groups.
 
 Kyubi draws its keyboard focus ring with `focus_visible`, and draws the
 focused tab group's frame and active tab bar unconditionally, because
-the focused panel decides which account sends receipts (proposed,
-ui-and-keyboard.md).
+the focused panel's account is the one receipts and typing notices may
+go from (D11, proposed, ui-and-keyboard.md). The user must always be
+able to see it.
 
 ## Directional focus comes from the layout tree
 
@@ -93,6 +94,18 @@ Never decide the target from element bounds, and never let a GPUI focus
 change that the tree did not produce go unrecorded: clicking a panel is
 a `focus` edit in the core first.
 
+Under D17 (accepted) the workspace has several regions, the centre and
+three docks, each with its own tree
+([glossary](../../../../docs/architecture.md#glossary)). `self.layout`
+above stands for the core's whole `Workspace` value. `focus_move` stays
+inside the focused group's region: at a region's edge focus does not
+move, and moving across the centre never stops in a dock. Docks are
+entered with their own bindings
+([Regions](../../../../docs/ui-and-keyboard.md#regions),
+[Directional focus](../../../../docs/ui-and-keyboard.md#directional-focus)).
+The handler carries out whatever edit the core returns and adds no
+fallback of its own, such as stepping into the nearest dock.
+
 ## Overlays and focus traps
 
 The palette, switcher, hint mode, dialogs and the media viewer trap
@@ -113,10 +126,14 @@ Receipts and typing notices go only from the focused panel's account
 
 - Focus moves only on user action. Sync, incoming messages and
   notifications never call `focus`.
-- A typing notice is sent while the composer's handle `is_focused` and
-  the draft is non-empty; a read receipt only when the focused timeline
-  is at its tail and the window is active. Both go through the panel's
-  `AccountHandle`.
+- Whether a receipt or typing notice is sent, and from which account, is
+  a `kyubi-core` decision (D15;
+  [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#focus-rules)).
+  The view supplies the facts as plain data: which panel is focused,
+  whether the composer's handle `is_focused`, whether the draft is
+  empty, whether the timeline is at its tail, and whether the window is
+  active. It sends what the core allows through the panel's
+  `AccountHandle`, and nothing else.
 
 ## How elements reach AccessKit
 
@@ -200,9 +217,11 @@ Core GPUI has no live-region API (no `set_live` anywhere in `gpui-pre`
 `crates/component/src/live_region.rs` (Apache-2.0); its doc comment says
 "GPUI elements cannot mark themselves live".
 
-**Proposed:** until a pinned gpui-component release ships it, `kyubi-ui`
-carries its own element on the same hooks. Either write it independently
-or vendor gpui-kit's file with its notice (D3 allows both). Its shape:
+**Proposed:** until a pinned gpui-component release ships it
+([Q66](../../../../docs/open-questions.md#waiting-on-upstream)),
+`kyubi-ui` carries its own element on the same hooks. Either write it
+independently or vendor gpui-kit's file with its notice (D3 allows
+both). Its shape:
 
 ```rust
 // Adapted from gpui-kit main, crates/component/src/live_region.rs, whose
@@ -227,4 +246,10 @@ repeating the same text is silent; a new element ID is announced as a
 new node; an announcer with no visible text can be sized to zero.
 Kyubi's announcement policy (focused room only, coalesced, at most every
 2 s; send failures and Tor loss assertive; typing not announced) is
-proposed in ui-and-keyboard.md.
+proposed in
+[ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#accessibility).
+Which events are announced, how they are coalesced and at which
+politeness is a `kyubi-core` decision over the focused panel's events
+and the clock (D15). The announcer element only writes the text and
+politeness the core returns; the timer that waits out the interval is
+async control flow and stays in `kyubi-ui`.

@@ -113,7 +113,12 @@ fn ctrl_w_v_splits_and_moves_focus(cx: &mut TestAppContext) {
 ```
 
 Assert on kyubi's own state (the core tree, the focused `PanelId`,
-commands the fake recorded), not on rendered pixels.
+commands the fake recorded), not on rendered pixels. The decisions
+themselves (which panel is to the left, which which-key entries show,
+which labels hint mode assigns) are proved in `kyubi-core` (D15). A view
+test checks the wiring: that the keystroke reached the core and the view
+carried out its answer. If a view test is the only thing checking a
+decision, the decision is in the wrong crate.
 
 ## Time and the deterministic dispatcher
 
@@ -179,24 +184,27 @@ it from inside the crate.
 
 **Proposed seam:**
 
-1. A `kyubi-core` function decides the mode over plain enums (D15,
-   accepted): setting `system | light | dark` and OS appearance
-   `light | dark` in, mode out. Verus states its property; ordinary unit
-   tests cover it too. `kyubi-ui` converts GPUI's `WindowAppearance`
-   (`Light`, `VibrantLight`, `Dark`, `VibrantDark`) into the core's enum
-   at the boundary, mapping the vibrant variants as gpui-component's
+1. A function in `kyubi-core::appearance` decides the mode over plain
+   enums (D15, accepted;
+   [verification.md](../../../../docs/verification.md#12-appearance-resolution)):
+   setting `system | light | dark` and OS appearance `light | dark` in,
+   mode out. Verus proves its property; the view test below does not
+   re-test the decision, only that the workspace applies it. `kyubi-ui`
+   converts GPUI's `WindowAppearance` (`Light`, `VibrantLight`, `Dark`,
+   `VibrantDark`) into the core's enum at the boundary, mapping the
+   vibrant variants as gpui-component's
    `From<WindowAppearance> for ThemeMode` does
    (`gpui-component/src/theme/mod.rs`).
-2. The workspace has a method, say
-   `on_os_appearance(&mut self, os, window, cx)`, that applies the
-   decision. The `observe_window_appearance` callback only calls it with
+2. The workspace method `on_os_appearance(os, window, cx)` converts
+   `os`, calls the core and applies the mode with `Theme::change`
+   ([ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#following-the-os)).
+   The `observe_window_appearance` callback only calls it with
    `window.appearance()`. A `#[gpui::test]` calls the method directly
    with `WindowAppearance::Dark` and asserts `Theme::global(cx).mode`,
    for `system` (follows) and `light` (ignores).
 3. The one line of glue between the callback and the method stays
-   untested in CI. Covering it needs either an upstream change making
-   `TestWindow` public or a manual check on each OS (see
-   open-questions.md).
+   untested in CI
+   ([Q58](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
 
 ## Accessibility assertions
 
@@ -208,7 +216,11 @@ it from inside the crate.
   `find(window, scope, id)`, `texts(window)`, with `ElementSnapshot`
   exposing role, label, value, selected, expanded, focused and bounds.
   Elements opt in with `.test_support()`
-  (`gpui-base/src/test_support.rs`). Whether it fits kyubi's assertions
-  is still to be evaluated.
+  (`gpui-base/src/test_support.rs`, behind gpui-base's `test-support`
+  feature). Whether it suits kyubi's accessibility assertions under
+  `gpui-pre` is
+  [Q75](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
+  Only `kyubi-ui` depends on gpui-base (D2), so only its tests could use
+  it.
 - Screen-reader behaviour is tested by hand
   ([Q11](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).

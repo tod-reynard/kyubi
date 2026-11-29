@@ -53,7 +53,9 @@ let timeline = TimelineBuilder::new(&room)
 
 The filter is fixed at build. A change to the set of active feature
 modules for the context closes and reopens the timeline
-([features-and-mscs.md](../../../../docs/features-and-mscs.md#timeline-filter-composition)).
+([features-and-mscs.md](../../../../docs/features-and-mscs.md#timeline-filter-composition));
+what that costs is
+[Q47](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
 
 ## TimelineFocus
 
@@ -94,29 +96,55 @@ F: Fn(&AnySyncTimelineEvent, &RoomVersionRules) -> bool + Send + Sync + 'static
 - Aggregations (reactions, edits, poll responses, beacons) are applied
   whatever the filter returns.
 
-kyubi's composed filter is
-`default_event_filter || claims.admits || fallback.admits`. Its terms
-and the deny list are defined in
-[features-and-mscs.md](../../../../docs/features-and-mscs.md#timeline-filter-composition);
-build it there, not in the actor.
+kyubi's composed filter is `default_event_filter` OR a `kyubi-core`
+decision over the event's plain facts (kind, type string, `msgtype`) and
+the claims of the modules active for the context. The closure only
+converts the event and calls the SDK default and the core; the claims
+and the deny list are the core's (D15). The terms are defined in
+[features-and-mscs.md](../../../../docs/features-and-mscs.md#timeline-filter-composition).
+The actor receives the composed closure with the `OpenTimeline` command
+and does not build it.
 
 ## Items and VectorDiffs
 
 ```rust
-// Not compiled.
+// In the account actor. Not compiled.
 let (initial, mut diffs) = timeline.subscribe().await;   // timeline/mod.rs L376
 // initial: Vector<Arc<TimelineItem>>
 // diffs:   Stream<Item = Vec<VectorDiff<Arc<TimelineItem>>>>, batched
+// `to_row` stands for the actor's conversion into TimelineRow; the design has not named it.
+let rows: Vector<TimelineRow> = initial.iter().map(|i| to_row(i)).collect();
+while let Some(batch) = diffs.next().await {
+    let batch: Vec<VectorDiff<TimelineRow>> =
+        batch.into_iter().map(|d| d.map(|i| to_row(&i))).collect();
+    // send `batch` to the UI, tagged with the panel ID
+}
 ```
 
-- The actor sends `initial` once and then each batch, tagged with the
-  panel ID, to the UI. The UI keeps its own mirror and applies the diffs
-  in order; the gpui skill covers applying them to a `ListState`.
+- The UI never sees a `TimelineItem`. The actor converts each one into a
+  kyubi-owned `TimelineRow` (the glossary's **row**), because
+  `TimelineItem::new` is `pub(crate)` (`timeline/item.rs`) and view
+  tests need fakes. `VectorDiff::map` (eyeball-im 0.9.1, `src/vector.rs`
+  L409) converts a diff without changing its shape.
+- The proposed fields of a row are in
+  [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md): stable ID,
+  sender, timestamp, a content enum, shield state, and the raw JSON for
+  feature renderers. The conversion is a boundary conversion, so it
+  lives in `kyubi-matrix`. Choosing a renderer for a row is a
+  `kyubi-core` decision
+  ([features-and-mscs.md, Renderer registry](../../../../docs/features-and-mscs.md#renderer-registry)).
+- The actor sends the initial rows once and then each batch, tagged with
+  the panel ID. The UI keeps its own mirror and applies the diffs in
+  order; the gpui skill covers applying them to a `ListState`.
+
+What the actor reads from the SDK item when it converts it:
+
 - `TimelineItem::kind()` / `as_event()` / `as_virtual()`
   (`timeline/item.rs` L62–79). Virtual items are `DateDivider(ts)`,
   `ReadMarker` and `TimelineStart` (`timeline/virtual_item.rs` L25–32).
-- `TimelineItem::unique_id()` (L85) is the stable key across diffs; use
-  it as the list item ID, not the index.
+- `TimelineItem::unique_id()` (L85) is the stable key across diffs. It
+  becomes the row's stable ID, which the UI uses as the list item ID,
+  not the index.
 - `EventTimelineItem::content()` (`timeline/event_item/mod.rs` L349)
   returns `TimelineItemContent`: `MsgLike`, `MembershipChange`,
   `ProfileChange`, `OtherState`, `FailedToParseMessageLike`,
@@ -125,7 +153,14 @@ let (initial, mut diffs) = timeline.subscribe().await;   // timeline/mod.rs L376
   `Sticker`, `Poll`, `Redacted`, `UnableToDecrypt`, `Other`,
   `LiveLocation` (`event_item/content/msg_like.rs`).
 - `original_json()` / `latest_json()` (L516, L533) carry the raw event,
-  which is the only way to read a custom type's content.
+  which is the only way to read a custom type's content. Both are `None`
+  for a local echo. Whether they hold the decrypted event for an item
+  that arrived encrypted is
+  [Q48](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
+- `MsgLikeKind::Poll` covers only the unstable
+  `org.matrix.msc3381.poll.*` events; stable `m.poll.start` arrives as
+  `Other`
+  ([Q63](../../../../docs/open-questions.md#waiting-on-upstream)).
 - `get_shield(strict)` (L444) and `forwarder()` (L336): see
   [encryption.md](encryption.md#shields-and-provenance).
 
@@ -135,9 +170,18 @@ let (initial, mut diffs) = timeline.subscribe().await;   // timeline/mod.rs L376
   returns `true` when the start of the timeline is reached.
 - `paginate_forwards(n)` (L74) for an `Event`-focused timeline.
 - Paginate only while the panel is visible, and only through the panel's
-  own account (D11).
+  own account (D11). When to request a page (the back-pagination
+  trigger) is a `kyubi-core` decision over row IDs, the visible range
+  and whether a request is in flight
+  ([ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md)); the actor
+  only runs the request.
 
 ## Sending from a timeline
+
+Every send, edit, reply, reaction and redaction below runs only with the
+send permit that `kyubi-core`'s send-as check returns for that (account,
+room), taken by value
+([accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#never-sending-from-the-wrong-account)).
 
 Calls that go through the room's send queue get a local echo at once,
 and their failures show in the item's send state. Not every call does:
@@ -169,7 +213,8 @@ Custom event types cannot use `Timeline::send`; see
 - `receipt_type` is
   `ruma::api::client::receipt::create_receipt::v3::ReceiptType`. kyubi
   passes `ReadPrivate` unless `privacy.receipts.public` resolves true,
-  and calls it only for the focused panel (D11).
+  and calls it only from the account `kyubi-core` names for the focused
+  panel (D11, D15). The actor asks; it does not compare focus itself.
 
 ## Threads
 
@@ -255,5 +300,8 @@ Rules that come from the design, not the SDK:
 - Join a child with the `via` servers from its `m.space.child` event.
   Room version 12 room IDs carry no server name (MSC4291), so a server
   parsed from a room ID is never a fallback.
-- Merging a space joined by two accounts happens in the UI by room ID;
-  each account keeps its own `SpaceService`.
+- Each account keeps its own `SpaceService`. A space joined by two
+  accounts appears once, by room ID. The union of children and the
+  power-level check for space edits are `kyubi-core` decisions (D15)
+  over the child lists and power levels each actor reports
+  ([accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#spaces-across-accounts)).

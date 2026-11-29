@@ -37,8 +37,10 @@ cargo verus focus -p kyubi-core -- --verify-module layout --verify-function spli
   (foo) or wildcards at ends of the argument (*foo, foo*, *foo*)" within
   the module given by `--verify-module` or `--verify-root`
   ([config.rs][config]).
-- `--no-cheating` refuses all three focus flags, so the gate run is
-  always unfocused (SKILL.md gotcha 4).
+- `--no-cheating` refuses all four focus flags (`--verify-root`,
+  `--verify-module`, `--verify-only-module`, `--verify-function`), so
+  every command on this page that uses them is an iterate run, and the
+  gate run is always unfocused (SKILL.md gotcha 5).
 - For `kyubi-socks`, add `--manifest-path tor/Cargo.toml` before `--`.
 
 A passing focused run proves nothing about the crate. Finish with the
@@ -92,7 +94,7 @@ The exact strings, so a search of the output finds the row.
 | ``safe API violation: `requires` clause is nontrivial`` | `-V check-api-safety` found a public fn with `requires` | Remove it: validate inside and return `Result`/`Option`, or make the fn private |
 | ``unexpected extended option `-V check-safe-api` `` | Misspelled flag from the guide | `-V check-api-safety` |
 | `` `--verify-function` is not allowed with `--no-cheating` `` | Focus flag in a gate run | Drop the focus flags, or drop `--no-cheating` while iterating |
-| `` `--is-vstd` is not allowed with `--no-cheating` `` | `--no-cheating` forwarded to `vstd` (expected, not yet observed) | Add `--fwd-verus-args-to roots` |
+| `` `--is-vstd` is not allowed with `--no-cheating` `` | `--no-cheating` forwarded to `vstd` (expected from source, not yet observed; [Q51](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)) | Add `--fwd-verus-args-to roots` |
 
 The table's backticked strings are from `vir/src/ast_to_sst.rs`,
 `vir/src/recursion.rs`, `vir/src/triggers_auto.rs`,
@@ -118,6 +120,11 @@ with temporary `assume`s:
    invariant.
 5. Delete every `assume`. The gate's `--no-cheating` rejects any that
    remain.
+
+If no supplied step closes the gap, the function stays in `kyubi-core`
+with its real `ensures`, failing. Report it as an open item and ask. Do
+not move it out of the proof
+([D15](../../../../docs/architecture.md#decision-records)).
 
 Iterate on the focused command, which does not carry `--no-cheating`,
 while `assume`s are present.
@@ -157,7 +164,8 @@ From [profiling.md][profiling]:
   launches the analysis. The guide "strongly recommend[s]" combining it
   with `--rlimit 1`, so the log stays small.
 - `--profile-all` profiles a function that verifies but slowly; combine
-  it with `--verify-module` and `--verify-function`.
+  it with `--verify-module` and `--verify-function` in an iterate run,
+  without `--no-cheating`.
 - The report lists each user-level quantifier with its instantiation
   count and a cost that weights instantiations which cause further
   instantiations. The top entry is usually the culprit; a quantifier
@@ -225,7 +233,7 @@ it.
 
 | Flag | Use |
 |---|---|
-| `-V axiom-usage-info` | Lists the broadcast lemmas and groups each function's proof may have used; narrow with `--verify-only-module` and `--verify-function` ([broadcast_proof.md][broadcast]) |
+| `-V axiom-usage-info` | Lists the broadcast lemmas and groups each function's proof may have used; narrow with `--verify-only-module` and `--verify-function` in an iterate run, without `--no-cheating` ([broadcast_proof.md][broadcast]) |
 | `--triggers`, `--triggers-mode MODE` | Show chosen triggers (`silent`, `selective` default, `all-modules`, `verbose`, `verbose-all-modules`) |
 | `--log-all`, `--log smt`, `--log-dir DIR` | Dump VIR, AIR and SMT queries (default directory `.verus-log`) |
 | `--record` | Rerun and zip the sources and output for an upstream bug report; check the zip for private data first |
@@ -236,12 +244,18 @@ it.
 - Raise `--rlimit` globally, or a function's rlimit above 30, or use
   `rlimit(infinity)`.
 - Add `#[verifier::loop_isolation(false)]` to avoid restating facts in
-  an invariant (proposed by this skill; the other items are
-  verification.md rules).
+  an invariant (proposed by this skill,
+  [Q32](../../../../docs/open-questions.md#for-the-user); the other
+  items are rules from verification.md and D15).
 - Leave an `assume` "for now", or add `external_body` to get past a hard
   function.
 - Weaken an `ensures`, strengthen a `requires`, or change a spec
-  function to make the proof go through.
+  function to make the proof go through. Replacing the property with a
+  trivially true `ensures` is the same defect.
+- Move the hard part out of the proof: into a shell crate, outside
+  `verus!{}`, or under `#[verifier::external]`. `--no-cheating` does not
+  catch this; review does
+  ([D15](../../../../docs/architecture.md#decision-records)).
 - Guess a `vstd` lemma name and iterate on "not found" errors; look it
   up ([vstd-map.md](vstd-map.md)).
 

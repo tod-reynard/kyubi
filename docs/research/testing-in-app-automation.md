@@ -440,10 +440,10 @@ indicators, relative timestamps) reads from an injectable clock.
   action_schema_by_name(name, &mut SchemaGenerator) ->
   Option<Option<Schema>>, action_schemas(), action_documentation(),
   deprecated_actions_to_preferred_actions(), build_action(name,
-  Option(source: serde_json::Value)) ->
-  Result<Box(source: dyn Action), ActionBuildError>.
-  (read-source-or-docs) (source: zed-industries/zed@f126950
-  crates/gpui/src/action.rs and app.rs (registry identical on main))
+  Option(source: serde_json::Value)) -> Result(source: Box(source: dyn
+  Action), ActionBuildError). (read-source-or-docs) (source:
+  zed-industries/zed@f126950 crates/gpui/src/action.rs and app.rs
+  (registry identical on main))
 - Window::dispatch_action defers via cx.defer and returns nothing,
   targeting the focus node in rendered_frame; available_actions() and
   context_stack() read rendered_frame; is_action_available() exists for

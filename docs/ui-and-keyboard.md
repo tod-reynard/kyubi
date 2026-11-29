@@ -25,6 +25,7 @@ gpui-component facts were read in the `gpui-component` 0.11.0 and
 ## Contents
 
 - [Requirements covered](#requirements-covered)
+- [What kyubi-core decides](#what-kyubi-core-decides)
 - [The workspace model](#the-workspace-model)
 - [The layout tree](#the-layout-tree)
 - [Views](#views)
@@ -58,61 +59,476 @@ so anything the mouse can do, the keyboard can do. A unit test walks the
 action registry and fails on any action that is neither bound in the
 default keymap nor listed in the palette.
 
+## What kyubi-core decides
+
+**Decided (D15):** code that decides goes in `kyubi-core`. `kyubi-ui`
+reads its inputs from GPUI, converts them to plain data, calls the core
+and carries out the answer. The placements below apply D15 to this
+document and are **proposed**. The properties to prove belong in
+[verification.md](verification.md).
+
+| Decision | Inputs the shell converts | Designed in |
+|---|---|---|
+| Every workspace edit in every region; the directional focus target; reading order of tab groups (`ctrl-w w`, `secondary-1..9`); dock sizes and what yields when the window is too narrow; how each tab group is drawn (hidden, a strip, in full); the link graph and its repair; where an open lands (target, open-existing, preview, thread place); pruning, shape-only saving, weight normalization and per-region fallback when a layout is loaded; the closed-panel list, the jump list and layout undo | the regions' layout trees, the focus history `mru`, the link graph, each panel's interned context key, role and account facts, the window's size in whole text units | [The workspace model](#the-workspace-model), [The layout tree](#the-layout-tree), [Navigation keys](#navigation-panels) |
+| Which-key entries: which pending bindings are shown, grouped by next keystroke, with which label; when the overlay appears | the pending keystrokes, the bindings GPUI returns for them, the key-group registry, the elapsed time | [Which-key overlay](#which-key-overlay) |
+| Palette ranking | candidate titles and action names, the query, the run history | [Command palette](#command-palette) |
+| Hint labels: assignment in reading order, narrowing, completion and cancel | target IDs with integer bounds, the alphabet, the typed letters | [Hint mode](#hint-mode) |
+| Conflict findings and their severities | the matcher's results for each context stack, each binding's source layer | [Conflict detection](#conflict-detection) |
+| Timeline selection and diffs: the `ListState` splice for each `VectorDiff`, selection moves that skip virtual items, re-resolving the selected stable ID, the back-pagination trigger | row IDs and kinds, the visible range, whether a request is in flight | [The timeline](#the-timeline) |
+| Rich-text sanitizing: the allowlist, the limits, colour checks and contrast adjustment | the node tree an HTML parser library produces | [Rich text](#rich-text-formatted_body-to-kyubis-span-model) |
+| Mention ranges in the draft under edits; the order in which `escape` unwinds composer state | the draft's edits and ranges; the composer's state | [The composer](#the-composer) |
+| Whether a receipt or typing notice is sent, and from which account (D11) | focus, composer focus and draft state, tail state, window activity | [Focus rules](#focus-rules) |
+| The theme mode | `appearance.mode` and the OS appearance, both as enums | [Following the OS](#following-the-os) |
+| Account badge-shape assignment; theme contrast checks | registry order; 8-bit colour channels, with an integer linearization table | [Themes and appearance](#themes-and-appearance) |
+| Announcements: which events, coalescing, rate and politeness | events for the focused panel, the clock | [Accessibility](#accessibility) |
+
+What stays in `kyubi-ui` falls under D15's exception classes: GPUI calls
+and rendering; pixel geometry in floating point (element bounds and a
+divider drag's pixel delta, before they are rounded to integers);
+converting text units to pixels and a window's pixel size to whole text
+units; Unicode tables (case folding for palette matching, grapheme
+boundaries for account tags), done by a library before the core sees the
+strings; parsing HTML and Markdown and serializing `formatted_body` with
+libraries; and async control flow (draining diff streams, sending
+commands to account actors).
+
 ## The workspace model
 
-A **window** has one active profile and one **workspace**. The workspace
-is the window's **layout tree** plus the **panels** in it (glossary,
-[architecture.md](architecture.md#glossary)). A panel is one **view**
-instance bound to its **context**, for example the timeline of (account
-A, room R). Accounts are not switched: panels of different accounts sit
-side by side in one window, which is how R4 shows up in the UI
-([accounts-and-crypto.md](accounts-and-crypto.md)).
+A **window** has one active profile and one **workspace**.
+**Decided (D17):** the workspace is made of **regions**: the **centre**,
+a free tiling layout tree, and three **docks** at the left, right and
+bottom edges. Each region holds its own **layout tree** of splits and
+tab groups, and the workspace also holds the **links** between its
+panels (glossary, [architecture.md](architecture.md#glossary)). A panel
+is one **view** instance bound to its **context**, for example the
+timeline of (account A, room R). Accounts are not switched: panels of
+different accounts sit side by side in one window, which is how R4 shows
+up in the UI ([accounts-and-crypto.md](accounts-and-crypto.md)).
+
+The default `classic` preset, after two rooms and a thread have been
+opened:
 
 ```mermaid
-flowchart TB
-    win["window (profile: default)"]
-    ws["workspace"]
-    root["split: horizontal, weights 2500 / 7500"]
-    left["tab group 1"]
-    right["split: vertical, weights 6000 / 4000"]
-    tg2["tab group 2"]
-    tg3["tab group 3"]
-    p1["panel: room list (all accounts)"]
-    p2["panel: timeline (acct A, room R)"]
-    p3["panel: timeline (acct B, room S)"]
-    p4["panel: thread (acct A, room R, root $e)"]
-    win --> ws --> root
-    root --> left
-    root --> right
-    right --> tg2
-    right --> tg3
-    left --> p1
-    tg2 --> p2
-    tg2 --> p3
-    tg3 --> p4
+flowchart LR
+    subgraph leftdock["left dock: 28 em, shown"]
+        direction TB
+        sl["panel: space list (all accounts)"]
+        rl["panel: room list (all accounts)"]
+    end
+    subgraph centre["centre: split, horizontal, 5000 / 5000"]
+        tg1["tab group: timeline (acct A, room R), timeline (acct B, room S)"]
+        tg2["tab group: thread (acct A, room R, root $e)"]
+    end
+    rightdock["right dock: empty, hidden"]
+    bottomdock["bottom dock: empty, hidden"]
+    sl -- "filter link" --> rl
+    rl -. "target: default (most recently focused centre group)" .-> tg1
+    tg1 -. "thread place" .-> tg2
 ```
 
-Rules for the model:
+### Regions
 
-- **Decided (D8).** The tree is pure data in `kyubi-core::layout`. GPUI
-  renders it and does not own it.
-- **Proposed.** Every panel carries an **account identity marker** in
-  its tab title and header: the account's label, its badge shape and its
-  accent colour ([Themes and appearance](#account-identity-markers)). A
-  panel whose context has no account (settings, log viewer) carries
-  none. The composer header names the sending account in words
-  ([architecture.md](architecture.md#data-flow)). This follows the
-  prior-art lesson that every row and composer needs an account marker
-  so that the user never sends from the wrong account
-  ([research/prior-art.md](research/prior-art.md), lesson 1).
-- **Proposed.** The first window's default layout is two tab groups side
-  by side: the merged room list at weight 2500 and an empty "pick a
-  room" panel at 7500. The room list shows all accounts together,
-  filterable by account. This is the SchildiChat Revenge model of a
-  merged inbox with a per-account filter, rather than an account
-  switcher ([research/prior-art.md](research/prior-art.md), Part 1).
-- **Proposed.** A window can be zoomed: one tab group fills the window
-  and the rest of the tree is kept but not drawn.
+**Decided (D17)** unless marked:
+
+- **The centre** is a free tiling tree: any splits, any tab groups, two
+  chats side by side, panels merged into tabs and split out again. Its
+  edits are the ones in [The layout tree](#the-layout-tree).
+- **Each dock** holds a tab group or a small layout tree of its own,
+  such as the space list stacked above the room list. A dock with no
+  panels is empty. Hidden, it takes no space; shown, it draws its empty
+  state
+  ([Panel chrome and empty states](#panel-chrome-and-empty-states)).
+- **Region-wide operations act only on the region that holds focus.**
+  Equalize, rotate and close-others with focus in the centre never touch
+  a dock. `ctrl-w w` stays inside its region, `secondary-1..9` always
+  counts centre groups, and a directional focus move (`ctrl-w h/j/k/l`)
+  between centre groups never stops in a dock, so moving across the
+  centre skips the docks. Only at the centre's own edge does a
+  directional move step into the dock on that side, and from a dock's
+  inner edge back into the centre
+  ([Directional focus](#directional-focus), **proposed**). Docks are
+  also entered with their own bindings ([Workspace](#workspace),
+  [TabGroup](#tabgroup)). With focus in a dock, the region-wide
+  operations act on that dock's own tree (**proposed**).
+- **Zoom** makes one tab group fill the window and hides every other
+  group, docks included, until unzoom. Focus stays on the zoomed group:
+  an edit that focuses any other group clears the zoom first
+  ([Zoom](#zoom)).
+- **Opened content never lands in a dock** unless a link names a dock
+  group ([Where an open lands](#where-an-open-lands)).
+- **Each dock is shown, hidden or set to auto-hide** from the keyboard.
+  A hidden dock keeps its panels alive but undrawn, and focus is never
+  in it: focusing one of its groups shows it, and hiding the dock that
+  holds focus moves focus to the centre. An auto-hide dock is drawn only
+  while one of its groups has focus, over the edge of the centre, and
+  hides again when focus leaves it (**proposed**). "Has focus" means the
+  workspace's own `focus` field ([Data model](#data-model)), which
+  overlays never change. Opening the palette, the switcher, hint mode or
+  a confirmation dialog from an auto-hide dock therefore leaves the dock
+  drawn and its entries available as hint targets. A dock that loses its
+  last panel to a move or a close is set to hidden, keeping its size
+  (**proposed**).
+
+**Dock sizes (proposed).** A dock's size is its own and is measured in
+text units, so it keeps a list readable whatever the window does. Window
+resizes and centre edits never change it.
+
+| Dock | Unit | Default | Minimum | Step |
+|---|---|---|---|---|
+| Left, right | em of the UI font at the current UI scale | 28 (left), 32 (right) | 12 | 2 |
+| Bottom | line height of the UI font | 12 | 4 | 1 |
+
+The side docks run the full height of the window, and the bottom dock
+spans the width between them. The centre gets what the shown docks
+leave, but never less than `CENTRE_MIN`, 30 em by 8 lines. When the
+window is too small for that, shown docks are drawn as auto-hide docks,
+the right dock first, then the bottom, then the left, until the centre
+fits. Their stored sizes and visibility do not change, so they return
+when the window grows. A dock that yields this way looks and behaves
+exactly like an auto-hide dock, so the user meets one state, not two;
+its edge marker adds "window too narrow". `kyubi-ui` converts the
+window's pixel size into whole text units (floating-point pixel
+geometry, a D15 exception), and `kyubi-core` decides which docks yield.
+
+### Views go anywhere
+
+**Decided (D17).** The user arranges *which views go where*. Every view
+can live in a dock or in the centre: the account list, space list, room
+list, thread list, member list, search results and timelines included.
+Any panel moves by keyboard between the centre and any dock, and within
+a region it can be split, merged into a tab group, split out again,
+collapsed, zoomed or moved to another window
+([Edit operations](#edit-operations), [TabGroup](#tabgroup)). A view may
+have several panels at once, for example a room list per account. No
+view is required: the command palette and the quick switcher reach
+everything in any layout.
+
+### Navigation panels and links
+
+A **navigation panel** is a panel whose view lists things to open:
+account list, space list, room list, thread list, members, search
+results, notifications and the space browser ([Views](#views) marks
+them). **Decided (D17):** what keeps a free arrangement working as a
+chat client is links between panels, and links are `kyubi-core` data.
+
+- **Target link.** A navigation panel's target is the tab group where
+  what it opens lands. **Decided (D17):** with no explicit target, it is
+  the centre's most recently focused tab group. **Proposed:** if the
+  navigation panel is itself in that group, the target is the most
+  recent other centre group; if the centre has no other group, the open
+  makes a new group to the right of the navigation panel's group,
+  without setting a link. A target link never names the group that holds
+  its own source; `link` refuses that with `SelfTarget`, and an edit
+  that would produce it clears the link instead.
+- **Default target and thread places (proposed refinement, needs a D17
+  amendment).** Under D17's wording, reading a thread in its split and
+  then opening a room from the docked room list puts the room in the
+  thread's group, because that group was focused last. The proposal is
+  that the default target skips centre groups that are some timeline's
+  live thread place, unless every centre group is one. Until D17's
+  sentence is amended, the rule is D17's and the drift is accepted: the
+  room opens as a tab beside the thread, and the next `t` from the
+  timeline still replaces only its own thread panel
+  ([Threads beside their timeline](#threads-beside-their-timeline)).
+- **Filter link.** A navigation panel may drive other panels' filters:
+  selecting a space filters a linked room list, and selecting an account
+  filters both. The proposed pairs are account list to space list, room
+  list, thread list and notifications, and space list to room list. A
+  linked space filter and the panel's own text filter are intersected.
+  The panel's own account filter, when it names an account (the room
+  list's `a`), overrides a linked account filter instead of intersecting
+  with it, so cycling `a` never produces an empty list by accident. An
+  account-list filter link to a panel bound to one account fails with
+  `Incompatible`. Each driver list has an "All" entry first, and
+  `escape` in it clears its selection, which un-filters the driven
+  panels. Filter links have no cycles; adding one that would close a
+  cycle fails.
+- **Shown in the header** (decided, D17). Every panel's header shows the
+  links it is an end of as chips: on a navigation panel, "opens in: last
+  centre group" for the default target, or "opens in: right dock" or
+  "opens in: group 3" for an explicit one; on a timeline, "threads:
+  beside" while it has a thread place and "threads: tab" under
+  `threads.open_in = "tab"`; on a filtered panel, the driver and its
+  current value, such as "filtered by: Spaces = Work". A target link
+  names a tab group, not a panel, so the named group's tab bar carries
+  the incoming chips: "← Rooms" for a navigation panel that opens there,
+  "← threads of #room" for a thread place. Someone about to close, merge
+  or fill that group can see what depends on it. While a panel with a
+  target has focus, its target group's frame is also marked.
+- **Re-pointed from the keyboard** (**proposed** keys in
+  [Workspace](#workspace)). `space l t` puts hint labels on every tab
+  group in every shown region; typing a label makes that group the
+  focused navigation panel's target. `space l f` labels the panels that
+  can drive the focused one and toggles a filter link to the chosen one.
+  `space l c` clears the focused panel's links, which returns it to the
+  default target. `space l shift-c` clears the target links that name
+  the focused group. Labels are assigned by the same core function as
+  hint mode ([Hint mode](#hint-mode)).
+
+**Repair (decided by D17; rule proposed).** No link dangles. When a
+group named by a target link disappears because all its panels moved
+into one other group (a merge), the link follows them to that group.
+When it disappears in a `close` or a move that collapses it, the link
+moves to the group that inherited its space: the sibling that took its
+weight if that is a tab group, otherwise that sibling's tab group
+nearest the removed one (its last in reading order if the sibling came
+before, its first if after). Three cases clear the link instead, and the
+panel uses the default target, or for a timeline the next `t` makes a
+new split:
+
+- the group was the last in its region;
+- the group was a thread place removed by `close`, as when `q` closes
+  the thread panel, which was the only panel in its group;
+- the group the rule picks holds the link's own source. In the centre
+  split [timeline | thread], closing the thread would otherwise point
+  the thread place at the timeline's own group, and every later thread
+  would open as a tab over the timeline.
+
+The same self-target check runs after every edit, so a move or merge
+that puts a source into its own target group clears that link too. A
+link is removed when its source closes, and a filter link also when the
+panel it filters closes. When a panel moves to another window alone,
+every link it is an end of is removed, and the status line says when
+that loses a thread place. When a whole group moves, links between
+panels that move together go with them
+([Edit operations](#edit-operations), `transfer`). Target links naming a
+group that leaves follow the rules above.
+
+### Where an open lands
+
+**Proposed** rules, in order; the decision is one `kyubi-core` function
+over the workspace, the opening panel, the context key and the kind of
+open (D15):
+
+1. **Open-existing focuses** (decided, D17). If a panel with the same
+   context key (view kind plus context) is open anywhere in the window,
+   the open focuses it: its region is shown, its tab is activated and
+   its group is focused, which clears a zoom on any other group. Among
+   several, the one whose group is most recent in `mru` wins. No
+   duplicate is made. `ctrl-w v` and `ctrl-w s` are the one deliberate
+   way to get a second panel of one context. **Proposed:** an open of
+   kind `Preview` (`p`) only *reveals* the existing panel: it activates
+   its tab and shows its region, clearing a zoom if the panel is outside
+   the zoomed group, but focus stays in the navigation panel and no
+   preview is made or closed. Glancing at a room that is already open in
+   a background tab therefore sends no read receipt (D11).
+2. **Explicit target.** If the opening panel has a target link to a live
+   group, the open lands there, in a dock too.
+3. **Default target.** Otherwise it lands in the default target above,
+   which is always a centre group.
+4. **A preview is replaced.** If the opening panel already has a preview
+   open, the new panel takes the preview's place, in its group and at
+   its tab index, and the preview closes. A navigation panel has at most
+   one preview at a time.
+5. **The start panel is replaced.** If the target group's active panel
+   is the centre's start panel (below), the new panel replaces it.
+6. **Otherwise** the new panel is inserted as a new tab after the active
+   one and made active. `v` and `s` in a navigation panel put it in a
+   new group beside the target instead, in the target's region. The
+   target link keeps naming the old group; the new group does not become
+   the target. Rule 1 still comes first: `v` or `s` on a context that is
+   already open focuses its panel, and the status line says "already
+   open; `ctrl-w v` duplicates".
+
+Opening from the quick switcher uses the focused group if it is in the
+centre and the default target otherwise. While zoomed, a room that is
+not open anywhere opens as a tab in the zoomed group, which keeps the
+zoom; a room open in another group is focused by rule 1, which clears
+the zoom. Opening a room starts that one account's room subscription; no
+other account acts (D11).
+
+Open-existing works within one window. Another window may hold a panel
+of the same context. Its composer shares the draft
+([The composer](#the-composer)). The switcher marks such an entry "open
+in window N", and `enter` on it focuses that window and that panel
+instead of opening a second one (**proposed**).
+
+### Preview panels
+
+**Proposed.** A **preview panel** is opened only to glance at. `p` in a
+navigation panel opens the selected entry as a preview: it lands by the
+rules above (rule 4 puts it in place of the previous one), but focus
+stays in the navigation panel, and its tab title is in italics with a
+"preview" label, the convention VS Code uses for preview editors
+([VS Code user interface](https://code.visualstudio.com/docs/editing/getting-started/userinterface),
+read 2026-11-28). The next open from the same navigation panel that
+creates a panel replaces it. It stops being a preview, and stays, when
+any of these happens:
+
+- focus enters it by any means;
+- the user runs `panel::KeepOpen` (`shift-p`);
+- it is moved;
+- its navigation panel's target link changes. Without this rule, a
+  preview left in a dock after the link was cleared would let the next
+  open land in that dock.
+
+The core's edits end the preview, so the shell has no separate
+"interaction" to report. Previews open only on an explicit key, never as
+the selection moves, because each opened room starts that account's room
+subscription. Because a preview is not focused, it sends no read
+receipts and no typing notices (D11), so glancing at a room does not
+mark it read. `shift-j` and `shift-k` in the navigation panel scroll the
+preview half a page down and up without focusing it, so a glance is not
+limited to the last screen. A `p` on a room that is already open only
+reveals that panel ([Where an open lands](#where-an-open-lands), rule
+1). Previews are never saved: a layout written while one is open leaves
+it out ([Persistence](#persistence)).
+
+### Threads beside their timeline
+
+**Decided (D17):** threads open beside their timeline and reuse that
+place. **Proposed** mechanics: each timeline panel has a *thread place*,
+a target link of its own. Opening a thread (`t`) from a timeline in the
+centre lands in the group its thread place names. If it names none, the
+thread opens in a new group to the right of the timeline's group, as
+`threads.open_in = "split"` asks ([configuration.md](configuration.md)),
+and the thread place is set to that group.
+
+The thread panel records which timeline opened it, as the core's
+`opened_by` fact ([Data model](#data-model)). The next thread opened
+from that timeline replaces that one panel, at its tab index, but only
+while it is still in the thread place's group and still marked. In every
+other case the new thread is added as a tab in the thread place:
+
+- the user moved the thread panel, or ran `panel::KeepOpen` (`shift-p`
+  in the thread panel) on it;
+- it was closed.
+
+Which panel is active in the group does not matter: if another
+timeline's thread is active there, only this timeline's thread panel is
+replaced, and it becomes the active tab. Focusing a thread panel does
+not end its mark, because reading a thread means focusing it. If `q`
+closes the thread panel and the group goes with it, the thread place is
+cleared, so the next `t` makes the split again
+([Repair](#navigation-panels-and-links)).
+
+With `threads.open_in = "tab"`, the thread opens as a tab in the
+timeline's own group and no thread place is set, because a target link
+never names its source's own group. A timeline in a dock has no thread
+place unless the user links one, so its threads open in the default
+centre target, keeping opened content out of docks.
+
+### Panel chrome and empty states
+
+**Proposed.** Every panel, in any region, has the same chrome:
+
+- **Header**: the panel's title, its context in words (room and account,
+  or the scope for settings), the **account identity marker**, and its
+  link chips: where it opens things, its thread place, and the filters
+  that drive it. The tab bar carries the incoming chips of target links
+  that name its group
+  ([Navigation panels and links](#navigation-panels-and-links)). A panel
+  whose context has no account (settings, log viewer) carries no marker.
+  Markers are the account's label, badge shape and accent colour
+  ([Account identity markers](#account-identity-markers)), following the
+  prior-art lesson that every room-list entry and composer needs an
+  account marker so the user never sends from the wrong account
+  ([research/prior-art.md](research/prior-art.md), lesson 1). The
+  composer header names the sending account in words
+  ([architecture.md](architecture.md#data-flow)).
+- **Tab**: short title, the account tag inside its badge, and an unread
+  or highlight count.
+- **States**: a preview tab is in italics with a "preview" label. A
+  collapsed group is drawn as a strip one line (or one em) thick at its
+  split's edge, showing the active panel's tab and the group's panel
+  count. While it holds focus it is drawn in full at its weight, and it
+  returns to a strip when focus leaves, the way an auto-hide dock
+  behaves; the focused group is never drawn as a strip
+  ([Directional focus](#directional-focus)). A zoomed group's tab bar
+  shows "zoomed". A placeholder keeps a saved panel's spec when it
+  cannot open. An *unavailable view* names the module that provides it.
+  An *unavailable context* names what is missing: an account that is not
+  in the registry, or a room the account is no longer joined to. The
+  placeholder offers to close itself. A placeholder is never rebound to
+  another account or room ([Persistence](#persistence)). A timeline
+  whose room was upgraded is not a placeholder: it stays open, and its
+  timeline links the successor room
+  ([features-and-mscs.md](features-and-mscs.md), room upgrades).
+
+Empty states say what to press:
+
+| Where | Shown | Hints |
+|---|---|---|
+| The centre with nothing open | the **start panel**: "No room open" | `secondary-k` quick switcher, `space d h` left dock, `space w o` layouts |
+| A shown dock with no panels (shown with `space d shift-h/l/j`; a dock that empties is hidden) | "Empty dock"; it cannot take focus, so `space d h` and `ctrl-w d` on it say "Left dock is empty" in the status line | `space m h`, `space m l` or `space m j` moves the focused panel there |
+| A room list with no accounts | "No accounts" | `space o a` account manager |
+| A list whose filter matches nothing | "Nothing matches" and the active filters | `escape` clears the text filter, `space l c` clears links |
+| A navigation panel whose target was cleared | the chip reads "opens in: last centre group" | `space l t` |
+
+The start panel is a panel like any other, with its own view kind, so
+the centre is never an empty tree. It is not a required view: it holds
+no content, and the next open into its group replaces it (rule 5 above).
+Whether the centre should be allowed to be an empty tree instead is
+[Q24](open-questions.md#for-the-user).
+
+### Layout presets and saved layouts
+
+**Proposed.** `space w o` lists the built-in presets and the user's
+saved layouts together, and opening one replaces the window's workspace:
+its regions, trees, dock sizes and visibility, and links. Panels it has
+no place for are closed; drafts survive, because they are stored with
+the account and not in the layout. The workspace it replaced is kept for
+the session as the entry "previous", so trying a layout and going back
+is two keystrokes in the same picker. A named layout that fails to load
+is refused with a diagnostic and the current workspace is kept.
+
+| Preset | Left dock | Centre | Right and bottom docks |
+|---|---|---|---|
+| `classic` (default) | shown: space list above room list (3500 / 6500), both for all accounts, the space list filter-linked to the room list | the start panel | empty, hidden |
+| `two chats` | as `classic` | two groups side by side (5000 / 5000), each starting with the start panel | empty, hidden |
+
+There is no "focus" preset: zoom (`ctrl-w o`) already shows one group
+alone with the docks hidden, and it is reversible without closing
+anything.
+
+`classic` keeps one room list for all accounts, filterable by account,
+rather than an account switcher: the SchildiChat Revenge model of a
+merged inbox with a per-account filter
+([research/prior-art.md](research/prior-art.md), Part 1). Presets are
+shape only. A preset is a compiled-in nested layout that goes through
+the same verified `Layout::from_nested` as a file
+([Persistence](#persistence)). Three steps around that call decide
+things, so they are `kyubi-core` functions too (D15):
+
+- `prune(nested, unavailable)` removes the preset panels whose view is
+  unavailable, such as the space list while the spaces module is off. It
+  also removes their links and any group or dock they leave empty, and
+  re-balances the weights of a split that loses a child. So `classic`
+  without spaces is the room list alone in the left dock. A saved layout
+  is not pruned; it keeps such panels as placeholders.
+- `apply_layout(current, nested)` builds the new workspace. When the old
+  workspace's focused panel has a room, thread or space context that the
+  new layout does not already hold, it is carried into the new layout's
+  first centre group in reading order, replacing a start panel there, so
+  the room being read stays open.
+- `shape_only(layout)` produces the shape-only form of a save (below).
+
+Saved layouts are named files of the same form, saved shape only or with
+contexts ([Persistence](#persistence)).
+
+### Why docks, and why still free
+
+In vim, a file tree such as NERDTree is an ordinary window in the same
+split tree as the files, so every window command treats it as one.
+`:only` (`CTRL-W o`) closes it with every other window, and `:edit` run
+from it loads a file into it. Each protection is a per-window flag that
+every command must honour: NERDTree sets `winfixwidth` so that
+`CTRL-W =` keeps its width, and Vim added `winfixbuf`, which makes
+`:edit` refuse to replace a window's buffer, only in patch 9.1.0147
+([Sources](#sources): Vim's `windows.txt`, `options.txt` and
+`version9.txt`, NERDTree's `creator.vim`). In kyubi the protection is
+structural rather than a flag: a dock is not part of the centre's tree,
+so equalize, rotate and close-others cannot reach it, focus moves across
+the centre never stop in it, and the open rules never choose a dock
+group unless a link names it. As in vim, where `CTRL-W h` from the
+leftmost window reaches the file tree, a directional move off the
+centre's edge does enter the dock on that side. None of this limits what
+goes where. The centre is a free tiling tree like vim's windows or Zed's
+panes, the docks sit at the edges as Zed's docks and VS Code's side bars
+and panel do ([research/gpui.md](research/gpui.md) §12;
+[VS Code user interface](https://code.visualstudio.com/docs/editing/getting-started/userinterface)),
+and any kyubi view, a timeline included, may live in either. Links keep
+a moved room list knowing where rooms should open.
 
 ## The layout tree
 
@@ -120,59 +536,147 @@ Rules for the model:
 with generational IDs, in `kyubi-core::layout`. Verus proves that every
 edit (`split`, `close`, `move`, `swap`, `resize`, `focus_move`)
 preserves well-formedness and never loses a panel. Directional focus is
-computed on the tree's own integer geometry. The constants, the extra
-operations (`insert`, `activate`, `focus`, `toggle_zoom`) and the exact
-semantics below are **proposed**. The proof obligations are listed here,
-and [verification.md](verification.md) owns the specifications and
-proofs.
+computed on the tree's own integer geometry. **Decided (D17):** each
+region holds one such tree, and the regions, the link graph and the
+opening rules are `kyubi-core` data and decisions too. The constants,
+the extra operations and the exact semantics below are **proposed**. The
+proof obligations are listed here, and
+[verification.md](verification.md) owns the specifications and proofs.
 
 ### Data model
 
+The workspace is four regions, each holding a layout tree, plus the
+facts the core needs about each panel and the link graph. All of it is
+one value in `kyubi-core::layout`, inside `verus!` (D8, D15, D17). The
+trees of all four regions live in one arena with one root per region, as
+[verification.md](verification.md#1-workspace-and-layout-tree) proposes,
+so a move between regions is a move inside one structure.
+
 ```rust
 // kyubi-core::layout, inside verus! { }. Shapes are proposed; names are not final.
-pub struct NodeId  { index: u32, generation: u32 }
-pub struct PanelId { index: u32, generation: u32 }
+pub struct NodeId     { index: u32, generation: u32 } // unique in the workspace's arena
+pub struct PanelId    { raw: u64 }                    // unique in the workspace, from a counter
+pub struct ContextKey { raw: u64 }                    // interned by kyubi-ui: view kind plus context
+pub struct AcctRef    { raw: u32 }                    // interned by kyubi-ui from an acct-id
 
-pub enum Axis { Horizontal /* children left to right */, Vertical /* top to bottom */ }
+pub enum Axis       { Horizontal /* children left to right */, Vertical /* top to bottom */ }
+pub enum Region     { Centre, Left, Right, Bottom }
+pub enum Visibility { Shown, Hidden, AutoHide }
 
 pub enum Node {
     Split    { axis: Axis, children: Vec<NodeId>, weights: Vec<u32>, parent: Option<NodeId> },
-    TabGroup { panels: Vec<PanelId>, active: usize, parent: Option<NodeId> },
+    TabGroup { panels: Vec<PanelId>, active: usize, collapsed: bool, parent: Option<NodeId> },
 }
 
-pub struct Slot<T> { generation: u32, value: Option<T> }
+pub struct Slot { generation: u32, node: Option<Node> }
 
-pub struct Layout {
-    nodes:  Vec<Slot<Node>>,
-    panels: Vec<Slot<()>>,      // panel liveness only; specs live in kyubi-ui
-    root:   NodeId,
-    focus:  NodeId,             // a tab group; the focused panel is its active panel
-    zoomed: Option<NodeId>,     // a tab group, or none
-    mru:    Vec<NodeId>,        // focus history of tab groups, most recent first, bounded
+pub struct Dock { root: Option<NodeId>, size: u32 /* em or lines */, visibility: Visibility }
+
+pub enum PanelRole     { Start, Navigation, Timeline, Other }
+pub enum PanelAccounts { NoAccount, One(AcctRef), All }   // the accounts a panel's context names
+pub enum OpenedAs      { Preview, Thread }
+
+pub struct PanelInfo {
+    context:   ContextKey,
+    role:      PanelRole,
+    accounts:  PanelAccounts,
+    per_room:  bool,                         // the context names a room, thread or space
+    opened_by: Option<(PanelId, OpenedAs)>,  // Preview: that navigation panel's preview;
+                                             // Thread: the panel that timeline's next thread replaces
+}
+
+pub enum Link {
+    Target { from: PanelId, to: NodeId },   // `from` opens into tab group `to`; a timeline's is its thread place
+    Filter { from: PanelId, to: PanelId },  // `from`'s selection filters `to`'s contents
+}
+
+pub struct Arena {                // everything layout undo restores
+    slots:      Vec<Slot>,
+    free:       Vec<u32>,
+    centre:     NodeId,           // the centre always has a tree
+    docks:      [Dock; 3],        // left, right, bottom; a dock may be empty
+    panels:     Vec<(PanelId, PanelInfo)>,
+    links:      Vec<Link>,
+    focus:      NodeId,           // a tab group in any region; the focused panel is its active panel
+    zoomed:     Option<NodeId>,   // a tab group, or none; while set, no other group is drawn
+    mru:        Vec<NodeId>,      // focus history of tab groups in every region, most recent first, bounded
+}
+
+pub struct Layout {               // the whole workspace's value; kyubi-ui's Workspace entity owns it
+    arena:      Arena,
+    closed:     Vec<(PanelInfo, NodeId, usize)>,  // recently closed: facts, old group (may be stale), tab index
+    jumps:      Vec<PanelInfo>,   // jump list of focused room, thread and space panels, oldest first
+    jump_at:    usize,            // position in `jumps` while walking it
+    undo:       Vec<Arena>,       // earlier arrangements, most recent last
+    redo:       Vec<Arena>,
+    next_panel: u64,
 }
 ```
 
-A freed slot bumps its generation, so a stale `NodeId` or `PanelId` held
-by the UI (a pending action, a closure) fails to resolve instead of
-naming a new node. `kyubi-core` has no serde (architecture boundary 1),
-so this type is never serialized directly. The panel's view kind,
-context and view state live in `kyubi-ui`, keyed by `PanelId`.
+A freed slot bumps its generation, so a stale `NodeId` held by the UI (a
+pending action, a closure) fails to resolve instead of naming a new
+node. `PanelId`s come from the counter, so a panel keeps its ID when it
+moves between regions; counter exhaustion is an error, not a wrap.
+`kyubi-core` has no serde (architecture boundary 1), so these types are
+never serialized directly. The view's state and its full spec live in
+`kyubi-ui`, keyed by `PanelId`. The core sees only the `ContextKey`,
+which `kyubi-ui` interns from the view kind and the context (account,
+room, thread root, scope), so no identifier enters the core and two
+panels have equal keys exactly when they show the same thing. That is
+what open-existing compares. The interner keeps the spec behind every
+key that the closed list, the jump list or an undo entry still names, so
+any of them can be opened again. Three more plain facts per panel let
+the core decide what would otherwise need an identifier:
 
-**Well-formedness** (the invariant every edit preserves):
+- `accounts` (no account, one interned `AcctRef`, or all) for account
+  removal, filter-link compatibility and saved layouts;
+- `per_room` for shape-only saves;
+- `opened_by` for previews and thread replacement.
 
-1. `root` is live and has no parent. Every other live node has exactly
-   one parent, whose `children` lists it exactly once, and its `parent`
-   field names that parent.
-2. Every live node is reachable from `root`, and the parent relation has
-   no cycles.
+"The region's previous group" and "the centre's most recently focused
+group" are the first group of that region in `mru`.
+
+**Well-formedness** (the invariant every edit preserves; verification.md
+states it as WF-1 to WF-17):
+
+1. The centre's root and every present dock root are live and have no
+   parent, and no node is the root of two regions. Every other live node
+   has exactly one parent, whose `children` lists it exactly once, and
+   its `parent` field names that parent.
+2. Every live node is reachable from exactly one region's root, and the
+   parent relation has no cycles.
 3. A split has from 2 to `MAX_CHILDREN` children and one weight per
    child. Each weight is at least `MIN_WEIGHT`, and the weights sum to
    exactly `WEIGHT_TOTAL`.
 4. A tab group has at least one panel, and `active < panels.len()`.
-5. Every live `PanelId` appears in exactly one tab group, exactly once.
-6. `focus` is a live tab group. `zoomed` is none or a live tab group.
-   `mru` holds only live tab groups, with no duplicates.
-7. No path from `root` to a leaf passes more than `MAX_DEPTH` splits.
+5. Every panel in `panels` appears in exactly one tab group, exactly
+   once, and every panel in a tab group is in `panels`.
+6. `focus` is a live tab group, never in a hidden dock. `zoomed` is none
+   or a live tab group, and when it is set, `focus` is that group. `mru`
+   holds only live tab groups, with no duplicates.
+7. No path from a root to a leaf passes more than `MAX_DEPTH` splits.
+8. Every split keeps at least one child that is not a collapsed tab
+   group, so every region with a tree shows at least one group.
+9. A start panel is only ever the single panel of a centre tab group. An
+   edit that adds a panel to that group removes the start panel; `move`,
+   `move_group`, `split_out`, `transfer` (of the panel or its group),
+   `replace_context` and `split` (copying) refuse a start panel with
+   `StartPanel`, and `merge` closes it instead of moving it. A start
+   panel is never recorded in `closed` or `jumps`.
+10. Every link's ends are live. A target link's `from` is a navigation
+    panel or a timeline, and each has at most one target link. Its `to`
+    is never the group that holds `from`. A filter link's `from` is a
+    navigation panel and its `to` another live panel. The filter links
+    have no cycle.
+11. An `opened_by` of kind `Preview` names a live navigation panel, and
+    one of kind `Thread` a live timeline. Each panel is named, for each
+    kind, by at most one panel's `opened_by`.
+12. Each dock's `size` lies between its minimum and `DOCK_MAX`, and
+    every `PanelId` is below `next_panel`.
+13. `closed`, `jumps`, `undo` and `redo` hold at most `CLOSED_MAX`,
+    `JUMPS_MAX` and `UNDO_MAX` entries, `jump_at` is at most
+    `jumps.len()`, and every `Arena` in `undo` and `redo` is itself well
+    formed by 1 to 12.
 
 Two splits of the same axis may nest. Flattening them would need integer
 rescaling of weights that could break invariant 3, so the tree does not
@@ -188,11 +692,14 @@ product overflows `u64`:
 | `WEIGHT_TOTAL` | 10 000 | Weights are basis points of the parent split |
 | `MIN_WEIGHT` | 500 | No child is narrower than 5 % of its parent, so `MAX_CHILDREN` = 20 |
 | `MAX_DEPTH` | 8 | Nesting limit; a `split` that would exceed it fails |
-| `EXTENT` | 2^40 | Side of the root square in geometry units |
+| `EXTENT` | 2^40 | Side of each region's root square in geometry units |
 | `RESIZE_STEP` | 500 | One resize keystroke moves 5 % of the parent |
+| `DOCK_MAX` | 120 em, 40 lines | Upper bound on a stored dock size; the window may still force a dock to auto-hide |
+| `CENTRE_MIN` | 30 em by 8 lines | The least the centre is given before docks yield ([Regions](#regions)) |
+| `CLOSED_MAX`, `JUMPS_MAX`, `UNDO_MAX` | 20, 100, 50 | Bounds on the closed-panel list, the jump list and each of the undo and redo stacks |
 
-The root occupies `[0, EXTENT) × [0, EXTENT)`. A split on its axis gives
-child `i` the interval `[start_i, start_{i+1})`, where
+Each region's root occupies its own `[0, EXTENT) × [0, EXTENT)`. A split
+on its axis gives child `i` the interval `[start_i, start_{i+1})`, where
 `start_i = s + floor(len · W_i / WEIGHT_TOTAL)`, `W_i` is the sum of the
 weights before child `i`, and the last child ends at the parent's end.
 The intervals tile the parent exactly, with no gaps or overlaps,
@@ -201,78 +708,185 @@ whatever the rounding. The smallest possible extent is
 so it is never zero. `len · W_i` is below `2^40 · 10^4 < 2^54`.
 
 GPUI draws splits with flex ratios taken from the same weights, so the
-pixel layout has the same adjacency as the integer geometry. Focus moves
-never read pixels, and a window resize never changes which group is
-"left of" which. kyubi sets no pixel minimum on panels (**proposed**),
-because a pixel minimum could make the drawn layout diverge from the
-geometry. The 5 % weight floor is the only minimum.
+pixel layout has the same adjacency as the integer geometry. A collapsed
+group keeps its weight in the geometry and is drawn as a fixed strip,
+with its expanded siblings sharing the rest by their weights, so
+collapsing changes drawn sizes but not adjacency. Focus moves never read
+pixels, and a window resize never changes which group is "left of"
+which. kyubi sets no pixel minimum on panels (**proposed**), because a
+pixel minimum could make the drawn layout diverge from the geometry. The
+5 % weight floor is the only minimum inside a region; dock sizes are in
+text units ([Regions](#regions)).
 
 ### Edit operations
 
-Each operation is a pure function from `Layout` to
-`Result<Layout, EditError>`. On error the tree is unchanged. The first
-six are D8's; the rest are **proposed** additions with the same
-obligations.
+Each operation is a pure function from `Layout` (the whole workspace) to
+`Result<Layout, EditError>`. On error the workspace is unchanged. A tree
+operation acts only inside the named group's region. D8's six operations
+come first; the rest are **proposed** additions with the same
+obligations. Four rules apply after every edit and are not repeated in
+each row:
+
+- **Zoom.** An edit that moves focus to a group other than the zoomed
+  one, or opens or reveals a panel outside it, a preview included,
+  clears the zoom (invariant 6).
+- **Links.** Links are repaired, and a target link whose source now sits
+  in its target group is cleared
+  ([Navigation panels and links](#navigation-panels-and-links)).
+- **Docks.** A dock whose last panel an edit removes is set to hidden,
+  keeping its size. (Showing an empty dock on purpose is allowed; it
+  draws its empty state.)
+- **Undo.** An edit that changes a tree, the panel set, a dock's
+  visibility or the links pushes the arrangement it replaced onto `undo`
+  and clears `redo`. Consecutive `resize` steps of one split share one
+  entry. Focus moves, `activate` and the queries push nothing.
 
 | Operation | Semantics |
 |---|---|
-| `split(group, axis, side, panel)` | Places a new tab group holding the new `panel` before or after `group` along `axis`. If `group`'s parent is a split on `axis` with fewer than `MAX_CHILDREN` children, the new group becomes a sibling and takes half of `group`'s weight. If that half would fall below `MIN_WEIGHT`, the operation fails with `TooSmall`. Otherwise `group` is replaced by a new split `[group, new]` (or `[new, group]`) with weights 5000 and 5000, which fails with `DepthLimit` past `MAX_DEPTH`. Focus moves to the new group. |
-| `close(panel)` | Removes `panel` from its tab group. If it was active, the tab before it becomes active, or the one after it when it was first. If the group is now empty, the group is removed from its parent split and its weight goes to the preceding sibling, or to the following sibling when it was first. If the parent split is left with one child, that child is **promoted**: it takes the split's place in the grandparent, with the split's weight, or becomes `root`, and the split's slot is freed. If focus was on the removed group, focus goes to the most recent live group in `mru`, else to the promoted node's first tab group. A zoom on a removed group is cleared. Closing the only panel of the only group fails with `LastPanel` (below). |
-| `move(panel, dest)` | `dest` is `Into(group, index)` or `Beside(group, direction)`. The destination is resolved before removal. The panel is removed with `close`'s collapse rules and inserted at the destination with `insert` or `split` rules. It keeps its `PanelId`, so `kyubi-ui` keeps its entity, scroll position and draft. When the destination would vanish in the collapse (moving a group's only panel beside that group), the result is `Ok` with the tree unchanged. |
-| `swap(a, b)` | Exchanges two tab groups' positions. Weights stay with the positions. |
-| `resize(split, i, delta)` | Moves `delta` weight from child `i + 1` to child `i` (negative `delta` moves it the other way), clamped so both stay at or above `MIN_WEIGHT`. The sum is unchanged. The variant `equalize(split)` sets every weight to `WEIGHT_TOTAL / n` and gives the remainder to the first children, one unit each. The keyboard uses `resize_toward(group, direction, RESIZE_STEP)`, which finds the nearest ancestor split on the matching axis. |
-| `focus_move(direction)` | Moves focus to the neighbouring tab group (below). It pushes the old focus onto `mru`. If the window is zoomed, it first clears the zoom. |
+| `split(group, axis, side, panel)` | Places a new tab group holding the new `panel` before or after `group` along `axis`, in `group`'s region. If `group`'s parent is a split on `axis` with fewer than `MAX_CHILDREN` children, the new group becomes a sibling and takes half of `group`'s weight. If that half would fall below `MIN_WEIGHT`, the operation fails with `TooSmall`. Otherwise `group` is replaced by a new split `[group, new]` (or `[new, group]`) with weights 5000 and 5000, which fails with `DepthLimit` past `MAX_DEPTH`. Focus moves to the new group. |
+| `close(panel)` | Removes `panel` from its tab group and records it at the front of `closed`. If it was active, the tab before it becomes active, or the one after it when it was first. If the group is now empty, the group is removed from its parent split and its weight goes to the preceding sibling, or to the following sibling when it was first. If the parent split is left with one child, that child is **promoted**: it takes the split's place in the grandparent, with the split's weight, or becomes `root`, and the split's slot is freed. If focus was on the removed group, focus goes to the most recent live group of the same region in `mru`, else to the promoted node's first tab group. A dock whose last panel closes becomes empty and hidden, and focus goes to the most recent live group in `mru`, else the centre's first tab group. When the centre's last panel closes, a start panel takes its place. Closing a start panel that is the centre's only panel fails with `LastPanel`. A thread place whose group this removes is cleared. |
+| `move(panel, dest)` | `dest` is `Into(group, index)`, `Beside(group, direction)` or `Region(region)`. The destination is resolved before removal and may be in another region. The panel is removed with `close`'s collapse rules and inserted at the destination with `insert` or `split` rules. `Region` inserts it as a new tab in that region's most recent group in `mru`, or makes it the single group of an empty dock and shows the dock. A navigation panel moved by `Region(Centre)` instead goes `Beside` the most recent centre group on the edge nearest the dock it came from (left dock: the left edge, and so on), so it does not cover the conversation; if that split fails, it becomes a tab as above. It keeps its `PanelId`, so `kyubi-ui` keeps its entity, scroll position and draft. A moved preview stops being a preview, and a moved thread panel loses its `opened_by` mark. When the destination would vanish in the collapse (moving a group's only panel beside that group), the result is `Ok` with the workspace unchanged. |
+| `swap(a, b)` | Exchanges two tab groups' positions in one region. Weights stay with the positions. `ctrl-w x` swaps the focused group with the next group of its region in reading order, or with the previous one when it is last. |
+| `resize(split, i, delta)` | Moves `delta` weight from child `i + 1` to child `i` (negative `delta` moves it the other way), clamped so both stay at or above `MIN_WEIGHT`. The sum is unchanged. The keyboard uses `resize_toward(group, direction, step)`: it finds the nearest ancestor split on the matching axis in the group's region. In a side dock with no horizontal split above the group, a horizontal step changes the dock's width instead, and likewise height for the bottom dock, by `resize_dock`. |
+| `focus_move(direction)` | Moves focus to the neighbouring tab group by the rule in [Directional focus](#directional-focus): inside the focused region, or across the region's edge into the adjacent region when nothing inside qualifies. It pushes the old focus onto `mru`. |
 | `insert(panel, group, index)` | Opens a panel as a tab in an existing group and makes it active. |
 | `activate(group, index)` | Makes a tab active. |
-| `focus(group)` | Focuses a group directly (from hint mode, the switcher, `secondary-1..9`). |
-| `toggle_zoom(group)` | Sets or clears `zoomed`. Zoom also moves focus to `group`. |
+| `focus(group)` | Focuses a group directly, in any region (hint mode, the switcher, `secondary-1..9`, the dock bindings). Focusing a group in a hidden dock shows the dock. Focus entering a preview panel ends its preview. |
+| `toggle_zoom(group)` | Sets or clears the workspace's `zoomed`. Zoom moves focus to `group` and hides every other group, docks included. |
+| `equalize(region)` | Sets every split's weights in the focused region to `WEIGHT_TOTAL / n`, giving the remainder to the first children one unit each. Collapsed groups stay collapsed. |
+| `rotate(group, forward)` | Rotates the children of `group`'s parent split by one position. Weights stay with the positions, as in `swap`. |
+| `flip_axis(group)` | Changes the axis of `group`'s parent split, keeping its children and weights, the operation Zed's pane tree names `invert_axies` ([research/gpui.md](research/gpui.md) §12 records the name, not its behaviour). Fails with `NoSplit` when `group` is its region's root. |
+| `close_others(group)` | Closes every panel of `group`'s region that is not in `group`, by `close`'s rules. Other regions are unchanged. |
+| `close_group(group)`, `close_other_tabs(group)` | Close every panel of `group`, or every panel of `group` but its active one, by `close`'s rules. |
+| `merge(group, into)` | Moves all of `group`'s panels, in order, after `into`'s active tab in the same region, removes `group` with `close`'s collapse rules, and focuses `into`. Links naming `group` move to `into`. |
+| `split_out(panel, axis, side)` | Moves `panel` out of its group into a new group beside it, by `split`'s rules. Fails with `Alone` if it is the group's only panel. |
+| `move_group(group, dest)` | Moves every panel of `group`, in order and keeping its active tab, as one new group at `Beside(target, direction)` or `Region(region)`, removing the old group with `close`'s collapse rules. Links between the moved panels and links naming the group follow it. |
+| `collapse(group)`, `restore(group)` | Collapse a tab group to a strip, or expand it; only its collapsed flag changes, so its weight is kept. Collapsing the focused group also moves focus to the most recent other expanded group of its region in `mru`, else the first in reading order, because the focused group is never drawn as a strip. `collapse` fails with `LastExpanded` if its parent split would have no child left that is not a collapsed group, or if it is its region's only group. |
+| `open(from, key, info, kind)` | Applies the rules in [Where an open lands](#where-an-open-lands) and returns the workspace with the plan carried out, plus the `PanelId` that was focused, revealed or created. `kind` is `Target`, `Preview`, `Beside(axis, side)` or `Thread`. `info` carries the new panel's role and account facts. |
+| `replace_context(panel, key, info)` | Send-as (`composer::SwitchAccount`). If a panel with `key` is already open, it is focused and nothing else changes. Otherwise a new panel with `key` takes `panel`'s place, in its group and at its tab index, `panel` closes, and every link `panel` was an end of, its thread place included, now names the new panel, which also takes over its preview or thread mark. Returns the new `PanelId`. |
+| `close_account(acct)` | Closes every panel whose `accounts` is `One(acct)`, by `close`'s rules, removes `acct`'s entries from `closed` and `jumps`, and empties `undo` and `redo`, so nothing brings a panel of the removed account back. `kyubi-ui` runs it in every window when an account is removed ([accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account)). |
+| `transfer(item, to, dest)` | Moves a panel, or a whole group with `move_group`'s rules, into another window's workspace at `dest`. Both workspaces are inputs and outputs. Each moved panel gets a fresh `PanelId` from the destination's counter, and the map from old to new IDs is returned so `kyubi-ui` can re-key the entities. Links between panels that move together are carried; every other link a moved panel is an end of is removed, and the result says when that cleared a thread place, for the status line. Both workspaces' `undo` and `redo` are cleared, because an undo entry could otherwise bring back a panel that now lives in the other window. |
+| `focus_dock(dock)`, `toggle_dock_focus()` | `focus_dock` focuses the dock's first group in `mru`, else its first group in reading order, showing the dock if hidden. It fails with `EmptyDock` on a dock with no panels. The toggle goes from the centre to the dock whose group comes first in `mru`; with none in `mru`, to the first non-empty dock in the order left, right, bottom; with every dock empty it fails with `NoDock`. From a dock it goes back to the centre's first group in `mru`, else the centre's first in reading order. |
+| `set_dock_visibility(dock, visibility)`, `resize_dock(dock, delta)` | Change a dock's visibility, or its size clamped to between its minimum and `DOCK_MAX`. Neither touches any tree. Hiding the dock that holds focus moves focus to the centre's most recent group. |
+| `link(link)`, `unlink(link)`, `clear_links(panel)`, `clear_incoming(group)` | Edit the link graph. A `Target` link replaces its source's previous one and fails with `NotNavigation` unless the source is a navigation panel or a timeline (whose target is its thread place), and with `SelfTarget` when `to` is the group that holds the source. Changing a navigation panel's target ends its preview. A `Filter` link fails with `Cycle` when it would close a cycle and with `Incompatible` for a pair the views do not support, an account-list link to a one-account panel included. `space l f` on an existing filter link calls `unlink`. `clear_incoming` removes the target links that name `group` (`space l shift-c`). |
+| `pin_preview(panel)` | Ends a panel's preview, or its thread mark (`panel::KeepOpen`); `focus` ends a preview, not a thread mark, when focus enters the panel. |
+| `reopen_closed()` | Takes the front of `closed` and opens it again: open-existing first, else as a tab at its old index in its old group if that group is still live, else in the default target. Fails with `NothingClosed` when the list is empty. |
+| `jump(back)`, `jump(forward)` | Walks `jumps`, which records each room, thread or space panel that receives focus, dropping the entries after `jump_at` as vim's jump list does. A step focuses the entry's panel when it is open, and otherwise opens it in the default target. |
+| `undo()`, `redo()` | Restore the arrangement on top of `undo` (or `redo`) and push the current one onto the other stack. Every restored node gets a generation higher than any its slot has had, so a `NodeId` the shell held before the restore never resolves to a restored node, and `next_panel` keeps its current value, so no `PanelId` is reused. Panels the restored arrangement lacks are closed; panels it brings back are re-created by `kyubi-ui` from the specs it keeps for every key an undo entry names. |
 
-**Closing the last panel.** The tree cannot be empty, because a tab
-group has at least one panel. When the user closes the last panel of a
-window, `kyubi-ui` first `insert`s the window's home panel (the merged
-room list) into the same group and then `close`s the old panel. Both are
-verified edits. Closing the window is a separate action,
-`workspace::CloseWindow`.
+Queries, also in the core: `reading_order(region)` for `ctrl-w w` and
+`secondary-1..9`; `default_target(from)`;
+`dock_extents(window_em, window_lines)`, which returns each dock's drawn
+size and whether it is drawn as an overlay ([Regions](#regions));
+`draw_state(group, window_em, window_lines)`, which says whether a group
+is drawn hidden, as a strip or in full (the window size decides which
+docks have yielded), and is never a strip or hidden for the focused
+group; `swap_next(group)` for `ctrl-w x`; `filters_for(panel)`, the
+driver selections a panel's filter is combined with; and `find(key)`,
+which another window's switcher uses to mark a room "open in window N".
+The loading functions `from_nested`, `normalize_weights`,
+`restore_session`, `prune`, `shape_only` and `apply_layout` are in
+[Persistence](#persistence) and
+[Layout presets and saved layouts](#layout-presets-and-saved-layouts).
+
+**Closing the last panel.** No region's tree is ever an empty tree: a
+dock without panels has no tree at all, and the centre falls back to the
+start panel. Closing the window is a separate action,
+`workspace::CloseWindow`. Whether the centre should be allowed to have
+no panels instead of a start panel is
+[Q24](open-questions.md#for-the-user).
 
 ### Directional focus
 
 `focus_move(Right)` from the focused group F, with rectangle
-`[x0, x1) × [y0, y1)`:
+`[x0, x1) × [y0, y1)` in its region's geometry:
 
-1. The candidates are the tab groups C with `C.x0 == F.x1` whose
-   vertical interval overlaps `[y0, y1)`.
-2. If no group qualifies, F is on the window's right edge and focus
-   stays (no wrap).
-3. Otherwise pick the candidate that appears first in `mru`. If none of
+1. The candidates are the tab groups C of the same region with
+   `C.x0 == F.x1` whose vertical interval overlaps `[y0, y1)`.
+2. Otherwise pick the candidate that appears first in `mru`. If none of
    them is in `mru`, pick the one with the largest overlap. If two tie,
    pick the one with the smallest `y0`.
+3. If no group qualifies, F is on its region's right edge. Focus then
+   steps into the adjacent region when there is one in that direction
+   and it is not hidden (**proposed**; the core's `edge_step`). There is
+   no wrap.
+   - From the centre, `Left`, `Right` and `Down` lead to the left, right
+     and bottom docks, and `Up` leads nowhere.
+   - From the left dock `Right`, from the right dock `Left`, and from
+     the bottom dock `Up` lead back to the centre.
+   - A dock with no tree, or a hidden one, is not entered; focus stays.
+     An auto-hide dock, or one yielded because the window is narrow, is
+     entered and drawn.
+   - In the region entered, the candidates are its groups on the facing
+     edge: `x1 == EXTENT` in the left dock, `x0 == 0` in the right dock,
+     `y0 == 0` in the bottom dock, and the matching edge of the centre.
+     The rule in step 2 picks among them, with the smallest cross-axis
+     start breaking a tie, since the two regions' geometries do not
+     overlap.
 
 The other directions are symmetric. Choosing by `mru` first means that
 `ctrl-w l` then `ctrl-w h` returns to the group you came from, even when
-the left side is split into several groups.
+the left side is split into several groups. A move between two centre
+groups never stops in a dock, because step 3 runs only when the centre
+has no candidate. The setting `keyboard.focus_enters_docks` (proposed
+default `true`) turns step 3 off, so focus stays at a region's edge.
+
+Collapsed groups are candidates like any other. Focusing one draws it in
+full at its weight until focus leaves it, when it is drawn as a strip
+again; its collapsed flag does not change
+([Panel chrome and empty states](#panel-chrome-and-empty-states)). So
+the focused group is always on screen in full: never a strip, never in a
+hidden dock, and never behind a zoom (invariant 6). The focused panel's
+content is visible whenever receipts may be sent from it
+([Focus rules](#focus-rules)).
+
+**Reading order** (for `ctrl-w w` and `secondary-1..9`) is the order of
+a region's tab groups by `y0`, then by `x0`, on the same geometry
+(**proposed**).
 
 Proof obligations for [verification.md](verification.md):
 
 - Geometry: the children's rectangles tile their parent exactly, and
   every tab group's rectangle is non-empty under the constants above.
-- Edits: each operation maps a well-formed tree to a well-formed tree,
-  and the multiset of live `PanelId`s changes exactly as the operation
-  says (`close` removes one, `insert` and `split` add one, the rest
-  preserve it).
+- Edits: each operation maps a well-formed workspace to a well-formed
+  workspace, and the multiset of live `PanelId`s changes exactly as the
+  operation says (`close` removes one, `insert`, `split` and an `open`
+  that creates add one, `replace_context` swaps one for one, `transfer`
+  moves one panel or one group's panels between two workspaces,
+  `close_group`, `close_other_tabs` and `close_account` remove exactly
+  the panels they name, `undo` and `redo` give the restored
+  arrangement's set, the rest preserve it).
+- Regions (D17): every panel lives in exactly one region and one tab
+  group; moves between regions lose no panel; `equalize`, `rotate`,
+  `close_others` and `focus_move` with focus in the centre leave every
+  dock unchanged; filter links have no cycles; and no link dangles after
+  any edit, by the repair rule, nor names its own source's group.
+- Opening: `open` never creates a panel whose `ContextKey` is already
+  open in the workspace, except through `split` for `ctrl-w v` and
+  `ctrl-w s`; the group it lands in is a dock group only when it is in
+  the dock that holds the group an explicit target link of the opening
+  panel names; and an open of kind `Preview` never moves focus.
 - Focus: if `F.x1 < EXTENT`, at least one candidate exists for `Right`
-  (likewise for the other directions), and `focus_move` is
-  deterministic.
-- Load: `Layout::from_nested` (below) returns a tree only if it is
-  well-formed.
+  inside F's region (likewise for the other directions); `focus_move` is
+  deterministic and leaves the region only by step 3; and the focused
+  group is drawn in full after every edit.
+- Load: `Layout::from_nested` (below) returns a workspace only if it is
+  well-formed, and the lenient loaders return well-formed workspaces
+  whatever their input.
 
 ### Zoom
 
 **Proposed.** While `zoomed` is set, `kyubi-ui` draws only that tab
-group, full size, and shows a "zoomed" badge in its tab bar. The rest of
-the tree and its entities stay alive. `toggle_zoom`, `focus_move`,
-`split`, `move` and closing the zoomed group all clear the zoom. Opening
-a room from the switcher while zoomed opens it as a tab in the zoomed
-group.
+group, full size, and shows a "zoomed" badge in its tab bar. Every other
+group, the docks included, is hidden, and their entities stay alive.
+Focus is always the zoomed group (invariant 6), so no keystroke reaches
+an undrawn panel and no receipt is sent from one. Any edit that would
+focus or reveal another group clears the zoom first: `toggle_zoom`,
+`focus_move`, `focus` (`ctrl-w w`, `ctrl-w p`, `secondary-1..9`, hint
+mode), the dock focus operations, `split`, `move`, an open that lands in
+or reveals another group, open-existing included, and closing the zoomed
+group. Opening a room from the switcher while zoomed opens it as a tab
+in the zoomed group when it is not open elsewhere.
 
 ### Persistence
 
@@ -282,85 +896,165 @@ nested, not an arena, so files are readable:
 ```jsonc
 {
   "version": 1,
-  "root": { "split": { "axis": "horizontal", "children": [
-    { "weight": 2500, "node": { "tabs": { "active": 0, "panels": [
-      { "view": "room_list", "accounts": "all" } ] } } },
-    { "weight": 7500, "node": { "tabs": { "active": 0, "panels": [
-      { "view": "timeline", "account": "acct-…", "room": "!…" } ] } } }
-  ] } },
-  "focus": [1]        // path of child indices to the focused tab group
+  "regions": {
+    "left": { "visibility": "shown", "size": 28,
+      "root": { "split": { "axis": "vertical", "children": [
+        { "weight": 3500, "node": { "tabs": { "active": 0, "panels": [
+          { "view": "space_list", "accounts": "all" } ] } } },
+        { "weight": 6500, "node": { "tabs": { "active": 0, "panels": [
+          { "view": "room_list", "accounts": "all" } ] } } }
+      ] } } },
+    "centre": {
+      "root": { "tabs": { "active": 0, "panels": [
+        { "view": "timeline", "account": "acct-…", "room": "!…" } ] } } },
+    "right":  { "visibility": "hidden", "size": 32 },   // no "root": an empty dock
+    "bottom": { "visibility": "hidden", "size": 12 }
+  },
+  // A panel is named by its region, the child indices to its tab group, and its tab index.
+  "links": {
+    "filters": [ { "driver": ["left", [0], 0], "driven": ["left", [1], 0] } ],
+    "targets": []                                 // empty: every navigation panel uses the default
+  },
+  "focus": ["centre", []],                        // region and path to the focused tab group
+  "mru": [ ["centre", []], ["left", [1]] ]        // focus history, most recent first; optional
 }
 ```
 
-- **Loading.** `kyubi-ui` parses the file into a plain nested value and
-  calls the verified `Layout::from_nested`. It returns a tree only if
-  the result is well-formed (weights in range and summing to
-  `WEIGHT_TOTAL`, depth, non-empty groups). If the check fails, the
-  window opens the default layout and the log viewer shows a diagnostic.
-  Weights that are out of range are not silently repaired.
-- **Unknown views.** A panel spec whose view kind is not registered, for
-  example because its feature module is compiled out or disabled, loads
-  as an "unavailable view" placeholder that keeps the spec. Re-enabling
-  the module restores the panel.
-- **Per-window session.** Each window's layout and profile name are
-  saved, debounced, after every edit and at exit. At startup each window
-  reopens with its last layout
-  ([architecture.md](architecture.md#data-flow)). Proposed path:
-  `<data>/session/windows.json`. These files name `acct-id`s and room
-  IDs. Whether and how to encrypt them is open: D14's keys are per
-  account and a window spans accounts (see open-questions.md).
+- **Loading.** `kyubi-ui` parses the file into a plain nested value,
+  interns each panel's context into a `ContextKey`, and hands it to the
+  core. Every decision about the value is the core's (D15):
+  - `normalize_weights` scales each split's weights, which a file may
+    write as any positive integers ("1" and "2" for a one-third split),
+    to sum to `WEIGHT_TOTAL` by the largest-remainder method. The result
+    must still give every child at least `MIN_WEIGHT`. A file written by
+    kyubi already sums to `WEIGHT_TOTAL` and is unchanged by it.
+  - `Layout::from_nested` is strict: it returns a workspace only if the
+    value is well-formed (weights in range and summing to
+    `WEIGHT_TOTAL`, depth, non-empty groups, dock sizes in range, links
+    whose ends exist, no filter cycle, no self-target).
+  - `restore_session(nested, fallback)` is what the session uses. It
+    loads each region that passes the check as written and replaces each
+    region that fails with the same region of `fallback`, the `classic`
+    preset. Links with an end in a replaced region are dropped. Focus
+    and `mru` entries that pointed into it are dropped too, and focus
+    falls back to the first remaining `mru` entry, else the centre's
+    first group. It returns the workspace and the list of rejected
+    regions, each with its reason. A missing `mru` means `[focus]`
+    followed by each region's groups in reading order, centre first.
+  - Values that are out of range are never silently repaired: a region
+    is either loaded as written or replaced, and every replacement is a
+    diagnostic in the log viewer.
+- **A rejected file is kept.** Before the first save after a load that
+  rejected anything, `kyubi-ui` renames the file to
+  `windows.json.rejected-N`, with the next free `N`, and the log viewer
+  names it, so the next debounced save does not overwrite the only copy
+  of the session. At most three such files are kept, the oldest deleted
+  first. They name contexts as the session file does, so
+  [Q22](open-questions.md#for-the-user) covers them too. A named layout
+  that fails `from_nested` is refused with a diagnostic, and the current
+  workspace is kept
+  ([Layout presets and saved layouts](#layout-presets-and-saved-layouts)).
+- **Unknown views and missing contexts.** A panel spec whose view kind
+  is not registered, for example because its feature module is compiled
+  out or disabled, loads as an "unavailable view" placeholder that keeps
+  the spec. Re-enabling the module restores the panel. A spec that names
+  an `acct-id` not in the registry, or a room its account has left,
+  loads as an "unavailable context" placeholder. It is never rebound to
+  another account
+  ([Panel chrome and empty states](#panel-chrome-and-empty-states)).
+- **What is not saved.** Previews are left out of every save. Zoom, the
+  closed-panel list, the jump list and the undo history live only for
+  the session. A thread panel's `Thread` mark is saved as an
+  `"opened_by"` path to its timeline, so after a restart the next `t`
+  still replaces it.
+- **Per-window session.** Each window's layout, `mru` and profile name
+  are saved, debounced, after every edit and at exit. At startup each
+  window reopens with its last layout
+  ([architecture.md](architecture.md#data-flow)), in
+  `<data>/session/windows.json`
+  ([architecture.md](architecture.md#on-disk-layout)). The file names
+  `acct-id`s and room IDs, and D14's keys are per account while a window
+  spans accounts. How it is protected at rest is
+  [Q22](open-questions.md#for-the-user). A window opened with
+  `workspace::NewWindow` gets the opener's profile and the `classic`
+  preset, so it is usable on its own.
 - **Named layouts.** `workspace::SaveLayout` saves the current window's
-  tree under a name, and `workspace::OpenLayout` replaces the current
-  window's tree with a saved one. Proposed path:
-  `<config>/layouts/<name>.{jsonc|yaml|toml}`, written through
-  `kyubi-settings`' lossless adapters
-  ([configuration.md](configuration.md)). Saving offers two forms.
-  *Shape only* keeps view kinds and weights, and replaces account and
-  room contexts with "pick a room" panels. *With rooms* keeps the
-  contexts, and the dialog warns that the file will hold room IDs in
-  plain text ([privacy-and-security.md](privacy-and-security.md)).
-  Neither path is in the spine's on-disk layout yet.
+  workspace (regions, trees, dock sizes and visibility, links) under a
+  name, and `workspace::OpenLayout` replaces the current window's
+  workspace with a saved one or a preset
+  ([Layout presets and saved layouts](#layout-presets-and-saved-layouts)).
+  They live in `<config>/layouts/<name>.{jsonc|yaml|toml}`, written
+  through `kyubi-settings`' lossless adapters
+  ([configuration.md](configuration.md)). Saving offers two forms, and
+  the core's `shape_only` computes the first.
+  - *Shape only* keeps view kinds, weights, dock sizes and links. It
+    keeps navigation panels with their account set: all accounts, or one
+    account named by its `acct-id`, never by its position in the
+    registry, which changes when accounts are added, removed or
+    reordered. It drops each panel with a room, thread or space context
+    and the links that ended at it. A centre group left with no panel
+    keeps one start panel, and a dock group left with none is removed.
+    The file then holds `acct-id`s, which identify nothing outside this
+    machine.
+  - *With contexts* keeps every context, and the dialog warns that the
+    file will hold room IDs in plain text
+    ([privacy-and-security.md](privacy-and-security.md);
+    [Q22](open-questions.md#for-the-user)).
 - **Drafts and scroll positions** are not part of the layout. Drafts are
-  stored with the account's encrypted data
-  ([privacy-and-security.md](privacy-and-security.md#at-rest)).
+  stored with the account's encrypted data, one per context
+  ([The composer](#the-composer);
+  [privacy-and-security.md](privacy-and-security.md#at-rest)).
 
 ### Reconcile into GPUI entities
 
-`kyubi-ui`'s `Workspace` entity owns the `Layout` value, a version
-counter, and a map `PanelId → PanelEntry { spec, view: AnyView }`.
-**Decided (D8):** it reconciles the tree into GPUI entities each frame
-the tree changes. **Proposed** mechanics:
+`kyubi-ui`'s `Workspace` entity owns the core's `Layout` value, a
+version counter, and a map
+`PanelId → PanelEntry { spec, view: AnyView }`. **Decided (D8):** it
+reconciles the trees into GPUI entities each frame they change.
+**Proposed** mechanics:
 
 1. An action handler calls a core edit. On `Ok`, it bumps the version
    and compares the live `PanelId`s with the map. It creates entities
-   for new panels from their specs through the view registry. It
-   releases removed ones after the view's `on_close` hook has saved its
-   draft. Then it calls `cx.notify()`.
-2. `render` walks the tree from `root`. A split becomes a flex row or
-   column whose children have `flex_grow` set to their weights, with a
-   divider element between them. A tab group becomes a tab bar plus the
-   active panel's view. Inactive panels keep their entities but are not
-   drawn.
-3. Every element ID derives from a `NodeId` or `PanelId` (index and
-   generation), so IDs are stable across frames, which accessibility
-   needs ([Accessibility](#accessibility)).
+   for new panels from their specs through `kyubi-ui`'s registry of view
+   kinds. It releases removed ones after the view's `on_close` hook has
+   saved its draft. Then it calls `cx.notify()`.
+2. `render` asks the core's `dock_extents` which docks are drawn and at
+   what size, converts their text units to pixels, and lays out the
+   shown side docks at full height, the bottom dock between them and the
+   centre in the rest. Auto-hide and overlaid docks are drawn over the
+   centre's edge only while the workspace's `focus` is in them. Then it
+   walks each drawn region's tree from `root`. A split becomes a flex
+   row or column whose children have `flex_grow` set to their weights,
+   with a divider element between them; a child that the core's
+   `draw_state` reports as a strip gets a fixed strip instead. A tab
+   group becomes a tab bar plus the active panel's view. Inactive panels
+   and the panels of hidden docks keep their entities but are not drawn.
+3. Every element ID derives from the region and a `NodeId`, or from a
+   `PanelId`, so IDs are stable across frames, which accessibility needs
+   ([Accessibility](#accessibility)).
 
-Dragging a divider with the mouse turns pixel deltas into one `resize`
-edit when the drag ends. The tree stays the only source of truth.
+Dragging a divider with the mouse turns the pixel delta into a weight
+delta, rounded to an integer, and makes one `resize` edit when the drag
+ends. Dragging a dock's edge turns the delta into whole text units and
+makes one `resize_dock` edit. The conversions are floating-point pixel
+geometry, one of D15's exceptions. The clamping is the core's. The core
+workspace stays the only source of truth.
 
 ### What gpui-component's dock is and is not used for
 
-`gpui-base` 0.11.0's dock is a pure-data `PaneTree` with `Split` and
-`Tabs` containers, edits that return `EditResult`, and a `DockArea` that
-projects the tree into entities. Its sizes are `Vec<Option<Pixels>>`,
-and its only keyboard actions are `dock::ToggleZoom` and
-`dock::ClosePanel` ([research/gpui.md](research/gpui.md) §11.1,
-confirmed in the 0.11.0 sources).
+kyubi's docks (D17) share a name and a rough shape with this widget, not
+its code. `gpui-base` 0.11.0's dock is a pure-data `PaneTree` with
+`Split` and `Tabs` containers, edits that return `EditResult`, and a
+`DockArea` that projects the tree into entities, a centre plus left,
+right and bottom docks. Its sizes are `Vec<Option<Pixels>>`, and its
+only keyboard actions are `dock::ToggleZoom` and `dock::ClosePanel`
+([research/gpui.md](research/gpui.md) §11.1, confirmed in the 0.11.0
+sources).
 
-- **Not used for:** the layout data, edits, sizes, focus or persistence.
-  `DockArea`, `PaneTree` and `DockAreaState` are not the source of truth
-  (D8). Pixel sizes would break the integer geometry, and the tree is
-  not verified.
+- **Not used for:** the regions, layout data, edits, sizes, focus, links
+  or persistence. `DockArea`, `PaneTree` and `DockAreaState` are not the
+  source of truth (D8, D17). Pixel sizes would break both the integer
+  geometry and the text-unit dock sizes, and the tree is not verified.
 - **Used for (proposed):** stateless presentation pieces that take
   kyubi's data as input: the tab-bar and tab components, `Kbd` for
   shortcut hints, and panel chrome where it can be rendered without a
@@ -376,48 +1070,69 @@ The catalogue of view kinds. "Context" is what a panel of that view
 needs before it can open. "Key context" is the GPUI key-context
 identifier it pushes, which the keymap matches.
 
-Feature modules may not depend on `kyubi-ui`'s internals
-([architecture.md](architecture.md#crate-map)), yet the thread view is a
-timeline plus a composer. **Proposed:** views built from `kyubi-ui`'s
-timeline, composer and list components (thread, thread list, space
-browser) are hosted by `kyubi-ui` and enabled only while their module is
-active and its gate passes for the panel's context. The module
-contributes the actions, bindings, settings, gate and data wiring. A
-view registry in `kyubi-feature-api`, which the crate map does not list
-yet, is needed only for views a module builds entirely from
-`kyubi-feature-api` primitives
+Feature modules may not depend on `kyubi-ui`'s internals, yet the thread
+view is a timeline plus a composer. The crate map settles this
+([architecture.md](architecture.md#crate-map)): the thread panel, thread
+list and space browser views are hosted in `kyubi-ui`, because they need
+its timeline, composer and list components, and the threads and spaces
+modules' gates enable them. Such a view is available only while its
+module is active and its gate is open for the panel's context. The
+module contributes the actions, bindings, settings, gate and data wiring
 ([features-and-mscs.md](features-and-mscs.md) owns the trait).
 
-| View | Key context | Context it needs | Data source | Provided by |
-|---|---|---|---|---|
-| Room list | `RoomList` | A set of accounts (all, or one), optionally a space filter per account | `RoomListService::all_rooms()` per account, merged in the UI | `kyubi-ui` |
-| Timeline | `Timeline` | (account, room) | `Timeline` with `TimelineFocus::Live` | `kyubi-ui` |
-| Thread | `ThreadPanel` around `Timeline` | (account, room) plus the thread root event | `TimelineFocus::Thread { thread_id }` | `kyubi-ui`, enabled by `kyubi-feature-threads` |
-| Thread list | `ThreadList` | (account, room) | `ThreadListService` | `kyubi-ui`, enabled by `kyubi-feature-threads` |
-| Members | `Members` | (account, room) | room membership, as a `uniform_list` | `kyubi-ui` |
-| Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID | `SpaceService::space_room_list` | `kyubi-ui`, enabled by `kyubi-feature-spaces` |
-| Room info | `RoomInfo` | (account, room) | room state; a link to the room's settings scope | `kyubi-ui` |
-| Search | `Search` | (account, room), one account, or all accounts | matrix-sdk-ui `SearchService` (behind `experimental-search`) | `kyubi-ui` |
-| Settings editor | `SettingsEditor` | A scope: application, profile, account, space or room (space and room through an account) | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` |
-| Keymap editor | `KeymapEditor` | none | the loaded keymap layers ([below](#keymap-files-feature-bindings-and-conflicts)) | `kyubi-ui` |
-| Log viewer | `LogViewer` | none; optional filter by `acct-id` | the redacted in-memory log (`kyubi-core` redactor) | `kyubi-ui` |
-| Account manager | `AccountManager` | none | account registry, login and logout, network policy | `kyubi-ui` |
-| Tor status | `TorStatus` | none; one row per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` |
-| Notifications | `Notifications` | A set of accounts | per-account unread and highlight counts, `NotificationClient` | `kyubi-ui` |
+| View | Key context | Context it needs | Data source | Provided by | Navigation panel |
+|---|---|---|---|---|---|
+| Account list | `AccountList` | none | the account registry and each account actor's status | `kyubi-ui` | yes; drives account filters |
+| Space list | `SpaceList` | A set of accounts (all, or one) | `SpaceService::top_level_joined_spaces` per account | `kyubi-ui`, enabled by `kyubi-feature-spaces` | yes; drives space filters |
+| Room list | `RoomList` | A set of accounts (all, or one), optionally a space filter per account | `RoomListService::all_rooms()` per account, merged in the UI | `kyubi-ui` | yes |
+| Timeline | `Timeline` | (account, room) | `Timeline` with `TimelineFocus::Live` | `kyubi-ui` | |
+| Thread | `ThreadPanel` around `Timeline` | (account, room) plus the thread root event | `TimelineFocus::Thread { thread_id }` | `kyubi-ui`, enabled by `kyubi-feature-threads` | |
+| Thread list | `ThreadList` | (account, room) | `ThreadListService` | `kyubi-ui`, enabled by `kyubi-feature-threads` | yes |
+| Members | `Members` | (account, room) | room membership, as a `uniform_list` | `kyubi-ui` | yes; opens the DM with a member |
+| Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID | `SpaceService::space_room_list` | `kyubi-ui`, enabled by `kyubi-feature-spaces` | yes; opens joined rooms |
+| Room info | `RoomInfo` | (account, room) | room state; a link to the room's settings scope | `kyubi-ui` | |
+| Search | `Search` | (account, room), one account, or all accounts | matrix-sdk-ui `SearchService` (behind `experimental-search`) | `kyubi-ui` | yes |
+| Settings editor | `SettingsEditor` | A scope: application, profile, account, space or room (space and room through an account) | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
+| Keymap editor | `KeymapEditor` | none | the loaded keymap layers ([below](#keymap-files-feature-bindings-and-conflicts)) | `kyubi-ui` | |
+| Log viewer | `LogViewer` | none; optional filter by `acct-id` | the redacted in-memory log (`kyubi-core` redactor) | `kyubi-ui` | |
+| Account manager | `AccountManager` | none | account registry, login and logout, network policy | `kyubi-ui` | |
+| Tor status | `TorStatus` | none; one entry per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` | |
+| Notifications | `Notifications` | A set of accounts | per-account unread and highlight counts, `NotificationClient` | `kyubi-ui` | yes; opens the room at the event |
+| Start | `Start` | none | none; the centre's empty state ([Panel chrome and empty states](#panel-chrome-and-empty-states)) | `kyubi-ui` | |
 
 Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 §3 (matrix-sdk-ui 0.20.0). Notes:
 
 - **Every panel has a `Panel` key context** above its view's context,
-  carrying `view=<kind>`. Key-context values never carry identifiers (no
-  MXIDs, room IDs or `acct-id`s), because they show up in debugging
-  tools and logs.
-- **Room list rows across accounts.** A room that two accounts have both
-  joined appears once per account, each row with its account marker.
-  kyubi does not merge them, because the contexts differ: receipts,
-  typing and sending go through one account.
+  carrying `view=<kind>`, `region=centre|left|right|bottom`, and
+  `preview` while it is a preview. A navigation panel also pushes
+  `Navigation` between `Panel` and its view's context. Key-context
+  values never carry identifiers (no MXIDs, room IDs or `acct-id`s),
+  because they show up in debugging tools and logs.
+- **Every view works in every region** (D17). A view lays itself out for
+  its panel's size, not for its region: a timeline in a 28 em dock wraps
+  as it would in a narrow centre group.
+- **Room-list entries across accounts.** Whether a room that two
+  accounts have both joined appears once per account or as one merged
+  entry with a marker per account is
+  [Q16](open-questions.md#for-the-user). This document assumes one entry
+  per (account, room) context, each with its account marker, because
+  receipts, typing and sending go through one account. Under a merged
+  entry, the bindings below act through the account last used for the
+  room.
+- **What navigation panels open.** Every navigation panel opens through
+  the rules in [Where an open lands](#where-an-open-lands), so `p`, `v`
+  and `s` work in each. Opening a member opens the direct-message room
+  that the panel's account already shares with that user. When there is
+  none, it offers `room::StartDm` in a confirmation dialog and creates
+  nothing by itself. Opening an entry in the space browser opens a room
+  the account has joined; an unjoined room goes through `room::Join`.
+  Opening a notification opens its room at the event. Opening an entry
+  in the account list or the space list selects it as a filter instead
+  ([Navigation panels](#navigation-panels)).
 - **Media viewer, dialogs and pickers** are overlays, not panels. They
-  take focus and restore it on close ([Focus rules](#focus-rules)).
+  take GPUI focus and restore it on close, and they never change the
+  workspace's `focus` field ([Focus rules](#focus-rules)).
 
 ## The keyboard model
 
@@ -426,12 +1141,15 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 **Proposed.** kyubi has no global mode variable. What a key does depends
 on what has focus:
 
-- **Non-text elements** (room list rows, timeline events, tab bars,
+- **Non-text elements** (room-list entries, timeline events, tab bars,
   lists in views) take bare keys: `j`, `k`, `r`, `e`, `space`, `f`.
   These are the vim-like "normal mode" keys.
 - **Text inputs** (the composer, filters, palette queries) take text.
-  Commands there use modifier chords (`ctrl-w …`, `secondary-k`) or
-  `escape`.
+  Commands there are single chords (`secondary-k`, `secondary-1..9`) or
+  `escape`. No multi-keystroke sequence is bound there: `ctrl-w` in a
+  text input deletes the word before the caret, as it does in vim's
+  insert mode
+  ([Multi-stroke sequences](#multi-stroke-sequences-and-the-1-s-timeout)).
 - `escape` leaves a text input for the nearest non-text element (from
   the composer, the selected timeline event). `i` or `a` on the timeline
   enters the composer. To a vim user this is normal and insert mode; the
@@ -442,17 +1160,16 @@ Alternatives considered:
 | Model | Example | Why not the default |
 |---|---|---|
 | Global modal state (normal, insert, visual) | iamb ([research/prior-art.md](research/prior-art.md)) | With several panels, each with its own composer, a window-wide "insert mode" is ambiguous about which input it means. GPUI dispatches on focus and key context already. A mode variable would have to be pushed into every key context and kept consistent with focus across panels and windows, and when it drifts the user types commands into a message. |
-| Modeless chords only (every command uses `ctrl`, `alt` or `cmd`) | Element, Zed's default keymap | Fine for occasional use, but scrolling, selecting and replying to messages are frequent, and chords for all of them are slow. kyubi keeps this layer anyway: the palette, the switcher and every `ctrl-w` command are chords that work from anywhere, including the composer. |
+| Modeless chords only (every command uses `ctrl`, `alt` or `cmd`) | Element, Zed's default keymap | Fine for occasional use, but scrolling, selecting and replying to messages are frequent, and chords for all of them are slow. kyubi keeps this layer anyway: the palette, the switcher and `secondary-1..9` are chords that work from anywhere, including the composer, and the `ctrl-w` window commands work everywhere outside text. |
 
 Focus-as-mode gives the vim speed where nothing is being typed, and it
 cannot get out of sync because the mode *is* the focus. The chord layer
 means a user who never learns the bare keys can still drive everything
 from the palette.
 
-Whether the vim-like bare keys should be the default, or an opt-in
-preset beside a "standard" preset that binds only chords, is a choice
-for the user (see open-questions.md). The tables below are the vim-like
-preset.
+Whether the vim-like preset or a chord-only "standard" preset is the
+default is [Q17](open-questions.md#for-the-user). The tables below are
+the vim-like preset.
 
 ### Key contexts
 
@@ -460,8 +1177,9 @@ preset.
 flowchart TB
     Root["Root (gpui-component)"] --> Workspace
     Workspace --> TabGroup
-    TabGroup --> Panel["Panel view=…"]
-    Panel --> RoomList
+    TabGroup --> Panel["Panel view=… region=… preview?"]
+    Panel --> Navigation
+    Navigation --> RoomList
     Panel --> Timeline
     Panel --> ThreadPanel
     ThreadPanel --> Timeline2["Timeline"]
@@ -524,6 +1242,10 @@ Hence two rules (**proposed**):
   `Input`, and, on Windows and Linux, `ctrl-a`, `ctrl-c`, `ctrl-x`,
   `ctrl-v`, `ctrl-z`, `ctrl-y`, `ctrl-f` (search) and `ctrl-h` (replace)
   (`src/input/base/state.rs`). It binds neither `ctrl-w` nor `ctrl-k`.
+  On Windows and Linux it binds `ctrl-backspace` to
+  `input::DeleteToPreviousWordStart` (`alt-backspace` on macOS), the
+  action kyubi also binds to `ctrl-w` in `Input` (gpui-base 0.11.0
+  `src/input/base/state.rs`, read 2026-11-29).
 
 ### Multi-stroke sequences and the 1 s timeout
 
@@ -554,12 +1276,33 @@ Consequences for kyubi (**proposed** rules):
    that can contain a text input.** Otherwise every typed `j` would wait
    a second to see whether `k` follows (the vim `jk` escape trick). This
    is the `!Input` rule again.
-3. **Prefixes usable inside text inputs are chords.** `ctrl-w` is the
-   workspace prefix. On Windows a `ctrl-letter` keystroke carries no
+3. **No default sequence is bound in a context that can contain a text
+   input, chord prefixes included.** Out of habit, users press `ctrl-w`
+   in a text field. In vim's insert mode and in readline it deletes the
+   word before the cursor (Vim's `insert.txt`, `i_CTRL-W`); in browsers
+   and editors on Windows and Linux it closes a tab. A `ctrl-w` prefix
+   in the composer would turn the letters typed next into window
+   commands: "quick" would run `ctrl-w q` and close the panel, and
+   "hello" would run `ctrl-w h` and send "ello" as bare keys to another
+   panel, moving focus and with it the account that sends receipts. So
+   every `ctrl-w` sequence is bound `TabGroup && !Input`. In `Input`,
+   `ctrl-w` alone is bound to gpui-base's
+   `input::DeleteToPreviousWordStart`, the insert-mode meaning. From a
+   text input, window commands are one `escape` away, or in the palette.
+   Vim also accepts a ctrl chord as the second keystroke
+   (`CTRL-W CTRL-H` for `CTRL-W h`, Vim's `windows.txt`). kyubi does not
+   bind those forms in text either. Each collides with an editing chord
+   that the habit would produce next, such as `ctrl-h` (backspace in
+   readline, replace in gpui-base), `ctrl-v` (paste) or `ctrl-w` again.
+   Two facts matter for user bindings that put a chord prefix into a
+   text context anyway. On Windows a `ctrl-letter` keystroke carries no
    `key_char`, because GPUI drops control characters from `ToUnicode`'s
-   result (`process_key`), so the text-input timeout is not armed.
-   Whether the same holds on macOS and Linux needs a test (see
-   open-questions.md).
+   result (`process_key`), so the text-input timeout is not armed; macOS
+   and Linux are
+   [Q43](open-questions.md#settled-by-a-test-or-prototype). Whether GPUI
+   types the keystrokes of an unmatched pending sequence into the input
+   has not been checked. The conflict checker reports every such user
+   binding ([Conflict detection](#conflict-detection)).
 4. **The which-key overlay pauses an armed timeout while it is shown**,
    using `Window::set_pending_input_timeout_paused`, so reading the
    overlay never races the flush. Under rule 1 this rarely matters for
@@ -571,8 +1314,8 @@ Consequences for kyubi (**proposed** rules):
 `ctrl` on Windows and Linux; `KeyBinding::load` resolves it per OS. "Not
 in text" means the predicate includes `&& !Input`. Action names are
 illustrative of their namespaces; the registry fixes them. Keys such as
-`?`, `<`, `+` and `:` depend on the keyboard layout and need a test on
-non-US layouts.
+`?`, `<`, `+` and `:` depend on the keyboard layout
+([Q45](open-questions.md#settled-by-a-test-or-prototype)).
 
 #### Workspace
 
@@ -588,34 +1331,63 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `shift-f` | `hint::StartSplit` (open target in a new split) | yes |
 | `?` | `help::Bindings` (all bindings for the focused context) | yes |
 | `secondary-,` | `settings::Open` | |
-| `space o r` / `o s` / `o k` / `o a` | open room list / settings / keymap editor / account manager | yes |
+| `space o r` / `o s` / `o k` / `o a` | open room list / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the room list wherever it is | yes |
 | `space o n` / `o t` / `o l` | open notifications / Tor status / log viewer | yes |
 | `space o m` / `o i` / `o h` / `o b` / `o /` | open members / room info / thread list / space browser / search for the focused room | yes |
-| `space l s` / `l o` / `l r` | save named layout / open named layout / reset to default | yes |
-| `secondary-1` … `secondary-9` | `workspace::FocusGroup(n)`, in reading order | |
+| `space d h` / `d l` / `d j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | yes |
+| `space d shift-h` / `d shift-l` / `d shift-j` | `workspace::ToggleDock(side)`: show or hide that dock | yes |
+| `space d a h` / `d a l` / `d a j` | `workspace::ToggleDockAutoHide(side)`: turn auto-hide on or off for that dock | yes |
+| `space d <` / `d >` | `workspace::ResizeDock`: the focused side dock, or from the centre the most recent side dock in `mru`, narrower / wider by 2 em | yes |
+| `space d -` / `d +` | `workspace::ResizeDock`: the bottom dock shorter / taller by 1 line | yes |
+| `space m h` / `m l` / `m j` / `m c` | `workspace::MoveToRegion(region)`: move the focused panel to the left / right / bottom dock / centre | yes |
+| `space m w` | `workspace::MoveToWindow`: move the focused panel to another window, or a new one, from a picker | yes |
+| `space m shift-h` / `m shift-l` / `m shift-j` / `m shift-c` / `m shift-w` | `workspace::MoveGroupToRegion(region)`, `workspace::MoveGroupToWindow`: the same for the whole focused group, all its tabs at once | yes |
+| `space l t` | `link::SetTarget`: hint labels on every tab group; the chosen one becomes the focused panel's target | yes |
+| `space l f` | `link::ToggleFilter`: hint labels on the panels that can drive this one; toggles a filter link | yes |
+| `space l c` | `link::Clear`: clear the focused panel's links (back to the default target) | yes |
+| `space l shift-c` | `link::ClearIncoming`: clear the target links that name the focused group | yes |
+| `space w s` / `w o` / `w r` | save the workspace as a named layout / open a preset or named layout / reset to `classic` | yes |
+| `space w n` / `w shift-n` | `workspace::FocusWindow`: focus the next / previous kyubi window | yes |
+| `ctrl-o` / `ctrl-i` | `workspace::JumpBack` / `workspace::JumpForward`: the previous / next room, thread or space panel in the jump list, reopened if it was closed | yes |
+| `secondary-shift-t` | `workspace::ReopenClosed`: reopen the most recently closed panel | |
+| `secondary-1` … `secondary-9` | `workspace::FocusGroup(n)`: the nth centre group in reading order | |
 | `secondary-shift-n` | `workspace::NewWindow` | |
 | `secondary-=` / `secondary--` / `secondary-0` | UI scale up / down / reset | |
 | `secondary-q` | `app::Quit` | |
 
 #### TabGroup
 
-Context `TabGroup`. The `ctrl-w` sequences work inside text inputs,
-because `ctrl-w` is a chord and `gpui-base` does not bind it.
+Context `TabGroup`. Every `ctrl-w` sequence is bound
+`TabGroup && !Input`: inside a text input `ctrl-w` deletes the previous
+word instead
+([Multi-stroke sequences](#multi-stroke-sequences-and-the-1-s-timeout)).
+The single chords at the end of the table (`ctrl-tab`, `alt-1..9`,
+`ctrl-shift-pageup`, `cmd-w`) also work in text.
 
 | Keys | Action | Layout edit | Not in text |
 |---|---|---|---|
-| `ctrl-w h` / `j` / `k` / `l` (or arrow keys) | focus left / down / up / right | `focus_move` | |
-| `ctrl-w w` / `ctrl-w shift-w` | focus next / previous group in reading order | `focus` | |
-| `ctrl-w p` | focus previous group (most recent in `mru`) | `focus` | |
-| `ctrl-w v` | split right, new group shows a copy of the active panel | `split` | |
-| `ctrl-w s` | split below, likewise | `split` | |
-| `ctrl-w shift-h` / `shift-j` / `shift-k` / `shift-l` | move the active panel to the neighbouring group, or to a new group at that edge | `move` | |
-| `ctrl-w x` | swap with the next sibling group | `swap` | |
-| `ctrl-w q`, `ctrl-w c` | close the active panel | `close` | |
-| `ctrl-w o`, `ctrl-w z` | toggle zoom | `toggle_zoom` | |
-| `ctrl-w =` | equalize the parent split | `resize` (`equalize`) | |
-| `ctrl-w <` / `ctrl-w >` | narrower / wider by `RESIZE_STEP` | `resize` | |
-| `ctrl-w -` / `ctrl-w +` | shorter / taller | `resize` | |
+| `ctrl-w h` / `j` / `k` / `l` (or arrow keys) | focus left / down / up / right; at the region's edge, into the dock on that side or back to the centre | `focus_move` | yes |
+| `ctrl-w w` / `ctrl-w shift-w` | focus next / previous group of the region in reading order | `focus` | yes |
+| `ctrl-w p` | focus the region's previous group (its most recent other group in `mru`) | `focus` | yes |
+| `ctrl-w d` | focus the most recent dock (else the first non-empty one: left, right, bottom), showing it if hidden; from a dock, back to the centre | `toggle_dock_focus` | yes |
+| `ctrl-w v` | split right, new group shows a copy of the active panel (the one deliberate duplicate; both share one draft) | `split` | yes |
+| `ctrl-w s` | split below, likewise | `split` | yes |
+| `ctrl-w shift-v` / `ctrl-w shift-s` | split the active panel out into a new group right / below | `split_out` | yes |
+| `ctrl-w shift-h` / `shift-j` / `shift-k` / `shift-l` | move the active panel into the neighbouring group as a tab, or to a new group at the region's edge | `move` | yes |
+| `ctrl-w m` | merge this group's panels into the region's previous group | `merge` | yes |
+| `ctrl-w x` | swap with the next group of the region in reading order (the previous one when last) | `swap_next` | yes |
+| `ctrl-w shift-x` | flip the parent split between side by side and stacked | `flip_axis` | yes |
+| `ctrl-w r` / `ctrl-w shift-r` | rotate the groups of the parent split forward / back | `rotate` | yes |
+| `ctrl-w q`, `ctrl-w c` | close the active panel | `close` | yes |
+| `ctrl-w shift-q` | close the group, every tab in it | `close_group` | yes |
+| `ctrl-w shift-o` | close every other group of the region (other regions are untouched) | `close_others` | yes |
+| `ctrl-w o`, `ctrl-w z` | toggle zoom | `toggle_zoom` | yes |
+| `ctrl-w shift-c` | collapse the group to a strip, focusing the region's previous group, or expand it | `collapse`, `restore` | yes |
+| `ctrl-w shift-t` | move the active panel to a new window | `transfer` | yes |
+| `ctrl-w u` / `ctrl-w shift-u` | undo / redo the last layout change | `undo`, `redo` | yes |
+| `ctrl-w =` | equalize every split of the region | `equalize` | yes |
+| `ctrl-w <` / `ctrl-w >` | narrower / wider by `RESIZE_STEP`; in a side dock with no horizontal split, the dock by 2 em | `resize`, `resize_dock` | yes |
+| `ctrl-w -` / `ctrl-w +` | shorter / taller; in the bottom dock with no vertical split, the dock by 1 line | `resize`, `resize_dock` | yes |
 | `ctrl-tab` / `ctrl-shift-tab` | next / previous tab | `activate` | |
 | `g t` / `g shift-t` | next / previous tab | `activate` | yes |
 | `alt-1` … `alt-9` | activate tab n | `activate` | |
@@ -623,27 +1395,67 @@ because `ctrl-w` is a chord and `gpui-base` does not bind it.
 | `cmd-w` (macOS only) | close the active panel | `close` | |
 
 `ctrl-w o` toggles zoom rather than closing the other windows as in vim:
-zoom is reversible, and closing is one key away with `ctrl-w q`. Whether
+zoom is reversible, and it hides the docks without touching them.
+Close-others is `ctrl-w shift-o`, and it closes only the focused
+region's other groups, never a dock's (D17). `ctrl-w =` equalizes the
+whole region, as vim's `CTRL-W =` equalizes all windows. Whether
 `alt-digit` reaches the binding on macOS, where Option-digit types a
-character, needs a test.
+character, is [Q45](open-questions.md#settled-by-a-test-or-prototype).
+The group order behind `ctrl-w w` and `secondary-1..9` (reading order:
+top to bottom, then left to right, on the region's integer geometry) is
+computed in `kyubi-core::layout`, like directional focus. `ctrl-w x`
+exchanges with the next group in reading order rather than only within
+the current row or column, which is where vim's `CTRL-W x` stops (Vim's
+`windows.txt`). The `ctrl-w`, dock, move, link and layout bindings all
+work only outside text; from the composer, press `escape` first, or use
+the palette. The which-key group names are `space d` "Docks", `space m`
+"Move to", `space l` "Links" and `space w` "Layouts and windows". These
+tables are the vim-like preset ([Q17](open-questions.md#for-the-user)).
+The chord-only preset has no bindings for the `space`-prefixed actions
+yet; until it does, they are reached through the palette.
 
-#### RoomList
+#### Navigation panels
 
-Context `RoomList`. The filter field is `RoomList > Input`. "Target
-group" means the most recently focused tab group other than the room
-list's own, or a new split to the right when there is none.
+Context `Navigation`, which every navigation panel pushes above its
+view's context ([Views](#views)). Where an open lands is decided by the
+rules in [Where an open lands](#where-an-open-lands).
 
 | Keys | Action | Not in text |
 |---|---|---|
-| `j` / `down`, `k` / `up` | next / previous row | yes |
-| `g g` / `home`, `shift-g` / `end` | first / last row | yes |
+| `enter`, `o`, `l` | open the selected entry: focus it if already open, else open it in the target | yes |
+| `p` | open the selected entry as a preview, or only reveal it if it is already open; focus stays here | yes |
+| `shift-p` | keep this panel's preview open (`panel::KeepOpen`) | yes |
+| `shift-j` / `shift-k` | scroll this panel's preview half a page down / up without focusing it | yes |
+| `v` / `s` | open it in a new group right of / below the target group, in the target's region; an open context is focused instead | yes |
+
+In the account list and space list, `enter` selects the entry as the
+filter for the panels they drive instead of opening anything. Each list
+starts with an "All" entry, and `escape` clears the selection, so the
+driven panels show everything again. In the space list, which is a tree
+of subspaces, `l` (or `right`) expands the selected space and `h` (or
+`left`) collapses it or moves to its parent; `o` on a space opens the
+space browser for it. In the account list, `l` selects like `enter`, and
+`o` opens the account manager at that account. These bindings sit in
+`AccountList` and `SpaceList`, which are deeper than `Navigation`, so
+they win.
+
+#### RoomList
+
+Context `RoomList`, inside `Navigation`, so the open keys above apply.
+The filter field is `RoomList > Input`. "Target group" is the room
+list's target link, or by default the centre's most recently focused tab
+group ([Navigation panels and links](#navigation-panels-and-links)), a
+`kyubi-core::layout` query.
+
+| Keys | Action | Not in text |
+|---|---|---|
+| `j` / `down`, `k` / `up` | next / previous entry | yes |
+| `g g` / `home`, `shift-g` / `end` | first / last entry | yes |
 | `ctrl-d` / `ctrl-u` | half a page down / up | yes |
-| `enter`, `o`, `l` | open the room as a tab in the target group, or activate it if already open there | yes |
-| `v` / `s` | open in a new split right of / below the target group | yes |
 | `/` | focus the filter | yes |
 | `a` / `shift-a` | next / previous account filter (all, then each account) | yes |
 | `u` / `shift-u` | next / previous room with unread messages | yes |
-| `shift-r` | mark the room read, from that row's account only | yes |
+| `shift-r` | mark the room read, from that entry's account only | yes |
 | `i` / `m` | room info / members, in the target group | yes |
 | `escape` (in the filter) | clear the filter and focus the list | `RoomList > Input` |
 
@@ -672,7 +1484,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | Keys | Action | Not in text |
 |---|---|---|
 | `r` | reply | yes |
-| `t` | open the thread, or start one from this event (threads module) | yes |
+| `t` | open the thread, or start one from this event, in the timeline's thread place ([Threads beside their timeline](#threads-beside-their-timeline); threads module) | yes |
 | `e` (`TimelineEvent && own`) | edit | yes |
 | `shift-d` | redact, after a confirmation dialog | yes |
 | `+` | open the reaction picker | yes |
@@ -690,7 +1502,8 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 Context `Composer`, around `gpui-base`'s `Input`. The composer adds
 `empty` to its context when the draft is empty and `completing` while a
 completion menu is open. Whether the predicate grammar accepts the
-parenthesized forms below needs a test.
+parenthesized forms below is
+[Q44](open-questions.md#settled-by-a-test-or-prototype).
 
 | Keys | Predicate | Action |
 |---|---|---|
@@ -702,7 +1515,8 @@ parenthesized forms below needs a test.
 | `tab` / `shift-tab` | `Composer > Input` | next / previous completion; with no menu open, complete the word before the caret |
 | `secondary-b` / `secondary-i` / `` secondary-` `` | `Composer > Input` | bold / italic / inline code (Markdown markers around the selection) |
 | `secondary-u` | `Composer` | attach a file through the platform's file dialog |
-| `secondary-shift-a` | `Composer` | send as: reopen this room through another account that has joined it |
+| `secondary-shift-a` | `Composer` | send as (`composer::SwitchAccount`): replace this panel, in place, with the same room seen through the next local account that has joined it, or focus that account's panel if one is open ([accounts-and-crypto.md](accounts-and-crypto.md#choosing-send-as)); the layout edit is `replace_context` |
+| `ctrl-w` | `Input` | delete the word before the caret (`input::DeleteToPreviousWordStart`), as in vim's insert mode; in every text input, not only the composer |
 
 `tab` completes instead of moving focus, so `escape` is the documented
 way out of the composer. That keeps the composer from being a keyboard
@@ -720,6 +1534,7 @@ hosted by `kyubi-ui`.
 | `g r` | select the thread root | yes |
 | `g p` | focus the parent room's timeline panel, opening it if closed | yes |
 | `q` | close the thread panel and focus the parent timeline | yes |
+| `shift-p` | keep this thread panel: the next thread opened from the timeline is added beside it instead of replacing it (`panel::KeepOpen`) | yes |
 | `shift-s` | toggle the thread subscription (MSC4306; gated per account) | yes |
 
 #### Palette
@@ -732,7 +1547,7 @@ Context `Palette`, with `mode=commands` for the command palette and
 |---|---|---|
 | `up` / `down`, `ctrl-p` / `ctrl-n` | `Palette > Input` | previous / next entry |
 | `enter` | `Palette > Input` | run the action, or open the room |
-| `secondary-enter` / `shift-enter` | `Palette mode=switcher > Input` | open the room in a split right / below |
+| `secondary-enter` / `shift-enter` | `Palette mode=switcher > Input` | open the room in a new group right of / below the group it would open in |
 | `tab` | `Palette > Input` | fill the query with the selected entry |
 | `alt-enter` | `Palette mode=commands > Input` | edit the selected action's binding in the keymap editor |
 | `escape` | `Palette > Input` | close and restore the previous focus |
@@ -767,9 +1582,14 @@ appears at the bottom of the focused tab group:
 - `escape` while a sequence is pending should cancel it without also
   running the focused element's `escape` binding (leaving the composer,
   for instance). Whether GPUI's replay of the unmatched sequence
-  dispatches `escape` afterwards needs a test. If it does, the overlay
-  intercepts it with `App::intercept_keystrokes` (see
-  open-questions.md).
+  dispatches `escape` afterwards is
+  [Q43](open-questions.md#settled-by-a-test-or-prototype). If it does,
+  the overlay intercepts it with `App::intercept_keystrokes`.
+- **Where the decisions are.** `kyubi-ui` makes the GPUI calls and
+  converts their results to plain data: the pending keystrokes and the
+  bindings `possible_bindings_for_input` returns, as keystroke strings
+  and action names. `kyubi-core` decides which entries are shown, how
+  they are grouped and labelled, and whether the delay has passed (D15).
 
 All API names above exist in `gpui-pre` 0.3.14 (`src/window.rs`,
 `src/app/context.rs`).
@@ -794,7 +1614,10 @@ binding.
   and then dispatches the action, so it runs exactly as if its key had
   been pressed there.
 - **Ranking.** Fuzzy match on title and action name, with recently run
-  actions first.
+  actions first. The score and the order are a `kyubi-core` function
+  (D15). `kyubi-ui` passes it the query and candidates already
+  case-folded by a Unicode library, plus the run history. The switcher
+  ranks rooms with the same function.
 
 ### Quick switcher
 
@@ -802,13 +1625,18 @@ binding.
 lists the rooms and spaces of every account, plus the open panels:
 
 - Each entry shows the room's name, canonical alias or DM partner, and
-  its account marker. A room joined by two accounts appears twice.
+  its account marker. A room joined by two accounts appears twice,
+  unless [Q16](open-questions.md#for-the-user) is answered with merged
+  entries.
 - Matching is local, over the merged room lists. Nothing is sent to a
   server while typing.
-- `enter` opens the room as a tab in the focused group, or activates it
-  if it is already open there; `secondary-enter` and `shift-enter` open
-  it in a split. Opening a room starts that one account's room
-  subscription; no other account acts (D11).
+- `enter` opens the room by the rules in
+  [Where an open lands](#where-an-open-lands): if it is open anywhere in
+  the window, its panel is focused; otherwise it opens as a tab in the
+  focused group when that is in the centre, and in the default target
+  when focus is in a dock. `secondary-enter` and `shift-enter` open it
+  in a new group beside that one. Opening a room starts that one
+  account's room subscription; no other account acts (D11).
 - Rooms the user has not joined are reached through `room::Join` in the
   command palette, not the switcher.
 
@@ -817,78 +1645,118 @@ lists the rooms and spaces of every account, plus the open panels:
 **Proposed.** `f` labels every visible actionable element, vimium-style,
 so that any item on screen is two or three keystrokes away:
 
-- **Targets.** Tab groups (focus), tabs (activate), room list rows
-  (open), timeline events (select), links and mentions inside events
-  (open), reactions (toggle), buttons (press) and the composer (focus).
+- **Targets.** Tab groups in every shown region, docks included, and
+  collapsed strips (focus), tabs (activate), entries in navigation
+  panels (open), timeline events (select), links and mentions inside
+  events (open), reactions (toggle), link chips (re-point), buttons
+  (press) and the composer (focus). `space l t` and `space l f` run the
+  same mode restricted to tab groups or to panels that can drive the
+  focused one
+  ([Navigation panels and links](#navigation-panels-and-links)).
   Elements opt in through a `kyubi-ui` wrapper,
   `hint_target(id, action)`, which records its bounds during prepaint
   into a window-scoped registry while hint mode is starting. Virtualized
-  lists draw only visible rows, so only visible rows register.
+  lists draw only visible items, so only visible items register. The
+  bounds are rounded to integer pixels before they leave `kyubi-ui`.
 - **Labels.** Drawn from `keyboard.hint_alphabet` (proposed default
   `asdfghjkl`). With `n` targets and an alphabet of `k` letters, every
   label has length `ceil(log_k n)`. Labels of equal length are
   prefix-free, so a label completes the moment its last letter is typed.
-  They are assigned in reading order.
+  They are assigned in reading order. Assignment is a `kyubi-core`
+  function over target IDs, integer bounds and the alphabet (D15). Its
+  property: every target gets exactly one label, and the labels are
+  distinct and of length `ceil(log_k n)`.
 - **Input.** The overlay takes focus with key context `HintMode` and
   handles raw key-down events. Typing narrows the labels, `backspace`
   removes a letter, and `escape` or a letter that matches nothing
   cancels. Completing a label runs the target's action. `shift-f` runs
-  the target's "open in a split" variant where it has one.
+  the target's "open in a split" variant where it has one. The narrowing
+  state (typed letters in, the remaining labels or a completed or
+  cancelled result out) is part of the same core function. `kyubi-ui`
+  only forwards key-down events and dispatches the result.
 - **Focus.** On cancel, focus returns to where it was. On success, it
   goes wherever the action puts it.
 
 ## Mouse gestures and their keyboard equivalents
 
-**Proposed.** Every mouse affordance has a keyboard path. The rows below
-are the ones that most often lack one.
+**Proposed.** Every mouse affordance has a keyboard path. The table
+below lists the ones that most often lack one.
 
 | Mouse gesture | Keyboard equivalent |
 |---|---|
 | Drag a split divider | `ctrl-w <`, `>`, `-`, `+`, `=`; the divider is also an accessibility `Splitter` with increment and decrement actions |
-| Drag a tab to another group or an edge | `ctrl-w shift-h/j/k/l`; `ctrl-shift-pageup/pagedown` within a group |
-| Click a panel to focus it | `ctrl-w h/j/k/l`, `ctrl-w w`, `secondary-1..9`, hint mode |
+| Drag a tab to another group or an edge | `ctrl-w shift-h/j/k/l`; `ctrl-shift-pageup/pagedown` within a group; `ctrl-w shift-v`/`shift-s` to split it out; `ctrl-w m` to merge |
+| Drag a tab into a dock or out of one | `space m h`/`l`/`j`/`c`; `space m shift-h`/`l`/`j`/`c` for the whole group |
+| Drag a tab out of the window | `ctrl-w shift-t`, `space m w` |
+| Drag a dock's edge | `space d <`/`>`/`-`/`+` from anywhere outside text; `ctrl-w <`/`>` in a side dock, `ctrl-w -`/`+` in the bottom dock |
+| Click a dock's show/hide or pin button | `space d shift-h/l/j`, `space d a h/l/j` |
+| Click a panel to focus it | `ctrl-w h/j/k/l`, `ctrl-w w`, `ctrl-w d`, `space d h/l/j`, `secondary-1..9`, hint mode |
+| Click a link chip and pick a group | `space l t`, `space l f`, `space l c` |
+| Click a collapsed strip | focus it (`ctrl-w h/j/k/l`, hint mode) to see it in full, or `ctrl-w shift-c` on it to expand it for good |
+| Single-click a room (opens a preview) | `p` in the room list |
 | Scroll the timeline | `j`/`k`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
 | Select part of a message's text | `shift-v` opens the text read-only; select with `shift`+arrows and copy |
 | Right-click context menu | `.`, `shift-f10` or the `menu` key on the selected item |
-| Hover to see a timestamp, read receipts or a reaction's senders | Shown on the selected row: selection reveals everything hover reveals |
+| Hover to see a timestamp, read receipts or a reaction's senders | Shown on the selected event: selection reveals everything hover reveals |
 | Click a link, mention or avatar | `o` on the event, hint mode, `u` for the sender |
 | Click a reaction | `1` … `9` on the selected event, `+` for the picker |
 | Drop a file on the composer | `secondary-u`, or paste an image from the clipboard |
-| Click a room in the list | `enter`, the quick switcher |
+| Double-click a room in the list | `enter`, `o` or `l`, the quick switcher |
 
 ## Focus rules
 
 **Proposed** unless marked.
 
-- **One focused panel per window** (glossary). Inside it, one element
-  has GPUI focus: a row, the composer or a field.
+- **One focused panel per window** (glossary), in whichever region.
+  Inside it, one element has GPUI focus: an entry, an event, the
+  composer or a field.
 - **Decided (D11).** Read receipts and typing notices go only from the
   focused panel's account. A typing notice is sent only while that
   panel's composer has focus and a non-empty draft. A read receipt is
   sent only when the focused panel's timeline is at its tail and the
   window is active. Moving focus between panels of different accounts is
   therefore a privacy-relevant act, and the focus frame makes it
-  visible.
+  visible. Whether a receipt or notice may be sent, and from which
+  account, is a `kyubi-core` decision (D15). `kyubi-ui` passes it the
+  focus, composer and tail state and sends only what it allows.
 - **Panels without one account.** A focused merged room list,
   notifications view or any panel whose context spans accounts sends no
-  receipts and no typing notices. Explicit commands on one row, such as
-  `shift-r` (mark read) in the room list, act through that row's account
-  alone. D11 restricts automatic sending and fan-out, and a deliberate
-  action on one account is neither.
+  receipts and no typing notices. Explicit commands on one entry, such
+  as `shift-r` (mark read) in the room list, act through that entry's
+  account alone. D11 restricts automatic sending and fan-out, and a
+  deliberate action on one account is neither.
+- **Previews and unfocused panels** send nothing automatically. A
+  preview never has focus until it stops being a preview, so peeking at
+  a room with `p` sends no receipt ([Preview panels](#preview-panels)),
+  and `p` on a room that is already open reveals it without focusing it.
+- **The focused group is always drawn in full.** A panel in a hidden or
+  auto-hide dock cannot hold focus while undrawn: focusing it shows the
+  dock first. A focused collapsed group is drawn in full until focus
+  leaves it. While zoomed, focus is the zoomed group. So the focus frame
+  is always on screen, and a timeline "at its tail" is one the user can
+  see when a read receipt is sent
+  ([Directional focus](#directional-focus), [Zoom](#zoom)).
 - **Focus moves only on user action.** Incoming messages, notifications
   and sync never move focus. Opening a room focuses its composer
   (setting `ui.focus_composer_on_open`, proposed default on); with the
   setting off, it focuses the newest event.
 - **Closing** a panel moves focus as the `close` edit defines (the most
-  recent live group in `mru`).
+  recent live group of its region in `mru`, or the most recent group
+  when a dock empties).
+- **Opening** from a navigation panel moves focus to the opened panel,
+  except for a preview. Opening an already-open context focuses its
+  panel (D17).
 - **Overlays** (palette, switcher, hint mode, dialogs, the media viewer)
-  trap focus while open and restore the previous focus on close.
-  `gpui-base` 0.11.0 has a `focus_trap` module to build on.
+  trap GPUI focus while open and restore the previous focus on close.
+  `gpui-base` 0.11.0 has a `focus_trap` module to build on. They never
+  change the workspace's `focus` field, so an auto-hide dock stays drawn
+  while an overlay opened from it is up.
 - **Tab order.** `tab` and `shift-tab` walk tab stops in window order:
   `gpui-base`'s `Root` binds them to `Window::focus_next` and
-  `focus_prev`. Each panel's root is a GPUI tab group (`.tab_group()`),
-  so a panel's stops stay together. Inside a text input `tab` belongs to
-  the input.
+  `focus_prev`. Each panel's root is a GPUI tab-stop group, set with
+  `.tab_group()` and not to be confused with kyubi's tab groups, so a
+  panel's stops stay together. Inside a text input `tab` belongs to the
+  input.
 
 **Focus-visible styling.** GPUI's `.focus_visible(…)` applies a style
 only when focus came from the keyboard
@@ -929,7 +1797,7 @@ kyubi's:
       }
     },
     {
-      "context": "TabGroup",
+      "context": "TabGroup && !Input",
       "bindings": {
         "ctrl-w |": { "action": "workspace::Split", "args": { "axis": "horizontal", "side": "after" } }
       }
@@ -978,6 +1846,8 @@ context = "Timeline && !Input"
   Because later bindings win at equal depth, the user file overrides
   everything at the same context depth. A test asserts that the snapshot
   is non-empty and that `Input` editing keys still work after a reload.
+  The snapshot approach is untried
+  ([Q60](open-questions.md#settled-by-a-test-or-prototype)).
 - **Schema.** `kyubi-settings` generates
   `<config>/schemas/keymap.schema.json` at startup and whenever the set
   of active modules changes. It is built from GPUI's action registry:
@@ -998,8 +1868,8 @@ context = "Timeline && !Input"
 
 The **keymap editor** view lists every binding with its source layer,
 context and action, edits the user file losslessly, and shows the
-conflict checker's findings. YAML editing depends on Q8
-([open-questions.md](open-questions.md)).
+conflict checker's findings. YAML editing depends on
+[Q8](open-questions.md#settled-by-a-test-or-prototype).
 
 ### Feature-module bindings
 
@@ -1034,6 +1904,10 @@ bindings against the context stacks it actually produces instead:
    `Keymap::bindings_for_input(sequence, stack)`, which returns the
    winning bindings and whether the sequence is also pending (a prefix
    of a longer binding).
+3. `kyubi-ui` converts those results, with each binding's source layer,
+   into plain data. A `kyubi-core` function classifies them into the
+   findings and severities below (D15). Evaluating GPUI's predicates
+   stays a library call.
 
 | Finding | Severity in defaults and modules | Severity in the user file |
 |---|---|---|
@@ -1041,6 +1915,7 @@ bindings against the context stacks it actually produces instead:
 | A user binding overriding a default | — | info |
 | A sequence that is both complete and a prefix in some stack (arms the 1 s timeout) | error | warning |
 | A printable first keystroke reachable in a stack containing `Input` | error | warning ("typing … will run …") |
+| A sequence of two or more keystrokes, chord prefixes included, reachable in a stack containing `Input` | error | warning ("`ctrl-w` in a text field will wait for the next key, and the letters typed next run …") |
 | An unknown action, or arguments that fail the action's schema | error | error (entry skipped) |
 | A deprecated action name | error | warning naming the replacement |
 | A chord the OS reserves (for example `alt-f4` and `alt-space` on Windows, `cmd-space` and `cmd-tab` on macOS, `ctrl-space` for IME switching) | error | warning |
@@ -1079,13 +1954,16 @@ items and a stream of `Vec<VectorDiff<Arc<TimelineItem>>>`
 (matrix-sdk-ui 0.20.0, `src/timeline/mod.rs`). `TimelineItem::new` is
 `pub(crate)` there (`src/timeline/item.rs`), so code outside
 matrix-sdk-ui cannot construct one, and a UI test fake could not produce
-them. **Proposed:** the account actor converts each item into a
-kyubi-owned `TimelineRow` (stable ID from `TimelineItem::unique_id()`,
+them. The account actor therefore converts each item into a kyubi-owned
+**row**, a `TimelineRow`, and forwards `Vec<VectorDiff<TimelineRow>>`
+through the `AccountHandle`
+([architecture.md](architecture.md#runtimes-and-threads), glossary).
+**Proposed** fields: a stable ID from `TimelineItem::unique_id()`,
 sender, timestamp, a content enum, shield state, and access to the raw
-JSON for feature renderers) and forwards `Vec<VectorDiff<TimelineRow>>`
-through the `AccountHandle`. The renderer registry
-([features-and-mscs.md](features-and-mscs.md)) then matches on
-`TimelineRow` content.
+JSON for feature renderers (whether that JSON is decrypted for encrypted
+items is [Q48](open-questions.md#settled-by-a-test-or-prototype)). The
+renderer registry ([features-and-mscs.md](features-and-mscs.md)) matches
+on `TimelineRow` content.
 
 ### Applying VectorDiffs
 
@@ -1112,13 +1990,21 @@ Rows that hold a focus handle are always spliced with
 `splice_focusable`, passing the existing handle, so a `Set` (an edit, a
 late decryption, a reaction) does not drop focus. Selection is stored as
 the row's stable ID, not its index, and is re-resolved after every
-batch.
+batch. The mapping in the table, selection moves and the re-resolution
+are `kyubi-core` functions over row IDs and kinds (D15). `kyubi-ui`
+makes the `ListState` calls they return.
 
-**Back-pagination.** When the scroll handler reports that
-`logical_scroll_top()` is within 10 items of the oldest loaded item, the
-panel sends one paginate command to its account actor
-(`paginate_backwards(20)` on the SDK side), with at most one request in
-flight.
+**Back-pagination.** The `ListState` scroll handler runs inside the
+list's `RefCell` borrow (`gpui-pre` 0.3.14 `src/elements/list.rs`,
+`StateInner::scroll`), so calling `logical_scroll_top()` or any other
+`ListState` method there panics. The handler reads only the
+`ListScrollEvent`'s `visible_range`. When `visible_range.start` is
+within 10 items of the oldest loaded item, the panel sends one paginate
+command to its account actor (`paginate_backwards(20)` on the SDK side),
+with at most one request in flight. Anything that must touch the
+`ListState` in response is deferred with `cx.defer`. The trigger
+(visible range, loaded count and in-flight flag in, paginate or not out)
+is a `kyubi-core` decision.
 
 ### Late media and remeasuring
 
@@ -1127,7 +2013,9 @@ through the account actor (authenticated media, over Tor when the
 account uses it), decrypted, decoded on GPUI's background executor, and
 handed to `img()` as an in-memory `ImageSource`. A URL is never passed
 to `img()` ([research/gpui.md](research/gpui.md) §6;
-[privacy-and-security.md](privacy-and-security.md)).
+[privacy-and-security.md](privacy-and-security.md)). Whether the decoded
+image is freed when its panel closes is
+[Q59](open-questions.md#settled-by-a-test-or-prototype).
 
 - When the event's `info` carries `w` and `h`, the row reserves the
   scaled box at once, so its height never changes and no remeasure is
@@ -1160,13 +2048,15 @@ to `img()` ([research/gpui.md](research/gpui.md) §6;
 
 ### Rich text: formatted_body to kyubi's span model
 
-**Proposed.** Received HTML is never rendered as HTML. A sanitizer in
-`kyubi-ui` converts `formatted_body` (format `org.matrix.custom.html`)
-into kyubi's own `RichText` model, and GPUI draws that with
-`StyledText::with_runs` and `InteractiveText`. gpui-component's Markdown
-and HTML renderer is not used for received messages: kyubi needs the
-spec's allowlist, its own link and mention handling, and stable
-accessibility IDs.
+**Proposed.** Received HTML is never rendered as HTML. `kyubi-ui` parses
+`formatted_body` (format `org.matrix.custom.html`) with an HTML parser
+library into a plain node tree; parsing a wire format is shell work
+under D15. The sanitizer in `kyubi-core` maps that tree onto kyubi's own
+`RichText` model under the allowlist and limits below, and GPUI draws
+the result with `StyledText::with_runs` and `InteractiveText`.
+gpui-component's Markdown and HTML renderer is not used for received
+messages: kyubi needs the spec's allowlist, its own link and mention
+handling, and stable accessibility IDs.
 
 - **Allowlist.** The spec's suggested tags: `del`, `h1`–`h6`,
   `blockquote`, `p`, `a`, `ul`, `ol`, `sup`, `sub`, `li`, `b`, `i`, `u`,
@@ -1201,9 +2091,10 @@ accessibility IDs.
 - **Fallback.** Without `formatted_body`, or when sanitizing leaves
   nothing, `body` is shown as plain text with URLs detected. Received
   plain text is not parsed as Markdown.
-- **Testing.** The sanitizer is fuzzed and property-tested (no output
-  contains a disallowed construct; output size is bounded by input
-  size). It is tested, not verified.
+- **Verification and testing.** The sanitizer's properties are proved in
+  `kyubi-core`: no output contains a disallowed construct, nesting never
+  exceeds 32, and output size is bounded by input size. The HTML parser
+  in `kyubi-ui` is fuzzed, and the whole path is property-tested.
 
 ## The composer
 
@@ -1222,8 +2113,29 @@ accessibility IDs.
   kyubi implements its own `EntityInputHandler` only if mention pills
   turn out to need an element `Input` cannot host. Whether kyubi's
   `Composer > Input` overrides of `enter`, `escape`, `up` and `tab`
-  interfere with an active IME composition or the input's own menus
-  needs a test (see open-questions.md).
+  interfere with an active IME composition or the input's own menus is
+  [Q44](open-questions.md#settled-by-a-test-or-prototype).
+- **Sending.** `gpui-base` 0.11.0's `InputBaseState::enter` always emits
+  `InputEvent::PressEnter`, and in multi-line mode it also inserts a
+  newline unless `submit_on_enter(true)` is set
+  (`src/input/base/state.rs`). Of the two possible routes, kyubi uses
+  the key binding: `enter` and `secondary-enter` under
+  `Composer > Input` dispatch `composer::Send`, which the composer
+  handles. Because that binding wins over `gpui-base`'s own `Input`
+  binding for `enter`, `InputBaseState::enter` does not run for those
+  keys, so no newline is inserted and no `PressEnter` is emitted. The
+  composer leaves `submit_on_enter` unset and ignores `PressEnter`.
+  `shift-enter` keeps `gpui-base`'s binding and inserts a newline. The
+  binding route keeps send an action that the palette lists and the user
+  can rebind, and it lets the composer decide between sending and
+  accepting a completion. If the test for
+  [Q44](open-questions.md#settled-by-a-test-or-prototype) shows that the
+  override breaks IME composition, the design switches to the event
+  route (`submit_on_enter(true)` and a `PressEnter` subscription) and
+  drops the `enter` binding, never using both. The gpui skill's composer
+  example in `.agents/skills/gpui/references/gpui-component.md` must
+  show the same binding route; on 2026-11-28 it still showed the event
+  route.
 - **Markdown.** The draft is Markdown. On send, kyubi renders it to
   `formatted_body` restricted to the same allowlist the sanitizer
   accepts, and puts the plain text in `body`. If the Markdown produces
@@ -1232,9 +2144,11 @@ accessibility IDs.
 - **Mentions.** `@` opens a completion menu over the room's members as
   seen by the panel's account; `#` completes rooms. A chosen mention is
   an atomic range in the draft model (deleted as a unit, kept in place
-  by edits around it). On send it becomes a
-  `https://matrix.to/#/@user:server` link in `formatted_body`, the
-  display name in `body`, and an entry in `m.mentions`
+  by edits around it). How an edit moves or removes the ranges is a
+  `kyubi-core` function over the edit and the range list (D15). On send
+  it becomes a `https://matrix.to/#/@user:server` link in
+  `formatted_body`, the display name in `body`, and an entry in
+  `m.mentions`
   ([spec, user and room mentions](https://spec.matrix.org/v1.19/client-server-api/#user-and-room-mentions)).
   Room-wide `@room` requires an explicit completion and sets
   `m.mentions.room`.
@@ -1254,7 +2168,16 @@ accessibility IDs.
 - **Slash commands** come from feature modules' composer commands and
   complete like mentions ([features-and-mscs.md](features-and-mscs.md)).
 - **Drafts** survive panel moves (the entity is kept) and restarts
-  (stored encrypted with the account, not in the layout file).
+  (stored encrypted with the account, not in the layout file). There is
+  one draft per context, held in one draft model that every composer of
+  that context shares, in every window (**proposed**). `ctrl-w v` and a
+  second window can each show a composer for the same (account, room),
+  and both show the same text, reply target and mention ranges, as two
+  vim windows show one buffer. An edit in one appears in the other, so
+  neither can silently overwrite the other's draft when it is stored.
+  Each composer's `InputState` loads the shared draft when it gains
+  focus and writes every change back to it. Whether that keeps IME
+  composition and undo intact in gpui-base's input is untested.
 
 ## Themes and appearance
 
@@ -1281,14 +2204,25 @@ on the global theme for colours.
 
 ### Following the OS
 
-In `system` mode the `Workspace` entity of every window subscribes with
-`cx.observe_window_appearance(window, …)`. On each callback it calls
-`Theme::sync_system_appearance(Some(window), cx)`, which reads
-`window.appearance()` rather than the app-level value because of a Linux
-bug (gpui-kit issue #104, cited in the 0.11.0 source). All windows write
-the same global, so the last callback wins. A window opened later reads
-`window.appearance()` once at creation. gpui-component does not
-subscribe to appearance changes itself
+The decision is a `kyubi-core` function over two enums (D15): the
+setting `system | light | dark` and the OS appearance `light | dark` in,
+the theme mode out. `kyubi-ui` converts GPUI's `WindowAppearance`
+(`Light`, `VibrantLight`, `Dark`, `VibrantDark`) into the core's enum,
+mapping the vibrant variants as gpui-component's
+`From<WindowAppearance> for ThemeMode` does (gpui-component 0.11.0
+`src/theme/mod.rs`).
+
+The `Workspace` entity of every window subscribes with
+`cx.observe_window_appearance(window, …)`. The callback does one thing:
+it calls a workspace method, `on_os_appearance(os, window, cx)`, with
+`window.appearance()`. The method asks the core for the mode and applies
+it to gpui-component's global `Theme`. The callback reads the window's
+appearance rather than the app-level value because of a Linux bug
+(gpui-kit issue #104, cited in the gpui-component 0.11.0 source, where
+`Theme::sync_system_appearance(Some(window), cx)` does the same). All
+windows write the same global, so the last callback wins. A window
+opened later reads `window.appearance()` once at creation.
+gpui-component does not subscribe to appearance changes itself
 ([research/gpui.md](research/gpui.md) §5), so without this code kyubi
 would keep its startup theme.
 
@@ -1352,7 +2286,9 @@ Built-in themes: `kyubi-light`, `kyubi-dark`,
 validator, run on load and in CI for the built-ins, checks text tokens
 against their surfaces for 4.5:1 contrast and `focus_ring`, `border`,
 `accent` and the account colours for 3:1 (WCAG 2.2 SC 1.4.3 and 1.4.11).
-Failures are diagnostics; the theme still loads.
+Failures are diagnostics; the theme still loads. The contrast check is a
+`kyubi-core` function over 8-bit colour channels (D15). It uses an
+integer table for sRGB linearization, so it needs no floating point.
 
 ### High contrast
 
@@ -1360,10 +2296,10 @@ None of `gpui-pre` 0.3.14, `gpui-pre-windows` 0.3.14, `gpui-component`
 0.11.0 or `gpui-base` 0.11.0 reads the operating system's high-contrast
 or increased-contrast setting (a search of all four for those settings
 found nothing). **Proposed:** high contrast is a user choice of the two
-high-contrast themes, made in settings or the palette. Reading the OS
-setting directly through each platform's API is open (see
-open-questions.md). Under a high-contrast theme, message colours from
-`data-mx-color` are ignored and spoilers render as labelled blocks.
+high-contrast themes, made in settings or the palette. Whether to read
+the OS setting as well is [Q62](open-questions.md#waiting-on-upstream).
+Under a high-contrast theme, message colours from `data-mx-color` are
+ignored and spoilers render as labelled blocks.
 
 Reduced motion is followed already: `gpui-base` 0.11.0's `init` reads
 the platform's reduced-motion preference into `App::reduce_motion` on
@@ -1379,10 +2315,12 @@ depends on colour alone (WCAG 2.2 SC 1.4.1,
 1. **A label**: the account's display label from the account registry
    ([architecture.md](architecture.md#on-disk-layout)), shown in words
    in panel headers, the composer header and the switcher. A short tag
-   of up to three characters is derived from it for tabs and rows.
+   of up to three characters is derived from it for tabs and room-list
+   entries.
 2. **A badge shape**: circle, square, diamond, triangle, hexagon, …
    assigned in registry order and changeable by the user. The tag is
-   drawn inside it.
+   drawn inside it. The default assignment is a `kyubi-core` function of
+   registry order and the user's choices (D15).
 3. **An accent colour**: one of the theme's `account_n` tokens, so it
    adapts to light, dark and high contrast.
 
@@ -1412,23 +2350,23 @@ Duplicate IDs in one frame silently drop nodes in release builds
 
 - IDs come from stable keys: `NodeId` and `PanelId` for workspace
   elements, the `TimelineRow` stable ID for events, and a per-process
-  interned integer for (account, room) rows. The interning keeps room
+  interned integer for (account, room) entries. The interning keeps room
   IDs and MXIDs out of element IDs, which appear in GPUI's inspector and
   logs.
 - **The `text!` footgun.** `text!(x)` derives its ID from the macro's
-  call site, so `.map(|m| text!(m))` gives every row the same ID.
+  call site, so `.map(|m| text!(m))` gives every item the same ID.
   `kyubi-ui` forbids `gpui::text!` through clippy's `disallowed_macros`
   and provides a `label(id, text)` helper whose ID argument is required.
 
-**Roles** (**proposed**; screen-reader behaviour is unknown until Q11 is
-tested):
+**Roles** (**proposed**; screen-reader behaviour is unknown until
+[Q11](open-questions.md#settled-by-a-test-or-prototype) is tested):
 
 | Element | Role and properties |
 |---|---|
-| Window body | `Main`; room list panel `Navigation` |
+| Window body | `Main` for the centre; each shown dock a `Group` labelled "Left dock", "Right dock" or "Bottom dock"; every navigation panel `Navigation` |
 | Split | `Group`; each divider `Splitter` with `aria_numeric_value` (the weight as a percentage), increment and decrement actions mapped to `resize` |
-| Tab group | `TabList` of `Tab`s (`aria_selected` on the active one), the content `TabPanel` |
-| Room list | `ListBox` of `ListBoxOption`s with `aria_selected`, `aria_position_in_set` and `aria_size_of_set`; the label includes the account label and unread count |
+| Tab group | `TabList` of `Tab`s (`aria_selected` on the active one), the content `TabPanel`; a preview tab's label ends in "preview"; a collapsed group is its `TabList` with `aria_expanded` false while it is drawn as a strip |
+| Room list | `ListBox` of `ListBoxOption`s with `aria_selected`, `aria_position_in_set` and `aria_size_of_set`; the label includes the account label and unread count; each item is a room-list entry |
 | Timeline | `Feed` of `Article`s. Each loaded event carries `aria_position_in_set` (its index among loaded events) and `aria_size_of_set` (the loaded count); the label is "sender, time, text". ARIA defines a feed as a list of articles "where scrolling may cause articles to be added to or removed from either end" ([WAI-ARIA 1.2](https://www.w3.org/TR/wai-aria-1.2/#feed)), which is what virtualization produces. |
 | Composer | the input's own role (`MultilineTextInput`), labelled "Message to <room> as <account>" |
 | Overlays | `Dialog`; hint labels expose their label text so a reader can speak them |
@@ -1442,15 +2380,16 @@ move real focus, are the supported way to read history. How NVDA, Orca
 and VoiceOver handle this is
 [Q11](open-questions.md#settled-by-a-test-or-prototype).
 
-**Live regions.** Core GPUI has no live-region API. gpui-component's
-`LiveRegion` writes AccessKit's `live` property from `write_a11y_info`,
-but it exists only on gpui-kit's `main` branch: neither `gpui-component`
-0.11.0 nor `gpui-base` 0.11.0 contains it. **Proposed:** until a pinned
-gpui-component release ships it, `kyubi-ui` carries its own element on
-the same two hooks, which `gpui-pre` 0.3.14 has: role `Status`, `live`
-polite or assertive, text written to both label and value. Vendoring
-gpui-kit's Apache-2.0 file with its notice is equally acceptable under
-D3. Announcement policy:
+**Live regions.** Core GPUI has no live-region API, and `LiveRegion` is
+not in the pinned gpui-component: it exists only on gpui-kit's `main`
+branch, not in `gpui-component` 0.11.0 or `gpui-base` 0.11.0
+([Q66](open-questions.md#waiting-on-upstream)). There it writes
+AccessKit's `live` property from `write_a11y_info`. **Proposed:** until
+a pinned gpui-component release ships it, `kyubi-ui` carries its own
+element on the same two hooks, which `gpui-pre` 0.3.14 has: role
+`Status`, `live` polite or assertive, text written to both label and
+value. Vendoring gpui-kit's Apache-2.0 file with its notice is equally
+acceptable under D3. Announcement policy:
 
 - New messages are announced politely only for the focused panel's room,
   coalesced ("3 new messages from Alice"), at most once every 2 seconds.
@@ -1458,24 +2397,48 @@ D3. Announcement policy:
   are assertive.
 - Typing notices are not announced by default.
 
+Which events are announced, how they are coalesced and rate-limited, and
+at which politeness, is a `kyubi-core` decision over the focused panel's
+events and the clock (D15). The element only writes what the core
+returns.
+
 ## Testing
 
 **Proposed**, building on [research/gpui.md](research/gpui.md) §10 and
 the test boundary in
 [architecture.md](architecture.md#runtimes-and-threads).
 
-- **Layout core.** Verus proofs per [verification.md](verification.md),
-  plus ordinary unit and property tests of the executable code (random
-  edit sequences keep the tree well-formed and the panel multiset as
-  specified).
+- **Core decisions.** Verus proofs per
+  [verification.md](verification.md) for the layout tree and every other
+  decision in [What kyubi-core decides](#what-kyubi-core-decides), plus
+  ordinary unit and property tests of the executable code (for the
+  workspace, random edit sequences across all regions keep it
+  well-formed, keep the panel multiset as specified, leave docks
+  untouched by centre-wide edits, and leave no link dangling).
 - **Workspace and keyboard.** `#[gpui::test]` tests open the workspace
   with `TestAppContext::add_window_view` and drive it through
-  `VisualTestContext`: `simulate_keystrokes("ctrl-w v ctrl-w l")`,
-  `dispatch_action`, `simulate_input`, `run_until_parked`. They assert
-  the core tree and the focused `PanelId`. The 1 s timeout is tested by
-  advancing the deterministic clock past it with
-  `BackgroundExecutor::advance_clock`. All of these exist in `gpui-pre`
-  0.3.14 (`src/app/test_context.rs`, `src/executor.rs`).
+  `VisualTestContext`: `simulate_keystrokes("ctrl-w v ctrl-w l")` with
+  focus on a timeline event (from the composer, `ctrl-w` deletes a
+  word), `dispatch_action`, `simulate_input`, `run_until_parked`. They
+  assert the core workspace and the focused `PanelId`. Scenario tests
+  cover D17's behaviour end to end: from the `classic` preset,
+  `ctrl-w =`, `ctrl-w shift-o` and `ctrl-w h/j/k/l` in the centre leave
+  the left dock as it was; `enter` in the docked room list opens in the
+  last focused centre group; opening an open room focuses it; `p` then
+  `p` on another entry leaves one preview and sends no receipt to the
+  fake account; `p` on a room already open in a background tab leaves
+  focus in the room list and sends no receipt; moving the room list to
+  the centre with `space m c` keeps its links and puts it beside the
+  conversation, not over it; `ctrl-w h` from the leftmost centre group
+  focuses the left dock; focusing a collapsed group draws it in full;
+  `q` in a thread panel and then `t` on another event makes a new split
+  rather than a tab over the timeline; and in the composer, `ctrl-w`
+  followed by typing "quick" deletes a word and types "quick", closing
+  nothing. A session file with one bad weight loads every other region,
+  and is renamed to `windows.json.rejected-1` before the next save. The
+  1 s timeout is tested by advancing the deterministic clock past it
+  with `BackgroundExecutor::advance_clock`. All of these exist in
+  `gpui-pre` 0.3.14 (`src/app/test_context.rs`, `src/executor.rs`).
 - **The AccountHandle fake.** GPUI's test dispatcher does not run tokio
   tasks, so views never see a real `matrix_sdk::Client`. A `FakeAccount`
   implements `AccountHandle` with scripted streams: room-list diffs,
@@ -1485,50 +2448,74 @@ the test boundary in
   focus, that `Reset` re-selects by stable ID, and that with two fake
   accounts only the focused panel's account receives typing and receipt
   commands (D11).
-- **Appearance.** The test platform's window offers
-  `simulate_appearance_change` (`src/platform/test/window.rs`). Tests
-  assert that `mode = system` follows it and that `mode = light` ignores
-  it.
+- **Appearance.** `TestWindow::simulate_appearance_change` exists in
+  `gpui-pre` 0.3.14 but cannot be reached from kyubi: `TestWindow` is
+  re-exported only `pub(crate)` (`src/platform/test.rs`), and
+  `TestAppContext::test_window` is `pub(crate)`
+  (`src/app/test_context.rs`). The test seam is therefore the split in
+  [Following the OS](#following-the-os). The core's mode function is
+  proved and unit-tested. A `#[gpui::test]` calls the workspace's
+  `on_os_appearance` directly with `WindowAppearance::Dark` and asserts
+  the global `Theme`'s mode for `mode = system` (follows) and
+  `mode = light` (ignores). The one line of glue from the
+  `observe_window_appearance` callback to that method is left to a
+  manual check on each OS or an upstream change
+  ([Q58](open-questions.md#settled-by-a-test-or-prototype)).
 - **Keymap.** The conflict checker test over defaults and every module;
   a snapshot of the generated keymap schema; round trips of user keymap
-  edits in JSONC, TOML and YAML (YAML subject to Q8).
+  edits in JSONC, TOML and YAML (YAML subject to
+  [Q8](open-questions.md#settled-by-a-test-or-prototype)); a test that
+  the snapshot of component bindings survives a reload
+  ([Q60](open-questions.md#settled-by-a-test-or-prototype)).
 - **Accessibility.** A test renders each view and asserts that every
-  element with a role has a unique ID in the frame. gpui-kit's headless
-  test support may also allow assertions on the AccessKit tree; that is
-  still to be evaluated. Screen-reader behaviour is tested by hand
-  (Q11).
-- **Rich text.** Fuzzing and property tests of the sanitizer, and golden
-  tests of representative `formatted_body` samples.
+  element with a role has a unique ID in the frame. `gpui-base` 0.11.0's
+  `test_support` module may also allow assertions on roles and labels;
+  that is still to be evaluated. Screen-reader behaviour is tested by
+  hand ([Q11](open-questions.md#settled-by-a-test-or-prototype)).
+- **Rich text.** Proofs of the core sanitizer, fuzzing of the HTML
+  parsing in `kyubi-ui`, and golden tests of representative
+  `formatted_body` samples.
 
 ## Open items
 
-Existing questions this document depends on:
+Questions this document depends on, all held in
+[open-questions.md](open-questions.md):
 
 - [Q5](open-questions.md#for-the-user): profiles per window or per
-  account affects whether `appearance.mode` and the keymap could ever
-  differ per account.
+  account, which decides whether `appearance.mode` and the keymap could
+  ever differ per account.
 - [Q8](open-questions.md#settled-by-a-test-or-prototype): lossless YAML
   editing, for the keymap editor and named layouts in YAML.
 - [Q11](open-questions.md#settled-by-a-test-or-prototype): screen
   readers and the virtualized timeline.
-
-New questions raised here (see open-questions.md):
-
-- Whether the vim-like bare-key preset or a chord-only "standard" preset
-  is the default.
-- How the per-window session file, which names `acct-id`s and room IDs,
-  is protected at rest, given that D14's keys are per account and a
-  window spans accounts.
-- Whether kyubi should read the OS high-contrast setting itself, since
-  GPUI and gpui-component do not.
-- On macOS and Linux, whether `ctrl-letter` keystrokes carry a
-  `key_char` (which would arm the 1 s timeout inside text inputs), and
-  whether `escape` during a pending sequence is dispatched after the
-  sequence is abandoned.
-- Whether `Composer > Input` overrides of `enter`, `escape`, `up` and
-  `tab`, and parenthesized predicates such as
-  `(Composer && empty) > Input`, work without breaking IME composition
-  or `Input`'s own menus.
+- [Q16](open-questions.md#for-the-user): one room-list entry per
+  (account, room) context, or one merged entry.
+- [Q17](open-questions.md#for-the-user): the vim-like preset or a
+  chord-only preset as the default.
+- [Q22](open-questions.md#for-the-user): protecting
+  `session/windows.json` and named layouts saved with contexts.
+- [Q24](open-questions.md#for-the-user): whether the centre may have no
+  panels instead of a start panel.
+- [Q43](open-questions.md#settled-by-a-test-or-prototype):
+  `ctrl-letter` and `key_char` on macOS and Linux, and `escape` during a
+  pending sequence.
+- [Q44](open-questions.md#settled-by-a-test-or-prototype): the
+  composer's `Composer > Input` overrides, parenthesized predicates and
+  IME composition.
+- [Q45](open-questions.md#settled-by-a-test-or-prototype):
+  layout-dependent keys and `alt-digit` on macOS.
+- [Q48](open-questions.md#settled-by-a-test-or-prototype): raw JSON of
+  encrypted rows for feature renderers.
+- [Q58](open-questions.md#settled-by-a-test-or-prototype): testing the
+  appearance glue.
+- [Q59](open-questions.md#settled-by-a-test-or-prototype): freeing
+  decrypted images when a panel closes.
+- [Q60](open-questions.md#settled-by-a-test-or-prototype): restoring
+  gpui-component's default bindings after `clear_key_bindings`.
+- [Q62](open-questions.md#waiting-on-upstream): OS high-contrast
+  detection.
+- [Q66](open-questions.md#waiting-on-upstream): `LiveRegion` in a pinned
+  gpui-component.
 
 ## Sources
 
@@ -1540,7 +2527,7 @@ in the text are relative to each crate's root.
 | `gpui-pre` (snapshot of `zed@f126950`) | 0.3.14 | <https://crates.io/crates/gpui-pre/0.3.14>; upstream <https://github.com/zed-industries/zed/tree/main/crates/gpui> |
 | `gpui-pre-windows` | 0.3.14 | <https://crates.io/crates/gpui-pre-windows/0.3.14>; upstream <https://github.com/zed-industries/zed/tree/main/crates/gpui_windows> |
 | `gpui-component` | 0.11.0 | <https://crates.io/crates/gpui-component/0.11.0>; upstream <https://github.com/longbridge/gpui-kit> |
-| `gpui-base` | 0.11.0 | <https://crates.io/crates/gpui-base/0.11.0> |
+| `gpui-base` | 0.11.0 (`src/input/base/state.rs` read again 2026-11-29 for `input::DeleteToPreviousWordStart`) | <https://crates.io/crates/gpui-base/0.11.0> |
 | gpui-kit `LiveRegion` (main only) | `main` at `1c59d661` | <https://github.com/longbridge/gpui-kit/blob/main/crates/component/src/live_region.rs> |
 | `accesskit` | 0.24.0 | <https://crates.io/crates/accesskit/0.24.0> |
 | `matrix-sdk-ui` | 0.20.0 | <https://github.com/matrix-org/matrix-rust-sdk/tree/matrix-sdk-ui-0.20.0/crates/matrix-sdk-ui> |
@@ -1548,3 +2535,6 @@ in the text are relative to each crate's root.
 | Matrix Client-Server API | v1.19 | <https://spec.matrix.org/v1.19/client-server-api/> |
 | WCAG | 2.2 | <https://www.w3.org/TR/WCAG22/> |
 | WAI-ARIA | 1.2 | <https://www.w3.org/TR/wai-aria-1.2/> |
+| Vim help: `windows.txt` (`:only`, `CTRL-W =`; read again 2026-11-29 for `CTRL-W CTRL-H` and `CTRL-W x`), `insert.txt` (`i_CTRL-W`, read 2026-11-29), `options.txt` (`'winfixbuf'`), `version9.txt` (patch 9.1.0147) | `master` at `6cdf6bd0`, read 2026-11-28 | <https://github.com/vim/vim/tree/6cdf6bd07e806306d1961c3e0cc40e3282c023e8/runtime/doc> |
+| NERDTree `lib/nerdtree/creator.vim` (`setlocal winfixwidth`) | `master` at `690d061b`, read 2026-11-28 | <https://github.com/preservim/nerdtree/blob/690d061b591525890f1471c6675bcb5bdc8cdff9/lib/nerdtree/creator.vim> |
+| VS Code documentation, "User interface" (side bars, panel, preview mode) | live page, read 2026-11-28 | <https://code.visualstudio.com/docs/editing/getting-started/userinterface> |

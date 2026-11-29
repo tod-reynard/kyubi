@@ -5,8 +5,9 @@ no PII in device display names, built-in optional Tor routing, and the
 rest" ([architecture.md](architecture.md#requirements)). It states what
 kyubi protects, from whom, and how. It covers network routing (including
 the `kyubi-tor` helper), the Matrix features that leak information and
-kyubi's defaults for them, isolation between local accounts, and
-protection of data at rest.
+kyubi's defaults for them, every path by which data leaves the machine
+(D16), fingerprinting, personal data carried inside sent content,
+isolation between local accounts, and protection of data at rest.
 
 Status: **design only**. Each design element is marked **decided**
 (backed by a decision record in
@@ -16,13 +17,31 @@ recommendation, open to revision before code depends on it), or **open**
 the research records [research/tor-privacy.md](research/tor-privacy.md),
 [research/matrix-sdk.md](research/matrix-sdk.md) and
 [research/gpui.md](research/gpui.md) unless another source is linked.
-"Checked" below means a source, document or specification was read.
-"Verified" keeps its glossary meaning: proved by Verus.
+The egress inventory, the review, fingerprinting and content metadata
+rest on three further records of 2026-11-28:
+[research/privacy-third-party-egress.md](research/privacy-third-party-egress.md),
+[research/privacy-fingerprinting.md](research/privacy-fingerprinting.md)
+and
+[research/privacy-content-metadata.md](research/privacy-content-metadata.md).
+Where they label a fact as a search snippet or an inference, this
+document keeps the label. "Checked" below means a source, document or
+specification was read. "Verified" keeps its glossary meaning: proved by
+Verus.
 
 Setting keys in this document are **provisional**. They use the
-`privacy.`, `network.` and `notifications.` prefixes and become final
-when [configuration.md](configuration.md)'s setting registry exists.
-Scope names and merge kinds are the glossary's.
+`privacy.`, `network.` and `notifications.` prefixes and must match
+[configuration.md](configuration.md#initial-registry-outline)'s registry
+outline. They become final when the registry is written as code. Scope
+names, merge kinds, safety orders and untrusted layers are the
+glossary's.
+
+Decisions in this document follow
+[D15](architecture.md#decision-records): anything computed over plain
+data (which network policies an account may have, whether a URL is
+accepted, when the Tor helper is restarted, what a notification says) is
+a `kyubi-core` function. The shell crates named beside each rule
+(`kyubi-net`, `kyubi-matrix`, `kyubi-ui`, `kyubi-tor`) do the I/O,
+convert inputs and carry out the answer.
 
 ## Contents
 
@@ -44,6 +63,28 @@ Scope names and merge kinds are the glossary's.
   - [Calls](#calls)
   - [Tails and Whonix](#tails-and-whonix)
 - [Matrix leak controls](#matrix-leak-controls)
+- [Egress inventory](#egress-inventory)
+  - [The egress decision](#the-egress-decision)
+  - [The inventory](#the-inventory)
+  - [Real-address leaks behind a VPN or Tor](#real-address-leaks-behind-a-vpn-or-tor)
+- [Third-party egress review](#third-party-egress-review)
+- [Fingerprinting](#fingerprinting)
+  - [HTTP headers](#http-headers)
+  - [HTTP/2 and TLS](#http2-and-tls)
+  - [OAuth client metadata](#oauth-client-metadata)
+  - [User-Agent and device display names](#user-agent-and-device-display-names)
+  - [Behaviour](#behaviour)
+  - [Content as a fingerprint](#content-as-a-fingerprint)
+  - [Linkage between local accounts](#linkage-between-local-accounts)
+- [Metadata in content](#metadata-in-content)
+  - [What the SDK does not do](#what-the-sdk-does-not-do)
+  - [Images](#images)
+  - [Video, audio, documents and archives](#video-audio-documents-and-archives)
+  - [File names, bodies and generated text](#file-names-bodies-and-generated-text)
+  - [Timezone in content](#timezone-in-content)
+  - [Pasted images](#pasted-images)
+  - [The pre-send review panel](#the-pre-send-review-panel)
+  - [Core and shell](#core-and-shell)
 - [Per-account isolation](#per-account-isolation)
 - [At rest](#at-rest)
   - [Store encryption and the keyring](#store-encryption-and-the-keyring)
@@ -71,6 +112,8 @@ Scope names and merge kinds are the glossary's.
 | Network location: the user's IP address, and the fact that they use Matrix or kyubi | Every connection kyubi makes |
 | Linkage between local accounts: the fact that two accounts belong to one person | Timing, shared circuits, shared caches, shared keys, to-device traffic between them |
 | Metadata: rooms joined, contacts, reading, typing and presence activity, timezone, device names | Homeservers; federation; local stores and config files |
+| Personal data inside sent content: image location and camera data, file names, the UI language, the local time | Attachments and generated message text, which every member of the room and, in unencrypted rooms, every server in it receives ([Metadata in content](#metadata-in-content)) |
+| A recognisable client: what distinguishes kyubi, or one kyubi install, from other clients | Headers, the TLS ClientHello, OAuth client metadata, device names, request patterns ([Fingerprinting](#fingerprinting)) |
 | Local configuration and logs | `<config>`, `<data>`, `<cache>` ([architecture.md](architecture.md#on-disk-layout)) |
 
 R4 puts several accounts in one process. That makes the linkage row a
@@ -104,10 +147,12 @@ and presence. It can also serve false data, such as forged device lists.
 **Other homeservers and federation.** Remote servers in shared rooms see
 the user's ID, profile, membership, the metadata of every event, device
 IDs and keys (which end-to-end encryption needs), public receipts,
-typing and presence. Synapse has not exposed device display names over
-federation since 1.59, but local users on the same server can still see
-them (search snippet only, in
-[research/tor-privacy.md](research/tor-privacy.md#4-matrix-specific-leaks-and-defaults)).
+typing and presence. Synapse sends device display names over federation
+only when `allow_device_name_lookup_over_federation` is set, which
+defaults to `false`, while local users who can query the user's keys see
+them (checked in Synapse `develop` source on 2026-11-28, not a release
+tag;
+[research/privacy-fingerprinting.md](research/privacy-fingerprinting.md#device-display-names)).
 
 - Defends: kyubi never contacts a remote homeserver directly. Media is
   fetched through the user's homeserver over authenticated media, so the
@@ -115,7 +160,14 @@ them (search snippet only, in
   receipts, typing and presence are off by default.
 - Does not defend: anything visible in room state or event metadata.
   Several local accounts that act in the same room at the same moment
-  can be linked by colluding servers (D11 reduces this).
+  can be linked by colluding servers (D11 reduces this). The timing of
+  fetches through the homeserver: a sender on a server they control can
+  post a unique `mxc://` URI and learn when the user's homeserver first
+  fetched it, which with `privacy.media.autoload = joined` is when the
+  user first rendered it. On a single-user homeserver that is the user's
+  read time (inferred; row 3). Joins, room previews and profile lookups
+  that the homeserver makes on the user's behalf tell remote servers the
+  homeserver and the time (row 29).
 
 **Room and space admins, who control room state.** They set the room
 name, topic and avatar, power levels, join rules, history visibility,
@@ -140,11 +192,13 @@ a space they run.
     Key sharing between the user's own accounts honours the
     `shared_history` flag (D12,
     [accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)).
-  - A space admin can add the user's room to their space. Space-scoped
-    settings therefore must not be able to loosen a privacy setting
-    ([configuration.md](configuration.md#scopes); see the open question
-    on space-scope tightening in
-    [open-questions.md](open-questions.md)).
+  - A space admin can add the user's room to their space. A space layer
+    the user has not pinned is therefore an **untrusted layer**, and so
+    is every condition block computed from room state. For a setting
+    with a **safety order**, an untrusted layer's value is combined by
+    meet, so it can make the result safer and never less safe. Only a
+    room's own table, or a space the user pinned the room to, can loosen
+    such a setting ([configuration.md](configuration.md#layer-trust)).
 - Does not defend: admins seeing who is a member, seeing public receipts
   the user opted into, redacting or kicking, or changing history
   visibility for future messages.
@@ -163,7 +217,26 @@ and the TLS stream, but not its content. Onion homeservers have no exit.
 - Does not defend: a global passive adversary correlating both ends;
   traffic analysis of message sizes and timing; the fact that the TLS
   ClientHello is that of a rustls client, which distinguishes kyubi from
-  a browser.
+  a browser but not from other Rust reqwest clients
+  ([HTTP/2 and TLS](#http2-and-tls)).
+
+**Third parties kyubi or the OS contacts.** A GIF provider, a map tile
+server, a call's media server, a CA's revocation responder, a web page
+opened from a link. Each sees the address the request came from, and
+some see what the user was doing (a search query, a location, the time a
+message was read).
+
+- Defends: kyubi contacts no third party by default. Each path is listed
+  in the [egress inventory](#egress-inventory), and the route of every
+  connection kyubi makes is decided by `kyubi-core` under the account's
+  network policy (D16; [where it is asked](#the-egress-decision)). Under
+  `tor`, `tor-external` and `proxy`, kyubi also stops the OS from
+  fetching certificate revocation data on its behalf; under `direct` the
+  OS still may (row 8,
+  [Q76](open-questions.md#settled-by-a-test-or-prototype)).
+- Does not defend: a path the user turns on reveals what its inventory
+  row says it reveals. Traffic the OS makes on its own (connectivity
+  checks, time sync, updates, cloud input features) is outside kyubi.
 
 **Other local OS users.** They share the machine but not the account.
 
@@ -189,9 +262,10 @@ and the TLS stream, but not its content. Onion homeservers have no exit.
   [below](#what-value-level-encryption-leaves-visible)); plain-text
   config files; `accounts.json`, which names homeservers; OS
   notification history; files the user saved out of kyubi; swap and
-  hibernation files. The keyring is only as strong as the login password
-  that protects it. kyubi recommends full-disk encryption and does not
-  enforce it.
+  hibernation files. Whether to encrypt the plain-text identifiers is
+  [Q22](open-questions.md#for-the-user). The keyring is only as strong
+  as the login password that protects it. kyubi recommends full-disk
+  encryption and does not enforce it.
 
 **Malware running as the user. Out of scope.** Code running with the
 user's privileges can read the unlocked keyring, attach to the process
@@ -206,7 +280,8 @@ harder. They are not defences.
 - A thief holding a running, unlocked session. That is equivalent to
   malware.
 - Compromise of kyubi's own build or dependencies. Supply-chain controls
-  are in [dependencies.md](dependencies.md), D2 and Q4.
+  are in [dependencies.md](dependencies.md), D2 and
+  [Q4](open-questions.md#settled-by-a-test-or-prototype).
 - Cameras and people looking at the screen.
 - Protocol metadata that Matrix requires servers to see.
 
@@ -225,42 +300,91 @@ and fails closed (D6, **decided**).
 |---|---|---|---|
 | `tor` | `socks5h://<user>:<pass>@127.0.0.1:<port>` to the embedded `kyubi-tor` helper | at the Tor exit | "Tor" |
 | `tor-external` | `socks5h://<user>:<pass>@<host>:<port>` to the user's Tor (system tor, Tor Browser, Tails, Whonix) | at the Tor exit | "Tor (external)" |
-| `proxy` | the user's proxy URL: `http`, `https` or `socks5h` | at the proxy | "Proxy, not anonymous" |
+| `proxy` | the proxy URL the user entered: `http`, `https` or `socks5h` | at the proxy | "Proxy, not anonymous" |
 | `direct` | no proxy; reqwest built with `.no_proxy()` | local resolver | "Direct" |
 
 Registry fields per account (provisional names): `network.policy`,
-`network.tor.external_socks` (for `tor-external`), `network.proxy.url`
-and `network.proxy.system` (for `proxy`).
+`network.tor.external_socks` (for `tor-external`) and
+`network.proxy.url` (for `proxy`).
 
-**The `no_proxy` decision (proposed).** By default reqwest adds a system
-proxy matcher that reads `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and,
-with its `system-proxy` feature, the OS settings, unless the builder
+**No implicit proxy settings (proposed).** kyubi never reads the OS's or
+the environment's proxy settings on its own. By default reqwest adds a
+matcher that reads `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` (and,
+with its `system-proxy` feature, the OS settings) unless the builder
 sets an explicit proxy or calls `no_proxy()`. matrix-sdk's own
 `HttpSettings::make_client` never calls `no_proxy()` (checked in
 [reqwest 0.13.5 source](https://docs.rs/crate/reqwest/0.13.5/source/src/async_impl/client.rs),
 lines 417 and 1423-1440;
 [research/tor-privacy.md](research/tor-privacy.md#28-other-ways-to-route-through-tor)).
-kyubi builds every `direct` client with `.no_proxy()`. A variable set by
-some other program must not silently route a "Direct" account through a
-proxy the UI does not show. A user who wants the system proxy picks
-`proxy` with `network.proxy.system = true`, and the UI then labels the
-account "System proxy, not anonymous".
+So:
+
+- `tor`, `tor-external` and `proxy` clients get exactly one explicit
+  `Proxy::all(..)`, built from the URL the user entered or the helper's
+  port. An explicit proxy replaces reqwest's environment matcher.
+- Every other client, which today means every `direct` client, calls
+  `.no_proxy()`. A variable set by some other program must not silently
+  route a "Direct" account through a proxy the UI does not show.
+- reqwest's `system-proxy` feature stays off, and cargo-deny bans it
+  ([dependencies.md](dependencies.md)). A later "use the OS proxy"
+  option would read the OS setting in kyubi's own code, show the result
+  to the user, and pass it to reqwest as an explicit `Proxy::all`. It is
+  not in the first release.
 
 **Proxy URLs are restricted (proposed).** `tor-external` accepts only
 `socks5h`. `proxy` accepts `http`, `https` and `socks5h`. `socks5` and
 `socks4` are refused because they resolve names locally ([DNS](#dns)).
+An endpoint off the machine whose hop is not encrypted gets a warning
+([DNS](#dns)).
 
 **Global switch (proposed).** `network.require_tor` (application scope,
-`tighten-only`, default `false`). When it is `true`, an account whose
-policy is `direct` or `proxy` does not start, and onboarding offers only
-`tor` and `tor-external`. It is forced to `true` when Tails or Whonix is
-detected.
+`tighten-only`, safety order `true` ⊑ `false`, default `false`). When it
+is `true`, an account whose policy is `direct` or `proxy` does not
+start, and onboarding offers only `tor` and `tor-external`. When Tails
+or Whonix is detected, `network.require_tor = true` becomes one of the
+`policy` scope's
+[derived policy values](configuration.md#derived-policy-values), which
+`kyubi-core` computes in memory and no file holds. A policy value pins
+the result, so no settings file can turn it off, and the settings UI
+shows it as managed.
 
 **Onboarding.** Onboarding asks for the policy of each new account. The
 preselected answer is `network.default_policy` (application scope,
-default `direct`, or `tor-external` when Tails or Whonix is detected).
-An account whose homeserver is a `.onion` address can only choose `tor`
-or `tor-external`.
+default `direct`). When Tails or Whonix is detected, onboarding
+preselects `tor-external` instead. An account whose homeserver is a
+`.onion` address can only choose `tor` or `tor-external`.
+
+The policy comes first and the server name second (**proposed**).
+matrix-sdk 0.20 sends the `.well-known` lookup through the HTTP client
+it was given (`homeserver_config.rs` L194-213, checked in
+[research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#findings-that-change-the-design),
+finding 6), so the `kyubi-net` client for the chosen policy must exist
+before `ClientBuilder::build()`. Discovery runs when the user submits
+the server name, never per keystroke, because each partial domain would
+contact a different host. Requests made before the account exists use a
+throwaway slot under `tor` and `tor-external`, so a failed attempt is
+not linked to the account that is later created. "Before the account
+exists" covers discovery and the whole login: OAuth client registration,
+authorization-server metadata, the token exchange, QR-login rendezvous
+and password `/login`. The `m.identity_server`, `m.tile_server` and
+`m.integrations` keys that discovery returns are never acted on
+automatically.
+
+Once the login succeeds, `kyubi-matrix` rebuilds the account's `Client`
+with a `kyubi-net` client on the account's own slot, restoring the
+session it just obtained, and the throwaway slot is removed with
+`remove_client` (**proposed**). The throwaway slot and the isolated
+slots ([The egress decision](#the-egress-decision)) are registered with
+`add_client` like an account's slot, each with its own random
+credentials, so protocol version 1 needs no extra field for them.
+
+**In the core.** Which policies an account may have, and whether it may
+start, is one `kyubi-core` function. Its inputs are plain data: the
+homeserver URL's scheme and host, the registry entry, the resolved
+`network.require_tor` and the detected environment. The same function
+accepts or refuses a proxy URL by scheme and an `http://` homeserver by
+its `.onion` host; the shell splits each URL into scheme and host with a
+URL library before the call. `kyubi-net` and the onboarding view carry
+out its answer and never re-check the rules themselves.
 
 ### The one HTTP client constructor
 
@@ -274,12 +398,43 @@ let b = reqwest::Client::builder()
     .user_agent("kyubi")                       // D7: no version, no OS
     .min_tls_version(reqwest::tls::Version::TLS_1_2)
     .referer(false)                            // reqwest's default is true
+    .redirect(redirect::Policy::custom(hop))   // every hop asks kyubi-core (proposed)
     .connect_timeout(..).read_timeout(..);     // see "Timeouts" in the pitfalls
 // tor: exactly one proxy, nothing else. tor-external uses the user's host:port.
 let b = b.proxy(reqwest::Proxy::all(format!("socks5h://{u}:{p}@127.0.0.1:{port}"))?);
-// proxy:  b.proxy(Proxy::all(user_url)?), or for the system proxy, no call at all.
+// tor, tor-external, proxy (proposed, Q76): verify against locally loaded roots,
+// so the OS never fetches revocation data outside the proxy.
+let b = b.tls_certs_only(roots);
+// proxy:  b.proxy(Proxy::all(user_url)?), with the URL the user entered.
 // direct: b.no_proxy()
 ```
+
+**Certificate verification (proposed,
+[Q76](open-questions.md#settled-by-a-test-or-prototype)).** With its
+`rustls` feature, reqwest 0.13.5 verifies certificates with
+`rustls_platform_verifier::Verifier` unless the builder calls
+`tls_certs_only(..)`; that call selects rustls's own WebPKI verifier
+over the roots it is given (checked in
+[reqwest 0.13.5 source](https://docs.rs/crate/reqwest/0.13.5/source/src/async_impl/client.rs),
+the verifier selection in `build()` and `tls_certs_only` at L1902, on
+2026-11-28). On Windows, rustls-platform-verifier 0.7.1 asks CryptoAPI
+for end-certificate revocation checking with a 10 s URL retrieval
+timeout, and its macOS code says it does not limit online revocation
+fetching (checked in
+[research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#findings-that-change-the-design),
+finding 1). The OS then fetches CRL, OCSP or AIA URLs through its own
+network stack, outside the SOCKS proxy (inferred, strongly). For a Tor
+account the CA's server would see the real address, and an OCSP request
+also names the certificate, and so the homeserver. Clients for `tor`,
+`tor-external` and `proxy` therefore call `tls_certs_only` with roots
+loaded locally, either bundled or read once from the OS store; the root
+source and its crate are chosen with Q76. Bundled roots are the
+recommendation for these policies: Windows downloads many roots on
+demand through its automatic root update, so a one-time read of the
+local store can lack the root a homeserver needs (inferred, not
+checked). The WebPKI verifier makes no network requests. Whether
+`direct` accounts should do the same, losing OS revocation and
+enterprise roots, is part of Q76.
 
 Cookies stay off: the `cookies` feature is not enabled. The client is
 passed to matrix-sdk with `ClientBuilder::http_client(..)`. That call
@@ -289,6 +444,31 @@ settings, so all of them live on the reqwest builder
 Every non-test HTTP request matrix-sdk 0.20 makes goes through that
 client: discovery, sync, media, OAuth and QR-login rendezvous. The
 research record checked this in source.
+
+**Redirects (proposed).** reqwest follows redirects inside the client,
+where neither matrix-sdk nor `kyubi-net` sees the hop. Its default
+policy is `Policy::limited(10)`, and `https_only` defaults to `false`,
+so an `https` URL that redirects to `http` is followed (checked in
+reqwest 0.13.5 `src/redirect.rs`, `Default for Policy` and the
+`https_only` check in `TowerRedirectPolicy::redirect`, and
+`src/async_impl/client.rs`, on 2026-11-29). Over Tor to a clear-web
+host, such a hop would send the request path to the exit in plain text.
+Every client therefore gets `redirect::Policy::custom` with a closure
+that converts the hop (status, next URL, previous URLs) into plain data
+and asks `kyubi-core::egress`. The core's rule:
+
+- refuse a hop from `https` to `http`, unless the next host ends in
+  `.onion` (onion homeservers use `http://`, so `https_only(true)` is
+  not an option);
+- refuse a hop to a host the client's route does not cover: on an
+  isolated slot, any other host, because that slot's credentials and
+  circuit belong to one destination;
+- refuse after 10 hops, because a custom policy replaces reqwest's own
+  limit.
+
+The closure is synchronous, which fits a core call. reqwest already
+strips `Authorization` and `Cookie` on cross-host hops
+([research/tor-privacy.md](research/tor-privacy.md#3-fail-closed-network-policy)).
 
 **Enforcement (proposed details of a decided rule).** A workspace
 `clippy.toml` lists `disallowed-methods` entries, each with `path` and
@@ -345,27 +525,35 @@ marked.
 4. An account whose homeserver is a `.onion` address can never have a
    policy other than `tor` or `tor-external`.
 5. No component other than `kyubi-net` opens a socket or resolves a
-   name. The clippy rules above enforce this for kyubi's code.
+   name. The clippy rules above enforce this for kyubi's code. D19
+   (proposed) makes one exception: the automation endpoint's listening
+   local socket, in development builds with the `automation` feature
+   only (inventory row 30). A calls module would need a second exception
+   for libwebrtc's own sockets, which no record grants yet
+   ([Calls](#calls)).
 6. **Test (proposed):** `kyubi-net`'s test
    `tor_policy_never_connects_directly` starts a fake SOCKS5 server and
    a plain TCP listener standing in for a direct destination. It sends
    requests to URLs of every shape kyubi uses: `https` and `http`, a DNS
    name, an IPv4 literal, an IPv6 literal, a `.onion` name, a
-   non-default port, a redirect to another host. It asserts that the
-   plain listener receives no connection and the SOCKS server receives
-   every one. It then stops the SOCKS server and asserts that requests
-   fail and the plain listener still sees nothing.
+   non-default port, a redirect to another host, and an `https` URL that
+   redirects to `http`. It asserts that the plain listener receives no
+   connection, the SOCKS server receives every one, and the downgrading
+   hop is refused. It then stops the SOCKS server and asserts that
+   requests fail and the plain listener still sees nothing.
 7. **Connect gate (proposed).** As a second barrier, each Tor client
    gets a `connector_layer` that refuses every connection while the
    supervisor's state for that account is not "up". reqwest 0.13.5
    applies user layers around the inner `ConnectorService`, which holds
    the proxy loop (checked in `src/connect.rs`,
    `ConnectorBuilder::build`). The gate therefore stops direct and
-   proxied connections alike. It is untested, and the
-   [restart](#restart) design depends on it. If a test shows the gate
-   cannot be built this way, the fallback is to drop every Tor account's
-   `Client` and reqwest client as soon as the helper's stdout reaches
-   EOF, and rebuild them once the new helper reports `ready`.
+   proxied connections alike. The layer is async control flow, one of
+   D15's exception classes, and holds no logic beyond reading the gate
+   state that `kyubi-core` computed (see [Restart](#restart)). It is
+   untested, and the restart design depends on it. If a test shows the
+   gate cannot be built this way, the fallback is to drop every Tor
+   account's `Client` and reqwest client as soon as the helper's stdout
+   reaches EOF, and rebuild them once the new helper reports `ready`.
 
 A dynamic proxy, `Proxy::custom` with a closure that reads the helper's
 current port, was considered and is **not** used. In reqwest 0.13.5, a
@@ -457,16 +645,27 @@ when stdout reaches EOF or the child exits.
    backoff of 1 s doubling to 60 s.
 3. It re-sends `configure` and every `add_client`.
 4. If the helper got the old port back, the accounts' reqwest clients
-   keep working, and the gates open on the first `ready` bootstrap
-   event.
+   keep working. On the first `ready` bootstrap event, each account's
+   gate opens after its own random delay, drawn independently per
+   account like the startup delay. Opening every gate on the one event
+   would bring every Tor account back in the same instant, which is the
+   cross-account timing D11 exists to prevent.
 5. If the port changed, `kyubi-matrix` rebuilds each Tor account's
    `Client` with a new `kyubi-net` client. It restores the session from
    the keyring and reopens the same store. Open panels resubscribe. D5
-   leaves this step unstated; this is the proposal.
+   leaves this step unstated; this is the proposal. The rebuilt accounts
+   start after independent random delays, as in step 4.
 6. After five exits within ten minutes, the supervisor stops retrying.
    It shows the exit status and a "Restart Tor" action. Repeated exit
    code 1 soon after bootstrap is reported as "this kyubi's Tor
    component may be out of date".
+
+The decisions in these steps are `kyubi-core`'s, not the supervisor's
+(D15): the next backoff delay, when to give up, whether to rebuild the
+clients (old port against new port), and the per-account gate state
+after each helper event. The supervisor in `kyubi-net` turns helper
+events and timestamps into plain data, calls the core, and spawns, waits
+and reconnects as told.
 
 Rebinding the old port leaves a race. Another local user who binds the
 port between the helper's death and the supervisor noticing it would
@@ -492,8 +691,8 @@ account resumes. Setting: `network.tor.dormant_when_idle` (default
 ([research/tor-privacy.md](research/tor-privacy.md#27-storage-windows-size)).
 Versions are in [dependencies.md](dependencies.md). Expect monthly arti
 releases with security fixes; an obsolete arti stops working (see
-above). Q6 tracks embedding arti in process. D5 keeps the helper
-regardless.
+above). [Q6](open-questions.md#waiting-on-upstream) tracks embedding
+arti in process. D5 keeps the helper regardless.
 
 ### The SOCKS5 subset
 
@@ -532,26 +731,50 @@ stable layer, and the subset is small enough to prove.
 - One `TorClient` means one guard set for every account. The guard
   already sees the user's address, so separate guards would add
   exposure, not unlinkability. That isolated handles share the guard set
-  is inferred and not yet checked in `tor-guardmgr` (see
-  open-questions.md).
+  is inferred, not checked in source
+  ([Q35](open-questions.md#settled-by-a-test-or-prototype)).
 - `tor-external` gives each account its own random SOCKS credentials
   too. C tor isolates streams by SOCKS authentication by default
   (`IsolateSOCKSAuth`, "On by default", checked in the
   [tor manual](https://gitlab.torproject.org/tpo/core/tor/-/raw/main/doc/man/tor.1.txt)).
   arti's own SOCKS proxy isolates by SOCKS authentication as well
   ([research/tor-privacy.md](research/tor-privacy.md#22-how-the-socks-bridge-works)).
+  The same manual says the flag can be turned off per `SocksPort` with
+  `NoIsolateSOCKSAuth`. kyubi cannot see the external tor's
+  configuration, so under `tor-external` D6's "no two accounts share a
+  circuit" holds only if that port keeps the default. The settings view
+  says so. D6 states the rule without that condition.
 - One-off destinations, such as client-side URL preview fetches if they
-  are ever enabled, get a fresh `IsolationToken` for each destination.
-  They use a slot flagged for per-destination isolation, never an
-  account's slot. `isolate_every_stream()` is not used: its docs warn
-  about cost and say it adds no privacy.
+  are ever enabled, use an **isolated slot** per (account, destination
+  host), never an account's slot (**proposed**). Each isolated slot is
+  its own reqwest client with its own random SOCKS credentials,
+  registered with the helper by `add_client` under `tor` and passed to
+  the user's Tor under `tor-external`. Separate credentials give
+  separate circuits under both policies, and a separate client shares no
+  connection pool or TLS session ticket with the account or with another
+  destination. A redirect to another host is refused on such a client
+  ([Redirects](#the-one-http-client-constructor)), because following it
+  would carry the second host's request on the first host's circuit.
+  `isolate_every_stream()` is not used: its docs warn about cost and say
+  it adds no privacy.
 - Circuits do not stop timing correlation. D11 (proposed) makes accounts
   start syncing after independent random delays
-  (`privacy.timing.startup_delay_max_secs`, default 30). Receipts and
+  (`privacy.timing.startup_delay_max_secs`, default 30), each computed
+  in `kyubi-core` from a random seed the shell supplies. Receipts and
   typing go only from the focused panel's account. No action fans out to
   several accounts at once unless the user asks, and then with jitter.
   These rules apply under every network policy, because colluding
   homeservers can correlate without Tor.
+- The same holds for every event that would bring all accounts back at
+  once, not only for startup and user actions (**proposed**): a helper
+  restart ([Restart](#restart)), resume from sleep, and a change of
+  network. After each, `kyubi-core` computes a fresh, independent delay
+  per account from a new seed, and each account reconnects after its
+  own. D11's text names only startup and user actions. Whether
+  `SyncService`'s offline mode can be used under this rule is
+  [Q72](open-questions.md#settled-by-a-test-or-prototype). Verus can
+  check how each delay is computed from its seed and bound; that the
+  seeds are independent is the shell's job and is tested, not verified.
 
 ### DNS
 
@@ -566,6 +789,16 @@ stable layer, and the subset is small enough to prove.
   user-supplied. kyubi accepts an IP literal there without a warning. A
   host name is resolved by the system resolver, and the settings view
   says so (**proposed**).
+- A `tor-external` endpoint, or a `proxy` endpoint with an `http` or
+  `socks5h` URL, that is not a loopback address gets a warning
+  (**proposed**). An `https` proxy URL encrypts the hop and gets none.
+  The hop to it is not encrypted by Tor: SOCKS5 `CONNECT` carries the
+  homeserver's host name, RFC 1929 sends the SOCKS user name and
+  password in clear, and an `http` proxy sees the `CONNECT` line and a
+  Basic `Proxy-Authorization` header. Anyone on the local network then
+  learns which homeserver each account uses (inferred from the
+  protocols). An endpoint filled in by Tails or Whonix detection is
+  exempt.
 - `socks5://` without the `h` resolves locally and is refused
   everywhere.
 - The `ToSocketAddrs`, `lookup_host` and `hickory` paths are disallowed
@@ -583,7 +816,8 @@ stable layer, and the subset is small enough to prove.
 - Such an account can only use `tor` or `tor-external`, and nothing
   falls back to the clear web (fail-closed rule 4).
 - Whether matrix-sdk discovery, the versions check and login work end to
-  end against an `http://….onion` homeserver is untested: **open, Q14**.
+  end against an `http://….onion` homeserver is untested:
+  **open, [Q14](open-questions.md#settled-by-a-test-or-prototype)**.
 - Federation between an onion homeserver and others is the server's
   concern.
 
@@ -598,51 +832,195 @@ stable layer, and the subset is small enough to prove.
   not bundle them either (**proposed**). The user supplies paths in
   `network.tor.transports` (application scope, a map from transport name
   to executable path, default empty). Which binaries could be bundled,
-  under which licences, is open (see open-questions.md).
+  under which licences, is [Q30](open-questions.md#for-the-user).
 - A `blocked()` bootstrap status links to these settings.
 
 ### Login without leaving Tor
 
 matrix-sdk sends all of its own OAuth and QR-login traffic through the
-account's client. The leak is the **system browser**: for OAuth
-(MSC3861) and legacy SSO, the authorization page opens outside Tor, from
-the user's real address and with the browser's User-Agent. MAS derives a
-device name from that User-Agent, such as "Element on Safari for macOS"
+`kyubi-net` client it was given: during login, the onboarding attempt's
+throwaway slot ([Network policies](#network-policies)). The leak is the
+**system browser**: for OAuth (MSC3861) and legacy SSO, the
+authorization page opens outside Tor, from the user's real address and
+with the browser's User-Agent. MAS derives a device name from that
+User-Agent, such as "Element on Safari for macOS"
 ([research/matrix-sdk.md](research/matrix-sdk.md#6-device-display-names-privacy)).
 
 For accounts with a Tor policy (**proposed**):
 
 1. kyubi never opens the system browser by itself. It shows the
    authorization URL with "Copy", a QR code, and the instruction to open
-   it in Tor Browser.
+   it in Tor Browser. When another local account has already logged in
+   through a browser, the view also advises "New Identity" in Tor
+   Browser first, so the two logins share no cookies or circuit
+   ([Linkage between local accounts](#linkage-between-local-accounts)).
 2. A loopback redirect may not reach kyubi from Tor Browser (untested;
-   see open-questions.md). kyubi therefore also accepts the final
-   redirect URL pasted back into the login view and passes it to
-   `OAuth::finish_login`, which takes a URL or a query string.
+   [Q36](open-questions.md#settled-by-a-test-or-prototype)). kyubi
+   therefore also accepts the final redirect URL pasted back into the
+   login view and passes it to `OAuth::finish_login`, which takes a URL
+   or a query string.
 3. **QR login** is offered first when the homeserver supports it:
    `oauth().login_with_qr_code(..)`. The user scans with a device that
    is already logged in. The rendezvous traffic goes through the
-   account's Tor client. MSC4108 is still open and MSC4388 was accepted
-   on 2026-11-18
+   onboarding attempt's throwaway slot, like the rest of the login
+   ([Network policies](#network-policies)). MSC4108 is still open and
+   MSC4388 was accepted on 2026-11-18
    ([research/matrix-sdk.md](research/matrix-sdk.md#5-authentication-verified-source)).
 4. Password login (legacy) stays available. It never leaves the client.
 5. After any OAuth login, kyubi renames the device at once (D7). Whether
-   the rename persists on MAS-backed servers is **open, Q12**.
+   the rename persists on MAS-backed servers is
+   **open, [Q12](open-questions.md#settled-by-a-test-or-prototype)**.
    `client_name` in the registered `ClientMetadata` is `kyubi`.
+6. **`ClientMetadata` never sets `logo_uri` (proposed).** MAS's consent
+   page renders `logo_uri` as an `<img src>` in the user's browser, and
+   MAS requires it to be on the `client_uri` host. A logo would make
+   every OAuth login fetch an image from kyubi's project host, from the
+   browser, outside Tor: that host would see the user's real address,
+   the time and the browser's User-Agent (checked in MAS `main` on
+   2026-11-28,
+   [research/privacy-fingerprinting.md](research/privacy-fingerprinting.md#ip-leak-oauth-logo_uri-is-fetched-by-the-system-browser-outside-tor)).
+   `policy_uri` and `tos_uri` are links the user may click, not fetches.
+   They are set only if a real policy or terms document exists on the
+   `client_uri` host. The rest of the metadata is in
+   [OAuth client metadata](#oauth-client-metadata).
 
 ### Calls
 
-MatrixRTC and LiveKit calls use WebRTC media over UDP and TURN, which
-cannot go over Tor (inferred in
-[research/tor-privacy.md](research/tor-privacy.md#3-fail-closed-network-policy)).
-For accounts with a Tor policy the calls feature module never activates
-(**proposed**). The rule uses the existing gates: the account's network
-policy contributes an in-memory value `features.calls.enabled = false`
-at `policy` scope for that account's contexts, so the module's *flag*
-gate fails. For the `proxy` policy, calls are off by default, and
-enabling them shows a warning: WebRTC does not go through an HTTP proxy,
-so peers or the media server see the user's address. The feature itself
-is in [features-and-mscs.md](features-and-mscs.md).
+No calls module exists in the first release. This section states what
+one must do if it is ever written, and it is the calls module's
+third-party egress review in advance
+([Third-party egress review](#third-party-egress-review)). Facts come
+from
+[research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#5-calls)
+unless marked.
+
+**Why calls leak the real address.** WebRTC gathers ICE candidates and
+sends them to the other side: to the peer in a legacy 1:1 call (in
+`m.call.invite` and `m.call.candidates` events, which in an unencrypted
+room every server in the room also receives), or to the SFU in a
+MatrixRTC call. There are three kinds:
+
+- *host* candidates: the machine's LAN addresses and its global IPv6
+  addresses;
+- *server-reflexive* candidates: the public address a STUN server saw;
+- *relay* candidates: the TURN server's address.
+
+RFC 8828 ([text](https://www.rfc-editor.org/rfc/rfc8828.txt)) states the
+consequences: a split-tunnel VPN reveals "the ISP public address over
+which the VPN is running", NAT reveals private addresses, and behind a
+proxy "STUN checks will bypass the proxy and reveal the public IP". An
+IPv4-only tunnel also leaves IPv6 host and server-reflexive candidates
+exposed (inferred). Tor carries only TCP streams and a limited set of
+DNS requests, and UDP over Tor (proposal 339) is accepted but not
+implemented
+([proposal 339](https://spec.torproject.org/proposals/339-udp-over-tor.html)).
+
+**Requirements on any calls module.** Requirement 1's rule is decided:
+D6 forbids any request outside the SOCKS path, and D16 forbids UDP under
+the Tor policies. Its two mechanisms and requirements 2 to 7 are
+**proposed**.
+
+1. **Never on Tor accounts.** For `tor` and `tor-external` the module is
+   inactive. Two mechanisms enforce this:
+   - The gate's *server* check includes the account's network policy, so
+     a module whose `Gate::transport` is `MediaOutsideHttp` or `Webview`
+     is inactive on these accounts
+     ([features-and-mscs.md](features-and-mscs.md)).
+   - A [derived policy value](configuration.md#derived-policy-values)
+     pins `features.calls = false` for every context of such an account.
+     No settings file can turn calls on there, and the settings UI shows
+     the toggle as managed by kyubi ("this account uses Tor") instead of
+     offering a switch that does nothing.
+
+   The egress decision also refuses UDP for these policies, whatever the
+   gate says ([The egress decision](#the-egress-decision)).
+
+2. **Relay-only ICE, fixed.** The ICE transport policy is relay, so only
+   relay candidates are signalled: no host candidates, no
+   server-reflexive candidates, and so no LAN or IPv6 address reaches
+   the peer or SFU. There is no setting for `NoHost` or `All`. The
+   module does not ship until a test shows relay-only works
+   ([Q77](open-questions.md#settled-by-a-test-or-prototype)).
+
+3. **TURN over TLS or TCP only.** kyubi supplies the ICE server list
+   itself, keeping only `turns:` URIs and `turn:` URIs with
+   `transport=tcp` from `/voip/turnServer` or the SFU. That no UDP relay
+   allocation is then made is inferred, not tested. Which URIs survive
+   is a `kyubi-core::egress` function over the parsed URI list (D15);
+   the shell parses the URIs and hands the result to libwebrtc.
+
+4. **No IPv6 or link-local gathering, and no adapter enumeration.**
+   libwebrtc's port allocator enumerates every interface unless
+   `PORTALLOCATOR_DISABLE_ADAPTER_ENUMERATION` is set, so under split
+   tunnelling the TURN operator might still see the ISP address
+   ([Q77](open-questions.md#settled-by-a-test-or-prototype)).
+
+5. **Transports through `kyubi-net`.** LiveKit's signalling WebSocket
+   and its HTTP requests (including the region fetch) go through
+   injected transports built on the account's `kyubi-net` client. The
+   OS, OS version and device model that LiveKit's signalling adds are
+   removed ([Q80](open-questions.md#waiting-on-upstream)).
+
+6. **The UI names the media server** (the SFU's homeserver, which may
+   belong to another user's server) before the user joins.
+
+7. **No webview.** Element Call is a web application, so embedding it
+   needs a webview, which has its own network stack, DNS, WebRTC,
+   cookies and fingerprint (inferred in the research record). kyubi
+   embeds no webview, so Element Call is never loaded.
+
+**What today's crates allow.** `libwebrtc` 0.4.2, as LiveKit's Rust SDK
+uses it, exposes four ICE settings: `ice_servers`,
+`continual_gathering_policy`, `ice_transport_type` (`Relay`, `NoHost` or
+`All`) and `enable_sctp_snap`. `livekit` 0.12.1 keeps a caller-set
+`Relay`, and caller-supplied `ice_servers` replace the server's list. So
+requirements 2 and 3 are possible with these crates. Requirement 4 needs
+a patched `webrtc-sys`, because the native settings for IPv6, link-local
+networks, the TCP candidate policy and adapter enumeration are not
+reachable from Rust. Requirement 5 needs `livekit` built with
+`default-features = false`, because its default `native` feature brings
+its own reqwest 0.12 client and a WebSocket that honours only
+`HTTP(S)_PROXY`. Its transport hooks are process-wide, so one injected
+transport must pick the account from the call. The OS fields need a
+patch or a fork (Q80). Whether forced relay works against LiveKit's
+built-in TURN is Q77.
+
+**Sockets `kyubi-net` cannot supply (proposed; needs a decision
+record).** LiveKit's signalling and HTTP can be injected, but its media
+cannot. libwebrtc opens the TURN and media sockets itself, and resolves
+TURN host names through its socket factory's resolver, which is system
+DNS. libwebrtc at m150 has no proxy sockets, and webrtc-sys exposes no
+`PacketSocketFactory` or resolver to replace
+([research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#findings-that-change-the-design),
+finding 3, and §5). Three rules therefore stand against any calls module
+as written:
+
+- fail-closed rule 5, that only `kyubi-net` opens sockets or resolves
+  names;
+- review item 2, under which a dependency with its own transport that
+  cannot be given one built on `kyubi-net` blocks the feature;
+- D16's requirement that the feature's requests go through `kyubi-net`
+  under the account's network policy.
+
+On `direct`, the route libwebrtc takes is the one the policy names (no
+proxy), so the leak is the local DNS lookup of the TURN host and the
+loss of the capability check per socket. The proposal is a narrow
+exception: libwebrtc's sockets on `direct` accounts only, listed as rows
+15 and 17, with the egress decision's permit required to create the peer
+connection rather than each socket. On `proxy`, media cannot follow the
+proxy at all, so offering calls there contradicts D16's requirement
+outright. That is a design change, not only the product choice Q19 asks
+about. Both need a record that amends D16 and fail-closed rule 5, as D19
+did for the automation socket. Until one exists, review item 2 blocks
+the calls module.
+
+**By network policy.**
+
+| Policy | Calls |
+|---|---|
+| `tor`, `tor-external` | Never (requirement 1) |
+| `proxy` | Off by default. Turning them on shows a warning that WebRTC does not go through the proxy, so the TURN or SFU operator sees the real address. Whether to offer them at all is [Q19](open-questions.md#for-the-user); offering them also needs the record above |
+| `direct` | Off by default. Always relay-only; the module does not ship before Q77's test shows relay-only works, and needs the libwebrtc socket exception above |
 
 ### Tails and Whonix
 
@@ -657,9 +1035,17 @@ connections. Running the embedded helper there would be Tor over Tor.
 | Tails | `/etc/amnesia/version` | `127.0.0.1:9050` | Third-party code and forum answers only; not checked against Tails documentation |
 | Any system | `TOR_SOCKS_HOST`, `TOR_SOCKS_PORT` environment variables | as given | A Tor Browser convention, inferred and not checked |
 
-When Tails or Whonix is detected:
+The environment variables in the last row are not proxy settings in the
+sense of [Network policies](#network-policies). Detection only pre-fills
+the visible endpoint field of a new `tor-external` account at
+onboarding. It never changes the route of an existing account.
 
-- `network.require_tor` is forced to `true`.
+The shell checks the marker files and variables, which is I/O, and hands
+`kyubi-core` the result as an enum. When Tails or Whonix is detected:
+
+- `network.require_tor = true` is added to the `policy` scope as a
+  [derived policy value](configuration.md#derived-policy-values)
+  ([Network policies](#network-policies)).
 - New accounts default to `tor-external` with the detected endpoint.
 - The `tor` policy is refused, because it would mean Tor over Tor.
 - Per-account random SOCKS credentials still isolate accounts (Whonix
@@ -680,7 +1066,8 @@ user of this"
 - Password login sends `initial_device_display_name("kyubi")`.
   matrix-sdk sends none unless it is set. Dehydrated devices get `kyubi`
   instead of the SDK's default "Dehydrated device".
-- After an OAuth login, kyubi calls `rename_device` at once (Q12).
+- After an OAuth login, kyubi calls `rename_device` at once
+  ([Q12](open-questions.md#settled-by-a-test-or-prototype)).
 - The setting is `privacy.device_name` (account scope, default `kyubi`).
 - The rename view offers three choices. The first is `kyubi`. The second
   is a name from the **verified generator** in `kyubi-core`, proposed as
@@ -695,12 +1082,20 @@ user of this"
   user name, compared case-insensitively over ASCII. The caller collects
   that list locally and never sends it anywhere.
 - The specifications are in [verification.md](verification.md).
+- Whether password logins should send no device name at all, and whether
+  the generator keeps its `kyubi-` prefix, is part of
+  [Q69](open-questions.md#for-the-user); see
+  [User-Agent and device display names](#user-agent-and-device-display-names).
 
 **User-Agent and headers (D7, decided).** `User-Agent: kyubi`, with no
 version and no OS. It is fixed, with no setting, because a configurable
 User-Agent becomes a fingerprint, and over Tor every kyubi user then
-sends the same one. No `Accept-Language` header is sent; that reqwest
-adds none by default is inferred. `Referer` is disabled.
+sends the same one. No `Accept-Language` header is sent: reqwest 0.13.5
+adds none by default (checked). `Referer` is disabled. Whether kyubi
+should instead send matrix-rust-sdk's default User-Agent, to blend in
+with other clients built on it, is
+[Q69](open-questions.md#for-the-user). Until it is answered, D7 holds.
+The full header set is in [HTTP headers](#http-headers).
 
 **URL previews.** The spec advises clients to "consider avoiding this
 endpoint for URLs posted in encrypted rooms".
@@ -708,11 +1103,18 @@ endpoint for URLs posted in encrypted rooms".
 - `privacy.url_previews.server` (room scope, default `false`) controls
   homeserver-generated previews through
   `/_matrix/client/v1/media/preview_url`. In encrypted rooms they are
-  never requested, whatever the setting says (fixed).
+  never requested, whatever the setting says (fixed). The decision to
+  request one is a `kyubi-core` function of the resolved setting and the
+  room's encryption state.
 - `privacy.url_previews.client_fetch` (account scope, default `false`)
   is the client fetching pages itself. It is not in the first release.
   If it is added, it goes over the account's network policy, with a
-  fresh isolation token per destination under Tor.
+  fresh isolation token per destination under Tor. It fetches only when
+  the sender asks for a preview in the composer, and the result is
+  bundled into the sent event (MSC4095), so recipients never fetch.
+  Nothing is fetched on receive: a fetch on receive would tell whoever
+  posted a unique URL when, and from which address, the user read it
+  ([research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#2-url-previews)).
 - `privacy.url_previews.render_bundled` (room scope, default `true`)
   renders previews the sender bundled into the event (MSC4095, if its
   feature module exists; see
@@ -734,13 +1136,23 @@ endpoint for URLs posted in encrypted rooms".
   `ImageSource::Image` or `Render`, never as a URL
   ([research/gpui.md](research/gpui.md#6-text-input-ime-rich-text-images-v)).
 - Matrix `formatted_body` HTML is converted by kyubi's sanitizer into
-  its own span model. A remote `<img src="https://…">` is dropped, and
-  `mxc://` images follow the autoload setting. It is never passed to
+  its own span model. An HTML parser library produces the node tree, and
+  `kyubi-core` decides what survives it
+  ([ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model)).
+  A remote `<img src="https://…">` is dropped, and `mxc://` images
+  follow the autoload setting. The HTML is never passed to
   gpui-component's HTML or Markdown renderer, which could call `img()`
   with a URL.
 - `privacy.media.autoload` (room scope, values `never`, `joined`, `all`,
   default `joined`). With `joined`, media and avatars in invites, room
   previews and the room directory wait until the user joins or clicks.
+  Whether one item loads is a `kyubi-core` function of the resolved
+  value, the account's membership and the user's click. In joined rooms,
+  loading on render tells the server that hosts a remote item roughly
+  when it was first read (see [Adversaries](#adversaries)). Whether
+  media from servers other than the account's own should load only on
+  click, at least for Tor accounts, needs a Q-number; until then the
+  default stays `joined`.
 
 **Read receipts.** Private receipts (`m.read.private`, spec v1.4:
 servers "MUST NOT send" them to others) are the default.
@@ -760,7 +1172,13 @@ first sync (signature checked on
 
 **Timezone.** The `m.tz` profile field (spec v1.16) is never published
 unless the user sets `privacy.profile.publish_timezone` (account scope,
-default `false`). kyubi never reads the OS timezone to fill it.
+`tighten-only`, default `false`). It publishes data about the user, so
+it takes the merge kind [features-and-mscs.md](features-and-mscs.md)
+requires for such settings. kyubi never reads the OS timezone to fill
+it. Whether to drop the setting and make "never published" a fixed rule,
+with a `kyubi-core` gate that refuses to write `m.tz`, is
+[Q68](open-questions.md#for-the-user). Other ways content reveals the
+timezone are in [Timezone in content](#timezone-in-content).
 
 **Identity servers.** `privacy.identity_server.url` (account scope,
 default none). The `m.identity_server` entry in `.well-known` is
@@ -780,14 +1198,54 @@ no setting to turn them on. Crash reports stay local
 widget or integration-manager module in the first release, so no setting
 exists. A future module would add `privacy.widgets.enabled` and
 `privacy.integration_manager.url`, default off. Widget state in a room
-renders as a notice that names the widget type and loads nothing.
+renders as a notice that names the widget type and loads nothing. An
+integration manager receives an OpenID token and so learns the MXID, and
+a widget or Element Call runs in a webview with its own network stack,
+DNS, WebRTC, cookies and fingerprint
+([research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#6-integration-managers-widgets-webviews),
+inferred there). kyubi embeds no webview.
+
+**Links and permalinks (proposed).** This is the confirmation policy
+that [ui-and-keyboard.md](ui-and-keyboard.md) refers to for opening
+links.
+
+- `matrix:` URIs and `https://matrix.to/#/…` links are parsed locally by
+  `kyubi-core`'s Matrix URI parser and opened in the app. matrix.to "is
+  not meant to be interpreted as an available web service"
+  ([spec v1.19 appendices](https://spec.matrix.org/v1.19/appendices/)),
+  so kyubi never fetches it. Permalinks kyubi generates are text and
+  contact nothing.
+- Any other link opens in the system browser only after a confirmation
+  that shows the full URL. The browser runs outside the account's
+  network policy and reveals the real address, the browser's fingerprint
+  and the time of the click.
+- For `tor` and `tor-external` accounts, kyubi never opens the browser.
+  The confirmation offers "Copy link" only, as for the OAuth hop
+  ([Login without leaving Tor](#login-without-leaving-tor)).
+- `magnet:` links, which the spec allows in `a href`, are copied, never
+  opened, because a torrent client's DHT exposes the address (inferred).
+- `file:` URLs and UNC paths (`\\host\share`) are never linkified. On
+  Windows, opening one can make the OS contact an attacker's host over
+  SMB and offer NTLM credentials (inferred).
+- Which action a click gets (open in the app, confirm, copy only,
+  refuse) is a `kyubi-core` function of the parsed scheme and host and
+  the account's network policy (D15). The shell parses the URL and asks
+  the OS to open it.
 
 **OS notifications.** Notification content leaves kyubi's control. On
-Windows the toast history is kept in a per-user database (inferred).
+Windows the toast payloads are kept in a per-user database,
+`wpndatabase.db` (search snippet only). WinRT's
+`ToastNotification.ExpiresOnReboot` and `ToastNotificationHistory`'s
+`Clear()` and `Remove()` exist (checked in
+[research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#12-os-side-channels)).
+kyubi marks its toasts to expire on reboot and clears its history on
+exit (**proposed**).
 
 - `notifications.content` (room scope, values `generic`, `sender`,
   `full`, default `generic`). `generic` shows "New message" and the
-  local account label, with no sender and no body.
+  local account label, with no sender and no body. Whether a
+  notification is shown, and its text, are computed in `kyubi-core`
+  (D15); the shell hands the result to the OS.
 - `notifications.images` (room scope, default `false`). Showing an
   avatar would mean writing a decrypted image file for the OS to read.
 - The OS is never handed a URL to fetch.
@@ -795,6 +1253,734 @@ Windows the toast history is kept in a per-user database (inferred).
 **Settings sync.** Off by default. Application-scope settings are never
 synced. See
 [configuration.md](configuration.md).
+
+## Egress inventory
+
+D16 (**decided**) requires that every way kyubi sends data off the
+machine is listed here, and that whether a request may leave, and by
+which route, is a `kyubi-core` decision. This section is that list. The
+rows' routes and defaults are **proposed** unless a row names the
+decision record behind it. Facts come from
+[research/privacy-third-party-egress.md](research/privacy-third-party-egress.md)
+unless another source is linked.
+
+### The egress decision
+
+Every connection that goes through a `kyubi-net` client is covered by
+one `kyubi-core` function (module name proposed: `kyubi-core::egress`).
+The shell converts the request into plain data, calls the function and
+carries out its answer. It never routes on its own judgement.
+
+**Where it is asked (proposed).** matrix-sdk calls reqwest directly, so
+`kyubi-net` never sees matrix-sdk's individual requests. The decision is
+therefore asked at three points:
+
+- **When a client is built.** `make_http_client` asks for the route of
+  the account's homeserver traffic (account slot, throwaway slot, proxy
+  or direct) and builds the client with that route and nothing else. For
+  matrix-sdk traffic the guarantee is the route: every request the
+  client makes, to whatever host, takes it. Hosts that discovery or
+  OAuth metadata name (a delegated homeserver, an issuer) get no
+  separate class decision.
+- **On every redirect hop,** through the client's
+  [redirect policy](#the-one-http-client-constructor), which sees the
+  next URL.
+- **On every request kyubi's own code makes** for a feature (previews,
+  GIFs, map tiles, policy servers), through `kyubi-net`'s request
+  functions, which ask before building or picking an isolated slot.
+
+A `connector_layer` cannot be a fourth point. reqwest 0.13.5 passes
+layers the destination as `connect::sealed::Unnameable`, whose `Uri`
+field is private to the module and has no accessor (checked in
+`src/connect.rs` on 2026-11-29), so a layer can gate connections, as
+fail-closed rule 7 does, but cannot see where they go.
+
+The function's other decisions over plain data (D15): which ICE server
+URIs a calls module keeps ([Calls](#calls)), and which isolated slot a
+destination maps to. The shell generates the slot's random credentials,
+because randomness is I/O.
+
+The function governs only connections through `kyubi-net`. Traffic made
+by the `kyubi-tor` helper, the user's Tor, libwebrtc, the browser, other
+programs or the OS is in the inventory with its own rule (rows 5 to 9,
+15, 17, 24 to 28 and 30), but it is not put to this function. The
+helper's connections to the Tor network follow D5 and D6. The OS's are
+either prevented by not delegating to it or out of scope.
+
+- **Inputs** (D16): the account's network policy, the destination class,
+  the transport (TCP or UDP), and the settings in force for the context.
+  Two more inputs are proposed: whether the request follows an explicit
+  user action, and whether the account exists yet (onboarding discovery
+  and login).
+
+- **Destination classes** (D16): the account's homeserver; another
+  homeserver reached through it; a third party; the operating system.
+
+- **Answer** (proposed): refuse, or one route:
+  - *account slot*: the account's own SOCKS credentials, under `tor` and
+    `tor-external`;
+  - *isolated slot*: a reqwest client and random SOCKS credentials of
+    its own for one (account, destination host), under `tor` and
+    `tor-external`, discarded with `remove_client` when the feature's
+    view that needed it closes
+    ([Isolation between accounts over Tor](#isolation-between-accounts-over-tor));
+  - *throwaway slot*: credentials used for one onboarding attempt
+    (discovery and login) and then discarded;
+  - *proxy*: the user's proxy, for `proxy` accounts;
+  - *direct*: no proxy, for `direct` accounts.
+
+  A route is returned as a capability token (D15). `kyubi-net` needs one
+  to build a client with that route, and one per request or hop at the
+  other two points, so no client, feature request or redirect can
+  connect without asking. For matrix-sdk traffic the token gates
+  building the client, not each connection the client then opens.
+
+Properties Verus proves:
+
+1. An account whose policy is `tor` or `tor-external` is never routed
+   directly (D16, **decided**).
+2. UDP is never allowed for those policies (D16, **decided**).
+3. No third-party destination is reached unless its setting is on for
+   that context (D16, **decided**).
+4. Under `tor` and `tor-external`, a third-party destination always gets
+   an isolated slot, never the account slot (**proposed**).
+5. A third-party destination is refused unless the request follows an
+   explicit user action (**proposed**; see
+   [the review](#third-party-egress-review), item 9).
+6. No request is answered before the account has a network policy: the
+   policy is a required input, not an optional one, so onboarding cannot
+   ask before the user has chosen (**proposed**).
+7. A redirect hop from `https` to `http` is refused unless the next host
+   ends in `.onion`, and an isolated slot never follows a hop to another
+   host (**proposed**).
+
+The properties beyond D16's three are proposals for
+[verification.md](verification.md).
+
+### The inventory
+
+Routes use the terms above. "Outside kyubi" means the traffic is made by
+another program or by the OS, so no network policy applies to it.
+Status: **D-n** is decided by that record, **P** is proposed, a Q-number
+is open.
+
+| # | Path | Destination class | Transport | What it reveals, and to whom | `tor` | `tor-external` | `proxy` | `direct` | Default | Status |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | Client-Server API after login: sync, sending, keys, profile, account data, token refresh and account-management requests to the OAuth issuer, RTC transport discovery | the account's homeserver (the OAuth issuer may be another host it names) | TCP | To the homeserver: everything in [Adversaries](#adversaries). With `direct`, the real address. With `proxy`, the proxy operator sees the homeserver's host and `User-Agent: kyubi` in each `CONNECT` ([Fingerprinting](#fingerprinting)) | account slot | account slot | proxy | direct | on | D6 |
+| 2 | Before an account exists: server discovery (`.well-known/matrix/client`, then `/versions`) and the login itself (OAuth client registration, authorization-server metadata, token exchange, QR-login rendezvous, password `/login`) | the account's homeserver (the server name's domain, the host it delegates to, and the OAuth issuer and rendezvous server it names) | TCP | To the domain owner: an address and a time, and that someone is considering this server; then the login | throwaway slot | throwaway slot | proxy | direct | on submit, after the policy is chosen ([Onboarding](#network-policies)) | P |
+| 3 | Authenticated media and avatars, including CDN redirects | the account's homeserver (and a CDN it redirects to) | TCP | Media ID and time, to the homeserver or CDN. The homeserver fetches remote media, so the remote server sees only the homeserver's address, but it learns when the homeserver first fetched each item: with autoload on, roughly when someone there first read it (inferred) | account slot | account slot | proxy | direct | `privacy.media.autoload = joined` | D6 |
+| 4 | Server-side URL previews, `/preview_url` | the account's homeserver, which then fetches the site | TCP | The URL, to the homeserver. The site sees the homeserver's address and the timing | account slot | account slot | proxy | direct | off; never in encrypted rooms | P |
+| 5 | OAuth and SSO authorization page | the operating system: the browser contacts the homeserver's authorization server | TCP, outside kyubi | The real address, the browser's User-Agent and fingerprint. With a `logo_uri`, kyubi's project host would see them too, so none is set ([Login without leaving Tor](#login-without-leaving-tor)) | never opened: copy, QR code, paste back | never opened: copy, QR code, paste back | opened in the browser after a warning that it bypasses the proxy | opened in the browser | at login | P |
+| 6 | Tor bootstrap, directory, guards, bridges, pluggable transports | a third party: the Tor network | TCP; a pluggable transport may use other protocols | The real address, to the guard or bridge, by design. That Tor is in use, unless a bridge hides it. A pluggable transport reveals what its own design does, which differs per transport: snowflake, for example, also reaches a broker through a domain front, STUN servers over UDP and volunteer WebRTC proxies, and transport binaries resolve names through the system resolver (inferred; see each transport's documentation, [Q30](open-questions.md#for-the-user)) | the `kyubi-tor` helper | the user's Tor, outside kyubi | n/a | n/a | while a `tor` account runs | D5 |
+| 7 | Resolving the proxy's host name | the operating system: the system resolver | DNS, outside the proxy | The proxy's host name, to the local resolver | n/a: the host is `127.0.0.1` | warning; an IP literal avoids it | warning; an IP literal avoids it | n/a | as entered | P |
+| 8 | Certificate revocation and AIA fetches by the platform verifier | the operating system, contacting a CA | the OS's own stack | The real address, to the CA; with OCSP, the certificate and so the homeserver | prevented: local roots, `tls_certs_only` | prevented | prevented | allowed | fixed | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
+| 9 | A link opened in the system browser | the operating system: the browser contacts a third party | outside kyubi | The real address, the browser's fingerprint, the URL and the time of the click, to the site | copy only | copy only | after a confirmation showing the full URL and warning that the browser bypasses the proxy | after a confirmation showing the full URL | per click | P |
+| 10 | Permalinks: `matrix.to` and `matrix:` | none | none | Nothing: parsed locally, never fetched ([Links and permalinks](#matrix-leak-controls)) | none | none | none | none | fixed | P |
+| 11 | Client-side URL previews or oEmbed | a third party | TCP | The address or exit, the full URL, the User-Agent and the time, to the site; oEmbed adds a second provider | isolated slot | isolated slot | proxy | direct | absent; if added, off and fetched only from the composer | P |
+| 12 | GIF search | a third party | TCP | The query, the address or exit, view and send timing, the shared app key. Giphy also asks clients for a stable per-user `customer_id` (search snippet only) | isolated slot | isolated slot | proxy | direct | absent; a picked GIF would be re-uploaded as `mxc://`, so recipients never contact the provider | P |
+| 13 | Map style and tiles, only from the homeserver's `m.tile_server` | a third party | TCP | The location shown (a high-zoom tile pins it to tens of metres, inferred) and the address or exit | isolated slot | isolated slot | proxy | direct | off; on click only; never a built-in key | P |
+| 14 | Policy server discovery, `/.well-known/matrix/policy_server` (MSC4284) | a third party: the policy server's domain. It is usually run by another homeserver, but kyubi contacts it directly, not through the account's homeserver, so it is not D16's "another homeserver reached through it" | TCP | The address or exit, and interest in a room | isolated slot | isolated slot | proxy | direct | module absent ([features-and-mscs.md](features-and-mscs.md)) | P |
+| 15 | Legacy 1:1 VoIP: TURN and peer media | a third party: the TURN operator and the peer | UDP or TCP, from libwebrtc's own sockets; the TURN host name through the system resolver | The real address, and LAN and IPv6 addresses through ICE candidates, to the peer and, in unencrypted rooms, every server in the room. Relay-only leaves only the TURN operator. The TURN host name, to the local resolver | refused | refused | off; warning ([Q19](open-questions.md#for-the-user)); needs a record amending D16 | relay-only; needs the libwebrtc socket exception ([Calls](#calls)) | module absent | P |
+| 16 | MatrixRTC signalling and region fetch (LiveKit) | a third party: the SFU operator, possibly another user's homeserver | TCP (WSS, HTTPS) | The address, the JWT identity, and the OS, OS version and device model unless patched out ([Q80](open-questions.md#waiting-on-upstream)) | refused | refused | off; warning (Q19) | injected `kyubi-net` transport | module absent | P |
+| 17 | MatrixRTC media through the SFU and TURN | a third party: the SFU or TURN operator | UDP, or TCP to TURN, from libwebrtc's own sockets; the TURN host name through the system resolver | The real address; host candidates unless relay-only. The TURN host name, to the local resolver | refused | refused | off; warning (Q19); needs a record amending D16 | relay-only, always; the module waits for [Q77](open-questions.md#settled-by-a-test-or-prototype)'s test and the libwebrtc socket exception | module absent | P |
+| 18 | Element Call in a webview | a third party | anything a browser does | Everything a browser reveals, including its own WebRTC candidates | never | never | never | never | no webview exists | P |
+| 19 | Identity server: 3PID lookup and binding | a third party | TCP | Hashed 3PIDs, the MXID, the address or exit | isolated slot | isolated slot | proxy | direct | none configured; the `.well-known` advertisement is ignored | P |
+| 20 | Push gateway | the homeserver contacts it, not kyubi | n/a | Event IDs, to the gateway | n/a | n/a | n/a | n/a | no pusher registered | P |
+| 21 | Integration managers and widgets | a third party | anything a webview does | The MXID through an OpenID token, and everything a webview reveals | never | never | never | never | never loaded | P |
+| 22 | Update checks | none | none | Nothing: kyubi has none. Updates come from OS package managers, outside kyubi | none | none | none | none | fixed | P |
+| 23 | Crash reports and analytics | none from kyubi; the OS's crash reporter may upload | none from kyubi; the OS's reporter is outside kyubi | kyubi's own reports stay local ([Crash dumps](#crash-dumps)). The OS's reporter may send a report, with redacted panic text, to its vendor: Windows Error Reporting is excluded for the current user ([Q38](open-questions.md#settled-by-a-test-or-prototype) for administrator dumps); macOS crash sharing and Linux reporters such as apport or ABRT upload when the user's OS settings allow (inferred) | none; OS reporter outside kyubi | same | same | same | fixed | P |
+| 24 | IME and on-screen keyboard cloud suggestions | the operating system, possibly its vendor's servers | outside kyubi | Possibly the text typed in the composer | outside kyubi | outside kyubi | outside kyubi | outside kyubi | unknown | [Q78](open-questions.md#settled-by-a-test-or-prototype) |
+| 25 | OS side channels: notification history, notifications forwarded to a phone (KDE Connect, GSConnect and similar; inferred), Recall snapshots, recent-documents lists, search indexing and thumbnails of saved files, Mark-of-the-Web data, clipboard history and cloud clipboard (Windows) or Universal Clipboard (macOS; inferred) | the operating system (local; cloud features may sync it) | local, or the OS vendor's sync | Message content, file names, media URLs. Copied message text is eligible for clipboard history and cloud sync unless marked, and `privacy.clipboard.mark_messages` defaults to `false` ([Clipboard](#clipboard)) | same for every policy | same | same | same | `generic` notifications; saved files get no recent-documents entry (`FOS_DONTADDTORECENT`) and a Mark-of-the-Web without `HostUrl` ([Saved files](#saved-files)); secrets always marked on the clipboard; Recall below | P |
+| 26 | OS network traffic: connectivity checks, time sync, OS updates, and launch-time reputation checks (macOS Gatekeeper's Developer ID and notarization lookups, Windows SmartScreen) | the operating system | outside kyubi | The real address, and that the machine is online. Launch-time checks can tell the OS vendor, from the real address, that kyubi and `kyubi-tor` are run, even when every account uses Tor (inferred) | not prevented | not prevented | not prevented | not prevented | n/a | out of scope |
+| 27 | A saved file processed by the OS or opened by another program: Explorer parsing a file's contents or icon, antivirus cloud lookups and sample submission (Microsoft Defender; inferred), a document that fetches remote content when opened (inferred) | the operating system, or another program contacting a third party | outside kyubi | The real address and the file, to whoever the file or the scanner contacts. On Windows, files such as `.library-ms` or `.url` with a UNC path can make Explorer authenticate to an attacker's SMB host over NTLM without being opened (CVE-2025-24054, patched; search snippets only) | outside kyubi; names sanitized, and opening warns that the program runs outside Tor | same | same | outside kyubi; names sanitized | names sanitized on save ([Saved files](#saved-files)) | P |
+| 28 | Data directories copied off the machine (inferred): Windows roaming profiles, backups (File History, Time Machine), folders synced to a cloud | the operating system or another program | outside kyubi | Whatever the copied files show at rest ([What value-level encryption leaves visible](#what-value-level-encryption-leaves-visible)): homeserver names in `accounts.json`, room IDs in settings files, arti state, encrypted stores. With `directories` 6.0.0, `ProjectDirs::data_dir` and `config_dir` are under the roaming AppData folder on Windows | same for every policy | same | same | same | `<data>` on Windows uses `data_local_dir`, which does not roam; `<config>` roams ([Saved files](#saved-files)). Keyring entries use `Local` persistence, so Credential Manager does not roam them ([Store encryption and the keyring](#store-encryption-and-the-keyring)) | P |
+| 29 | Requests the homeserver makes to other servers on the user's behalf: joining over `via` servers a link chose, room previews and `/hierarchy` of remote rooms, remote room directories, remote profile and key queries | another homeserver reached through the account's homeserver | TCP, server to server | The account's homeserver and the time, to the remote server; a link's author can choose `via` servers to learn when it was followed | account slot | account slot | proxy | direct | joins, previews and directory browsing only on the user's action; key and profile queries as the protocol needs them | P |
+| 30 | The automation endpoint (development builds only) | a local process, then possibly the agent's model provider | local socket | What the endpoint returns, redacted by default: identifiers become aliases | same for every policy | same | same | same | compiled out of release builds; off unless `KYUBI_AUTOMATION=1` on an isolated root | D19 (proposed) |
+
+Recall (row 25) honours the capture-exclusion flag. Microsoft's
+*Manage Recall* page says that with `WDA_EXCLUDEFROMCAPTURE` "the window
+content won't show up in Recall or any other screenshot application"
+(checked in the research record). With the current default of
+`privacy.screen_capture.exclude = false`, kyubi's window appears in
+Recall snapshots ([Screen capture](#screen-capture)).
+
+<a id="saved-files"></a>**Saved files and data directories (proposed).**
+The sender chooses an inbound file's name and extension, so "Save as"
+never takes them as given:
+
+- The save dialog pre-fills a name whose extension comes from the same
+  allow-list keyed by the sniffed MIME type that
+  [neutral names](#file-names-bodies-and-generated-text) use. A file
+  whose type the shell interprets (`.lnk`, `.url`, `.library-ms`,
+  `.searchConnector-ms`, and, inferred, `.scf`, `.desktop` and the like)
+  is saved with `.bin` appended. The allow-list and the renaming rule
+  are a `kyubi-core` function of the sniffed type and the offered name
+  (D15).
+- On Windows, saved files get a `Zone.Identifier` stream with `ZoneId=3`
+  and no `HostUrl`, so SmartScreen and Office Protected View still treat
+  them as downloaded, while the media URL is not written to disk
+  (inferred).
+- If kyubi offers to open a saved file with its default program, a Tor
+  account's confirmation says that the program runs outside Tor and may
+  fetch remote content.
+- On Windows, `<data>` is `ProjectDirs::data_local_dir`, not `data_dir`,
+  because `data_dir` is under the roaming AppData folder (checked in the
+  `directories` 6.0.0 source on 2026-11-29). `<config>` stays in
+  `config_dir`, which roams; settings files key rooms by room ID, which
+  is [Q22](open-questions.md#for-the-user). Backups and cloud-synced
+  folders are the user's choice and outside kyubi.
+
+### Real-address leaks behind a VPN or Tor
+
+A user who relies on a VPN or Tor to hide their address can lose it
+through paths that do not use kyubi's HTTP client. Each vector, and what
+kyubi does about it (**proposed** unless marked):
+
+| Vector | What kyubi does |
+|---|---|
+| WebRTC ICE candidates: host candidates carry LAN and global IPv6 addresses, server-reflexive candidates the public address a STUN server saw | No calls on Tor accounts (decided by D6 and D16; mechanisms proposed). Any calls module uses relay-only ICE over TURN-TLS or TCP ([Calls](#calls)). libwebrtc, as LiveKit ships it, does no mDNS obfuscation of host candidates (`GetMdnsResponder()` returns null) |
+| UDP of any kind under a Tor policy | Refused by the egress decision (D16). `kyubi-socks` rejects `UDP ASSOCIATE`. A test fails if any UDP socket opens under a Tor policy |
+| DNS sent to the local resolver | kyubi's own names resolve at the proxy (`socks5h`, [DNS](#dns)). The OS's own lookups are outside kyubi |
+| IPv6 outside an IPv4-only VPN | Under `tor`, `tor-external` and `proxy`, kyubi connects only to the configured endpoint. A `direct` account follows the OS's routing, so its connections can leave over IPv6 from the real address. kyubi does not bind `direct` clients to IPv4 in the first release |
+| Split tunnelling and per-application VPN exclusions | Not preventable from inside kyubi. The documentation says that `direct` means whatever route the OS picks |
+| Fetches delegated to the OS: certificate revocation, the browser, `ShellExecute` of a link, notification images, webviews | Never delegated without a decision: local roots for Tor and proxy accounts (Q76), copy-only links on Tor accounts, no notification images, no webview |
+| OS connectivity checks, time sync, updates | Not preventable; out of scope |
+| The VPN dropping with no kill switch | `tor`, `tor-external` and `proxy` fail closed (D6 for Tor). `direct` cannot tell that a VPN existed |
+
+## Third-party egress review
+
+A feature that contacts any host other than the account's own
+homeserver, or sends new content or metadata off the machine, passes
+this review before it is merged (D16). The author answers every item in
+the pull request, and the answers become the feature's inventory row.
+Items 1 to 5 are D16's requirements (**decided**). The rest extend them
+(**proposed**), from
+[research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#third-party-egress-review-checklist).
+
+1. **Off by default.** The feature's flag defaults to off. Its merge
+   kind is `tighten-only`, so an
+   [untrusted layer](architecture.md#glossary) such as an unpinned space
+   cannot turn it on.
+2. **Through `kyubi-net`, under the account's network policy.** No other
+   socket, resolver or HTTP client. A dependency that brings its own
+   transport is built without it and given one built on `kyubi-net` (as
+   LiveKit's signalling must be; see [Calls](#calls)), or the feature is
+   blocked. A transport that cannot be replaced, such as libwebrtc's
+   media sockets, needs a decision record that grants the exception; the
+   review cannot grant it.
+3. **Isolation over Tor.** Under `tor` and `tor-external`, the feature's
+   requests use an isolated slot: each destination host gets its own
+   credentials, circuit and reqwest client, never the account's.
+4. **What the third party learns.** The author states it: the address or
+   exit, identifiers, content, timing, and the real address behind a VPN
+   or Tor (item 7).
+5. **An inventory row.** The feature adds its row to
+   [the inventory](#the-inventory), with every column filled.
+6. **A `kyubi-core` egress decision.** The feature declares its
+   transport (`Gate::transport`,
+   [features-and-mscs.md](features-and-mscs.md)) and its destination
+   class, and its requests go through
+   [the egress decision](#the-egress-decision). A new rule the feature
+   needs is added there with its property proved, not written in the
+   feature's crate (D15).
+7. **Real-address analysis.** For each network policy, the author
+   checks:
+   - WebRTC ICE: host, server-reflexive and IPv6 candidates, and that
+     relay-only is enforced;
+   - UDP: never under a Tor policy;
+   - DNS: no local resolution on a Tor or proxy path;
+   - IPv6 outside an IPv4-only VPN, and split tunnels;
+   - anything the OS does on the feature's behalf (revocation checks,
+     opening the browser, connectivity checks).
+8. **No delegation to the OS.** Nothing is handed to the OS or another
+   program to fetch: no revocation fetching on Tor or proxy paths, no
+   browser opens outside the link policy, no `ShellExecute` of fetched
+   URLs, no notification images, no webviews.
+9. **Trigger.** A third-party request happens only on an explicit user
+   action. None on receive, render, hover or prefetch, because a sender
+   could trigger those.
+10. **Ordering.** No request leaves before the account's network policy
+    exists, including requests made during onboarding.
+11. **Dependency socket audit.** `cargo tree` and a source search for a
+    second reqwest version, tungstenite, `TcpStream`, `UdpSocket`,
+    readers of `HTTP_PROXY`, and DNS resolvers.
+12. **Fingerprint.** User-Agent per D7; no `Referer`, cookies,
+    `Accept-Language` or OS fields; no identifier stable across sessions
+    or installs, and no shared API key unless the UI discloses it
+    ([Fingerprinting](#fingerprinting)).
+13. **Content and metadata.** Anything the feature sends follows
+    [Metadata in content](#metadata-in-content): no EXIF, no local file
+    names, no UI-language text, no local times.
+14. **Linkage.** No cache, connection or identifier shared across local
+    accounts. D11's timing rules apply.
+15. **Local artefacts.** Notifications, recent-file lists, thumbnails,
+    indexes and Mark-of-the-Web data the feature causes.
+16. **Disclosure.** The UI names the destination before the first
+    request.
+17. **Tests.** `tor_policy_never_connects_directly`
+    ([Fail-closed rules](#fail-closed-rules)) is extended to the
+    feature, and a test fails if any UDP socket opens under a Tor
+    policy.
+
+D16 says that over Tor "each request gets its own isolation token". This
+document proposes isolation per destination host instead, as the
+[Tor isolation rules](#isolation-between-accounts-over-tor) describe.
+What per-destination isolation gives up is that one host can link an
+account's requests to it while the slot lives, through the shared
+circuit, connection pool and TLS session tickets. Separating those would
+take a fresh client and circuit per request, and arti's docs warn that
+isolating every stream costs and adds no privacy. D16 is accepted, so
+the per-destination reading is **proposed** until a record supersedes
+D16's wording. No feature that needs an isolated slot is in the first
+release, so nothing depends on the difference yet.
+
+## Fingerprinting
+
+A fingerprint is anything that lets an observer tell kyubi from other
+clients, or one kyubi install or account from another. Each signal
+reaches different observers, so each gets its own decision. Facts come
+from
+[research/privacy-fingerprinting.md](research/privacy-fingerprinting.md)
+unless another source is linked. That record read upstream source on
+2026-11-28 and used Thumbprint's controlled captures.
+
+| Signal | Who sees it |
+|---|---|
+| HTTP headers, HTTP/2 settings | The homeserver, and a CDN it redirects to. Not a Tor exit or a network observer, because TLS hides them |
+| `User-Agent` and destination host in the proxy tunnel | Under `proxy` with an `http` or `https` proxy URL, the proxy operator: reqwest 0.13.5 adds the client's User-Agent to every `CONNECT` request (checked in `src/connect.rs`, the tunnel setup in `ConnectorService::connect_via_proxy`, on 2026-11-29). With an `http` proxy URL, also every network observer between the machine and the proxy, who sees the `CONNECT` line, the User-Agent and a Basic `Proxy-Authorization` header in clear ([DNS](#dns)) |
+| Content shape: neutral file names (`image.jpg`), the fixed `Voice message` body, the 2048 px cap, the JPEG encoder's quantization tables, thumbnail sizes, the HTML the composer generates | Every member of the room, and every server in an unencrypted room ([Content as a fingerprint](#content-as-a-fingerprint)) |
+| TLS ClientHello | The homeserver, a network observer on `direct` and `proxy`, and the Tor exit for clear-web homeservers. Onion homeservers have no exit |
+| OAuth client metadata | The authorization server's operator and admin views |
+| User-Agent | Homeserver and MAS operators, where it is an indexed column (Synapse's `last_seen_user_agent`, MAS's session `user_agent`) |
+| Device display name | Every local user on the same Synapse who can query the user's keys; remote users only if the server opts in |
+| Request patterns | The homeserver |
+
+### HTTP headers
+
+What kyubi's requests carry (checked in source; **decided** where D7
+covers it, otherwise **proposed**):
+
+- reqwest 0.13.5's `ClientBuilder::new()` inserts exactly one default
+  header, `Accept: */*`. It sets no User-Agent, `Accept-Language` or
+  `Cookie` of its own. kyubi sets `User-Agent` (D7) and disables
+  `Referer`.
+- matrix-sdk 0.20 adds `Authorization: Bearer …`, `Content-Type` on
+  requests with a body, and `Content-Length` on streamed uploads.
+  Nothing else.
+- `Accept-Encoding` depends on which decompression features reqwest is
+  compiled with. matrix-sdk 0.20 enables `gzip`, so the header is
+  `gzip`. If any crate in the graph turns on reqwest's `brotli`,
+  `deflate` or `zstd` feature, Cargo's feature unification silently
+  changes it to `gzip,br`, `gzip,deflate,br` or `zstd,gzip,deflate,br`
+  (tower-http 0.6.11's table). kyubi keeps it at `gzip`. A
+  `cargo tree -e features -i reqwest` assertion in CI fails if the
+  feature set changes.
+- Header order is the same for every matrix-sdk-on-reqwest client
+  (inferred).
+
+### HTTP/2 and TLS
+
+**HTTP/2.** reqwest offers ALPN `h2, http/1.1`, and hyper 1.11's
+defaults produce the Akamai HTTP/2 fingerprint
+`2:0;4:2097152;5:16384;6:16384|5177345|0|m,s,a,p`, measured for reqwest
+0.11 to 0.13 alike. Every Rust hyper client shares it, and it is unlike
+any browser. kyubi leaves every `http2_*` builder option at its default
+and never calls `http1_title_case_headers` (**proposed**): changing them
+would move kyubi out of the hyper population into one of its own.
+
+**TLS.** matrix-sdk 0.20 resolves rustls 0.23.46 with the aws-lc-rs
+provider. Its ClientHello offers 10 cipher suites and 11 extensions, no
+GREASE and no certificate compression, and randomizes the extension
+order. Its JA4 fingerprint, which sorts extensions, is
+`t13d1011h2_61a7ad8aa9b6_0d308c48d2a3`: computed from source, and
+matching Thumbprint's capture of reqwest 0.13.5. Public reports show the
+same value for plain reqwest clients and for OpenAI's Codex CLI (search
+snippets only).
+
+What kyubi can and cannot change:
+
+- **Cannot:** look like a browser. The ClientHello is a library
+  client's, and only a different TLS stack could change that. kyubi does
+  not try. To an observer it is "some Rust reqwest client with recent
+  rustls" (inferred).
+- **Cannot:** keep the JA4 fixed across rustls releases. It changes as
+  rustls adds signature schemes; the ML-DSA ones are recent.
+- **Can, and does (proposed):** stay in the largest population by using
+  the aws-lc-rs provider. `ring` has its own fingerprint, no
+  post-quantum key exchange, and no Matrix clients in its population.
+- **Can, and must decide (proposed):** rustls's `prefer-post-quantum`
+  feature. It is among rustls's default features, but reqwest,
+  hyper-rustls, tokio-rustls, rustls-platform-verifier and matrix-sdk
+  all depend on rustls with `default-features = false`, so a plain graph
+  lacks it, and any crate in kyubi's graph that depends on rustls with
+  default features turns it on silently. With it, the key shares lead
+  with X25519MLKEM768, and the HelloRetryRequest round trip that the
+  default order likely causes (inferred) is avoided, which matters over
+  Tor. JA4 stays the same. The recommendation is to enable it explicitly
+  and record the decision, so it is not an accident of feature
+  unification. The `tor/` workspace's rustls already uses its default
+  features ([dependencies.md](dependencies.md)).
+- **Certificate verification does not change the ClientHello.** The
+  platform verifier reports the provider's signature schemes on every
+  OS, so the OS does not leak through `signature_algorithms`. That the
+  WebPKI verifier, which `tls_certs_only` selects for Tor and proxy
+  accounts, reports the same list is inferred; the golden test below
+  checks it under each policy.
+- **Open:** whether the extension order is seeded per connection or per
+  client configuration. If per configuration, one account's
+  reconnections could be linked across Tor circuits
+  ([Q79](open-questions.md#settled-by-a-test-or-prototype)).
+
+**Test (proposed).** A `kyubi-net` test captures the ClientHello and the
+request headers against a local server, under each network policy, and
+compares them with golden values: the JA4 above (or the value chosen
+with `prefer-post-quantum`), the Akamai fingerprint above, the header
+names `authorization`, `content-type`, `accept`, `user-agent` and
+`accept-encoding`, and `accept-encoding: gzip`.
+`cargo tree -e features -i rustls` and `-i reqwest` assertions fail on
+unexpected features.
+
+### OAuth client metadata
+
+kyubi registers byte-identical client metadata from every install and
+every account (**proposed**): `application_type: native`,
+`client_name: "kyubi"`, one fixed `client_uri` on a host the project
+controls, the loopback redirect `http://127.0.0.1/callback` with no
+port, no `logo_uri`
+([Login without leaving Tor](#login-without-leaving-tor)), no localized
+variants, and no `tos_uri` or `policy_uri` unless a real document exists
+on the `client_uri` host.
+
+MAS reuses an existing `client_id` when a public client registers a
+byte-identical body (checked in MAS `main`). Identical metadata
+therefore gives all kyubi users one `client_id` per MAS server, which
+hides each user among the others. Any per-install variation, such as a
+random redirect path or a localized field, would give each install its
+own `client_id` and so link the accounts of one install. Which host
+serves `client_uri` depends on the project having a domain
+([Q18](open-questions.md#for-the-user)). Whether the loopback redirect
+works from Tor Browser is
+[Q36](open-questions.md#settled-by-a-test-or-prototype).
+
+### User-Agent and device display names
+
+D7 (**decided**) sets both to `kyubi`. The fingerprinting research
+argues for a change, which is [Q69](open-questions.md#for-the-user).
+Until the user answers it, D7 stands. An answer in favour of the change
+would supersede D7 with a new record.
+
+| | Honest-minimal: `kyubi` (D7) | Blend in: matrix-rust-sdk defaults |
+|---|---|---|
+| User-Agent | `kyubi`. It names the client to homeserver and MAS operators, where it is a searchable column, and lets admins support kyubi users | `matrix-rust-sdk`, the SDK's default when it builds its own client. Robrix, probably Fractal, and bots share it. Element X, the largest matrix-rust-sdk population, sends its own User-Agent, and no count of bare-SDK sessions exists, so the gain is small and unmeasured |
+| Device display name at password login | `kyubi`. Any local user on the same Synapse who queries keys can see that two accounts both run kyubi | None. Synapse stores NULL and shows nothing. NULL is reachable only at login: no later rename restores it, and `""` is stored and returned to key queries, which makes it distinctive |
+| Device name after OAuth | Renamed to `kyubi` at once, removing the browser and OS MAS derived ([Q12](open-questions.md#settled-by-a-test-or-prototype)) | The same: MAS always assigns a name, and kyubi can only overwrite it |
+| Generated names | `kyubi-<word>-<word>` labels the device as kyubi's | Drop the prefix; words from kyubi's published lists stay recognisable |
+
+Some facts hold either way. Both values are identical across a user's
+accounts, so neither adds linkage between them. On MAS servers
+(matrix.org among them since 2025-04-07, search snippet only),
+`client_name` and `client_uri` label the session as kyubi to admins
+anyway. kyubi's request patterns can identify it too
+([Behaviour](#behaviour)). Neither value is configurable, because two
+values would split kyubi users into two smaller groups.
+
+### Behaviour
+
+- **Sync shape.** matrix-sdk-ui 0.20's `RoomListService` uses the
+  connection ID `room-list`, a list named `all_rooms` starting at range
+  0-19, a timeline limit of 1 and a fixed set of required state. Other
+  matrix-rust-sdk clients send the same shapes, which change between SDK
+  releases, so the shape reveals roughly which SDK version is in use
+  whatever the User-Agent says. kyubi does not alter them.
+- **Privacy defaults.** Private receipts only, no typing notices,
+  offline presence, no pusher and per-account startup jitter make kyubi
+  stand out to an operator as a combination. They stay, because they
+  protect real metadata. They also mean that blending in through the
+  User-Agent is partial at best.
+- **Receipts and typing** go only from the focused panel's account
+  (D11).
+- **Startup.** Each account starts syncing after its own random delay,
+  computed in `kyubi-core` from a seed the shell supplies (D11,
+  `privacy.timing.startup_delay_max_secs`). Whether `SyncService`'s
+  offline mode, which brings every account back within about a second,
+  defeats this is
+  [Q72](open-questions.md#settled-by-a-test-or-prototype).
+- **Daily rhythm**, when the user is active, is out of scope. D11's
+  jitter does not hide it.
+
+### Content as a fingerprint
+
+What kyubi sends has a shape, and the shape reaches every member of the
+room and, in an unencrypted room, every server in it. Neutral file
+names, the fixed `Voice message` body, the 2048 px cap, the encoder's
+quantization tables, thumbnail sizes and the HTML the composer generates
+together mark a sender as a kyubi user, including a pseudonymous account
+used only over Tor (inferred). This is the trade-off of
+[Metadata in content](#metadata-in-content): the per-device traces it
+removes are worth more than the client marker it adds, because the
+marker names a program while the traces name a person, a place or a
+time. Where another widely used client already produces a value, kyubi
+prefers that value to one of its own (**proposed**); Element Web's voice
+messages, for example, already use a fixed English body. Which values
+match other clients has not been checked.
+
+### Linkage between local accounts
+
+What could tie two of the user's accounts together, and what keeps them
+apart:
+
+- **Network address.** Two `direct` accounts share the machine's
+  address, so their homeservers can link them. Only separate Tor
+  circuits (D6) or separate proxies prevent that.
+- **Client fingerprint.** Identical headers, TLS and User-Agent across
+  accounts show nothing beyond "both are kyubi users". Per-account
+  variation would be worse, because it would create identifiers.
+- **Per-install identifiers.** None are sent. OAuth metadata is
+  byte-identical, the device-name generator draws fresh random words,
+  and there is no install ID.
+- **Connections.** Each account has its own reqwest client, connection
+  pool and TLS session cache
+  ([Per-account isolation](#per-account-isolation)), so no session
+  ticket is shared.
+- **Timing.** D11: independent start delays and no fan-out.
+- **The browser login hop.** Two accounts logged in through the same
+  browser share its cookies with an authorization server they both use,
+  and on `direct` they share its fingerprint and address. In Tor
+  Browser, one first-party domain keeps its circuit and cookies until
+  "New Identity" (inferred). The Tor login view therefore advises "New
+  Identity" between two accounts' logins
+  ([Login without leaving Tor](#login-without-leaving-tor)).
+- **Content.** A file sent from both accounts carries the same bytes.
+  Neutral file names and stripped metadata
+  ([Metadata in content](#metadata-in-content)) remove the per-device
+  traces, not the content.
+
+## Metadata in content
+
+Data also leaves inside what kyubi *sends*: EXIF location in a photo, a
+local file name, fallback text in the UI's language, a time that shows
+the timezone. D16's review covers it. Every member of the room receives
+it, and in an unencrypted room every server in the room does too. Facts
+come from
+[research/privacy-content-metadata.md](research/privacy-content-metadata.md)
+unless another source is linked. Every rule in this section is
+**proposed**.
+
+The rules cover every upload path, not only message attachments. Profile
+avatars, room and space avatars, image-pack images and stickers are
+public or room-wide, so a phone photo used as an avatar would otherwise
+publish its EXIF location. Each takes the same processing step and needs
+the same send permit ([Core and shell](#core-and-shell)).
+
+Location sharing has its own leak: the precision of the `geo:` URI, and
+for live location the cadence of the beacon updates. Whether kyubi
+rounds the coordinates by default, and to what, needs a Q-number; the
+research record raised it
+([research/privacy-content-metadata.md](research/privacy-content-metadata.md#open-questions)).
+
+### What the SDK does not do
+
+matrix-sdk 0.20 does no media processing: no metadata stripping,
+resizing, re-encoding, blurhash or waveform generation. Its attachment
+types are plain data, and the caller supplies the thumbnail and
+blurhash. The SDK issue asking for EXIF stripping is open (search
+snippet only). Every protection here is kyubi's.
+
+- In matrix-sdk-ui, `AttachmentSource::File(PathBuf)` takes the name
+  from the path. kyubi only ever builds `AttachmentSource::Data`, with
+  bytes and a name the processing step produced. A path-based source
+  would skip both the file-name policy and the stripping. Clippy's
+  `disallowed-methods` cannot ban constructing an enum variant, so a
+  wrapper API in kyubi and code review enforce this.
+- The send queue logs the file name with `debug!`, so an original name
+  the user chose to keep reaches the SDK's debug log. kyubi's redactor
+  does not cover file names. Neutral names make this harmless.
+
+### Images
+
+What leaks: EXIF GPS, camera make and model, body and lens serial
+numbers, owner name, unique image ID, software, and the timezone offset
+(`OffsetTime*`); the embedded IFD1 thumbnail, which may show the image
+before a crop; XMP, IPTC and ICC profiles; PNG text chunks, `eXIf`,
+`tIME` and `pHYs`; WebP `EXIF`, `XMP` and `ICCP` chunks; HEIC and AVIF
+Exif and XMP items; data appended after a JPEG's end marker (MPF images,
+Android motion-photo video); and the pixel dimensions, which suggest the
+sensor.
+
+**Default: re-encode.** With `privacy.attachments.strip` on, as it is by
+default, each image goes through this pipeline:
+
+1. Sniff the type from the bytes, never from the extension.
+2. Decode with the `image` crate, with `Limits` set.
+3. Apply the orientation. `image` does not apply it on its own: read
+   `ImageDecoder::orientation()` and call
+   `DynamicImage::apply_orientation`.
+4. Convert an embedded ICC profile to sRGB with `moxcms`, and drop the
+   profile.
+5. Downscale to a long edge of `privacy.attachments.max_dimension` (2048
+   px), unless the user picks original quality.
+6. Encode JPEG, or PNG when the image has alpha. `DynamicImage` carries
+   no metadata, and `image`'s encoders write ICC or EXIF only when told
+   to, so the output has none. Lossy WebP input becomes JPEG, because
+   `image`'s WebP encoder is lossless only.
+7. Re-parse the output with a parser independent of the writer
+   (`kamadak-exif`, or `nom-exif` once its licence is checked), and
+   build an inventory of what remains.
+8. Issue the send permit only if that inventory is empty
+   ([Core and shell](#core-and-shell)).
+
+Thumbnails and blurhashes are always computed from the processed,
+oriented sRGB pixels, never from the embedded EXIF thumbnail.
+
+**Original quality** (`privacy.attachments.original_quality`) keeps the
+encoded image and removes metadata by allow-list, never by deny-list,
+using `img-parts` (JPEG, PNG and WebP only):
+
+- JPEG: keep the coding segments and APP14 "Adobe"; drop APP0 to APP13,
+  APP15 and comments; truncate after the first end-of-image marker,
+  because `img-parts` keeps everything after it.
+- PNG: keep the image, palette, transparency, colour and animation
+  chunks; drop text chunks, `eXIf`, `tIME`, `iCCP` and `pHYs`.
+- WebP: keep the image, alpha and animation chunks; drop `EXIF`, `XMP`
+  and `ICCP`, and rewrite the `VP8X` flags in kyubi's own code.
+- Orientation: a segment edit cannot rotate, so kyubi inserts a
+  synthetic EXIF block holding only `Orientation`, one of eight constant
+  byte strings.
+
+`little_exif` is not used: its docs say unsupported types panic.
+
+**Animated images.** For GIF, a small block filter of kyubi's own keeps
+the loop extension and drops comment and other application extensions,
+because re-encoding through `image` would re-quantize the palette. APNG
+and animated WebP use the allow-lists above, because `image` cannot
+encode them.
+
+**HEIC and AVIF.** `image` has no HEIC decoder, and AVIF decoding needs
+a C library. kyubi offers to convert the image to JPEG through an
+optional decoder, or to send it as a file after a warning. The decoder,
+if any, is not chosen yet.
+
+The fixed quantization tables of kyubi's encoder mark images as sent
+from kyubi, as Signal's and Element's re-encoders do (inferred). That is
+accepted.
+
+### Video, audio, documents and archives
+
+- **Video.** QuickTime and MP4 files carry GPS coordinates, make, model,
+  software, creation dates and encoder strings. No pure-Rust stripper
+  that works end to end was found. kyubi reads the metadata with
+  `nom-exif` and sends a video unmodified only after the user confirms
+  it in the review panel, which lists what was found
+  (`privacy.attachments.unstrippable = ask`).
+- **ffmpeg** (optional, `privacy.attachments.ffmpeg_path`, default none)
+  is itself a network client: "All protocols are allowed by default",
+  and a crafted video can be probed as a playlist that fetches URLs. A
+  process outside `kyubi-net` would break architecture boundary 3 and,
+  for Tor accounts, D6. If configured, it runs with input on stdin,
+  `-protocol_whitelist pipe`, `-format_whitelist mov,mp4`,
+  `-map_metadata -1`, `-map_chapters -1`, `-c copy` and
+  `-fflags +bitexact`, and its output is re-checked with kyubi's own
+  parser. It is not offered to `tor` and `tor-external` accounts until a
+  test shows the whitelist holds against crafted input, or ffmpeg runs
+  without network access. It needs its own inventory row before it
+  ships.
+- **Audio.** `lofty` removes ID3, APE, Vorbis comments, MP4 `ilst`, RIFF
+  INFO and AIFF text tags. MP4 `udta` and the Vorbis vendor string may
+  survive (inferred), so the panel lists what remains. kyubi records
+  voice messages itself, with no tags, a fixed vendor string, the name
+  `voice-message.ogg` and the body `Voice message`.
+- **Documents and archives** are detected and warned about, never
+  rewritten. A PDF's Info dictionary and XMP name authors and tools and
+  carry dates with UTC offsets, and incremental updates keep earlier
+  revisions (inferred). Office files name creators and editors. ZIP
+  entries carry MS-DOS local times beside UTC extended timestamps, which
+  together give the timezone, and the Info-ZIP `0x7875` field carries
+  the UID and GID. `lopdf` and `zip` read them for the panel.
+
+### File names, bodies and generated text
+
+Original file names leak local times (`IMG_20261128_143012.jpg`), the UI
+language ("Bildschirmfoto"), usage counters (`DSC_0412`) and the app a
+file came from.
+
+- **Neutral names.** By default the outbound name comes from the
+  processed type alone: `image.jpg`, `image.png`, `video.mp4`,
+  `audio.ogg`, `voice-message.ogg`, or `file.<ext>`, with the extension
+  from a fixed allow-list keyed by the sniffed MIME type and `file.bin`
+  as the fallback. "Keep original name" is a per-send toggle plus
+  `privacy.attachments.keep_filenames`.
+- **`body` and `filename`.** The spec requires `body` in media events,
+  so an empty body is not an option. With a caption, `body` is the
+  caption and `filename` the neutral name. Without one, `body` is the
+  neutral name.
+- **Generated text in a fixed language.** Every string kyubi generates
+  for others to read (voice-message and location fallbacks, poll
+  fallbacks, `location attachment`) is a fixed English constant from one
+  table in `kyubi-core`, whatever the UI language. Element Web's voice
+  messages and matrix-js-sdk's location fallback do the same.
+
+### Timezone in content
+
+- `m.tz` in the profile is off by default. Whether it becomes a fixed
+  "never" is [Q68](open-questions.md#for-the-user).
+- EXIF `OffsetTime*` is removed by the image pipeline. Video creation
+  dates are listed in the panel.
+- Local times in file names are removed by neutral names.
+- ZIP and PDF dates are listed in the panel.
+- Generated text never contains a locale-formatted date. Where a time is
+  unavoidable it is UTC ISO 8601.
+- A future "send later" feature built on delayed events (MSC4140, merged
+  as an MSC with its spec PR pending, search snippet only) takes
+  relative delays with jitter, because a message that leaves at 09:00
+  local time shows the timezone.
+
+### Pasted images
+
+GPUI's clipboard entries are strings, images (format, bytes, ID) and
+external paths (checked in the
+[gpui-pre 0.3.14 docs](https://docs.rs/gpui-pre/0.3.14/gpui/enum.ClipboardEntry.html)
+by the research record). Pasted image bytes may be the source app's
+original file with all its metadata, so they take the full pipeline.
+Pasted paths are read as bytes and follow the file-name policy. Neither
+becomes `AttachmentSource::File`.
+
+### The pre-send review panel
+
+Opening an attachment runs the processing step and shows a panel before
+anything is uploaded (`privacy.attachments.review`, default `always`).
+For each attachment it shows:
+
+- the sending account, and whether the room is encrypted (if it is not,
+  the homeserver and federation see the media);
+- the outbound file name, `body`, MIME type, dimensions, size and
+  duration;
+- the generated thumbnail and blurhash;
+- what was removed, and what remains that kyubi cannot remove.
+
+Every element is reachable from the keyboard. Confirming sends. One key
+toggles original quality and another keeps the name. An item that is not
+clean needs its own explicit confirmation, or is refused when
+`privacy.attachments.unstrippable` is `refuse`.
+
+### Core and shell
+
+Under D15 the decisions are `kyubi-core` functions over a plain-data
+inventory, and the shell does the parsing and the byte work. The
+[crate map](architecture.md#crate-map) does not yet say which shell
+crate owns attachment processing.
+
+| Decision in `kyubi-core` | Shell work and its crates |
+|---|---|
+| What to do with an attachment (strip, re-encode, ask, refuse), from the inventory of segments and tags and the resolved settings | Parsing formats into that inventory: `img-parts`, `kamadak-exif` or `nom-exif`, `lofty`, `lopdf`, `zip` |
+| Which segments and chunks to keep: the allow-list | Splicing bytes, truncating after the end marker, rewriting `VP8X` |
+| The neutral name. Proof: every output is in the finite set of stems times extensions, uses only `[a-z.-]`, and takes no input from the original name (the device-name proof pattern) | Sniffing the MIME type |
+| `body` and `filename`, from the caption, the keep-name flag, the neutral name and the original name | Building `AttachmentSource::Data` and `AttachmentConfig` |
+| Generated fallback text. Proof: the output is a table constant joined with user-supplied fields only | Rendering the review panel (`kyubi-ui`) |
+| The orientation transform, and the eight synthetic EXIF byte strings | Decoding, resizing, colour conversion and encoding (`image`, `moxcms`); blurhash (`blurhash`) |
+| The **send permit**: a capability token issued only when the independently re-parsed inventory is clean, or the user explicitly confirmed an item that is not | Running ffmpeg; reading the clipboard |
+| The `m.tz` write gate, if Q68 makes the rule fixed | Profile API calls |
+
+The proofs belong in [verification.md](verification.md).
 
 ## Per-account isolation
 
@@ -811,7 +1997,7 @@ everything below, and nothing on this list is shared between accounts
 | Media | Its own cache under `<data>/accounts/<acct-id>/media/`, and its own GPUI `ImageCache` entity. Cache keys are (account, mxc). No image is shared across accounts, even when two accounts see the same `mxc://` URI |
 | Logs | A tracing span field carrying the `acct-id`. Log files, if enabled, are separate per account |
 | Timing | An independent random start delay; receipts and typing only from the focused account; no fan-out (D11, proposed) |
-| Keys between accounts | Off by default and in-process only (D12; [accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)). Q9 covers whether imported keys reach the other account's server-side backup and link the accounts |
+| Keys between accounts | Off by default and local only, never over Matrix. With matrix-sdk 0.20 the copy goes through an encrypted export file in an owner-only directory, deleted after import (D12, [Q15](open-questions.md#waiting-on-upstream); [accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)). Imported sessions are uploaded to the target account's server-side backup whenever its backups are enabled, so its homeserver learns session IDs the source's homeserver also holds. That was read from source and is untested; how to suppress it is [Q9](open-questions.md#settled-by-a-test-or-prototype) |
 | Sending | The composer header always shows which account sends ([architecture.md](architecture.md#data-flow)), so a message is not sent from the wrong identity |
 
 ## At rest
@@ -847,12 +2033,12 @@ show these names, so no MXID, homeserver or label appears in them.
 
 **Session.** matrix-sdk does not persist access or refresh tokens
 itself. kyubi serializes the `MatrixSession`, or the `OAuthSession`
-(serializable since 0.20), into the `session` entry. The spine puts the
-session in the keyring. A serialized OAuth session may exceed Windows'
-2,560-byte limit. Whether it does, and whether the store crate handles a
-larger secret, is open (see open-questions.md). If it does not fit, the
-proposed fallback keeps only the key in the keyring and writes the
-session encrypted under it to `<data>/accounts/<acct-id>/session.enc`.
+(serializable since 0.20), into the `session` entry. When it does not
+fit the keyring, as an OAuth session may not under Windows' 2,560-byte
+limit, only the key stays in the keyring and the session is written
+encrypted under it to `<data>/accounts/<acct-id>/session.enc`
+([architecture.md](architecture.md#on-disk-layout)). Whether it fits is
+[Q37](open-questions.md#settled-by-a-test-or-prototype).
 
 **What the keyring protects.** It protects against other local users and
 against theft of a powered-off disk, to the extent the login password
@@ -873,8 +2059,8 @@ for the installation (D14, **decided**; details **proposed**).
   time. They are stored with the wrapped keys so they can be raised
   later.
 - Each account's 32-byte store key is wrapped with XChaCha20-Poly1305
-  under that key and stored in `<data>/keys.enc`. That location is not
-  yet in the on-disk layout. Sessions are wrapped the same way.
+  under that key and stored in `<data>/keys.enc`. Sessions are wrapped
+  the same way.
 - The derived key passes to matrix-sdk through `.key()`. The SDK's own
   PBKDF2 passphrase path is not used.
 - `privacy.at_rest.key_storage` (application scope, values `keyring`,
@@ -919,7 +2105,8 @@ such as SQLCipher. A thief with the disk can still see:
   settings are keyed by room ID
   ([architecture.md](architecture.md#on-disk-layout)), which shows which
   rooms the user customised. Whether the registry and those tables
-  should be encrypted or keyed opaquely is open (see open-questions.md);
+  should be encrypted or keyed opaquely is
+  [Q22](open-questions.md#for-the-user);
 - OS-level artefacts outside kyubi: notification history, swap and
   hibernation files, and the file manager's thumbnails of files saved
   out of kyubi.
@@ -931,12 +2118,15 @@ Config files never contain tokens or keys.
 - On Unix, `<config>`, `<data>` and `<cache>` are created with mode
   `0700` and files with `0600`. At startup kyubi refuses to open a store
   whose directory is group- or world-accessible, and says why
-  (**proposed**).
+  (**proposed**). The shell reads the mode bits; whether they are
+  acceptable is a `kyubi-core` predicate over the integer.
 - On Windows, arti's `fs-mistrust` accepts all permissions and owners
   ([research/tor-privacy.md](research/tor-privacy.md#27-storage-windows-size)),
   so it checks nothing. kyubi sets an ACL on its directories that grants
   access only to the current user, SYSTEM and Administrators, and checks
-  it at startup (**proposed**).
+  it at startup (**proposed**). Which binding crate wraps these Win32
+  calls, and which kyubi crate creates the directories and carries the
+  ACL code, is [Q28](open-questions.md#for-the-user).
 
 ### Secrets in memory
 
@@ -970,7 +2160,9 @@ kyubi does not lock memory pages in the first release.
   list kept under HKCU
   ([WerAddExcludedApplication](https://learn.microsoft.com/en-us/windows/win32/api/werapi/nf-werapi-weraddexcludedapplication)).
   Whether it also suppresses `LocalDumps` that an administrator
-  configured is open (see open-questions.md).
+  configured is [Q38](open-questions.md#settled-by-a-test-or-prototype);
+  the binding crate for the call is
+  [Q28](open-questions.md#for-the-user).
 - **macOS.** The system crash reporter writes a backtrace report, not a
   memory image (inferred). Such a report can contain panic messages, so
   kyubi's panic messages are redacted (below).
@@ -987,7 +2179,7 @@ kyubi does not lock memory pages in the first release.
 - By default logs live only in an in-memory ring buffer shown in the log
   view. `privacy.logs.to_file` (application scope, default `false`)
   writes them to `<cache>/logs/`, one file per `acct-id` plus one for
-  the application. `<cache>/logs/` is not yet in the on-disk layout.
+  the application.
 - `privacy.logs.redact` (application scope, default `true`) can be
   turned off for a debugging session. While it is off, the UI shows a
   persistent banner.
@@ -1004,8 +2196,13 @@ redactor is therefore split in two:
    can itself form an identifier.
 
 The logging layer computes each tag outside `kyubi-core`, as a keyed
-hash of the span's text under a key generated at startup. The spans it
-finds cover:
+hash of the span's text under a key generated at startup. That is one of
+D15's exception classes, work delegated to a library: the hash needs a
+cryptographic crate and a key from the OS's random source. Finding spans
+and replacing them stay in the core. The proposed span categories are
+below; which categories and placeholders are final, and whether the
+no-residue property is required, is
+[Q25](open-questions.md#for-the-user). The spans cover:
 
 - user IDs (`@localpart:server`, including historical localparts outside
   the current grammar);
@@ -1040,7 +2237,19 @@ own identifier parsers, and text outside the spans is unchanged.
 
 `privacy.screen_capture.exclude` (profile scope, default `false`; a
 built-in "private" profile sets it to `true`; **proposed**). The setting
-is best effort, and the UI says so.
+is best effort, and the UI says so. On Windows it also keeps kyubi's
+window out of Recall snapshots, which honour `WDA_EXCLUDEFROMCAPTURE`,
+and it hides the window from screen sharing, which the setting's
+description must say
+([research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#12-os-side-channels)).
+With the default of `false`, kyubi appears in Recall snapshots. The
+research record recommends `true` on Windows
+([research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#12-os-side-channels)).
+The cost is that kyubi's window is then blank in every screen share and
+screenshot, including ones the user makes on purpose. Whether to default
+to `true` on Windows, with a notice the first time a share shows it
+blank, is a choice for the user and needs a Q-number; until it is
+answered the default stays `false`.
 
 | Platform | Mechanism | Limit |
 |---|---|---|
@@ -1050,14 +2259,19 @@ is best effort, and the UI says so.
 
 The window handle comes from GPUI's `raw_window_handle::HasWindowHandle`
 for `Window`. That impl was read on Zed `main`, not in the pinned
-`gpui-pre` 0.3.14 snapshot (see open-questions.md).
+`gpui-pre` 0.3.14 snapshot
+([Q39](open-questions.md#settled-by-a-test-or-prototype)). The Win32
+binding crate is [Q28](open-questions.md#for-the-user).
 
 ### Clipboard
 
 **Proposed.** Copying a recovery key, a security key or an exported-key
 passphrase always marks the clipboard item as sensitive.
 `privacy.clipboard.mark_messages` (room scope, default `false`) applies
-the same marking to message text copied from that context.
+the same marking to message text copied from that context. Marking is
+the safer value, so its safety order is `true` ⊑ `false`: an untrusted
+layer can turn marking on but never off. Images pasted *into* kyubi are
+covered in [Pasted images](#pasted-images).
 `privacy.clipboard.secret_clear_secs` (application scope, default `45`)
 clears a secret after that many seconds, but only if kyubi's item is
 still the current clipboard content. A user's later copy is never wiped.
@@ -1072,23 +2286,24 @@ GPUI's `ClipboardItem` holds string, image and path entries with
 metadata. As read on Zed `main`, it has no way to add an arbitrary
 format. Secret copies therefore go through platform code in `kyubi-ui`
 that bypasses GPUI's clipboard, unless the pinned snapshot turns out to
-support custom formats (see open-questions.md).
+support custom formats
+([Q40](open-questions.md#settled-by-a-test-or-prototype)).
 
 ## Defaults
 
-All keys are provisional until [configuration.md](configuration.md)'s
-registry exists. "Registry" means a per-account field in
-`accounts.json`, not a setting. Status: **D-n** is decided by that
-record, **P** is proposed. "Fixed" rows have no setting, for the stated
-reason.
+All keys are provisional and must match
+[configuration.md](configuration.md#initial-registry-outline)'s registry
+outline. "Registry" means a per-account field in `accounts.json`, not a
+setting. Status: **D-n** is decided by that record, **P** is proposed.
+"Fixed" rows have no setting, for the stated reason.
 
 | Key | Default | Max scope | Merge | Status |
 |---|---|---|---|---|
 | `network.policy` (registry) | Chosen at onboarding from `network.default_policy` | n/a | n/a | D6 |
-| `network.default_policy` | `direct`; `tor-external` when Tails or Whonix is detected | application | replace | P |
-| `network.require_tor` | `false`; forced `true` on Tails or Whonix | application | tighten-only | P |
-| `network.proxy.url` (registry) | none | n/a | n/a | P |
-| `network.proxy.system` (registry) | `false`: `direct` uses `.no_proxy()` | n/a | n/a | P |
+| `network.default_policy` | `direct`; onboarding preselects `tor-external` when Tails or Whonix is detected | application | replace | P |
+| `network.require_tor` | `false`; a [derived policy value](configuration.md#derived-policy-values) pins `true` on Tails or Whonix | application | tighten-only\* | P |
+| `network.proxy.url` (registry) | none; entered by the user. kyubi never reads OS or environment proxy settings | n/a | n/a | P |
+| Fixed: implicit proxies | `direct` clients call `.no_proxy()`; reqwest's `system-proxy` feature is banned. A hidden route would contradict the account's label | n/a | n/a | P |
 | `network.tor.external_socks` (registry) | none; filled from detection | n/a | n/a | P |
 | `network.tor.bridges` | `[]` | application | replace | P |
 | `network.tor.transports` | `{}` | application | replace | P |
@@ -1096,22 +2311,34 @@ reason.
 | `network.tor.dormant_when_idle` | `true` | application | replace | P |
 | Fixed: SOCKS scheme | `socks5h` only. Local DNS on a Tor path is never correct | n/a | n/a | D6 |
 | Fixed: per-account Tor isolation | One `isolated_client` per account. Sharing would break D6 | n/a | n/a | D6 |
-| Fixed: User-Agent | `kyubi`. A configurable value is itself a fingerprint | n/a | n/a | D7 |
-| `privacy.device_name` | `kyubi` | account | replace | D7 |
+| Fixed: third-party destinations over Tor | An isolated slot per destination host (its own credentials and reqwest client), never the account's slot ([The egress decision](#the-egress-decision)); D16 says per request, so per destination needs a superseding record | n/a | n/a | D16 (details P) |
+| Fixed: redirects | Every hop asks `kyubi-core`: no `https` to `http` except to `.onion` hosts, no other host on an isolated slot, at most 10 hops | n/a | n/a | P |
+| Fixed: UDP under `tor` and `tor-external` | Refused by the egress decision | n/a | n/a | D16 |
+| Fixed: certificate verification for `tor`, `tor-external`, `proxy` | Local roots through `tls_certs_only`, so the OS fetches no revocation data outside the proxy | n/a | n/a | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
+| Fixed: onboarding order | Network policy first; discovery on submit; discovery and login through a throwaway slot under Tor | n/a | n/a | P |
+| Fixed: User-Agent | `kyubi`. A configurable value is itself a fingerprint. Blending in instead is [Q69](open-questions.md#for-the-user) | n/a | n/a | D7 |
+| `privacy.device_name` | `kyubi`; sending none at password login is part of Q69 | account | replace | D7 |
+| Fixed: HTTP and TLS fingerprint | `accept-encoding: gzip` only; `http2_*` options at their defaults; aws-lc-rs provider; `prefer-post-quantum` decided explicitly. Checked by a golden test | n/a | n/a | P |
+| Fixed: OAuth client metadata | Byte-identical across installs; no `logo_uri`; `tos_uri` and `policy_uri` only if real documents exist | n/a | n/a | P |
 | `privacy.timing.startup_delay_max_secs` | `30` | application | replace | D11 (P) |
 | `privacy.url_previews.server` | `false`; never requested in encrypted rooms whatever the value | room | replace\* | P |
-| `privacy.url_previews.client_fetch` | `false`; not in the first release | account | tighten-only | P |
+| `privacy.url_previews.client_fetch` | `false`; not in the first release | account | tighten-only\* | P |
 | `privacy.url_previews.render_bundled` | `true`; images follow `privacy.media.autoload` | room | replace | P |
 | Fixed: media route | Authenticated media through the account's client, bytes to GPUI. Any other route breaks the proxy guarantee | n/a | n/a | D6 |
 | `privacy.media.autoload` | `joined` | room | replace\* | P |
 | `privacy.receipts.public` | `false` (private receipts) | room | replace\* | P |
 | `privacy.typing.send` | `false` | room | replace\* | P |
-| `privacy.presence.publish` | `false` (offline before first sync) | account | replace | P |
-| `privacy.profile.publish_timezone` | `false` | account | replace | P |
+| `privacy.presence.publish` | `false` (offline before first sync) | account | replace\* | P |
+| `privacy.profile.publish_timezone` | `false`; a fixed "never" is [Q68](open-questions.md#for-the-user) | account | tighten-only\* | P |
 | `privacy.identity_server.url` | none; `.well-known` advertisement ignored | account | replace | P |
 | Fixed: pushers | None registered. A desktop client needs none | n/a | n/a | P |
 | Fixed: analytics | None. No code exists to configure | n/a | n/a | P |
 | Fixed: widgets, integration managers | Not loaded. No module exists in the first release | n/a | n/a | P |
+| Fixed: webviews | None. Element Call and widgets would bring their own network stack | n/a | n/a | P |
+| `features.calls` | Off until a calls module exists; a [derived policy value](configuration.md#derived-policy-values) pins `false` for `tor` and `tor-external` accounts; `proxy` is [Q19](open-questions.md#for-the-user) | room | tighten-only\* | D6, D16 (the pin P) |
+| Fixed: call ICE | Relay-only, with no `NoHost` or `All` value; TURN over TLS or TCP, no host or IPv6 candidates. The module does not ship before Q77's test ([Calls](#calls); Q77, Q80) | n/a | n/a | P |
+| Fixed: links | `matrix:` and matrix.to parsed locally, never fetched; other links copy-only on Tor accounts and confirmed with the full URL otherwise; `file:` and UNC paths never linkified | n/a | n/a | P |
+| Fixed: client-side third-party fetches (previews, GIFs, map tiles) | None in the first release. If added: off by default, only on an explicit user action, isolated slot per destination under Tor | n/a | n/a | P |
 | `notifications.content` | `generic` | room | replace\* | P |
 | `notifications.images` | `false` | room | replace\* | P |
 | `privacy.at_rest.key_storage` | `keyring`, with automatic passphrase fallback | application | replace | D14 (details P) |
@@ -1120,12 +2347,30 @@ reason.
 | `privacy.screen_capture.exclude` | `false`; `true` in the built-in "private" profile | profile | replace | P |
 | `privacy.clipboard.mark_messages` | `false`; secrets are always marked | room | replace\* | P |
 | `privacy.clipboard.secret_clear_secs` | `45` | application | replace | P |
+| `privacy.attachments.strip` | `true`: images re-encoded with orientation applied and colour converted to sRGB | room | replace\* | P |
+| `privacy.attachments.original_quality` | `false`; `true` uses the segment allow-list, never the raw bytes | room | replace\* | P |
+| `privacy.attachments.max_dimension` | `2048` (long edge, pixels) | application | replace | P |
+| `privacy.attachments.keep_filenames` | `false` (neutral names) | room | replace\* | P |
+| `privacy.attachments.unstrippable` | `ask`; values `ask`, `refuse` | room | tighten-only\* | P |
+| `privacy.attachments.review` | `always`; values `always`, `when_unclean` | application | replace | P |
+| `privacy.attachments.ffmpeg_path` | none; never used for `tor` and `tor-external` accounts until tested | application | replace | P |
+| Fixed: attachment source | `AttachmentSource::Data` only, through a wrapper API; never `File(path)` | n/a | n/a | P |
+| Fixed: thumbnails and blurhash | Computed from the processed pixels only | n/a | n/a | P |
+| Fixed: generated fallback text | English constants from one `kyubi-core` table; UTC ISO 8601 when a time is needed | n/a | n/a | P |
 
-\* These toggles need a per-room opt-in, which `tighten-only` would
-forbid. A space admin can attach any room to their space, so a value set
-at `space` scope must still be unable to loosen them. Whether
-configuration can restrict space-scope values of a `replace` setting to
-tightening is open (see open-questions.md).
+\* Security-ordered: the setting has a safety order, safest value first.
+For `privacy.media.autoload` it is `never` ⊑ `joined` ⊑ `all`; for
+`notifications.content`, `generic` ⊑ `sender` ⊑ `full`; for
+`privacy.attachments.unstrippable`, `refuse` ⊑ `ask`; for
+`network.require_tor`, `privacy.clipboard.mark_messages` and
+`privacy.attachments.strip`, `true` ⊑ `false`; for the other booleans,
+`false` is the safe end. An untrusted layer, meaning a space layer the
+user has not pinned or a condition block computed from room state, can
+only move such a setting toward its safe end. The room-scope `replace`
+toggles still take a per-room opt-in from the room's own table, which is
+trusted, while a hostile space admin who attaches the room to their
+space cannot loosen them
+([configuration.md](configuration.md#layer-trust)).
 
 Two related defaults belong to other documents and their keys are
 registered there. Key sharing between the user's own accounts is off by
@@ -1148,14 +2393,16 @@ a guarantee above.
 - [ ] Timeouts: `HttpSettings::apply_timeouts` runs only for clients the
       SDK builds itself. Set connect and read timeouts on the reqwest
       builder, long enough for circuit building. Whether `RequestConfig`
-      timeouts still apply per request is untested (see
-      open-questions.md).
+      timeouts still apply per request is untested
+      ([Q41](open-questions.md#settled-by-a-test-or-prototype)).
 - [ ] A Tor client has exactly one `Proxy::all(socks5h://…)`. No
       `Proxy::custom`: in reqwest 0.13.5 its `None` and error paths
       connect directly.
 - [ ] Never `socks5://`. Never `localhost` as the proxy host.
 - [ ] `direct` clients call `.no_proxy()`. Without it, `HTTP_PROXY` or
-      `ALL_PROXY` from the environment routes traffic.
+      `ALL_PROXY` from the environment routes traffic. Never enable
+      reqwest's `system-proxy` feature; kyubi reads no proxy setting it
+      was not given.
 - [ ] Never set `unix_socket` or `windows_named_pipe` on a reqwest
       builder. Both clear every proxy.
 - [ ] Set `.referer(false)`. reqwest sends `Referer` on redirects by
@@ -1166,7 +2413,8 @@ a guarantee above.
 - [ ] Never hand Matrix HTML to gpui-component's HTML or Markdown
       renderer. It can emit `img()` calls with remote URLs. Whether
       gpui-component 0.11 itself installs an HTTP client or fetches
-      anything is unchecked (see open-questions.md).
+      anything is unchecked
+      ([Q42](open-questions.md#settled-by-a-test-or-prototype)).
 - [ ] Never share a GPUI image cache or media cache entry across
       accounts.
 - [ ] Secrets travel to `kyubi-tor` only over stdin, never in arguments
@@ -1188,9 +2436,60 @@ a guarantee above.
 - [ ] Call `set_presence(Offline, …)` before the first sync, not after.
 - [ ] Never request `/preview_url` in an encrypted room.
 - [ ] Do not fan an action out to several accounts at once, including at
-      startup (D11).
+      startup (D11), after a Tor helper restart, on resume from sleep
+      and on a network change.
+- [ ] Every client sets `redirect::Policy::custom` that asks
+      `kyubi-core`. reqwest's default follows 10 hops and an `https` to
+      `http` downgrade; a custom policy replaces the hop limit, so the
+      core function enforces it. `https_only(true)` is not the fix: it
+      breaks `http://….onion` homeservers.
+- [ ] A `connector_layer` cannot see the destination in reqwest 0.13.5.
+      Do not design an egress check that depends on it.
+- [ ] "Save as" never takes the sender's file name and extension as
+      given: allow-listed extension, shell-interpreted types renamed,
+      Mark-of-the-Web without `HostUrl`.
 - [ ] Never log a message body, at any level.
 - [ ] Do not turn on reqwest's `cookies` or `hickory-dns` features in
       the main workspace.
 - [ ] Calls must not activate for Tor accounts. WebRTC does not use the
-      proxy.
+      proxy. Any calls module uses relay-only ICE over TURN-TLS or TCP,
+      with no host or IPv6 candidates, and LiveKit's own transport and
+      OS fields are replaced ([Calls](#calls)). libwebrtc's media
+      sockets and TURN lookups stay outside `kyubi-net`, so no calls
+      module merges before a record grants that exception.
+- [ ] Every new path off the machine passes the
+      [third-party egress review](#third-party-egress-review) and adds
+      its row to the [egress inventory](#the-inventory) before merge
+      (D16). A request that skips the egress decision is a bug.
+- [ ] Tor and proxy clients call `tls_certs_only` with local roots. The
+      platform verifier lets the OS fetch revocation data outside the
+      proxy (Q76).
+- [ ] Never set `logo_uri` in `ClientMetadata`. The browser would fetch
+      it from the project host, outside Tor. Keep the metadata
+      byte-identical across installs.
+- [ ] Do not build the account's `matrix_sdk::Client` before its network
+      policy exists. `.well-known` discovery goes through the client it
+      was given.
+- [ ] Never open a link in the system browser for a Tor account, never
+      fetch matrix.to, and never linkify `file:` or UNC paths.
+- [ ] Do not enable reqwest's `brotli`, `deflate` or `zstd` features or
+      change `http2_*` options. Either changes kyubi's fingerprint.
+      Decide rustls's `prefer-post-quantum` explicitly; a crate that
+      depends on rustls with default features flips it.
+- [ ] Never send an attachment through `AttachmentSource::File` or as
+      the original bytes. Every attachment passes the processing step
+      and the send permit; "send as file" is not a way around it.
+- [ ] `image` does not apply EXIF orientation. Apply it before
+      stripping, or the image is sent rotated.
+- [ ] Truncate a JPEG after its first end-of-image marker on the
+      original-quality path. `img-parts` keeps what follows it, such as
+      motion-photo video.
+- [ ] Compute thumbnails and blurhashes from the processed pixels, never
+      from the embedded EXIF thumbnail.
+- [ ] Generated message text is a fixed English constant with UTC times,
+      never the UI language or local time.
+- [ ] Never run ffmpeg for a Tor account until its whitelists are
+      tested. It is a network client.
+- [ ] Do not decide in a shell crate. A rule over plain data (policy
+      allowed, URL accepted, restart delay, notification text) is a
+      `kyubi-core` function (D15); the shell converts and carries out.

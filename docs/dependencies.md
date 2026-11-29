@@ -46,6 +46,7 @@ open to revision before code depends on it) or **open**.
   - [kyubi-feature-api](#kyubi-feature-api)
   - [kyubi-core](#kyubi-core)
   - [Shared crates without an owner in the crate map](#shared-crates-without-an-owner-in-the-crate-map)
+  - [Errors, tests and fuzzing](#errors-tests-and-fuzzing)
   - [tor/: kyubi-tor and kyubi-socks](#tor-kyubi-tor-and-kyubi-socks)
 - [TLS: one crypto provider](#tls-one-crypto-provider)
 - [SQLite: bundled](#sqlite-bundled)
@@ -141,16 +142,13 @@ compile C or assembly, which needs the C compiler from the same install:
 | arti's `compression` | `tor-dirmgr/compression` | C compiler | [research/tor-privacy.md](research/tor-privacy.md#27-storage-windows-size) (R) |
 | Windows application manifest | `gpui-pre`'s default `windows-manifest` feature, which pulls `embed-resource` | resource compiler from the Windows SDK (inferred) | API for the feature; the requirement is inferred |
 
-**NASM** (**open**, see open-questions.md). aws-lc-sys assembles its
-x86-64 code with NASM when NASM is on `PATH`. Without NASM, it can use
-object files that upstream checks into its repository, if
+**NASM** (**open**, [Q29](open-questions.md#for-the-user)). aws-lc-sys
+assembles its x86-64 code with NASM when NASM is on `PATH`. Without
+NASM, it uses object files that upstream checks into its repository, if
 `AWS_LC_SYS_PREBUILT_NASM=1` is set or the `prebuilt-nasm` feature is
 enabled. That feature exists on both `aws-lc-sys` 0.47.0 and `aws-lc-rs`
-1.19.0 (API). Installing NASM is a system-wide install, which needs the
-user's approval. Prebuilt objects avoid the install, but they are
-binaries in the dependency graph. Upstream's CI checks that they match
-objects rebuilt from source. kyubi should not choose between these
-silently.
+1.19.0 (API). Upstream's CI checks that the checked-in objects match
+objects rebuilt from source.
 
 **Linker shadowing.** Git for Windows puts a GNU coreutils `link` on
 `PATH`. If it comes before MSVC's, `link.exe` resolves to the wrong
@@ -187,19 +185,45 @@ not exist (src).
 
 ### Development tools
 
-Installed with `cargo install --locked <tool>@<version>` (**proposed**),
-outside the build graph. Each install needs the user's go-ahead (see
-open-questions.md).
+These tools stay outside the build graph. The Cargo tools are installed
+with `cargo install --locked <tool>@<version>` (**proposed**).
+Installing them needs the user's go-ahead
+([Q3](open-questions.md#for-the-user)).
 
-| Tool | Version | Released | Licence | `rust_version` | Use |
-|---|---|---|---|---|---|
-| `cargo-deny` | 0.22.2 | 2026-11-27 | MIT OR Apache-2.0 | 1.95 | licences, bans, advisories, sources ([cargo-deny](#cargo-deny)) |
-| `cargo-vet` | 0.10.3 | 2026-10-22 | Apache-2.0/MIT | 1.85 | audits of `gpui-pre` snapshots and other single-publisher crates |
-| `cargo-nextest` | 0.9.152 | 2026-11-13 | Apache-2.0 OR MIT | 1.91 | test runner for the plain-cargo test jobs ([verification.md](verification.md#ci)) |
-| `verusfmt` | 0.7.4 | 2026-09-26 | MIT | not declared | formatting inside `verus!` |
+| Tool | Version | Released | Licence | `rust_version` | Installed by | Use |
+|---|---|---|---|---|---|---|
+| `cargo-deny` | 0.22.2 | 2026-11-27 | MIT OR Apache-2.0 | 1.95 | `cargo install` | licences, bans, advisories, sources ([cargo-deny](#cargo-deny)) |
+| `cargo-vet` | 0.10.3 | 2026-10-22 | Apache-2.0/MIT | 1.85 | `cargo install` | audits of `gpui-pre` snapshots and other single-publisher crates |
+| `cargo-nextest` | 0.9.152 | 2026-11-13 | Apache-2.0 OR MIT | 1.91 | `cargo install` | test runner for the plain-cargo test jobs ([verification.md](verification.md#ci)) |
+| `verusfmt` | 0.7.4 | 2026-09-26 | MIT | not declared | `cargo install` | formatting inside `verus!` |
+| `cargo-insta` | 1.49.0 | 2026-10-03 | Apache-2.0 | 1.66.0 | `cargo install` | `cargo insta review` for insta snapshots ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)) |
+| `cargo-fuzz` | 0.13.2 | 2026-06-09 | MIT OR Apache-2.0 | not declared | `cargo install`; runs on a nightly toolchain | fuzz targets in `fuzz/` ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)) |
+| `kani-verifier` | 0.68.0 | 2026-09-16 | MIT OR Apache-2.0 | not declared | `cargo install`, then `cargo kani setup` | candidate only: bounded model checking of shell parsers (below) |
+| `rumdl` | 0.3.8 | 2026-11-27 | MIT | 1.98.0 | nothing: the `justfile` pins it and runs `uvx rumdl@0.3.8` | Markdown formatter and linter for every `.md` file (`just fmt`, `just check`), with settings in `.rumdl.toml` |
 
-All four rows are API. cargo-nextest is a convenience. `cargo test`
-remains sufficient, and nothing depends on nextest's behaviour.
+All rows are API (crates.io). uvx fetches rumdl from PyPI, where 0.3.8
+was uploaded on 2026-11-27, the same day as the crates.io release. rumdl
+0.3.9 (2026-11-28) exists and is not used until the `justfile` pin
+moves. rumdl needs only uv, so it is not part of
+[Q3](open-questions.md#for-the-user).
+
+cargo-nextest is a convenience. `cargo test` remains sufficient, and
+nothing depends on nextest's behaviour. cargo-fuzz needs nightly, a
+second toolchain beside D1's ([fuzzing](#errors-tests-and-fuzzing)).
+
+**Kani** (candidate, not proposed). kani-verifier is a bounded model
+checker for Rust. It could check the parsers that stay in shell crates
+under D15's exception for file and wire formats, where Verus does not
+reach, for panics and overflow on every input up to a bound. That would
+complement fuzzing. Its install guide offers prebuilt binaries for
+x86_64 Linux and x86_64 and aarch64 macOS only, and says other platforms
+are unsupported or need a source build
+([Kani install guide](https://model-checking.github.io/kani/install-guide.html),
+an unversioned page, read 2026-11-28). Windows support is therefore
+unverified. `cargo kani setup` downloads Kani's own compiler, so it
+would run as a separate Linux CI job, as fuzzing does (inferred; the
+toolchain it downloads was not checked). No open question records its
+adoption yet.
 
 ## Planned dependencies
 
@@ -217,10 +241,11 @@ the `gpui-pre` snapshot that gpui-component pins exactly.
 
 | Crate | Version | Released | Licence | MSRV | Used by | Features | Evidence |
 |---|---|---|---|---|---|---|---|
-| `gpui-pre`, renamed `gpui` | `=0.3.14` | 2026-11-23 | Apache-2.0 | not declared | `kyubi-ui`, `kyubi-feature-api`, `gpui_tokio` | defaults: `font-kit`, `wayland`, `x11`, `windows-manifest`. Not `inspector`, `profiler`, `hot-reload`, `screen-capture`, `leak-detection` in release builds | API. Description: "snapshot of zed@f126950" |
+| `gpui-pre`, renamed `gpui` | `=0.3.14` | 2026-11-23 | Apache-2.0 | not declared | `kyubi-ui`, `kyubi-feature-api`, `kyubi-feature-*` (its macros expand to literal `gpui::` paths), `gpui_tokio` | defaults: `font-kit`, `wayland`, `x11`, `windows-manifest`. Not `inspector`, `profiler`, `hot-reload`, `screen-capture`, `leak-detection` in release builds | API. Description: "snapshot of zed@f126950" |
 | `gpui-pre-platform` | `=0.3.14` | 2026-11-23 | Apache-2.0 | not declared | `kyubi` (calls `application()` at startup) | default `multithreaded`; add `font-kit` (macOS has no glyphs without it), `wayland`, `x11` | API; [research/gpui.md](research/gpui.md#2-platform-support-v) (R) |
 | `gpui-pre-windows`, `-linux`, `-macos`, `-wgpu` | `=0.3.14`, transitive | 2026-11-23 | Apache-2.0 | not declared | through `gpui-pre-platform`, per target | none | API (`gpui-pre-platform`'s target-specific dependencies; `-wgpu` is Linux-only and optional) |
-| `gpui-pre-macros`, `-sum-tree`, `-util`, `-collections`, `-refineable`, `-scheduler`, `-shared-string`, `-http-client` | `=0.3.14`, transitive | 2026-11-23 | Apache-2.0 | not declared | through `gpui-pre` | none | API. `gpui-pre-http-client` depends only on `http`, `http-body`, `serde_urlencoded` and `url`. It ships no client, consistent with GPUI's `NullHttpClient` default |
+| `gpui-pre-util` | `=0.3.14` | 2026-11-23 | Apache-2.0 | not declared | `gpui_tokio`, renamed `gpui_util` (for `defer`); also transitive through `gpui-pre` | none | API. Description: "Zed's `gpui_util` crate (gpui-pre snapshot of zed@f126950)" |
+| `gpui-pre-macros`, `-sum-tree`, `-collections`, `-refineable`, `-scheduler`, `-shared-string`, `-http-client` | `=0.3.14`, transitive | 2026-11-23 | Apache-2.0 | not declared | through `gpui-pre` | none | API. `gpui-pre-http-client` depends only on `http`, `http-body`, `serde_urlencoded` and `url`. It ships no client, consistent with GPUI's `NullHttpClient` default |
 | `accesskit` | `^0.24.0`, transitive | not checked | not checked | | through `gpui-pre` | none | API (requirement only) |
 | `gpui-component` | `=0.11.0` | 2026-11-23 | Apache-2.0 | not declared | `kyubi-ui` only (D2) | none by default. Do not enable `gpui-fast`: it swaps in a second GPUI. `tree-sitter-*` and `syntect` stay off until a code-highlighting need exists | API. Requires `gpui-pre =0.3.14` |
 | `gpui-base` | `=0.11.0` | 2026-11-23 | Apache-2.0 | not declared | `kyubi-ui` (the composer's `Input`, [ui-and-keyboard.md](ui-and-keyboard.md)) | none; not `gpui-fast` | API. Requires `gpui-pre =0.3.14` |
@@ -249,7 +274,8 @@ crates.io or in the `gpui-pre` family
 
 Vendoring from the snapshot's own commit should make the copy match the
 GPUI it compiles against. Nobody has compiled it against
-`gpui-pre 0.3.14` yet (see open-questions.md).
+`gpui-pre 0.3.14` yet
+([Q52](open-questions.md#settled-by-a-test-or-prototype)).
 
 ### kyubi-matrix: the Matrix stack
 
@@ -302,12 +328,21 @@ Why each reqwest feature, from reqwest 0.13.5's feature table (API):
 - `default-features = false` drops `default-tls`, `charset`, `http2` and
   **`system-proxy`**. `system-proxy` enables
   `hyper-util/client-proxy-system`, which reads the OS proxy settings.
-  kyubi always sets the proxy explicitly, or calls `no_proxy()` for
-  direct accounts. Leaving the feature out removes the code path
-  entirely. reqwest still consults proxy environment variables unless
-  `.proxy()` or `.no_proxy()` is called
+  kyubi never reads OS proxy settings implicitly. A `proxy` account uses
+  the explicit URL the user entered, `tor` and `tor-external` use their
+  SOCKS URL, and `direct` calls `no_proxy()`
+  ([privacy-and-security.md](privacy-and-security.md#network-policies)).
+  The route is a `kyubi-core` decision
+  ([D16](architecture.md#decision-records)), and `kyubi-net` builds the
+  client it names. The feature stays banned ([cargo-deny](#cargo-deny)),
+  which removes the OS-reading code path entirely. reqwest still
+  consults proxy environment variables unless `.proxy()` or
+  `.no_proxy()` is called
   ([research/tor-privacy.md](research/tor-privacy.md#28-other-ways-to-route-through-tor),
-  R), so the explicit call stays mandatory.
+  R), so the explicit call stays mandatory. A later "use the OS proxy"
+  option would read the setting in kyubi's own code, show it to the user
+  and pass it to reqwest as an explicit URL. It is not in the first
+  release.
 - `rustls` is `__rustls-aws-lc-rs` plus `rustls-platform-verifier`: TLS
   through rustls with the aws-lc-rs provider, and the OS trust store for
   certificates.
@@ -355,7 +390,7 @@ lists the same versions.
 | `serde_path_to_error` | `0.1.20` | 2025-09-15 | MIT OR Apache-2.0 | 1.61 | `kyubi-settings` | none | API |
 | `miette` | `7.6.0` | 2025-04-27 | Apache-2.0 | 1.70 | `kyubi` (the `config check` CLI only) | as needed for terminal output | API |
 | `serde`, `serde_json` | `1.0.229`, `1.0.154` | 2026-07-18, 2026-10-11 | MIT OR Apache-2.0 | 1.56, 1.71 | `kyubi-settings`, `kyubi-feature-api`, `kyubi-matrix` | `serde/derive` | API |
-| `inventory` | `0.3.25` | 2026-10-07 | MIT OR Apache-2.0 | 1.68 | `kyubi-settings`, `kyubi-feature-api` | none | API |
+| `inventory` | `0.3.25` | 2026-10-07 | MIT OR Apache-2.0 | 1.68 | `kyubi-settings`, `kyubi-feature-api`; `kyubi-feature-*` register through it (D10) | none | API. `inventory::submit!` expands unsafe code into the calling crate, which may clash with `forbid(unsafe_code)` ([Q53](open-questions.md#settled-by-a-test-or-prototype)) |
 | `syn` | `3.0.10` | 2026-11-09 | MIT OR Apache-2.0 | 1.71 | `kyubi-settings-macros` | `full` as needed | API (**proposed**; see below) |
 | `quote`, `proc-macro2` | `1.0.47`, `1.0.107` | 2026-07-19 | MIT OR Apache-2.0 | 1.71 | `kyubi-settings-macros` | none | API |
 
@@ -368,9 +403,9 @@ choice matters.
 
 ### kyubi-feature-api
 
-Depends on `kyubi-settings`, `ruma`, `gpui`, `schemars`, `serde`,
-`serde_json` and `inventory`, all at the versions above. It adds no
-crate of its own.
+Depends on `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma`,
+`gpui`, `schemars`, `serde`, `serde_json` and `inventory`, all at the
+versions above. It adds no crate of its own.
 
 ### kyubi-core
 
@@ -378,12 +413,22 @@ crate of its own.
 with `[package.metadata.verus] verify = true`. No other dependency may
 be added. A dependency of a verified crate would also be compiled by the
 Verus-pinned rustc, and it would have to be erasure-safe
-([verification.md](verification.md#toolchain-and-pinning)).
+([verification.md](verification.md#toolchain-and-pinning)). No test
+crate is added either: the core's property tests live in the shell
+crates that consume it, and `kyubi-socks`'s live in `kyubi-tor`
+([verification.md](verification.md#property-tests-in-the-shell)).
+
+Under [D15](architecture.md#decision-records), the decisions the shell
+crates carry out are made here. Every crate in the other tables is a
+library the shell calls, a format it parses or a test tool. Choosing a
+crate for a shell crate never moves a decision there with it: the shell
+converts the crate's output into core types and asks `kyubi-core`.
 
 ### Shared crates without an owner in the crate map
 
-The crate map does not say which crate declares these. The "used by"
-column is **proposed**.
+The crate map names `kyubi-matrix` as the owner of `keyring-core` and
+the platform store crates. It does not say which crate declares the
+others, so their "used by" column is **proposed**.
 
 | Crate | Version | Released | Licence | MSRV | Used by (proposed) | Features | Evidence |
 |---|---|---|---|---|---|---|---|
@@ -399,6 +444,7 @@ column is **proposed**.
 | `directories` | `6.0.0` | 2025-01-12 | MIT OR Apache-2.0 | not declared | `kyubi` (resolves `ProjectDirs` once and passes paths down) | none | API. Last release about 22 months ago; it has no known defect that matters here |
 | `tracing` | `0.1.44` | 2025-12-18 | MIT | 1.65 | every non-verified crate | defaults `std`, `attributes` | API |
 | `tracing-subscriber` | `0.3.23` | 2026-03-13 | MIT | 1.65 | `kyubi` only (installs the one formatting layer that feeds the redactor, [privacy-and-security.md](privacy-and-security.md)) | defaults (`smallvec`, `fmt`, `ansi`, `tracing-log`, `std`); `env-filter` if the log view needs runtime filters | API |
+| `windows` or `windows-sys` (one of them) | `0.62.2` or `0.61.2` | both 2025-10-06 | MIT OR Apache-2.0 | 1.82 or 1.71 | `cfg(windows)` only. Which kyubi crates call it, including the one that carries the directory ACL code, is part of [Q28](open-questions.md#for-the-user) | the API features for `WerAddExcludedApplication`, `SetWindowDisplayAffinity`, directory ACLs and clipboard formats, chosen with the crate | API. The choice between the two crates is [Q28](open-questions.md#for-the-user) |
 
 `keyring` 4.2.0 is not used directly. Its README tells applications to
 depend on `keyring-core` and store crates
@@ -406,6 +452,39 @@ depend on `keyring-core` and store crates
 1.0.0 is not used for keys, because the kernel keyring does not persist
 across reboots
 ([privacy-and-security.md](privacy-and-security.md)).
+
+### Errors, tests and fuzzing
+
+**Proposed**, following the rust skill's error-handling and testing
+references. Test-only crates and features go in `[dev-dependencies]`,
+never in `[dependencies]`. None of them is a dependency of `kyubi-core`
+or `kyubi-socks` ([kyubi-core](#kyubi-core)).
+
+| Crate | Version | Released | Licence | MSRV | Used by | Features | Evidence |
+|---|---|---|---|---|---|---|---|
+| `thiserror` | `2.0.21` | 2026-09-23 | MIT OR Apache-2.0 | 1.77 | library crates: `kyubi-net`, `kyubi-matrix`, `kyubi-settings`, `kyubi-ui`, `kyubi-feature-*` | default | API |
+| `anyhow` | `1.0.105` | 2026-11-23 | MIT OR Apache-2.0 | 1.68 | kyubi's own code: the `kyubi` and `kyubi-tor` binaries' startup code, and tests. The vendored `gpui_tokio` also uses it, as upstream does | default | API |
+| `proptest` | `1.12.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: the shell crates that test core components (`kyubi-settings`, `kyubi-ui`, `kyubi-matrix`, `kyubi`, `kyubi-tor`; [verification.md](verification.md#property-tests-in-the-shell)) | default | API |
+| `proptest-state-machine` | `0.9.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: candidate for `kyubi-ui`'s random layout-edit sequences checked against a reference model ([verification.md](verification.md#property-tests-in-the-shell)) | default | API. No design document names it yet |
+| `insta` | `1.49.0` | 2026-10-03 | Apache-2.0 | 1.66.0 | dev: output too large to write by hand, such as the generated schemas and diagnostics in `kyubi-settings` | `json`, `redactions` | API |
+| `matrix-sdk`, feature `testing` | `0.20.0` | 2026-11-25 | Apache-2.0 | 1.96 | dev: `kyubi-matrix` (`MatrixMockServer`) | `testing` = `matrix-sdk-base/testing`, `matrix-sdk-sqlite?/testing`, `matrix-sdk-indexeddb?/testing`, `wiremock`, `matrix-sdk-test`, `strass`, `dep:regex` | API |
+| `matrix-sdk-test` | `0.20.0`, through `testing` | 2026-11-25 | Apache-2.0 | 1.96 | dev: sync-response builders, `EventFactory`, `async_test` | none | API; matrix-sdk requires `^0.20.0` |
+| `wiremock` | `0.6.5`, through `testing` | 2025-08-24 | MIT/Apache-2.0 | not declared | dev: the mock server under `MatrixMockServer`, re-exported as `matrix_sdk::test_utils::wiremock` for endpoints it lacks | none | API; matrix-sdk requires `^0.6.5` |
+| `libfuzzer-sys` | `0.4.13` | 2026-06-04 | (MIT OR Apache-2.0) AND NCSA | not declared | the `fuzz/` crate only | default | API |
+
+Notes:
+
+- **`testing` stays a dev feature.** In `[dependencies]` it would
+  compile wiremock and the test helpers into the shipped binary.
+- **`fuzz/` is a third Cargo workspace.** `cargo fuzz init` creates it
+  with its own `[workspace]`, outside the two in
+  [Two workspaces](#two-workspaces-and-the-libsqlite3-sys-conflict).
+  cargo-fuzz needs nightly, so fuzzing runs as its own Linux CI job with
+  `cargo +nightly fuzz run <target>`. Installing nightly waits on the
+  user. Targets: `kyubi-socks`'s `feed`, the settings readers, the
+  `formatted_body` sanitizer and the keymap parser.
+- **rstest** (0.29.0, 2026-11-22) is not planned. No design document or
+  skill uses it.
 
 ### tor/: kyubi-tor and kyubi-socks
 
@@ -568,8 +647,9 @@ marked.
 - Both `Cargo.lock` files are committed. CI builds with `--locked`.
 - Exact `=` pins, because the upstream graph requires them or because
   the crate moves weekly:
-  - `gpui-pre =0.3.14` and `gpui-pre-platform =0.3.14` (D2;
-    gpui-component pins the same exactly);
+  - `gpui-pre =0.3.14`, `gpui-pre-platform =0.3.14` and
+    `gpui-pre-util =0.3.14` (D2; gpui-component pins the same snapshot
+    exactly);
   - `gpui-component =0.11.0`, `gpui-base =0.11.0`;
   - `vstd =0.0.0-2026-11-22-0344` in both workspaces (**decided**, D1).
 - Every other dependency uses Cargo's default caret requirement at the
@@ -612,6 +692,10 @@ reviewed against D3 and
 Other identifiers are added only when the first lockfile shows a crate
 that needs them, each with the crate named in a comment.
 
+`NCSA` is not on the allow-list. libfuzzer-sys needs it, and only the
+`fuzz/` workspace uses libfuzzer-sys, so that workspace's check allows
+it for libfuzzer-sys alone through a `[[licenses.exceptions]]` entry.
+
 GPL, AGPL and LGPL identifiers are never allowed while D3 stands. A
 crate under one of them fails the check, which is the intended
 enforcement of D3 at the dependency level.
@@ -642,6 +726,10 @@ identifier appears in either graph.
   `default-tls`, and for jsonschema denies `resolve-http` and
   `resolve-file`. Then a stray default fails the build instead of
   passing silently.
+- Whether to add a `[bans.build]` allowlist of the crates permitted to
+  run build scripts (`aws-lc-sys` and `libsqlite3-sys` are known) is
+  [Q57](open-questions.md#settled-by-a-test-or-prototype), decided once
+  the first lockfile exists.
 
 **Advisories (`[advisories]`).** The RustSec database, checked on every
 CI run and daily on the default branch. A vulnerability fails the check.
@@ -649,8 +737,9 @@ An entry in `ignore` needs a reason and an expiry date, which the
 documented `ignore` table format supports.
 
 **Sources (`[sources]`).** crates.io only. `unknown-git = "deny"` and
-`unknown-registry = "deny"`. A Zed git dependency (Q4 option B) would be
-an explicit `allow-git` entry added with that decision.
+`unknown-registry = "deny"`. A Zed git dependency (option B of
+[Q4](open-questions.md#settled-by-a-test-or-prototype)) would be an
+explicit `allow-git` entry added with that decision.
 
 ### gpui-pre snapshots: commit checks
 
@@ -692,7 +781,9 @@ compromised account would reach kyubi directly.
 ### Feature-unification audits
 
 CI runs these against the locked graph and fails on an unexpected answer
-(**proposed**). The flags are from `cargo tree --help`.
+(**proposed**). The flags are from `cargo tree --help`. Their first run,
+with the first MSVC build, settles
+[Q52](open-questions.md#settled-by-a-test-or-prototype).
 
 | Check | Command | Expected |
 |---|---|---|
@@ -777,7 +868,9 @@ source before code depends on it.
   pinning 1.100.0 for the commit range the snapshot comes from.
 - **The vendored `gpui_tokio` compiles against `gpui-pre 0.3.14` and
   `gpui-pre-util 0.3.14`.** Inferred from both coming from commit
-  `f126950`.
+  `f126950` ([Q52](open-questions.md#settled-by-a-test-or-prototype)).
+- **Kani on Windows**, and the compiler `cargo kani setup` downloads.
+  The install guide is unversioned and lists no Windows build.
 - **Windows resource compiler.** That `windows-manifest`
   (`embed-resource`) needs the Windows SDK's resource compiler is
   inferred.

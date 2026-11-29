@@ -43,7 +43,10 @@ Q-numbers to
 3. Check whether ruma already has the types behind an `unstable-mscNNNN`
    feature (`ruma-0.18.0/Cargo.toml`), and whether matrix-sdk-ui already
    renders or aggregates them (the roadmap table in
-   features-and-mscs.md).
+   features-and-mscs.md). Where ruma lacks them, the module defines its
+   own `EventContent` types; MatrixRTC is the current case, since
+   ruma-events 0.36 has only `m.rtc.notification` and `m.rtc.decline`
+   ([Q65](../../../../docs/open-questions.md#waiting-on-upstream)).
 4. Follow the checklist in
    [features-and-mscs.md, Adding a module](../../../../docs/features-and-mscs.md#adding-a-module).
 
@@ -124,12 +127,16 @@ by ruma
 
 ```rust
 // In a feature module, through kyubi-matrix. Not compiled.
-let event_type = match tier { ServerTier::Spec | ServerTier::StableFlag => spec.stable,
-                              _ => spec.unstable[0] };
+// `event_type` is the type string kyubi-core chose for the resolved tier
+// (features-and-mscs.md, How the tier selects identifiers). The module does not branch on the tier.
+// The send goes through kyubi-matrix, whose send path takes the core's send permit by value.
 let raw = Raw::new(&content)?.cast_unchecked::<AnyMessageLikeEventContent>();
 let handle = room.send_queue().send_raw(raw, event_type.to_owned()).await?;
 ```
 
+- Which type string a tier sends is a `kyubi-core` decision (D15). The
+  module picks the content struct that matches the string the core chose
+  ([features-and-mscs.md](../../../../docs/features-and-mscs.md#how-the-tier-selects-identifiers)).
 - `Raw::cast_unchecked` (`ruma-common-0.21.0/src/serde/raw.rs` L228) is
   needed because a custom content type is not castable to
   `AnyMessageLikeEventContent` by the checked `cast`.
@@ -155,18 +162,33 @@ let handle = room.send_queue().send_raw(raw, event_type.to_owned()).await?;
 not know becomes `MsgLikeKind::Other(OtherMessageLike)`, which carries
 only `event_type()`
 (`matrix-sdk-ui/src/timeline/event_item/content/other.rs` L32). ruma's
-`_Custom` content discards the payload, so parse the module's type from
-`EventTimelineItem::latest_json()` (`event_item/mod.rs` L533;
-`original_json()` at L516 for the unedited event):
+`_Custom` content discards the payload. The actor therefore copies
+`EventTimelineItem::latest_json()` (`event_item/mod.rs` L533; the latest
+edit, else `original_json()` at L516) into the `TimelineRow` it
+forwards, and the module's renderer parses the row's JSON. Renderers see
+rows, never SDK items
+([features-and-mscs.md, Renderer registry](../../../../docs/features-and-mscs.md#renderer-registry)).
 
 ```rust
-// Renderer side. Not compiled.
-let raw = item.latest_json().ok_or(RenderError::Fallback)?;
+// Renderer side, over a TimelineRow. Not compiled.
+// `raw`: the row's latest JSON, a Raw<AnySyncTimelineEvent>; no JSON means the fallback renders it.
 let ev: SyncMessageLikeEvent<FooEventContent> = raw.deserialize_as_unchecked()?;
 ```
 
-Edits of custom types are not aggregated by the SDK; the module does it
-([features-and-mscs.md, Limits](../../../../docs/features-and-mscs.md#limits-of-the-module-path)).
+- The JSON is `None` for a local echo until the server echoes the event.
+  The module renders its own echo from the content it sent, keyed by
+  transaction ID.
+- Whether the JSON of an item that arrived encrypted is the decrypted
+  event is
+  [Q48](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
+- Edits of custom types are not aggregated by the SDK; the module does
+  it
+  ([features-and-mscs.md, Limits](../../../../docs/features-and-mscs.md#limits-of-the-module-path)).
+  Whether reactions are aggregated onto `Other` items is
+  [Q49](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
+- Stable `m.poll.start` also arrives as `Other`, because matrix-sdk-ui
+  0.20 aggregates only the unstable poll events
+  ([Q63](../../../../docs/open-questions.md#waiting-on-upstream)).
 
 **Outside the timeline.** Event handlers run on sliding-sync responses
 too (`matrix-sdk/src/sliding_sync/client.rs` L303, L419):
@@ -215,19 +237,25 @@ different homeserver):
 - Tier order (spec version, then `.stable` flag, then unstable flag) and
   the re-evaluation triggers are in
   [features-and-mscs.md, The gate](../../../../docs/features-and-mscs.md#the-gate).
-  The decision is `kyubi-core`'s pure `resolve`; the actor only gathers
-  the facts.
+  Gate evaluation is `kyubi-core`'s pure `resolve` (D15); the actor only
+  gathers the facts above and converts them into the core's
+  `ServerFacts`.
 - Never fetch `/versions` for several accounts at the same moment (D11).
 
 ## Tests
 
 - Serde round-trips for each name and shape, with example JSON from the
   MSC.
+- The tier's choice is a `kyubi-core` function, so the core's own proofs
+  and unit tests cover it over plain `ServerFacts`, without a server.
 - One `#[tokio::test]` per tier against `MatrixMockServer` (feature
-  `testing`): `mock_versions()` with `.with_versions(..)` and
+  `testing`), with the account's `Client` built by
+  `kyubi_matrix::account::build_client` pointed at `server.uri()`
+  ([client-and-sync.md](client-and-sync.md#testing-an-actor-against-a-mock-homeserver)):
+  `mock_versions()` with `.with_versions(..)` and
   `.with_feature(name, bool)` (`matrix-sdk/src/test_utils/mocks/mod.rs`
-  L1192, L4150, L4113). Assert the resolved tier, the type actually
-  sent, and that both names are received.
+  L1192, L4150, L4113). Assert that the actor gathered the right facts,
+  the type actually sent, and that both names are received.
 - A custom event reaches the module's renderer through the composed
-  filter, and the same event renders through the generic fallback when
-  the flag is off.
+  filter as a `TimelineRow`, and the same event renders through the
+  generic fallback when the flag is off.

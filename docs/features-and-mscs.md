@@ -52,15 +52,35 @@ research record, the citation links the upstream source at that release.
 - [Threads](#threads)
 - [Spaces](#spaces)
 - [Roadmap](#roadmap)
+  - [Modules that reach third parties](#modules-that-reach-third-parties)
+  - [Room version 12 consequences](#room-version-12-consequences)
 
 ## Shape of a feature module
 
 A feature module is a library crate under
-`crates/kyubi-feature-<name>/`. It depends on `kyubi-feature-api` and
-`kyubi-matrix`, never on another feature module and never on
-`kyubi-ui`'s internals ([crate map](architecture.md#crate-map)). `kyubi`
-links it behind a Cargo feature, and `inventory` collects its
-registration at link time.
+`crates/kyubi-feature-<name>/`. It depends on `kyubi-feature-api`,
+`kyubi-matrix` and `gpui` directly, never on another feature module and
+never on `kyubi-ui`'s internals
+([crate map](architecture.md#crate-map)). The `gpui` edge is direct
+because GPUI's action and test macros expand to literal `gpui::` paths.
+`kyubi` links the crate behind a Cargo feature, and `inventory` collects
+its registration at link time.
+
+A module's decisions do not live in its crate. Under
+[D15](architecture.md#decision-records), anything a module computes over
+plain data goes in `kyubi-core`: its gate is declared as data and
+evaluated there, and module-specific rules such as a poll tally or a
+thread badge sum are `kyubi-core` functions the module calls. The module
+crate holds only what D15 leaves to shell crates: parsing event content,
+calls into matrix-sdk, async background services, rendering, and
+conversion between SDK types and core types.
+
+A module whose view needs `kyubi-ui`'s timeline, composer or list
+components does not build that view itself. The view is hosted in
+`kyubi-ui`, and the module's gate enables it for a context. The thread
+panel, thread list and space browser are such views
+([ui-and-keyboard.md](ui-and-keyboard.md)). The module contributes the
+actions, bindings, settings, gate and data wiring.
 
 ```mermaid
 flowchart LR
@@ -68,26 +88,28 @@ flowchart LR
         reg["FeatureModule impl<br/>event types, gate, renderers,<br/>actions, bindings, settings,<br/>slash commands, hooks, services"]
     end
     api["kyubi-feature-api<br/>trait, Gate, registries"]
-    ui["kyubi-ui<br/>timeline, palette, keymap,<br/>composer, settings editor"]
+    core["kyubi-core<br/>gate evaluation, filter and<br/>renderer-key decisions"]
+    ui["kyubi-ui<br/>timeline, palette, keymap,<br/>composer, settings editor,<br/>module-enabled views"]
     matrix["kyubi-matrix<br/>account actor, TimelineBuilder"]
     reg -- "inventory::submit!" --> api
-    api -- "active modules per context" --> ui
+    api -- "gates as data" --> core
+    core -- "active modules per context" --> ui
     ui -- "composed event filter<br/>(OpenTimeline command)" --> matrix
-    matrix -- "VectorDiff of timeline items" --> ui
-    ui -- "item to renderer lookup" --> api
+    matrix -- "VectorDiff of TimelineRows" --> ui
+    ui -- "row to renderer lookup" --> api
 ```
 
-Crate edges. Status: **proposed**. The trait's signatures name
-`AccountHandle`, matrix-sdk-ui's timeline item types (for renderers) and
-`matrix_sdk::Client` (in `ServiceCtx`). `kyubi-feature-api` therefore
-depends on `kyubi-matrix`, which re-exports the matrix-sdk and
-matrix-sdk-ui types modules use, in addition to the `kyubi-settings`,
-ruma and `gpui` edges in the crate map. There is no cycle:
-`kyubi-matrix` depends only on `kyubi-core`, `kyubi-net`, the SDK crates
-and tokio. The edge does not run the other way. The actor never sees a
-module; it receives plain closures and futures in commands
+Crate edges. The [crate map](architecture.md#crate-map) records them:
+`kyubi-feature-api` depends on `kyubi-core`, `kyubi-settings`,
+`kyubi-matrix`, ruma, `gpui`, `schemars`, `serde` and `inventory`. The
+`kyubi-matrix` edge exists because the trait's signatures name
+`AccountHandle` (account hooks), `TimelineRow` (renderers) and
+`matrix_sdk::Client` (in `ServiceCtx`). `kyubi-matrix` re-exports the
+matrix-sdk types modules use. There is no cycle: `kyubi-matrix` depends
+only on `kyubi-core`, `kyubi-net`, the SDK crates and tokio. The actor
+never sees a module. It receives plain closures and futures in commands
 (`OpenTimeline`, `StartServices`) that `kyubi-ui` builds from the
-registry.
+registry. Status of those two commands: **proposed**.
 
 Each part runs on a definite executor (see
 [Runtimes and threads](architecture.md#runtimes-and-threads)):
@@ -96,7 +118,7 @@ Each part runs on a definite executor (see
 |---|---|---|
 | `event_types`, `gate`, `keybindings`, `settings`, `composer_commands` | main thread, once | startup, to build the registries |
 | Timeline filter claim | tokio, inside matrix-sdk-ui | for each event a timeline sees; must be pure, cheap, `Send + Sync` |
-| Renderers | main thread (GPUI) | each frame an item is visible |
+| Renderers | main thread (GPUI) | each frame a row is visible |
 | Actions | main thread (GPUI) | on dispatch |
 | Account hooks | main thread | account ready, gate change, removal |
 | Background services | tokio, owned by the account actor | while the module is active for that account |
@@ -117,13 +139,13 @@ pub trait FeatureModule: Send + Sync + 'static {
     /// Title, one-line description, MSC numbers, maturity, docs anchor.
     fn info(&self) -> &ModuleInfo;
 
-    /// Build/flag/server/room requirements. Evaluated by `resolve`.
+    /// Build/flag/server/room requirements, as data. kyubi-core evaluates them.
     fn gate(&self) -> &Gate;
 
     /// Every event type the module reads or writes, with all aliases.
     fn event_types(&self) -> &'static [EventTypeSpec];
 
-    /// Renderers for the items the module claims.
+    /// Renderers for the rows the module claims.
     fn renderers(&self, reg: &mut RendererRegistry);
 
     /// GPUI actions with their palette entries.
@@ -149,14 +171,15 @@ pub struct ModuleRegistration(pub &'static dyn FeatureModule);
 inventory::collect!(ModuleRegistration);
 ```
 
-`kyubi-feature-api` holds the trait, `Gate`, `resolve`, and the
+`kyubi-feature-api` holds the trait, the `Gate` data type and the
 registries. At startup `kyubi` iterates
-`inventory::iter::<ModuleRegistration>`, rejects duplicate IDs,
-duplicate event-type claims and duplicate action names (a startup error
-in debug builds, a diagnostic plus "first registered wins" in release
-builds), and freezes the registries. Registries are immutable after
-startup. The gate changes which entries are *active*; it does not add or
-remove entries.
+`inventory::iter::<ModuleRegistration>` and freezes the registries.
+Before freezing, it passes the module IDs, event-type claims and action
+names to a `kyubi-core` function that finds duplicates. A duplicate is a
+startup error in debug builds, and a diagnostic plus "first registered
+wins" in release builds. Registries are immutable after startup. The
+gate changes which entries are *active*; it does not add or remove
+entries.
 
 **Proposed:** renderers draw with plain `gpui` elements plus a small
 widget kit that `kyubi-feature-api` defines as a trait and `kyubi-ui`
@@ -234,18 +257,26 @@ implementing D10.
 
 ```rust
 move |ev: &AnySyncTimelineEvent, rules: &RoomVersionRules| {
-    default_event_filter(ev, rules)       // 1. what the SDK shows anyway
-        || claims.admits(ev)              // 2. Item types of modules active here
-        || fallback.admits(ev)            // 3. everything else that can be shown
+    default_event_filter(ev, rules)              // 1. what the SDK shows anyway
+        || kyubi_core::timeline::admits(         // 2 and 3, decided in the core
+               &EventFacts::from(ev),            // kind, type string, msgtype
+               &claims)                          // Item types of modules active here
 }
 ```
+
+Terms 2 and 3 are a `kyubi-core` decision (D15). The closure converts
+the event into plain facts (its kind, its type string and, for
+`m.room.message`, its `msgtype`) and calls the core. It calls
+`default_event_filter` itself, because that is a library call. The
+`kyubi_core::timeline` path is illustrative.
 
 1. **SDK default.** This term is unchanged, so core behaviour matches
    every other matrix-sdk-ui client.
 2. **Active claims.** `claims` is a set of event-type strings, covering
    stable and unstable names, for every `EventRole::Item` type of every
-   module active for this (account, room). It is built once per timeline
-   from the resolved gates.
+   module active for this (account, room). `kyubi-core` computes it once
+   per timeline from the resolved gates and the modules' `EventTypeSpec`
+   tables.
 3. **Fallback.** This term admits any message-like event that terms 1
    and 2 rejected, unless its type is on the *protocol deny list*.
    Admitted events render through the
@@ -272,16 +303,19 @@ they are protocol traffic. The classification below is from ruma-events
 
 The in-room verification *request* is an `m.room.message` with `msgtype`
 `m.key.verification.request`, which the SDK shows (term 1). The steps
-that follow it are denied, so a verification adds one row, not seven. A
-test pins this table against the enum. It fails when a ruma upgrade adds
-a message-like type, so that someone classifies the new type.
+that follow it are denied, so a verification adds one row, not seven.
+The deny list is a table of type strings in `kyubi-core`. A test in
+`kyubi-matrix`, which can see ruma, pins it against the enum. It fails
+when a ruma upgrade adds a message-like type, so that someone classifies
+the new type.
 
-Term 3 is what makes D10's "unknown events always render through a
-generic fallback" true. Without it, `default_event_filter` would drop
-every unregistered message-like type and nothing would reach the
-fallback. Term 3 is defined by what the SDK rejects, not by ruma's
-`_Custom` variant. Which types ruma knows depends on which `unstable-*`
-features are on in the build
+Term 3 is what makes D10's rule true: an event no module claims renders
+through the generic fallback, unless it is an SDK aggregation or
+protocol traffic the design deliberately hides. Without term 3,
+`default_event_filter` would drop every unregistered message-like type
+and nothing would reach the fallback. Term 3 is defined by what the SDK
+rejects, not by ruma's `_Custom` variant. Which types ruma knows depends
+on which `unstable-*` features are on in the build
 ([below](#ruma-unstable-features-versus-runtime-gating)), so "unknown to
 ruma" is not a stable category.
 
@@ -297,39 +331,53 @@ events are admitted, and the renderer stage hides them
 The filter is fixed when the timeline is built. The account actor in
 `kyubi-matrix` builds timelines, but it does not know about modules. The
 `OpenTimeline` command therefore carries the composed filter as an
-`Arc<dyn Fn(..) -> bool + Send + Sync>`. `kyubi-ui` builds the filter
-from the registry and the resolved gates for that context. When a gate
+`Arc<dyn Fn(..) -> bool + Send + Sync>`. `kyubi-ui` builds the closure
+around the claim set `kyubi-core` computed for that context. When a gate
 change alters the claim set for an open timeline, `kyubi-ui` closes and
 reopens it with the new filter, then restores the scroll anchor by event
-ID. Status: **proposed**. The reopen cost is a test question (see
-open-questions.md).
+ID. Status: **proposed**. What a reopen costs, and whether the anchor
+survives it, is
+[Q47](open-questions.md#settled-by-a-test-or-prototype).
 
 ### Renderer registry
 
-Each timeline item is matched in this order. Status: **proposed**.
+Renderers see a *row*: the kyubi-owned `TimelineRow` that the account
+actor converts from each matrix-sdk-ui `TimelineItem`
+([glossary](architecture.md#glossary);
+[ui-and-keyboard.md](ui-and-keyboard.md)). A row carries a content enum
+and access to the event's raw JSON. The SDK facts below describe what
+the actor converts from. Which `RendererKey` a row gets, and whether it
+goes to the fallback, is a `kyubi-core` decision over the row's content
+kind, event type and `msgtype` (D15). `kyubi-feature-api` holds the map
+from key to renderer and calls the one the core chose.
 
-1. **Typed content.** An item the SDK already understands, a
-   `TimelineItemContent` or `MsgLikeKind` variant such as
-   `MsgLikeKind::Poll` or `MsgLikeKind::LiveLocation`, is matched by
+Each row is matched in this order. Status: **proposed**.
+
+1. **Typed content.** A row whose content the SDK already understands
+   (converted from a `TimelineItemContent` or `MsgLikeKind` variant such
+   as `MsgLikeKind::Poll` or `MsgLikeKind::LiveLocation`) is matched by
    `RendererKey::Content(kind)`. A module may claim a core kind only if
    no core renderer exists for it.
-2. **Event type.** An item of kind
-   `MsgLikeKind::Other(OtherMessageLike)` or
-   `TimelineItemContent::OtherState` carries only its event type
+2. **Event type.** The SDK's `MsgLikeKind::Other(OtherMessageLike)` and
+   `TimelineItemContent::OtherState` carry only the event type
    ([other.rs](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-ui/src/timeline/event_item/content/other.rs)).
    Any message-like event that reaches the item builder without a
    dedicated case becomes `Other`, with `thread_root`, `in_reply_to` and
    `thread_summary` still filled in
    ([event_handler.rs L522–L534](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-ui/src/timeline/event_handler.rs#L522-L534)).
-   The type string is looked up under `RendererKey::EventType`, which
-   matches stable and unstable names alike. For `m.room.message` with an
-   unknown `msgtype`, the lookup uses `RendererKey::MsgType`.
-3. **Parse.** The renderer deserializes
+   The actor converts both into a row content variant that keeps the
+   type string. The string is looked up under `RendererKey::EventType`,
+   which matches stable and unstable names alike. For `m.room.message`
+   with an unknown `msgtype`, the lookup uses `RendererKey::MsgType`.
+3. **Parse.** The renderer deserializes the row's latest JSON into its
+   ruma or own content type. The actor takes that JSON from
    `EventTimelineItem::latest_json()`, which is the latest edit or else
-   `original_json()`, into its ruma or own content type
+   `original_json()`
    ([event_item/mod.rs L512–L535](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-ui/src/timeline/event_item/mod.rs#L512-L535)).
-   If parsing fails, the item goes to the generic fallback with a "could
-   not parse" note, and the error goes to the debug log without content.
+   D15 leaves parsing a wire format to shell crates, so this stays in
+   the module crate. If parsing fails, the row goes to the generic
+   fallback with a "could not parse" note, and the error goes to the
+   debug log without content.
 4. **Fallback.** Nothing matched, or the module is inactive for this
    context: the
    [generic fallback](#the-generic-fallback-and-view-source) renders it.
@@ -340,15 +388,16 @@ Two cases need care:
   echoes the event. A module that sends a custom type keeps the content
   it sent, keyed by transaction ID, until the remote echo replaces the
   local one. It renders the local echo from that copy.
-- **Encrypted events.** Whether `original_json()` holds the decrypted
-  event for an item that was encrypted is not verified (see
-  open-questions.md). The renderer contract assumes decrypted JSON, and
-  the polls module's tests check the assumption.
+- **Encrypted events.** Whether the JSON of an item that arrived
+  encrypted is the decrypted event is
+  [Q48](open-questions.md#settled-by-a-test-or-prototype). The renderer
+  contract assumes decrypted JSON, and the polls module's tests check
+  the assumption.
 
 Exactly one renderer may hold each key. A clash is a startup error,
-caught first by the registry test in
-[Adding a module](#adding-a-module). Element Web's module API uses
-"first match wins"
+found by the same `kyubi-core` duplicate check as module IDs, and caught
+first by the registry test in [Adding a module](#adding-a-module).
+Element Web's module API uses "first match wins"
 ([research/prior-art.md](research/prior-art.md#prior-art)). kyubi
 rejects clashes instead, so that the order modules link in can never
 change rendering.
@@ -402,7 +451,7 @@ context for every module active in that panel's context. A fragment that
 names `feature_<id>` in its predicate therefore matches only where the
 module is active. Key contexts are the ones
 [ui-and-keyboard.md](ui-and-keyboard.md) defines (`Workspace`,
-`RoomList`, `Timeline`, `Composer`, `Thread`, `ThreadList`,
+`RoomList`, `Timeline`, `Composer`, `ThreadPanel`, `ThreadList`,
 `SpaceBrowser`, ...). Status: **proposed**.
 
 Module fragments must not collide with each other or with core defaults
@@ -431,9 +480,14 @@ Rules. Status: **proposed**.
   uses merge kind `tighten-only` with "off" as the safe end. A space
   administrator's room binding can then never switch it on
   ([configuration.md](configuration.md)).
-- Settings that map onto Matrix account data are read and written by the
-  module through `kyubi-matrix`, and the settings store treats them as a
-  layer. One example is `m.media_preview_config`.
+- A setting whose value lives in Matrix account data is declared with
+  `storage = homeserver(...)`. It has no file layers, a file key for it
+  gets a diagnostic, and it is read and written through `kyubi-matrix`
+  ([configuration.md](configuration.md#settings-in-matrix-account-data)).
+  `m.media_preview_config` is the core example, not a module's: it
+  appears as `privacy.media.homeserver_previews` and
+  `privacy.media.homeserver_invite_avatars`, which also limit
+  `privacy.media.autoload`.
 
 ### Composer slash commands
 
@@ -446,12 +500,16 @@ pub struct SlashCommand {
 }
 ```
 
-The composer parses `/name rest` and dispatches the returned action. It
-never sends the text as a message. Text starting with `//` is sent
-literally, with one slash removed. A command name already taken by the
-core or another module is a startup error. Commands of inactive modules
-complete with a "not available in this room" hint instead of
-disappearing, so the user learns why. Status: **proposed**.
+The composer splits `/name rest`, calls the command's `parse` and
+dispatches the returned action. It never sends the text as a message.
+Text starting with `//` is sent literally, with one slash removed. The
+split and the `//` rule are a `kyubi-core` function over the composer's
+text. A command's `parse` returns a GPUI action, so it is conversion at
+the boundary; any rule it applies to the arguments beyond splitting them
+is a core function it calls. A command name already taken by the core or
+another module is a startup error. Commands of inactive modules complete
+with a "not available in this room" hint instead of disappearing, so the
+user learns why. Status: **proposed**.
 
 ### Account lifecycle hooks
 
@@ -460,7 +518,8 @@ pub trait AccountHooks: Send + Sync {
     fn on_ready(&self, acct: &dyn AccountHandle, cx: &mut gpui::App) {}
     /// `room` is `None` for the account-level resolution.
     fn on_gate_changed(&self, acct: &dyn AccountHandle, room: Option<&RoomId>,
-                       now: &Resolution, cx: &mut gpui::App) {}
+                       now: &Resolution, // kyubi-core's answer, see the gate
+                       cx: &mut gpui::App) {}
     fn on_removed(&self, acct: AcctId, cx: &mut gpui::App) {}
 }
 ```
@@ -505,9 +564,26 @@ A module is active for a context only when four checks pass, in order:
 *build*, *flag*, *server* and *room*
 ([glossary](architecture.md#glossary)). The server check is per account
 and the room check per room. Status: **decided** (D10) for the four
-checks. The data model and resolution order below are **proposed**.
+checks, and decided by D15 and the glossary that `kyubi-core` evaluates
+them. The data model and resolution order below are **proposed**.
+
+The work splits three ways:
+
+- **The module declares its gate as data.** `Gate` holds no code. Even
+  the room check is a `RoomPredicate` value, not a function the module
+  supplies.
+- **The shell gathers the inputs.** `kyubi-ui` and the account actor
+  collect, for each context, the resolved `features.<id>` flag, the
+  server's spec versions and `unstable_features` flags, the
+  `/capabilities` response, the account's network policy, and the room's
+  version and state. They convert them from ruma and matrix-sdk types
+  into plain core types.
+- **`kyubi-core` evaluates the gate** for that context and returns a
+  `Resolution`. Its proof states that `active` holds exactly when every
+  check passes, and that the tier follows the order below.
 
 ```rust
+// kyubi-feature-api: what a module declares
 pub struct Gate {
     pub maturity: Maturity,               // sets the default of features.<id>
     pub server: ServerRequirement,
@@ -518,15 +594,26 @@ pub struct Gate {
 
 pub enum ServerRequirement {
     /// Pure client-side event types. The server need not support them.
-    ClientOnly { stable_since: Option<MatrixVersion> },
+    ClientOnly { stable_since: Option<SpecVersion> },
     /// Server API needed.
     Tiered {
-        spec: Option<MatrixVersion>,          // e.g. V1_4
+        spec: Option<SpecVersion>,            // e.g. v1.4, as (major, minor)
         stable_flag: Option<&'static str>,    // "org.matrix.msc3440.stable"
         unstable_flag: Option<&'static str>,  // "org.matrix.msc4306"
     },
 }
 
+pub enum RoomPredicate {
+    CanSend(&'static str),            // the user may send this event type
+    CanSendState(&'static str),
+    RoomVersionFeature(RoomFeature),  // e.g. extensible events
+    IsSpace,
+    Encrypted,
+    All(&'static [RoomPredicate]),
+    Any(&'static [RoomPredicate]),
+}
+
+// kyubi-core: plain types and the decision
 pub enum ServerTier { Spec, StableFlag, Unstable, Unsupported }
 
 pub struct Resolution {
@@ -535,15 +622,15 @@ pub struct Resolution {
     pub reason: GateReason,   // shown in the Features diagnostics view
 }
 
-pub fn resolve(gate: &Gate, flag: bool, server: &ServerFacts,
+pub fn resolve(gate: &CoreGate, flag: bool, server: &ServerFacts,
                room: Option<&RoomFacts>) -> Resolution;
 ```
 
-`resolve` is a pure function over plain data. The UI calls it per
-(account, room) and caches the result. A Features diagnostics view lists
-account × module with the `reason`, for example "unstable:
-org.matrix.msc4306 advertised", or "inactive: account uses Tor and the
-module needs media outside HTTP".
+`CoreGate` is the module's `Gate` converted to `kyubi-core`'s types.
+`kyubi-ui` calls `resolve` per (account, room) and caches the result. A
+Features diagnostics view lists account × module with the `reason`, for
+example "unstable: org.matrix.msc4306 advertised", or "inactive: account
+uses Tor and the module needs media outside HTTP".
 
 ```mermaid
 flowchart TD
@@ -578,8 +665,8 @@ each module as an optional dependency behind a Cargo feature
 for the release. `crates/kyubi/src/features.rs` names each linked module
 crate under the matching `#[cfg(feature = ...)]`, so the linker keeps
 its `inventory` registration. Status: **proposed**. Whether `inventory`
-needs that explicit reference is unverified, and the line is cheap
-either way.
+needs that explicit reference has not been checked, and the line is
+cheap either way.
 
 ### Flag tier
 
@@ -599,11 +686,21 @@ can differ per profile, account, space or room
 ([configuration.md](configuration.md#scopes)). Max scope is `room` and
 the merge kind is `replace`. Modules whose `Gate::transport` is not
 `HttpOnly`, or that publish data about the user (location, calls,
-timezone), use `tighten-only`. The spec advises clients to avoid
-unstable features in stable releases
-([research/prior-art.md](research/prior-art.md#prior-art)). Shipping an
-`Accepted` module on by default with unstable identifiers is a choice
-the project owner makes per release (see open-questions.md). Status:
+timezone), use `tighten-only`.
+
+A module that contacts any host other than the account's own homeserver
+is an exception to the maturity table. Its flag defaults to off whatever
+its maturity, because the third-party egress review that
+[D16](architecture.md#decision-records) requires before such a module is
+merged says so ([Adding a module](#adding-a-module), step 4). Status:
+**decided** by D16. Its merge kind is `tighten-only`, so an untrusted
+layer such as an unpinned space can never turn it on. Status:
+**proposed**.
+
+The spec advises clients to avoid unstable features in stable releases
+([research/prior-art.md](research/prior-art.md#prior-art)). Which
+`Accepted` modules ship on by default with unstable identifiers is
+[Q20](open-questions.md#for-the-user), decided per release. Status:
 **proposed**.
 
 Some modules change how the account's `matrix_sdk::Client` is built.
@@ -618,16 +715,19 @@ Per account, from that account's own `matrix_sdk::Client`. Each account
 may be on a different homeserver, so one room seen through two accounts
 can resolve to two tiers.
 
-**Facts.** `ServerFacts` holds `versions: BTreeSet<MatrixVersion>` and
-`features: BTreeSet<FeatureFlag>` from `Client::supported_versions()`,
-the cached `/capabilities` response from
-`Client::homeserver_capabilities()`, and the account's network policy.
-ruma's `MatrixVersion` runs to `V1_19`. `FeatureFlag` is
-`#[non_exhaustive]` and carries named variants for some flags, such as
-`Msc3916Stable`, `Msc4140`, `Msc4143Stable`, `Msc4186` and `Msc4380`.
-Any other string goes into `_Custom`, so modules compare with
-`FeatureFlag::from("…")`
+**Facts.** The account actor reads `Client::supported_versions()` (a set
+of ruma `MatrixVersion`s and a set of `FeatureFlag`s), the cached
+`/capabilities` response from `Client::homeserver_capabilities()`, and
+the account's network policy. It converts them into `kyubi-core`'s
+`ServerFacts`: versions as (major, minor) pairs, flags and capability
+keys as strings, and the policy as an enum. ruma's `MatrixVersion` runs
+to `V1_19`. `FeatureFlag` is `#[non_exhaustive]` and carries named
+variants for some flags, such as `Msc3916Stable`, `Msc4140`,
+`Msc4143Stable`, `Msc4186` and `Msc4380`. Any other string goes into
+`_Custom`
 ([metadata.rs](https://docs.rs/crate/ruma-common/0.21.0/source/src/api/metadata.rs)).
+The conversion therefore writes every flag as its string form, so the
+core compares strings and never sees which flags ruma happens to name.
 matrix-sdk itself checks thread subscriptions with
 `FeatureFlag::from("org.matrix.msc4306")`
 ([client/mod.rs L4267](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/client/mod.rs#L4267-L4287)).
@@ -647,10 +747,31 @@ module whose `transport` is `MediaOutsideHttp` or `Webview` resolves to
 inactive on accounts with policy `tor` or `tor-external`. Media in a
 WebRTC call does not travel over the SOCKS HTTP path, and a webview
 makes its own requests. Either would break D6's fail-closed rule
-([privacy-and-security.md](privacy-and-security.md#tor)). On `proxy`
-accounts such a module is off by default, with a warning that its media
-bypasses the proxy. Whether it should be offered there at all is the
-owner's call (see open-questions.md).
+([privacy-and-security.md](privacy-and-security.md#tor)). A module that
+only makes HTTP requests to a third party, such as a map-tile or GIF
+fetch, is not blocked by this check. Its requests go over the account's
+SOCKS path like any other, with their own isolation token, as D16's
+review requires.
+
+Calls are blocked on Tor accounts twice, and both mechanisms are in the
+[glossary](architecture.md#glossary). The server check above applies to
+any module whose transport is not `HttpOnly`. The calls module also has
+a [derived policy value](configuration.md#derived-policy-values):
+`features.calls = false` for every context of a `tor` or `tor-external`
+account. That value pins the flag, so the settings editor shows the
+calls toggle as managed rather than offering a switch that could never
+take effect ([privacy-and-security.md](privacy-and-security.md#calls)).
+Because the flag check comes first, the Features view gives the *flag*
+as the reason calls are inactive on such an account and names the
+derived policy value as the flag's source. Status: **decided** by D6 and
+D16 that calls never run over Tor; the two mechanisms are **proposed**.
+
+On `proxy` and `direct` accounts every module whose transport is not
+`HttpOnly` is off by default, like any module that reaches a third
+party. Enabling calls on a `proxy` account shows a warning that WebRTC
+media bypasses the proxy. Whether to offer them there at all is
+[Q19](open-questions.md#for-the-user). The calls module's own egress
+rules are in the [roadmap](#modules-that-reach-third-parties).
 
 **Endpoints.** ruma's endpoint metadata applies the same three tiers to
 request paths. `VersionHistory::is_supported(&SupportedVersions)` and
@@ -663,10 +784,13 @@ and use its tier for event types and UI.
 
 ### Room tier
 
-`RoomPredicate` is a pure function over `RoomFacts`: the room version
-and its `RoomVersionRules`, the creator set (v12), the user's power
-level for the event types the module sends, encryption state, join rule,
-and room type (space or not). Examples:
+`kyubi-core` evaluates the module's `RoomPredicate` over `RoomFacts`.
+The actor converts the room's state into those facts: the room version
+and the `RoomVersionRules` properties the predicates use, the creator
+set (v12), the user's power level and the levels required for the event
+types the module sends, encryption state, join rule, and room type
+(space or not). "May the user send this type" is computed in the core
+from those facts. Examples:
 
 - `image_packs` offers "edit pack" only where the user may send
   `m.room.image_pack`.
@@ -675,8 +799,8 @@ and room type (space or not). Examples:
 - A future extensible-events module is active only in rooms of an
   extensible-events room version.
 
-The UI re-evaluates the room tier when the room's state changes: create,
-power levels, encryption, join rules, tombstone.
+`kyubi-ui` asks the core to re-evaluate the room tier when the room's
+state changes: create, power levels, encryption, join rules, tombstone.
 
 ### How the tier selects identifiers
 
@@ -689,9 +813,11 @@ power levels, encryption, join rules, tombstone.
 
 The module always *receives* both names, because other users' clients
 pick their names from their own servers. The tier decides only what this
-account sends. `EventTypeSpec` gives both names, and the module picks
-the content type and type string for the tier. It sends custom content
-through the room's send queue with an explicit type,
+account sends. `EventTypeSpec` gives both names. `kyubi-core` maps the
+resolved tier to the identifier set to send and to the account-data rule
+in the table; the module picks the matching content type and sends under
+the type string the core chose. It sends custom content through the
+room's send queue with an explicit type,
 `RoomSendQueue::send_raw(content, event_type)`, so local echo and
 retries work as for core messages
 ([send_queue/mod.rs L594](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/send_queue/mod.rs#L594)).
@@ -723,7 +849,9 @@ publishes `ServerFactsChanged` on a difference. It does so:
 - at actor start, which D11 already staggers per account;
 - after the sync loop recovers from an error;
 - after a module endpoint returns `M_UNRECOGNIZED`;
-- on a per-account timer with its own random phase.
+- on a per-account timer with its own random phase, which `kyubi-core`
+  computes from a random seed the actor supplies, as it does D11's
+  startup delay.
 
 No refresh is ever scheduled for several accounts at once (D11). Status:
 **proposed**.
@@ -760,8 +888,14 @@ Rules. Status: **proposed**.
 ## The generic fallback and view source
 
 The generic fallback renders every admitted event that no active module
-claims. Status: **decided** by D10 that it exists; this behaviour is
-**proposed**.
+claims. By D10, that is every event no module claims except SDK
+aggregations (an edit, a reaction) and protocol traffic the design
+deliberately hides (the deny list above). Status: **decided** by D10
+that it exists; this behaviour is **proposed**.
+
+Extracting `body` or `m.text` from the JSON is parsing and stays in the
+shell. Which row of the table applies, given the extracted facts, is a
+`kyubi-core` decision.
 
 | Event | Rendering |
 |---|---|
@@ -772,18 +906,22 @@ claims. Status: **decided** by D10 that it exists; this behaviour is
 | Unknown state event (`OtherState`) | a one-line stub "`<sender>` changed `<type>`" |
 | Relation-only event (see [Limits](#limits-of-the-module-path)) | hidden (zero-height row) |
 
-The setting `timeline.unsupported_events` (`show` / `stub` / `hide`,
-default `show`; the name is illustrative) controls the first four rows.
-The fallback never fetches media and never follows URLs from an unknown
+The setting `timeline.unsupported_events` controls the first four rows.
+Its values are `show` (the table above), `stub` (the one-line stub for
+every row) and `hide` (a zero-height row), default `show`, max scope
+`room`, merge kind `replace`
+([configuration.md](configuration.md#initial-registry-outline)). The
+fallback never fetches media and never follows URLs from an unknown
 event. Formatted content is sanitized like any other message.
 
 **View source** is the core action `timeline::ViewSource`, bound in the
-`Timeline` key context and available on every event item, including
-fallback items. It opens a read-only panel with the item's
-`original_json()`, its `latest_edit_json()` if any, the encryption info
-and shield state, and a copy button. Nothing from it is written to logs.
-It is the first tool for debugging a new module, and for telling the
-user what an unsupported event was.
+`Timeline` key context and available on every event row, including
+fallback rows. It opens a read-only panel with the row's original JSON
+and its latest edit's JSON if any (taken by the actor from
+`original_json()` and `latest_edit_json()`), the encryption info and
+shield state, and a copy button. Nothing from it is written to logs. It
+is the first tool for debugging a new module, and for telling the user
+what an unsupported event was.
 
 ## Limits of the module path
 
@@ -804,14 +942,15 @@ A module cannot add a kind. Consequences:
 - **Stable polls are not aggregated by the SDK.** The SDK aggregates
   only `org.matrix.msc3381.poll.*`. A stable `m.poll.start` becomes
   `MsgLikeKind::Other`, and stable responses get no aggregation. The
-  polls module therefore sends unstable identifiers until the SDK
-  handles stable ones, and aggregates stable responses itself when it
-  receives them.
+  polls module therefore sends unstable identifiers and aggregates
+  stable responses itself until the SDK handles stable ones
+  ([Q63](open-questions.md#waiting-on-upstream)).
 - **Reactions on custom items.** The SDK aggregates `m.reaction` by
   target event ID. Whether that fills the reaction list of a
-  `MsgLikeKind::Other` item has not been tested (see open-questions.md).
-  Until a test shows it does, the reaction row of module items is drawn
-  from the module's own aggregation.
+  `MsgLikeKind::Other` item is
+  [Q49](open-questions.md#settled-by-a-test-or-prototype). Until a test
+  shows it does, the reaction row of module items is drawn from the
+  module's own aggregation.
 
 **Module-side aggregation.** Status: **proposed**. When a module needs
 an aggregation the SDK lacks, it runs a background service with three
@@ -824,11 +963,17 @@ parts:
 3. It keeps per-room state keyed by target event ID, in memory with an
    optional encrypted cache under `accounts/<acct-id>/`.
 
-The renderer reads that state. The module's `EventTypeSpec` lists the
-relation types as `EventRole::Aggregation`, so the filter never shows
-them as items. Read receipts, unread counts and notifications for module
-items still come from the SDK unchanged, because those depend on event
-IDs, not on content.
+The service does the I/O. The aggregation itself is a `kyubi-core`
+function over plain data (D15): which responses count in a poll tally,
+which edit of a custom event applies, how a reaction row is grouped. The
+service converts each related event into core values, folds it into the
+state with the core function, and the renderer reads the result. A
+module that aggregates therefore has a section in `kyubi-core` as well
+as its crate. The module's `EventTypeSpec` lists the relation types as
+`EventRole::Aggregation`, so the filter never shows them as items. Read
+receipts, unread counts and notifications for module items still come
+from the SDK unchanged, because those depend on event IDs, not on
+content.
 
 If a feature needs deeper integration than this, it does not belong in a
 module yet. Examples are a new focus mode, or changes to receipt or
@@ -841,44 +986,111 @@ This is the checklist an implementer follows. It assumes a new MSC
 "foo", module ID `foo`.
 
 1. **Crate.** Create `crates/kyubi-feature-foo/` with dependencies on
-   `kyubi-feature-api`, `kyubi-matrix` and the workspace `ruma`, and add
-   it to the workspace members. Implement `FeatureModule` on a unit
-   struct and `inventory::submit!(ModuleRegistration(&Foo))`.
+   `kyubi-feature-api`, `kyubi-matrix`, `gpui` and the workspace `ruma`,
+   and add it to the workspace members. Implement `FeatureModule` on a
+   unit struct and `inventory::submit!(ModuleRegistration(&Foo))`.
+
 2. **Types.** List every event type in `event_types()` with its stable
    and unstable names, kind and role. Use ruma's types when the needed
    `unstable-mscNNNN` feature exists, and enable that feature in the
    crate. Otherwise define content types with `#[derive(EventContent)]`:
    one type with `alias` if the shapes match, two types if they differ.
    Write serde tests with example JSON from the MSC for each name.
+
 3. **Gate.** Fill in `Gate`: maturity, `ServerRequirement` (spec
    version, the `.stable` flag, the unstable flag; or `ClientOnly`),
-   capability, transport needs and room predicate. Record each
+   capability, transport needs and room predicate. The gate is declared
+   as data and holds no code. `kyubi-core` evaluates it with `resolve`
+   for every context (D15), and the module never decides for itself
+   whether it is active: it registers handlers, renderers and services
+   only where the core's `Resolution` says it is. Record each
    identifier's source: the MSC file at a commit, or the spec section.
-4. **Sending.** Implement sending per tier. Use
-   `RoomSendQueue::send_raw` for custom types, choosing type and content
-   struct from the resolved tier. Keep a transaction-ID map for
-   local-echo rendering.
-5. **Renderers.** Register renderers for each `EventRole::Item` type and
-   each `msgtype`. Parse from `latest_json()`. Handle parse failure by
-   returning `Fallback`. Hide relation-only items. If the module
-   aggregates, add the background service from
-   [Limits](#limits-of-the-module-path).
-6. **Actions.** Declare actions in the `foo` namespace with doc
+   If the room predicate needs a fact `RoomFacts` lacks, add the fact
+   and its conversion rather than a module-side check.
+
+4. **Egress review.** This step applies if the module contacts any host
+   other than the account's own homeserver, or sends new content or
+   metadata off the machine. URL previews fetched by the client, GIF
+   search, map tiles, calls, widgets and integration managers all count,
+   and so does anything that opens its own socket. Before the module is
+   merged it passes the third-party egress review in
+   [privacy-and-security.md](privacy-and-security.md)
+   ([D16](architecture.md#decision-records)). The review requires that:
+   - `features.foo` defaults to off whatever the module's maturity
+     ([Flag tier](#flag-tier), which also makes it `tighten-only`);
+   - every request goes through `kyubi-net` under the account's network
+     policy, on the route `kyubi-core`'s egress decision chooses from
+     the network policy, destination class, transport (TCP or UDP) and
+     the settings in force;
+   - over Tor, each request gets its own isolation token;
+   - the module states what the third party learns, including the real
+     address behind a VPN or Tor (WebRTC ICE candidates, IPv6, DNS,
+     UDP), and what content leaves with it (EXIF location, file names,
+     text in the UI's language, times that reveal the timezone);
+   - the module's paths are added as rows to the egress inventory in
+     [privacy-and-security.md](privacy-and-security.md).
+
+   A dependency that brings its own HTTP client, WebSocket or UDP socket
+   is part of the review: either its transport is replaced with one
+   built on `kyubi-net`, or the module stays out. The LiveKit SDK is the
+   known case
+   ([research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#findings-that-change-the-design)).
+   A transport that cannot be carried over the SOCKS path is declared as
+   `MediaOutsideHttp` or `Webview`, which keeps the module inactive on
+   `tor` and `tor-external` accounts ([Server tier](#server-tier)).
+   Status: **decided** by D16 for the requirements above; the review's
+   further checks are in privacy-and-security.md.
+
+5. **Core.** Put every decision the module makes over plain data in a
+   `kyubi-core` section of its own, inside `verus!`, with `ensures`
+   clauses that state its property (D15): aggregation such as a tally,
+   which edit applies, badge and notification rules. The module crate
+   converts SDK values into core values, calls the core, and carries out
+   the answer. If a proof is hard, leave it open and failing and ask; do
+   not move the logic into the module crate.
+
+6. **Sending.** Implement sending per tier. Use
+   `RoomSendQueue::send_raw` for custom types, with the type string the
+   core chose for the resolved tier and the matching content struct.
+   Keep a transaction-ID map for local-echo rendering.
+
+7. **Renderers.** Register renderers for each `EventRole::Item` type and
+   each `msgtype`. Parse from the row's latest JSON. Handle parse
+   failure by returning `Fallback`. Hide relation-only rows. If the
+   module aggregates, add the background service from
+   [Limits](#limits-of-the-module-path). A view that needs `kyubi-ui`'s
+   timeline, composer or list components goes in `kyubi-ui`, enabled by
+   the module's gate.
+
+8. **Actions.** Declare actions in the `foo` namespace with doc
    comments, register palette entries, and register handlers only where
    the module is active.
-7. **Bindings.** Add default key binding fragments whose predicates
+
+9. **Bindings.** Add default key binding fragments whose predicates
    include `feature_foo`. Prefer leaving a binding out to taking a key a
    core view uses.
-8. **Settings.** Declare `features.foo` through the flag macro with the
-   right maturity, and the module's own settings under `foo.` with
-   `#[derive(Setting)]`. Give each a description, max scope and merge
-   kind. Use `tighten-only` for anything that publishes data.
-9. **Composer.** Add slash commands, if any.
-10. **Hooks and services.** Add account hooks and services, if any.
+
+10. **Settings.** Declare `features.foo` through the flag macro with the
+    right maturity, and the module's own settings under `foo.` with
+    `#[derive(Setting)]`. Give each a description, max scope and merge
+    kind. Use `tighten-only` for anything that publishes data. A module
+    that passed step 4 declares its flag off by default.
+
+11. **Composer.** Add slash commands, if any.
+
+12. **Hooks and services.** Add account hooks and services, if any.
     Clean up the module's files in `on_removed`.
-11. **Tests.**
-    - Unit: content round-trips for stable and unstable JSON, and
-      `resolve` across all tier combinations, as a table-driven test.
+
+13. **Tests.**
+    - Unit: content round-trips for stable and unstable JSON, and the
+      module's `Gate` through `kyubi-core`'s `resolve` across all tier
+      combinations and all four network policies, as a table-driven
+      test. The module's core section is verified; its tests check the
+      conversion into it.
+    - Egress, for a module that passed step 4: under a `tor` or
+      `tor-external` policy no request leaves outside the SOCKS path and
+      no UDP socket opens. With the flag at its default, the module
+      makes no request at all.
     - Server tiers: a `#[tokio::test]` per tier against matrix-sdk's
       `MatrixMockServer` (feature `testing`), whose `mock_versions()`
       endpoint takes `.with_versions(..)` and `.with_feature(..)`
@@ -887,31 +1099,43 @@ This is the checklist an implementer follows. It assumes a new MSC
       `.stable` flag, one only the unstable flag, one nothing. Each
       asserts the resolved tier, the identifiers actually sent, and that
       both names are received.
-    - Timeline: a custom item reaches the renderer through the composed
-      filter, and the same event renders through the generic fallback
-      with the flag off.
+    - Timeline: a custom event reaches the renderer through the composed
+      filter as a `TimelineRow`, and the same event renders through the
+      generic fallback with the flag off.
     - Registry: the workspace-wide test that loads every module and
       fails on duplicate IDs, event-type claims, renderer keys, action
       names, slash commands or default bindings.
     - View: renderer and action tests in GPUI's test dispatcher with the
       fake `AccountHandle`.
-12. **Docs.** Add the module to the [roadmap](#roadmap) table:
-    identifiers, SDK support, phase. Add a line to
-    [dependencies.md](dependencies.md) for any new ruma or matrix-sdk
-    feature, and a `CHANGELOG` entry.
-13. **Default set.** Add `feature-foo` to `kyubi`'s default features
-    once the module is ready for the release.
+
+14. **Docs.** Add the module to the [roadmap](#roadmap) table:
+    identifiers, SDK support, phase. A module that passed step 4 also
+    gets a row in
+    [Modules that reach third parties](#modules-that-reach-third-parties).
+    Add a line to [dependencies.md](dependencies.md) for any new ruma or
+    matrix-sdk feature, and a `CHANGELOG` entry. List the module's core
+    properties in [verification.md](verification.md).
+
+15. **Default set.** Add `feature-foo` to `kyubi`'s default features
+    once the module is ready for the release. Being in the default build
+    does not turn a third-party module on: its flag stays off until the
+    user enables it.
 
 ## Removing a module
 
 1. Delete `feature-foo` from `kyubi`'s features and default set, and
    remove its line from `crates/kyubi/src/features.rs`.
 2. Delete `crates/kyubi-feature-foo/` and its workspace member entry.
-3. Remove ruma features the module enabled that nothing else needs. If
+3. Delete the module's section in `kyubi-core`, if it has one, and its
+   properties in [verification.md](verification.md). Views `kyubi-ui`
+   hosts for the module go too.
+4. Remove ruma features the module enabled that nothing else needs. If
    another crate still enables one, leave it (see
    [above](#ruma-unstable-features-versus-runtime-gating)).
-4. Update the roadmap row to "not planned" or remove it, and note the
-   removal in the changelog.
+5. Update the roadmap row to "not planned" or remove it, and note the
+   removal in the changelog. Remove the module's rows from the egress
+   inventory in [privacy-and-security.md](privacy-and-security.md), if
+   it had any.
 
 What users see afterwards: the module's events render through the
 generic fallback. `features.foo` and `foo.*` in their files become
@@ -919,8 +1143,9 @@ generic fallback. `features.foo` and `foo.*` in their files become
 actions are reported as bindings to unknown actions and ignored
 ([configuration.md](configuration.md)). Module caches under
 `accounts/<acct-id>/` are left behind until the next cache sweep. No
-other crate changes. That is the test of the "never depend on another
-module" rule.
+other feature module changes, `kyubi-feature-api` does not change, and
+`kyubi-core` and `kyubi-ui` lose only the module's own sections. That is
+the test of the "never depend on another module" rule.
 
 ## Threads
 
@@ -945,8 +1170,11 @@ reply count, latest reply sender and snippet, and an unread dot. With
 threads off, the focus is `hide_threaded_events: false` and thread
 replies appear inline, with a "in thread" link to the root.
 
-**Thread panel.** A thread opens as a panel of view *thread*. Its
-context is (account, room) plus the thread root, and it is built on
+**Thread panel.** A thread opens as a panel of view *thread*. The view
+is hosted in `kyubi-ui`, because it is a timeline plus a composer, and
+the threads module's gate enables it
+([Shape of a feature module](#shape-of-a-feature-module)). Its context
+is (account, room) plus the thread root, and it is built on
 `TimelineFocus::Thread { thread_id }`. It opens in a split beside the
 room timeline by default (`threads.open_in`: `split` / `tab` /
 `replace`). It is an ordinary layout-tree panel
@@ -954,7 +1182,8 @@ room timeline by default (`threads.open_in`: `split` / `tab` /
 closed by keyboard like any other. Its composer sends with an `m.thread`
 relation and the reply fallback the spec requires for unthreaded
 clients. Its header shows the room, the root snippet and the sending
-account. Key context: `Thread`. Actions:
+account. Key context: `ThreadPanel`, around the panel's `Timeline`
+([ui-and-keyboard.md](ui-and-keyboard.md)). Actions:
 
 - `threads::Open` opens the thread of the selected event, or starts one
   on it.
@@ -964,7 +1193,8 @@ account. Key context: `Thread`. Actions:
 - `threads::NextUnread` / `threads::PrevUnread`.
 
 **Thread list.** View *thread list*, context (account, room), key
-context `ThreadList`. It is backed by matrix-sdk-ui's
+context `ThreadList`, hosted in `kyubi-ui` and enabled by the threads
+module's gate. It is backed by matrix-sdk-ui's
 `ThreadListService::new(room)`. `paginate()` loads more, and
 `subscribe_to_items_updates()` streams changes. Each item has its root
 event, latest event and reply count
@@ -992,7 +1222,10 @@ The room list badge is the main timeline's count plus subscribed
 threads' counts. Mentions in any thread always count. Desktop
 notifications for thread replies follow the room's notification setting,
 resolved for (account, room). A thread reply notifies only when the user
-is subscribed or mentioned.
+is subscribed or mentioned. The badge sum and the notify rule are
+`kyubi-core` decisions over the counts, the subscription set and the
+resolved setting (D15); the module reads the counts from the SDK and
+carries out the answer.
 
 **Subscriptions (MSC4306, MSC4308).** These are tier `Unstable` only:
 the flag is `org.matrix.msc4306`, and the endpoint is
@@ -1014,7 +1247,8 @@ unsubscribes by hand. Where the server does not advertise the flag, as
 on Synapse by default
 ([research/matrix-sdk.md §4](research/matrix-sdk.md#4-sliding-sync-status)),
 subscription UI is hidden. kyubi then treats threads the user started or
-replied in as subscribed, for local badges only.
+replied in as subscribed, for local badges only. That rule is part of
+the same core decision.
 
 **Settings.** Illustrative names: `features.threads`, `threads.open_in`,
 `threads.subscriptions`, `threads.notify` (`subscribed` / `all` /
@@ -1040,7 +1274,8 @@ The SDK surface is matrix-sdk-ui's `SpaceService::new(client)` (async in
 The design below is **proposed**.
 
 **Space browser.** View *space browser*, context (account, space), key
-context `SpaceBrowser`. It shows the space's hierarchy as a tree from
+context `SpaceBrowser`, hosted in `kyubi-ui` and enabled by the spaces
+module's gate. It shows the space's hierarchy as a tree from
 `SpaceRoomList`, which pages `/v1/rooms/{roomId}/hierarchy`. Children
 load on expand, and the next page loads when the cursor reaches the end.
 Rows show name, topic, member count, join rule, room type (space or
@@ -1063,10 +1298,14 @@ markers. Selecting a space filters the merged room list. For each
 account, the filter is an identifiers filter built from that account's
 `SpaceFilter.descendants`, applied to that account's `RoomListService`
 list. The merged list is the union. Each row keeps its account marker,
-so the user always sees which account a row belongs to. `SpaceFilter`
-covers the first two levels of the hierarchy. For a top-level space,
-`descendants` are its direct children; for a first-level space, all
-descendants recursively
+so the user always sees which account a row belongs to. Whether a room
+two accounts share is one row or two is
+[Q16](open-questions.md#for-the-user). The space bar's merge by room ID
+and the union of filtered lists are `kyubi-core` functions over each
+account's room and space IDs (D15); the module reads the SDK's lists and
+applies the result. `SpaceFilter` covers the first two levels of the
+hierarchy. For a top-level space, `descendants` are its direct children;
+for a first-level space, all descendants recursively
 ([spaces/mod.rs L779–L791](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-ui/src/spaces/mod.rs#L779-L791)).
 Deeper filtering waits for the SDK. Actions: `spaces::FilterBy`
 (palette: "Filter rooms by space"), `spaces::ClearFilter`, and
@@ -1075,9 +1314,10 @@ Deeper filtering waits for the SDK. Actions: `spaces::FilterBy`
 **Hierarchy pagination and D11.** A merged space browser could page the
 same `/hierarchy` through every account that has joined the space. That
 would be a fan-out the homeservers could correlate. Only the panel's own
-account pages the hierarchy. Other accounts' membership comes from their
-local room lists, with no requests. "Browse as account B" re-targets the
-panel to (B, space) and pages through B from then on.
+account pages the hierarchy; which account may page is a `kyubi-core`
+decision, as D15 lists for receipts. Other accounts' membership comes
+from their local room lists, with no requests. "Browse as account B"
+re-targets the panel to (B, space) and pages through B from then on.
 
 **Room version 12.** Space children's room IDs in v12 rooms have no
 server name (MSC4291), so joins use the `via` servers from
@@ -1087,9 +1327,13 @@ server name (MSC4291), so joins use the `via` servers from
 **Space-scoped settings.** A space is a configuration scope between
 account and room. Settings set for a space apply to its rooms, under the
 trust rules that keep a space administrator from loosening a user's
-protections ([configuration.md](configuration.md#scopes)). The space
-browser's context menu opens the settings editor at the (account, space)
-scope.
+protections: a space layer the user has not pinned is an
+*untrusted layer*, which can only move a setting along its
+*safety order* toward the safe end
+([glossary](architecture.md#glossary);
+[configuration.md](configuration.md#merge-kinds-safety-orders-and-layer-trust)).
+The space browser's context menu opens the settings editor at the
+(account, space) scope.
 
 **Settings.** Illustrative names: `features.spaces`, `spaces.bar`
 (`show` / `hide`), `spaces.merge_across_accounts` (default on).
@@ -1110,7 +1354,11 @@ and [research/matrix-sdk.md](research/matrix-sdk.md) unless the cell
 cites otherwise. "Merged" means accepted with the spec PR merged; it may
 not be in a release yet. SDK support names matrix-sdk 0.20 and
 matrix-sdk-ui 0.20 API. API names were checked in the 0.20.0 crate
-sources except where they come from a research record.
+sources except where they come from a research record. Features that
+contact a host other than the account's own homeserver are listed again
+in
+[Modules that reach third parties](#modules-that-reach-third-parties),
+with what each one reveals and how each network policy routes it.
 
 | MSC | Topic | Spec status | Stable / unstable identifiers, flags | SDK support (0.20) | Module | Phase | Notes |
 |---|---|---|---|---|---|---|---|
@@ -1121,9 +1369,9 @@ sources except where they come from a research record.
 | 4308 | Thread subscriptions in SSS | In review | none / `…/unstable/io.element.msc4308/thread_subscriptions` | `RoomListService` adds the extension; `Client::fetch_thread_subscriptions` | `threads` | first release | ruma `unstable-msc4308` |
 | 1772 | Spaces | v1.2 | `m.space.child`, `m.space.parent` / none | `SpaceService` | `spaces` | first release | [Spaces](#spaces) |
 | 2946 | Space hierarchy | v1.2 | `GET /v1/rooms/{id}/hierarchy` / none | `SpaceRoomList::paginate` | `spaces` | first release | Pages only through the panel's account |
-| 4186 | Simplified sliding sync | FCP done, spec PR missing | none / `…/unstable/org.matrix.simplified_msc3575/sync`, flags `org.matrix.simplified_msc3575`, `org.matrix.simplified_msc3575.stable` | `SyncService`, `RoomListService`, `VersionBuilder::Discover` | core | core | Required ([D13](architecture.md#decision-records), [Q7](open-questions.md)); not a module |
-| 3861 (+2964–2967, 3824, 4191, 4312) | OAuth 2.0 API | v1.15; 4312 v1.17; 3824, 4191 v1.18 | `/v1/auth_metadata`, UIA `m.oauth` / none | `Client::oauth()`: `register_client`, `login`, `finish_login`, `refresh_access_token`, `logout` | core | core | Rename device after login (D7, [Q12](open-questions.md)); [accounts-and-crypto.md](accounts-and-crypto.md) |
-| 4341 | OAuth device authorization grant | v1.18 | grant `urn:ietf:params:oauth:grant-type:device_code` / none | none public: `request_device_authorization` is private and used only by QR login ([oauth/mod.rs L1122](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/authentication/oauth/mod.rs#L1122)) | core | later | Lets a user finish login in a browser elsewhere, such as Tor Browser. Needs a public SDK API (see open-questions.md) |
+| 4186 | Simplified sliding sync | FCP done, spec PR missing | none / `…/unstable/org.matrix.simplified_msc3575/sync`, flags `org.matrix.simplified_msc3575`, `org.matrix.simplified_msc3575.stable` | `SyncService`, `RoomListService`, `VersionBuilder::Discover` | core | core | Required ([D13](architecture.md#decision-records), [Q7](open-questions.md#settled-by-a-test-or-prototype)); not a module |
+| 3861 (+2964–2967, 3824, 4191, 4312) | OAuth 2.0 API | v1.15; 4312 v1.17; 3824, 4191 v1.18 | `/v1/auth_metadata`, UIA `m.oauth` / none | `Client::oauth()`: `register_client`, `login`, `finish_login`, `refresh_access_token`, `logout` | core | core | Rename device after login (D7, [Q12](open-questions.md#settled-by-a-test-or-prototype)); [accounts-and-crypto.md](accounts-and-crypto.md) |
+| 4341 | OAuth device authorization grant | v1.18 | grant `urn:ietf:params:oauth:grant-type:device_code` / none | none public: `request_device_authorization` is private and used only by QR login ([oauth/mod.rs L1122](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/authentication/oauth/mod.rs#L1122)) | core | later | Lets a user finish login in a browser elsewhere, such as Tor Browser. Needs a public SDK API ([Q64](open-questions.md#waiting-on-upstream)) |
 | 4108 (+4388) | QR login and E2EE setup | 4108 proposed FCP; 4388 accepted 2026-11-18, spec PR in review | `/v1/rendezvous` / `…/unstable/io.element.msc4388/rendezvous`, QR prefix `IO_ELEMENT_MSC4388`; 2024 variant `org.matrix.msc4108` | `oauth().login_with_qr_code`, `grant_login_with_qr_code`, `msc_4388_rendezvous_server_supported` (feature `unstable-msc4388`) | core | later | OAuth only. Rendezvous uses the account's HTTP client, so it obeys the network policy |
 | 3916 | Authenticated media | v1.11 | `/_matrix/client/v1/media/*` / flags `org.matrix.msc3916`, `org.matrix.msc3916.stable` | automatic: `Media::get_media_content` picks the v1 path from the server's versions | core | core | |
 | 2676 | Edits | v1.4 | `m.replace` / none | `Timeline::edit`, `edit_revisions` | core | core | Custom-type edits: see [Limits](#limits-of-the-module-path) |
@@ -1131,22 +1379,22 @@ sources except where they come from a research record.
 | 2781 | Replies without fallbacks | v1.13 | `m.in_reply_to` / none | `Timeline::send_reply` | core | core | Reply fallbacks removed in v1.13 |
 | 4142, 4210 | Mentions | `m.mentions` changed in v1.7; 4142 v1.16; 4210 v1.17 | `m.mentions` / none | ruma `RoomMessageEventContent::mentions`, passed through by the timeline | core | core | v1.16: do not copy the replied-to event's mentions. v1.17: body-based mention push rules removed |
 | 2867 | Marked unread | v1.12 | `m.marked_unread` / `com.famedly.marked_unread` | `Room::set_unread_flag` (writes the stable type) | core | core | Read both names |
-| (unverified) | Pinned events | In spec (`m.room.pinned_events`) | `m.room.pinned_events` / none | `Room::pin_event`, `unpin_event`, `load_pinned_events`; `TimelineFocus::PinnedEvents` | `pins` | first release | Origin MSC not found; MSC3088 is room subtyping. MSC4238 (pinned read marker) in review |
-| 3381 | Polls | FCP done, spec PR missing | `m.poll.start`, `m.poll.response`, `m.poll.end` / `org.matrix.msc3381.poll.*` with `org.matrix.msc1767.text` | timeline aggregates unstable polls only (`MsgLikeKind::Poll`); stable start lands in `Other` | `polls` | first release | Send unstable until the SDK handles stable (see open-questions.md); read both |
+| (not found) | Pinned events | In spec (`m.room.pinned_events`) | `m.room.pinned_events` / none | `Room::pin_event`, `unpin_event`, `load_pinned_events`; `TimelineFocus::PinnedEvents` | `pins` | first release | Origin MSC not found; MSC3088 is room subtyping. MSC4238 (pinned read marker) in review |
+| 3381 | Polls | FCP done, spec PR missing | `m.poll.start`, `m.poll.response`, `m.poll.end` / `org.matrix.msc3381.poll.*` with `org.matrix.msc1767.text` | timeline aggregates unstable polls only (`MsgLikeKind::Poll`); stable start lands in `Other` | `polls` | first release | Send unstable until the SDK handles stable ([Q63](open-questions.md#waiting-on-upstream)); read both |
 | 2545 | Image packs | v1.19 | `m.room.image_pack`, `m.image_pack.rooms` / `im.ponies.room_emotes`, `im.ponies.emote_rooms` | `matrix_sdk_ui::image_packs::image_packs`; `Account::set_image_pack_enabled_globally` | `image_packs` | later | v1.19 has no per-user pack type, only references to room packs ([spec](https://spec.matrix.org/v1.19/client-server-api/#image-packs)) |
 | 1767 | Extensible events | FCP done, spec PR missing; sub-MSCs in review | `m.text` blocks / prefix `org.matrix.msc1767`, room version `org.matrix.msc1767.10` | none (ruma `unstable-extensible-events`) | fallback renderer | later (read); not planned (send) | The fallback reads `m.text` |
-| 3489 (+3488) | Live location | In review | `m.beacon_info`, `m.beacon` / `org.matrix.msc3672.beacon_info`, `org.matrix.msc3672.beacon`, `org.matrix.msc3488.*` keys | `Room::start_live_location_share`, `stop_live_location_share`, `send_location_beacon`, `live_locations_observer`; `MsgLikeKind::LiveLocation` | `location` | later | Experimental, off by default, `tighten-only`. Coordinates shown as text; no map tiles by default |
+| 3489 (+3488) | Live location | In review | `m.beacon_info`, `m.beacon` / `org.matrix.msc3672.beacon_info`, `org.matrix.msc3672.beacon`, `org.matrix.msc3488.*` keys | `Room::start_live_location_share`, `stop_live_location_share`, `send_location_beacon`, `live_locations_observer`; `MsgLikeKind::LiveLocation` | `location` | later | Experimental, off by default, `tighten-only`. Coordinates shown as text; map tiles only on click, after the egress review ([third parties](#modules-that-reach-third-parties)) |
 | 4140 | Delayed events | Merged, unreleased | `m.delayed_events` capability / flag `org.matrix.msc4140` (+`.stable`), `…/unstable/org.matrix.msc4140/…` | `SendRawMessageLikeEvent::into_delayed`, `SendRawStateEvent::into_delayed`, `Client::update_delayed_event` | `calls` (infra); `scheduled_send` | later | Capability checked per account |
 | 4354 | Sticky events | Merged, unreleased | ruma `StickyObject { duration_ms }`, max 1 h (research records `sticky_duration_ms`; wire key unchecked) / flag `org.matrix.msc4354` | `with_sticky_duration`, `Client::supports_sticky_events` (feature `unstable-msc4354`) | `calls` (infra) | later | |
-| 4143, 4195, 4075 | MatrixRTC, LiveKit, RTC notifications | 4143 spec PR in review; 4195 FCP done; 4075 in review | `m.rtc.slot`, `m.rtc.member`, `m.rtc.encryption_key`, `/v1/rtc/transports`, `m.rtc.notification` / `org.matrix.msc4143.rtc.*`, `io.element.call.encryption_keys`, flags `org.matrix.msc4143`(`.stable`), `org.matrix.msc4195.stable` | `Client::fetch_rtc_transports`, `rtc_livekit_get_token`, `rtc_livekit_delegate_delayed_leave`, `Room::make_decline_call_event`, `TimelineItemContent::RtcNotification` (feature `experimental-widgets` for the widget path) | `calls` | later | **Disabled for `tor` and `tor-external` accounts** (transport `MediaOutsideHttp`). ruma-events 0.36 has no `m.rtc.member` type, so the module defines its own (see open-questions.md) |
+| 4143, 4195, 4075 | MatrixRTC, LiveKit, RTC notifications | 4143 spec PR in review; 4195 FCP done; 4075 in review | `m.rtc.slot`, `m.rtc.member`, `m.rtc.encryption_key`, `/v1/rtc/transports`, `m.rtc.notification` / `org.matrix.msc4143.rtc.*`, `io.element.call.encryption_keys`, flags `org.matrix.msc4143`(`.stable`), `org.matrix.msc4195.stable` | `Client::fetch_rtc_transports`, `rtc_livekit_get_token`, `rtc_livekit_delegate_delayed_leave`, `Room::make_decline_call_event`, `TimelineItemContent::RtcNotification` (feature `experimental-widgets` for the widget path) | `calls` | later | **Disabled for `tor` and `tor-external` accounts** (transport `MediaOutsideHttp`, and a derived policy value pins `features.calls = false`). Elsewhere off by default and relay-only once tested ([Q77](open-questions.md#settled-by-a-test-or-prototype)); passes the egress review ([third parties](#modules-that-reach-third-parties)). ruma-events 0.36 has no `m.rtc.member` type, so the module defines its own ([Q65](open-questions.md#waiting-on-upstream)). Offering calls on `proxy` accounts is [Q19](open-questions.md#for-the-user) |
 | 4133 (+4175) | Extended profiles, timezone | v1.16 | `m.profile_fields` capability, field `m.tz` / `uk.tcpip.msc4133` | `Account::fetch_profile_field_of`, `set_profile_field`, `delete_profile_field`; `HomeserverCapabilities::extended_profile_fields` | `profiles` | later | Profile fields are public. kyubi never sets `m.tz` by default (R5); publishing is `tighten-only` |
 | 4153 | Invisible crypto | v1.18 (recommendation) | none / none | `CollectStrategy::IdentityBasedStrategy`, `TrustRequirement::CrossSignedOrLegacy` | core | core | SDK defaults are not strict; [accounts-and-crypto.md](accounts-and-crypto.md) |
-| 4268 | Key history sharing on invite | v1.19 | `m.room_key_bundle`, `shared_history` / `io.element.msc4268.room_key_bundle`, `org.matrix.msc3061.shared_history` | `with_enable_share_history_on_invite` (default on), `Room::invite_user_by_id` | core | core | [D12](architecture.md#decision-records), [Q15](open-questions.md) |
+| 4268 | Key history sharing on invite | v1.19 | `m.room_key_bundle`, `shared_history` / `io.element.msc4268.room_key_bundle`, `org.matrix.msc3061.shared_history` | `with_enable_share_history_on_invite` (default on), `Room::invite_user_by_id` | core | core | [D12](architecture.md#decision-records), [Q15](open-questions.md#waiting-on-upstream) |
 | 4289, 4291, 4297 | Room version 12 | v1.16 (default version) | room version `12` / `org.matrix.hydra.11` | ruma `RoomVersionId::V12`, `RoomVersionRules` | core | core | See [below](#room-version-12-consequences) |
-| 4284 | Policy servers | v1.18 | `m.room.policy`, `/.well-known/matrix/policy_server` / `org.matrix.msc4284.policy` | ruma state type `m.room.policy`; no SDK wrapper | `moderation` | later | Clients only set the state event. Any well-known lookup goes through `kyubi-net` |
+| 4284 | Policy servers | v1.18 | `m.room.policy`, `/.well-known/matrix/policy_server` / `org.matrix.msc4284.policy` | ruma state type `m.room.policy`; no SDK wrapper | `moderation` | later | Clients only set the state event. Any well-known lookup goes through `kyubi-net` and passes the egress review ([third parties](#modules-that-reach-third-parties)) |
 | 4151, 4260, 4277 | Reporting rooms, users, content | v1.13, v1.14, v1.18 | `POST /v3/rooms/{id}/report`, `POST /v3/users/{id}/report` / `…/unstable/org.matrix.msc4260/users/{id}/report` | `Room::report_room`, `Room::report_content`; user report only as ruma `reporting::report_user` | `reporting` | first release | Basic safety; always on |
 | 4380 | Invite blocking | v1.18 | `m.invite_permission_config` / `org.matrix.msc4380.invite_permission_config`, flag `org.matrix.msc4380` | `Account::set_invite_permission_config`, `fetch_`, `get_`, `observe_invite_permission_config` | core | core | An account setting ([privacy-and-security.md](privacy-and-security.md)) |
-| 4278 | Media preview config | Merged, unreleased | `m.media_preview_config` / `io.element.msc4278.media_preview_config` | `Account::observe_media_preview_config`, `set_media_previews_display_policy`, `set_invite_avatars_display_policy` | core | core | Mapped onto settings scopes ([configuration.md](configuration.md)) |
+| 4278 | Media preview config | Merged, unreleased | `m.media_preview_config` / `io.element.msc4278.media_preview_config` | `Account::observe_media_preview_config`, `set_media_previews_display_policy`, `set_invite_avatars_display_policy` | core | core | Homeserver-stored settings `privacy.media.homeserver_previews` and `privacy.media.homeserver_invite_avatars`, with no file layers; they limit `privacy.media.autoload` ([configuration.md](configuration.md#mmedia_preview_config)) |
 | 3480 | Private device names | In review | not checked | none | none | not planned | D7's neutral names cover the risk now. Revisit when merged |
 | 3814 | Dehydrated devices | WIP | not checked; ruma `unstable-msc3814` | `Encryption::dehydrated_devices()`: `create`, `rehydrate`, `start`, `delete` | core | later | SDK default name "Dehydrated device" is neutral |
 
@@ -1160,6 +1408,44 @@ delayed and sticky sends in
 [room/futures.rs](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/room/futures.rs),
 and endpoints in
 [ruma-client-api 0.26.0](https://docs.rs/crate/ruma-client-api/0.26.0/source/src/).
+
+### Modules that reach third parties
+
+Each feature below contacts a host other than the account's own
+homeserver. Each must pass the third-party egress review in
+[privacy-and-security.md](privacy-and-security.md) before it is merged
+([D16](architecture.md#decision-records);
+[Adding a module](#adding-a-module), step 4), and each is off by default
+whatever its maturity. Whether a request may leave, and by which route,
+is `kyubi-core`'s egress decision; `kyubi-net` carries it out. Status:
+**decided** by D16 for the review and the off default. The routes and
+triggers in the table are **proposed**. They follow the
+[egress research record](research/privacy-third-party-egress.md), which
+is the source for the table's facts unless a cell says otherwise.
+
+| Feature | Third party, and what it learns | `tor`, `tor-external` | `proxy` | `direct` | Default and trigger | Phase |
+|---|---|---|---|---|---|---|
+| URL previews fetched by the client (`privacy.url_previews.client_fetch`, a core setting) | The linked site, and an oEmbed provider if one is used: IP or Tor exit, the full URL, and when it was fetched | SOCKS, a fresh isolation token per destination | through the proxy | direct | Off. If built, a fetch happens only when the sender asks for a preview in the composer, and the result is bundled into the event (MSC4095), so recipients never fetch. Never on receive | not in the first release |
+| GIF search (no module or MSC yet) | The GIF provider: the query, IP or exit, view and send timing, and an app key every kyubi user would share. Tenor stopped accepting new API clients in January 2026; Giphy asks clients to report each view, click and send with a per-user ID (search snippet only) | SOCKS, a token per destination | through the proxy | direct | Off. Searches only on explicit input; the chosen GIF is re-uploaded as `mxc://`, so recipients never contact the provider. A media proxy on the homeserver is preferred to a direct provider | later |
+| Map tiles for `location` | The tile server named by the homeserver's `m.tile_server` well-known (`map_style_url`), and any host its style names: the shown location to within tens of metres at high zoom, and IP or exit | SOCKS, a token per request | through the proxy | direct | Off. Coordinates show as text; "Show map" fetches tiles only on click, and only from `m.tile_server`, never from a key built into kyubi (`Client::tile_server()` in matrix-sdk 0.20) | later |
+| `calls` (MatrixRTC with LiveKit) | The SFU and TURN operators, who may belong to another user's homeserver: the real IP, the call's JWT identity, host candidates (LAN and IPv6 addresses) unless ICE is relay-only, and LiveKit's OS, OS version and device-model fields unless they are removed ([Q80](open-questions.md#waiting-on-upstream)) | inactive: transport `MediaOutsideHttp`, and the derived policy value `features.calls = false` | off by default; enabling shows that WebRTC media bypasses the proxy ([Q19](open-questions.md#for-the-user)) | off by default; LiveKit's signalling and HTTP transports are replaced with `kyubi-net` ones; the SFU's server is named before joining | Off. Relay-only ICE (`ice_transport_type` `Relay`) on `proxy` and `direct` accounts, once a test shows it works against LiveKit's built-in TURN and settles what it still exposes under split tunnelling ([Q77](open-questions.md#settled-by-a-test-or-prototype)) | later |
+| Widgets and integration managers | An integration manager receives an OpenID token and so learns the MXID; a webview has its own network stack, DNS, WebRTC and cookies | inactive: transport `Webview` | not loaded | not loaded | Never loaded in the first release, and no module exists. Widget state renders as a notice that names the widget type and loads nothing ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)) | not planned |
+
+Three paths that look similar reach no third party and are not in the
+table: homeserver-made previews through `/preview_url`
+(`privacy.url_previews.server`, never requested in encrypted rooms),
+rendering previews the sender bundled, and authenticated media, which
+the homeserver fetches. One path outside the table does need the review:
+the `moderation` module's policy-server well-known lookup reaches
+another homeserver rather than the account's own.
+
+Relay-only ICE limits what a call reveals but does not make it
+anonymous. With an SFU, candidates go to the SFU rather than to peers,
+so relay mode hides LAN and IPv6 addresses from the SFU operator and
+nothing more. libwebrtc as the LiveKit Rust SDK ships it still
+enumerates every network adapter, so a TURN operator may see the ISP
+address behind a split-tunnel VPN; that is the open part of
+[Q77](open-questions.md#settled-by-a-test-or-prototype).
 
 ### Room version 12 consequences
 
@@ -1177,9 +1463,10 @@ kyubi's code must follow these rules:
   `m.room.create` sender plus `additional_creators`. They hold power
   above every number, and `m.room.power_levels` does not list them. The
   member list shows them as "creator". Moderation UI never offers to
-  demote or kick a creator. Room-tier predicates compute "can send" from
-  `RoomVersionRules` and the creator set, not from the power-levels
-  event alone.
+  demote or kick a creator. `kyubi-core` computes "can send", for
+  room-tier predicates and for moderation UI alike, from the room
+  version's rules and the creator set, not from the power-levels event
+  alone.
 - **State resolution 2.1 (MSC4297)** is server-side. The client only
   renders the resulting state.
 - **Upgrades.** Room upgrades to v12 produce a tombstone and a successor

@@ -312,7 +312,7 @@ These are all public APIs:
 - **Finding windows:** `App::windows()`, `active_window()`,
   `window_stack()`.
 - **Building actions:**
-  `App::build_action(name, Option<Value>) -> Result<Box(source: dyn Action), ActionBuildError>`.
+  `App::build_action(name, Option<Value>) -> Result(source: Box(source: dyn Action), ActionBuildError)`.
   The error is `NotFound` or `BuildError`.
 - **Dispatching:**
   - `Window::dispatch_action(Box(source: dyn Action), cx)` runs on the

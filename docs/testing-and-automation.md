@@ -1,0 +1,1620 @@
+# Testing and automation
+
+Kyubi's code will be written by AI coding agents. This document designs
+how its correctness is checked without a person at the keyboard: which
+tests and analyses guard the unverified shell, how a whole Matrix
+conversation is staged on a throwaway homeserver, how the network-leak
+guarantees are proved by measurement, and how an agent drives the
+running application the way browser tools let an agent drive a web page,
+without screenshot-and-click computer use.
+
+Status: **design only**. No code, crate, recipe or CI job named here
+exists yet. Each design element is marked **decided** (backed by a
+decision record in [architecture.md](architecture.md#decision-records)),
+**proposed** (the recommendation, open to revision before code depends
+on it) or **open** (a question with a Q-number in
+[open-questions.md](open-questions.md)). The questions this document
+raises are numbered in open-questions.md and listed under
+[Open items](#open-items). An element that depends on one is marked
+"proposed, pending" with its Q-number. "Tested" never means "verified":
+verified means proved by Verus ([glossary](architecture.md#glossary)).
+The Verus side, what is proved and how proofs are kept healthy, is in
+[verification.md](verification.md) and is not repeated here.
+
+Versions and API facts come from the research records of 2026-11-28
+([gpui internals](research/testing-gpui-internals.md),
+[in-app automation](research/testing-in-app-automation.md),
+[accessibility automation](research/testing-a11y-automation.md),
+[Matrix end-to-end](research/testing-matrix-e2e.md),
+[Rust tooling](research/rust-tooling-testing.md)). Versions added here
+were checked against the crates.io API
+(`https://crates.io/api/v1/crates/<name>`) on 2026-11-28. Facts dated
+2026-11-29 come from a review pass that read the crate sources (gpui-pre
+0.3.14, gpui-base 0.11.0, matrix-sdk 0.20.0, tokio 1.54.1, interprocess
+2.4.10) and the Rust reference. Claims that rest on inference or a
+search snippet say so.
+
+## Contents
+
+- [Principles](#principles)
+- [Assurance layers for the shell](#assurance-layers-for-the-shell)
+  - [1. Types that make bugs uncompilable](#1-types-that-make-bugs-uncompilable)
+  - [2. Lints](#2-lints)
+  - [3. Unit and integration tests](#3-unit-and-integration-tests)
+  - [4. GPUI view tests](#4-gpui-view-tests)
+  - [5. Property and model-based tests](#5-property-and-model-based-tests)
+  - [6. Snapshot tests](#6-snapshot-tests)
+  - [7. Fuzzing](#7-fuzzing)
+  - [8. Bounded model checking with Kani](#8-bounded-model-checking-with-kani)
+  - [9. Fault injection](#9-fault-injection)
+  - [10. The network-leak harness](#10-the-network-leak-harness)
+- [End-to-end Matrix tests](#end-to-end-matrix-tests)
+  - [Tiers](#tiers)
+  - [Harness homeservers and the `https` rule](#harness-homeservers-and-the-https-rule)
+  - [Mock homeserver through kyubi's own constructor](#mock-homeserver-through-kyubis-own-constructor)
+  - [A throwaway local homeserver](#a-throwaway-local-homeserver)
+  - [Scripted peers](#scripted-peers)
+  - [E2EE scenarios](#e2ee-scenarios)
+  - [An agent as another Matrix user](#an-agent-as-another-matrix-user)
+- [Live automation of the running app](#live-automation-of-the-running-app)
+  - [Why actions are the automation surface](#why-actions-are-the-automation-surface)
+  - [Shape](#shape)
+  - [Gating: dev builds only](#gating-dev-builds-only)
+  - [Transport, discovery and the token](#transport-discovery-and-the-token)
+  - [Tools](#tools)
+  - [The semantic snapshot](#the-semantic-snapshot)
+  - [Waiting for idle](#waiting-for-idle)
+  - [Screenshots per OS](#screenshots-per-os)
+  - [Test-account control](#test-account-control)
+  - [Redaction and the D16 review](#redaction-and-the-d16-review)
+  - [The agent loop](#the-agent-loop)
+  - [The OS accessibility channel](#the-os-accessibility-channel)
+  - [What kyubi's UI must do for automation](#what-kyubis-ui-must-do-for-automation)
+- [Commands, CI and the pre-commit gate](#commands-ci-and-the-pre-commit-gate)
+  - [Planned just recipes](#planned-just-recipes)
+  - [CI matrix](#ci-matrix)
+  - [What an agent runs before committing](#what-an-agent-runs-before-committing)
+- [Open items](#open-items)
+- [Decision record](#decision-record)
+
+## Principles
+
+**Proposed.** Five rules shape every section below.
+
+1. **Decisions are proved, not tested.** Under
+   [D15](architecture.md#decision-records), code that decides lives in
+   `kyubi-core` and is verified. The shell is tested for one thing above
+   all: that it carries out exactly what the core decided. If a shell
+   test is the only check on a decision, the decision is in the wrong
+   crate.
+2. **One command per layer, and a skip is never a pass.** Every layer
+   runs from one `just` recipe. A layer that cannot run on the current
+   machine (no Docker, no admin rights, no nightly) prints `SKIPPED`
+   with the reason and records it in a machine-readable summary, so an
+   agent cannot read a skip as success.
+3. **Deterministic by construction.** Seeds are printed on failure and
+   accepted as input. Clocks are injected. Retries are off: a flaky test
+   is a bug.
+4. **Synthetic data only.** No test, fixture, snapshot or automation
+   session touches a real account, a real homeserver or real keys.
+   Fixture names are generated, never drawn from real accounts
+   ([D7](architecture.md#decision-records), and the identifier rule in
+   [AGENTS.md](../AGENTS.md#rules-that-bind-from-the-first-line-of-code)).
+5. **What an agent can drive, it can check.** Every behaviour reachable
+   by a person is reachable by a named action, and every state a person
+   can see is readable as structured data. Screenshots are for visual
+   review, never the only evidence.
+
+## Assurance layers for the shell
+
+The layers run from cheapest to most expensive. Each one says what it
+catches, which crates use it, and the one command that runs it. All
+recipes are planned ([Planned just recipes](#planned-just-recipes)).
+
+| # | Layer | Catches | Crates | Command (planned) |
+|---|---|---|---|---|
+| 1 | Types | Wrong account, skipped permission check, mixed-up IDs, ignored results | all shell crates | `just check` (it compiles) |
+| 2 | Lints | Forbidden constructors and calls, panics on input, unsafe | all | `just lint` |
+| 3 | Unit and integration tests | Logic and glue bugs | all | `just test` |
+| 4 | GPUI view tests | Keystroke, focus and view wiring | `kyubi-ui`, `kyubi-feature-*` | `just test-ui` |
+| 5 | Property and model-based tests | Edge cases; shell glue diverging from the core | `kyubi-ui`, `kyubi-settings`, `kyubi-matrix`, `kyubi-net`, `kyubi-tor` | `just test` |
+| 6 | Snapshot tests | Unreviewed changes to large outputs | `kyubi-settings`, `kyubi-ui` | `just test` |
+| 7 | Fuzzing | Panics and hangs on untrusted bytes | `fuzz/` workspace | `just fuzz <target>` |
+| 8 | Kani (candidate) | Panics and overflow on every input up to a bound | shell parsers and conversions | `just kani` |
+| 9 | Fault injection | Wrong behaviour when the helper dies or the server fails | `kyubi-net`, `kyubi-matrix`, `kyubi` | `just test`, `just e2e` |
+| 10 | Network-leak harness | Any connection or DNS lookup outside the SOCKS path | `kyubi-net`, `kyubi` | `just leak-test` |
+
+### 1. Types that make bugs uncompilable
+
+The principle is **decided**: D15 requires that an authorization be a
+capability token the shell cannot forge, and boundary 3 in
+[architecture.md](architecture.md#shape-of-the-system) allows only
+`kyubi-net` to build an HTTP client. The named types below are
+**proposed**: the token pattern is proposed in verification.md, and the
+client newtype is a proposed detail in privacy-and-security.md.
+
+The cheapest test is a program that cannot be written. Kyubi uses types
+for each of these:
+
+- **Capability tokens from the core.** `KeySharePermit`, `SendPermit`,
+  `ReceiptPermit`, `EgressPermit` and `Authorized` are values only
+  `kyubi-core` constructs: private fields, no public constructor, no
+  `Clone`, taken by value by the effect function
+  ([verification.md](verification.md#how-the-shell-uses-the-core),
+  [D15](architecture.md#decision-records)). The shell cannot send a
+  receipt without first asking the core, and `kyubi-net` cannot open a
+  route without an `EgressPermit`.
+- **The client newtype.** `kyubi_matrix::account::build_client` takes
+  the HTTP client only as a newtype that `kyubi-net` alone constructs
+  ([privacy-and-security.md](privacy-and-security.md#the-one-http-client-constructor)).
+- **Newtypes for identifiers.** `AcctId`, `PanelId`, `NodeId`, an
+  interned room-list entry key and automation aliases are distinct
+  types, so an account ID cannot be passed where a panel ID is expected,
+  and a Matrix room ID cannot become an element ID by accident.
+- **Typestate where order matters.** An account moves through its
+  lifecycle states
+  ([accounts-and-crypto.md](accounts-and-crypto.md#states)). Operations
+  valid only in one state take that state's type, so "send before login"
+  does not compile.
+- **`#[must_use]`** on permits, on functions returning `Result` or a
+  decision, and on guards. The workspace lints `let_underscore_must_use`
+  and `unused_result_ok` stop a silent discard
+  ([rust skill lints](../.agents/skills/rust/references/lints.md)).
+- **Hand-written `Debug`** on types that hold tokens or identifiers, so
+  a derive cannot print them into a log (rust skill).
+
+**How it is checked.** Compiling is the check. Each capability token
+also gets a `compile_fail` doctest in the crate that consumes it,
+showing that a struct literal or a clone is rejected. A `compile_fail`
+doctest passes on any compile error, so each one is a single line of
+misuse with a comment naming the error it expects. Doctests run under
+`cargo test --doc`, because nextest does not run them
+([research](research/rust-tooling-testing.md#2-testing)).
+
+### 2. Lints
+
+**Proposed** details of a decided rule (boundary 3 in
+[architecture.md](architecture.md#shape-of-the-system)). The lint set
+itself is in the rust skill's
+[lints reference](../.agents/skills/rust/references/lints.md); this
+section lists what it catches for testing purposes.
+
+- **Clippy** with the default groups, `pedantic`, and cherry-picked
+  restriction lints (`unwrap_used`, `panic`, `string_slice`,
+  `print_stdout`, `exit`, `map_err_ignore`, `cfg_not_test` and others),
+  never the whole restriction group. Input-parsing crates (`kyubi-net`,
+  `kyubi-matrix`, `kyubi-settings`) add `expect_used` and
+  `indexing_slicing` at their roots, because a panic there is a remote
+  crash.
+- **`disallowed-methods`, `disallowed-types` and `disallowed-macros`**
+  in one root `clippy.toml` and one in `tor/`: every `reqwest::Client`
+  constructor outside `kyubi-net`, `matrix_sdk::Client::builder` outside
+  `build_client`, raw sockets and local name resolution, GPUI's
+  HTTP-client setters, `gpui::text!`
+  ([privacy-and-security.md](privacy-and-security.md#the-one-http-client-constructor),
+  [ui-and-keyboard.md](ui-and-keyboard.md#accessibility)).
+- **Unsafe.** `unsafe_code = "deny"` workspace-wide, raised to
+  `#![forbid(unsafe_code)]` at the root of every crate that has no FFI
+  and no `inventory` registration. Whether `inventory::submit!` passes
+  `forbid` is [Q53](open-questions.md#settled-by-a-test-or-prototype);
+  until it is answered, the rust skill's position (deny, then forbid per
+  crate) stands.
+- **Warnings fail the gate** through `CARGO_BUILD_WARNINGS=deny`, never
+  `RUSTFLAGS=-Dwarnings`
+  ([research](research/rust-tooling-testing.md#1-cargo-and-toolchain-changes-the-skill-must-teach-20252026)).
+- **Lint canaries (proposed).** A lint that silently stops firing is
+  worse than none. A small `lint-canary` package (proposed; not in the
+  crate map) outside the workspace members calls each disallowed path
+  once; `just lint` runs clippy on it and fails if clippy *passes*. This
+  also settles [Q54](open-questions.md#settled-by-a-test-or-prototype)
+  (how clippy treats a disallowed path in a crate that does not depend
+  on reqwest).
+- **Dependency checks.** `cargo deny check` in each workspace (licences,
+  advisories, sources, the HTTP-client ban list) and `cargo tree -i`
+  audits for HTTP clients
+  ([dependencies.md](dependencies.md#cargo-deny)).
+
+**Command:** `just lint` runs clippy on both workspaces with
+`--all-targets --locked`, the canaries, and `cargo deny check`.
+
+### 3. Unit and integration tests
+
+**Proposed.**
+
+- **Runner.** cargo-nextest 0.9.152 (2026-11-13).
+  [dependencies.md](dependencies.md#development-tools) calls it a
+  convenience: `cargo test` stays sufficient and nothing depends on
+  nextest's behaviour. nextest does not run doctests, so `just test`
+  runs `cargo test --doc` as a second step
+  ([research](research/rust-tooling-testing.md#2-testing)).
+  Configuration lives in `.config/nextest.toml` with `retries = 0` and a
+  `ci` profile that writes JUnit.
+- **Layout.** Unit tests in `#[cfg(test)] mod tests` at the bottom of
+  the file; integration tests in one binary per crate
+  (`tests/it/main.rs` with submodules), because each file in `tests/`
+  links a separate executable, which is slow on MSVC.
+- **Shared helpers** behind a `testing` feature
+  (`#[cfg(any(test, feature = "testing"))] pub mod test_utils;`),
+  matrix-sdk's own pattern, or a `publish = false` dev-only crate. The
+  `testing` feature never appears in a `[dependencies]` table that
+  ships.
+- **Fakes over mocks.** A boundary goes behind a trait kyubi owns and
+  gets a hand-written fake: `AccountHandle` for the UI, a fake clock, a
+  fake keyring store, a fake Tor supervisor. mockall 0.15.0 (2026-06-28,
+  per the [research record](research/rust-tooling-testing.md#2-testing);
+  not in dependencies.md) would be added only where call expectations
+  are themselves the assertion.
+- **Async.** Account actors are tested under `#[tokio::test]`. D11's
+  random start delays use tokio's paused clock (`start_paused = true`,
+  `test-util` feature) only in tests that do no network I/O. tokio's
+  `time::pause` documentation (tokio 1.54.1, `src/time/clock.rs`) says
+  that when the runtime has no work to do, the paused clock is
+  auto-advanced to the next pending timer. A runtime waiting on a real
+  socket has no work to do, so matrix-sdk and reqwest timeouts could
+  fire at once against wiremock. Tests against `MatrixMockServer` run on
+  real time, and the delay schedule itself is tested through the
+  injected clock.
+
+Each crate tests its own glue. `kyubi-matrix` tests actors against
+`MatrixMockServer`
+([below](#mock-homeserver-through-kyubis-own-constructor));
+`kyubi-settings` tests the format adapters against fixture files;
+`kyubi-net` tests the client recipe per network policy; `kyubi-tor`
+tests the bridge with recorded handshakes.
+
+**Command:** `just test` (both workspaces, then doctests).
+
+### 4. GPUI view tests
+
+**Proposed**, extending [ui-and-keyboard.md](ui-and-keyboard.md#testing)
+and the gpui skill's
+[testing reference](../.agents/skills/gpui/references/testing.md).
+
+**What they use.** All of these exist in `gpui-pre` 0.3.14 with its
+`test-support` feature, and the test-infrastructure files are
+byte-identical to Zed main at ec7624f1
+([research](research/testing-gpui-internals.md#scope-and-evidence)):
+
+- `#[gpui::test]` with `seed`, `seeds(..)`, `iterations`, `retries` and
+  `on_failure`; the `SEED` and `ITERATIONS` environment variables
+  override them, so one printed seed reproduces a failure. `retries`
+  stays unused. `#[gpui::property_test]` wraps proptest and seeds it
+  from `SEED`.
+- `TestAppContext` and `VisualTestContext`: `add_window_view`,
+  `simulate_keystrokes("ctrl-w v ctrl-w l")`, `simulate_input`,
+  `dispatch_action`, `run_until_parked`, mouse simulation,
+  `debug_bounds(selector)`, and the executor's `advance_clock` for the 1
+  s multi-stroke timeout.
+- **Query helpers.** gpui-base 0.11.0 (already in the graph through
+  gpui-component 0.11.0) has `test_support`, compiled only with
+  gpui-base's `test-support` feature (`src/lib.rs`, checked 2026-11-29),
+  so view tests add `gpui-base` with `features = ["test-support"]` as a
+  dev-dependency. Elements opt in with `.test_support()`, and the
+  wrapper records each element's role, label, value, states and bounds
+  from the public `a11y_role` and `write_a11y_info` hooks, so it works
+  without AccessKit activation. gpui-kit 0.11.0's `gpui_kit::test` adds
+  `find(id)`, `within(id)`, `find_by_label`, `find_all_by_role`,
+  `press`, `input` and `wait_for` on top, and its CI runs these tests on
+  windows-latest
+  ([research](research/testing-gpui-internals.md#4-gpui-kit-crateskitsrctest-gpui-kit-0110-verified)).
+  Adopting gpui-kit as a dev-dependency is proposed, pending
+  [Q75](open-questions.md#settled-by-a-test-or-prototype): crates.io
+  lists `gpui-pre-web` 0.3.14 among its normal dependencies (checked
+  2026-11-28).
+- **The `AccountHandle` fake.** Views talk to accounts only through
+  `AccountHandle`
+  ([architecture.md](architecture.md#runtimes-and-threads)).
+  `FakeAccount` pushes scripted `VectorDiff<TimelineRow>` batches and
+  status values and records every command the view sends.
+
+**How a test drives and asserts.** A test drives the window only through
+`dispatch_action` and `simulate_keystrokes`, which keeps the
+keyboard-only contract honest. It asserts on kyubi's own state: the
+core's regions, trees and links, the focused `PanelId`, the commands
+`FakeAccount` recorded, the [semantic snapshot](#the-semantic-snapshot),
+and role and label facts from the query helpers. It asserts on pixels
+never.
+
+**What does not work in tests** (all from source reading, 2026-11-28):
+
+| Limitation | Consequence | Workaround |
+|---|---|---|
+| The AccessKit tree is never built in `TestAppContext`: `TestWindow` does not implement `a11y_init`, so `Window::debug_a11y_tree_json()` returns `None` | No AccessKit assertions in view tests | Role and label assertions through gpui-base `test_support`; AccessKit checks in the [OS accessibility channel](#the-os-accessibility-channel) |
+| Work spawned on tokio is invisible to `run_until_parked`; awaiting it panics unless `allow_parking()` is called | A view test cannot use a real `matrix_sdk::Client` | `FakeAccount`; actors are tested separately under `#[tokio::test]`. A view test that needs `allow_parking()` is reaching past `AccountHandle` |
+| `TestWindow::simulate_appearance_change` is `pub` (`platform/test/window.rs`), but `TestWindow` is re-exported only `pub(crate)` (`platform/test.rs`), so code outside gpui cannot reach it | The OS-appearance callback cannot be driven | The core decides the mode; the test calls the workspace's `on_os_appearance` directly; the one line of glue is [Q58](open-questions.md#settled-by-a-test-or-prototype) |
+| `NoopTextSystem` by default | No real text shaping, so text metrics are not the platform's | `build_with_text_system(..)` with the platform text system where a test needs real metrics |
+| No headless renderer on Windows (`current_headless_renderer()` is `Ok(None)`) | No pixel tests on Windows | Pixel baselines, if any, run on Linux with the wgpu headless renderer and Mesa |
+| `dispatch_keystroke` simulates IME | Real CJK composition is not exercised | Manual check per OS ([Q98](open-questions.md#settled-by-a-test-or-prototype)) |
+
+**Tests every view gets** (proposed):
+
+- **Action registry drift.** One test iterates `all_action_names()` and
+  asserts that every kyubi action has documentation
+  (`action_documentation`), builds with `build_action(name, None)` or
+  has a JSON Schema (`action_schema_by_name`), and is reachable from a
+  binding or the palette. This is the test that keeps the
+  [automation surface](#why-actions-are-the-automation-surface)
+  complete.
+- **Accessibility contract.** Render each view and assert that every
+  element gpui-base's `snapshots(window)` reports with a role has a
+  label and an element path unique in the frame. Two limits of gpui-base
+  0.11.0 shape this test (checked in `src/test_support.rs`, 2026-11-29).
+  First, `ElementSnapshot` keeps role, path, states, value, bounds,
+  label, description and placeholder, but no `accessibility_id`, so the
+  `accessibility_id` scheme in
+  [What kyubi's UI must do](#what-kyubis-ui-must-do-for-automation) is
+  asserted only out of process, unless an `accessibility_id` field is
+  added upstream. Second, `snapshots` lists only elements that opted in
+  with `.test_support()`, so an element that lacks the call is invisible
+  to the test. kyubi-ui's element helpers for role-bearing elements
+  therefore always call `.test_support()`, and the out-of-process smoke
+  test catches what escapes them.
+- **Golden semantic snapshot** of each view in a fixed state, through
+  insta ([Snapshot tests](#6-snapshot-tests)).
+- **Random interleavings.** Wiring tests that involve async drains run
+  with `iterations = 50` in CI.
+
+**Command:** `just test-ui` (`kyubi-ui` and the feature crates;
+`ITERATIONS` and `SEED` pass through).
+
+### 5. Property and model-based tests
+
+**Proposed.** proptest 1.12.0 and proptest-state-machine 0.9.0 (both
+2026-10-10, MIT OR Apache-2.0, MSRV 1.88; checked on crates.io
+2026-11-28). Regression files (`proptest-regressions/`) are committed.
+
+Two different kinds of property test exist, and they must not be
+confused:
+
+1. **Spec-intent tests** check that a core spec says what the design
+   meant. They are designed in
+   [verification.md](verification.md#property-tests-in-the-shell) and
+   not repeated here.
+2. **Differential tests of shell glue** check that the shell carries out
+   exactly what the core decided. They are designed here.
+
+**The oracle is the core's exec code.** Verus erases spec functions in a
+plain `cargo` build, so a shell test cannot call "the spec". It calls
+the same verified exec functions the proofs cover, which is the next
+best thing: they are proved against the spec. The system under test is
+the shell crate running under fakes. The test feeds both the same inputs
+and compares the shell's observable effects with the core's answer.
+
+With proptest-state-machine, the *reference state machine* is plain data
+advanced by calls into `kyubi-core`, and the *system under test* is the
+shell. Planned machines:
+
+| Shell glue | Generated transitions | Compared after every step |
+|---|---|---|
+| `kyubi-ui` workspace reconciliation | layout edits, focus moves, region moves, link changes, panel opens and closes, as actions and keystrokes | The GPUI entity set equals the core's panel set; the focused GPUI handle is the core's focused panel; every link target exists |
+| `kyubi-ui` timeline | `VectorDiff` batches from `FakeAccount`, selection moves | The rendered row order and selection equal the core's splice and selection results |
+| Receipts and typing (D11) | focus changes across two fake accounts, reads, typing | Every receipt and typing command `FakeAccount` recorded was issued under a `ReceiptPermit` for the focused panel's account, and no other was sent |
+| `kyubi-matrix` key-share executor | opt-ins, joins, leaves, session flags | The sessions exported equal the sessions the `KeySharePermit` names |
+| `kyubi-settings` store | edits from the UI, edits from outside, file reloads | The value subscribers see equals the core resolver's value over the parsed layers |
+| `kyubi-net` client recipe | network policies, URL shapes | The client's proxy configuration equals the core's egress decision ([D16](architecture.md#decision-records)) |
+
+Boundary code under D15's exception classes (floating-point pixel
+geometry, text shaping, library parsing) is covered by ordinary property
+tests at the boundary: round-trips, bounds, and "output converts into a
+valid core value".
+
+**Command:** part of `just test`. A deeper run sets `PROPTEST_CASES` and
+`ITERATIONS` higher in the nightly CI job.
+
+### 6. Snapshot tests
+
+**Proposed.** insta 1.49.0 and cargo-insta 1.49.0 (2026-10-03), with the
+`json`, `yaml` and `redactions` features.
+[dependencies.md](dependencies.md#errors-tests-and-fuzzing) lists only
+`json` and `redactions`; `yaml` is added here for the semantic snapshots
+and needs adding there.
+
+- **What is snapshotted.** Output too large to write by hand: the
+  generated JSON Schemas and diagnostics in `kyubi-settings`, the
+  generated keymap schema, golden semantic snapshots of views, and the
+  rendering of representative `formatted_body` samples into kyubi's
+  rich-text model.
+- **Redactions** replace event IDs, timestamps, `acct-` UUIDs and ports,
+  so snapshots are stable and hold no identifiers.
+- **`just test` and CI** both run snapshot tests as
+  `cargo insta test --check --unreferenced=reject`, so an unreferenced
+  snapshot that passes locally cannot fail only in CI. Snapshot files
+  are LF.
+- **Agents never accept snapshots blindly.** Running
+  `cargo insta accept` or setting `INSTA_UPDATE=always` to make a test
+  pass is forbidden. An agent shows the diff
+  (`cargo insta pending-snapshots`) and justifies each change in the
+  commit message.
+
+**Command:** part of `just test`; `just snapshots` lists pending
+snapshots for review.
+
+### 7. Fuzzing
+
+**Proposed**, following
+[dependencies.md](dependencies.md#errors-tests-and-fuzzing). cargo-fuzz
+0.13.2 (2026-06-09) with libfuzzer-sys 0.4.13 (2026-06-04), in a `fuzz/`
+directory that is a third Cargo workspace on a pinned, dated nightly.
+
+**Targets.** Every parser of untrusted input that is not verified code:
+
+| Target | Input | Why |
+|---|---|---|
+| `formatted_body` HTML parsing | arbitrary bytes as `formatted_body` | The HTML parser in `kyubi-ui` is a library; the sanitizer after it is verified in `kyubi-core` ([ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model)). The target runs parse then sanitize and asserts no panic and a valid output |
+| Settings readers | arbitrary bytes as JSONC, YAML and TOML | Hand-edited files and synced account data are untrusted ([configuration.md](configuration.md)) |
+| Keymap parser | arbitrary bytes as a keymap file | User-supplied, and a crash at startup locks the user out |
+| `kyubi-socks` `feed` | arbitrary handshake bytes | The parser is verified (SX-1 to SX-8); fuzzing it checks the exec code and its boundary ([verification.md](verification.md#property-tests-in-the-shell)). `kyubi-socks` depends on `vstd` only, so `fuzz/` can depend on it by path |
+| Helper stdout protocol | arbitrary lines from `kyubi-tor` | `kyubi-net` reads it; a confused supervisor could misreport Tor as up |
+| Saved layouts and `session/windows.json` | arbitrary bytes | Read at startup |
+
+The SOCKS bridge glue around `feed` in `kyubi-tor` is not a `fuzz/`
+target. `kyubi-tor` is a binary that depends on arti, and a fuzz
+workspace that held it beside the `kyubi-ui` and `kyubi-settings`
+targets would also pull in matrix-sdk: the two `libsqlite3-sys` versions
+that [D5](architecture.md#decision-records) keeps in separate workspaces
+both declare `links = "sqlite3"`. Fuzzing the bridge needs a library
+target in `kyubi-tor` and a separate `tor/fuzz/` workspace; until then
+the bridge is covered by its recorded-handshake tests.
+
+Corpora are seeded from recorded fixtures (handshakes from reqwest's
+SOCKS5 client, real-shaped settings files, Matrix spec examples) with
+synthetic content only.
+
+**Windows status: proposed, pending
+[Q94](open-questions.md#settled-by-a-test-or-prototype).** cargo-fuzz's
+[README](https://github.com/rust-fuzz/cargo-fuzz/blob/main/README.md)
+says libFuzzer works "only on Unix-like operating systems (not
+Windows)". The Rust Fuzz Book's
+[Fuzzing on Windows](https://rust-fuzz.github.io/book/cargo-fuzz/windows.html)
+chapter and its
+[setup page](https://rust-fuzz.github.io/book/cargo-fuzz/windows/setup.html)
+document a setup through the MSVC "C++ AddressSanitizer" component and
+the ASan DLL directory on `PATH` (all read 2026-11-28). Until a Windows
+run is tried, fuzzing runs in Linux CI and in WSL on a Windows
+development machine. Installing nightly waits on the user
+([Q3](open-questions.md#for-the-user)).
+
+**Command:** `just fuzz <target> [seconds]`; CI runs each target for a
+short smoke time on every pull request that touches a parser, and longer
+nightly.
+
+### 8. Bounded model checking with Kani
+
+**Candidate, not proposed**, as
+[dependencies.md](dependencies.md#development-tools) records it.
+kani-verifier 0.68.0 (2026-09-16, MIT OR Apache-2.0; checked on
+[crates.io](https://crates.io/api/v1/crates/kani-verifier) 2026-11-28).
+
+Kani checks every input up to a bound for panics, overflow and failed
+assertions. It would complement fuzzing on code that D15 leaves in the
+shell:
+
+- the divider drag's pixel-delta rounding from floating point to integer
+  weights in `kyubi-ui`;
+- the helper stdout line parser in `kyubi-net`;
+- hand-written conversions from matrix-sdk types into core types (index
+  arithmetic, enum mappings);
+- small hand-written readers that do not go through serde.
+
+Proof harnesses (`#[kani::proof]`) live beside the code under
+`#[cfg(kani)]`, so ordinary builds never see them. The workspace's
+`unexpected_cfgs` lint then needs `cfg(kani)` in its `check-cfg` list
+beside `cfg(verus_only)`, or the warnings gate fails.
+
+**Platform support.** Kani's
+[install guide](https://model-checking.github.io/kani/install-guide.html)
+(an unversioned page, read 2026-11-28) offers its easy install on
+`x86_64-unknown-linux-gnu`, `x86_64-apple-darwin` and
+`aarch64-apple-darwin`; other platforms "are either not yet supported or
+require instead that you build from source". Windows is therefore not
+supported natively. Kani would run in Linux CI and in WSL.
+`cargo kani setup` downloads Kani's own compiler, which was not checked.
+Adopting Kani is [Q84](open-questions.md#for-the-user).
+
+**Command (if adopted):** `just kani`.
+
+### 9. Fault injection
+
+**Proposed.** The fail-closed rules in
+[privacy-and-security.md](privacy-and-security.md#fail-closed-rules) and
+D6 are claims about failure, so they are tested by causing failures.
+
+| Fault | How it is injected | Asserted |
+|---|---|---|
+| Tor helper killed mid-request | The test kills the `kyubi-tor` child (or the fake SOCKS server) while a sync and a send are in flight | Requests fail; nothing goes direct (the leak harness sees no connection); the account shows "waiting for Tor"; the send queue keeps the message; after the supervisor restarts the helper, sync resumes and the message is sent once |
+| Helper exits with an obsolete-consensus `exit(1)` | A fake helper binary that exits with code 1 after printing `ready` | Same as above; the window stays up (D5) |
+| Helper stalls (no `ready`) | A fake helper that never reports `ready` | The connect gate stays closed; no request is attempted |
+| SOCKS server drops the connection after N bytes, or stalls | A fault plan in the fake SOCKS server | Timeouts fire as configured ([Q41](open-questions.md#settled-by-a-test-or-prototype)); no retry outside the proxy |
+| Homeserver errors | `MatrixMockServer` mocks with `error500`, `respond_with` a 429 with `Retry-After`, a 401 `M_UNKNOWN_TOKEN` | Back-off, soft logout and the "signed out on the server" state behave as [accounts-and-crypto.md](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) designs |
+| Slow server | wiremock response delays on sync and send | The UI stays responsive; `wait_for idle` still converges |
+| Keyring unavailable | The fake keyring store returns errors | The passphrase fallback is offered; no secret is written in plain text |
+| Crash during a settings write | The adapter's atomic write is interrupted between temporary file and rename | The old file is intact; no half-written file is read |
+
+The fake helper and the fault plan live in test support code. Kyubi
+itself gets no fault-injection hooks in release builds. Dev builds may
+expose a few through the automation endpoint ([Tools](#tools)), as Zed's
+`remote_debug` actions do.
+
+**Command:** the in-process cases run in `just test`; the helper and
+server cases also run in `just e2e`.
+
+### 10. The network-leak harness
+
+**Proposed**, implementing D6 and checking
+[D16](architecture.md#decision-records). It proves that a `tor` or
+`tor-external` account makes no connection and no DNS lookup outside the
+SOCKS path, and it becomes the check that every row of the egress
+inventory in [privacy-and-security.md](privacy-and-security.md) routes
+the way the inventory says.
+
+**In-process, every platform, every pull request.**
+
+- **A fake SOCKS5 recorder** (a small tokio server in test support, or
+  built on fast-socks5 1.0.0 (2026-01-20, checked on crates.io
+  2026-11-29), a proposed dev-dependency not yet in dependencies.md)
+  records every CONNECT: address type, host, port. It forwards only the
+  synthetic host `hs.test` to the real backend (`MatrixMockServer` or
+  the local homeserver) and refuses everything else with reply `0x02`,
+  recording the attempt.
+- **The homeserver URL is `http://hs.test`.** The name never resolves,
+  so a direct connection cannot quietly succeed. kyubi refuses an
+  `http://` homeserver that is not `.onion`, so this URL is admitted
+  only through the harness allowlist
+  ([Harness homeservers and the `https` rule](#harness-homeservers-and-the-https-rule)).
+- **Network policies under test.** `tor-external` points at the
+  recorder. The `tor` policy runs with the fake helper binary of
+  [Fault injection](#9-fault-injection), which reports `ready` with the
+  recorder's port, so no leak run ever starts the real `kyubi-tor` and
+  arti never contacts the Tor network.
+- **A plain TCP listener** stands in for a direct destination and must
+  see no connection.
+- **A panicking DNS resolver** is installed on Tor clients in tests, to
+  catch local resolution.
+- **Hostile environment.** The tests also run with `ALL_PROXY`,
+  `HTTPS_PROXY` and `NO_PROXY` set to values that would reroute traffic.
+- **Assertions:** every CONNECT uses the domain address type (proving
+  `socks5h`), every target is on the allowlist, the plain listener and
+  the resolver saw nothing, and after the SOCKS server stops, requests
+  fail and the plain listener still sees nothing. This is the
+  `tor_policy_never_connects_directly` test of
+  [privacy-and-security.md](privacy-and-security.md#fail-closed-rules),
+  extended from `kyubi-net` to the whole account actor through kyubi's
+  real client constructor.
+
+**Whole process, OS-level (opt-in, elevated).** The in-process tests
+cannot see a socket opened by a dependency that bypasses reqwest. The
+OS-level tier watches the whole `kyubi` process:
+
+- **Linux (sudo).** A network namespace (`ip netns add`) with only `lo`
+  and a `dummy0` default route. kyubi and the fake SOCKS server run
+  inside; the SOCKS server reaches the backend through a Unix socket
+  bridged from the host with `socat`. `tcpdump -i dummy0` must capture
+  nothing, DNS included. `strace -f -e trace=%network` must show every
+  `connect()` going to the SOCKS port or to an allowlisted `AF_UNIX`
+  path (D-Bus, the display server, the automation socket). Rootless
+  namespaces are not used, because Ubuntu 24.04 runners restrict
+  unprivileged user namespaces (search snippet only).
+- **Windows (admin).** Enable Filtering Platform connection auditing
+  with `auditpol`, run kyubi, and assert from Security events 5156 and
+  5157 that the only destination for `kyubi.exe` is `127.0.0.1:<socks>`
+  (event fields from a search snippet only). Add an outbound block rule
+  for the binary on all non-loopback addresses as defence in depth. DNS
+  on Windows is attributed to the Dnscache service rather than to kyubi,
+  so the panicking resolver remains the DNS check (inferred). The tier
+  restores the audit policy afterwards. Because it changes machine-wide
+  policy, it runs only in CI or with the user's go-ahead on a
+  development machine.
+
+**Which build the leak tier runs.** Two runs, both against the local
+homeserver through the fake SOCKS server:
+
+1. A dev build **without** the automation feature, started on a
+   pre-seeded isolated data root, which logs in, syncs and idles. This
+   is the configuration closest to a release. It runs without a
+   keyboard, so its credentials come from the fixture credential store
+   in the isolated root, never from the keyring or a passphrase prompt
+   (CI has no Secret Service); the store's design is in
+   [Gating: dev builds only](#gating-dev-builds-only). The run depends
+   on the data-root override of [Q83](open-questions.md#for-the-user).
+2. A dev build **with** the automation feature, driven through the
+   automation endpoint on its local socket (named pipe or Unix socket,
+   never TCP) to exercise sending, media, pagination and every
+   inventoried path. It uses the same fixture credential store. The
+   endpoint's socket path is on the allowlist; the optional TCP
+   transport is compiled out of leak-tier builds.
+
+**Command:** `just leak-test` runs the in-process tier;
+`just leak-test --os` adds the OS-level tier and prints
+`SKIPPED tier=leak-os reason=not-elevated` when it lacks rights.
+
+## End-to-end Matrix tests
+
+### Tiers
+
+**Proposed**, after
+[research/testing-matrix-e2e.md](research/testing-matrix-e2e.md#bottom-line).
+One recipe, `just e2e`, runs the tiers it can and reports the rest as
+skipped.
+
+| Tier | What runs | Windows dev | Windows CI | Linux CI |
+|---|---|---|---|---|
+| T0 mock | `MatrixMockServer` and GPUI `TestAppContext`, all in-process | yes, nothing to install | yes | yes |
+| T1a real server, headless | a throwaway homeserver, seeded; scripted matrix-sdk peers; kyubi's account actors through its real constructors, no window | Docker Desktop or WSL2 (needs the user's go-ahead) | no (see below) | every PR |
+| T1b real server, GUI | as T1a, plus the `kyubi` binary under automation in a live window | as T1a | no | nightly, pending [Q100](open-questions.md#settled-by-a-test-or-prototype) |
+| T2 OAuth | Synapse with Matrix Authentication Service and PostgreSQL | as T1a | no | nightly |
+| T3 leak | the [network-leak harness](#10-the-network-leak-harness) | in-process yes; OS-level with admin | yes | yes |
+
+GitHub-hosted Windows runners cannot run Linux containers or service
+containers (search snippet only, 2026-11-28), so T1a, T1b and T2 run on
+Linux. T1b needs GPUI's wgpu renderer to present a live window under
+Xvfb with Mesa lavapipe on a GitHub runner. The research leaves that
+open ([research](research/testing-a11y-automation.md#open-questions)),
+so it is inferred, and T1b stays nightly until a first run settles
+[Q100](open-questions.md#settled-by-a-test-or-prototype). With no flags,
+`just e2e` runs T0, then probes for a container runtime or a WSL
+distribution with a homeserver binary. If none is found it writes
+`SKIPPED tier=real reason=no-homeserver-runtime` to the console and to
+`target/e2e/summary.json`.
+
+### Harness homeservers and the `https` rule
+
+**Proposed, pending
+[Q74](open-questions.md#settled-by-a-test-or-prototype).** kyubi accepts
+an `http://` homeserver only when its host ends in `.onion`; every other
+homeserver must use `https://`. One `kyubi-core` function decides
+whether an account may start, and it applies that rule
+([privacy-and-security.md](privacy-and-security.md#onion-homeservers)).
+Every harness URL in this document breaks it: `mock.uri()` is
+`http://127.0.0.1:<port>`, the leak harness uses `http://hs.test`, and
+the local homeservers listen on plain HTTP on random ports. wiremock has
+no TLS, so switching the URLs to `https` does not work on its own.
+Without a designed exception, the T0 actor tests through kyubi's real
+constructor, the leak harness, T1a, T1b and `fixture_login` would all be
+refused.
+
+The exception has to reach three build configurations: T0 actor tests
+inside `kyubi-matrix`, leak run 1 (a dev build *without* the automation
+feature), and automation builds. Two designs reach all three:
+
+1. **A harness allowlist as a core input (recommended).** The core's
+   account-start decision takes one more plain-data input, a list of
+   harness homeservers given as scheme, host and port. When the list is
+   empty, as it always is in a release build, nothing changes. When it
+   is not empty, the core admits `http://` for exactly the listed
+   homeservers and refuses every homeserver that is not listed, so a dev
+   build pointed at the harness cannot log in to a real server either.
+   T0 tests pass the list directly. Dev builds read it from a harness
+   file in the isolated data root, and only when the data-root override
+   is in effect and `debug_assertions` is on; otherwise kyubi passes the
+   empty list.
+2. **TLS with a test CA.** The harness serves `https` through a
+   TLS-terminating front with a certificate from a test CA, and a test
+   constructor in `kyubi-net` trusts that CA alone. Dev builds would
+   still need a dev-only input to choose that constructor, so this
+   design needs the same gating as design 1 and adds a TLS front to
+   every tier.
+
+Either design changes a `kyubi-core` decision, so under
+[D15](architecture.md#decision-records) it is proved like any other, and
+privacy-and-security.md needs the exception written beside the `https`
+rule. Design 1 also gives the refusal that
+[Redaction and the D16 review](#redaction-and-the-d16-review) relies on:
+in automation mode the account manager cannot be driven to log in to a
+real homeserver.
+
+### Mock homeserver through kyubi's own constructor
+
+**Proposed.** matrix-sdk 0.20.0's `testing` feature (dev-dependency
+only) exposes `matrix_sdk::test_utils::mocks::MatrixMockServer`, a
+wiremock server with about 150 `mock_*` builders, including simplified
+sliding sync (`mock_sliding_sync().ok(..)`), `/versions` with
+`with_simplified_sliding_sync()`, keys, backups, OAuth
+(`MatrixMockServer::oauth()`) and the encryption helpers.
+matrix-sdk-test 0.20.0 adds `EventFactory`, `SyncResponseBuilder` and
+the room builders. docs.rs does not document them, because it builds
+without `testing`; read the source at the tag.
+
+Actor tests build their `Client` through kyubi's real path,
+`kyubi_net::make_http_client` then
+`kyubi_matrix::account::build_client`, pointed at `mock.uri()` (or at
+`http://hs.test` through the fake SOCKS server for Tor policies), with
+the harness allowlist naming that URL
+([above](#harness-homeservers-and-the-https-rule)). They do not use
+`MockClientBuilder`, which pre-sets server versions and a session and so
+skips discovery. The test therefore mounts
+`mock_versions().with_simplified_sliding_sync()`, `mock_who_am_i()` and
+the sliding-sync mock itself.
+
+**The exception: E2EE tests.** The encryption mocks map a bearer token
+to a user only for clients built with
+`client_builder_for_crypto_end_to_end`, which registers a `TOKEN_<n>`
+mapping and returns a `MockClientBuilder`; a request with any other
+token hits `.expect("Expect this token to be known, …")` (matrix-sdk
+0.20.0, `src/test_utils/mocks/encryption.rs`, read 2026-11-29). An actor
+built through `make_http_client` and `build_client` therefore cannot
+take part. The T0 E2EE scenarios use `MockClientBuilder` clients, and
+the same scenarios run through kyubi's own constructor in T1a. Restoring
+the session token that `client_builder_for_crypto_end_to_end` registered
+into kyubi's client might close the gap; that is untested
+([Q99](open-questions.md#settled-by-a-test-or-prototype)).
+
+What T0 covers:
+
+- discovery and D13's "server not supported" state, with `/versions`
+  mocked with and without `org.matrix.simplified_msc3575` (none of the
+  three servers below advertises the `.stable` flag, so kyubi uses
+  `Discover`);
+- login, OAuth login and token refresh against the OAuth mocks;
+- room list, timeline, send queue and pagination through actor streams,
+  converted into `TimelineRow`s;
+- the E2EE scenarios below with `set_up_alice_and_bob_for_encryption()`
+  and the to-device relay helpers, fully offline, on `MockClientBuilder`
+  clients (the exception above);
+- every fault in [Fault injection](#9-fault-injection) that a server can
+  cause.
+
+wiremock is pure tokio and hyper, so T0 is expected to run natively on
+Windows (inferred).
+
+### A throwaway local homeserver
+
+**Proposed.**
+
+**Servers** (versions read 2026-11-28 in the research record):
+
+| Server | Version | Simplified sliding sync | OAuth | Runs on | Seeding users |
+|---|---|---|---|---|---|
+| Synapse (default) | v1.166.0; also v1.151.0, the version matrix-rust-sdk's local Dockerfile pins | on by default; advertises `org.matrix.simplified_msc3575` | through MAS (T2) | Docker; not supported natively on Windows (the docs point to WSL) | open registration with `m.login.dummy`, from matrix-rust-sdk's `ci-start.sh` recipe with every `rc_*` limiter raised |
+| tuwunel | v2.1.0 | advertises `org.matrix.simplified_msc3575` | built-in OAuth 2.0 server (`oidc_native_auth`) | Linux binaries and OCI images | registration token in `[global.registration]` |
+| continuwuity | v26.9.4 stable | advertises `org.matrix.simplified_msc3575` | native OAuth layer, `[global.oauth]` | Linux binaries and OCI images | `registration_token`; open registration needs a source build with `openreg` |
+| MAS (T2) | v1.30.0 | n/a | the authorization server; needs PostgreSQL and Synapse 1.136.0 or later | Linux only | `mas-cli manage register-user`; `issue-compatibility-token` for scripted peers |
+
+Synapse with matrix-sdk 0.20 at v1.166 is untested upstream, which is
+why both versions run. tuwunel and continuwuity also matter for
+[Q7](open-questions.md#settled-by-a-test-or-prototype).
+
+**How it starts.**
+
+- **Loopback only.** The harness server has registration open or behind
+  a fixed token, so it must not be reachable from the network. Docker
+  publishes a port on every host interface unless the mapping names an
+  address, so every mapping is written `127.0.0.1::8008` (loopback, a
+  random host port). A server run directly in WSL2 binds `127.0.0.1`,
+  never the `0.0.0.0` the research configurations use, because WSL2's
+  mirrored networking mode can expose a `0.0.0.0` listener to the LAN
+  (inferred, not tested).
+- **Linux CI:** `docker compose -p kyubi-e2e-<run-id> up -d` on random
+  loopback host ports, then poll `/_matrix/client/versions` until
+  healthy. Configuration files live under `e2e/compose/` (Synapse patch,
+  `tuwunel.toml`, `continuwuity.toml`, `mas/`). tuwunel runs with
+  `error_on_unknown_opts = true`, so a misspelled key fails loudly.
+- **Windows development:** either Docker Desktop (a system-wide install)
+  or a static Linux binary of tuwunel or continuwuity run inside WSL2,
+  reached on `localhost` from Windows (WSL2 localhost forwarding;
+  inferred). Either needs the user's go-ahead under the working
+  agreements, so the choice is [Q81](open-questions.md#for-the-user).
+- `server_name` is `hs.test` and federation is off.
+
+**Test crates.** Two `publish = false` crates, neither yet in the crate
+map or [dependencies.md](dependencies.md) (proposed):
+
+- `kyubi-e2e-peer`, a library: the scripted peers, the seeder's logic
+  and the fake SOCKS recorder. `kyubi-mcp` depends on it to run peers in
+  a live automation session, so it cannot be a test target.
+- `kyubi-e2e`, the end-to-end tests and the `kyubi-e2e-seed` binary,
+  depending on `kyubi-e2e-peer`.
+
+Two existing rules need written exceptions for these non-shipping
+members. Peers must call `matrix_sdk::Client::builder`, which the root
+`clippy.toml` bans outside `build_client` ([Lints](#2-lints)), so the
+one peer constructor carries
+`#[expect(clippy::disallowed_methods, reason = "...")]`. A library that
+needs matrix-sdk or wiremock in `[dependencies]` departs from
+dependencies.md's rule that test-only crates go only in
+`[dev-dependencies]`
+([dependencies.md](dependencies.md#errors-tests-and-fuzzing)); the
+exception is limited to `publish = false` members that no shipping crate
+depends on, and the release check in [Gating](#gating-dev-builds-only)
+proves that.
+
+**Seeding.** A `kyubi-e2e-seed` binary uses matrix-sdk peers to register
+users named `<role>-<run-id>`, create rooms (DMs, encrypted and
+unencrypted rooms, a space with children, a 500-message room, a pending
+invite) and write `target/e2e/fixture.json` with the homeserver URL,
+synthetic user IDs, passwords and room IDs. The scenario lives in
+`e2e/scenarios/<name>.toml`. Whether matrix-sdk 0.20 can register
+through the registration-token UIAA stage against tuwunel and
+continuwuity without custom code is untested
+([Q91](open-questions.md#settled-by-a-test-or-prototype)).
+
+**One command.**
+`just e2e [--tier mock|real|gui|oauth|leak|all] [--server synapse|tuwunel|continuwuity] [--scenario default] [--keep]`
+maps `mock` to T0, `real` to T1a, `gui` to T1b, `oauth` to T2 and `leak`
+to T3. When the selected tiers include T1b, it first runs
+`just automation-build`, because T1b drives that binary and
+`CARGO_BIN_EXE_*` exists only for binaries of the package under test. It
+starts the stack, seeds it, runs `cargo nextest run -p kyubi-e2e` with
+JUnit output and the built `kyubi` binary's path in `KYUBI_E2E_BIN`,
+copies the server logs to `target/e2e/artifacts/`, and tears the stack
+down unless `--keep` is given. `just e2e-up` and `just e2e-down` start
+and stop the stack alone, for live automation sessions.
+
+### Scripted peers
+
+**Proposed.** The `kyubi-e2e-peer` library
+([Test crates](#a-throwaway-local-homeserver)) drives other Matrix users
+with matrix-sdk itself, as matrix-rust-sdk's own integration tests do
+with `TestClientBuilder`: random usernames, optional SQLite store,
+register or log in, `with_enable_share_history_on_invite`. A peer can
+send, react, edit, redact, invite, join, leave, start verification and
+answer it, and wait for an event kyubi sent. matrix-commander and bots
+are rejected: a second crypto implementation adds a dependency and tests
+the wrong thing.
+
+Peers run in the test process on tokio. During a live automation
+session, the MCP bridge exposes them as tools
+([Test-account control](#test-account-control)).
+
+### E2EE scenarios
+
+**Proposed.** Each runs at three levels. In T0 the encryption mocks
+check the matrix-sdk calls kyubi makes, on `MockClientBuilder` clients
+([the exception](#mock-homeserver-through-kyubis-own-constructor)), so
+T0 does not exercise kyubi's constructor. In T1a kyubi's account actors,
+built through its own constructor, run against Synapse with two or three
+peers, driven through `AccountHandle` commands without a window. Steps
+that go through named actions or the semantic snapshot, such as
+accepting a verification and comparing emoji, run in a `TestAppContext`
+view test against `FakeAccount` and end to end in T1b.
+
+| Scenario | Steps | Asserted |
+|---|---|---|
+| Verification | A peer starts SAS verification; kyubi accepts through named actions and compares emoji through the semantic snapshot | Both sides end trusted; shields update ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) |
+| Key backup and recovery | Enable recovery, send messages, log in a second kyubi device, restore | Old messages decrypt ([accounts-and-crypto.md](accounts-and-crypto.md#recovery-and-key-backup)) |
+| MSC4268 history sharing | One account invites another with history shared on invite | The invitee decrypts history; withheld keys show as withheld. No server feature is needed (inferred from upstream tests against plain Synapse) |
+| Own-account key share (D12) | Two kyubi accounts in one process, both joined, opted in for the pair and room | Exactly the granted `shared_history` sessions move; the timeline marks them; backup upload behaviour ([Q9](open-questions.md#settled-by-a-test-or-prototype)), strict trust ([Q10](open-questions.md#settled-by-a-test-or-prototype)) and re-decryption ([Q34](open-questions.md#settled-by-a-test-or-prototype)) are measured |
+| Key rotation | A member leaves or is banned | The next message uses a new session |
+| Device names | Log in with password and with OAuth | The device's display name is `kyubi` or the chosen generated name ([Q12](open-questions.md#settled-by-a-test-or-prototype) for MAS) |
+
+Complement-Crypto's scenario list (backup, rotation on leave,
+offline-server key fetch) is used as a checklist; the suite itself is
+not adopted.
+
+### An agent as another Matrix user
+
+**Proposed, pending
+[Q95](open-questions.md#settled-by-a-test-or-prototype).** A Matrix
+proxy for coding agents is a local service that holds one account's
+session and encryption keys and gives an agent the Client-Server API
+through a token. In a live automation session it would let an agent take
+part as a second human-like user, replying and reacting while another
+agent, or the same one, drives kyubi. Two conditions apply. It may be
+pointed only at a throwaway account on the local harness homeserver,
+never at a real account. Whether it can target an arbitrary local
+homeserver at all is untested
+([Q95](open-questions.md#settled-by-a-test-or-prototype)). Its traffic
+is the proxy's, not kyubi's, so it is outside D16; scripted peers remain
+the default because they run in CI.
+
+## Live automation of the running app
+
+The centrepiece. An agent writing kyubi needs to see the real
+application work: start it against the local homeserver, press its keys,
+read what it shows, and check the result, as Playwright lets it do with
+a web page. Computer use (screenshots and coordinate clicks) is slow,
+fragile, and needs the real desktop. Kyubi instead ships a
+development-only endpoint inside the app that speaks the Model Context
+Protocol (MCP).
+
+### Why actions are the automation surface
+
+Kyubi is driven entirely from the keyboard (R2). Every behaviour is a
+named GPUI action, `namespace::Name` with optional JSON arguments,
+invoked by a binding, the palette or a menu
+([glossary](architecture.md#glossary)). GPUI's action registry is
+self-describing: `all_action_names()`, `action_documentation()`,
+`action_schema_by_name()` (JSON Schema through schemars 1.0) and
+`build_action(name, json)`
+([research](research/testing-gpui-internals.md#8-a-live-automation-endpoint-what-gpui-provides)).
+So the registry already *is* an automation API, like Neovim's
+`nvim_get_api_info`. Agents need no coordinates, because no behaviour
+needs the mouse.
+
+This holds only if code keeps it true. Rules for agents writing kyubi
+(**proposed**):
+
+- every behaviour is an action declared with `actions!` or
+  `#[derive(Action)]`, with `JsonSchema` on parameterised actions and a
+  doc comment on every action;
+- no behaviour is reachable only through a raw key handler, a mouse
+  handler, or a closure that bypasses the action system;
+- the [registry drift test](#4-gpui-view-tests) enforces both.
+
+### Shape
+
+**Proposed.** The minimum both this design and the research agree on is
+one crate, `kyubi-automation`, compiled into development builds of the
+`kyubi` binary behind a cargo feature. How the MCP side is hosted has
+two candidates:
+
+| | A. In-app server and a stdio bridge (recommended) | B. MCP inside the app |
+|---|---|---|
+| In the app | `kyubi-automation` serves a small line-delimited JSON-RPC protocol on a per-user local socket | `kyubi-automation` serves MCP itself over rmcp's streamable HTTP on `127.0.0.1` |
+| Agent registers | a stdio command, `kyubi-mcp` | an HTTP URL with a bearer header |
+| Survives app restart | yes: the bridge stays up, relaunches and reattaches | no: the agent reconnects to a new port and token |
+| Can launch the app, run peers | yes | no |
+| Extra crates | `kyubi-mcp` (bin, no GPUI), and protocol types shared with it | none |
+| Prior art | egui (`egui_inspection` in the app, `egui_mcp` outside), tauri-plugin-mcp (search snippet only) | gpui-agentic-http |
+
+Option A is recommended because one bridge process keeps rmcp, MCP
+revision negotiation and the scripted peers out of the GUI binary and
+survives the rebuild-and-relaunch loop. It needs two crates the crate
+map does not have: `kyubi-mcp` and a `kyubi-automation-proto` (or
+equivalent) types crate with no GPUI dependency, so the bridge does not
+compile GPUI. Which option is adopted is
+[Q82](open-questions.md#for-the-user); the decision record below is
+written so that either satisfies it: its `hello` exchange and
+peer-credential check are described for the local socket, and under
+option B the first authenticated request and the loopback connection's
+checks take their place. None of the new crates, and none of the new
+dependencies this section names (rmcp, interprocess, xa11y, xcap), is in
+the crate map or [dependencies.md](dependencies.md) yet: all are
+proposed.
+
+```mermaid
+flowchart LR
+    agent(("coding agent"))
+    subgraph bridge["kyubi-mcp (dev tool)"]
+        mcp["MCP server<br/>rmcp, stdio"]
+        peers["scripted peers<br/>matrix-sdk"]
+        a11y["a11y driver<br/>xa11y, scoped to kyubi's PID"]
+    end
+    subgraph app["kyubi dev build, feature automation"]
+        auto["kyubi-automation<br/>socket server, token"]
+        reg["GPUI action registry<br/>dispatch, keystrokes"]
+        core["kyubi-core<br/>regions, trees, links, focus"]
+        vm["view models<br/>semantic snapshot"]
+        ak["AccessKit adapter"]
+    end
+    hs[("local homeserver<br/>hs.test")]
+    agent -- "stdio" --> mcp
+    mcp -- "named pipe or Unix socket" --> auto
+    auto --> reg
+    auto --> core
+    auto --> vm
+    a11y -- "UIA, AT-SPI, AX" --> ak
+    peers --> hs
+    app -- "through kyubi-net" --> hs
+```
+
+**Versions** (checked 2026-11-28):
+
+- MCP's current protocol revision is **2026-07-28** (the
+  [versioning page](https://modelcontextprotocol.io/specification/versioning),
+  which names it "current", read 2026-11-28). It removes the
+  `initialize` handshake in favour of a per-request protocol version in
+  `_meta`. For local HTTP servers its streamable HTTP transport says
+  servers "MUST validate the Origin header", "SHOULD bind only to
+  localhost (127.0.0.1)" and "SHOULD implement proper authentication"
+  ([research](research/testing-in-app-automation.md#1-version-facts-that-pin-the-design)).
+- **rmcp 3.12.0** (2026-11-26, Apache-2.0, MSRV 1.88;
+  [crates.io](https://crates.io/api/v1/crates/rmcp)) is the official
+  Rust SDK
+  ([modelcontextprotocol/rust-sdk](https://github.com/modelcontextprotocol/rust-sdk)).
+  Its README says it implements 2026-07-28 and stays compatible with
+  2025-11-25. Transports: `transport-io` (stdio),
+  `transport-child-process`, `transport-streamable-http-server`,
+  `transport-streamable-http-client-reqwest`, `transport-worker` and
+  `transport-async-rw` (any tokio `AsyncRead + AsyncWrite`, so a named
+  pipe or Unix socket). Legacy HTTP with SSE is not provided. Which
+  revision Claude Code and Codex negotiate is unknown; a stdio server
+  through rmcp serves both revisions.
+- `kyubi-mcp` (or, under option B, `kyubi-automation`) enables only
+  rmcp's `server`, `transport-io`, `macros` and `schemars` features,
+  plus the streamable HTTP server transport under option B. The reqwest
+  client transport stays off, so rmcp adds no HTTP client to the graph
+  ([D16](architecture.md#decision-records)), and the cargo-deny
+  HTTP-client bans need no exception.
+
+### Gating: dev builds only
+
+**Proposed.**
+
+- **Cargo feature.** `kyubi` has an `automation` feature that pulls in
+  `kyubi-automation` as an optional dependency and enables GPUI's
+  `test-support` (needed for `render_to_image`). Release builds never
+  enable it.
+- **Compile guard.** `kyubi-automation` contains
+  `#[cfg(not(debug_assertions))] compile_error!("kyubi-automation is dev-only");`.
+  An optimized automation build uses a dedicated Cargo profile,
+  `automation`, that inherits `release` with `debug-assertions = true`.
+- **Release artifacts are built with `-p kyubi` only.**
+  `kyubi-automation`, `kyubi-mcp`, `kyubi-e2e` and `kyubi-e2e-peer` are
+  workspace members, which has two consequences. Any `cargo build`,
+  `check` or `clippy` with `--release --workspace` stops at the compile
+  guard. And Cargo unifies features across all the members one command
+  selects, so a `--workspace` build compiles `kyubi` against the
+  `test-support` and `testing` variants of the dependencies it shares
+  with the dev crates. The reviewer reproduced both in a scratch
+  workspace on Cargo 1.90; they were not re-run here, because the first
+  `cargo` command waits on [Q3](open-questions.md#for-the-user). So the
+  release job builds with `cargo build --release -p kyubi`, and the
+  workspace's `default-members` lists only shipping crates, so a bare
+  `cargo build` at the root builds the shipping set. `--workspace`
+  ignores `default-members`, so recipes that pass it (`just lint`,
+  `just test`) run in debug and never produce an artifact that ships.
+- **CI proof that the release binary lacks it.** The release job (a)
+  asks Cargo for `kyubi`'s dependency graph and features under the
+  release feature set and fails if any dev crate is in it
+  (`kyubi-automation`, `kyubi-mcp`, `kyubi-automation-proto`,
+  `kyubi-e2e`, `kyubi-e2e-peer`) or wiremock, or if any of `gpui-pre`'s
+  `test-support`, `gpui-pre-platform`'s `test-support` or matrix-sdk's
+  `testing` is enabled. One way is
+  `cargo tree -p kyubi -e normal,features`, filtered (an unchecked
+  sketch; the exact invocation is settled with the first workspace).
+  `cargo tree -i` reports an absent package with the same exit code as
+  any other error, so the check parses output rather than trusting the
+  exit code. (b) searches the built release binary for a sentinel string
+  and fails if it is present. The sentinel is not a `#[used]` static:
+  the Rust reference says `#[used]` keeps a static in the object file
+  "excluding final binaries" and that "the linker, however, is still
+  free to remove it" (`src/abi.md`, read 2026-11-29). Instead the
+  endpoint's `hello` response carries the sentinel in its `build_id`, so
+  the string is reachable from code that always runs whenever the
+  endpoint is compiled in. Both checks run on every platform's release
+  artifact. **Positive control:** the same job runs both checks against
+  an automation build and fails unless *both find* the crate, the
+  features and the sentinel, so a broken check cannot pass vacuously,
+  the same rule as the lint canaries.
+- **Runtime opt-in.** Even in a dev build, the endpoint starts only when
+  `KYUBI_AUTOMATION=1` is set, and only when the configuration, data and
+  cache roots point at an isolated directory (a data-root override,
+  [Q83](open-questions.md#for-the-user)). It refuses to start against
+  the user's default directories, so an automation session cannot open
+  the user's data root or keyring entries.
+- **The fixture credential store.** Automation runs and leak run 1 keep
+  their credentials in a file-backed fixture store inside the isolated
+  data root, behind the trait `kyubi-matrix` uses for the keyring. It
+  holds the D14 store keys and the fixture accounts' tokens, all for
+  synthetic accounts on the harness, never the OS keyring. A store that
+  lived only in memory would lose the D14 keys when the process exits,
+  so every relaunch in [the agent loop](#the-agent-loop) would need a
+  fresh login and a new device and would lose the encrypted history.
+  kyubi selects the fixture store under the same conditions as the
+  harness allowlist
+  ([Harness homeservers](#harness-homeservers-and-the-https-rule)):
+  `debug_assertions`, the data-root override and a harness file in the
+  root. That lets leak run 1 use it without the automation feature.
+- **Side effects of `test-support`.** Enabling
+  `gpui-pre-platform/test-support` pulls in proptest, postage,
+  futures-concurrency and web-time. The executor still picks the
+  platform scheduler when the dispatcher is not a test dispatcher, so
+  runtime scheduling is expected to be unchanged (verified for the cfgs,
+  inferred for behaviour).
+
+### Transport, discovery and the token
+
+**Proposed** (option A; option B uses the HTTP row only).
+
+- **Library:** interprocess 2.4.10 (2026-11-25, 0BSD OR Apache-2.0;
+  [crates.io](https://crates.io/api/v1/crates/interprocess)). tokio's
+  named-pipe server sets a custom security descriptor only through
+  `pub unsafe fn create_with_security_attributes_raw` (tokio 1.54.1,
+  `src/net/windows/named_pipe.rs`), which the workspace's `unsafe_code`
+  lint refuses ([Lints](#2-lints)). interprocess builds the descriptor
+  safely with `SecurityDescriptor::deserialize` from an SDDL string, and
+  its pipe listener sets `FILE_FLAG_FIRST_PIPE_INSTANCE` and
+  `PIPE_REJECT_REMOTE_CLIENTS` (interprocess 2.4.10,
+  `security_descriptor/owned.rs` and `listener/create_instance.rs`, read
+  2026-11-29).
+- **Windows:** a named pipe `\\.\pipe\kyubi-automation-<pid>-<random>`,
+  created through interprocess with an SDDL descriptor that admits only
+  the current user's SID, as the first pipe instance, rejecting remote
+  clients. The exact SDDL string is settled at implementation time.
+- **Linux and macOS:** a Unix socket inside a freshly created directory
+  with mode 0700, under `$XDG_RUNTIME_DIR` or a per-user temporary
+  directory. The directory, not the socket's own mode, keeps other users
+  out. interprocess's listener `mode()` returns `Unsupported` on every
+  platform except Linux, Android and FreeBSD, macOS included, because
+  `fchmod` before `bind` is not verified to work there; a `chmod` after
+  `bind` would be racy (`src/os/unix/c_wrappers.rs` and
+  `local_socket.rs`, read 2026-11-29).
+- **Peer credentials.** The token alone does not stop a process running
+  as the same user (below), so the server also checks who connected: on
+  Linux `SO_PEERCRED`, on macOS `getpeereid`, on Windows
+  `GetNamedPipeClientProcessId` and the client's SID. When `kyubi-mcp`
+  launched the app, the app accepts only a client whose process ID is
+  the launcher's, passed at launch. Whether interprocess exposes these
+  without `unsafe` is
+  [Q101](open-questions.md#settled-by-a-test-or-prototype).
+- **Discovery file:** `<isolated data root>/automation/<pid>.json`,
+  holding `{pid, endpoint, token, protocol_version, build_id}` (the
+  Emacs server-file pattern). On Unix it is mode 0600 inside a 0700
+  directory. On Windows its owner-only ACL is set explicitly when the
+  file is created, never inherited: a repository outside `%USERPROFILE%`
+  may inherit an ACL that admits Authenticated Users (plausible, not
+  checked). The default isolated root therefore lives under
+  `%LOCALAPPDATA%`, not in the repository. `kyubi-mcp` reads the file;
+  when it launched the app, it also reads the endpoint from the app's
+  stdout.
+- **Token:** 256 random bits, required in the first message even on a
+  pipe, compared in constant time. It stops other users and stale
+  endpoints. It does not stop a process running as the same user, which
+  can read the owner-only discovery file; the research record says so
+  ("any process running as the same user can drive the app while the
+  endpoint is enabled",
+  [research](research/testing-in-app-automation.md#5-risks)). The
+  peer-credential check narrows that to the launching bridge where one
+  exists. The threat model is therefore: the endpoint is safe against
+  other users and remote hosts, and trusts the user's own processes
+  while it is enabled, which is why it is dev-only and opt-in.
+- **Loopback TCP, only if needed** (containers, remote VMs, option B):
+  bind `127.0.0.1` only, never `0.0.0.0`; require the token as a bearer
+  header; validate `Origin` as the MCP spec requires. Neovim's
+  documentation warns that localhost TCP sockets are less safe than
+  named pipes, so TCP is never the default.
+- **Versioning and `hello`.** The first exchange after the token is
+  `hello`, whose response carries `PROTOCOL_VERSION`, the `build_id`
+  (with the release-check sentinel) and whether the automation session
+  is a fixture automation session. The server rejects a client newer
+  than itself, as Kitty does.
+
+**Threading.** The socket server runs on kyubi's tokio runtime. Each
+request crosses to a GPUI foreground task over a channel and is answered
+on a oneshot, so every GPUI call happens on the main thread
+([architecture.md](architecture.md#runtimes-and-threads)).
+
+### Tools
+
+**Proposed.** About fifteen fixed MCP tools. Generating one MCP tool per
+GPUI action is possible (rmcp and gpui-pre both use schemars 1.0), but
+kyubi will have hundreds of actions, the list would change on every
+rename, and agents would pay for it in context. Actions are discovered
+lazily instead, as Neovim, Dart's MCP server and egui_mcp do. Every
+response carries `{revision, frame}` so the agent can sequence calls.
+Read-only tools carry MCP's read-only hint.
+
+| Tool | Input | Backed by | Notes |
+|---|---|---|---|
+| `launch`, `attach`, `shutdown` | scenario, Cargo profile | the bridge | `launch` first shuts down any kyubi it launched, copies the built dev binary to a shadow path under `target/automation/run/`, starts the copy with `KYUBI_AUTOMATION=1` and an isolated data root, waits for the discovery file, and attaches. On Windows a running `kyubi.exe` cannot be overwritten, so the shadow copy keeps `cargo build` free to replace `target/debug/kyubi.exe` (plausible, not tested). Building is a separate recipe |
+| `list_actions` | `available_only?`, `filter?` | `all_action_names`, `action_documentation`, `Window::available_actions`, `highest_precedence_binding_for_action` | name, doc, has-params, current binding, available now. Kyubi's `nvim_get_api_info` |
+| `describe_action` | `name` | `action_schema_by_name` | JSON Schema for the arguments |
+| `dispatch_action` | `name`, `args?`, `panel?` | `build_action`; `Window::is_action_available` without `panel`, `Window::is_action_available_in(action, focus_handle)` with it; then `Window::dispatch_action` or the panel's `FocusHandle::dispatch_action` | `Window::dispatch_action` defers and targets the focus in the *rendered* frame, so the tool pre-checks availability. `is_action_available` checks only the rendered focus path, so with `panel` the check uses `is_action_available_in` on that panel's `FocusHandle` (gpui-pre 0.3.14 `window.rs`, read 2026-11-29). The reply comes after the next frame and then idle ([Waiting for idle](#waiting-for-idle)), and carries `revision_changed: bool`, so an action that changes nothing still returns. Errors: `NotFound`, `BuildError`, `NotAvailable{context_stack}` |
+| `send_keys` | `"ctrl-k j enter"` | `Keystroke::parse_with_os(stroke, os)` and `Window::dispatch_keystroke` per stroke, through the real keymap. `Keystroke::parse` takes `&'static str`, and its doc comment says to use `parse_with_os` for dynamic input (gpui-pre 0.3.14 `platform/keystroke.rs`) | Returns which strokes matched bindings and whether a multi-stroke sequence is pending |
+| `type_text` | text | one `Keystroke { key, key_char: Some(..) }` per character through `Window::dispatch_keystroke`. No public live API reaches the input handler directly: `dispatch_keystroke` first dispatches `KeyDown` through the keymap and calls the input handler's `dispatch_input` only if the key propagates (gpui-pre 0.3.14 `window.rs`) | For the composer and text fields. A single-key binding fires unless the input's key context consumes it, so a view test asserts that `j` and `k` typed into the composer are inserted, not bound |
+| `get_layout` | `window?` | `kyubi-core`'s regions, layout trees and link graph, serialized | Centre and docks, splits and tab groups, panel views, target and filter links, the focused panel. No well-formedness field: `wf` is a `pub open spec fn`, erased in a plain build, and `Layout`'s type invariant already makes every value well formed ([D8](architecture.md#decision-records), [verification.md](verification.md)) |
+| `get_focus` | | the core's focused panel, `Window::context_stack`, pending input, modal state | Like `nvim_get_mode` with its blocking flag: tells the agent when a dialog or prompt is waiting |
+| `get_panel` | `panel` | the panel's view model | Its view, its context as automation aliases, and its view-model state as JSON: a timeline's loaded rows, selection and scroll anchor; a room list's entries, filter and target |
+| `snapshot` | `root?`, `depth?`, `format: aria\|json` | kyubi's view models ([below](#the-semantic-snapshot)) | The default view for agents |
+| `find` | `text`, `role?` | the snapshot | Cheap lookup returning refs, like Playwright MCP's `browser_find` |
+| `a11y_tree` | | `Window::debug_a11y_tree_json()` | Secondary. Returns a clear error while AccessKit is inactive |
+| `wait_for` | predicate, `timeout_ms` | the idle engine ([below](#waiting-for-idle)) | `idle`, `text`, `text_gone`, `focus_is`, `layout_matches`, `action_available`, `account_state`, `revision_gt` |
+| `screenshot` | `window?` | `Window::render_to_image()` ([below](#screenshots-per-os)) | Writes a PNG and returns its path and a small inline thumbnail |
+| `logs` | `since_seq`, `level?`, `target?` | an in-memory ring buffer fed by the tracing layer after the redactor | Already redacted ([privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)) |
+| `fixture_*`, `peer_*` | scenario, peer, room alias, text | the bridge and the harness | [Test-account control](#test-account-control) |
+| `batch` | a list of calls | the bridge | Replays a recorded automation session; `kyubi-mcp replay <file>.jsonl` runs the same file from a shell. The bridge writes every session's calls to `target/automation/sessions/<start time>.jsonl`. A recording replays reliably only in a fixture automation session, where aliases come from the scenario ([The semantic snapshot](#the-semantic-snapshot)) |
+
+Dev-only fault hooks (drop the network, stall the helper, simulate a
+token expiry) may be added as ordinary actions in a `dev::` namespace
+compiled only with the feature, so they appear in `list_actions` like
+any other action.
+
+**Registering it with an agent** (planned; command forms verified in the
+research record for Claude Code and Codex): a stdio server entry in the
+project's `.mcp.json`, or `claude mcp add kyubi -- <command>`, or a
+`[mcp_servers.kyubi]` table with `command` in Codex's `config.toml`. The
+entry does not point at `target/debug/kyubi-mcp`. On a fresh clone that
+file does not exist yet, so the agent's start would fail, and on Windows
+a `kyubi-mcp.exe` held open by the MCP client could not be overwritten
+by the next build (plausible, not tested). The entry runs a small shim
+(`just mcp`) that builds `kyubi-mcp`, copies it to
+`target/automation/bin/` and executes the copy.
+
+### The semantic snapshot
+
+**Proposed.** The agent's primary view of the window is text that kyubi
+builds from its own state, not from pixels and not, by default, from the
+AccessKit tree.
+
+- **Source.** A `Snapshot` trait on each panel's view model returns
+  nodes `{ref, role, name, value?, states[], children}`. The workspace
+  walks the core's regions and trees and asks each panel. The same code
+  runs inside `TestAppContext`, so golden snapshots of views are
+  produced headlessly and deterministically
+  ([Snapshot tests](#6-snapshot-tests)).
+
+- **Where the hooks live.** Because the same code runs in view tests,
+  the `Snapshot` trait, the state revision and the busy counter
+  ([Waiting for idle](#waiting-for-idle)) exist in every build, not only
+  behind the `automation` feature. Feature crates cannot depend on
+  `kyubi-ui` ([architecture.md](architecture.md#crate-map)), so the
+  trait lives in `kyubi-feature-api`, the revision in `kyubi-ui`, and
+  the busy counter in `kyubi-ui` and `kyubi-matrix`. `kyubi-automation`
+  only reads and serves them.
+
+- **Format.** Playwright's ARIA snapshot YAML, `- role "name" [attr]`,
+  which agents already read well:
+
+  ```text
+  - window "kyubi" [focused-panel=panel:timeline#2]
+    - dock "left" [ref=dock:left]
+      - panel "Rooms" [ref=panel:rooms#1] [target=group#3]
+        - option "room r7" [selected] [unread=3] [account=acct:1]
+    - region "centre"
+      - panel "Timeline" [ref=panel:timeline#2] [focused] [account=acct:1] [room=room:r7]
+        - article "msg e12" [from=user:u2] text="(redacted, 42 chars)"
+  ```
+
+- **Refs are stable and semantic** (`panel:timeline#2`, `room:r7`,
+  `msg:r7/e12`). Matrix room IDs, user IDs, event IDs and `acct-id`s are
+  mapped to automation aliases, so no identifier reaches the agent. In a
+  fixture automation session the aliases come from the scenario's own
+  names in `e2e/scenarios/<name>.toml` (`room:general`, `user:peer-a`),
+  so a recorded `batch` replays against a fresh seed of the same
+  scenario and the agent can match a ref to a scenario room. Outside a
+  fixture automation session, aliases are numbered in discovery order
+  and hold only for that automation session.
+
+- **Text truncation** at about 100 characters with an explicit marker,
+  as egui_mcp does.
+
+- **AccessKit as a second opinion.** When AccessKit is active,
+  `a11y_tree` returns GPUI's JSON dump (role, label, value, states and
+  actions per node; element ID, view type and source location in debug
+  builds). It goes through the same redaction, because labels contain
+  room names and message text. A difference between the two views, such
+  as a focused element with no node, is an accessibility bug.
+
+### Waiting for idle
+
+**Proposed.** A live app has no `run_until_parked`, so kyubi supplies
+its own idle signal:
+
+1. a **state revision** that every view-model and core-state mutation
+   bumps (in `kyubi-ui`; see
+   [where the hooks live](#the-semantic-snapshot));
+2. a **busy counter** that kyubi's async layer raises and lowers around
+   work the UI is waiting for: a send, a pagination, a media load, a
+   login step, a debounced search. The sliding-sync long poll is *not*
+   counted, because it is always in flight and the UI does not wait on
+   it; the arrival of its response bumps the revision instead;
+3. **frame settled**: an `on_next_frame` callback has fired after the
+   last revision bump.
+
+`wait_for idle` returns when the busy counter is zero, the revision has
+not changed for 50 ms (configurable), and a frame has rendered. Every
+mutating tool waits for the next frame and then for idle by default
+(`settle: true`), and reports whether the revision changed; it never
+waits for a revision bump, because an action that changes nothing would
+never produce one. The endpoint forces reduced motion so animations do
+not keep the frame busy. Time-based UI (typing timeouts, relative
+timestamps) reads the injectable clock, which a dev build can freeze.
+
+### Screenshots per OS
+
+**Proposed.** Screenshots exist for visual checks (theme, contrast,
+layout at a glance), never as the only evidence.
+
+| OS | Live window | Status | Fallback |
+|---|---|---|---|
+| Windows | `Window::render_to_image()` with `test-support`: DirectX renders the scene without presenting, copies to a staging texture, converts BGRA to RGBA | Code verified in source; working on a live, hidden, occluded or rescaled window is inferred and untested | `xcap` 0.9.11 (2026-11-28, checked on crates.io 2026-11-29) window capture (Windows 8.1 and later), which needs the window visible |
+| macOS | `render_to_image()` through Metal | Code verified in source; live use inferred | `xcap` or ScreenCaptureKit, which need Screen Recording permission |
+| Linux | no `render_to_image` in the X11 or Wayland window code | Not available | `xcap` on X11; on Wayland xcap marks window capture as not fully supported; in CI, `HeadlessAppContext` with the wgpu headless renderer and Mesa |
+
+The full PNG is written to the automation session's artifacts directory,
+and the tool returns its path plus a thumbnail about 512 pixels wide.
+Pixels cannot be redacted, so screenshots are allowed only in a
+[fixture automation session](#redaction-and-the-d16-review).
+
+### Test-account control
+
+**Proposed.** The bridge owns the harness side of an automation session:
+
+- `fixture_load {scenario}` seeds the running harness (or checks that
+  `just e2e-up` did) and writes the fixture file;
+- `fixture_login {user}` adds a fixture user as a kyubi account through
+  the account-manager actions, so login itself is exercised;
+  `fixture_remove {account}` removes one;
+- `peer_send`, `peer_react`, `peer_invite`, `peer_verify` act as a
+  scripted peer, by automation alias;
+- `fixture_reset` stops kyubi, deletes the isolated data root and starts
+  again.
+
+Every `fixture_*` and `peer_*` tool refuses a homeserver that is not the
+harness named in the fixture file. That refusal covers only these tools:
+`dispatch_action` and `type_text` can drive the account manager to log
+in to any homeserver with typed credentials. The refusal that matters is
+therefore inside the app. `launch` writes the harness file into the
+isolated data root, and the core's account-start decision, given the
+harness allowlist, refuses every homeserver not on it
+([Harness homeservers](#harness-homeservers-and-the-https-rule)), so a
+login to a real server fails in kyubi itself, not only in the bridge.
+Credentials stay in the bridge, the fixture file and the fixture
+credential store. They are never returned to the agent beyond the alias.
+
+### Redaction and the D16 review
+
+**Proposed.** Everything a tool returns leaves kyubi's process for
+another local process, and from there usually for the agent's model
+provider. The endpoint is therefore an egress-like path, and it is
+reviewed under [D16](architecture.md#decision-records):
+
+- **Inventory row.** It gets a row in the egress inventory of
+  [privacy-and-security.md](privacy-and-security.md): destination class
+  "operating system" (a local process), what it reveals (layout,
+  view-model state, aliased identifiers, redacted text; screenshots in
+  fixture automation sessions), routing (never the network), and "dev
+  builds only".
+- **Socket exception.** Fail-closed rule 5 says no component other than
+  `kyubi-net` opens a socket
+  ([privacy-and-security.md](privacy-and-security.md#fail-closed-rules)).
+  The endpoint opens a *listening* local socket. It needs a written
+  exception in that rule, limited to the `automation` feature, the
+  local-socket transport and loopback TCP. Rule 5 is one of the details
+  through which privacy-and-security.md carries out
+  [D6](architecture.md#decision-records), so the proposed decision
+  record below states that it amends rule 5; D6 itself, which is about
+  requests leaving the machine, is unchanged. The one function that
+  binds the socket carries an
+  `#[expect(clippy::disallowed_methods, reason = "...")]` on the one
+  function that binds it.
+- **Redaction by default.** Message bodies, display names, room names,
+  topics, avatars and URLs become length markers or aliases; identifiers
+  become automation aliases; free text passes through the verified log
+  redactor's span finder
+  ([verification.md](verification.md#6-log-redactor); categories are
+  [Q25](open-questions.md#for-the-user)).
+- **Fixture automation sessions.** An automation session is one run of
+  kyubi with the endpoint active, from `launch` to `shutdown`. It counts
+  as a *fixture* automation session only when every account in it is on
+  the harness homeserver named in the fixture file. Only then may
+  `snapshot` return unredacted synthetic text (`redact: false`) and
+  `screenshot` work at all. Whether a field may be revealed in this
+  automation session is computed from plain data without I/O, so under
+  [D15](architecture.md#decision-records) it is a `kyubi-core` decision
+  even though only dev builds call it. D15's exceptions are only what
+  Verus cannot reasonably prove, and "faster to write outside the core"
+  is not one of them.
+- **Never against real accounts.** The isolated data root, the fixture
+  credential store and the harness allowlist in the core mean a dev
+  build under automation cannot open the user's data root or log in to a
+  real homeserver. Agents are told the same in [AGENTS.md](../AGENTS.md)
+  once the endpoint exists.
+
+### The agent loop
+
+**Proposed.** A typical automation session, all planned:
+
+1. `just e2e-up --scenario two-rooms` starts and seeds the local
+   homeserver.
+2. `just automation-build` builds `kyubi` with `--features automation`
+   (Cargo profile `dev`, or `automation` for speed) and `kyubi-mcp`.
+3. The agent calls `launch {scenario: "two-rooms"}` and `fixture_login`
+   for each fixture user.
+4. `snapshot`, then `list_actions {available_only: true}` to see what
+   can be done here.
+5. Drive: `dispatch_action {name: "workspace::SplitRight"}` or
+   `send_keys {"ctrl-w l"}`; `type_text` into the composer; `peer_send`
+   to make a message arrive. Each call waits for idle.
+6. Assert: `get_layout`, `get_panel`, `find`, `wait_for {text: ...}`;
+   `logs {since_seq}` for errors.
+7. Look: `screenshot` when the change is visual.
+8. After a code change, rebuild and `launch` again (there is no hot
+   reload). `launch` shuts the old instance down first, and the fixture
+   credential store keeps the accounts and their store keys, so the
+   relaunched app reopens them without a new login.
+9. Promote what was learned into a permanent test: a `TestAppContext`
+   test if the behaviour is view wiring, an end-to-end test if it needs
+   the server. The automation session's `batch` log is the starting
+   point. A bug fix is not done until such a test exists.
+
+### The OS accessibility channel
+
+**Proposed.** A second, black-box channel reaches kyubi through the
+operating system's accessibility API. It needs no code in the app beyond
+good accessibility, and it tests that accessibility at the same time.
+
+GPUI at the pinned snapshot has a real AccessKit bridge: a UI Automation
+provider on Windows (`accesskit_windows` 0.34), AT-SPI on Linux
+(`accesskit_unix` 0.22), and AX on macOS (`accesskit_macos` 0.26). The
+tree is built lazily, when an assistive-technology client first asks; on
+activation GPUI refreshes the window, so the first answer is only the
+root node and a driver must wait or poll
+([research](research/testing-a11y-automation.md#1-what-gpui-at-f126950-actually-exports-all-verified-from-source-unless-marked)).
+
+**Tools** (versions from the research record, 2026-11-28):
+
+| Tool | Platforms | Use |
+|---|---|---|
+| xa11y 0.16.2 (MIT, 2026-11-27) | UIA, AT-SPI2, AX; Rust, Python, JS | **Recommended driver.** CSS-like selectors on role, name, value, states and raw platform keys such as the Windows AutomationId; auto-waiting locators; press, focus, toggle, set_value, type_text. The bridge's `a11y_*` tools would wrap it, scoped to kyubi's process ID. Its working against kyubi is untested |
+| Accessibility Insights, Inspect.exe | Windows | Manual inspection during the spike |
+| pyatspi | Linux | What Zed's own NixOS VM test uses to drive the GPUI a11y example (X11, at-spi2-core, accessibility enabled in dconf, Orca running). The proven Linux template |
+| `uiautomation` 0.25.3, `atspi` 0.30.0 | Windows, Linux; Rust | For a custom driver if xa11y falls short |
+| terminator | Windows | An off-the-shelf MCP alternative for ad-hoc use; activity has slowed |
+| Windows-MCP | Windows | **Avoided**: it clicks by coordinates through real input, controls the whole desktop, and has telemetry on by default |
+
+**In CI.** Linux copies Zed's NixOS VM template first. A cheaper GitHub
+Actions variant (Xvfb, `at-spi-bus-launcher`, the a11y bus enabled
+through `org.a11y.Status.IsEnabled`, no Orca) is inferred, not tested.
+Windows needs a desktop session, so its a11y smoke test runs on a
+self-hosted or interactive runner, or manually. macOS drives a signed
+`.app` bundle, not `cargo run`, and needs the Accessibility permission
+for the host terminal.
+
+**Known gaps** at the pinned commit (issue statuses after that commit
+were not checked): cached views (`.cached(..)`) drop their nodes on
+frames where they are reused (zed #66690); elements clipped out of a
+scroll container are still reported visible (#66730); on macOS the
+focused element is reported as the window (#66691); in May 2026 testing,
+NVDA and Narrator saw controls only after switching windows away and
+back.
+
+**Keyboard input through the OS channel.** UIA Invoke exists only where
+kyubi registered a Click or another a11y action. Synthesized keys
+(`SendInput`) need kyubi in the foreground, steal the developer's focus
+and fail on a locked or minimized session. The in-app endpoint is the
+channel for driving; the OS channel prefers a11y actions and is mainly
+for reading. Live automation sessions that must synthesize keys run in a
+separate Windows session, a VM or Windows Sandbox (inferred to work,
+untested).
+
+**Security.** Once activated, any process at the same integrity level on
+the same desktop can read the tree and invoke actions on Windows
+(inferred from Microsoft's UIA security overview), as can any client on
+the session's a11y bus on Linux; macOS gates clients with TCC.
+Assistive-technology users need the tree, so kyubi keeps it on
+([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)).
+
+The OS tree bypasses kyubi's in-app redaction: xa11y reads labels
+straight from the platform API, and those labels carry message text (the
+Timeline's label is "sender, time, text") and room-list entry labels
+([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)). The bridge has
+no fixture state of its own, so it takes it from the app: it refuses
+every `a11y_*` tool unless the app's `hello` response reports a fixture
+automation session, and refuses them from the moment the app reports any
+account that is not on the harness. Drivers are also scoped to kyubi's
+process ID.
+
+### What kyubi's UI must do for automation
+
+**Proposed.** Items 1 and 2 restate rules already proposed in
+[ui-and-keyboard.md](ui-and-keyboard.md#accessibility), which stays the
+owner of accessibility. Items 3 to 8 (the `accessibility_id` scheme, an
+a11y action per user-facing action, truthful focus and state, the
+`.cached()` restriction, masked inputs and the CI gate) are new here and
+need adding there:
+
+1. **ID and role on every element a driver should see**: every control,
+   panel, dock, tab group, list item, dialog and status area. GPUI
+   exports only elements with both an ID and a role other than
+   `GenericContainer`.
+2. **An accessible name (`aria_label`) on everything.** Labels are the
+   only portable selector on Linux, and screen readers need them. Tests
+   run in a fixed locale.
+3. **`accessibility_id` on every structural control**, from a dotted
+   scheme treated as a public test contract, unique per window:
+   `kyubi.region.centre`, `kyubi.dock.left`, `kyubi.panel.timeline.<n>`,
+   `kyubi.composer.input`, `kyubi.palette.item.<action-name>`. It
+   becomes the AutomationId on Windows and `AccessibleId` on Linux. No
+   Matrix identifier ever appears in it: room-list entries and timeline
+   rows use the interned per-process keys the UI design already
+   requires.
+4. **An a11y action for every user-facing action**: palette and menu
+   entries as options or menu items with Click; panels with Focus;
+   `aria_keyshortcuts` with the real binding.
+5. **Truthful focus and state**: `track_focus` on panels, `Status` nodes
+   for mode, sync and send state, selected and expanded flags on
+   room-list entries and timeline rows.
+6. **No `.cached()` views** for anything a test must see until #66690 is
+   fixed; assert visibility from bounds because of #66730.
+7. **Masked inputs** for passwords and recovery keys publish no value.
+8. **A CI gate**: the in-process
+   [accessibility contract test](#4-gpui-view-tests) for each view, and
+   an out-of-process smoke test that the expected AutomationIds (or role
+   and label pairs on Linux) appear in the live tree.
+
+## Commands, CI and the pre-commit gate
+
+### Planned just recipes
+
+**Proposed.** None of these exists yet. Per
+[AGENTS.md](../AGENTS.md#committing), a recipe is documented there only
+once it runs; this list is the plan. The first `cargo` command in the
+repository makes rustup download Rust 1.100.0, which waits on the user
+([Q3](open-questions.md#for-the-user)), as do nightly, Docker or WSL
+homeservers, and elevated leak runs.
+
+| Recipe | Runs | Needs |
+|---|---|---|
+| `just fmt` | rumdl, `cargo fmt` on both workspaces, verusfmt, skill mirror | exists today for Markdown; the rest is planned |
+| `just lint` | clippy on both workspaces with warnings denied, lint canaries, `cargo deny check` | toolchain |
+| `just test` | `cargo nextest run --workspace --locked` on both workspaces, snapshot tests through `cargo insta test --check --unreferenced=reject`, then `cargo test --doc` | toolchain, nextest, cargo-insta |
+| `just test-ui` | the GPUI view tests alone, passing `SEED` and `ITERATIONS` through | toolchain |
+| `just snapshots` | `cargo insta pending-snapshots` | cargo-insta |
+| `just verify` | `cargo verus verify` with `--no-cheating` ([verification.md](verification.md#ci)) | Verus release |
+| `just check` | `md-check`, `skills-check`, format check, `lint`, `test`, `verify` | all of the above |
+| `just e2e [--tier ..] [--server ..] [--scenario ..] [--keep]` | the [tiers](#tiers); writes `target/e2e/summary.json` with `SKIPPED` entries | container runtime or WSL for T1a, T1b and T2 |
+| `just e2e-up`, `just e2e-down` | the local homeserver stack alone | as above |
+| `just leak-test [--os]` | the [leak harness](#10-the-network-leak-harness) | sudo or admin for `--os` |
+| `just fuzz <target> [seconds]` | `cargo +<pinned nightly> fuzz run` in `fuzz/` | nightly; Linux or WSL |
+| `just kani` | Kani harnesses, if Kani is adopted | Linux or WSL |
+| `just automation-build` | `kyubi --features automation` and `kyubi-mcp` | toolchain |
+| `just mcp` | the MCP entry's shim: builds `kyubi-mcp`, copies it to `target/automation/bin/`, executes the copy | toolchain |
+| `just automation-run [scenario]` | build, start the harness, launch kyubi under automation with an isolated data root | the above |
+
+### CI matrix
+
+**Proposed**, extending the jobs in
+[verification.md](verification.md#ci) and the runner list in
+[research](research/rust-tooling-testing.md#6-ci-matrix-and-pins).
+
+| Job | Windows | Linux | macOS | When |
+|---|---|---|---|---|
+| fmt, Markdown, skill mirror | | yes | | every PR |
+| lint (clippy, canaries, deny) | yes | yes | yes | every PR |
+| test (nextest, doctests) | yes | yes | yes | every PR |
+| test-ui with `ITERATIONS=50` | yes | yes | | every PR |
+| insta `--check --unreferenced=reject` | yes | yes | | every PR |
+| verus verify and the jobs in verification.md | yes | yes | | every PR |
+| e2e T0 | yes | yes | yes | every PR |
+| e2e T1a (Synapse v1.151.0 and v1.166.0) | | yes | | every PR |
+| e2e T1a (tuwunel, continuwuity), T1b (Synapse, live window under Xvfb), T2 (MAS) | | yes | | nightly |
+| leak in-process | yes | yes | yes | every PR |
+| leak OS-level | admin runner (unconfirmed) | sudo netns | | every PR touching `kyubi-net`, `kyubi-matrix` or `kyubi`; nightly |
+| fuzz smoke, then long runs | | yes | | PRs touching a parser; nightly |
+| Kani (if adopted) | | yes | | nightly |
+| a11y smoke over AT-SPI | | NixOS VM | | nightly |
+| a11y smoke over UIA | interactive or self-hosted | | | manual until a runner exists |
+| automation smoke: launch, snapshot, one action, screenshot | Windows desktop runner (unconfirmed) | Xvfb (pending [Q100](open-questions.md#settled-by-a-test-or-prototype)) | | nightly |
+| release artifact (`-p kyubi`) lacks `kyubi-automation`, the dev features and the sentinel | yes | yes | yes | every release build |
+
+Whether GitHub's Windows runners allow `auditpol` and firewall changes,
+and whether Filtering Platform events include loopback connections, is
+unconfirmed until a first run.
+
+### What an agent runs before committing
+
+**Proposed**, consistent with [AGENTS.md](../AGENTS.md#committing):
+`just fmt`, then `just check`, and commit only when the check passes.
+Once code exists, `just check` grows to include the format check,
+`lint`, `test` (which includes the view tests) and `verify`, so the same
+two commands stay the gate. In addition:
+
+- a change to `kyubi-net`, `kyubi-matrix`, the Tor helper or any egress
+  path runs `just leak-test`, and `just leak-test --os` where the
+  machine allows it; otherwise the commit message says it was not run;
+- a change to a parser runs `just fuzz <target> 60` for the targets it
+  touches, where nightly is available;
+- a change visible in the UI is checked once in a live automation
+  session, and the commit message says what was driven;
+- a skipped layer is reported in the commit message as skipped, never as
+  passed.
+
+**Exit codes.** Each layer's recipe exits 0 when it passed and non-zero
+when it failed. A skipped layer exits 0 only if it printed
+`SKIPPED tier=<layer> reason=<reason>` and recorded the same entry in
+`target/check/summary.json`, and only for a reason on a fixed list: a
+tool that waits on the user ([Q3](open-questions.md#for-the-user):
+Verus, nightly), no container runtime, no elevation.
+
+## Open items
+
+The questions this document raised are numbered in
+[open-questions.md](open-questions.md): Q74, Q75, Q81, Q82, Q83, Q84,
+Q85, Q86, Q87, Q88, Q89, Q90, Q91, Q92, Q93, Q94, Q95, Q96, Q97, Q98,
+Q99, Q100, Q101.
+
+ent a live window under Xvfb with Mesa lavapipe on a GitHub runner, so
+T1b and the Linux automation smoke test can run there?
+
+23. **(test)** Does interprocess 2.4.10 expose the peer's credentials
+    (`SO_PEERCRED`, `getpeereid`, the named-pipe client's process ID and
+    SID) without `unsafe`, or does the peer-credential check need a
+    small crate that is allowed `unsafe` code?
+
+## Decision record
+
+The decision this document implements is D19 in
+[architecture.md](architecture.md#decision-records), with the crate-map
+rows for `kyubi-automation`, `kyubi-automation-proto`, `kyubi-mcp`,
+`kyubi-e2e-peer` and `kyubi-e2e`.

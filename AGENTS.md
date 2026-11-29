@@ -111,6 +111,15 @@ code that enforces them exists. Each one links to its record.
   homeserver names, tokens and message content never appear in file
   names, keyring entry names, log lines, panic messages or test fixture
   names drawn from real accounts. Accounts are named by their `acct-id`.
+- **Nothing leaves without review**
+  ([D16](docs/architecture.md#decision-records)). Before adding anything
+  that contacts a host other than the account's own homeserver, or sends
+  new content or metadata off the machine, pass the third-party egress
+  review in [privacy-and-security.md](docs/privacy-and-security.md) and
+  add the path to its egress inventory. Calls, link previews, GIFs, maps
+  and anything that opens a socket count. So do attachments and
+  generated message text. The real address behind a VPN or Tor (WebRTC
+  ICE candidates, IPv6, DNS, UDP) is part of the review.
 - **One network constructor**
   ([architecture](docs/architecture.md#shape-of-the-system)). Only
   `kyubi-net` builds a `reqwest::Client`. GPUI's HTTP client stays
@@ -124,6 +133,14 @@ code that enforces them exists. Each one links to its record.
   the answer. Exceptions are the listed classes in
   [verification.md](docs/verification.md). Convenience is not one of
   them.
+- **Every verification attempt is recorded**
+  ([D18](docs/architecture.md#decision-records)). Kyubi is an experiment
+  in how far AI-written Verus proofs reach in a practical application.
+  Work that verifies a component or a verified island, or tries to and
+  fails, adds its entry to
+  [docs/verification-ledger.md](docs/verification-ledger.md) in the same
+  commit. Record failures and human help as plainly as successes. The
+  entries are the experiment's result.
 - **The verified core stays pure and properly verified.** `kyubi-core`
   gets no I/O, no async, and no dependency other than `vstd`. `assume`,
   `admit`, `external_body` and `assume_specification` live only in its

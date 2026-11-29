@@ -66,7 +66,10 @@ pub struct Split {
   same name panic when the `App` is created.
 - The derive expands to literal `gpui::` paths, so the defining crate
   needs a dependency named `gpui`, and must not depend on `gpui-kit`
-  (`gpui-pre-macros/src/gpui_pre_facade_paths.rs`).
+  (`gpui-pre-macros/src/gpui_pre_facade_paths.rs`). The crate map gives
+  `kyubi-ui`, `kyubi-feature-api` and every `kyubi-feature-*` crate that
+  direct dependency
+  ([architecture.md](../../../../docs/architecture.md#crate-map)).
 - `zed::NoAction` and `zed::Unbind(name)` are built in. A binding to
   `NoAction` disables lower-precedence bindings for those keys in that
   context; `Unbind` removes the named action from those keys.
@@ -87,9 +90,12 @@ Register listeners on elements during render (`src/elements/div.rs`):
   `window.is_action_available(&action, cx)` is false and the keystroke
   falls through to the next binding or to text input. Kyubi gates
   feature-module actions this way: a view registers a module's listeners
-  only when the module's gate passes for its context
+  only when the module's gate is open for its context
   ([ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#feature-module-bindings),
-  proposed).
+  proposed). Gate evaluation is a `kyubi-core` decision (D15). The view
+  asks the core for the panel's context and registers or omits the
+  listeners as it answers; it never tests spec versions, flags or room
+  state itself.
 - App-wide actions (quit, open settings) use
   `cx.on_action(|action, cx| …)` on the `App`. These run at the end of
   the bubble phase, only if no element handler took the action or one
@@ -175,17 +181,34 @@ API for the which-key overlay (**proposed** design in
 | `window.possible_bindings_for_input(&keys)` | the bindings that can follow, including `NoAction`/`Unbind` entries that disable candidates | `src/window.rs`, `src/keymap.rs` |
 | `window.set_pending_input_timeout_paused(&entity, paused, cx)` | `bool`; the pause is owned by `entity` and lifts when it is released | `src/window.rs` |
 
+The view's part is to read these, convert them to plain data and render
+what `kyubi-core` returns. Which entries are shown, how they are grouped
+and labelled, and whether the show delay has passed are core decisions
+(D15;
+[ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#which-key-overlay)).
+Do not filter or group the candidates in the view.
+
 ```rust
-// Adapted from gpui-pre/src/app/context.rs and src/window.rs. Unchecked against a compiler.
+// GPUI calls adapted from gpui-pre/src/app/context.rs and src/window.rs.
+// The kyubi-core call and the plain-data types are illustrative. Unchecked against a compiler.
 let sub = cx.observe_pending_input(window, |this: &mut Workspace, window, cx| {
     let Some(keys) = window.pending_input_keystrokes() else {
         this.which_key = None;
         cx.notify();
         return;
     };
-    let candidates = window.possible_bindings_for_input(keys);
-    this.which_key = Some(WhichKey::from_bindings(keys, &candidates, cx)); // kyubi type
-    if window.pending_input().and_then(|p| p.timeout()).is_some() {
+    // Convert: keystroke strings and action names, nothing GPUI-typed.
+    let pending: Vec<String> = keys.iter().map(keystroke_text).collect(); // kyubi-ui conversion
+    let candidates: Vec<PendingBinding> = window
+        .possible_bindings_for_input(keys)
+        .iter()
+        .map(PendingBinding::from_gpui) // kyubi-ui conversion at the boundary
+        .collect();
+    // Decide: kyubi-core returns the entries to draw, or None while the delay runs.
+    this.which_key = kyubi_core::which_key::entries(
+        &pending, &candidates, &this.key_groups, this.pending_elapsed_ms(), this.delay_ms,
+    );
+    if this.which_key.is_some() && window.pending_input().and_then(|p| p.timeout()).is_some() {
         window.set_pending_input_timeout_paused(&cx.entity(), true, cx);
     }
     cx.notify();
@@ -194,8 +217,9 @@ let sub = cx.observe_pending_input(window, |this: &mut Workspace, window, cx| {
 
 The overlay must never take focus: pending input is discarded on a focus
 change. The 300 ms show delay is kyubi's (`keyboard.which_key_delay`,
-proposed); start a `cx.background_executor().timer(…)` task and store
-it.
+proposed). A stored `cx.background_executor().timer(…)` task wakes the
+view when the delay may have passed; the view then asks the core again
+rather than deciding from the timer alone.
 
 ## Showing bindings in the UI
 
@@ -256,9 +280,18 @@ fn binding_from_entry(
   `cx.key_bindings().borrow().bindings().cloned().collect::<Vec<_>>()`
   (`src/app.rs::key_bindings`, `src/keymap.rs::Keymap::bindings`;
   `KeyBinding: Clone`), and re-add that snapshot as the first layer of
-  every rebuild. **Proposed**; not yet tried.
+  every rebuild. **Proposed**; not yet tried
+  ([Q60](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
 - A bad entry becomes a diagnostic with file, line and reason; the rest
   of the file still loads.
+- Conflict detection asks GPUI's matcher
+  (`Keymap::bindings_for_input(sequence, stack)`) which bindings win for
+  each context stack, converts those results and each binding's source
+  layer into plain data, and passes them to `kyubi-core`, which returns
+  the findings and their severities (D15;
+  [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#conflict-detection)).
+  Evaluating predicates stays a GPUI call; classifying the results does
+  not.
 - `use_key_equivalents` selects macOS keyboard-layout key-equivalent
   mapping (`src/platform/keyboard.rs`, `PlatformKeyboardMapper`); pass
   `false` unless the file asks for it.

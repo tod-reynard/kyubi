@@ -34,8 +34,8 @@ Q-numbers to
 | `with_enable_share_history_on_invite` | `bool` | `true` | `true` (D12) |
 
 The kyubi defaults implement MSC4153 (a recommendation since spec v1.18)
-and map to the settings `encryption.sendTo` and
-`encryption.receiveFrom`, which are `tighten-only`
+and map to the settings `encryption.send_to` and
+`encryption.receive_from`, which are `tighten-only`
 ([accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#excluding-insecure-devices-msc4153)).
 They are builder inputs only, so a change rebuilds the account's
 `Client`.
@@ -72,11 +72,15 @@ and never store it.
 
 `client.encryption().backups()` (L2037), in `encryption/backups/mod.rs`:
 `state_stream()` L385, `are_enabled()` L400, `exists_on_server()` L430,
-`download_room_keys_for_room(&room_id)` L471. `import_room_keys` calls
-`maybe_trigger_backup` (`encryption/mod.rs` L1946), so imported keys are
-queued for that account's backup
-([accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#key-backup-of-shared-keys-q9),
-[Q9](../../../../docs/open-questions.md)).
+`download_room_keys_for_room(&room_id)` L471. `import_room_keys` leaves
+imported sessions `backed_up = false` and then calls
+`maybe_trigger_backup` (`encryption/mod.rs` L1946). Imported keys are
+therefore uploaded to the target account's backup whenever its backups
+are enabled, and no public call suppresses that (read from source,
+untested;
+[Q9](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+The design treats the upload as given
+([accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#key-backup-of-shared-keys-q9)).
 
 ## Verification flows
 
@@ -134,8 +138,11 @@ separate, off-by-default design
   `AuthenticityNotGuaranteed`, `UnknownDevice`, `UnsignedDevice`,
   `UnverifiedIdentity`, `VerificationViolation`, `MismatchedSender`,
   `SentInClear`.
-- `strict` comes from `encryption.strictShields`; in strict mode an
+- `strict` comes from `encryption.strict_shields`; in strict mode an
   insecure source is red, not grey.
+- These accessors live on the SDK item. The actor reads them when it
+  converts the item and stores the shield state in the `TimelineRow`;
+  views read the row.
 - `EventTimelineItem::forwarder()` / `forwarder_profile()` (L336, L344)
   name the user who forwarded the key, set for MSC4268 bundles.
 - kyubi's key-share badge sits beside the SDK shield and never replaces
@@ -164,8 +171,8 @@ Any error in steps 2–4 propagates with `?` and
 **the invite is not sent**. The actor reports it as an invite failure
 with its cause. There is no per-call way to invite without sharing: the
 only switch is the builder input. What kyubi offers after a failed share
-(retry only, or an invite without history) is open (see
-[open-questions.md](../../../../docs/open-questions.md)).
+is open
+([Q70](../../../../docs/open-questions.md#for-the-user)).
 
 The receiver accepts a bundle only after accepting that invite, while
 joined, from the inviter, within one day, and from an
@@ -181,6 +188,11 @@ acceptance.
 Route 2 of D12. Run only with a permit from `kyubi-core::key_share`; the
 steps are in
 [accounts-and-crypto.md, Executing a share](../../../../docs/accounts-and-crypto.md#executing-a-share).
+The key-share coordinator in `kyubi-matrix` gathers each actor's facts
+(membership, history visibility, withheld codes, backup state), asks
+`kyubi-core` to `decide`, and gets a permit or a refusal with reasons.
+The export and import calls take the permit by value. Nothing in
+`kyubi-matrix` decides whether a session may move.
 
 ```rust
 // Signatures, matrix-sdk/src/encryption/mod.rs L1866 and L1927.
@@ -202,12 +214,15 @@ Mechanics that constrain the code:
 
 - `Client::olm_machine()` is `pub(crate)` (`encryption/mod.rs` L637), so
   there is no in-memory path
-  ([Q15](../../../../docs/open-questions.md)).
-- The export predicate is the only filter. It must check the permit's
-  room and `shared_history`, for example
-  `|s| s.room_id() == room && s.shared_history()`.
+  ([Q15](../../../../docs/open-questions.md#waiting-on-upstream)).
+- The export predicate is the only filter. It converts each
+  `InboundGroupSession` into the core's plain `SessionFact` and returns
+  the permit's answer: `|s| permit.admit(&SessionFact::from_sdk(s))`
+  ([accounts-and-crypto.md, The permit](../../../../docs/accounts-and-crypto.md#the-permit-a-capability-token)).
+  The rules (the permit's room, `shared_history` only, no blocking
+  withheld code) are the core's, not the closure's.
 - The file is written with the process's default permissions. Create it
-  in the account's restricted `keyshare/` directory with a fresh random
+  in the target account's owner-only `keyshare/tmp/` with a fresh random
   passphrase, and delete it after import.
 - Imported sessions get `imported: true`, `backed_up: false` and
   `SenderData::legacy()`, and `Device::is_owner_of_session` is false for
@@ -215,9 +230,17 @@ Mechanics that constrain the code:
   the shield stays `AuthenticityNotGuaranteed`.
 - Under `TrustRequirement::CrossSigned` imported keys do not decrypt;
   under `CrossSignedOrLegacy` they are expected to, which is untested
-  ([Q10](../../../../docs/open-questions.md)).
+  ([Q10](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
 - `room_keys_received_stream()` (L1981) fires after import; the event
-  cache's redecryptor listens to it.
+  cache's redecryptor listens to it. Whether that re-decrypts events
+  already in B's open timelines without a reload, and older events on
+  back-pagination, is
+  [Q34](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
+- Imported sessions are uploaded to B's backup when B has backups on
+  ([Recovery and key backup](#recovery-and-key-backup), Q9).
+- There is no public call to delete an imported session, so turning a
+  share off cannot take keys back
+  ([Q61](../../../../docs/open-questions.md#waiting-on-upstream)).
 
 ## What not to do
 

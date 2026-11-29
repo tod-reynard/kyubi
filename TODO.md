@@ -38,14 +38,24 @@ Planned work, by topic. Format and rules are in
 
 ## Verified core
 
-- [ ] The layout tree in `kyubi-core::layout`, with the properties
-      listed in [verification.md](docs/verification.md). It is the first
-      verified component. Done when every edit operation verifies under
-      `--no-cheating`, and a property test in `kyubi-ui` drives it with
-      random edit sequences.
-- [ ] The settings resolver, the key-share policy, the identifier
-      parsers, the device-name generator and the log redactor, in the
-      order [verification.md](docs/verification.md) gives.
+- [ ] The workspace layout (regions, layout trees and links, D17) in
+      `kyubi-core::layout`, with the properties in
+      [verification.md](docs/verification.md). It is the first verified
+      component and the first entry in
+      [verification-ledger.md](docs/verification-ledger.md) (R8, D18).
+      Done when every operation verifies under `--no-cheating`, a
+      property test in `kyubi-ui` drives it with random edit sequences,
+      and its ledger entry is written.
+- [ ] The remaining verified components (egress decision, settings
+      resolver, key-share policy, identifier parsers, device names, log
+      redactor and the smaller decisions), in the order
+      [verification.md](docs/verification.md) gives. Each one gets its
+      ledger entry.
+- [ ] Verified islands in the shell crates (D18): timeline merging and
+      local-echo reconciliation, the SOCKS handshake, format-to-core
+      conversions, and whatever else the ledger suggests. Each attempt,
+      successful or not, gets its ledger entry and lists its trusted
+      assumptions.
 
 ## Spikes that settle open questions
 

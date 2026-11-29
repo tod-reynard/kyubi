@@ -27,6 +27,13 @@ Q-numbers to
 
 ## The constructor
 
+Whether a request may leave, and by which route, is a `kyubi-core`
+decision over the account's network policy, the destination class, the
+transport (TCP or UDP) and the settings in force
+([D16](../../../../docs/architecture.md#decision-records)). `kyubi-net`
+maps the answer onto reqwest builder calls; it does not choose a route
+itself.
+
 **Status: decided** that only
 `kyubi_net::make_http_client(account, NetworkPolicy)` builds a
 `reqwest::Client` (architecture boundary 3). **Proposed** (a detail in
@@ -42,9 +49,9 @@ let b = reqwest::Client::builder()
     .min_tls_version(reqwest::tls::Version::TLS_1_2)
     .referer(false)                            // reqwest's default is true
     .connect_timeout(..).read_timeout(..);     // values open, see Timeouts
-// tor / tor-external: exactly one proxy, nothing else.
+// tor: exactly one proxy, nothing else. tor-external uses the user's host:port.
 let b = b.proxy(reqwest::Proxy::all(format!("socks5h://{u}:{p}@127.0.0.1:{port}"))?);
-// proxy:  b.proxy(Proxy::all(user_url)?), or, for the system proxy, no proxy call.
+// proxy:  b.proxy(Proxy::all(user_url)?), with the URL the user entered.
 // direct: b.no_proxy()
 ```
 
@@ -77,7 +84,7 @@ passed to `http_client`
 |---|---|---|---|
 | `tor` | one `Proxy::all("socks5h://u:p@127.0.0.1:port")` to `kyubi-tor` | at the Tor exit | `socks5://`, `localhost`, a second proxy, `Proxy::custom` |
 | `tor-external` | one `Proxy::all("socks5h://u:p@host:port")` to the user's Tor | at the Tor exit | anything but `socks5h` |
-| `proxy` | `Proxy::all(user_url)` (`http`, `https`, `socks5h`), or no call for the system proxy | at the proxy | `socks5`, `socks4` |
+| `proxy` | `Proxy::all(user_url)` (`http`, `https`, `socks5h`) | at the proxy | `socks5`, `socks4`, the OS or environment proxy |
 | `direct` | `.no_proxy()` | local resolver | relying on the default (system proxy) |
 
 Fail closed (D6): if the SOCKS endpoint is down, requests fail and
@@ -92,6 +99,19 @@ by
 
 `unix_socket` and `windows_named_pipe` on the reqwest builder clear
 every proxy; both are disallowed.
+
+**No implicit proxy.** kyubi never reads the OS's or the environment's
+proxy settings by itself. reqwest's `system-proxy` feature stays off,
+and cargo-deny bans it
+([dependencies.md](../../../../docs/dependencies.md)). A later "use the
+OS proxy" option would read the OS setting in kyubi's own code, show it,
+and pass it as an explicit `Proxy::all`; it is not in the first release
+([privacy-and-security.md, Network policies](../../../../docs/privacy-and-security.md#network-policies)).
+
+Which policies an account may have, whether it may start, and whether a
+proxy URL's scheme is acceptable are one `kyubi-core` function over
+plain data. The shell splits each URL into scheme and host with a URL
+library before the call, and `kyubi-net` never re-checks the rules.
 
 ## SOCKS5h with per-account credentials
 
@@ -121,17 +141,29 @@ every proxy; both are disallowed.
   webview bypass the proxy. They are disabled or replaced for Tor
   accounts
   ([privacy-and-security.md](../../../../docs/privacy-and-security.md#login-without-leaving-tor)).
+  Each is a path in the
+  [egress inventory](../../../../docs/privacy-and-security.md#the-inventory)
+  with its route per policy (D16). A new path to any host other than the
+  account's homeserver passes the
+  [third-party egress review](../../../../docs/privacy-and-security.md#third-party-egress-review)
+  and adds its row before merge.
 - **Onion homeservers** (`http://….onion`): untested end to end
-  ([Q14](../../../../docs/open-questions.md)).
+  ([Q14](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
 
 ## Timeouts with a custom client
 
-**Status: open.** What the source shows (read, not tested):
+**Status: open, partly answered from source on 2026-11-28, untested**
+([Q41](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+Q41's partial answer is the first three rows: `RequestConfig::timeout`
+applies per request to a custom client, `read_timeout` reaches only
+clients the SDK builds itself, and media downloads use `Duration::MAX`.
+A test still has to confirm them. The sliding-sync row and the reqwest
+precedence below were also read in source and are not tested.
 
 | Timeout | Applies to a custom client? | Where |
 |---|---|---|
 | `RequestConfig::timeout` (default 30 s) | yes, set per request with `request.timeout_mut()` | `matrix-sdk/src/http_client/native.rs` L319; default `http_client/mod.rs` L51 |
-| `RequestConfig::read_timeout` | no; copied into the client only when the SDK builds it | `client/builder/mod.rs` L709–713, `native.rs` L235–238 |
+| `RequestConfig::read_timeout` | no; copied into the client only when the SDK builds it | `client/builder/mod.rs` L709–713 (`apply_timeouts` only on the `HttpConfig::Settings` arm), `native.rs` L235–238 |
 | Media download | per-request `Duration::MAX` | `matrix-sdk/src/media.rs` L822–828 |
 | Sliding sync request | per-request poll timeout + network timeout, 30 s + 30 s by default | `matrix-sdk/src/sliding_sync/mod.rs` L593; `sliding_sync/builder.rs` L53–54 |
 
@@ -145,10 +177,10 @@ L2670–2676). So:
   `read_timeout` shorter than the sliding-sync long-poll would likely
   cut every idle poll, because the server sends nothing until it has
   data or the poll expires (inferred, untested).
-- Tor circuits take seconds to build. The values for Tor accounts, and
-  whether `RequestConfig` should be tuned per policy with
-  `ClientBuilder::request_config` (builder L425), are open (see
-  [open-questions.md](../../../../docs/open-questions.md)).
+- Tor circuits take seconds to build. The timeout values for Tor
+  accounts, and whether `RequestConfig` should be tuned per policy with
+  `ClientBuilder::request_config` (builder L425), are not chosen; they
+  wait on Q41's test.
 
 ## Redirects and authenticated media
 
@@ -166,11 +198,13 @@ L2670–2676). So:
   request.
 - matrix-sdk's `DefaultMediaFetcher` falls back to the deprecated `/v3`
   unauthenticated media endpoints when `/versions` lacks authenticated
-  media (`matrix-sdk/src/media.rs` L833–915). Enforcing
-  authenticated-only media is a proposed kyubi `MediaFetcher` installed
-  with `ClientBuilder::media_fetcher` (builder L201) or
-  `Client::set_media_fetcher` (`client/mod.rs` L4477) (see
-  [open-questions.md](../../../../docs/open-questions.md)).
+  media (`matrix-sdk/src/media.rs` L833–915).
+  [privacy-and-security.md](../../../../docs/privacy-and-security.md#matrix-leak-controls)
+  requires authenticated media only. Enforcing it needs a kyubi
+  `MediaFetcher` installed with `ClientBuilder::media_fetcher` (builder
+  L201) or `Client::set_media_fetcher` (`client/mod.rs` L4477). That
+  fetcher is proposed; its design is open
+  ([Q73](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
 - Never pass a media URL to GPUI or the OS. Fetch bytes through the
   account's `client.media()` and hand them over decoded.
 
@@ -206,11 +240,19 @@ Tests in `kyubi-net` and `kyubi-matrix`, all hermetic (no real network):
   username/password pairs; a request with unknown credentials is
   refused.
 - **Headers.** Against `MatrixMockServer` (matrix-sdk feature `testing`,
-  `matrix-sdk/src/test_utils/mocks/mod.rs` L198), with a `direct` client
-  passed through `MockClientBuilder::on_builder(|b| b.http_client(c))`
-  (`test_utils/client.rs` L124): every request carries
-  `User-Agent: kyubi` and no `Referer`; login sends
-  `initial_device_display_name` `kyubi`.
+  `matrix-sdk/src/test_utils/mocks/mod.rs` L198), with the `Client`
+  built by `kyubi_matrix::account::build_client` for a `direct` account
+  pointed at `server.uri()`
+  ([client-and-sync.md](client-and-sync.md#testing-an-actor-against-a-mock-homeserver)):
+  every request carries `User-Agent: kyubi` and no `Referer`; login
+  sends `initial_device_display_name` `kyubi`. `MockClientBuilder` would
+  not test this, because it never calls `kyubi-net`. How the mock
+  server's plain-HTTP loopback URL passes the `.onion`-only `http://`
+  check is open
+  ([Q74](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+- **Route decisions.** The `kyubi-core` egress decision is covered by
+  its proofs (D16); these tests check only that `kyubi-net` carries each
+  answer out.
 - **System proxy ignored.** With `HTTP_PROXY`/`ALL_PROXY` set in the
   test process to a listener, a `direct` client never connects to it.
 - **Redirect.** A mock media endpoint answering 307 to a second host:
