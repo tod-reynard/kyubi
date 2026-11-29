@@ -73,8 +73,8 @@ Planned work, by topic. Format and rules are in
 
   Each one gets its ledger entry.
 
-- [ ] Specify the core decisions that have no property section yet. They are
-  listed in
+- [ ] Specify the core decisions that have no property section
+  yet. They are listed in
   [verification.md](docs/verification.md#decisions-without-a-section-yet),
   roughly 30 of them. Each needs its owning design document read first,
   then numbered properties written in its component's section. Two
