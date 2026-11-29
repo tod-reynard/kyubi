@@ -38,5 +38,5 @@ The name is *kyūbi*, Japanese for "nine tails". There is an unrelated
 commercial Windows desktop app called Kyubi (kyubi.dev). The name was
 kept knowing that.
 
-Kyubi is free software under the GNU General Public License, version 3
-or later ([LICENSE](LICENSE)).
+Copyright The Kyubi contributors. Kyubi is free software under the GNU
+General Public License, version 3 or later ([LICENSE](LICENSE)).

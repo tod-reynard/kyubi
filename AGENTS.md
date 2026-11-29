@@ -111,6 +111,16 @@ code that enforces them exists. Each one links to its record.
   (crate, commit, path) in a comment at the top of what you adapt. AGPL
   code (Rivet) may be reused the same way and keeps its AGPL notice.
   Never use GPL-2.0-only code.
+- **Copyright notices.** The copyright holder is "The Kyubi
+  contributors". Every source file kyubi's own contributors write starts
+  with the two REUSE/SPDX lines in its comment syntax:
+  `SPDX-FileCopyrightText: <year> The Kyubi contributors` and
+  `SPDX-License-Identifier: GPL-3.0-or-later`. A file adapted from
+  elsewhere keeps its original copyright line and licence identifier,
+  adds kyubi's line beneath them if kyubi changed it, and records its
+  origin. Never put a person's name in a notice. Every crate's manifest
+  says `license = "GPL-3.0-or-later"`, except vendored code, which keeps
+  its own licence.
 - **Logs are read by outline**
   ([D22](docs/architecture.md#decision-records), proposed). Debug from
   `kyubi logs`, which shows event names and field names and types, never

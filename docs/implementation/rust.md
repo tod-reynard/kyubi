@@ -817,6 +817,46 @@ its own workspace root, so the root's profile does not apply to it
 (inferred from Cargo's rule that only the workspace root's profiles
 count).
 
+### Copyright and licence notices
+
+**Decided** with the owner on 2026-11-29 (D21). Kyubi follows the REUSE
+specification: every file states its copyright and licence in a form
+tools can read.
+
+- **Rust sources** start with:
+
+  ```rust
+  // SPDX-FileCopyrightText: 2026 The Kyubi contributors
+  // SPDX-License-Identifier: GPL-3.0-or-later
+  ```
+
+  The year is the year the file was created. It is not bumped on every
+  edit.
+
+- **Adapted files** keep their original `SPDX-FileCopyrightText` (or
+  copyright line) and licence identifier. If kyubi changed the file,
+  kyubi's own `SPDX-FileCopyrightText` line goes below the original
+  ones. The origin comment (crate, commit, path) follows the notices. A
+  file adapted from AGPL code keeps `AGPL-3.0-or-later`.
+
+- **Manifests**: `license = "GPL-3.0-or-later"` through
+  `[workspace.package]`. The vendored `gpui_tokio` keeps `Apache-2.0`
+  and its original notice.
+
+- **Other files**: configuration, documentation and generated files are
+  covered by one `REUSE.toml` at the root rather than per-file headers.
+  The licence texts live in `LICENSES/` (`GPL-3.0-or-later.txt`, plus
+  one per licence of vendored or adapted code), as REUSE expects. The
+  root `LICENSE` stays for readers and for forges that look for it.
+
+- **Checking**: `uvx reuse@6.3.0 lint` (reuse 6.3.0, released
+  2026-10-30, checked on PyPI 2026-11-29) runs in `just check` from M0
+  on. It fails on a file with no notice or an unknown licence. Pin the
+  version in the justfile, as rumdl's is.
+
+- **No personal names** in any notice
+  ([AGENTS.md](../../AGENTS.md#rules-that-bind-from-the-first-line-of-code)).
+
 ## Dependencies
 
 The procedure is the skill's `dependencies.md`; the record is

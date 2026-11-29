@@ -32,6 +32,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - a `clippy.toml` with `disallowed-methods` for every
     `reqwest::Client` constructor outside `kyubi-net`;
   - a `deny.toml` for licences (D21), advisories, sources and bans;
+  - REUSE compliance: `LICENSES/`, a root `REUSE.toml`, SPDX headers
+    naming "The Kyubi contributors", and `uvx reuse lint` in
+    `just check` (see
+    [docs/implementation/rust.md](docs/implementation/rust.md#copyright-and-licence-notices));
   - the vendored `gpui_tokio`, with its Apache-2.0 notice.
 
   Depends on Q3. Done when `cargo fmt --check`, `cargo build`,
