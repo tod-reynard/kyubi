@@ -2,9 +2,13 @@
 
 This document designs the Verus part of requirement R1 ("Rust, with
 parts verified with Verus",
-[architecture.md](architecture.md#requirements)). It says which code is
+[architecture.md](architecture.md#requirements)) and the scope that R8
+sets for it: kyubi is itself the experiment in how far AI-written,
+Verus-verified code reaches in a practical application
+([D18](architecture.md#decision-records)). It says which code is
 verified, against which properties, with which pinned tools, how CI
-enforces it, and in what order the proofs get written.
+enforces it, in what order the proofs get written, and how the limits of
+verification are recorded.
 
 Status: **design only**. No proof exists yet. "Verified" has the
 glossary meaning from [architecture.md](architecture.md#glossary):
@@ -25,6 +29,11 @@ Sketches show the shape of a spec; the syntax must be checked against
 - [Why Verus](#why-verus)
 - [Verified core, unverified shell](#verified-core-unverified-shell)
 - [Placement under D15](#placement-under-d15)
+- [Reach of verification (D18)](#reach-of-verification-d18)
+  - [Verified islands](#verified-islands)
+  - [Sans-IO shells](#sans-io-shells)
+  - [The ledger](#the-ledger)
+  - [Where verification stops](#where-verification-stops)
 - [Toolchain and pinning](#toolchain-and-pinning)
 - [Crate configuration](#crate-configuration)
 - [Trusted computing base](#trusted-computing-base)
@@ -45,8 +54,9 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [14. Room list](#14-room-list)
   - [15. Keyboard tools](#15-keyboard-tools)
   - [16. Rich-text sanitizer](#16-rich-text-sanitizer)
+  - [17. Attachment decisions](#17-attachment-decisions)
+  - [18. Account state](#18-account-state)
 - [Order of work](#order-of-work)
-- [Pilot and exit criteria](#pilot-and-exit-criteria)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
 - [Proof maintenance](#proof-maintenance)
@@ -55,37 +65,45 @@ Sketches show the shape of a spec; the syntax must be checked against
 
 ## Summary
 
-Two crates are verified: `kyubi-core` in the main workspace and
-`kyubi-socks` in the `tor/` workspace. Both depend on `vstd` only.
-Everything else is the unverified shell, which calls the core and treats
-its answers as decisions.
+Two crates are verified as a whole: `kyubi-core` in the main workspace
+and `kyubi-socks` in the `tor/` workspace. Both depend on `vstd` only.
+Everything else is the shell, which calls the core and treats its
+answers as decisions. Under [D18](architecture.md#decision-records)
+verification also reaches into the shell through *verified islands*,
+synchronous kernels in shell crates that touch library types
+([Verified islands](#verified-islands)). None exists yet; the candidates
+are listed there. Every attempt, successful or not, is recorded in
+[verification-ledger.md](verification-ledger.md).
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
 | 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-37 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)) |
-| 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-20 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, and derived policy values only tighten ([D9](architecture.md#decision-records)) |
-| 3 | Key-share policy | `kyubi-core::key_share` | KS-0 to KS-16 (KS-6 retired) | Keys move only between registered, joined, opted-in accounts, only `shared_history` sessions of the permit's room, and the import is checked against the export ([D12](architecture.md#decision-records)) |
+| 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
+| 3 | Key-share policy | `kyubi-core::key_share` | KS-0 to KS-16 (KS-6 retired) | Keys move only between registered, joined, opted-in accounts, only `shared_history` sessions of the permit's room; the opt-in and memberships are rechecked before the import, and the import is checked against the export ([D12](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-11 | Accepted exactly when the spec grammar holds; round-trip |
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-8 | Generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D7](architecture.md#decision-records)) |
-| 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | Every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output |
+| 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-8 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-7 | A feature module is active only when all four checks pass ([D10](architecture.md#decision-records)) |
 | 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-8 | Receipts and typing notices come only from the focused panel's account; a message is sent only by the account bound to its context ([D11](architecture.md#decision-records)) |
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-8 | A notification is shown only when the resolved settings allow it, and reveals no more than they allow |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-8 | Every delay stays within its bounds, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
-| 13 | Network decisions | `kyubi-core::network` | EG-1 to EG-10, NP-1 to NP-7, RS-1 to RS-6 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on; only accepted URLs and policies; the Tor helper restarts by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
-| 14 | Room list | `kyubi-core::room_list` | RL-1 to RL-8 | The merged order, the account filter and the folding of shared rooms show every matching context exactly once, and open through an account joined to the room |
+| 13 | Network decisions | `kyubi-core::egress` (the route and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-13, LA-1 to LA-7, NP-1 to NP-7, RS-1 to RS-6 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper restarts by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
+| 14 | Room list | `kyubi-core::room_list` | RL-1 to RL-9 | The merged order, the account filter and the folding of shared rooms show every matching context exactly once, and open through an account joined to the room; a panel's own account filter overrides a linked one |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-8 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
+| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-8 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory |
+| 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-3 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so |
 
-Components 8 to 16 are decisions that
+Components 8 to 18 are decisions that
 [D15](architecture.md#decision-records) moves into the core
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
 
 CI runs `cargo verus verify` unfocused, with `--no-cheating` and the
-API-safety check, on both workspaces. It checks formatting with
+API-safety check, on both workspaces, which covers every crate that sets
+`verify = true`, island crates included. It checks formatting with
 verusfmt, and it builds and tests both workspaces with plain `cargo` on
 the same toolchain to prove ghost erasure.
 
@@ -108,7 +126,7 @@ input. Verus fits this shape for four reasons.
   thousand lines of exec code at proof-to-code ratios between 2.9 and
   13.3, most in under a minute on 8 cores
   ([Expected scale](#expected-scale)). kyubi's core is estimated at
-  about 4,900 to 8,000 lines of exec code for the sixteen components
+  about 5,100 to 8,400 lines of exec code for the eighteen components
   specified here.
 - **It confines assumptions.** `--no-cheating` rejects `assume`,
   `admit`, `external_body` and `assume_specification` outside code
@@ -131,7 +149,7 @@ first boundary in
   settings resolver, gate evaluation, the key-share policy, the Matrix
   identifier and URI parsers, the device-name generator and typed-name
   checker, the log redactor's span finder, the egress decision, and
-  every other decision D15 places there (components 8 to 16 below, and
+  every other decision D15 places there (components 8 to 18 below, and
   those listed under
   [Decisions without a section yet](#decisions-without-a-section-yet)).
   It is synchronous and deterministic, does no I/O, and depends on
@@ -141,27 +159,33 @@ first boundary in
   parser and the credential-to-account map used by `kyubi-tor`. It also
   depends on `vstd` only.
 
-No other crate is verified. In particular, no crate in the main
-workspace other than `kyubi-core` sets `verify = true`.
+No other crate is verified as a whole. A shell crate may hold a verified
+island; it then sets `verify = true` too, with only the island inside
+`verus!{}` (proposed, [Verified islands](#verified-islands)). No island
+exists yet, and no island ever adds a dependency to `kyubi-core` or
+`kyubi-socks`.
 
 ```mermaid
 flowchart LR
-    subgraph shell["unverified shell"]
+    subgraph shell["shell"]
         ui["kyubi-ui<br/>GPUI views"]
         settings["kyubi-settings<br/>files, schema, serde"]
         matrix["kyubi-matrix<br/>matrix-sdk actors"]
+        media["kyubi-media<br/>decoding, re-encoding, metadata parsing"]
         tor["kyubi-tor<br/>arti, tokio I/O"]
         net["kyubi-net<br/>reqwest, Tor supervisor"]
+        islands["verified islands (candidates)<br/>inside kyubi-matrix, kyubi-tor,<br/>kyubi-settings, kyubi-media"]
     end
     subgraph verified["verified (Verus)"]
-        core["kyubi-core<br/>workspace, resolver, gates, key-share policy,<br/>ids, device names, redactor spans, egress,<br/>send checks, notifications, timing, appearance,<br/>room list, keyboard tools, sanitizer"]
+        core["kyubi-core<br/>workspace, resolver, gates, key-share policy,<br/>ids, device names, redactor spans, egress, link actions,<br/>send checks, notifications, timing, appearance,<br/>room list, keyboard tools, sanitizer,<br/>attachments, account state"]
         socks["kyubi-socks<br/>SOCKS5 parser, credential map"]
         tcb1["kyubi-core::trusted"]
         tcb2["kyubi-socks::trusted"]
     end
-    ui -- "edits, opens, focus moves, keystrokes,<br/>HTML node trees, OS appearance" --> core
+    ui -- "edits, opens, focus moves, keystrokes,<br/>HTML node trees, OS appearance, links" --> core
     settings -- "layers, facts" --> core
-    matrix -- "snapshots, share and send requests,<br/>event facts, room-list keys" --> core
+    matrix -- "snapshots, share and send requests,<br/>event facts, room-list keys, token errors" --> core
+    media -- "sniffed types, metadata inventories" --> core
     net -- "policies, destinations, helper events" --> core
     tor -- "bytes, read sizes" --> socks
     core --- tcb1
@@ -171,15 +195,18 @@ flowchart LR
 ### What is never verified
 
 **Decided** for the crates (the crate map fixes them); the reasons are
-recorded here.
+recorded here. Under D18 a synchronous kernel inside one of these crates
+may still be attempted as a verified island; what the table names is
+what stays unverified around it.
 
 | Never verified | Reason |
 |---|---|
 | GPUI views, GPUI focus handles, rendering, reconciliation of the layout tree into entities | GPUI's types and closures are outside Verus's supported subset, and their correctness is visual. `kyubi-ui` is tested with GPUI's test dispatcher. Which panel receives focus, and where an opened panel lands, are core decisions (LT-8, LT-16, LT-19); only carrying them out in GPUI is shell code. |
 | Async code: account actors, sync loops, the Tor supervisor, file watching | Verus does not support `async fn`, async blocks or `.await` ([features.md][features]). The supervisor's restart decisions are core decisions (component 13); only the waiting and spawning are shell code. |
 | Networking I/O: `kyubi-net`'s reqwest clients, SOCKS I/O in `kyubi-tor`, arti | I/O is unsupported. Whether a request may leave, and by which route, is the core's egress decision ([D16](architecture.md#decision-records), component 13), and that decision is verified. That `kyubi-net` builds the client the decision names, and that reqwest honours it, is tested ([privacy-and-security.md](privacy-and-security.md#fail-closed-rules)). |
-| matrix-sdk and ruma glue in `kyubi-matrix` | Third-party types and async APIs. The glue converts SDK state into the plain snapshots the core decides on. |
-| serde, JSON Schema, JSONC, YAML and TOML parsing and lossless editing in `kyubi-settings` | `Debug` and `serde::Serialize` are listed as not supported ([features.md][features]), and the editors are third-party CSTs. Property tests and fuzzing cover them ([configuration.md](configuration.md)). |
+| matrix-sdk and ruma glue in `kyubi-matrix` | Third-party types and async APIs. The glue converts SDK state into the plain snapshots the core decides on. Timeline merging and local-echo reconciliation are candidate islands. |
+| serde, JSON Schema, JSONC, YAML and TOML parsing and lossless editing in `kyubi-settings` | `Debug` and `serde::Serialize` are listed as not supported ([features.md][features]), and the editors are third-party CSTs. Property tests and fuzzing cover them ([configuration.md](configuration.md)). The conversion of parsed documents into core layers is a candidate island. |
+| Decoding, re-encoding and metadata parsing in `kyubi-media` | Library work (`image`, `moxcms` and the metadata parsers in [privacy-and-security.md](privacy-and-security.md#metadata-in-content)), EX-3 and EX-5. What is sent is component 17's decision; converting the parsers' findings into its inventory is a candidate island. |
 | Cryptography: Megolm, Olm, store encryption, Argon2id, key export files | Owned by matrix-sdk-crypto and audited crates. kyubi decides *whether* a key moves, never *how* it is encrypted. |
 | `Debug`, `Display` and log formatting | Unsupported for verification; implemented outside `verus!{}`. Whether `kyubi-core` may hold a small formatting module outside `verus!{}`, since the orphan rule stops a shell crate implementing these traits for core types, is [Q26](open-questions.md#for-the-user). |
 
@@ -217,10 +244,11 @@ the proofs:
    hold before an effect is a value only the core can construct:
    `KeySharePermit` for a key share, `SendPermit` for a message,
    `ReceiptPermit` for a receipt or typing notice, `EgressPermit` for a
-   route out of the machine, `Authorized` for a SOCKS connection. It has
-   private fields, no public constructor and no `Clone`, and the shell's
-   effect function takes it by value. Its type invariant records the
-   facts that held when it was issued.
+   route out of the machine, `AttachmentPermit` for an upload,
+   `Authorized` for a SOCKS connection. It has private fields, no public
+   constructor and no `Clone`, and the shell's effect function takes it
+   by value. Its type invariant records the facts that held when it was
+   issued.
 
 Errors are `Result` values with enumerated reasons that the shell maps
 to UI text. The core never panics on any input; every component lists
@@ -283,6 +311,13 @@ Adding a class is a change to this table and to D15's reasoning. It
 needs a reason why Verus cannot reasonably prove the code, and the
 user's review (proposed).
 
+Under [D18](architecture.md#decision-records) this table is also the
+experiment's maintained map of where verification stops
+([Where verification stops](#where-verification-stops)). Until code
+exists, its examples are the planned placements; from the first shell
+commit on, they are kept current as the list of places that hold code
+under each class.
+
 ### Decisions D15 adds to the core
 
 Besides components 1 to 7, the sibling documents place these decisions
@@ -293,18 +328,20 @@ existing one:
 |---|---|---|
 | Regions, links, previews, collapsed groups, what each group draws, where an opened panel lands, the closed-panel list, the jump list, layout undo and the layout loaders | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-13 to LT-37 | [D17](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-layout-tree) |
 | The directional focus target, its edge step into an adjacent region, and reading order | folded into the layout tree, LT-8 and LT-21 | [ui-and-keyboard.md](ui-and-keyboard.md#directional-focus) |
-| The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge | [2. Settings resolver](#2-settings-resolver), SR-15 to SR-20 | [configuration.md](configuration.md#properties-verificationmd-proves) |
-| The key-share recheck and post-check (`still_holds`, `post_check`) | [3. Key-share policy](#3-key-share-policy), KS-14 and KS-15 | [accounts-and-crypto.md](accounts-and-crypto.md#the-permit-a-capability-token) |
+| The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes` | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-21 | [configuration.md](configuration.md#properties-verificationmd-proves) |
+| The key-share recheck of memberships and the resolved opt-in, and the post-check (`still_holds`, `post_check`) | [3. Key-share policy](#3-key-share-policy), KS-14 and KS-15 | [accounts-and-crypto.md](accounts-and-crypto.md#the-permit-a-capability-token) |
 | Whether a feature module's gate is open for a context | [8. Gate evaluation](#8-gate-evaluation) | [features-and-mscs.md](features-and-mscs.md#the-gate) |
 | Which account may send a receipt or typing notice | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
 | The send-as check and its send permit | [9. Sending-account checks](#9-sending-account-checks) | [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account) |
 | Whether a notification is shown, and with what content | [10. Notification decision](#10-notification-decision) | [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts), [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls) |
 | Start, rotation, batching, leave and upload delays and orders, from a seed the shell supplies | [11. Timing schedule](#11-timing-schedule) | [accounts-and-crypto.md](accounts-and-crypto.md#timing-linkage-d11), [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob), [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated) |
 | The theme mode | [12. Appearance resolution](#12-appearance-resolution) | [ui-and-keyboard.md](ui-and-keyboard.md#following-the-os) |
-| Whether a request may leave and by which route; which network policies an account may have; accepted homeserver and proxy URLs; the Tor helper's restart rule | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#tor) |
-| The merged room-list order, the account filter, folding shared rooms, which account opens a shared entry, the space union and the space-edit power check | [14. Room list](#14-room-list) | [accounts-and-crypto.md](accounts-and-crypto.md#the-merged-room-list) |
+| Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); which action a clicked link gets; which network policies an account may have; accepted homeserver and proxy URLs; the Tor helper's restart rule | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
+| The merged room-list order, the account filter and its override of a linked one, folding shared rooms, which account opens a shared entry, the space union and the space-edit power check | [14. Room list](#14-room-list) | [accounts-and-crypto.md](accounts-and-crypto.md#the-merged-room-list), [ui-and-keyboard.md](ui-and-keyboard.md#navigation-panels-and-links) |
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
+| Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
+| The `UnknownToken` transition to a signed-out state | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
 
 #### Decisions without a section yet
 
@@ -320,11 +357,19 @@ may be written in a shell crate meanwhile:
   checks;
 - from [accounts-and-crypto.md](accounts-and-crypto.md): the
   cross-verify key comparison and its permission to sign; the
-  `UnknownToken` transition to a signed-out state (not yet placed there
-  by name);
+  account-state transitions other than `UnknownToken` (component 18), if
+  that document places them in the core;
 - from [privacy-and-security.md](privacy-and-security.md): whether a
   homeserver URL preview is requested; whether one media item autoloads;
-  the Unix mode-bit predicate;
+  the Unix mode-bit predicate; the redirect-hop rule (its egress
+  property 7: no hop from `https` to `http` unless the next host ends in
+  `.onion`, and no isolated slot follows a hop to another host); which
+  isolated slot a destination maps to; which ICE server URIs a calls
+  module keeps; what to do with an attachment (strip, re-encode, ask,
+  refuse), the keep allow-lists for segments and chunks, the orientation
+  transform and the eight synthetic EXIF byte strings; the saved-file
+  name and extension rule; the `m.tz` write gate, if
+  [Q68](open-questions.md#for-the-user) makes it fixed;
 - from [features-and-mscs.md](features-and-mscs.md): filter terms 2 and
   3, the claim set and the deny-list table; the renderer key and
   fallback-row choice; duplicate detection at startup; the slash-command
@@ -332,6 +377,18 @@ may be written in a shell crate meanwhile:
   aggregation, such as a poll tally; thread badge, notify and
   treat-as-subscribed rules (the room predicates, "can send" in rooms of
   version 12 included, are GT-6).
+
+Until a decision has property IDs, nothing checks that its code is
+properly verified, so this list is the record of that gap and shrinks
+only when a section or a fold lands. Proposed homes (2026-11-29): the
+redirect-hop rule, the isolated-slot mapping and the ICE server filter
+fold into [13. Network decisions](#13-network-decisions), beside the
+egress route; the rest of the attachment table and the saved-file name
+rule into [17. Attachment decisions](#17-attachment-decisions); the
+other account-state transitions into
+[18. Account state](#18-account-state); the keymap conflict findings and
+palette ranking into [15. Keyboard tools](#15-keyboard-tools). The rest
+need sections of their own.
 
 ### What counts as verified
 
@@ -359,6 +416,205 @@ hold:
 4. **The gate run passes.** The unfocused `cargo verus verify` run with
    `--no-cheating` and `-V check-api-safety` succeeds
    ([No-cheating mode](#no-cheating-mode)).
+
+## Reach of verification (D18)
+
+**Decided** by [D18](architecture.md#decision-records), which records
+the user's answer to [Q67](open-questions.md#for-the-user) of
+2026-11-29. Kyubi is the experiment R8 names: how far AI-written,
+Verus-verified code reaches in a practical application. The scope of
+verification is therefore set by what Verus can express, not by what a
+proof costs. D15 is never narrowed to save effort. No component in this
+document is dropped, moved out of the core, given a weaker `ensures` or
+postponed indefinitely because its proof is slow or expensive.
+
+Verification reaches outward in three steps:
+
+1. **The pure core.** Every decision that can be written over plain data
+   is in `kyubi-core` (or `kyubi-socks`) and verified: components 1 to
+   18 and the decisions listed under
+   [Decisions without a section yet](#decisions-without-a-section-yet).
+2. **Verified islands.** Synchronous kernels inside shell crates that
+   touch library types, verified against trusted specifications of the
+   library calls they make ([below](#verified-islands)).
+3. **Sans-IO shells.** Async code is written so that the logic between
+   two awaits is a synchronous step function, which the core or an
+   island can take over ([Sans-IO shells](#sans-io-shells)).
+
+What is left over is recorded, not hidden. Every attempt goes into
+[verification-ledger.md](verification-ledger.md)
+([The ledger](#the-ledger)), and the exception classes are the map of
+where verification stops
+([Where verification stops](#where-verification-stops)).
+
+Every time and effort figure in this document (the **Effort** paragraphs
+and [Expected scale](#expected-scale)) is an estimate for planning, to
+be compared with what the ledger measures. None is a budget, a deadline
+or a threshold that stops work or narrows scope.
+
+### Verified islands
+
+**Decided** by D18 in principle: beyond the core, agents also try
+verified islands, each island describes the library calls it makes in
+its crate's trusted module, and each such assumption is listed. The
+mechanics below are **proposed**.
+
+An island is a synchronous kernel inside a shell crate whose inputs or
+outputs are library types, so it cannot move into `kyubi-core` as it
+stands. Where an island's logic can be split into a conversion and a
+decision over plain data, the decision still goes to the core (D15). The
+island is what remains: the conversion itself, or a kernel that cannot
+be separated from the library types it works on.
+
+**How an island is built** (proposed; the Verus behaviour cited was read
+in the guide at the pinned release commit on 2026-11-29):
+
+- The island is one module of its shell crate, written inside
+  `verus!{}`. The crate sets `[package.metadata.verus] verify = true`
+  and depends on `vstd` at the same exact pin as `kyubi-core`
+  ([Pins](#pins)). Everything else in the crate stays outside
+  `verus!{}`. An item defined outside the macro "will be treated as
+  external to Verus automatically, without needing to use
+  `#[verifier::external]` at all" ([reference-attributes.md][attrs]), so
+  the rest of the crate compiles as ordinary Rust and is not verified.
+- Library types the island reads are made known to Verus with
+  `#[verifier::external_type_specification]`, which "makes Verus aware
+  of the type `SomeStruct` and all its fields (and for an enum, all its
+  variants)", or hides them with `#[verifier::external_body]`
+  ([calling-unverified-from-verified.md][cuv-guide]). Library functions
+  it calls get an `assume_specification`, whose specification Verus
+  "assumes ... holds **without proof**"
+  ([reference-assume-specification.md][assume-spec]). Both are trusted
+  assumptions. `--no-cheating` rejects `assume_specification` outside
+  trusted code ([tcb.md][tcb]); `external_type_specification` is not on
+  that list at the pinned commit (read 2026-11-29), so kyubi's own rule
+  and the `trust-audit` grep keep it in trusted code too. Both live in
+  the crate's one `src/trusted.rs`
+  ([One trusted module per verified crate](#one-trusted-module-per-verified-crate)).
+- The island's public functions follow
+  [How the shell uses the core](#how-the-shell-uses-the-core): no
+  `requires`, invariants in types, capability tokens for permissions.
+  The API-safety check and every rule in
+  [What counts as verified](#what-counts-as-verified) apply to it as to
+  the core.
+- The crate map in [architecture.md](architecture.md#crate-map) names
+  only `kyubi-core` and `kyubi-socks` as Verus crates; a crate that
+  gains an island is marked there in the same commit. Whether
+  `cargo verus verify` runs acceptably on a crate that depends on
+  matrix-sdk, arti or GPUI is part of
+  [Q50](open-questions.md#settled-by-a-test-or-prototype).
+
+**How trusted library specifications are written** (proposed):
+
+1. **The weakest specification the proof needs.** Often that is only
+   that a getter is a function of its argument (an uninterpreted spec
+   function), or a bound on a length. An assumption never restates the
+   library's documentation wholesale, because every clause is a claim
+   nobody proves.
+2. **Sourced.** Each item names the upstream crate, the version locked
+   in `Cargo.lock`, and the path of the function or type, and cites the
+   source lines it relies on, with the date they were read. Library
+   types and functions are named from that source when the island is
+   attempted, not from this document.
+3. **Exercised.** Each item names the test that checks it against the
+   real library: a property test in the same crate that calls the
+   function and checks the assumed postcondition. A wrong assumption
+   then has a chance to fail somewhere.
+4. **Reviewed.** Adding or changing an item needs the user's review, and
+   the commit says so, as for the core's trusted module
+   ([D15](architecture.md#decision-records)).
+5. **Re-read on every bump.** A dependency update re-reads each item's
+   source at the new version before the lockfile changes. An item whose
+   source changed is re-reviewed, and what broke is appended to the
+   island's ledger entry as upgrade breakage.
+
+**How they are listed.** Each island's assumptions are listed one line
+per item in [What kyubi trusts](#what-kyubi-trusts), with the island
+they belong to, and in the island's ledger entry under "Trusted
+assumptions added". Every verified result then states exactly what it
+rests on.
+
+**Candidates.** These are the first islands to attempt, from D18. The
+properties are candidates too; an island's section with numbered
+properties is written here before its code lands, like a core
+component's.
+
+| Island | Crate | Kernel | Candidate properties | Library specifications it needs |
+|---|---|---|---|---|
+| Timeline merge and local-echo reconciliation | `kyubi-matrix` | Converting each matrix-sdk-ui timeline diff into the matching diff on kyubi's `TimelineRow` list ([architecture.md](architecture.md#runtimes-and-threads)), and replacing a local echo with its remote event | Applying the converted diff to the row list gives the conversion of the SDK's list after the original diff; no transaction ID appears in two rows; a local echo is replaced in place when its remote event arrives, never duplicated or dropped | The SDK's diff and timeline-item types and the accessors the conversion reads |
+| SOCKS handshake | `kyubi-tor` | The step between `kyubi-socks` and arti: turning `Step::Connect(Authorized)` into the stream request on that account's isolated client, and arti's connect result into the SOCKS reply bytes | The stream request uses exactly the client of the account the `Authorized` token names and the target host unchanged (SX-7); every connect failure maps to a non-zero reply code; no success reply is written before the stream is open | arti-client's stream-request and error-kind types |
+| Format-to-core conversions | `kyubi-settings` | Converting the documents `jsonc-parser`, `toml_edit` and `serde-saphyr` produce into the resolver's `Layer` and `Value` (component 2) | The conversion is total; every key and value is kept or reported in a diagnostic that names it; a key defined twice is reported, never silently picked; an integer outside `i64` or a non-integral number becomes a diagnostic, never a wrapped value | The three parsers' document types and accessors |
+| Attachment decision inputs | `kyubi-media` | Converting what the metadata parsers report (segments, chunks, tags) into the plain inventory component 17 decides on | Every item a parser reports appears in the inventory; an item kind the conversion does not recognise becomes `Unknown`, which AT-6 treats as not clean; a parse failure becomes a finding, never an empty inventory | The metadata parsers' segment, chunk and tag types ([privacy-and-security.md](privacy-and-security.md#core-and-shell) names the crates) |
+
+The SOCKS parser and the credential map are already verified, without
+library types, in `kyubi-socks` (component 7). The `kyubi-tor` island
+covers only the part that touches arti's types.
+
+**When an island fails.** Failure is handled differently from the core.
+A core function whose proof cannot be finished stays an open, failing
+item with its full `ensures` (D15, [Order of work](#order-of-work)). An
+island that will not verify is not deleted and does not block the shell:
+it stays as ordinary tested code, its attempt is recorded in the ledger
+with what stopped it, and the code is listed under its exception class
+in [Where verification stops](#where-verification-stops). If no class
+fits, adding one is the user's decision
+([Exception classes](#exception-classes)).
+
+### Sans-IO shells
+
+**Decided** by D18; the review rule is **proposed**. Async code in a
+shell crate keeps every `.await`, task, timeout and I/O call, and
+nothing else. The logic between two awaits is a synchronous step
+function: the input that just arrived and the current state go in; the
+next state and the actions to perform come out. `rustls` and
+`quinn-proto` are built the same way. This document already has three:
+`Handshake::feed` (component 7), `restart_step` (component 13) and the
+actor's `UnknownToken` step (component 18).
+
+A step function goes one of three ways. If it decides over plain data,
+it is a core function (D15). If it converts or works on library types,
+it is a candidate island. Otherwise it is shell code that is tested
+without a network. Await ordering, cancellation and races stay in the
+async shell (EX-4), where Verus cannot follow them, and are tested as
+[testing-and-automation.md](testing-and-automation.md) designs. In
+review, a decision written inside an `async fn` is a defect: it moves
+into a step function.
+
+### The ledger
+
+**Decided** by D18. [verification-ledger.md](verification-ledger.md)
+gets one entry for every attempt at a component of this document or a
+verified island, including failed and abandoned attempts, written by the
+agent that did the work, in the same commit. This document says *what*
+is to be proved; the ledger says *what happened*. The ledger owns the
+entry's fields and their format.
+
+The ledger's figures are taken the same way every time, so entries can
+be compared (proposed):
+
+| Field | How it is taken |
+|---|---|
+| Size and ratio | Verus's `line_count` tool at the pinned commit, which sorts lines into trusted, spec, proof and exec by syntax ([`line_count` README][line-count]); the ratio is (spec + proof) lines over exec lines. The tool builds from the Verus source; whether the release zip ships it has not been checked. |
+| Effort: agent time | Wall-clock time of the agent sessions, with the human review time beside it, per property where practical. |
+| Human help | The proofs (lemmas or invariant sets) that needed a human-written skeleton before an agent could finish them ([Proof maintenance](#proof-maintenance), rule 6), and which properties they belong to. |
+| Upgrade breakage | On each Verus update by the [Updating Verus](#updating-verus) steps: the functions that stopped verifying, the time to repair them, and whether any repair changed a spec. For an island, also each library update that touched a trusted specification. |
+| Effort: verification time | The `verus-times` output of the gate run for the module ([CI](#ci)). |
+
+These figures are results, not gates. A high ratio, a long time or many
+skeletons is recorded and reported; it does not stop the work or narrow
+D15.
+
+### Where verification stops
+
+**Decided** by D18: code left unverified on purpose is listed by
+exception class, and the list is the experiment's map of where
+verification stopped. The classes are EX-1 to EX-5 in
+[Exception classes](#exception-classes), and that table is the map. Each
+component's **Not proved** paragraph names the shell code it leaves,
+with its class where it has one. Each ledger entry's "Left unverified"
+field names the classes of what its attempt left. A commit that adds
+shell code under a class, or moves code out of one into the core or an
+island, updates the table in the same commit (proposed).
 
 ## Toolchain and pinning
 
@@ -466,7 +722,8 @@ a feature, or at least before each kyubi release, not weekly.
 ### Cargo.toml
 
 **Decided** by the crate map (`verify = true` for `kyubi-core` and
-`kyubi-socks`). The keys below are quoted from
+`kyubi-socks`; proposed for a shell crate that holds a verified island,
+[Verified islands](#verified-islands)). The keys below are quoted from
 [cargo_verus.md][cargo-verus-guide] at the release commit:
 
 ```toml
@@ -619,7 +876,13 @@ of them is proved by kyubi.
    (`assumptions_allowed` in [`well_formed.rs`][well-formed-rs] exempts
    `vstd` paths).
 5. **The trusted module in each verified crate**, described next.
-6. **The shell's use of decisions.** The core can only make a permission
+6. **The library specifications of verified islands.** Each island's
+   `assume_specification` and `external_type_specification` items state
+   what the island assumes about a library it calls
+   ([Verified islands](#verified-islands)). They are listed here one
+   line per item, with the island, the library version and the test that
+   exercises each. No island exists yet, so the list is empty.
+7. **The shell's use of decisions.** The core can only make a permission
    unforgeable; it cannot make the shell ask for one. Each component's
    "not proved" list names what the shell must do and how it is tested.
 
@@ -642,13 +905,16 @@ Trusted code must be transitively closed within its crate: every local
 item it references must also be trusted, so a change to untrusted code
 cannot alter what the trusted code assumes ([tcb.md][tcb]).
 
-The expected content of both trusted modules is **nothing**. The design
-avoids every need for one: inputs are plain data, randomness arrives as
-a seed argument, time is not read, and `vstd` already specifies the
-`std` operations the components use. If a real need appears (for example
-a `std` method that `vstd` does not specify), the item goes into
-`trusted.rs` with a comment that names the upstream API, why it is
-needed, and the test that exercises it.
+The expected content of the trusted modules of `kyubi-core` and
+`kyubi-socks` is **nothing**. An island crate's trusted module is the
+exception: it holds the island's library specifications, under the rules
+in [Verified islands](#verified-islands). For the two verified crates
+the design avoids every need for one: inputs are plain data, randomness
+arrives as a seed argument, time is not read, and `vstd` already
+specifies the `std` operations the components use. If a real need
+appears (for example a `std` method that `vstd` does not specify), the
+item goes into `trusted.rs` with a comment that names the upstream API,
+why it is needed, and the test that exercises it.
 
 Changes to `trusted.rs` need the user's review, and the commit that
 makes one says so ([D15](architecture.md#decision-records)). A non-empty
@@ -800,7 +1066,9 @@ Conventions for this section:
 - **Effort** figures are estimates: exec lines, proof lines (specs,
   lemmas and hints together, at the 3x to 5x ratio from
   [Expected scale](#expected-scale)), and engineer-weeks for someone
-  already fluent in Verus. They have not been validated.
+  already fluent in Verus. They have not been validated. They are for
+  planning and for comparison with the ledger's measured figures, never
+  a budget or a reason to stop (D18).
 
 ### 1. Workspace and layout tree
 
@@ -819,8 +1087,9 @@ links) and whose selection filters whose contents (filter links).
 `kyubi-ui` reconciles the workspace into GPUI entities; the core's
 value, not gpui-component's dock widgets, is the source of truth.
 
-This component is the verification pilot
-([Pilot and exit criteria](#pilot-and-exit-criteria)).
+This component is attempted first ([Order of work](#order-of-work)), and
+its ledger entry is the first planned one
+([verification-ledger.md](verification-ledger.md)).
 
 **Exec data structure.** A flat arena with generational IDs (decided,
 [D8](architecture.md#decision-records)), holding the nodes of every
@@ -990,9 +1259,9 @@ thirteen numbered conditions are the same invariant, split differently.
 - WF-10. Panel records. `info` has exactly one entry for each panel in
   `panels()`, and none for any other ID. A start panel is only ever the
   single panel of a centre tab group (ui-and-keyboard.md's condition 9),
-  so `move`, `move_group`, `split_out`, `transfer`, `replace_context`
-  and `split` refuse one with `StartPanel`. No start panel is recorded
-  in `closed` or `jumps`.
+  so no dock ever holds one, and `move`, `move_group`, `split_out`,
+  `transfer`, `replace_context` and `split` refuse one with
+  `StartPanel`. No start panel is recorded in `closed` or `jumps`.
 - WF-11. Links. A target link's `from` is a live navigation panel or
   timeline, and its `to` a live tab group; each panel has at most one
   target link. A filter link's `from` is a live navigation panel and its
@@ -1004,8 +1273,8 @@ thirteen numbered conditions are the same invariant, split differently.
 - WF-13. Docks. Every dock's size lies between that dock's minimum and
   `DOCK_MAX`.
 - WF-14. Collapse. Only tab groups carry the collapsed flag, and every
-  split keeps at least one child that is not a collapsed tab group, so
-  every region with a tree shows at least one group.
+  split keeps at least one child that is not a collapsed group, so every
+  region with a tree shows at least one group.
 - WF-15. Focus is drawn. `focus` is not in a dock whose visibility is
   `Hidden`, and when `zoomed` is set, `focus == zoomed`.
 - WF-16. No self-target. No target link's `to` is the tab group that
@@ -1147,7 +1416,7 @@ ui-and-keyboard.md owns:
 - `same_context(a, b)`: the two panels have equal `ContextKey`s.
 - `repair(m, removed)`: the link repair rule in the same section. A
   target link follows a merged group's panels into the group they
-  joined; for a group removed by `close` or by a move that collapses it,
+  joined; for a group removed by `close` or by a move that empties it,
   it moves to the sibling that took the group's weight if that is a tab
   group, else to that sibling's tab group nearest the removed one. It is
   cleared when the group was the last in its region, when the link is a
@@ -1291,10 +1560,11 @@ The properties:
   thread place was lost. It empties `undo` and `redo` in both
   workspaces. Both workspaces stay well formed.
 - LT-26. Merge and split-out. `merge(g, into)` moves all of `g`'s panels
-  in order after `into`'s active tab, removes `g` by LT-4's collapse
-  rules, moves links naming `g` to `into`, focuses `into`, and leaves
-  the panel set unchanged. `split_out(p, axis, side)` leaves the panel
-  set unchanged and returns `Alone` when `p` is its group's only panel.
+  in order after `into`'s active tab, removes the emptied `g` as LT-4
+  removes a group, moves links naming `g` to `into`, focuses `into`, and
+  leaves the panel set unchanged. `split_out(p, axis, side)` leaves the
+  panel set unchanged and returns `Alone` when `p` is its group's only
+  panel.
 - LT-27. The focused group is drawn in full. `draw_state(m, g, win)`,
   where `win` is the window's size in whole text units, is `Hidden` when
   `g` is in a `Hidden` dock, in an auto-hide or yielded dock that does
@@ -1417,9 +1687,8 @@ strengthening.
 to 11 for LT-27 to LT-37). The inductive invariant (WF-2 to WF-4 under
 `close` with promotion, and `move` between groups and regions), the link
 repair of LT-18 and the generation renaming of LT-36 are the hard parts
-and need human-written skeletons. The pilot's scope, LT-0 to LT-26 over
-the full invariant, keeps the earlier 7 to 11 weeks; LT-27 to LT-37 add
-the rest. The pilot measures these figures.
+and are expected to need human-written skeletons. The ledger entry for
+this component records the measured figures beside these estimates.
 
 ### 2. Settings resolver
 
@@ -1462,8 +1731,11 @@ pub struct SettingMeta {
     session: bool,              // may be set at session scope
     restricted: bool,           // never from settings sync or session
     on_homeserver: bool,        // storage = homeserver(...): no file layers
+    nonempty_scopes: ScopeSet,  // where a non-empty set counts; every scope by default
     default: Value,
 }
+
+pub enum Permit { Any, EmptyOnly, Never(Ignored) }   // configuration.md's `permits` answer
 
 pub struct Layer {
     scope: Scope,
@@ -1497,28 +1769,40 @@ application order; `LayerModel` views its entries as
 [configuration.md](configuration.md#the-resolution-fold). Four spec
 functions encode rules that configuration.md owns:
 
-- `permitted(layer, meta)`: the layer may set this setting. `default`
-  and policy layers always may. An `application` to `room` layer may
-  when its scope is not narrower than `meta.max_scope`; a profile layer
-  only when `meta.effect_account` is false; a condition block only when
-  `meta.max_scope` is `room`
-  ([content rule](configuration.md#syntax-and-content)); a layer from
-  settings sync only when `meta.restricted` is false. A session layer
-  may only when `meta.session` is true and `meta.restricted` is false
-  ([session](configuration.md#session)).
+- `permitted(layer, meta, v)`: the layer may set this setting to `v`. It
+  is the spec of the exec function `permits(meta, layer)`, which returns
+  `Any`, `EmptyOnly` or `Never(reason)`; `permitted` holds when the
+  answer is `Any`, or `EmptyOnly` and `v` is the empty set. The answer
+  is `Never` for an `application` to `room` layer whose scope is
+  narrower than `meta.max_scope`; a profile layer when
+  `meta.effect_account` is true; a condition block when `meta.max_scope`
+  is not `room` ([content rule](configuration.md#syntax-and-content)); a
+  layer from settings sync when `meta.restricted` is true; a session
+  layer unless `meta.session` is true and `meta.restricted` is false
+  ([session](configuration.md#session)). The `default` layer and policy
+  layers are never `Never`. Otherwise the answer is `EmptyOnly` when the
+  layer's scope is not in `meta.nonempty_scopes`, policy layers and the
+  derived policy values included, and `Any` when it is
+  ([setting metadata](configuration.md#setting-metadata)).
 - `block_applies(layer, facts)`: a condition block's conditions all hold
   for the context.
 - `trusted(layer, chain)`: false for a space layer whose binding is not
-  pinned, and false for a condition block with any condition other than
-  `[thread]`; true otherwise
-  ([layer trust](configuration.md#layer-trust)).
-- `locked(stack, key)`: some policy layer defines the key.
+  pinned, and false for a condition block holding at least one of the
+  untrusted conditions `[dm]`, `[encrypted]`, `[public]` and `[invite]`;
+  true otherwise. A block whose conditions are all among
+  `[low_priority]`, `[favourite]` and `[thread]` is trusted, and a
+  combined block such as `"[favourite][public]"` is not
+  ([the initial set](configuration.md#the-initial-set),
+  [layer trust](configuration.md#layer-trust)).
+- `locked(stack, key)`: some policy layer defines the key with a value
+  `permitted` accepts.
 
-**Properties to prove.** The IDs map onto the fourteen properties
+**Properties to prove.** The IDs map onto the sixteen properties
 [configuration.md](configuration.md#properties-verificationmd-proves)
 lists. SR-1 to SR-7 are its 1 to 7, SR-8 is its 11, SR-9 its 9, SR-11
-its 8, SR-12 its 10, and SR-15 to SR-17 its 12 to 14. SR-18 to SR-20
-cover the other decisions that document places in `kyubi-core`.
+its 8, SR-12 its 10, SR-13 its 16, SR-15 to SR-17 its 12 to 14, and
+SR-21 its 15. SR-14 and SR-18 to SR-20 cover the other decisions that
+document places in `kyubi-core`.
 
 - SR-0. `LayerStack::new` returns `Ok` exactly when no two layers share
   `(scope, depth, condition, source)`, no layer defines a key twice, and
@@ -1550,9 +1834,11 @@ cover the other decisions that document places in `kyubi-core`.
   is not applied and appears in the inspection's `clamped_by` with its
   layer, so the UI can show a diagnostic (glossary, *merge kind*).
 - SR-4. Policy dominance. If `locked(stack, key)`, the result is the
-  value of the highest-precedence policy layer that defines the key,
-  whatever the other layers hold and whatever the merge kind. The three
-  policy sources rank, from highest: the
+  value of the highest-precedence policy layer that defines the key with
+  a value `permitted` accepts, whatever the other layers hold and
+  whatever the merge kind. A policy value `permitted` rejects (a
+  non-empty value outside `nonempty_scopes`, SR-21) pins nothing. The
+  three policy sources rank, from highest: the
   [derived policy values](configuration.md#derived-policy-values), then
   the machine policy file, then the user lock file (layer order step 8
   applies them in the reverse order, so the last applied wins). Policy
@@ -1623,9 +1909,11 @@ cover the other decisions that document places in `kyubi-core`.
   max scope is not `room`, a session value without the `session` flag, a
   `restricted` setting from settings sync or session, a profile value of
   an `effect = account` setting, a file value of an `on_homeserver`
-  setting) never affects the result, and `inspect` lists it in `ignored`
-  with that reason. The diagnostics and the schemas call the same
-  `permits` function.
+  setting, a non-empty value outside the setting's `nonempty_scopes`)
+  never affects the result, and `inspect` lists it in `ignored` with
+  that reason. The diagnostics and the schemas call the same `permits`
+  function: `EmptyOnly` is the diagnostic `nonempty-scope` and the
+  schema's `maxItems: 0` ([Interface](configuration.md#interface)).
 - SR-15. Derived values only tighten (configuration.md's 12).
   `derived_policy(env, detect_environment, account)` returns a policy
   layer whose every value is the safe end of its key's safety order, so
@@ -1658,8 +1946,10 @@ cover the other decisions that document places in `kyubi-core`.
   [the initial set](configuration.md#the-initial-set) from the context's
   facts as that table defines it. `[public]` holds exactly when the join
   rule is not `invite`, `knock`, `restricted` or `knock_restricted`, an
-  unknown join rule included. Every condition except `[thread]` makes
-  its block untrusted (SR-13).
+  unknown join rule included. `[dm]`, `[encrypted]`, `[public]` and
+  `[invite]` make their block untrusted, because another member can make
+  them hold; `[low_priority]`, `[favourite]` and `[thread]` do not
+  (SR-13).
 - SR-19. Homeserver media constraint. The two `on_homeserver` settings
   resolve, per property, to the room event's value, else the global
   event's, else `on`, with unrecognised values read as `off` and the
@@ -1674,6 +1964,16 @@ cover the other decisions that document places in `kyubi-core`.
   are exactly the old values with that one edit applied: `Set` changes
   one key's value, `Remove` deletes one key, and no other key changes
   ([Write procedure](configuration.md#write-procedure), step 5).
+- SR-21. Non-empty scopes (configuration.md's 15). For a setting whose
+  `nonempty_scopes` is `S`, the result is non-empty only if some trusted
+  layer whose scope is in `S` defines a non-empty value for the key. No
+  layer outside `S`, policy layers and the derived policy values
+  included, can make the result non-empty, so a policy file can pin such
+  a set to empty but cannot grant a member of it
+  ([the resolution fold](configuration.md#the-resolution-fold), worked
+  example 6). That the derive allows `nonempty_scopes` only on `subset`
+  sets with an empty default and `session = false` is a registry rule
+  and is not proved here.
 
 *Unchecked sketch* of the non-interference lemma:
 
@@ -1756,6 +2056,13 @@ pub struct KeySharePairFacts {
 
 pub struct SessionFact { room: RoomId, session_id: SessionId, shared_history: bool }
 
+pub struct RecheckFacts {                          // reread just before the import
+    membership: MembershipSnapshot,
+    allowed: bool, share_with: Vec<AcctId>,        // resolved now, as in KeySharePairFacts
+    source_network: NetworkKind, target_network: NetworkKind,
+    link_acknowledged: bool, target_backup_enabled: bool,
+}
+
 pub struct KeySharePermit {            // capability token: private fields, no Clone
     source: AcctId, target: AcctId, room: RoomId,
     withheld: WithheldBySession,
@@ -1774,8 +2081,9 @@ impl KeySharePermit {
         ensures r == rules_7_to_9((*old(self))@, s@),
                 (*final(self))@.admitted == if r { (*old(self))@.admitted.insert(s@.session_id) }
                                             else { (*old(self))@.admitted };
-    pub fn still_holds(&self, now: &MembershipSnapshot) -> (r: bool)
-        ensures r == (now@ == self@.membership);
+    pub fn still_holds(&self, now: &RecheckFacts) -> (r: bool)
+        ensures r == (now@.membership == self@.membership
+                      && opted_in_now(self@, now@) && link_rule_now(self@, now@));
     pub fn post_check(&self, imported: &ImportedKeys) -> (r: Result<(), Mismatch>)
         ensures r is Ok <==> forall|k| imported@.contains(k)
                     ==> k.room == self@.room && self@.admitted.contains(k.session_id);
@@ -1786,9 +2094,10 @@ impl KeySharePermit {
 `kyubi-matrix` gathers the facts from both actors and the resolved
 settings, calls `decide`, passes
 `|s| permit.admit(&SessionFact::from_sdk(s))` as the export predicate,
-rereads both memberships and calls `still_holds` before the import, and
-converts the import result to `ImportedKeys` for `post_check`. No key
-material passes through the core.
+rereads both memberships and the resolved key-share settings and calls
+`still_holds` before the import, and converts the import result to
+`ImportedKeys` for `post_check`. No key material passes through the
+core.
 
 **Spec model.** The facts view as the record of the same fields with
 sets for the vectors; a permit views as its fields with `admitted` as a
@@ -1800,10 +2109,14 @@ document owns:
   Which layers may contribute to `share_with` (a space layer only when
   pinned; a non-empty value only at space or room scope) is the
   resolver's, so this predicate reads the resolved value only (SR-3,
-  SR-11).
+  SR-11, SR-21).
 - `link_rule(f)`: if either network is `tor` or `tor-external`, or the
   target's backup is enabled, `link_acknowledged` is true. The exact Tor
   rule is part of [Q21](open-questions.md#for-the-user).
+
+`opted_in_now(p, now)` and `link_rule_now(p, now)` are the same two
+predicates evaluated on the recheck facts, for the permit's source,
+target and room.
 
 **Properties to prove.** The numbering of the earlier draft is kept;
 KS-6 is retired rather than reused.
@@ -1824,12 +2137,13 @@ KS-6 is retired rather than reused.
   ([D12](architecture.md#decision-records)).
 - KS-5. Linkability (rule 6). No permit exists where `link_rule` fails.
 - KS-6. *Retired.* It stated revocation through a policy epoch. The
-  opt-in is now a resolved setting, read once by `decide`; see "Not
-  proved".
+  opt-in is now a resolved setting, read by `decide` and read again by
+  `still_holds` before the import (KS-14); see "Not proved".
 - KS-7. Anti-monotonicity. Removing a joined membership, a usable
   account, the `allowed` switch, a target from `share_with`, the link
   acknowledgement or a `shared_history` flag from the inputs never turns
-  a refusal into a permit or a false `admit` into a true one.
+  a refusal into a permit, a false `admit` into a true one, or a false
+  `still_holds` into a true one.
 - KS-8. Token integrity. Every `KeySharePermit` satisfies its type
   invariant: `source != target`, the room and membership snapshot it was
   decided on, and an `admitted` set in which every session passed rules
@@ -1849,8 +2163,15 @@ KS-6 is retired rather than reused.
 - KS-13. Admission only grows. A new permit has no admitted sessions;
   `admit` adds exactly the session it accepted and nothing else, and no
   call removes one.
-- KS-14. Recheck. `still_holds(now)` returns true exactly when `now`
-  equals the membership snapshot the permit was decided on.
+- KS-14. Recheck (restated 2026-11-29 to cover the opt-in).
+  `still_holds(now)` returns true exactly when `now`'s memberships equal
+  the snapshot the permit was decided on and rules 4 and 6 hold for
+  `now`'s resolved settings: `allowed` is still true, `share_with` for
+  (source, room) still names the target, and the link rule holds for the
+  current networks, backup state and acknowledgement. An opt-in turned
+  off, a `key_share.allowed` locked to `false`, or a link
+  acknowledgement withdrawn between `decide` and the import therefore
+  aborts the share.
 - KS-15. Post-check. `post_check(imported)` returns `Ok` exactly when
   every imported (room, session) pair has the permit's room and a
   session ID in `admitted`.
@@ -1879,12 +2200,15 @@ beyond the schedule component 11 computes. The cryptography. That the
 user understood the opt-in prompt. Whether a pinned space reflects what
 the user meant ([Q21](open-questions.md#for-the-user)).
 
-`still_holds` compares memberships only. An opt-in turned off, or
-`key_share.allowed` locked to `false`, between `decide` and the import
-is not caught by the recheck, and keys already imported cannot be taken
-back ([Q61](open-questions.md#waiting-on-upstream)). Closing that gap
-needs the recheck to cover the resolved opt-in too, which is a change to
-accounts-and-crypto.md's API.
+`still_holds` now covers the resolved opt-in as well as the memberships
+(KS-14, proposed). This changes accounts-and-crypto.md's API, where
+`still_holds` still takes a `MembershipSnapshot` only. Two gaps remain.
+An opt-in turned off after `still_holds` returns, while the import runs,
+is not caught, because the import is one SDK call. Keys already imported
+cannot be taken back ([Q61](open-questions.md#waiting-on-upstream)).
+That the executor rereads the settings from the resolver rather than
+reusing the values it gave `decide` is the shell's, checked by an
+integration test.
 
 **Effort.** 250 to 400 exec lines; 800 to 1,800 proof lines; 2 to 3
 weeks.
@@ -2079,13 +2403,40 @@ name, including after OAuth login
 ### 6. Log redactor
 
 **Purpose.** Logs must not carry MXIDs, room IDs, other identifiers or
-secrets ([privacy-and-security.md](privacy-and-security.md)). The
-logging layer passes every formatted record through the redactor before
-it reaches the in-memory log, a file or a terminal. `kyubi-core` has no
-keyed hash and no randomness, so the redactor is split, as the
-[crate map](architecture.md#crate-map) says: the core finds the spans
-and substitutes them, and the logging layer computes each span's tag as
-a keyed hash under a key generated at startup.
+secrets
+([privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)).
+[D22](architecture.md#decision-records) makes every log record a
+`tracing` event with a stable event name and typed fields, written as
+one JSON Lines object, and requires every value to pass through this
+redactor before it reaches the in-memory ring buffer, a file or a
+terminal.
+
+What D22 needs from this component (proposed):
+
+- **Every value, one at a time.** The logging layer calls the redactor
+  once for each value in a record: each field value and each span field
+  value, whatever its recorded type, and the message, in the text form
+  the sink would write. It does so before JSON escaping, so the redactor
+  sees the raw text and escaping cannot hide an identifier from it.
+- **Names are never redacted.** The record's time, level, target, event
+  name, span names and field names are not passed. Event and field names
+  are written-out string constants that tests pin (D22), so they cannot
+  hold an identifier, and redacting them would break `kyubi logs`'s
+  outline, which shows them.
+- **The outline is unchanged by redaction.** `kyubi logs` shows each
+  field's name and type and no value. The type comes from the field's
+  recorded kind, not from the redacted text, so a placeholder never
+  changes it.
+- **The shell rule that follows.** No identifier, secret or message
+  content is ever used as an event, field or span name or a target, and
+  no name is built at run time. A registry test over every event name
+  and field name checks them against component 4's grammars, and review
+  checks the rest.
+
+`kyubi-core` has no keyed hash and no randomness, so the redactor is
+split, as the [crate map](architecture.md#crate-map) says: the core
+finds the spans and substitutes them, and the logging layer computes
+each span's tag as a keyed hash under a key generated at startup.
 
 **Exec data structure.** `pub fn find(input: Vec<u8>) -> Found`, a
 single left-to-right scan that at each position takes the leftmost,
@@ -2127,10 +2478,13 @@ recursion on the scan position, and
   combine into a new match, so it constrains the placeholder design.
 - LR-5. Tags. `Tag::new` returns `Ok` exactly for 4 to 16 bytes of
   `[0-9a-f]`, so no tag can itself form an identifier.
-- LR-6. Bounded output. The output is at most `MAX_RECORD_BYTES`
-  (proposed 16 KiB). Truncation is applied after substitution, so a cut
-  can never expose part of a matched span, and a truncated record ends
-  with a fixed marker.
+- LR-6. Bounded output. The output for one value is at most
+  `MAX_VALUE_BYTES` (proposed 16 KiB, the figure earlier drafts gave a
+  whole record). Truncation is applied after substitution, so a cut can
+  never expose part of a matched span, and a truncated value ends with a
+  fixed marker. A record's total size is then bounded by its number of
+  values, which its constant field list fixes; that bound is the sink's,
+  not proved.
 - LR-7. Totality. `find` and `apply` never panic on any bytes, including
   invalid UTF-8.
 
@@ -2138,9 +2492,13 @@ recursion on the scan position, and
 names, room names and message bodies have no pattern and must never be
 logged, which is a shell rule enforced by review and tests. That every
 log path uses the redactor, including panic messages, the helper's
-stderr and third-party crates' log records. That the keyed hash hides
-the identifier (it is outside the core). Running time (Verus proves
-termination, not complexity); a benchmark covers it.
+stderr and third-party crates' log records. That the sink passes every
+value of every record and nothing but the constant names bypasses it (a
+recording-sink test), and that event and field names are constants (the
+pinned-name tests and review). The JSON Lines serialization itself
+(EX-5). That the keyed hash hides the identifier (it is outside the
+core). Running time (Verus proves termination, not complexity); a
+benchmark covers it.
 
 **Effort.** 300 to 500 exec lines; 1,000 to 2,500 proof lines; 3 to 4
 weeks, after component 4.
@@ -2500,10 +2858,14 @@ The bounds (`privacy.timing.startup_delay_max_secs`, default 30; the key
 share batching window of 5 to 60 seconds; the per-account rotation
 offset; the minimum gap between accounts in a fan-out, `MIN_GAP`, which
 accounts-and-crypto.md has yet to name) are owned by
-accounts-and-crypto.md and arrive as resolved settings or constants.
-Start delays are independent draws, so two accounts may start in the
-same second; the separation property applies to explicit multi-account
-actions only, as the timing table states.
+accounts-and-crypto.md, and the bulk-share delay's bounds
+(`BULK_SHARE_DELAY_MIN_SECS = 60`, `BULK_SHARE_DELAY_MAX_SECS = 1800`)
+by
+[privacy-and-security.md](privacy-and-security.md#isolation-between-accounts-over-tor).
+All of them arrive as resolved settings or constants. Start delays are
+independent draws, so two accounts may start in the same second; the
+separation property applies to explicit multi-account actions only, as
+the timing table states.
 
 **Properties to prove.**
 
@@ -2526,9 +2888,12 @@ actions only, as the timing table states.
   `[0, period)` and is a function of the seed passed for that account
   alone, never of another account's timer.
 - TM-8. Batching window. A decryption-failure batch closes at the window
-  `delay_in` returned, between 5 and 60 seconds after its first event,
-  and the bulk-share delay lies within the bound accounts-and-crypto.md
-  sets for it (not yet stated there).
+  `delay_in` returned, between 5 and 60 seconds after its first event.
+  Each room's bulk-share delay is
+  `delay_in(seed, BULK_SHARE_DELAY_MIN_SECS, BULK_SHARE_DELAY_MAX_SECS)`
+  with a fresh seed per room, so it lies between 60 and 1,800 seconds
+  (constants proposed in
+  [privacy-and-security.md](privacy-and-security.md#isolation-between-accounts-over-tor)).
 
 **Not proved.** The seed's quality and the uniformity of the resulting
 distribution; that the shell draws an independent seed per account and
@@ -2564,18 +2929,33 @@ files.
 
 **Purpose.** [D16](architecture.md#decision-records) makes whether a
 request may leave the machine, and by which route, a `kyubi-core`
-decision, and [D6](architecture.md#decision-records) makes Tor fail
-closed. [privacy-and-security.md](privacy-and-security.md#tor) places
-two more network decisions in the core: which network policies an
-account may have, with the URLs it accepts, and the Tor helper's restart
-rule. `kyubi-net` and the onboarding view convert inputs, call the core
-and carry out its answers; they never re-check the rules themselves. The
-egress inventory and the third-party egress review are D16's and live in
-[privacy-and-security.md](privacy-and-security.md); the inventory's
-draft, with each path's destination class and transport, is in
-[research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#egress-inventory-proposed).
+decision in `kyubi-core::egress`, answered with an `EgressPermit` that
+`kyubi-net` requires, and [D6](architecture.md#decision-records) makes
+Tor fail closed.
+[privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)
+places the action a clicked link gets in the same module, and
+[privacy-and-security.md](privacy-and-security.md#tor) places two more
+network decisions in the core (`kyubi-core::network`, module name
+proposed): which network policies an account may have, with the URLs it
+accepts, and the Tor helper's restart rule. `kyubi-net` and the
+onboarding view convert inputs, call the core and carry out its answers;
+they never re-check the rules themselves. The egress inventory and the
+third-party egress review are D16's and live in
+[privacy-and-security.md](privacy-and-security.md#egress-inventory).
+Row numbers below are that inventory's (checked 2026-11-29), not those
+of its earlier draft in
+[research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#egress-inventory-proposed),
+which numbers the paths differently.
 
 #### The egress route
+
+The module is `kyubi-core::egress` (D16, **decided**). Its inputs are
+D16's: the account's network policy, the destination class, the
+transport, the settings in force, and the *stage*, which says whether
+the request is made during onboarding, before the account exists, or by
+a running account. One more input is **proposed** in
+[privacy-and-security.md](privacy-and-security.md#the-egress-decision):
+whether the request follows an explicit user action.
 
 *Unchecked sketch:*
 
@@ -2583,7 +2963,7 @@ draft, with each path's destination class and transport, is in
 pub enum NetworkPolicy { Tor, TorExternal, Proxy, Direct }
 pub enum Destination { Homeserver, OtherHomeserver, ThirdParty(FeatureId), OperatingSystem }
 pub enum Transport { Tcp, Udp }
-pub enum Stage { Onboarding, Account }             // onboarding: before the account exists
+pub enum Stage { Onboarding, Account }             // onboarding: discovery and login, before the account exists
 pub enum Slot { Account, Throwaway, PerDestination }
 pub enum Route { Direct, UserProxy, Tor(Slot) }
 
@@ -2592,18 +2972,37 @@ pub struct EgressSettings {
     require_tor: bool,      // the resolved network.require_tor
 }
 
-pub struct EgressPermit { route: Route, bypasses_proxy: bool }   // token: private fields, no Clone
+pub struct EgressPermit {   // capability token: private fields, no public constructor, no Clone
+    policy: NetworkPolicy, dest: Destination, transport: Transport, stage: Stage,
+    route: Route, bypasses_proxy: bool,
+}
 
-pub fn route(policy: Option<NetworkPolicy>, dest: Destination, transport: Transport,
-             stage: Stage, s: &EgressSettings) -> (r: Result<EgressPermit, Denial>)
-    ensures r is Ok ==> egress_safe(policy, dest, transport, stage, s@, r->Ok_0@);
+impl EgressPermit {
+    #[verifier::type_invariant]
+    spec fn inv(self) -> bool { permit_safe(self@) }   // the route agrees with the facts it records
+}
+
+pub fn route(policy: NetworkPolicy, dest: Destination, transport: Transport, stage: Stage,
+             user_action: bool, s: &EgressSettings) -> (r: Result<EgressPermit, Denial>)
+    ensures
+        r is Ok <==> spec_allowed(policy, dest, transport, stage, user_action, s@),
+        r is Ok ==> r->Ok_0@ == spec_permit(policy, dest, transport, stage, s@),
+        r is Err ==> r->Err_0@ == spec_denials(policy, dest, transport, stage, user_action, s@);
 ```
 
-The route is decided when `kyubi-net` builds a client for an account and
-destination class, and when a feature asks to reach a third party.
-`make_http_client` takes the `EgressPermit` by value, so no client
-exists without a decision. Requests matrix-sdk makes through the
-account's client are covered by that client's decision.
+**The `EgressPermit`** (D16 names it; its shape is proposed). The route
+is decided when `kyubi-net` builds a client for an account and
+destination class, on every redirect hop, and on every request kyubi's
+own code makes for a feature, the three points in
+[privacy-and-security.md](privacy-and-security.md#the-egress-decision).
+`make_http_client` and `kyubi-net`'s request functions take the permit
+by value, so no client, feature request or hop exists without a
+decision. The permit's type invariant records the facts it was issued on
+and its route, and `kyubi-net` reads the route and the destination class
+from the permit itself, never from a second argument (proposed).
+Requests matrix-sdk makes through the account's client are covered by
+that client's permit: for matrix-sdk traffic the token gates building
+the client, not each connection the client then opens.
 
 - EG-1. Tor is never direct (D6, D16). For `tor` and `tor-external`,
   every permit's route is `Tor(_)`, never `Direct` and never
@@ -2613,7 +3012,8 @@ account's client are covered by that client's decision.
 - EG-3. Third parties only when their setting is on (D16). A
   `ThirdParty` destination is allowed only when `third_party_on` is true
   for the context, under every policy.
-- EG-4. Isolation per destination over Tor. For `tor` and
+- EG-4. Isolation per destination over Tor (proposed;
+  privacy-and-security.md's egress property 4). For `tor` and
   `tor-external`, a permit for a `ThirdParty` destination has route
   `Tor(PerDestination)`, so `kyubi-net` must give it a fresh isolation
   token for that destination and never the account's slot
@@ -2621,7 +3021,7 @@ account's client are covered by that client's decision.
 - EG-5. Homeserver traffic over Tor uses the account's slot (D6), and
   onboarding requests, made before the account exists, use
   `Tor(Throwaway)`, so a failed attempt is not linked to the account
-  (inventory row 1).
+  (inventory row 2).
 - EG-6. Proxy accounts. For `proxy`, every allowed `Tcp` request goes
   through `UserProxy`, never `Direct`. A `Udp` request is allowed only
   for a `ThirdParty` destination whose setting is on, and its permit
@@ -2629,29 +3029,121 @@ account's client are covered by that client's decision.
   [Q19](open-questions.md#for-the-user)).
 - EG-7. Require Tor. When `require_tor` is true, every request of a
   `direct` or `proxy` account is denied, which matches NP-4.
-- EG-8. No policy, no request. With no network policy, every request is
-  denied (the review's ordering rule: nothing leaves before the
-  account's network policy exists).
+- EG-8. No policy, no request (restated 2026-11-29; proposed,
+  privacy-and-security.md's egress property 6). The network policy is a
+  required argument of `route`, not an `Option`, so no request can be
+  put to the decision before the account has a policy, onboarding
+  included: the onboarding form calls `route` only after the user has
+  chosen one. This is a fact about the signature, enforced by Rust's
+  types, not a Verus proof. Earlier drafts took `Option<NetworkPolicy>`
+  and proved that every request was denied with none; with the argument
+  required, that case cannot be written.
 - EG-9. The operating system. An `OperatingSystem` destination that
   makes the OS fetch from the network, such as a revocation fetch or a
   link handed to the browser, is denied for `tor` and `tor-external`
-  (inventory rows 4 and 17, proposed). Local OS paths that reach no
-  network, such as notifications and saved files (row 20), are not
-  egress routes and are decided by their own components (component 10).
+  (inventory rows 8 and 9, proposed). OS paths that kyubi hands
+  something to without asking the OS to fetch, such as notifications and
+  saved files (OS side channels, row 25; saved files processed by the OS
+  or another program, row 27), are not decided by `route`. What they may
+  contain is decided by their own components (notifications by component
+  10), and any network contact the OS or another program then makes is
+  outside kyubi.
 - EG-10. Determinism and totality. `route` is a function of its inputs
-  and never panics.
+  and never panics, and a denial lists every rule that failed.
+- EG-11. Third parties only on a user action (proposed;
+  privacy-and-security.md's egress property 5 and its review item 9). A
+  `ThirdParty` destination is denied unless `user_action` is true, under
+  every policy and whatever `third_party_on` says. With EG-3, a third
+  party is reached only when its setting is on for the context *and* the
+  request follows an explicit action of the user's.
+- EG-12. The stage (proposed). With stage `Onboarding`,
+  `OtherHomeserver` and `ThirdParty` destinations and every `Udp`
+  request are denied; a `Homeserver` destination (inventory row 2:
+  discovery and login) is allowed, and under `tor` and `tor-external`
+  its route is `Tor(Throwaway)`. An `OperatingSystem` destination during
+  onboarding, such as the OAuth page opened in the browser (row 5), is
+  decided by EG-9 as at any other stage. With stage `Account`, no permit
+  has route `Tor(Throwaway)`. So an onboarding attempt reaches no host
+  but the server being joined and the hosts it names, and a running
+  account never borrows a throwaway slot.
+- EG-13. The permit is the only route (proposed). Every `EgressPermit`
+  satisfies its type invariant, `permit_safe`, which states that its
+  route agrees with the policy, destination, transport and stage it
+  records, as EG-1, EG-2, EG-4 to EG-6, EG-9 and EG-12 require. `route`
+  is its only constructor. It has private fields and no `Clone`, and the
+  functions that use it take it by value. (Unforgeability is Rust
+  privacy, as for KS-8.)
+
+#### Link actions
+
+Which action a clicked link gets is a `kyubi-core::egress` function of
+the parsed scheme and host and the account's network policy
+([Links and permalinks](privacy-and-security.md#matrix-leak-controls),
+D15; every rule here is **proposed**). The shell splits the URL with a
+URL library (EX-5), runs component 4's parser on `matrix:` and
+`https://matrix.to/#/` links, calls the core, and carries out the
+answer: navigates in the app, shows the confirmation with the full URL,
+copies the link, or does nothing. Opening in the system browser is
+egress inventory row 9; permalinks are row 10.
+
+*Unchecked sketch:*
+
+```rust
+pub struct LinkFacts {
+    scheme: String, host: String,          // split by a URL library (EX-5)
+    matrix: Option<MatrixUri>,             // Some when component 4 accepted it as a matrix: or matrix.to link
+    unc_path: bool,                        // a \\host\share path or a file: URL
+}
+pub enum LinkAction { OpenInApp(MatrixUri), Confirm { bypasses_proxy: bool }, CopyOnly, Refuse }
+
+pub fn link_action(link: &LinkFacts, policy: NetworkPolicy, require_tor: bool) -> (r: LinkAction)
+    ensures r@ == spec_link_action(link@, policy, require_tor);
+```
+
+- LA-1. Matrix links stay in the app. When `matrix` is `Some(u)`, the
+  answer is `OpenInApp(u)` under every policy, and nothing is fetched. A
+  `matrix.to` link the parser rejects is an ordinary `https` link
+  (HS-3).
+- LA-2. Tor accounts never reach the browser. For `tor` and
+  `tor-external`, every link that LA-1 does not open in the app gets
+  `CopyOnly` or `Refuse`, never `Confirm`.
+- LA-3. `magnet:` is copied. A `magnet` link gets `CopyOnly` under every
+  policy, because a torrent client's DHT exposes the address.
+- LA-4. Local paths are refused. A `file:` URL or a UNC path gets
+  `Refuse` under every policy.
+- LA-5. Known schemes are confirmed. Under `proxy` and `direct`, with
+  `require_tor` false, a link whose scheme is `https`, `http`, `ftp` or
+  `mailto` (the schemes HS-2 keeps, less `magnet`) gets `Confirm`, with
+  `bypasses_proxy` set exactly under `proxy`. Every other scheme gets
+  `Refuse`. Schemes compare ASCII case-insensitively.
+- LA-6. Agreement with the route. `Confirm` hands the link to the
+  operating system, so `link_action` returns it only where `route` would
+  allow an `OperatingSystem` destination over `Tcp` for the same policy
+  and the same `require_tor` (EG-7, EG-9). For that, `link_action` takes
+  the resolved `network.require_tor` as a third argument, and returns
+  `CopyOnly` for every link LA-1 does not open in the app while it is
+  true.
+- LA-7. Determinism and totality. `link_action` never panics and depends
+  only on its inputs.
+
+**Not proved.** That the URL library splits the URL the way the browser
+will read it; that the shell copies or opens exactly the URL the
+confirmation showed; that the linkifier never makes a `file:` URL or UNC
+path clickable in the first place; what the browser or mail client then
+does.
 
 #### Account policy and accepted URLs
 
 *Unchecked sketch:*
 
 ```rust
-pub struct UrlParts { scheme: String, host: String }   // split by a URL library (EX-5)
+pub struct UrlParts { scheme: String, host: String, port: u16 }   // split by a URL library (EX-5)
+pub struct HarnessServer { scheme: String, host: String, port: u16 }
 pub enum Environment { Plain, Tails, Whonix }
 
 pub fn policy_check(homeserver: &UrlParts, policy: NetworkPolicy, proxy: Option<&UrlParts>,
-                    require_tor: bool, env: Environment) -> (r: PolicyAnswer)
-    ensures r@ == spec_policy(homeserver@, policy, proxy.map(|p| p@), require_tor, env);
+                    require_tor: bool, env: Environment, harness: &[HarnessServer]) -> (r: PolicyAnswer)
+    ensures r@ == spec_policy(homeserver@, policy, proxy.map(|p| p@), require_tor, env, harness@);
 pub fn classify_environment(found: &EnvFindings) -> (e: Environment)
     ensures e == spec_classify(found@);
 ```
@@ -2661,15 +3153,22 @@ policies the account may have, whether it may start, the onboarding
 preselection, and every reason for a refusal. The rules are
 [privacy-and-security.md](privacy-and-security.md#network-policies)'s.
 
-- NP-1. Homeserver URLs. A homeserver URL is accepted exactly when its
-  scheme is `https`, or its scheme is `http` and its host ends in
-  `.onion`
-  ([Onion homeservers](privacy-and-security.md#onion-homeservers)).
-  Scheme and host compare ASCII case-insensitively (proposed). How tests
-  reach a loopback homeserver without weakening this is
-  [Q74](open-questions.md#settled-by-a-test-or-prototype); whether onion
-  homeservers work end to end is
-  [Q14](open-questions.md#settled-by-a-test-or-prototype).
+- NP-1. Homeserver URLs. With an empty `harness` list, a homeserver URL
+  is accepted exactly when its scheme is `https`, or its scheme is
+  `http` and its host ends in `.onion`
+  ([Onion homeservers](privacy-and-security.md#onion-homeservers)). With
+  a non-empty list, a homeserver URL is accepted exactly when its
+  scheme, host and port equal one entry's, `http` included, and every
+  other homeserver is refused, `https` and `.onion` ones too, so a build
+  pointed at the harness cannot log in to a real server (proposed,
+  [D19](architecture.md#decision-records)'s harness allowlist). Scheme
+  and host compare ASCII case-insensitively, and the port is the one the
+  URL names or its scheme's default (proposed). D19 and
+  [testing-and-automation.md](testing-and-automation.md#harness-homeservers-and-the-https-rule)
+  propose the list as the answer to
+  [Q74](open-questions.md#settled-by-a-test-or-prototype), which stays
+  open until the harness runs; whether onion homeservers work end to end
+  is [Q14](open-questions.md#settled-by-a-test-or-prototype).
 - NP-2. Onion homeservers. An account whose homeserver host ends in
   `.onion` may have only `tor` or `tor-external` (fail-closed rule 4).
 - NP-3. Proxy URLs. `tor-external` accepts only `socks5h`. `proxy`
@@ -2698,7 +3197,7 @@ preselection, and every reason for a refusal. The rules are
 
 ```rust
 pub enum HelperEvent { Exited { code: Option<i32>, at_secs: u64 }, Listening { port: u16 },
-                       Bootstrap { ready: bool }, UserRestart }
+                       Bootstrap { ready: bool, at_secs: u64 }, UserRestart }
 pub enum Command { CloseGates, Spawn { after_secs: u32, port_hint: u16 }, Resend,
                    RebuildClients, OpenGates, GiveUp { maybe_outdated: bool } }
 
@@ -2708,8 +3207,9 @@ pub fn restart_step(s: &SupervisorState, ev: HelperEvent) -> (r: (SupervisorStat
 
 The supervisor in `kyubi-net` turns stdout EOF, child exits and helper
 messages into `HelperEvent`s with timestamps, calls `restart_step`, and
-carries out the commands in order. The rule is
-[privacy-and-security.md](privacy-and-security.md#restart)'s.
+carries out the commands in order. The rule is the **Restart** steps of
+[The kyubi-tor helper](privacy-and-security.md#the-kyubi-tor-helper) in
+privacy-and-security.md.
 
 - RS-1. Gates close at once. On `Exited`, the first command closes every
   Tor account's connect gate, before any spawn.
@@ -2717,8 +3217,15 @@ carries out the commands in order. The rule is
   seconds.
 - RS-3. Giving up. After five exits within ten minutes, the answer is
   `GiveUp` and no `Spawn` follows until `UserRestart`. `maybe_outdated`
-  is set when the exits were code 1 soon after bootstrap; "soon" is a
-  constant privacy-and-security.md has yet to set.
+  is set exactly when every exit in the run that led to `GiveUp` had
+  code 1 and came either before that helper instance's first
+  `Bootstrap { ready: true }` event or at most
+  `HELPER_OUTDATED_WINDOW_SECS = 120` seconds after it, as step 6 of the
+  restart rule in
+  [privacy-and-security.md](privacy-and-security.md#the-kyubi-tor-helper)
+  sets it (proposed). The state therefore keeps, per instance, the time
+  of its first `ready` event, which the `at_secs` of `Bootstrap`
+  supplies.
 - RS-4. Port. Every `Spawn` carries the last port as its hint. A
   `Listening` event with the same port issues no `RebuildClients`; a
   different port issues it exactly once.
@@ -2739,12 +3246,17 @@ egress the operating system makes on its own, such as revocation fetches
 suggestions ([Q78](open-questions.md#settled-by-a-test-or-prototype));
 WebRTC's own candidates
 ([Q77](open-questions.md#settled-by-a-test-or-prototype)); that the
-connect gate refuses connections while closed (EX-4); arti's isolation
-between tokens and handles; the URL library's split into scheme and host
-(EX-5); that the marker files say what they seem to.
+shell passes NP-1 an empty `harness` list except in a build with
+`debug_assertions`, the data-root override in effect and a harness file
+in that root, which is tested
+([testing-and-automation.md](testing-and-automation.md#harness-homeservers-and-the-https-rule));
+that the connect gate refuses connections while closed (EX-4); arti's
+isolation between tokens and handles; the URL library's split into
+scheme and host (EX-5); that the marker files say what they seem to.
 
-**Effort.** 330 to 600 exec lines; 900 to 2,100 proof lines; 2 to 4
-weeks.
+**Effort.** 380 to 700 exec lines; 1,050 to 2,400 proof lines; 2 to 4
+weeks (raised on 2026-11-29 from 330 to 600 and 900 to 2,100 for EG-11
+to EG-13 and the link actions).
 
 ### 14. Room list
 
@@ -2799,6 +3311,18 @@ pub fn open_account(e: &Entry, last_use: &[(AcctId, u64)], explicit: Option<Acct
   requires, with creators treated as in GT-6.
 - RL-8. Determinism and totality. All functions never panic and depend
   only on their inputs.
+- RL-9. Account-filter override (proposed; the rule is
+  [ui-and-keyboard.md](ui-and-keyboard.md#navigation-panels-and-links)'s).
+  For a panel driven by an account-list filter link,
+  `effective_accounts(own, linked)` is `own` when the panel's own
+  account filter names an account (the room list's `a`), and otherwise
+  the linked driver's selection, or all accounts when the driver has
+  none. The two are never intersected, so cycling `a` never yields an
+  empty list through the link alone. A linked space filter and the
+  panel's text filter are still intersected with the result. Which
+  drivers a panel has is the layout query `filters_for` (component 1);
+  this function only combines their selections. A panel bound to one
+  account never has an account-list driver (LT-24's `Incompatible`).
 
 **Not proved.** That each account's `RoomListService` stream is right;
 that `kyubi-ui` applies each account's diffs to its own segment; the SDK
@@ -2839,7 +3363,10 @@ pub fn hint_narrow(labels: &[(TargetId, Label)], typed: &[u8], key: HintKey) -> 
 - KT-4. One label per target. With `n` targets and an alphabet of `k`
   distinct letters, `k` at least 2, every target gets exactly one label,
   the labels are distinct, and every label has length
-  `max(1, ceil(log_k n))`. Equal lengths make the set prefix-free.
+  `max(1, ceil(log_k n))`, so a single target still gets a one-letter
+  label. With `n = 0` the result is empty and hint mode does not start.
+  Equal lengths make the set prefix-free. The rule is
+  [ui-and-keyboard.md](ui-and-keyboard.md#hint-mode)'s.
 - KT-5. Reading order. Labels in the alphabet's lexicographic order go
   to the targets in `reading_order` of their integer bounds, a rule
   ui-and-keyboard.md owns.
@@ -2892,9 +3419,16 @@ pub fn sanitize(root: &HtmlNode, limits: &Limits, theme: &ThemeColours) -> (r: S
   it; otherwise it is an ordinary link under HS-2.
 - HS-4. Nesting. No output path is deeper than 32 levels; content below
   that is flattened into its parent block, in order.
-- HS-5. Size. Output spans and text length stay within the per-event
-  limits, constants ui-and-keyboard.md has yet to set, and the output
-  size is bounded by a linear function of the input size.
+- HS-5. Size. An event's output holds at most `RICH_TEXT_MAX_SPANS`
+  (4,096) spans, counting every inline node of the model, and at most
+  `RICH_TEXT_MAX_TEXT` (65,536) UTF-8 bytes of text over all its text
+  runs, the per-event limits ui-and-keyboard.md proposes
+  ([Limits](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model)).
+  The cut is made in document order: content is kept until the next span
+  or byte would pass a limit, a text run is cut only at a Unicode scalar
+  boundary, and the rest is dropped, with the result marked as
+  shortened. The output size is bounded by a linear function of the
+  input size.
 - HS-6. Text kept in order. The output's text is the input's text in
   order, minus the content of the elements HS-1 drops with their
   content, cut only where HS-5 requires.
@@ -2914,6 +3448,172 @@ passes it through `sanitize` too (proposed).
 **Effort.** 300 to 500 exec lines; 900 to 2,000 proof lines; 2 to 3
 weeks.
 
+### 17. Attachment decisions
+
+**Purpose.** What kyubi sends carries metadata too, and D16's review
+covers it: a local file name, fallback text in the UI's language, EXIF
+location ([D16](architecture.md#decision-records),
+[Metadata in content](privacy-and-security.md#metadata-in-content)).
+[privacy-and-security.md](privacy-and-security.md#core-and-shell) places
+the decisions over attachments in `kyubi-core` and owns their rules.
+This component specifies four of them: the neutral outbound name, `body`
+and `filename`, fixed-language generated text, and the attachment send
+permit. The rest of that table (strip, re-encode, ask or refuse; the
+keep allow-lists; the orientation transform) is listed under
+[Decisions without a section yet](#decisions-without-a-section-yet).
+`kyubi-media` sniffs, decodes, re-encodes and re-parses, and converts
+what the independent parser found into the plain inventory this
+component decides on (a candidate island,
+[Verified islands](#verified-islands)). The same rules cover every
+upload path: message attachments, profile, room and space avatars,
+image-pack images and stickers. Every rule here is **proposed**.
+
+*Unchecked sketch:*
+
+```rust
+pub enum Stem { Image, Video, Audio, VoiceMessage, File }
+pub struct Sniffed { stem: Stem, mime: Option<MimeKey> }  // MimeKey: an entry of the fixed allow-list, or none
+
+pub fn neutral_name(s: &Sniffed) -> (r: String)
+    ensures r@ == spec_neutral(s@), name_language().contains(r@);
+
+pub fn body_and_filename(caption: Option<&str>, keep_name: bool, neutral: &str, original: &str)
+    -> (r: (String, Option<String>))                       // (body, filename)
+    ensures r@ == spec_body_filename(caption.map(|c| c@), keep_name, neutral@, original@);
+
+pub enum Generated { VoiceMessage, Location, LocationAttachment, PollFallback, ... }
+pub fn generated_text(kind: Generated, fields: &[UserField]) -> (r: String)
+    ensures r@ == spec_template(kind).fill(fields@);
+
+pub struct Inventory { findings: Vec<Finding>, parse_ok: bool }   // from the independent re-parse
+pub enum Unstrippable { Ask, Refuse }
+
+pub struct AttachmentPermit {                              // capability token: private fields, no Clone
+    acct: AcctId, dest: UploadDest, item: ItemId,          // UploadDest: a room, an avatar, an image pack
+    outbound_name: String, body: String,
+}
+
+pub fn attachment_permit(acct: AcctId, dest: UploadDest, item: ItemId, inv: &Inventory,
+                         confirmed: &[FindingId], policy: Unstrippable, sniffed: &Sniffed,
+                         caption: Option<&str>, keep_name: bool, original: &str)
+    -> (r: Result<AttachmentPermit, NotClean>)
+    ensures r is Ok <==> clean_or_confirmed(inv@, confirmed@, policy),
+            r is Ok ==> (r->Ok_0@.body, r->Ok_0@.filename)
+                        == spec_body_filename(caption.map(|c| c@), keep_name,
+                                              spec_neutral(sniffed@), original@);
+```
+
+`ItemId` is the handle `kyubi-media` gives one processed item, so a
+permit names the bytes the shell will upload without the core holding
+them. The fixed table of stems, extensions and generated texts is owned
+by
+[privacy-and-security.md](privacy-and-security.md#file-names-bodies-and-generated-text).
+
+**Properties to prove.**
+
+- AT-1. Neutral names come from a finite set. Every output of
+  `neutral_name` is a stem (`image`, `video`, `audio`, `voice-message`,
+  `file`), a `.`, and an extension from the fixed allow-list, or
+  `file.bin`. Every byte is in `[a-z0-9.-]`. (privacy-and-security.md
+  states `[a-z.-]`, but its own example `video.mp4` has a digit; the
+  alphabet here includes digits.) This is the device-name proof pattern
+  (DN-1, DN-2).
+- AT-2. The original name never leaks. `neutral_name` takes no name at
+  all, and with `keep_name` false, `body_and_filename` gives the same
+  answer for every `original`: no byte of the original name reaches
+  `body` or `filename`.
+- AT-3. Fallback. A sniffed type with no allow-list entry gives
+  `file.bin`.
+- AT-4. `body` and `filename`. With a non-empty caption, `body` is the
+  caption and `filename` is the neutral name, or the original name when
+  `keep_name` is true. Without one (an empty caption counts as none),
+  `body` is that same name and `filename` is absent. `body` is never
+  empty, because the spec requires it in media events.
+- AT-5. Generated text in a fixed language. `generated_text` returns its
+  kind's constant from the one table, with the user-supplied fields
+  inserted at the template's slots and nothing else. It has no locale
+  input, so its output is the same whatever the UI language. A template
+  that needs a time takes it as an integer and writes it as UTC ISO
+  8601, never in a locale format.
+- AT-6. The send permit. `attachment_permit` returns `Ok` exactly when
+  the re-parse succeeded and either the inventory holds no finding, or
+  `policy` is `Ask` and every finding in it is among those the user
+  confirmed for this item. A failed re-parse, or a finding of kind
+  `Unknown`, counts as not clean.
+- AT-7. Binding. A permit names its account, its destination, the
+  processed item, and the `body` and `filename` that `attachment_permit`
+  computed itself by AT-1 to AT-4 from the sniffed type, the caption,
+  the keep-name flag and the original name, so the shell cannot pass in
+  a name the rules did not produce. The review panel shows these values,
+  read from the same functions. It satisfies a type invariant recording
+  that AT-6 held, has private fields, no public constructor and no
+  `Clone`, and the upload path in `kyubi-matrix` takes it by value.
+  (Unforgeability is Rust privacy, as for KS-8.)
+- AT-8. Determinism and totality. Every function never panics and
+  depends only on its inputs.
+
+**Not proved.** That the sniffed type is right; that the independent
+parser finds everything the file holds (the reason it is independent of
+the writer); that the bytes `kyubi-media` uploads are the bytes it
+inventoried under that `ItemId`; that `kyubi-matrix` builds only
+`AttachmentSource::Data`, never a path-based source (a wrapper API and
+review,
+[What the SDK does not do](privacy-and-security.md#what-the-sdk-does-not-do));
+the image pipeline, decoders and encoders (EX-3); that the English
+constants say what they should; that the user understood what they
+confirmed.
+
+**Effort.** 150 to 300 exec lines; 450 to 1,000 proof lines; 1 to 2
+weeks.
+
+### 18. Account state
+
+**Purpose.** When the homeserver stops accepting an account's access
+token, matrix-sdk reports `SessionChange::UnknownToken` with a
+`soft_logout` flag, and the account moves to `SoftLoggedOut` or
+`SignedOut`
+([Token refresh and server-side sign-out](accounts-and-crypto.md#token-refresh-and-server-side-sign-out)).
+Which of the two is a `kyubi-core` decision (D15). The actor's part is a
+sans-IO step ([Sans-IO shells](#sans-io-shells)): it converts the SDK
+value into the flag, calls the core with its current state, then stops
+its sync and send paths and publishes the answer. The function, its
+module `kyubi-core::account_state` and its property are
+accounts-and-crypto.md's (proposed there); the states are its
+[States](accounts-and-crypto.md#states) diagram.
+
+*Unchecked sketch:*
+
+```rust
+pub enum AccountState { Locked, Starting, WaitingForTor, Syncing, Offline, Paused,
+                        Unsupported, SoftLoggedOut, SignedOut }
+
+pub fn after_unknown_token(current: AccountState, soft_logout: bool) -> (r: AccountState)
+    ensures r == (if soft_logout && current != AccountState::SignedOut { AccountState::SoftLoggedOut }
+                  else { AccountState::SignedOut });
+```
+
+**Properties to prove** (proposed).
+
+- AS-1. The answer. The result is `SoftLoggedOut` exactly when
+  `soft_logout` is true and `current` is not `SignedOut`, and
+  `SignedOut` in every other case. So a hard sign-out is never turned
+  back into a soft one.
+- AS-2. Nothing more is sent. The result is never a state that syncs or
+  sends (`Starting`, `WaitingForTor`, `Syncing`, `Offline`), whatever
+  `current` is.
+- AS-3. Totality. The function is defined and never panics for every
+  state, not only `Syncing`, because the error can arrive from any
+  request that carried the token, including one in flight when the
+  account went offline or was paused. The States diagram draws only the
+  edges from `Syncing`.
+
+**Not proved.** That the actor calls the function for every
+`UnknownToken` and stops its sync and send paths before publishing; that
+the SDK reports the flag the server sent; the other transitions of the
+States diagram, which are not yet placed in the core.
+
+**Effort.** 10 to 30 exec lines; 30 to 80 proof lines; a day.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -2924,33 +3624,42 @@ gains its properties later. A component's public signatures and
 `ensures` are written first, from this document, so the shell can be
 designed against them. If a proof cannot be finished, the function and
 its full `ensures` stay an open, failing item, recorded in `TODO.md`,
-and the user is asked. The `ensures` is never weakened to land it.
+and the user is asked. The `ensures` is never weakened to land it. Every
+attempt, finished or not, adds its entry to
+[verification-ledger.md](verification-ledger.md) in the same commit
+([The ledger](#the-ledger)).
+
+The order says what is attempted first, not what is attempted at all:
+every component is attempted, whatever the earlier ones cost (D18).
 
 ```mermaid
 flowchart LR
     p0["0. Plumbing<br/>pins, CI, empty trusted.rs,<br/>erasure job (Q13)"]
-    lt["1. Pilot: workspace and layout tree<br/>LT-0 to LT-26"]
-    q67{"Q67: keep or<br/>narrow D15"}
-    eg["2. Network decisions<br/>EG, NP, RS"]
-    sr["3. Settings resolver<br/>SR-0 to SR-20"]
+    lt["1. Workspace and layout tree<br/>LT-0 to LT-37"]
+    eg["2. Network decisions<br/>EG, LA, NP, RS"]
+    sr["3. Settings resolver<br/>SR-0 to SR-21"]
     id["4. Identifier parsers<br/>ID-1 to ID-11"]
     ks["5. Key-share policy<br/>KS-0 to KS-16"]
     dn["6. Device names<br/>DN-1 to DN-8"]
     lr["7. Log redactor<br/>LR-1 to LR-7"]
     sx["8. kyubi-socks<br/>SX-1 to SX-8"]
-    small["9. Smaller decisions<br/>GT, SA, NT, TM, AP,<br/>RL, KT, HS"]
-    p0 --> lt --> q67
-    q67 --> eg
-    q67 --> sr
-    q67 --> id
+    small["9. Smaller decisions<br/>GT, SA, NT, TM, AP,<br/>RL, KT, HS, AT, AS"]
+    isl["10. Verified islands<br/>once their shell code exists"]
+    p0 --> lt
+    lt --> eg
+    lt --> sr
+    lt --> id
     sr --> ks
     id --> ks
     id --> lr
-    q67 --> dn
+    lt --> dn
     p0 --> sx
-    q67 --> small
+    lt --> small
     sr --> small
     id --> small
+    sx --> isl
+    sr --> isl
+    small --> isl
 ```
 
 0. **Plumbing first.** Pins, both trusted modules (empty), the CI jobs,
@@ -2958,17 +3667,16 @@ flowchart LR
    property. The erasure job answers
    [Q13](open-questions.md#settled-by-a-test-or-prototype) before
    anything depends on it.
-1. **The workspace and layout tree first, as the pilot.** It is the
-   hardest proof in the core: an inductive invariant over an arena,
-   edits that restructure the tree, moves between regions and link
-   repair. That makes it the right measurement of what D15 costs, which
-   the resolver, with its easier fold, would understate. The UI also
-   needs it before anything else. It runs under the budget and exit
-   criteria in [Pilot and exit criteria](#pilot-and-exit-criteria), and
-   its result answers [Q67](open-questions.md#for-the-user) before the
-   other components start. The risk is front-loading the hardest
-   invariant onto people still learning the tool. The budget bounds that
-   risk, and the human-written skeletons it counts are the mitigation.
+1. **The workspace and layout tree first.** It is the hardest proof in
+   the core: an inductive invariant over an arena, edits that
+   restructure the tree, moves between regions and link repair. The UI
+   also needs it before anything else. Its ledger entry is the first,
+   and its figures are the first measurement of what D15 costs, which
+   the resolver, with its easier fold, would understate. They inform
+   planning, not scope (D18). The risk is front-loading the hardest
+   invariant onto people still learning the tool; human-written
+   skeletons for the inductive invariant are the mitigation, and the
+   ledger records each one.
 2. **Network decisions** next, because the egress decision (D16) gates
    every network feature and is small. They must pass before any
    third-party feature or Tor routing ships.
@@ -2987,76 +3695,25 @@ flowchart LR
 7. **Log redactor**, after the parsers.
 8. **kyubi-socks**, before Tor routing ships. It is independent of the
    others and can run in parallel from step 0.
-9. **The smaller decisions** (components 8 to 12 and 14 to 16), each
+9. **The smaller decisions** (components 8 to 12 and 14 to 18), each
    before the shell code that would otherwise make the decision. Under
    D15 that shell code is not written first: the feature-module
    registry, the actor's send path, the notification poster, the startup
-   sequence, the room-list view, the which-key overlay, hint mode and
-   the timeline renderer call the core from their first commit. If Q67
-   narrows D15, the narrowed rule decides which of them stay verified.
+   sequence, the room-list view, the which-key overlay, hint mode, the
+   timeline renderer, the attachment upload path and the actor's
+   session-change handler call the core from their first commit. None of
+   them leaves the core ([Q67](open-questions.md#for-the-user),
+   answered).
+10. **Verified islands**, each once the shell code it would replace
+    exists as a sans-IO step function, starting with the candidates in
+    [Verified islands](#verified-islands). A failed attempt leaves
+    tested code and a ledger entry, and does not hold up the shell.
 
-## Pilot and exit criteria
-
-**Proposed**, as TODO.md's verification pilot describes it. Whether D15
-stays as written or narrows is the user's decision
-([Q67](open-questions.md#for-the-user)). The pilot supplies the
-evidence, and this section says what it measures and what result would
-argue for narrowing.
-
-**Scope.** Component 1: every edit and constructor in
-`kyubi-core::layout`, with LT-0 to LT-26 stated in `ensures` and proved.
-The type invariant includes WF-15 to WF-17, so every pilot edit keeps
-them; the operations and properties added on 2026-11-29 (LT-27 to LT-37)
-follow the pilot and are outside its budget.
-
-**Done when** every operation verifies in the unfocused gate run with
-`--no-cheating` and `-V check-api-safety`
-([No-cheating mode](#no-cheating-mode)); a property test in `kyubi-ui`
-drives the workspace with random edit sequences and checks the panel
-set, the tiling and the link graph against an independently written
-model; and the measurements below and a recommendation on Q67 are
-recorded in `TODO.md`.
-
-**Budget.** 11 engineer-weeks, the upper end of the estimate for the
-pilot's scope, counted as the elapsed working time of whoever drives the
-proofs, agent or human. At 8 weeks a progress check compares the
-properties proved with the time spent. When the budget runs out, work
-stops whatever the state. The unproved properties stay open, failing
-items with their full `ensures` ([Order of work](#order-of-work)), the
-measurements are recorded as they stand, and the recommendation is
-written from them. Nothing is weakened or moved out of `verus!{}` to
-finish inside the budget.
-
-**Measurements.**
-
-| Measure | How it is taken |
-|---|---|
-| Proof-to-code ratio | Verus's `line_count` tool at the pinned commit, which sorts lines into trusted, spec, proof and exec by syntax ([`line_count` README][line-count]); the ratio is (spec + proof) lines over exec lines. The tool builds from the Verus source; whether the release zip ships it has not been checked. |
-| Agent time | Wall-clock time of agent sessions on the pilot, and the human review time beside it, logged per property. |
-| Human-written skeletons | The number of proofs (lemmas or invariant sets) that needed a human-written skeleton before an agent could finish them ([Proof maintenance](#proof-maintenance), rule 6), and which properties they belong to. |
-| Breakage on a Verus upgrade | After the pilot passes, one Verus update by the [Updating Verus](#updating-verus) steps, to the newest weekly release then available: the number of functions that stop verifying, the time to repair them, and whether any repair needed a change to a spec. |
-| Verification time | The `verus-times` output of the gate run for the module. |
-
-**What would argue for narrowing D15.** These thresholds are proposed;
-any one of them is enough to put the narrowing to the user under Q67:
-
-- the proof-to-code ratio for component 1 is above 8, nearly twice the
-  4.3 that Atmosphere's flat page table reached
-  ([Expected scale](#expected-scale));
-- the pilot does not finish within the budget;
-- more than half of the proofs of LT-1 to LT-26 needed a human-written
-  skeleton, so agents alone could not carry the cost the remaining
-  components would add;
-- the Verus upgrade breaks more than a quarter of the module's
-  functions, or its repair takes more than a week or needs a spec
-  change.
-
-Narrowing would keep in the core the decisions that are security
-relevant or rich in invariants and move the rest to tested shell code.
-Which components count is the user's call under Q67; a first reading
-(proposed) is components 1 to 7, 9 and 13. Meeting every threshold
-argues for keeping D15 as written. The thresholds are a first guess, not
-a measured standard; the recommendation records the numbers either way.
+The first component is done, like every other, when every operation
+verifies in the unfocused gate run with `--no-cheating` and
+`-V check-api-safety` ([No-cheating mode](#no-cheating-mode)), its
+property tests pass ([below](#property-tests-in-the-shell)), and its
+ledger entry is written ([The ledger](#the-ledger)).
 
 ## Property tests in the shell
 
@@ -3068,26 +3725,38 @@ exec functions the proofs cover, built with plain `cargo`.
 **Proposed: tests live in the consuming shell crates**, not in
 `kyubi-core`, so the verified crates keep `vstd` as their only
 dependency, and so the question of how cargo-verus treats test targets
-never arises. `kyubi-socks` tests live in `kyubi-tor`.
+does not arise for them. `kyubi-socks` tests live in `kyubi-tor`. An
+island crate is different: it sets `verify = true` and holds its own
+tests, including the tests of its trusted library specifications, so how
+cargo-verus treats its test targets must be settled with the rest of
+[Q50](open-questions.md#settled-by-a-test-or-prototype) before the first
+island lands.
 
 | Component | Test crate | What the tests check, written independently of the spec |
 |---|---|---|
 | Settings resolver | `kyubi-settings` | Random layer stacks against a naive reference resolver written from configuration.md's prose; the worked examples in configuration.md as fixed cases; "a room-scope change never alters an account-only setting" as an executable check |
 | Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers |
-| Key-share policy | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md's rules 1 to 9; integration tests that the executor exports only through `admit`, aborts when `still_holds` is false, and disables the pair when `post_check` fails |
+| Key-share policy | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md's rules 1 to 9; integration tests that the executor exports only through `admit`, aborts when `still_holds` is false (a membership change, and an opt-in or link acknowledgement turned off between the decision and the import), rereads the settings for the recheck, and disables the pair when `post_check` fails |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples |
 | Device names | `kyubi-matrix` | Every output over many index pairs is in the reviewed word lists; typed names built from a seeded MXID, host name and user name in mixed case are flagged |
-| Log redactor | `kyubi` (the binary's log setup) | A corpus of realistic log lines with seeded identifiers and tokens; nothing seeded survives; placeholders stay readable |
+| Log redactor | `kyubi` (the binary's log setup) | A corpus of realistic log values with seeded identifiers and tokens; a recording sink showing that every value of every JSON Lines record (fields, span fields, message) passed through the redactor and every name came out unchanged; nothing seeded survives in any value; placeholders stay readable; no event or field name in the registry matches component 4's grammars |
 | kyubi-socks | `kyubi-tor` | Handshake bytes recorded from reqwest's SOCKS5 client as fixtures; random and truncated inputs; a fuzz target on `feed` |
 | Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md |
 | Sending-account checks | `kyubi-matrix`, `kyubi-ui` | Focus scenarios from ui-and-keyboard.md's focus rules; an actor test that a mismatched or relation-crossing send is refused |
 | Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level |
 | Timing schedule | `kyubi` | Many seeds: every delay in bounds, every account once, gaps respected |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
-| Network decisions | `kyubi-net` | Every row of the egress inventory under every network policy and transport; homeserver and proxy URL tables, onion and loopback cases included; recorded helper event sequences (crash, crash loop, port change) with the expected commands |
-| Room list | `kyubi-ui` | Random context sets for several accounts, with and without folding and filters, against a naive merge; the shared-room scenarios in accounts-and-crypto.md |
+| Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change) with the expected commands |
+| Room list | `kyubi-ui` | Random context sets for several accounts, with and without folding and filters, against a naive merge; the shared-room scenarios in accounts-and-crypto.md; an account list linked to a room list while the room list's own `a` filter cycles |
 | Keyboard tools | `kyubi-ui` | Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
+| Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation |
+| Account state | `kyubi-matrix` | An actor test that `UnknownToken`, soft and hard, from every state stops sync and sending and publishes the core's answer |
+
+Each trusted library specification of a verified island is exercised the
+same way, by a property test in the island's crate that calls the real
+library function and checks the assumed postcondition
+([Verified islands](#verified-islands)).
 
 Each test names the property IDs it exercises. When a test and a proof
 disagree about intent, the spec is wrong: fix the spec, re-prove, and
@@ -3112,7 +3781,7 @@ Windows x86_64 (both first-tier in Verus's `INSTALL.md`, per
 | `verus-fmt` | `cargo verus fmt --check` in both workspaces, with verusfmt 0.7.4 on `PATH` | Formatting differs |
 | `erasure` | Plain `cargo build` and `cargo test` of both workspaces on the same 1.100.0 toolchain, no Verus on `PATH` | Ghost code is not erased, or a shell crate cannot link the core ([Q13](open-questions.md#settled-by-a-test-or-prototype)) |
 | `pins` | A script that compares `rust-toolchain.toml`, both `vstd` pins, both lockfiles and the CI release name with the release's toolchain manifest | Any pin disagrees |
-| `trust-audit` | A grep over both verified crates for `assume`, `admit`, `external_body`, `assume_specification`, `axiom`, `#[verus::trusted]`, `#[verifier::external]` and `cfg(verus_only)` outside their allowed places | One appears elsewhere (a second check behind `--no-cheating`); a diff to `trusted.rs` also needs the user's review |
+| `trust-audit` | A grep over every crate that sets `verify = true` (the two verified crates and any island crate) for `assume`, `admit`, `external_body`, `assume_specification`, `external_type_specification`, `axiom`, `#[verus::trusted]`, `#[verifier::external]` and `cfg(verus_only)` outside their allowed places | One appears elsewhere (a second check behind `--no-cheating`); a diff to `trusted.rs` also needs the user's review |
 | `verus-times` | `--time` output saved as an artifact | Never fails; reviewers compare it across pull requests |
 
 *Unchecked sketch* of the `verus-verify` steps (POSIX shell, Linux; the
@@ -3212,6 +3881,11 @@ crates.
     exec function's `ensures` states its documented property, none is
     trivially true, and any change to `trusted.rs` has the user's
     review.
+11. **Record every attempt.** Work on a component or an island,
+    finished, failed or abandoned, adds its entry to
+    [verification-ledger.md](verification-ledger.md) in the same commit.
+    Human help and failures are recorded as plainly as successes
+    ([D18](architecture.md#decision-records)).
 
 ## Expected scale
 
@@ -3248,20 +3922,23 @@ kyubi's estimate, from the component sections:
 | Notification decision | 150 to 300 | 400 to 1,000 | 1 to 2 |
 | Timing schedule | 80 to 150 | 250 to 600 | 1 |
 | Appearance resolution | 20 to 50 | 50 to 100 | 0.2 |
-| Network decisions | 330 to 600 | 900 to 2,100 | 2 to 4 |
+| Network decisions | 380 to 700 | 1,050 to 2,400 | 2 to 4 |
 | Room list | 150 to 250 | 400 to 900 | 1 to 2 |
 | Keyboard tools | 150 to 250 | 400 to 900 | 1 to 2 |
 | Rich-text sanitizer | 300 to 500 | 900 to 2,000 | 2 to 3 |
-| **Total** | **about 4,900 to 8,000** | **about 15,500 to 33,100** | **about 35 to 56** |
+| Attachment decisions | 150 to 300 | 450 to 1,000 | 1 to 2 |
+| Account state | 10 to 30 | 30 to 80 | 0.2 |
+| **Total** | **about 5,100 to 8,400** | **about 16,100 to 34,500** | **about 36 to 58** |
 
-That is roughly four-fifths to one and a third times Atmosphere's exec
-size, at a similar ratio, for roughly 8 to 13 person-months of
-verification work. The totals leave out the decisions listed under
-[Decisions without a section yet](#decisions-without-a-section-yet),
-which have no estimate until their sections exist. The trusted modules
-are expected to stay empty. These figures are estimates for planning,
-not measurements; the pilot measures the first of them
-([Pilot and exit criteria](#pilot-and-exit-criteria)).
+That is roughly 0.85 to 1.4 times Atmosphere's exec size, at a similar
+ratio, for roughly 8 to 13 person-months of verification work. The
+totals leave out the decisions listed under
+[Decisions without a section yet](#decisions-without-a-section-yet) and
+the verified islands, which have no estimate until their sections exist.
+The trusted modules of the two verified crates are expected to stay
+empty. These figures are estimates for planning, not measurements and
+not budgets (D18); the ledger records the measured figures beside them
+([The ledger](#the-ledger)).
 
 ## Open questions
 
@@ -3275,14 +3952,18 @@ The questions this design depends on, all held in
   [Q16](open-questions.md#for-the-user) (folding a room two accounts
   joined; RL-2), [Q19](open-questions.md#for-the-user) (calls on proxy
   accounts; EG-6), [Q21](open-questions.md#for-the-user) (the shape of a
-  key-share opt-in; KS-4, KS-5), [Q24](open-questions.md#for-the-user)
-  (a workspace with no panels; LT-4, LT-14),
-  [Q25](open-questions.md#for-the-user) (what the redactor redacts;
-  LR-4), [Q26](open-questions.md#for-the-user) (formatting for core
-  types), [Q31](open-questions.md#for-the-user) (the space order behind
-  SR-6), [Q32](open-questions.md#for-the-user) (the verus skill's
-  conventions), [Q67](open-questions.md#for-the-user) (how far D15
-  reaches; the pilot's result).
+  key-share opt-in; KS-4, KS-5, KS-14),
+  [Q24](open-questions.md#for-the-user) (a centre with no panels; LT-4,
+  LT-14), [Q25](open-questions.md#for-the-user) (what the redactor
+  redacts; LR-4), [Q26](open-questions.md#for-the-user) (formatting for
+  core types), [Q31](open-questions.md#for-the-user) (the space order
+  behind SR-6), [Q32](open-questions.md#for-the-user) (the verus skill's
+  conventions), [Q68](open-questions.md#for-the-user) (the `m.tz` write
+  gate).
+- Answered by the user: [Q67](open-questions.md#for-the-user) (how far
+  D15 reaches), answered on 2026-11-29: as far as Verus can express,
+  recorded as R8 and D18
+  ([Reach of verification](#reach-of-verification-d18)).
 - Settled by a test:
   [Q9](open-questions.md#settled-by-a-test-or-prototype) and
   [Q10](open-questions.md#settled-by-a-test-or-prototype) (imported keys
@@ -3295,7 +3976,8 @@ The questions this design depends on, all held in
   [Q43](open-questions.md#settled-by-a-test-or-prototype) (pending input
   in GPUI; KT-1),
   [Q50](open-questions.md#settled-by-a-test-or-prototype) (verifying
-  through the whole graph, and the release build),
+  through the whole graph, island crates that depend on matrix-sdk, arti
+  or GPUI included, and the release build),
   [Q51](open-questions.md#settled-by-a-test-or-prototype)
   (`--no-cheating` and `vstd`),
   [Q55](open-questions.md#settled-by-a-test-or-prototype) (the edition
@@ -3367,3 +4049,5 @@ merge kind, with policy files holding plain values only (SR-2, SR-4).
 [rust-to-vir-expr]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/rust_verify/src/rust_to_vir_expr.rs
 [spec-msgtypes]: https://spec.matrix.org/v1.19/client-server-api/#mroommessage-msgtypes
 [line-count]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/tools/line_count/README.md
+[cuv-guide]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/docs/guide/src/calling-unverified-from-verified.md
+[assume-spec]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/docs/guide/src/reference-assume-specification.md

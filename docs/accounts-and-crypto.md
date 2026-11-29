@@ -117,7 +117,7 @@ with an MXID, room ID or homeserver name ([D7][dr]).
 |---|---|---|
 | `label` | Display label shown in every account marker. It defaults to a neutral "Account N", with N the next free number, so the user ID never reaches this plain-text file unless the user types it. The marker shows the user ID from the session beside the label where the account must be identified, as in the composer header ([privacy-and-security.md](privacy-and-security.md#at-rest), [Q22](open-questions.md#for-the-user)). | decided (spine); the default is proposed |
 | `homeserver` | The homeserver URL resolved at login. It names the server in plain text ([Q22](open-questions.md#for-the-user)). | decided (spine) |
-| `network.*` | The account's network policy (`network.policy`: `tor`, `tor-external`, `proxy` or `direct`, [D6][dr]) and its fields `network.tor.external_socks` (for `tor-external`) and `network.proxy.url` (for `proxy`). A `proxy` account always uses the URL the user entered. kyubi never reads the OS's or the environment's proxy settings (proposed in [privacy-and-security.md](privacy-and-security.md#network-policies)). These are registry fields, not settings. | decided (spine); the field names are provisional |
+| `network.*` | The account's network policy (`network.policy`: `tor`, `tor-external`, `proxy` or `direct`, [D6][dr]) and its fields `network.tor.external_socks` (for `tor-external`) and `network.proxy.url` (for `proxy`). A `proxy` account always uses the URL the user entered. kyubi never takes a proxy from the OS or the environment ([D20][dr]): there is no field or setting for a system proxy, and `kyubi-net` gives every client either one explicit `Proxy::all` or `no_proxy()` ([privacy-and-security.md](privacy-and-security.md#network-policies)). These are registry fields, not settings. | decided (spine, [D6][dr], [D20][dr]); the field names are provisional |
 | `order` | Position in account lists and filters. | proposed; in the spine's layout |
 | `enabled` | `false` pauses the account: its actor is not started and nothing is sent. | proposed; in the spine's layout |
 
@@ -139,7 +139,7 @@ account ([States](#states)).
 | Event-cache and media stores | `<cache>/accounts/<acct-id>/` | Placed there through the `cache_path` argument of `sqlite_store_with_config_and_cache_path`, which opens these two stores under the cache path with the same config and key *[source]* ([builder/mod.rs L333, L832–849](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/client/builder/mod.rs#L333)). |
 | Store key | OS keyring, `acct-id`; `<data>/keys.enc` where no keyring exists | A random 32-byte key passed through `SqliteStoreConfig::key` ([D14][dr]). |
 | Serialized session | OS keyring, `acct-id`; `<data>/accounts/<acct-id>/session.enc` when it does not fit the keyring | `Client::session()` serialized. Rewritten on every token refresh. Whether a session fits Windows Credential Manager's 2,560-byte limit is [Q37](open-questions.md#settled-by-a-test-or-prototype). |
-| `reqwest::Client` | built by `kyubi-net::make_http_client(account, NetworkPolicy)` | One per account, so connection pools and TLS session caches are never shared. For Tor accounts it also has its own SOCKS credentials and so its own isolated arti client ([D6][dr], [research/tor-privacy.md §5](research/tor-privacy.md)). |
+| `reqwest::Client` | built by `kyubi-net::make_http_client(EgressPermit)` | One per account, so connection pools and TLS session caches are never shared. For Tor accounts it also has its own SOCKS credentials and so its own isolated arti client ([D6][dr], [research/tor-privacy.md §5](research/tor-privacy.md)). |
 | `SyncService`, `RoomListService`, open `Timeline`s, `SpaceService`, `ThreadListService` | account actor | One of each per account ([D4][dr]). |
 | kyubi's own encrypted caches | `<data>/accounts/<acct-id>/media/` | Keyed by (account, mxc). No GPUI image-cache entry is shared between accounts ([research/tor-privacy.md §5](research/tor-privacy.md)). How the media fetcher keys its caches and never falls back to unauthenticated media is [Q73](open-questions.md#settled-by-a-test-or-prototype). |
 | Key-share ledger and temporary files | `<data>/accounts/<acct-id>/keyshare/`, with `tmp/` for the export file while a share runs | The ledger is encrypted and is not a cache ([Executing a share](#executing-a-share)). |
@@ -151,11 +151,15 @@ account ([States](#states)).
 **Status: proposed** (the shape follows from [D4][dr], [D6][dr],
 [D7][dr], [D13][dr] and [D14][dr]). Every account's `Client` is built by
 one function in `kyubi-matrix`, so the per-account settings below cannot
-drift between call sites.
+drift between call sites. The same function builds the onboarding
+`Client` of [Adding an account](#adding-an-account). The stage of the
+egress decision ([D16][dr]), onboarding or account, is an input to the
+`kyubi-net` client it is given, and under `tor` and `tor-external` it
+decides between the attempt's throwaway slot and the account's own slot.
 
 ```rust
 // kyubi-matrix (planned). Builder methods are matrix-sdk 0.20.0's.
-let http = kyubi_net::make_http_client(&acct, &acct.network)?; // UA "kyubi", proxy per policy
+let http = kyubi_net::make_http_client(&acct, &acct.network)?; // UA "kyubi"; one Proxy::all or no_proxy() (D20)
 let store = SqliteStoreConfig::with_low_memory_config(&dirs.sdk)
     .key(Some(&*store_key));                                    // D14
 let client = Client::builder()
@@ -185,7 +189,10 @@ Notes, each checked in
   which timelines and the room list's latest events need.
 - `http_client()` makes the builder ignore its own proxy, user-agent and
   certificate settings, so they are set in `kyubi-net`
-  ([research/tor-privacy.md §1.3](research/tor-privacy.md)).
+  ([research/tor-privacy.md §1.3](research/tor-privacy.md)). There each
+  client gets exactly one `Proxy::all` (Tor or the user's proxy URL) or
+  calls `no_proxy()`, so reqwest never reads an environment or system
+  proxy ([D20][dr]).
 - The recipient strategy and decryption settings exist only as builder
   methods (L560, L567). `Client::decryption_settings()` is a getter. A
   change to either therefore restarts the account actor with a rebuilt
@@ -256,18 +263,31 @@ independent delays, or restart each actor after its own random delay
 
 ### Adding an account
 
-**Status: proposed**, constrained by [D6][dr], [D7][dr] and [D13][dr].
+**Status: proposed**, constrained by [D6][dr], [D7][dr], [D13][dr] and
+[D16][dr].
 
 The order of steps matters, because the first network request must
-already go through the account's own network policy.
+already go through the network policy the user chose. Requests made
+before the account exists are the egress decision's onboarding stage
+([D16][dr]); the running account's requests are its account stage.
 
 1. **Network policy first.** The add-account view asks for the
    homeserver (server name or URL) and the network policy before
-   anything touches the network. kyubi mints the `acct-id`, creates the
-   store directories, generates the store key into the keyring and
-   builds the `Client` with that account's HTTP client. Server discovery
-   and the `/versions` check therefore already run over Tor for a Tor
-   account ([D6][dr]).
+   anything touches the network. Discovery runs when the user submits
+   the server name, never per keystroke. kyubi mints the `acct-id`,
+   creates the store directories, generates the store key into the
+   keyring and builds an onboarding `Client` with the function in
+   [Building an account's Client](#building-an-accounts-client). Its
+   HTTP client is the `kyubi-net` client for the onboarding stage: under
+   `tor` and `tor-external` a throwaway slot, registered for this one
+   attempt with random credentials of its own, and under `proxy` and
+   `direct` the user's proxy or the direct route. Server discovery, the
+   `/versions` check and the whole login of step 3 therefore run under
+   the chosen policy, and over Tor a failed attempt is not linked to the
+   account that is later created ([D6][dr],
+   [privacy-and-security.md](privacy-and-security.md#network-policies),
+   egress property EG-12 in
+   [verification.md](verification.md#the-egress-route)).
 2. **Server check.** `VersionBuilder::Discover` runs at build time. A
    server without simplified sliding sync gets the "server not
    supported" state before the user types any credentials ([D13][dr],
@@ -283,8 +303,8 @@ already go through the account's own network policy.
      finishes with `finish_login(UrlOrQuery)`. The redirect URI is a
      loopback listener. `ClientMetadata`'s `client_name` is the generic
      `kyubi`. The authorization server may derive a device name from the
-     browser, so kyubi calls `client.rename_device(device_id, name)`
-     right after login ([D7][dr],
+     browser, so kyubi calls `client.rename_device(device_id, name)` as
+     the first request of the rebuilt `Client` in step 5 ([D7][dr],
      [Q12](open-questions.md#settled-by-a-test-or-prototype)). For a Tor
      account the browser step leaves Tor: kyubi offers the QR login
      below, or shows the URL to copy into Tor Browser
@@ -294,11 +314,14 @@ already go through the account's own network policy.
      `client.oauth().login_with_qr_code(Some(&registration_data)).generate()`
      shows a QR code that an already signed-in device scans.
      `.scan(&QrCodeData)` is there for machines with a camera. The
-     rendezvous uses the account's own HTTP client, so it stays inside
-     Tor ([research/tor-privacy.md §2.2](research/tor-privacy.md)). The
-     new device receives the E2EE secrets from the granting device and
-     starts verified. MSC4108 is still open and MSC4388 was accepted on
-     2026-11-18. Support is probed per server with
+     rendezvous goes through the onboarding `Client`'s HTTP client, the
+     attempt's throwaway slot under Tor, so it stays inside Tor like the
+     rest of the login
+     ([research/tor-privacy.md §2.2](research/tor-privacy.md),
+     [privacy-and-security.md](privacy-and-security.md#network-policies)).
+     The new device receives the E2EE secrets from the granting device
+     and starts verified. MSC4108 is still open and MSC4388 was accepted
+     on 2026-11-18. Support is probed per server with
      `oauth().msc_4388_rendezvous_server_supported()`, and the method is
      a gated feature ([features-and-mscs.md](features-and-mscs.md)).
    - **Legacy SSO**: `login_sso`, behind matrix-sdk's `sso-login`
@@ -309,12 +332,24 @@ already go through the account's own network policy.
    free "Account N" as its label unless the user typed one. If the
    process dies in between, the next start finds an orphan store
    directory with no registry entry and deletes it.
-5. **Privacy defaults before the first sync**: presence offline, private
+5. **Rebuild on the account's own route.** kyubi drops the onboarding
+   `Client` and builds the account's `Client` from the same store
+   directories, with the `kyubi-net` client for the account stage: under
+   `tor` and `tor-external` that is the account's own slot. It restores
+   the session it just obtained with `restore_session`, as at startup,
+   and `kyubi-net` drops the throwaway slot with the helper message
+   `remove_client`
+   ([privacy-and-security.md](privacy-and-security.md#the-kyubi-tor-helper)).
+   Every later request, the [D7][dr] rename included, therefore leaves
+   on the account's own route, and a running account never uses a
+   throwaway slot (EG-12;
+   [privacy-and-security.md](privacy-and-security.md#network-policies)).
+6. **Privacy defaults before the first sync**: presence offline, private
    receipts, no typing notices
    ([privacy-and-security.md](privacy-and-security.md)).
-6. **Encryption setup**
+7. **Encryption setup**
    ([Encryption per account](#encryption-per-account)).
-7. **Start the actor.** A newly added account starts at once. The random
+8. **Start the actor.** A newly added account starts at once. The random
    start delay applies at application startup, when several accounts
    would otherwise come online together ([D11][dr]).
 
@@ -339,9 +374,11 @@ draws from the OS, and `privacy.timing.startup_delay_max_secs` (default
    of [D14][dr]) and a "log in again" action, which creates a new device
    and replaces the old store, since the old crypto store cannot be
    opened without its key.
-2. Build the `Client` exactly as at login, from the same directories.
-   The build's sliding-sync discovery needs the network, so how an
-   account restores while offline is
+2. Build the `Client` exactly as step 5 of
+   [Adding an account](#adding-an-account) rebuilds it, from the same
+   directories and with the account-stage `kyubi-net` client. The
+   build's sliding-sync discovery needs the network, so how an account
+   restores while offline is
    [Q71](open-questions.md#settled-by-a-test-or-prototype).
 3. `client.restore_session(session)` (client/mod.rs L1848).
 4. Start `SyncService` and `RoomListService` and replay the saved
@@ -367,13 +404,32 @@ draws from the OS, and `privacy.timing.startup_delay_max_secs` (default
   panels stay readable from the local store until the user removes the
   account or logs in again.
 
-**The transition is a `kyubi-core` decision ([D15][dr]).** The actor
-converts the SDK value into plain data (the `soft_logout` flag and the
-account's current state) and calls `kyubi-core`, which returns the next
-state. The actor then carries it out: it stops its sync and send paths
-and publishes the state. No shell code chooses between `SoftLoggedOut`
-and `SignedOut`. The function and its property are not yet in
-[verification.md](verification.md).
+**The transition is a `kyubi-core` decision ([D15][dr]; proposed).** It
+lives in `kyubi-core::account_state`, as one function over plain data:
+
+```rust
+// kyubi-core::account_state (planned). Plain Rust shown; the Verus specs live with it.
+pub fn after_unknown_token(current: AccountState, soft_logout: bool) -> AccountState;
+```
+
+`AccountState` is the plain enum of the [States](#states) diagram. The
+function is total over every state, not only `Syncing`, because the
+error can arrive from any request that carried the access token,
+including one in flight when the account went `Offline` or was paused.
+Its property: the result is `SoftLoggedOut` exactly when `soft_logout`
+is true and `current` is not `SignedOut`, and `SignedOut` in every other
+case. So the answer is never a state that syncs or sends, and a hard
+sign-out is never turned back into a soft one. The diagram draws only
+the edges from `Syncing`, the usual source.
+
+The actor's part is a sans-IO step ([D18][dr]): on
+`SessionChange::UnknownToken` it converts the SDK value into the
+`soft_logout` flag, passes it with its current state to
+`after_unknown_token`, and carries out the answer. It stops its sync and
+send paths and publishes the new state. No shell code chooses between
+`SoftLoggedOut` and `SignedOut`. Documents that cite the transition,
+such as [verification.md](verification.md) and the `matrix-sdk` skill,
+point here.
 
 ### Removing an account
 
@@ -386,20 +442,30 @@ everything kyubi holds for the account.
    becomes unreadable everywhere, and offers to set up recovery first.
 2. `client.logout()` (client/mod.rs L1928). It uses the account's
    authentication API: matrix-auth logout, or OAuth token revocation.
-3. Stop the actor and close the `Client`.
-4. Delete `<data>/accounts/<acct-id>/` (stores, caches, key-share ledger
+3. **Close the account's panels.** In every open window, `kyubi-ui` runs
+   the workspace edit `close_account(acct-id)`. It closes every panel
+   bound to that one account, removes the account's entries from the
+   closed-panel and jump lists, and empties undo and redo, so nothing
+   brings back a panel of the removed account
+   ([ui-and-keyboard.md, Edit operations](ui-and-keyboard.md#edit-operations);
+   property LT-32 in
+   [verification.md](verification.md#1-workspace-and-layout-tree)).
+   Panels that show all accounts, such as a merged room list, stay and
+   drop the account's entries.
+4. Stop the actor and close the `Client`.
+5. Delete `<data>/accounts/<acct-id>/` (stores, caches, key-share ledger
    and `session.enc`), `<cache>/accounts/<acct-id>/`, and the account's
    keyring entries or its keys in `<data>/keys.enc`.
-5. Ask whether to keep or delete `<config>/accounts/<acct-id>/`.
+6. Ask whether to keep or delete `<config>/accounts/<acct-id>/`.
    Deleting is the default. Keeping lets the user re-add the account
    later with the same settings, by moving the folder to the new
    `acct-id`.
-6. Other accounts' key-share ledgers keep their entries naming the
+7. Other accounts' key-share ledgers keep their entries naming the
    removed `acct-id`. Their badges read "your removed account" from then
    on ([Trust and provenance display](#trust-and-provenance-display)).
-7. Delete the registry entry.
+8. Delete the registry entry.
 
-"Forget locally" does steps 3–7 without step 2. It exists for a
+"Forget locally" does steps 3–8 without step 2. It exists for a
 homeserver that is gone or unreachable. The dialog says that the device
 stays on the server until another client removes it.
 
@@ -437,20 +503,48 @@ those views follow.
 
 **Status: proposed.** Each account has a marker made of its `label`
 (from the registry), its colour, an optional short tag and its avatar.
-The colour is the account-scope setting `accounts.marker_color`, a
-palette name ([configuration.md](configuration.md#account)). The tag is
-a 1–3 character text, proposed here as the account-scope setting
-`accounts.marker_tag`. It is not yet in configuration.md's registry.
-Neither is stored in `accounts.json`. The avatar is fetched through that
+The colour is the account-scope setting `accounts.marker_color`
+([configuration.md](configuration.md#account)). The tag is a 1–3
+character text, the account-scope setting `accounts.marker_tag`. Neither
+is stored in `accounts.json`. The avatar is fetched through that
 account's own HTTP client, by the media fetcher of
 [Q73](open-questions.md#settled-by-a-test-or-prototype). Colour is never
 the only signal: wherever a marker appears, its tag or label appears as
 text too, so the marker works in high-contrast themes and for
-colour-blind users. kyubi offers colours from a palette chosen so that
-adjacent accounts are distinguishable in both the light and the dark
-theme ([ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance)).
-How each new account gets a distinct colour when no file sets one is not
-designed yet: a single default value cannot do it.
+colour-blind users.
+
+**Default colours (proposed).** The palette is fixed and has eight
+colours. Each name maps to one of the theme's accent tokens, so every
+theme, light, dark and high contrast included, gives it its own value
+([ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance)):
+
+| Position | Name | Theme token |
+|---|---|---|
+| 0 | `blue` | `account_1` |
+| 1 | `orange` | `account_2` |
+| 2 | `teal` | `account_3` |
+| 3 | `magenta` | `account_4` |
+| 4 | `green` | `account_5` |
+| 5 | `purple` | `account_6` |
+| 6 | `gold` | `account_7` |
+| 7 | `slate` | `account_8` |
+
+The names are proposed. There is no red, so that a marker is never
+mistaken for a red shield ([Shields](#shields)). A theme should give
+neighbouring positions clearly different hues, because the default
+assignment puts them on accounts next to each other in the order.
+
+`accounts.marker_color` defaults to `auto`. `kyubi-core` resolves `auto`
+for each account from the registry's `order` alone ([D15][dr]): the
+account at position *i*, counting from 0, gets the palette colour at
+position *i* mod 8. A new account takes the next position, so the first
+eight accounts get eight different colours, and accounts next to each
+other in the order always differ. The user can change the colour in the
+account manager or the account's settings file, by setting a palette
+name. That value replaces `auto` and pins the colour. An `auto` colour
+follows the order, so it changes when the user reorders accounts or
+removes one earlier in the order. From a ninth `auto` account on,
+colours repeat, and the tag and label keep the markers apart.
 
 A marker appears on every room-list entry, every panel's tab and header,
 every composer, every notification (by default), every verification
@@ -468,14 +562,30 @@ are `kyubi-core` decisions over plain entry keys: `acct-id`, room ID,
 recency timestamp, unread counts ([D15][dr]). `kyubi-ui` renders the
 order the core returns.
 
-- Filter chips: "All accounts" (the default) and one chip per account. A
-  multi-select filter is a set of `acct-id`s, saved per room-list panel.
-  Every other filter (unread, DMs, favourites, space, fuzzy name)
-  composes with it. Each filter maps onto the SDK's room-list filters
-  for that account
+- **The account filter** is either "All accounts" (the default) or one
+  `acct-id`, saved per room-list panel and shown in its header. `a` and
+  `shift-a` cycle it: all, then each account in registry order
+  ([ui-and-keyboard.md](ui-and-keyboard.md#roomlist)). There is no
+  multi-account selection.
+- **Linked filters.** An account list linked to the room list by a
+  filter link also selects an account. When the panel's own filter names
+  an account, it overrides the linked selection instead of intersecting
+  with it, so cycling `a` never empties the list by accident. With the
+  own filter on "All accounts", the linked selection applies
+  ([ui-and-keyboard.md](ui-and-keyboard.md#navigation-panels-and-links)).
+  Combining the two is part of the `kyubi-core` decision.
+- **Where each filter runs.** The resulting account filter is the
+  `filter` input to the core merge: every context whose account passes
+  it appears in exactly one entry, and no other context does (RL-1 in
+  [verification.md](verification.md#14-room-list)). The other filters
+  (unread, DMs, favourites, space, fuzzy name) map onto the SDK's
+  room-list filters and run per account before the merge
   ([research/matrix-sdk.md §3](research/matrix-sdk.md)).
-- A room-list panel may be pinned to one account, which gives the
-  classic one-account layout as a tiling choice rather than a mode.
+- **A panel bound to one account** is different from a filter: its
+  context names one account, which gives the classic one-account layout
+  as a tiling choice rather than a mode. An account-list filter link to
+  it fails with `Incompatible`, and removing the account closes it
+  ([Removing an account](#removing-an-account)).
 - Invites carry the invited account's marker in bold, because accepting
   an invite as the wrong account is hard to undo.
 
@@ -564,7 +674,9 @@ sends from the wrong account.
    confirmation, from the resolved value and whether this session has
    already confirmed one, is part of the `kyubi-core` send-as check.
 5. **Visual difference.** The composer's border uses the account's
-   `accounts.marker_color`, and its placeholder text names the label.
+   resolved marker colour (`accounts.marker_color`, with `auto` resolved
+   as in [Account markers](#account-markers)), and its placeholder text
+   names the label.
 
 ### Notifications and unread counts
 
@@ -1017,7 +1129,7 @@ sessions. The export predicate is the only public code that visits them
 | Key sharing allowed at all | 1 | the resolved `key_share.allowed` (application scope, `tighten-only`, so a policy can forbid it) | [D12][dr]; [configuration.md](configuration.md) |
 | Opt-in for (source → target) at this room, or at a space containing it | 1 | the resolved `key_share.share_with` setting of the source's context | [D12][dr] |
 | Network policies of both accounts | 1 | registry | **extension** ([Tor accounts](#tor-accounts)) |
-| Linkability acknowledgement for the pair | 1 | `key_share.link_acknowledged` | **extension** |
+| Linkability acknowledgement for the pair | 1 | whether the source's resolved `key_share.link_acknowledged` contains the target | **extension** |
 | Target backup enabled | 1 | target's backup state | **extension** ([Key backup](#key-backup-of-shared-keys-q9)) |
 | Withheld codes the target holds, by session ID | 1 | the target's undecryptable events in that room: `UnableToDecryptReason::MissingMegolmSession { withheld_code }` | **extension**: honour the sender's refusal |
 | Each session's room ID, session ID and `shared_history` | 2 | the `InboundGroupSession` the predicate is called with | [D12][dr] |
@@ -1073,8 +1185,9 @@ it returns every reason that failed, so the UI can explain the refusal.
 5. The current history visibility is `shared` or `world_readable`
    (extension).
 6. If either account's network policy is `tor` or `tor-external`, or the
-   target's backup is enabled, the pair's link acknowledgement is set
-   (extension). The exact Tor rule is part of
+   target's backup is enabled, the pair's link acknowledgement is set:
+   the source account's `key_share.link_acknowledged` contains the
+   target (extension). The exact Tor rule is part of
    [Q21](open-questions.md#for-the-user).
 
 **Stage 2** admits a session only if all three of these hold:
@@ -1111,6 +1224,18 @@ pub enum KeyShareDecision {
     Refuse(RefusalSet),
 }
 
+/// Reread just before the import: both memberships and the resolved
+/// facts that rules 4 and 6 read, for the permit's source, target and room.
+pub struct RecheckFacts {
+    membership: MembershipSnapshot,
+    allowed: bool,                    // key_share.allowed
+    share_with: Vec<AcctId>,          // key_share.share_with for (source, room)
+    source_network: NetworkKind,
+    target_network: NetworkKind,
+    link_acknowledged: bool,          // the target is in the source's key_share.link_acknowledged
+    target_backup_enabled: bool,
+}
+
 /// Stage 1: rules 1–6.
 pub fn decide(facts: &KeySharePairFacts) -> KeyShareDecision;
 
@@ -1121,8 +1246,9 @@ impl KeySharePermit {
     pub fn source(&self) -> &AcctId;
     pub fn target(&self) -> &AcctId;
     pub fn membership(&self) -> &MembershipSnapshot;
-    /// Before the import: true iff `now` equals the snapshot the decision assumed.
-    pub fn still_holds(&self, now: &MembershipSnapshot) -> bool;
+    /// Before the import: true iff `now.membership` equals the snapshot the
+    /// decision assumed and rules 4 and 6 hold for `now`.
+    pub fn still_holds(&self, now: &RecheckFacts) -> bool;
     /// After the import: Ok iff every imported (room, session) is the permit's
     /// room and in `admitted()`.
     pub fn post_check(&self, imported: &ImportedKeys) -> Result<(), Mismatch>;
@@ -1151,10 +1277,18 @@ The shell cannot get around the check, for these reasons:
   export it also names the exact session IDs the export wrote.
 
 - **Rechecked at execution.** Facts can go stale between the decision
-  and its use. The executor reads both memberships again before the
-  import and aborts unless `permit.still_holds(&now)` is true. The
-  comparison is in `kyubi-core` ([D15][dr]); the executor only reads the
-  memberships.
+  and its use. Before the import the executor reads both memberships
+  again and rereads from the resolver the settings rules 4 and 6 depend
+  on: `key_share.allowed`, `key_share.share_with` for (source, room) and
+  `key_share.link_acknowledged`, with both network policies and the
+  target's backup state. It aborts unless `permit.still_holds(&now)` is
+  true. An opt-in turned off, `key_share.allowed` locked to `false`, or
+  a link acknowledgement withdrawn between the decision and the import
+  therefore stops the share. The comparison is in `kyubi-core`
+  ([D15][dr]); the executor only gathers `RecheckFacts`. A change made
+  while the import itself runs is not caught, because the import is one
+  SDK call, and keys already imported cannot be taken back
+  ([Revocation](#revocation)).
 
 - **Lint-enforced.** `Encryption::export_room_keys` and
   `Encryption::import_room_keys` are listed in Clippy's
@@ -1190,8 +1324,10 @@ The proofs are **verified** in the glossary's sense:
   Every session in `p.admitted()` was admitted by such a call, and no
   call removes one.
 - `decide` is total, and on refusal its reason set is non-empty.
-- `still_holds` returns `true` exactly when its argument equals
-  `p.membership()`.
+- `still_holds` returns `true` exactly when its argument's memberships
+  equal `p.membership()` and rules 4 and 6 hold for its resolved
+  settings, networks and backup state (property KS-14 in
+  [verification.md](verification.md#3-key-share-policy)).
 - `post_check` returns `Ok` exactly when every imported (room, session)
   pair has the permit's room and a session ID in `p.admitted()`.
 
@@ -1223,7 +1359,7 @@ sequenceDiagram
     Core-->>KS: Permit(p) or Refuse(reasons)
     KS->>A: export(p): predicate = p.admit, temp file, random passphrase
     A-->>KS: p (admitted sessions), file
-    KS->>B: import(p, file): recheck membership, import, post-check
+    KS->>B: import(p, file): recheck memberships and opt-in, import, post-check
     B-->>KS: RoomKeyImportResult
     KS->>KS: delete file, zeroize passphrase, write ledger
     KS-->>UI: report (n sessions shared)
@@ -1378,11 +1514,11 @@ wants the two accounts unlinkable, and the copy works against that.
 
 - The default stays off, like every pair
   ([research/tor-privacy.md §7](research/tor-privacy.md)).
-- Opting in for such a pair takes a second confirmation, which sets
-  `key_share.link_acknowledged` for the pair (rule 6). The confirmation
-  names the backup linkage when the target backs up keys. Whether this
-  is the right Tor rule is part of
-  [Q21](open-questions.md#for-the-user).
+- Opting in for such a pair takes a second confirmation, which adds the
+  target's `acct-id` to the source account's
+  `key_share.link_acknowledged` (rule 6). The confirmation names the
+  backup linkage when the target backs up keys. Whether this is the
+  right Tor rule is part of [Q21](open-questions.md#for-the-user).
 - Route 1 is not suppressed for Tor accounts. Inviting one's own account
   is already the public link, and the invite dialog says so.
 - Cross-verification stays off for any pair that includes a Tor account
@@ -1563,8 +1699,8 @@ delay is `privacy.timing.startup_delay_max_secs`, defined in
 
 | Setting | Max scope | Merge kind | Default |
 |---|---|---|---|
-| `accounts.marker_color` | account | replace | a palette name; how each account gets a distinct one is undesigned ([Account markers](#account-markers)) |
-| `accounts.marker_tag` | account | replace | empty: the marker shows the label. Not yet in configuration.md's registry |
+| `accounts.marker_color` | account | replace | `auto`: the palette colour at the account's position in the registry order, mod 8; or a palette name, which pins it ([Account markers](#account-markers)) |
+| `accounts.marker_tag` | account | replace | empty: the marker shows the label |
 | `accounts.store_profile` | application | replace | `low-memory` |
 | `accounts.cross_verify` | application | replace | `[]` |
 | `room_list.merge_shared_rooms` | profile | replace | `true` ([Q16](open-questions.md#for-the-user)) |
@@ -1576,7 +1712,7 @@ delay is `privacy.timing.startup_delay_max_secs`, defined in
 | `encryption.strict_shields` | account | tighten-only | `false` |
 | `encryption.dehydrated_device` | account | replace | `false` |
 | `key_share.share_with` | room (non-empty only at space or room scope; safety order `subset`) | replace | `[]` |
-| `key_share.link_acknowledged` | account (kept per target `acct-id`) | replace | `false` |
+| `key_share.link_acknowledged` | account (a set of target `acct-id`s in the source account's file; non-empty only at account scope; safety order `subset`) | replace | `[]` |
 
 ## Open questions
 

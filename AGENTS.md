@@ -61,9 +61,9 @@ plan. Say so when it overrides one.
   rather than restating the question. Answering one means recording the
   answer with its date, updating every document that linked to it, and
   turning it into a decision record if code will depend on it.
-- **Status words mean one thing.** *Decided* is backed by a D-record.
-  *Proposed* is a recommendation not yet depended on. *Open* has a
-  Q-number. *Verified* means proved by Verus. A passing test is
+- **Status words mean one thing.** *Decided* is backed by an accepted
+  D-record. *Proposed* is a recommendation not yet depended on. *Open*
+  has a Q-number. *Verified* means proved by Verus. A passing test is
   *tested*, never *verified*.
 - **A change to a name in the glossary or the crate map** is a change to
   architecture.md first, then to every document and skill that uses the
@@ -107,7 +107,7 @@ code that enforces them exists. Each one links to its record.
   code (Rivet) may be reused the same way and keeps its AGPL notice.
   Never use GPL-2.0-only code.
 - **Logs are read by outline**
-  ([D22](docs/architecture.md#decision-records)). Debug from
+  ([D22](docs/architecture.md#decision-records), proposed). Debug from
   `kyubi logs`, which shows event names and field names and types, never
   values. Read a value only by name and only with the user's permission
   for the task. New log events get written-out names that a test pins.
@@ -178,23 +178,10 @@ check passes.
   rule, and on a skill mirror that differs from its source.
 
 Recipes for building, testing and verifying are added with the first
-code. Do not document a recipe here before it runs.
-
-## Markdown
-
-Every Markdown file is formatted and linted by rumdl. The version is
-pinned in the `justfile` and run through `uvx`, so nothing needs
-installing beyond uv. Its settings live in `.rumdl.toml`: prose wrapped
-to 72 columns, dashes for bullets, asterisks for emphasis. Tables, code
-blocks and headings are not wrapped.
-
-Write Markdown however is convenient and let `just fmt` wrap it. Do not
-hand-wrap to some other width, and do not turn a rule off in a file to
-make `just check` pass. If a rule is wrong for the repository, change
-`.rumdl.toml` in its own commit and say why. Formatting a research
-record is not editing it, but its wording stays as it was. Check with
-`uvx rumdl@<version> rule <id>` what a rule does before relying on
-recall. rumdl adds rules and options often.
+code. Do not document a recipe here before it runs. Once code exists,
+the testing layers an agent runs before committing, and how to check UI
+work against the live app (D19), are in
+[docs/testing-and-automation.md](docs/testing-and-automation.md#what-an-agent-runs-before-committing).
 
 Commit on the branch that is checked out. Do not create, switch or
 delete branches, and do not stash, rebase, reset or rewrite history
@@ -215,6 +202,22 @@ file names the agent behaviour it is meant to change. Never commit
 secrets, personal information, or local paths that contain a username.
 
 There is no remote. Do not push.
+
+## Markdown
+
+Every Markdown file is formatted and linted by rumdl. The version is
+pinned in the `justfile` and run through `uvx`, so nothing needs
+installing beyond uv. Its settings live in `.rumdl.toml`: prose wrapped
+to 72 columns, dashes for bullets, asterisks for emphasis. Tables, code
+blocks and headings are not wrapped.
+
+Write Markdown however is convenient and let `just fmt` wrap it. Do not
+hand-wrap to some other width, and do not turn a rule off in a file to
+make `just check` pass. If a rule is wrong for the repository, change
+`.rumdl.toml` in its own commit and say why. Formatting a research
+record is not editing it, but its wording stays as it was. Check with
+`uvx rumdl@<version> rule <id>` what a rule does before relying on
+recall. rumdl adds rules and options often.
 
 ## Skills
 

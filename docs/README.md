@@ -8,18 +8,18 @@ questions are numbered Q1, Q2, ... in
 
 | Document | Covers |
 |---|---|
-| [architecture.md](architecture.md) | Requirements R1–R7, system shape, crate map, runtimes, data flow, on-disk layout, glossary, decision records |
+| [architecture.md](architecture.md) | Requirements R1–R11, system shape, crate map, runtimes, data flow, on-disk layout, glossary, decision records |
 | [accounts-and-crypto.md](accounts-and-crypto.md) | R4: several live accounts in one window, per-account encryption, sharing room keys between own accounts |
-| [privacy-and-security.md](privacy-and-security.md) | R5: threat model, Tor, Matrix leak controls and defaults, protection at rest |
-| [ui-and-keyboard.md](ui-and-keyboard.md) | R2, R3: the tiling workspace and layout tree, views, the keyboard model and default keymap, themes and appearance, accessibility |
+| [privacy-and-security.md](privacy-and-security.md) | R5, R10: threat model, Tor, Matrix leak controls and defaults, the egress inventory and third-party egress review, real-address leaks (WebRTC, IPv6, DNS), fingerprinting, metadata in content, protection at rest, logs |
+| [ui-and-keyboard.md](ui-and-keyboard.md) | R2, R3, R11: regions (docks and the free centre), the layout tree, links and previews, views, the keyboard model and default keymap, themes and appearance, accessibility |
 | [configuration.md](configuration.md) | R7: scopes, profiles, condition blocks, the setting registry, the three file formats and lossless editing, validation, the settings UI |
 | [features-and-mscs.md](features-and-mscs.md) | R6: the feature-module system, gates, threads, spaces, the MSC roadmap |
-| [verification.md](verification.md) | R1: what Verus proves, about which components, and how proofs are kept healthy |
+| [verification.md](verification.md) | R1, R8: what Verus proves about which components, verified islands, sans-IO shells, the map of where verification stops, and how proofs are kept healthy |
 | [verification-ledger.md](verification-ledger.md) | R8: the record of every verification attempt, its cost and where it stopped |
 | [testing-and-automation.md](testing-and-automation.md) | How agents test and drive kyubi: assurance layers for the unverified shell, end-to-end Matrix tests against a throwaway homeserver, the leak harness, and live automation of the running app through a dev-only MCP endpoint (D19) |
 | [dependencies.md](dependencies.md) | Toolchain, every planned dependency with version and date, rejected crates, supply-chain policy |
 | [open-questions.md](open-questions.md) | Every open question, with who can answer it |
-| [research/](research/) | The research records of 2026-11-28: [gpui](research/gpui.md), [verus](research/verus.md), [matrix-sdk](research/matrix-sdk.md), [tor-privacy](research/tor-privacy.md), [config](research/config.md), [prior-art](research/prior-art.md) |
+| [research/](research/) | Dated research records the design cites. Core stack: [gpui](research/gpui.md), [verus](research/verus.md), [matrix-sdk](research/matrix-sdk.md), [tor-privacy](research/tor-privacy.md), [config](research/config.md), [prior-art](research/prior-art.md), [gpl-zed-crates](research/gpl-zed-crates.md). Privacy: [fingerprinting](research/privacy-fingerprinting.md), [content metadata](research/privacy-content-metadata.md), [third-party egress](research/privacy-third-party-egress.md). Rust: [formatting and style](research/rust-formatting-style.md), [lints](research/rust-lints.md), [language](research/rust-language.md), [libraries](research/rust-libraries.md), [tooling and testing](research/rust-tooling-testing.md), [practice](research/rust-practice.md), [agent failures](research/rust-agent-failures.md). Testing: [GPUI internals](research/testing-gpui-internals.md), [in-app automation](research/testing-in-app-automation.md), [accessibility automation](research/testing-a11y-automation.md), [Matrix end-to-end](research/testing-matrix-e2e.md) |
 
 Status words used throughout:
 

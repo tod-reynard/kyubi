@@ -42,6 +42,7 @@ research record, the citation links the upstream source at that release.
   - [Flag tier](#flag-tier)
   - [Server tier](#server-tier)
   - [Room tier](#room-tier)
+  - [Egress needs](#egress-needs)
   - [How the tier selects identifiers](#how-the-tier-selects-identifiers)
   - [When the gate is re-evaluated](#when-the-gate-is-re-evaluated)
 - [ruma unstable features versus runtime gating](#ruma-unstable-features-versus-runtime-gating)
@@ -434,7 +435,7 @@ its palette description and keymap schema documentation. Status:
 
 ```rust
 pub struct KeyBindingSpec {
-    pub context: &'static str,     // predicate: "Composer && feature_polls"
+    pub context: &'static str,     // predicate: "Composer"
     pub keystrokes: &'static str,  // "secondary-shift-p"
     pub action: &'static str,      // "polls::Create"
     pub args: Option<&'static str> // JSON, for actions with arguments
@@ -446,13 +447,19 @@ core defaults, then module defaults, then the user keymap, and the user
 keymap wins. They are loaded with the fallible `KeyBinding::load`, which
 resolves `secondary-` per OS
 ([research/gpui.md §3](research/gpui.md#3-actions-keybindings-dispatch-tree-keymaps-v)).
-Each panel's element pushes an identifier `feature_<id>` into its key
-context for every module active in that panel's context. A fragment that
-names `feature_<id>` in its predicate therefore matches only where the
-module is active. Key contexts are the ones
+Fragments are installed for every compiled-in module whose user flag is
+on. Gating per account and per room happens through action availability,
+not through the key context: a panel registers a module's action
+handlers only where the module's gate is open for its context
+([Actions and palette entries](#actions-and-palette-entries)). Where a
+fragment's action has no handler on the dispatch path, GPUI tries the
+next matching binding or lets the key through to text input
+([ui-and-keyboard.md](ui-and-keyboard.md#feature-module-bindings)). A
+fragment's predicate uses the key contexts that
 [ui-and-keyboard.md](ui-and-keyboard.md) defines (`Workspace`,
 `RoomList`, `Timeline`, `Composer`, `ThreadPanel`, `ThreadList`,
-`SpaceBrowser`, ...). Status: **proposed**.
+`SpaceBrowser`, ...), and its action must be in the module's own
+namespace. Status: **proposed**.
 
 Module fragments must not collide with each other or with core defaults
 in the same context. A test loads every compiled module's fragments into
@@ -475,11 +482,17 @@ Rules. Status: **proposed**.
   `polls.`. The flag `features.<id>` is the only key outside that
   prefix. The key names in this document are illustrative;
   [configuration.md](configuration.md) fixes the naming convention.
-- The default `max_scope` is `room`. A setting that would leak data when
-  enabled, such as publishing location, timezone or presence-like state,
-  uses merge kind `tighten-only` with "off" as the safe end. A space
+- The default `max_scope` is `room`. A module setting that would leak
+  data when enabled, such as publishing location or joining a call, uses
+  merge kind `tighten-only` with "off" as the safe end. A space
   administrator's room binding can then never switch it on
-  ([configuration.md](configuration.md)).
+  ([configuration.md](configuration.md)). The rule covers a module's
+  flag and the keys under its `<id>.` prefix. Publishing the timezone is
+  not a module setting: the core key `privacy.profile.publish_timezone`
+  has max scope `account` and merge kind `replace`, as
+  [configuration.md](configuration.md#initial-registry-outline)
+  registers it, and whether the key is dropped so that `m.tz` is never
+  published is [Q68](open-questions.md#for-the-user).
 - A setting whose value lives in Matrix account data is declared with
   `storage = homeserver(...)`. It has no file layers, a file key for it
   gets a diagnostic, and it is read and written through `kyubi-matrix`
@@ -577,7 +590,9 @@ The work splits three ways:
   server's spec versions and `unstable_features` flags, the
   `/capabilities` response, the account's network policy, and the room's
   version and state. They convert them from ruma and matrix-sdk types
-  into plain core types.
+  into plain core types. For each third-party egress need they also
+  resolve the setting that switches it, which is the input
+  `kyubi-core::egress` needs ([Egress needs](#egress-needs)).
 - **`kyubi-core` evaluates the gate** for that context and returns a
   `Resolution`. Its proof states that `active` holds exactly when every
   check passes, and that the tier follows the order below.
@@ -585,11 +600,25 @@ The work splits three ways:
 ```rust
 // kyubi-feature-api: what a module declares
 pub struct Gate {
-    pub maturity: Maturity,               // sets the default of features.<id>
+    pub maturity: Maturity,               // default of features.<id>, unless the module must default off
     pub server: ServerRequirement,
     pub capability: Option<&'static str>, // "/capabilities" key, if any
     pub transport: TransportNeeds,        // HttpOnly | MediaOutsideHttp | Webview
+    pub egress: &'static [EgressNeed],    // every destination class and transport it reaches
     pub room: Option<RoomPredicate>,
+}
+
+pub struct EgressNeed {
+    pub destination: DestinationClass,
+    pub transport: Transport,             // Tcp | Udp, kyubi-core::egress's own enum
+    pub switch: Option<&'static str>,     // the setting that switches a ThirdParty path
+}
+
+pub enum DestinationClass {
+    Homeserver,       // the account's own homeserver
+    OtherHomeserver,  // another homeserver, reached through the account's homeserver
+    ThirdParty,       // any other host
+    OperatingSystem,  // the OS, or a program it starts, fetches on kyubi's behalf
 }
 
 pub enum ServerRequirement {
@@ -673,7 +702,8 @@ cheap either way.
 `features.<id>` is a boolean setting. Each module declares it with
 `kyubi-feature-api`'s `feature_flag!(<id>, maturity = …)` macro, which
 expands to a `#[derive(Setting)]` struct, so the flag is a typed setting
-like any other (D9). Its default comes from the module's `Maturity`:
+like any other (D9). Its default comes from the module's `Maturity`,
+except for the modules below the table, whose flags default to off:
 
 | Maturity | Meaning | Default of `features.<id>` |
 |---|---|---|
@@ -685,8 +715,11 @@ The flag resolves like any setting through the verified resolver, so it
 can differ per profile, account, space or room
 ([configuration.md](configuration.md#scopes)). Max scope is `room` and
 the merge kind is `replace`. Modules whose `Gate::transport` is not
-`HttpOnly`, or that publish data about the user (location, calls,
-timezone), use `tighten-only`.
+`HttpOnly`, or that publish data about the user (location, calls), use
+`tighten-only`. The timezone is published through a core setting with
+merge kind `replace`, not a module flag
+([Settings contributions](#settings-contributions);
+[Q68](open-questions.md#for-the-user)).
 
 A module that contacts any host other than the account's own homeserver
 is an exception to the maturity table. Its flag defaults to off whatever
@@ -696,6 +729,17 @@ merged says so ([Adding a module](#adding-a-module), step 4). Status:
 **decided** by D16. Its merge kind is `tighten-only`, so an untrusted
 layer such as an unpinned space can never turn it on. Status:
 **proposed**.
+
+`features.calls` is off by default whatever the calls module's maturity,
+on every network policy, including after MatrixRTC reaches a released
+spec version. Status: **decided** by D16, because a call reaches the SFU
+and TURN operators, who are third parties (inventory rows 16 and 17 in
+[privacy-and-security.md](privacy-and-security.md#the-inventory);
+[Modules that reach third parties](#modules-that-reach-third-parties)).
+On `tor` and `tor-external` accounts a derived policy value also pins it
+to `false` ([Server tier](#server-tier)). configuration.md registers it
+as `room`, `tighten-only`, ordered `false` ⊑ `true`
+([configuration.md](configuration.md#initial-registry-outline)).
 
 The spec advises clients to avoid unstable features in stable releases
 ([research/prior-art.md](research/prior-art.md#prior-art)). Which
@@ -744,14 +788,20 @@ disabled.
 **Network policy.** The account's network policy is part of the server
 tier, because it decides what the account's connection can carry. A
 module whose `transport` is `MediaOutsideHttp` or `Webview` resolves to
-inactive on accounts with policy `tor` or `tor-external`. Media in a
-WebRTC call does not travel over the SOCKS HTTP path, and a webview
-makes its own requests. Either would break D6's fail-closed rule
+inactive on accounts with policy `tor` or `tor-external`. The check is
+`transport_allowed(transport, policy)`, which GT-1 and GT-3 in
+[verification.md](verification.md#8-gate-evaluation) name: it is false
+exactly when `transport` is `MediaOutsideHttp` or `Webview` and `policy`
+is `tor` or `tor-external`, and true otherwise. Media in a WebRTC call
+does not travel over the SOCKS HTTP path, and a webview makes its own
+requests. Either would break D6's fail-closed rule
 ([privacy-and-security.md](privacy-and-security.md#tor)). A module that
 only makes HTTP requests to a third party, such as a map-tile or GIF
 fetch, is not blocked by this check. Its requests go over the account's
 SOCKS path like any other, with their own isolation token, as D16's
-review requires.
+review requires. The route each request takes is decided per request by
+`kyubi-core::egress` from the module's [egress needs](#egress-needs),
+not by the gate.
 
 Calls are blocked on Tor accounts twice, and both mechanisms are in the
 [glossary](architecture.md#glossary). The server check above applies to
@@ -801,6 +851,78 @@ from those facts. Examples:
 
 `kyubi-ui` asks the core to re-evaluate the room tier when the room's
 state changes: create, power levels, encryption, join rules, tombstone.
+
+### Egress needs
+
+Status: **proposed**, carrying out D16 for modules.
+
+`Gate::egress` lists, as data, every destination class and transport the
+module's requests reach, the account's own homeserver included. It is
+the module's declaration for
+[the egress decision](privacy-and-security.md#the-egress-decision) in
+`kyubi-core::egress`, which the third-party egress review asks for
+(review item 6 in
+[privacy-and-security.md](privacy-and-security.md#third-party-egress-review)).
+The gate does not decide egress: `resolve` does not read the list, so
+the four checks and GT-1 to GT-7 in
+[verification.md](verification.md#8-gate-evaluation) are unchanged. When
+the module needs a permit, its shell code passes one declared entry to
+the decision:
+
+- `destination` and `transport` become the decision's destination class
+  and transport (`Destination` and `Transport` in
+  [verification.md](verification.md#the-egress-route)). Its other inputs
+  are the account's network policy, the settings in force, and the
+  stage, which for a module is always the running account, because a
+  module is active only for an account that exists.
+- `switch` names the setting that turns a `ThirdParty` path on, and is
+  `None` for every other class. It is the module's flag
+  (`features.gifs`) or a key under its `<id>.` prefix
+  (`location.map_tiles`), as configuration.md's naming convention says
+  ([configuration.md](configuration.md#initial-registry-outline)). The
+  shell resolves it for the context and passes it as `third_party_on`,
+  so EG-3 tests the path's own switch, not only the module's flag.
+- Requests through the account's client, to its homeserver and to other
+  homeservers through it, are covered by that client's permit. Every
+  other entry that `kyubi-net` carries gets a permit of its own, which
+  over Tor names a per-destination isolation slot (EG-4).
+- An entry for traffic that does not go through `kyubi-net`, such as
+  libwebrtc's media sockets (inventory row 17) or a webview (rows 18 and
+  21), is not put to the egress decision, which governs only
+  `kyubi-net`'s connections
+  ([privacy-and-security.md](privacy-and-security.md#the-egress-decision)).
+  It is declared so that the gate, the review and the inventory see it,
+  and it follows its inventory row's own rule. On `tor` and
+  `tor-external` accounts the gate's network-policy check is what keeps
+  such traffic from starting.
+
+Examples, taken from the inventory in
+[privacy-and-security.md](privacy-and-security.md#the-inventory):
+
+| Module | `egress` entries | `transport` |
+|---|---|---|
+| `polls` | (`Homeserver`, `Tcp`) | `HttpOnly` |
+| `location` | (`Homeserver`, `Tcp`); (`ThirdParty`, `Tcp`, switch `location.map_tiles`) for the map style and tiles, row 13 | `HttpOnly` |
+| `calls` | (`Homeserver`, `Tcp`) for RTC transport discovery, row 1; (`ThirdParty`, `Tcp`, switch `features.calls`) for LiveKit signalling, row 16, and TURN over TCP, row 17; (`ThirdParty`, `Udp`, switch `features.calls`) for media through the SFU and TURN, row 17 | `MediaOutsideHttp` |
+| `moderation` | (`Homeserver`, `Tcp`); (`ThirdParty`, `Tcp`) for policy-server discovery, row 14, with the switch the module's egress review assigns | `HttpOnly` |
+
+Row 14 is a third party, not another homeserver, for the reason given
+[below](#modules-that-reach-third-parties).
+
+Rules for the declaration, checked at startup by the same `kyubi-core`
+registry check that finds duplicates:
+
+- Every `ThirdParty` entry names a switch, and no other entry does.
+- A module with a `Udp` entry declares a `transport` other than
+  `HttpOnly`, so the gate keeps it inactive on `tor` and `tor-external`
+  accounts (GT-3). EG-2 refuses UDP for those policies only on
+  `kyubi-net`'s path, and libwebrtc's UDP never reaches that path.
+- A module whose transport is `Webview` cannot list its destinations,
+  because a webview opens its own connections. It declares
+  (`ThirdParty`, `Tcp`) and (`ThirdParty`, `Udp`) under its flag, which
+  says only that it reaches third parties. No webview exists (inventory
+  rows 18 and 21).
+- A module asks for permits only for entries it declared.
 
 ### How the tier selects identifiers
 
@@ -999,11 +1121,13 @@ This is the checklist an implementer follows. It assumes a new MSC
 
 3. **Gate.** Fill in `Gate`: maturity, `ServerRequirement` (spec
    version, the `.stable` flag, the unstable flag; or `ClientOnly`),
-   capability, transport needs and room predicate. The gate is declared
-   as data and holds no code. `kyubi-core` evaluates it with `resolve`
-   for every context (D15), and the module never decides for itself
-   whether it is active: it registers handlers, renderers and services
-   only where the core's `Resolution` says it is. Record each
+   capability, transport needs, egress needs (every destination class
+   and transport, with the switch of each third-party path;
+   [Egress needs](#egress-needs)) and room predicate. The gate is
+   declared as data and holds no code. `kyubi-core` evaluates it with
+   `resolve` for every context (D15), and the module never decides for
+   itself whether it is active: it registers handlers, renderers and
+   services only where the core's `Resolution` says it is. Record each
    identifier's source: the MSC file at a commit, or the spec section.
    If the room predicate needs a fact `RoomFacts` lacks, add the fact
    and its conversion rather than a module-side check.
@@ -1020,8 +1144,9 @@ This is the checklist an implementer follows. It assumes a new MSC
      ([Flag tier](#flag-tier), which also makes it `tighten-only`);
    - every request goes through `kyubi-net` under the account's network
      policy, on the route `kyubi-core`'s egress decision chooses from
-     the network policy, destination class, transport (TCP or UDP) and
-     the settings in force;
+     the network policy, destination class, transport (TCP or UDP), the
+     settings in force and the stage, with the destination class and
+     transport taken from an entry in `Gate::egress`;
    - over Tor, each request gets its own isolation token;
    - the module states what the third party learns, including the real
      address behind a VPN or Tor (WebRTC ICE candidates, IPv6, DNS,
@@ -1066,15 +1191,16 @@ This is the checklist an implementer follows. It assumes a new MSC
    comments, register palette entries, and register handlers only where
    the module is active.
 
-9. **Bindings.** Add default key binding fragments whose predicates
-   include `feature_foo`. Prefer leaving a binding out to taking a key a
-   core view uses.
+9. **Bindings.** Add default key binding fragments for actions in the
+   `foo` namespace, with predicates over the existing key contexts. They
+   take effect only where step 8 registered a handler. Prefer leaving a
+   binding out to taking a key a core view uses.
 
 10. **Settings.** Declare `features.foo` through the flag macro with the
     right maturity, and the module's own settings under `foo.` with
     `#[derive(Setting)]`. Give each a description, max scope and merge
-    kind. Use `tighten-only` for anything that publishes data. A module
-    that passed step 4 declares its flag off by default.
+    kind. Use `tighten-only` for any module setting that publishes data.
+    A module that passed step 4 declares its flag off by default.
 
 11. **Composer.** Add slash commands, if any.
 
@@ -1090,7 +1216,9 @@ This is the checklist an implementer follows. It assumes a new MSC
     - Egress, for a module that passed step 4: under a `tor` or
       `tor-external` policy no request leaves outside the SOCKS path and
       no UDP socket opens. With the flag at its default, the module
-      makes no request at all.
+      makes no request at all. Every request the test records matches an
+      entry in the module's `Gate::egress`, and every `ThirdParty` entry
+      with its switch off makes none.
     - Server tiers: a `#[tokio::test]` per tier against matrix-sdk's
       `MatrixMockServer` (feature `testing`), whose `mock_versions()`
       endpoint takes `.with_versions(..)` and `.with_feature(..)`
@@ -1175,9 +1303,22 @@ is hosted in `kyubi-ui`, because it is a timeline plus a composer, and
 the threads module's gate enables it
 ([Shape of a feature module](#shape-of-a-feature-module)). Its context
 is (account, room) plus the thread root, and it is built on
-`TimelineFocus::Thread { thread_id }`. It opens in a split beside the
-room timeline by default (`threads.open_in`: `split` / `tab` /
-`replace`). It is an ordinary layout-tree panel
+`TimelineFocus::Thread { thread_id }`. Where it opens follows the
+timeline's *thread place*, the target link that D17's "threads open
+beside their timeline and reuse that place" gives every timeline
+([glossary](architecture.md#glossary);
+[ui-and-keyboard.md](ui-and-keyboard.md#threads-beside-their-timeline)
+has the rules). `threads.open_in` (max scope `profile`, merge kind
+`replace`) takes one of two values:
+
+- `split`, the default: with no thread place yet, the thread opens in a
+  new tab group beside the timeline's tab group, and that group becomes
+  the thread place, which later threads from the timeline reuse.
+- `tab`: the thread opens as a tab in the timeline's own tab group, and
+  no thread place is set, because a target link never names its source's
+  own tab group.
+
+It is an ordinary layout-tree panel
 ([D8](architecture.md#decision-records)), so it can be moved, tabbed or
 closed by keyboard like any other. Its composer sends with an `m.thread`
 relation and the reply fallback the spec requires for unthreaded
@@ -1250,8 +1391,10 @@ subscription UI is hidden. kyubi then treats threads the user started or
 replied in as subscribed, for local badges only. That rule is part of
 the same core decision.
 
-**Settings.** Illustrative names: `features.threads`, `threads.open_in`,
-`threads.subscriptions`, `threads.notify` (`subscribed` / `all` /
+**Settings.** Illustrative names: `features.threads`, `threads.open_in`
+(`split` / `tab`, max scope profile, as
+[configuration.md](configuration.md#initial-registry-outline) registers
+it), `threads.subscriptions`, `threads.notify` (`subscribed` / `all` /
 `mentions`, max scope room).
 
 ## Spaces
@@ -1291,16 +1434,18 @@ room), and whether each local account has joined. Actions:
   children to leave too.
 
 **Room list filtering across accounts.** The room list merges all
-accounts' rooms ([accounts-and-crypto.md](accounts-and-crypto.md)). A
-space bar above it lists top-level spaces, merged across accounts by
-room ID. A space joined by two accounts appears once, with both account
-markers. Selecting a space filters the merged room list. For each
-account, the filter is an identifiers filter built from that account's
+accounts' rooms ([accounts-and-crypto.md](accounts-and-crypto.md)). The
+space list, which the default layout stacks above the room list in the
+left dock, lists top-level spaces, merged across accounts by room ID. A
+space joined by two accounts appears once, with both account markers.
+Selecting a space filters the room lists the space list is filter-linked
+to ([D17](architecture.md#decision-records)). For each account, the
+filter is an identifiers filter built from that account's
 `SpaceFilter.descendants`, applied to that account's `RoomListService`
-list. The merged list is the union. Each row keeps its account marker,
-so the user always sees which account a row belongs to. Whether a room
-two accounts share is one row or two is
-[Q16](open-questions.md#for-the-user). The space bar's merge by room ID
+list. The merged list is the union. Each entry keeps its account marker,
+so the user always sees which account an entry belongs to. Whether a
+room two accounts share is one entry or two is
+[Q16](open-questions.md#for-the-user). The space list's merge by room ID
 and the union of filtered lists are `kyubi-core` functions over each
 account's room and space IDs (D15); the module reads the SDK's lists and
 applies the result. `SpaceFilter` covers the first two levels of the
@@ -1386,8 +1531,8 @@ with what each one reveals and how each network policy routes it.
 | 3489 (+3488) | Live location | In review | `m.beacon_info`, `m.beacon` / `org.matrix.msc3672.beacon_info`, `org.matrix.msc3672.beacon`, `org.matrix.msc3488.*` keys | `Room::start_live_location_share`, `stop_live_location_share`, `send_location_beacon`, `live_locations_observer`; `MsgLikeKind::LiveLocation` | `location` | later | Experimental, off by default, `tighten-only`. Coordinates shown as text; map tiles only on click, after the egress review ([third parties](#modules-that-reach-third-parties)) |
 | 4140 | Delayed events | Merged, unreleased | `m.delayed_events` capability / flag `org.matrix.msc4140` (+`.stable`), `…/unstable/org.matrix.msc4140/…` | `SendRawMessageLikeEvent::into_delayed`, `SendRawStateEvent::into_delayed`, `Client::update_delayed_event` | `calls` (infra); `scheduled_send` | later | Capability checked per account |
 | 4354 | Sticky events | Merged, unreleased | ruma `StickyObject { duration_ms }`, max 1 h (research records `sticky_duration_ms`; wire key unchecked) / flag `org.matrix.msc4354` | `with_sticky_duration`, `Client::supports_sticky_events` (feature `unstable-msc4354`) | `calls` (infra) | later | |
-| 4143, 4195, 4075 | MatrixRTC, LiveKit, RTC notifications | 4143 spec PR in review; 4195 FCP done; 4075 in review | `m.rtc.slot`, `m.rtc.member`, `m.rtc.encryption_key`, `/v1/rtc/transports`, `m.rtc.notification` / `org.matrix.msc4143.rtc.*`, `io.element.call.encryption_keys`, flags `org.matrix.msc4143`(`.stable`), `org.matrix.msc4195.stable` | `Client::fetch_rtc_transports`, `rtc_livekit_get_token`, `rtc_livekit_delegate_delayed_leave`, `Room::make_decline_call_event`, `TimelineItemContent::RtcNotification` (feature `experimental-widgets` for the widget path) | `calls` | later | **Disabled for `tor` and `tor-external` accounts** (transport `MediaOutsideHttp`, and a derived policy value pins `features.calls = false`). Elsewhere off by default and relay-only once tested ([Q77](open-questions.md#settled-by-a-test-or-prototype)); passes the egress review ([third parties](#modules-that-reach-third-parties)). ruma-events 0.36 has no `m.rtc.member` type, so the module defines its own ([Q65](open-questions.md#waiting-on-upstream)). Offering calls on `proxy` accounts is [Q19](open-questions.md#for-the-user) |
-| 4133 (+4175) | Extended profiles, timezone | v1.16 | `m.profile_fields` capability, field `m.tz` / `uk.tcpip.msc4133` | `Account::fetch_profile_field_of`, `set_profile_field`, `delete_profile_field`; `HomeserverCapabilities::extended_profile_fields` | `profiles` | later | Profile fields are public. kyubi never sets `m.tz` by default (R5); publishing is `tighten-only` |
+| 4143, 4195, 4075 | MatrixRTC, LiveKit, RTC notifications | 4143 spec PR in review; 4195 FCP done; 4075 in review | `m.rtc.slot`, `m.rtc.member`, `m.rtc.encryption_key`, `/v1/rtc/transports`, `m.rtc.notification` / `org.matrix.msc4143.rtc.*`, `io.element.call.encryption_keys`, flags `org.matrix.msc4143`(`.stable`), `org.matrix.msc4195.stable` | `Client::fetch_rtc_transports`, `rtc_livekit_get_token`, `rtc_livekit_delegate_delayed_leave`, `Room::make_decline_call_event`, `TimelineItemContent::RtcNotification` (feature `experimental-widgets` for the widget path) | `calls` | later | **Disabled for `tor` and `tor-external` accounts** (transport `MediaOutsideHttp`, and a derived policy value pins `features.calls = false`). Elsewhere `features.calls` is off by default whatever the module's maturity ([Flag tier](#flag-tier)), and ICE is relay-only once tested ([Q77](open-questions.md#settled-by-a-test-or-prototype)); passes the egress review ([third parties](#modules-that-reach-third-parties)). ruma-events 0.36 has no `m.rtc.member` type, so the module defines its own ([Q65](open-questions.md#waiting-on-upstream)). Offering calls on `proxy` accounts is [Q19](open-questions.md#for-the-user) |
+| 4133 (+4175) | Extended profiles, timezone | v1.16 | `m.profile_fields` capability, field `m.tz` / `uk.tcpip.msc4133` | `Account::fetch_profile_field_of`, `set_profile_field`, `delete_profile_field`; `HomeserverCapabilities::extended_profile_fields` | `profiles` | later | Profile fields are public. kyubi never sets `m.tz` by default (R5). Publishing it is opt-in through the core setting `privacy.profile.publish_timezone` (account scope, `replace`); whether that becomes a fixed "never" is [Q68](open-questions.md#for-the-user) |
 | 4153 | Invisible crypto | v1.18 (recommendation) | none / none | `CollectStrategy::IdentityBasedStrategy`, `TrustRequirement::CrossSignedOrLegacy` | core | core | SDK defaults are not strict; [accounts-and-crypto.md](accounts-and-crypto.md) |
 | 4268 | Key history sharing on invite | v1.19 | `m.room_key_bundle`, `shared_history` / `io.element.msc4268.room_key_bundle`, `org.matrix.msc3061.shared_history` | `with_enable_share_history_on_invite` (default on), `Room::invite_user_by_id` | core | core | [D12](architecture.md#decision-records), [Q15](open-questions.md#waiting-on-upstream) |
 | 4289, 4291, 4297 | Room version 12 | v1.16 (default version) | room version `12` / `org.matrix.hydra.11` | ruma `RoomVersionId::V12`, `RoomVersionRules` | core | core | See [below](#room-version-12-consequences) |
@@ -1396,7 +1541,7 @@ with what each one reveals and how each network policy routes it.
 | 4380 | Invite blocking | v1.18 | `m.invite_permission_config` / `org.matrix.msc4380.invite_permission_config`, flag `org.matrix.msc4380` | `Account::set_invite_permission_config`, `fetch_`, `get_`, `observe_invite_permission_config` | core | core | An account setting ([privacy-and-security.md](privacy-and-security.md)) |
 | 4278 | Media preview config | Merged, unreleased | `m.media_preview_config` / `io.element.msc4278.media_preview_config` | `Account::observe_media_preview_config`, `set_media_previews_display_policy`, `set_invite_avatars_display_policy` | core | core | Homeserver-stored settings `privacy.media.homeserver_previews` and `privacy.media.homeserver_invite_avatars`, with no file layers; they limit `privacy.media.autoload` ([configuration.md](configuration.md#mmedia_preview_config)) |
 | 3480 | Private device names | In review | not checked | none | none | not planned | D7's neutral names cover the risk now. Revisit when merged |
-| 3814 | Dehydrated devices | WIP | not checked; ruma `unstable-msc3814` | `Encryption::dehydrated_devices()`: `create`, `rehydrate`, `start`, `delete` | core | later | SDK default name "Dehydrated device" is neutral |
+| 3814 | Dehydrated devices | WIP | not checked; ruma `unstable-msc3814` | `Encryption::dehydrated_devices()`: `create`, `rehydrate`, `start`, `delete` | core | later | Kyubi skips `start()`, whose devices get the SDK's constant name "Dehydrated device", and calls `create` with the account's D7 device name ([accounts-and-crypto.md](accounts-and-crypto.md#dehydrated-devices)) |
 
 Sources for SDK cells checked in source: `Room` methods in
 [room/mod.rs](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/room/mod.rs),
@@ -1428,16 +1573,18 @@ is the source for the table's facts unless a cell says otherwise.
 | URL previews fetched by the client (`privacy.url_previews.client_fetch`, a core setting) | The linked site, and an oEmbed provider if one is used: IP or Tor exit, the full URL, and when it was fetched | SOCKS, a fresh isolation token per destination | through the proxy | direct | Off. If built, a fetch happens only when the sender asks for a preview in the composer, and the result is bundled into the event (MSC4095), so recipients never fetch. Never on receive | not in the first release |
 | GIF search (no module or MSC yet) | The GIF provider: the query, IP or exit, view and send timing, and an app key every kyubi user would share. Tenor stopped accepting new API clients in January 2026; Giphy asks clients to report each view, click and send with a per-user ID (search snippet only) | SOCKS, a token per destination | through the proxy | direct | Off. Searches only on explicit input; the chosen GIF is re-uploaded as `mxc://`, so recipients never contact the provider. A media proxy on the homeserver is preferred to a direct provider | later |
 | Map tiles for `location` | The tile server named by the homeserver's `m.tile_server` well-known (`map_style_url`), and any host its style names: the shown location to within tens of metres at high zoom, and IP or exit | SOCKS, a token per request | through the proxy | direct | Off. Coordinates show as text; "Show map" fetches tiles only on click, and only from `m.tile_server`, never from a key built into kyubi (`Client::tile_server()` in matrix-sdk 0.20) | later |
-| `calls` (MatrixRTC with LiveKit) | The SFU and TURN operators, who may belong to another user's homeserver: the real IP, the call's JWT identity, host candidates (LAN and IPv6 addresses) unless ICE is relay-only, and LiveKit's OS, OS version and device-model fields unless they are removed ([Q80](open-questions.md#waiting-on-upstream)) | inactive: transport `MediaOutsideHttp`, and the derived policy value `features.calls = false` | off by default; enabling shows that WebRTC media bypasses the proxy ([Q19](open-questions.md#for-the-user)) | off by default; LiveKit's signalling and HTTP transports are replaced with `kyubi-net` ones; the SFU's server is named before joining | Off. Relay-only ICE (`ice_transport_type` `Relay`) on `proxy` and `direct` accounts, once a test shows it works against LiveKit's built-in TURN and settles what it still exposes under split tunnelling ([Q77](open-questions.md#settled-by-a-test-or-prototype)) | later |
-| Widgets and integration managers | An integration manager receives an OpenID token and so learns the MXID; a webview has its own network stack, DNS, WebRTC and cookies | inactive: transport `Webview` | not loaded | not loaded | Never loaded in the first release, and no module exists. Widget state renders as a notice that names the widget type and loads nothing ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)) | not planned |
+| `calls` (MatrixRTC with LiveKit) | The SFU and TURN operators, who may belong to another user's homeserver: the real IP, the call's JWT identity, host candidates (LAN and IPv6 addresses) unless ICE is relay-only, and LiveKit's OS, OS version and device-model fields unless they are removed ([Q80](open-questions.md#waiting-on-upstream)) | inactive: transport `MediaOutsideHttp`, and the derived policy value `features.calls = false` | off by default; enabling shows that WebRTC media bypasses the proxy ([Q19](open-questions.md#for-the-user)) | off by default; LiveKit's signalling and HTTP transports are replaced with `kyubi-net` ones; the SFU's server is named before joining | `features.calls` off, whatever the module's maturity. Relay-only ICE (`ice_transport_type` `Relay`) on `proxy` and `direct` accounts, once a test shows it works against LiveKit's built-in TURN and settles what it still exposes under split tunnelling ([Q77](open-questions.md#settled-by-a-test-or-prototype)) | later |
+| Widgets and integration managers | An integration manager receives an OpenID token and so learns the MXID; a webview has its own network stack, DNS, WebRTC and cookies | inactive: transport `Webview` | not loaded | not loaded | Never loaded in the first release, and no module exists. A future module would be switched by `features.widgets` and `features.integration_manager`, each off by default and `tighten-only`, like every switch of a third-party path. Widget state renders as a notice that names the widget type and loads nothing ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)) | not planned |
 
 Three paths that look similar reach no third party and are not in the
 table: homeserver-made previews through `/preview_url`
 (`privacy.url_previews.server`, never requested in encrypted rooms),
 rendering previews the sender bundled, and authenticated media, which
 the homeserver fetches. One path outside the table does need the review:
-the `moderation` module's policy-server well-known lookup reaches
-another homeserver rather than the account's own.
+the `moderation` module's policy-server well-known lookup. The policy
+server is usually run by another homeserver, but kyubi contacts it
+directly rather than through the account's homeserver, so inventory row
+14 classes it as a third party ([Egress needs](#egress-needs)).
 
 Relay-only ICE limits what a call reveals but does not make it
 anonymous. With an SFU, candidates go to the SFU rather than to peers,

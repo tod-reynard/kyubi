@@ -211,21 +211,21 @@ its condition hold ([the initial set](#the-initial-set)).
 ### account
 
 - **For.** Behaviour of one local account: presence, the account's
-  marker colour (`accounts.marker_color`), notification defaults for its
-  rooms.
+  marker colour and tag (`accounts.marker_color`,
+  `accounts.marker_tag`), notification defaults for its rooms.
 
 - **Stored.** The top level of `<config>/accounts/<acct-id>/settings.*`.
   The directory carries the random `acct-id`, never the MXID.
 
 - **Not settings.** `<data>/accounts.json`, the account registry, holds
-  only each account's identity (its `label` and marker `tag`), its
-  homeserver, its [network policy](architecture.md#glossary) and that
-  policy's fields, its `order`, and whether it is `enabled`. These must
-  be known before the account starts and before any settings file is
-  trusted, so no scope file can set them. Whether an account starts at
-  launch is its `enabled` flag; there is no setting for it. The marker
-  colour is presentation, needed only once the account is shown, so it
-  is a setting (proposed). The registry's fields are listed in
+  only each account's identity (its `label`), its homeserver, its
+  [network policy](architecture.md#glossary) and that policy's fields,
+  its `order`, and whether it is `enabled`. These must be known before
+  the account starts and before any settings file is trusted, so no
+  scope file can set them. Whether an account starts at launch is its
+  `enabled` flag; there is no setting for it. The marker colour and tag
+  are presentation, needed only once the account is shown, so they are
+  settings (proposed). The registry's fields are listed in
   [accounts-and-crypto.md](accounts-and-crypto.md#the-account-registry-and-acct-ids).
 
 - **Example (JSONC).**
@@ -990,11 +990,14 @@ now. For `network.*`, `privacy.*`, `notifications.*`, `appearance.*`,
 define, under the canonical names those documents use. Some keys are
 named here first and the sibling documents are to adopt them:
 
-- `features.gifs` and `location.map_tiles`, reserved for
+- `features.gifs`, `features.widgets`, `features.integration_manager`
+  and `location.map_tiles`, reserved for
   [third-party egress](#third-party-egress-keys) paths that are not in
-  the first release;
+  the first release. A module's switch is its `features.<id>` flag (see
+  the naming convention below), so the widget and integration-manager
+  switches are flags;
 - `accounts.marker_color`, which replaces a `color` field in the
-  registry;
+  registry, and its `auto` default;
 - the value type of `key_share.link_acknowledged`.
 
 The other groups show examples only. `features.*` follows the module IDs
@@ -1009,6 +1012,7 @@ security-ordered, with the safe end first.
 | `keymap.preset` | `vim-like`, `standard` | application | replace | the default keymap's preset; which one is the default is [Q17](open-questions.md#for-the-user) |
 | `keyboard.which_key_delay` | milliseconds, bounded, default 300 | profile | replace | kyubi's overlay delay, not GPUI's fixed chord timeout |
 | `keyboard.hint_alphabet` | string of hint characters, default `asdfghjkl` | profile | replace | |
+| `keyboard.focus_enters_docks` | **`true`**, `false` | profile | replace | whether a directional focus move that finds no tab group in its own region crosses into the adjacent one (the centre to the dock on that side, a dock to the centre); `false` keeps focus at the region's edge, and docks are then reached by their own keys ([ui-and-keyboard.md](ui-and-keyboard.md#directional-focus), [D17](architecture.md#decision-records)). `kyubi-core`'s `focus_move` takes the resolved value as its `enters_docks` input ([verification.md](verification.md)) |
 | `ui.focus_composer_on_open` | **`true`**, `false` | profile | replace | |
 | `network.require_tor` | **`false`**, `true` | application | tighten-only | ordered `true` ⊑ `false`; the "Tor for all" switch. A [derived policy value](#derived-policy-values) pins `true` on Tails and Whonix |
 | `network.default_policy` | **`direct`**, `tor`, `tor-external`, `proxy` | application | replace | preselected at onboarding, except on Tails and Whonix, where onboarding preselects `tor-external` |
@@ -1021,22 +1025,21 @@ security-ordered, with the safe end first.
 | `privacy.url_previews.server` | **`false`**, `true` | room | replace | ordered; never requested in encrypted rooms |
 | `privacy.url_previews.client_fetch` | **`false`**, `true` | account | tighten-only | ordered; restricted; tag `third-party`; not in the first release. Fetches only when the sender asks for a preview in the composer, and the result is bundled with the message, so recipients never fetch |
 | `privacy.url_previews.render_bundled` | **`true`**, `false` | room | replace | images follow `privacy.media.autoload` |
-| `privacy.attachments.strip` | **`true`**, `false` | room | replace | ordered `true` ⊑ `false`; re-encode images, apply orientation, convert to sRGB |
+| `privacy.attachments.strip` | **`true`**, `false` | room | replace | ordered `true` ⊑ `false`; re-encode images, apply orientation, convert to sRGB. `kyubi-media` does the byte work, and `kyubi-core` decides from its inventory whether the file may be sent ([privacy-and-security.md](privacy-and-security.md#core-and-shell)) |
 | `privacy.attachments.original_quality` | **`false`**, `true` | room | replace | ordered; `true` uses the segment allow-list, never the raw bytes |
 | `privacy.attachments.keep_filenames` | **`false`**, `true` | room | replace | ordered; `false` sends a name `kyubi-core` generates from the processed type, such as `image.jpg` |
 | `privacy.attachments.unstrippable` | `refuse`, **`ask`** | room | tighten-only | ordered `refuse` ⊑ `ask`; what happens to a file whose metadata kyubi cannot remove |
 | `privacy.attachments.review` | **`always`**, `when-unclean` | application | replace | when the pre-send review panel appears |
 | `privacy.attachments.max_dimension` | pixels, bounded, default 2048 | application | replace | long-edge cap when re-encoding |
-| `privacy.attachments.ffmpeg_path` | path, default none | application | replace | restricted; never used for `tor` and `tor-external` accounts |
+| `privacy.attachments.ffmpeg_path` | path, default none | application | replace | restricted; never used for `tor` and `tor-external` accounts until a test shows ffmpeg's whitelists stop all network access ([Q107](open-questions.md#settled-by-a-test-or-prototype)). ffmpeg needs its own egress inventory row before it ships |
 | `privacy.media.autoload` | `never`, **`joined`**, `all` | room | replace | ordered; also limited by `m.media_preview_config` |
 | `privacy.receipts.public` | **`false`**, `true` | room | replace | ordered |
 | `privacy.typing.send` | **`false`**, `true` | room | replace | ordered |
 | `privacy.presence.publish` | **`false`**, `true` | account | replace | ordered; effect account |
-| `privacy.profile.publish_timezone` | **`false`**, `true` | account | replace | effect account, since one publish acts on the account whatever window asks. Opts in to publishing the `m.tz` profile field, filled only from a value the user enters; kyubi never reads the OS timezone. Whether to drop the setting and never publish `m.tz` is [Q68](open-questions.md#for-the-user) |
+| `privacy.profile.publish_timezone` | **`false`**, `true` | account | replace | ordered; effect account, since one publish acts on the account whatever window asks. Opts in to publishing the `m.tz` profile field, filled only from a value the user enters; kyubi never reads the OS timezone. `replace`, like `privacy.presence.publish`, so one account can opt in under an application-wide `false`. With max scope `account` no space or condition block can reach it, and the safety order would clamp an untrusted layer anyway. Whether to drop the setting and never publish `m.tz` is [Q68](open-questions.md#for-the-user); the merge kind holds until it is answered |
 | `privacy.identity_server.url` | URL, default none | account | replace | |
 | `privacy.at_rest.key_storage` | **`keyring`**, `passphrase` | application | replace | `keyring` falls back to a passphrase where no keyring exists (D14) |
-| `privacy.logs.to_file` | **`false`**, `true` | application | replace | |
-| `privacy.logs.redact` | **`true`**, `false` | application | replace | |
+| `privacy.logs.to_file` | **`false`**, `true` | application | replace | [D22](architecture.md#decision-records): with `false`, logs stay in the in-memory ring buffer; with `true`, they are also written to `<cache>/logs/`, one file per `acct-id` plus one for the application ([privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)). D22 fixes the file format as JSON Lines, which `kyubi logs` reads, so there is no format setting. No document designs log retention yet, so no retention key is registered. No setting turns the redactor off, because D22 passes every value through it; the earlier `privacy.logs.redact` is dropped (proposed). Where the level filter comes from is [Q27](open-questions.md#for-the-user), so no filter key is registered |
 | `privacy.screen_capture.exclude` | **`false`**, `true` | profile | replace | `true` in the built-in `private` profile |
 | `privacy.clipboard.mark_messages` | **`false`**, `true` | room | replace | ordered `true` ⊑ `false`; secrets are always marked |
 | `privacy.clipboard.secret_clear_secs` | seconds, bounded, default 45 | application | replace | |
@@ -1057,7 +1060,8 @@ security-ordered, with the safe end first.
 | `composer.confirm_send` | **`never`**, `first-in-session`, `always` | room | replace | |
 | `composer.spellcheck.languages` | set of language tags | room | union | |
 | `composer.aliases` | map: alias to command | account | deep-merge | |
-| `accounts.marker_color` | **`auto`**, or a palette colour name | account | replace | the marker's colour on panels, tabs and composers. `auto` takes the next palette colour by the account's registry `order`, a `kyubi-core` choice; the palette is [accounts-and-crypto.md](accounts-and-crypto.md#account-markers)'s. Whether an account starts at launch is the registry's `enabled` flag, not a setting |
+| `accounts.marker_color` | **`auto`**, or a palette colour name | account | replace | the marker's colour on panels, tabs and composers; the palette is [accounts-and-crypto.md](accounts-and-crypto.md#account-markers)'s. `auto` is a `kyubi-core` palette assignment (proposed): the account at position *i* in the registry's `order` (counting from 0) gets palette colour *i* mod *n*, for a palette of *n* colours (8 in that palette). Its only inputs are the registry order and the palette. Among accounts left on `auto`, two next to each other in the order differ in colour, and each has its own colour while there are no more accounts than colours; an explicitly chosen colour may still match an `auto` one. Whether an account starts at launch is the registry's `enabled` flag, not a setting |
+| `accounts.marker_tag` | text of up to 3 characters, default empty | account | replace | the marker's short tag, shown beside the colour so colour is never the only signal. Empty shows the `label` instead ([accounts-and-crypto.md](accounts-and-crypto.md#account-markers)) |
 | `accounts.settings_sync` | **`false`**, `true` | account | replace | restricted; never synced itself |
 | `accounts.store_profile` | **`low-memory`**, `default` | application | replace | |
 | `accounts.cross_verify` | list of `acct-id` pairs, default empty | application | replace | |
@@ -1069,13 +1073,15 @@ security-ordered, with the safe end first.
 | `key_share.allowed` | **`false`**, `true` | application | tighten-only | ordered; D12 master switch, so policy can forbid key sharing |
 | `key_share.share_with` | set of target `acct-id`s, default empty | room | replace | ordered `subset`; `nonempty_scopes = [space, room]`, so a non-empty value counts only in a space or room table ([worked example 6](#the-resolution-fold)); per-room grants of [accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts) |
 | `key_share.link_acknowledged` | set of target `acct-id`s, default empty | account | replace | ordered `subset`; `nonempty_scopes = [account]`; restricted; effect account. Set in the source account's file: a target in the set has the pair's linkability acknowledgement (rule 6 of [accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)). The set is the same information as a `true` or `false` per target |
-| `features.<id>` | bool, default from the module's maturity | room | replace, or tighten-only for modules that publish data about the user | the gate's *flag* check |
+| `features.<id>` | bool, default from the module's maturity | room | replace, or tighten-only for modules that publish data about the user | the gate's *flag* check. A module that contacts any host other than the account's own homeserver has its flag off whatever its maturity, because the first requirement of [D16](architecture.md#decision-records)'s third-party egress review is "off by default" (decided); such a flag is `tighten-only` (proposed, [features-and-mscs.md](features-and-mscs.md#flag-tier)) |
 | `features.threads` | **`true`**, `false` | room | replace | the threads module's flag |
 | `features.polls` | bool | room | replace | |
-| `features.calls` | **`false`**, `true` | room | tighten-only | ordered `false` ⊑ `true`; restricted; tag `third-party`. A [derived policy value](#derived-policy-values) pins `false` for `tor` and `tor-external` accounts. Calls on `proxy` accounts are [Q19](open-questions.md#for-the-user) |
+| `features.calls` | **`false`**, `true` | room | tighten-only | ordered `false` ⊑ `true`; restricted; tag `third-party`. Off whatever the calls module's maturity, by [D16](architecture.md#decision-records)'s review rule (see `features.<id>`). A [derived policy value](#derived-policy-values) pins `false` for `tor` and `tor-external` accounts. Calls on `proxy` accounts are [Q19](open-questions.md#for-the-user) |
 | `features.gifs` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release |
+| `features.widgets` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release, and no module is planned. A widget runs in a webview with its own network stack, and kyubi embeds none ([features-and-mscs.md](features-and-mscs.md#modules-that-reach-third-parties)) |
+| `features.integration_manager` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release, and no module is planned. An integration manager receives an OpenID token and so learns the MXID. Its address would be the module's own key `integration_manager.url`, default none ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)) |
 | `location.map_tiles` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release. Loads a map on click only, from the homeserver's `m.tile_server` |
-| `threads.open_in` | `split`, `tab` | profile | replace | a module's own setting, under its `<id>.` prefix |
+| `threads.open_in` | **`split`**, `tab` | profile | replace | a module's own setting, under its `<id>.` prefix. `split` opens a thread in its timeline's thread place, a tab group beside the timeline; `tab` opens it as a tab in the timeline's own tab group ([ui-and-keyboard.md](ui-and-keyboard.md)). There is no `replace` value, which would put the thread in the timeline's place and take away the timeline whose thread place [D17](architecture.md#decision-records) keeps |
 | `window.default_profile` | profile name | application | replace | |
 | `window.restore_layout` | **`true`**, `false` | profile | replace | |
 | `settings.new_file_format` | **`jsonc`**, `yaml`, `toml` | application | replace | format of files kyubi creates |
@@ -1120,8 +1126,9 @@ context. The table maps each path that the egress review names to its
 key, or to the fixed rule that replaces a key. The keys and fixed rules
 are those of
 [privacy-and-security.md](privacy-and-security.md#defaults), except
-`features.gifs` and `location.map_tiles`, which are reserved here for
-paths that do not exist in the first release. The evidence is
+`features.gifs`, `features.widgets`, `features.integration_manager` and
+`location.map_tiles`, which are reserved here for paths that do not
+exist in the first release. The evidence is
 [research/privacy-third-party-egress.md](research/privacy-third-party-egress.md)
 and
 [research/privacy-content-metadata.md](research/privacy-content-metadata.md),
@@ -1133,16 +1140,19 @@ cited below as "egress §n" and "content-metadata §n".
 | GIF search | `features.gifs` | `room`, `tighten-only`, like every switch tagged `third-party`. The provider learns the query, the IP and timing (egress §3). Tenor's API is closed to new clients, and the first release has no provider |
 | Map tiles | `location.map_tiles` | `room`, `tighten-only`. A high-zoom tile reveals the shared location to within tens of metres (egress §4). Loaded on click only, from `m.tile_server`, never from a key built into kyubi |
 | Calls | `features.calls` | `room`, `tighten-only`. The SFU or TURN operator learns the real address (egress §5) |
+| Widgets | `features.widgets` | `room`, `tighten-only`. A widget runs in a webview with its own network stack, DNS, WebRTC and cookies (egress §6). No module is planned and kyubi embeds no webview; until one exists, widget state renders as a notice that loads nothing |
+| Integration managers | `features.integration_manager` | `room`, `tighten-only`. The manager receives an OpenID token and so learns the MXID (egress §6). No module is planned |
 | Relay-only ICE for calls | no setting: fixed relay-only ICE over TURN-TLS or TCP, with no host or IPv6 candidates. Whether relay-only works and hides the ISP address is [Q77](open-questions.md#settled-by-a-test-or-prototype) | n/a |
 | Opening a link | no setting: fixed. Links are copy-only on `tor` and `tor-external` accounts and confirmed with the full URL otherwise; `matrix:` and matrix.to links are parsed locally and never fetched | n/a. The browser opens outside the account's route (egress §10), and the D16 decision refuses that hand-off for Tor accounts |
-| Attachment metadata | `privacy.attachments.strip`, `.original_quality`, `.unstrippable`, `.review`, `.max_dimension`, `.ffmpeg_path` | the scopes and merge kinds of content-metadata §8. matrix-sdk 0.20 strips nothing, so kyubi must (content-metadata §1) |
+| Attachment metadata | `privacy.attachments.strip`, `.original_quality`, `.unstrippable`, `.review`, `.max_dimension`, `.ffmpeg_path` | the scopes, merge kinds and safety orders of [privacy-and-security.md](privacy-and-security.md#defaults), drawn from content-metadata §8. The switches that decide what a recipient can learn (`strip`, `original_quality`, `unstrippable`) are room-settable and security-ordered, so only a trusted layer can loosen them; the pipeline settings (`review`, `max_dimension`, `ffmpeg_path`) are application-only. matrix-sdk 0.20 strips nothing, so kyubi must (content-metadata §1) |
 | Generated file names | `privacy.attachments.keep_filenames` | `room`, `replace`, ordered. Original names carry local time, UI language and the source app (content-metadata §5) |
 | Fallback body language | no setting: fixed English constants from one `kyubi-core` table, with UTC ISO 8601 where a time is needed | n/a. Text in the UI's language would reveal it to every reader (content-metadata §6) |
 
-- The four switches of third-party destinations
+- The six switches of third-party destinations
   (`privacy.url_previews.client_fetch`, `features.gifs`,
-  `location.map_tiles`, `features.calls`) carry the tag `third-party`.
-  The [metadata rules](#setting-metadata) then require each to be off by
+  `location.map_tiles`, `features.calls`, `features.widgets`,
+  `features.integration_manager`) carry the tag `third-party`. The
+  [metadata rules](#setting-metadata) then require each to be off by
   default, `tighten-only`, `restricted` and security-ordered. Because
   each is `tighten-only`, a user who turns one off at a broad scope
   cannot turn it back on for one room; they set it on at the broadest
@@ -1661,13 +1671,19 @@ diagnostic.
 | `m.push_rules` | `notifications.level` per room and as the account default; `notifications.keywords` | `matrix_sdk::notification_settings::NotificationSettings`: `get_user_defined_room_notification_mode`, `set_room_notification_mode`, `set_default_room_notification_mode`, `add_keyword`, `remove_keyword` |
 | `m.ignored_user_list` | a list of ignored users under privacy | `Account::ignore_user`, `Account::unignore_user` |
 | `m.media_preview_config` | `privacy.media.homeserver_previews`, `privacy.media.homeserver_invite_avatars`; both also limit `privacy.media.autoload` | `Account::observe_media_preview_config`, `Account::set_media_previews_display_policy`; room-level events through `Room::account_data` |
-| `m.invite_permission_config` (spec v1.18) | invite blocking, designed in [privacy-and-security.md](privacy-and-security.md) | not checked in matrix-sdk |
+| `m.invite_permission_config` (spec v1.18) | invite blocking (MSC4380). Not designed yet: no kyubi setting, UI or design document covers it | `Account::set_invite_permission_config`, `Account::fetch_invite_permission_config`, `Account::get_invite_permission_config`, `Account::observe_invite_permission_config`, all on the stable type only |
 
 The matrix-sdk names were read on
 [docs.rs for matrix-sdk 0.20.0](https://docs.rs/matrix-sdk/0.20.0/matrix_sdk/struct.Account.html)
-and in the `account.rs` source at tag `matrix-sdk-0.20.0`. Servers
-reject writes of `m.push_rules` through the account-data endpoint, so
-push rules always go through the push-rules API
+and in the `account.rs` source at tag `matrix-sdk-0.20.0`; the invite
+permission methods were rechecked there on 2026-11-29. They read and
+write `InvitePermissionConfigEventContent`, which is the stable
+`m.invite_permission_config` type in
+[ruma-events 0.36.0](https://docs.rs/ruma-events/0.36.0/ruma_events/invite_permission_config/struct.InvitePermissionConfigEventContent.html);
+the unstable MSC4380 type exists there only behind the
+`unstable-msc4380` feature, and the SDK methods do not fall back to it.
+Servers reject writes of `m.push_rules` through the account-data
+endpoint, so push rules always go through the push-rules API
 ([research/config.md](research/config.md), key facts).
 
 ### m.media_preview_config
@@ -1972,6 +1988,8 @@ For the user:
   text in account settings files.
 - [Q23](open-questions.md#for-the-user): whether a profile may tighten
   account-effect settings across windows.
+- [Q27](open-questions.md#for-the-user): where the tracing filter comes
+  from, and so whether a log-filter setting exists.
 - [Q31](open-questions.md#for-the-user): the space order behind the
   primary-parent tie-break.
 - [Q68](open-questions.md#for-the-user): whether
@@ -1986,3 +2004,7 @@ Settled by a test:
   containing dots, and refusal of edits through aliases and merge keys.
 - [Q46](open-questions.md#settled-by-a-test-or-prototype): whether
   editors resolve a relative `"$schema"` path in a JSONC file.
+- [Q107](open-questions.md#settled-by-a-test-or-prototype): whether
+  ffmpeg's whitelists stop all network access, which decides whether
+  `privacy.attachments.ffmpeg_path` may apply to `tor` and
+  `tor-external` accounts.

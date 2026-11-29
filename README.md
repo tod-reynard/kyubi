@@ -16,10 +16,23 @@ A desktop Matrix client, being designed:
   feature module;
 - configuration in the style of VS Code, with profiles and scopes down
   to a single room, editable in the UI or in JSONC, YAML or TOML files
-  with schema validation.
+- views arranged freely in docks and a tiling centre, as in Zed, VS Code
+  or vim, linked so they still behave as one chat client;
+- built to be written by AI coding agents: testing and verification they
+  can run themselves, including driving the live app;
+- an experiment in how far formal verification reaches in a practical
+  application, with every attempt recorded. with schema validation.
 
-The repository holds the design only so far. Start at
-[docs/README.md](docs/README.md).
+The repository holds the design only so far:
+
+| Path | What it is |
+|---|---|
+| [docs/](docs/README.md) | The design record; start here |
+| [docs/open-questions.md](docs/open-questions.md) | Every open question |
+| [TODO.md](TODO.md) | Planned work |
+| [AGENTS.md](AGENTS.md) | How agents (and people) work in this repository |
+| [.agents/skills/](.agents/skills/) | Skills for coding agents: rust, verus, gpui, matrix-sdk |
+| [LICENSE](LICENSE) | GPL-3.0 |
 
 The name is *kyūbi*, Japanese for "nine tails". There is an unrelated
 commercial Windows desktop app called Kyubi (kyubi.dev). The name was

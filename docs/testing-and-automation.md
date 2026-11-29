@@ -326,9 +326,14 @@ byte-identical to Zed main at ec7624f1
   windows-latest
   ([research](research/testing-gpui-internals.md#4-gpui-kit-crateskitsrctest-gpui-kit-0110-verified)).
   Adopting gpui-kit as a dev-dependency is proposed, pending
-  [Q75](open-questions.md#settled-by-a-test-or-prototype): crates.io
-  lists `gpui-pre-web` 0.3.14 among its normal dependencies (checked
-  2026-11-28).
+  [Q75](open-questions.md#settled-by-a-test-or-prototype), which asks
+  whether gpui-base's `test_support` and gpui-kit's helpers suit kyubi's
+  accessibility assertions under `gpui-pre`. Its GPUI dependencies are
+  the `=0.3.14` pins of `gpui-pre`, `gpui-pre-macros` and
+  `gpui-pre-platform` that kyubi already uses, and its `gpui-pre-web`
+  dependency is declared only under `cfg(target_family = "wasm")`, so it
+  is not built for kyubi's Windows, macOS and Linux targets (crates.io
+  dependency list of gpui-kit 0.11.0, checked 2026-11-29).
 - **The `AccountHandle` fake.** Views talk to accounts only through
   `AccountHandle`
   ([architecture.md](architecture.md#runtimes-and-threads)).
@@ -1712,12 +1717,13 @@ process ID.
 
 ### What kyubi's UI must do for automation
 
-**Proposed.** Items 1 and 2 restate rules already proposed in
-[ui-and-keyboard.md](ui-and-keyboard.md#accessibility), which stays the
-owner of accessibility. Items 3 to 8 (the `accessibility_id` scheme, an
-a11y action per user-facing action, truthful focus and state, the
-`.cached()` restriction, masked inputs and the CI gate) are new here and
-need adding there:
+**Proposed.** This list summarises rules that
+[ui-and-keyboard.md](ui-and-keyboard.md#accessibility) owns and states
+in full. Items 1 and 2 are its general accessibility rules, and items 3
+to 8 (the `accessibility_id` scheme, an a11y action per user-facing
+action, truthful focus and state, the `.cached()` restriction, masked
+inputs and the CI gate) are its rules for what the tree must give tests
+and automation. Where the two differ, ui-and-keyboard.md wins:
 
 1. **ID and role on every element a driver should see**: every control,
    panel, dock, tab group, list item, dialog and status area. GPUI
@@ -1728,12 +1734,16 @@ need adding there:
    run in a fixed locale.
 3. **`accessibility_id` on every structural control**, from a dotted
    scheme treated as a public test contract, unique per window:
-   `kyubi.region.centre`, `kyubi.dock.left`, `kyubi.panel.timeline.<n>`,
-   `kyubi.composer.input`, `kyubi.palette.item.<action-name>`. It
-   becomes the AutomationId on Windows and `AccessibleId` on Linux. No
-   Matrix identifier ever appears in it: room-list entries and timeline
-   rows use the interned per-process keys the UI design already
-   requires.
+   `kyubi.region.centre`, `kyubi.dock.left`, `kyubi.group.<i>.<g>`,
+   `kyubi.panel.<view>.<p>` (for example `kyubi.panel.timeline.<p>`),
+   the composer of a panel as `kyubi.panel.<view>.<p>.composer`, and
+   `kyubi.palette.item.<action-name>`. `<i>` and `<g>` are a tab group's
+   `NodeId` index and generation, and `<p>` is the raw `PanelId`. The
+   composer ID is scoped to its panel because a window holds a composer
+   per timeline and thread panel. The ID becomes the AutomationId on
+   Windows and `AccessibleId` on Linux. No Matrix identifier ever
+   appears in it: room-list entries (`.entry.<k>`) and timeline rows
+   (`.row.<k>`) append per-process interned integers.
 4. **An a11y action for every user-facing action**: palette and menu
    entries as options or menu items with Click; panels with Focus;
    `aria_keyshortcuts` with the real binding.

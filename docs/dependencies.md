@@ -9,14 +9,18 @@ corrected first and the other follows.
 Status: **design only**. No `Cargo.toml` or `Cargo.lock` exists yet.
 Every version below was read from the crates.io API, the Rust channel
 manifests or the upstream repository on **2026-11-28**, unless the row
-says it comes from a research record made the same day. A row is a plan,
-not a lock: the first `Cargo.lock` replaces the "version" column as the
-source of truth, and this document then records the reasons for each
-pin.
+says it comes from a research record made the same day or gives a later
+date. The rows for `kyubi-media`, the dev-only crates, `mockall`,
+`matrix-sdk-base` as a direct dependency, tracing-subscriber's feature
+table, `rstest` and the cargo-deny licence and ban additions were read
+on **2026-11-29**. A row is a plan, not a lock: the first `Cargo.lock`
+replaces the "version" column as the source of truth, and this document
+then records the reasons for each pin.
 
 Evidence labels in the tables:
 
-- **API**: read from the crates.io API on 2026-11-28 for this document.
+- **API**: read from the crates.io API for this document, on 2026-11-28
+  or, for the rows listed above, on 2026-11-29.
 - **src**: read in the published crate source or upstream repository.
 - **R**: taken from a research record in [research/](research/), which
   says how it was checked.
@@ -44,9 +48,11 @@ open to revision before code depends on it) or **open**.
   - [kyubi-net: HTTP](#kyubi-net-http)
   - [kyubi-settings and kyubi-settings-macros](#kyubi-settings-and-kyubi-settings-macros)
   - [kyubi-feature-api](#kyubi-feature-api)
+  - [kyubi-media: attachments](#kyubi-media-attachments)
   - [kyubi-core](#kyubi-core)
   - [Shared crates without an owner in the crate map](#shared-crates-without-an-owner-in-the-crate-map)
   - [Errors, tests and fuzzing](#errors-tests-and-fuzzing)
+  - [Dev-only crates: automation and end-to-end tests](#dev-only-crates-automation-and-end-to-end-tests)
   - [tor/: kyubi-tor and kyubi-socks](#tor-kyubi-tor-and-kyubi-socks)
 - [TLS: one crypto provider](#tls-one-crypto-provider)
 - [SQLite: bundled](#sqlite-bundled)
@@ -197,14 +203,16 @@ Installing them needs the user's go-ahead
 | `cargo-nextest` | 0.9.152 | 2026-11-13 | Apache-2.0 OR MIT | 1.91 | `cargo install` | test runner for the plain-cargo test jobs ([verification.md](verification.md#ci)) |
 | `verusfmt` | 0.7.4 | 2026-09-26 | MIT | not declared | `cargo install` | formatting inside `verus!` |
 | `cargo-insta` | 1.49.0 | 2026-10-03 | Apache-2.0 | 1.66.0 | `cargo install` | `cargo insta review` for insta snapshots ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)) |
-| `cargo-fuzz` | 0.13.2 | 2026-06-09 | MIT OR Apache-2.0 | not declared | `cargo install`; runs on a nightly toolchain | fuzz targets in `fuzz/` ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)) |
-| `kani-verifier` | 0.68.0 | 2026-09-16 | MIT OR Apache-2.0 | not declared | `cargo install`, then `cargo kani setup` | candidate only: bounded model checking of shell parsers (below) |
+| `cargo-fuzz` | 0.13.2 | 2026-06-09 | MIT OR Apache-2.0 | not declared | `cargo install`; runs on a nightly toolchain | fuzz targets in `fuzz/` ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)); Linux CI and WSL until Windows is tried ([Q94](open-questions.md#settled-by-a-test-or-prototype)) |
+| `kani-verifier` | 0.68.0 | 2026-09-16 | MIT OR Apache-2.0 | not declared | `cargo install`, then `cargo kani setup` | candidate only: bounded model checking of shell parsers (below; [Q84](open-questions.md#for-the-user)) |
 | `rumdl` | 0.3.8 | 2026-11-27 | MIT | 1.98.0 | nothing: the `justfile` pins it and runs `uvx rumdl@0.3.8` | Markdown formatter and linter for every `.md` file (`just fmt`, `just check`), with settings in `.rumdl.toml` |
 
-All rows are API (crates.io). uvx fetches rumdl from PyPI, where 0.3.8
-was uploaded on 2026-11-27, the same day as the crates.io release. rumdl
-0.3.9 (2026-11-28) exists and is not used until the `justfile` pin
-moves. rumdl needs only uv, so it is not part of
+All rows are API (crates.io, 2026-11-28; the cargo-insta, cargo-fuzz and
+kani-verifier rows were read again on 2026-11-29 and had not changed).
+uvx fetches rumdl from PyPI, where 0.3.8 was uploaded on 2026-11-27, the
+same day as the crates.io release. rumdl 0.3.9 (2026-11-28) exists and
+is not used until the `justfile` pin moves. rumdl needs only uv, so it
+is not part of
 [Q3](open-questions.md#for-the-user).
 
 cargo-nextest is a convenience. `cargo test` remains sufficient, and
@@ -222,8 +230,34 @@ are unsupported or need a source build
 an unversioned page, read 2026-11-28). Windows support is therefore
 unverified. `cargo kani setup` downloads Kani's own compiler, so it
 would run as a separate Linux CI job, as fuzzing does (inferred; the
-toolchain it downloads was not checked). No open question records its
-adoption yet.
+toolchain it downloads was not checked). Adopting it is
+[Q84](open-questions.md#for-the-user), and
+[testing-and-automation.md](testing-and-automation.md#9-bounded-model-checking-with-kani)
+lists the targets.
+
+**`cfg(kani)` and check-cfg.** Kani needs no entry in any manifest. Its
+[usage page](https://model-checking.github.io/kani/usage.html)
+(unversioned, read 2026-11-29) says that `cargo kani` sets `cfg(kani)`
+for the target crate and its dependencies, sets `cfg(kani_host)` for
+build scripts and proc macros, and injects the `kani` crate. Harnesses
+therefore live under `#[cfg(kani)]`, so `cargo build` never sees
+`kani::`. The same page recommends declaring the cfg, because since Rust
+1.80 every `#[cfg]` is checked against the expected names. In kyubi the
+workspace lint table declares it beside Verus's cfg (**proposed**, with
+Q84):
+
+```toml
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_only)", "cfg(kani)"] }
+```
+
+Without the entry, every `#[cfg(kani)]` raises `unexpected_cfgs`, and
+`CARGO_BUILD_WARNINGS=deny` turns that into a failed build. The
+`cfg(verus_only)` entry comes from
+[verification.md](verification.md#cargotoml), which uses the same
+`[workspace.lints.rust]` table, and from the rust skill's lint table.
+The `cfg(kani)` entry is added only if Q84 adopts Kani, so the table
+never declares a cfg nothing sets.
 
 ## Planned dependencies
 
@@ -245,7 +279,7 @@ the `gpui-pre` snapshot that gpui-component pins exactly.
 | `gpui-pre-platform` | `=0.3.14` | 2026-11-23 | Apache-2.0 | not declared | `kyubi` (calls `application()` at startup) | default `multithreaded`; add `font-kit` (macOS has no glyphs without it), `wayland`, `x11` | API; [research/gpui.md](research/gpui.md#2-platform-support-v) (R) |
 | `gpui-pre-windows`, `-linux`, `-macos`, `-wgpu` | `=0.3.14`, transitive | 2026-11-23 | Apache-2.0 | not declared | through `gpui-pre-platform`, per target | none | API (`gpui-pre-platform`'s target-specific dependencies; `-wgpu` is Linux-only and optional) |
 | `gpui-pre-util` | `=0.3.14` | 2026-11-23 | Apache-2.0 | not declared | `gpui_tokio`, renamed `gpui_util` (for `defer`); also transitive through `gpui-pre` | none | API. Description: "Zed's `gpui_util` crate (gpui-pre snapshot of zed@f126950)" |
-| `gpui-pre-macros`, `-sum-tree`, `-collections`, `-refineable`, `-scheduler`, `-shared-string`, `-http-client` | `=0.3.14`, transitive | 2026-11-23 | Apache-2.0 | not declared | through `gpui-pre` | none | API. `gpui-pre-http-client` depends only on `http`, `http-body`, `serde_urlencoded` and `url`. It ships no client, consistent with GPUI's `NullHttpClient` default |
+| `gpui-pre-macros`, `-sum-tree`, `-collections`, `-refineable`, `-scheduler`, `-shared-string`, `-http-client` | `=0.3.14`, transitive | 2026-11-23 | Apache-2.0 | not declared | through `gpui-pre` | none | API. `gpui-pre-http-client` 0.3.14 depends on `http`, `http-body`, `url`, `serde_urlencoded`, `serde`, `serde_json`, `bytes`, `futures`, `parking_lot`, `anyhow` and optionally `log` (API, read 2026-11-29). None of them is an HTTP client or transport, so it ships no client, consistent with GPUI's `NullHttpClient` default |
 | `accesskit` | `^0.24.0`, transitive | not checked | not checked | | through `gpui-pre` | none | API (requirement only) |
 | `gpui-component` | `=0.11.0` | 2026-11-23 | Apache-2.0 | not declared | `kyubi-ui` only (D2) | none by default. Do not enable `gpui-fast`: it swaps in a second GPUI. `tree-sitter-*` and `syntect` stay off until a code-highlighting need exists | API. Requires `gpui-pre =0.3.14` |
 | `gpui-base` | `=0.11.0` | 2026-11-23 | Apache-2.0 | not declared | `kyubi-ui` (the composer's `Input`, [ui-and-keyboard.md](ui-and-keyboard.md)) | none; not `gpui-fast` | API. Requires `gpui-pre =0.3.14` |
@@ -257,10 +291,12 @@ as a `cargo-deny` skip with its reason.
 
 ### gpui\_tokio (vendored)
 
-**Decided** by the crate map: Zed's Apache-2.0 crate is copied into
-`crates/gpui_tokio` with its licence notice
-([D3](architecture.md#decision-records)). It is not published on
-crates.io or in the `gpui-pre` family
+**Proposed.** The [crate map](architecture.md#crate-map) lists Zed's
+Apache-2.0 crate as vendored, and no decision record chooses vendoring
+it. [D21](architecture.md#decision-records) (accepted, superseding D3)
+sets the terms: the copy in `crates/gpui_tokio` keeps its licence notice
+and records its origin. It is not published on crates.io or in the
+`gpui-pre` family
 ([research/gpui.md](research/gpui.md#8-async-executors-tokio-v), R).
 
 | Item | Value | Evidence |
@@ -286,7 +322,8 @@ releases, never git `main`.
 |---|---|---|---|---|---|---|---|
 | `matrix-sdk` | `0.20.0` | 2026-11-25 | Apache-2.0 | 1.96 | `kyubi-matrix`; `kyubi-feature-*` through `kyubi-matrix` | keep defaults (`e2e-encryption`, `automatic-room-key-forwarding`, `sqlite`, `rustls-aws-lc-rs`). Add `bundled-sqlite`, `qrcode` (QR login), `sso-login` (legacy SSO; starts a local `axum` server). Add `unstable-msc4388` and `unstable-msc4354` only when a default-set feature module needs them ([features-and-mscs.md](features-and-mscs.md#ruma-unstable-features-versus-runtime-gating)). `socks` not needed: it only forwards to `reqwest/socks`, which `kyubi-net` enables | API; [research/matrix-sdk.md](research/matrix-sdk.md#1-versions-and-msrv-verified-source) (R) |
 | `matrix-sdk-ui` | `0.20.0` | 2026-11-25 | Apache-2.0 | 1.96 | `kyubi-matrix` | default `rustls-aws-lc-rs` (= `matrix-sdk/rustls-aws-lc-rs`), kept. Add `experimental-search` (= `matrix-sdk/experimental-search`) for the Search view's `SearchService` ([ui-and-keyboard.md](ui-and-keyboard.md)). Its `unstable-msc4354` forwards to matrix-sdk's; other opt-ins are `unstable-msc3956`, `unstable-msc4274`, `unstable-msc4426`, `unstable-msc4546` | API |
-| `matrix-sdk-crypto`, `matrix-sdk-sqlite`, `matrix-sdk-base` | `0.20.0`, transitive | 2026-11-25 | Apache-2.0 | 1.96 | through `matrix-sdk` | `matrix-sdk-sqlite/bundled` through `bundled-sqlite` | API |
+| `matrix-sdk-base` | `0.20.0` | 2026-11-25 | Apache-2.0 | 1.96 | `kyubi-matrix`, directly: the crypto settings types matrix-sdk does not re-export ([crate map](architecture.md#crate-map)) | none of its own. Its default set is empty, and `e2e-encryption` arrives through matrix-sdk's default (API, read 2026-11-29). `testing` only as a dev feature | API |
+| `matrix-sdk-crypto`, `matrix-sdk-sqlite` | `0.20.0`, transitive | 2026-11-25 | Apache-2.0 | 1.96 | through `matrix-sdk` | `matrix-sdk-sqlite/bundled` through `bundled-sqlite` | API |
 | `matrix-sdk-search` | `0.20.0`, transitive | 2026-11-25 | Apache-2.0 | 1.96 | through `experimental-search` | none | API. Brings `tantivy ^0.27.0` (0.27.0, 2026-10-17, MIT, MSRV 1.88) and its own `aes`, `ctr`, `hkdf`, `hmac` dependencies |
 | `ruma` | `0.18.0` | 2026-11-16 | MIT | 1.89 | `kyubi-feature-api`, `kyubi-feature-*`, `kyubi-matrix` | per module: each module enables the `unstable-mscNNNN` features it needs ([features-and-mscs.md](features-and-mscs.md#ruma-unstable-features-versus-runtime-gating)). The cfg `ruma_unstable_exhaustive_types` stays unset | API; matrix-sdk 0.20.0 requires `ruma ^0.18.0` (API) |
 | `vodozemac` | `0.11.2`, transitive | 2026-11-05 | Apache-2.0 | 1.89 | through `matrix-sdk-crypto` | none | API; matrix-sdk requires `^0.11.2` |
@@ -300,28 +337,44 @@ Notes:
   modules can enable ruma features. Cargo unifies it with matrix-sdk's
   `^0.18.0` into one crate. A ruma release that matrix-sdk has not
   adopted must not be taken separately (**proposed**).
+- **matrix-sdk-base moves with matrix-sdk.** It is declared directly
+  only because `kyubi-matrix` names types matrix-sdk does not re-export.
+  Its requirement is the same `0.20.0`, changed in the same commit as
+  every other matrix-sdk crate ([Bump cadence](#bump-cadence)). A
+  version that matrix-sdk does not require would put two copies of the
+  base crate, and two incompatible sets of its types, in the graph.
 - **`automatic-room-key-forwarding`** stays on. It is the own-device
   mechanism
   [accounts-and-crypto.md](accounts-and-crypto.md#the-same-user-id-logged-in-twice)
   relies on.
-- **eyeball licence.** MPL-2.0 is file-level copyleft. Using the crates
-  unmodified is compatible with any licence kyubi chooses
-  ([Q2](open-questions.md#for-the-user)). Copying their source files
-  into kyubi would carry MPL-2.0 with those files. Under
-  [D3](architecture.md#decision-records)'s spirit, kyubi does not copy
-  them.
+- **eyeball licence.** MPL-2.0 is file-level copyleft. Its section 3.3
+  lets a larger work combine MPL-2.0 code with GPL code unless the code
+  is marked "Incompatible With Secondary Licenses"
+  ([MPL-2.0 text](https://www.mozilla.org/media/MPL/2.0/index.txt), read
+  2026-11-29). Neither `eyeball` 0.8.8 nor `eyeball-im` 0.9.1 contains
+  that notice (src: both `.crate` tarballs, searched 2026-11-29), so
+  they can be used in GPL-3.0-or-later kyubi
+  ([D21](architecture.md#decision-records)). Their files keep MPL-2.0 in
+  any case, so kyubi depends on the crates and does not copy their files
+  into its own.
 
 ### kyubi-net: HTTP
 
-**Decided**: only `kyubi-net` builds a `reqwest::Client`
-([privacy-and-security.md](privacy-and-security.md)). The client is
-passed to matrix-sdk through `ClientBuilder::http_client`.
+**Decided** by [D16](architecture.md#decision-records) and
+[D20](architecture.md#decision-records): `kyubi-net` builds or uses a
+client only with the core's `EgressPermit`, and every client's proxy is
+explicit. That only `kyubi-net` builds a `reqwest::Client` is the
+spine's one-network-constructor boundary
+([architecture](architecture.md#shape-of-the-system),
+[privacy-and-security.md](privacy-and-security.md)), enforced by
+clippy's `disallowed-methods`. The client is passed to matrix-sdk
+through `ClientBuilder::http_client`.
 
 | Crate | Version | Released | Licence | MSRV | Used by | Features | Evidence |
 |---|---|---|---|---|---|---|---|
 | `reqwest` | `0.13.5` | 2026-09-08 | MIT OR Apache-2.0 | 1.85 | `kyubi-net` | `default-features = false`, then `rustls`, `socks`, `http2`, `gzip`, `stream` | API |
 | `hyper-util` | `0.1.21`, transitive | 2026-09-24 | MIT | 1.85 | through reqwest | none added | API; parses SOCKS credentials from the proxy URL ([research/tor-privacy.md](research/tor-privacy.md#1-three-findings-that-block-the-design), R) |
-| `rustls-platform-verifier` | `0.7.1` (reqwest allows `>=0.6.0, <0.8.0`), transitive | 2026-09-24 | MIT OR Apache-2.0 | 1.85 | through reqwest's `rustls` feature | none | API |
+| `rustls-platform-verifier` | `0.7.1` (reqwest allows `>=0.6.0, <0.8.0`), transitive | 2026-09-24 | MIT OR Apache-2.0 | 1.85 | through reqwest's `rustls` feature. Used only by clients that do not call `tls_certs_only` (below, [Q76](open-questions.md#settled-by-a-test-or-prototype)) | none | API; src for the revocation note below |
 
 Why each reqwest feature, from reqwest 0.13.5's feature table (API):
 
@@ -345,7 +398,9 @@ Why each reqwest feature, from reqwest 0.13.5's feature table (API):
   release.
 - `rustls` is `__rustls-aws-lc-rs` plus `rustls-platform-verifier`: TLS
   through rustls with the aws-lc-rs provider, and the OS trust store for
-  certificates.
+  certificates. The OS verifier can reach the network itself (below), so
+  `tor`, `tor-external` and `proxy` clients are proposed to bypass it
+  (Q76).
 - `socks` maps to an empty list in the table, so it enables no other
   crate's features. It gates reqwest's own SOCKS code (inferred from the
   empty list;
@@ -362,11 +417,54 @@ Why each reqwest feature, from reqwest 0.13.5's feature table (API):
   ([research/tor-privacy.md](research/tor-privacy.md#5-per-account-isolation),
   R).
 
+**Revocation fetching outside the proxy
+([Q76](open-questions.md#settled-by-a-test-or-prototype)).** The
+platform verifier hands the chain to the OS. If the OS fetches
+revocation data, it does so through its own network stack, which knows
+nothing of the account's SOCKS or HTTP proxy (inferred, strongly, as in
+[privacy-and-security.md](privacy-and-security.md); no test has observed
+a fetch). What rustls-platform-verifier 0.7.1 asks for per platform
+(src: the published `.crate`, read 2026-11-29):
+
+- **Windows** (`src/verification/windows.rs`). The production chain
+  engine sets `CERT_CHAIN_REVOCATION_CHECK_END_CERT` and
+  `CERT_CHAIN_REVOCATION_ACCUMULATIVE_TIMEOUT`, and lowers
+  `dwUrlRetrievalTimeout` to 10 s. That asks CryptoAPI to check the end
+  certificate's revocation and allows it to retrieve URLs for it; that
+  it then fetches CRL or OCSP data when none is cached is inferred.
+  `CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL`, which would stop network
+  retrieval, appears only in `new_with_fake_root`, under
+  `cfg(any(test, feature = "ffi-testing", feature = "dbg"))`. It is a
+  test setting, not a switch kyubi can use.
+- **macOS** (`src/verification/apple.rs`). A comment in the test-root
+  path says the code "does not currently limit revocation from fetching
+  information online, or prevent the downloading of root CAs".
+- **Linux and the BSDs** (`src/verification/others.rs`). The verifier
+  wraps rustls's `WebPkiServerVerifier` over the platform's root
+  certificates, and the only revocation input it passes on is the OCSP
+  response stapled in the handshake. The file contains no fetch.
+
+For a `tor` account, a fetch made by the OS reaches the CA from the real
+address, and an OCSP request names the certificate and so the
+homeserver. [privacy-and-security.md](privacy-and-security.md) proposes
+that `tor`, `tor-external` and `proxy` clients call `tls_certs_only(..)`
+with locally loaded roots, which selects rustls's WebPKI verifier
+instead of the platform one. The root source and its crate are chosen
+with Q76. If Q76 picks bundled Mozilla roots, the candidates are
+`webpki-roots` 1.0.12 and `webpki-root-certs` 1.0.12 (both 2026-11-10,
+MSRV 1.71; webpki-roots describes itself as "Mozilla's CA root
+certificates for use with webpki"; API, read 2026-11-29), whose licence
+`CDLA-Permissive-2.0` is then added to the allow-list with the crate
+named ([cargo-deny](#cargo-deny)). Neither is planned before that
+answer.
+
 Feature unification is graph-wide. One dependency that enables reqwest's
-defaults would bring `system-proxy` back for every client. matrix-sdk,
-matrix-sdk-ui and `oauth2-reqwest` 0.1.0-alpha.3 all declare reqwest
-with `default-features = false` (API). jsonschema's defaults would add
-reqwest and rustls, which is a second reason to turn them off
+defaults would bring `system-proxy` back for every client. matrix-sdk
+0.20.0 and `oauth2-reqwest` 0.1.0-alpha.3 declare reqwest with
+`default-features = false`. matrix-sdk-ui 0.20.0 has no reqwest
+dependency of its own and reaches it only through matrix-sdk (API, read
+2026-11-29). jsonschema's defaults would add reqwest and rustls, which
+is a second reason to turn them off
 ([kyubi-settings](#kyubi-settings-and-kyubi-settings-macros)). A CI
 check confirms the result
 ([Feature-unification audits](#feature-unification-audits)).
@@ -389,7 +487,7 @@ lists the same versions.
 | `notify-debouncer-full` | `0.8.0` | 2026-11-21 | MIT OR Apache-2.0 | 1.91 | `kyubi-settings` | default | API; requires `notify ^9.0.0` |
 | `serde_path_to_error` | `0.1.20` | 2025-09-15 | MIT OR Apache-2.0 | 1.61 | `kyubi-settings` | none | API |
 | `miette` | `7.6.0` | 2025-04-27 | Apache-2.0 | 1.70 | `kyubi` (the `config check` CLI only) | as needed for terminal output | API |
-| `serde`, `serde_json` | `1.0.229`, `1.0.154` | 2026-07-18, 2026-10-11 | MIT OR Apache-2.0 | 1.56, 1.71 | `kyubi-settings`, `kyubi-feature-api`, `kyubi-matrix` | `serde/derive` | API |
+| `serde`, `serde_json` | `1.0.229`, `1.0.154` | 2026-07-18, 2026-10-11 | MIT OR Apache-2.0 | 1.56, 1.71 | `kyubi-settings`, `kyubi-feature-api`, `kyubi-matrix`; `serde_json` also in `kyubi` (D22's log layer and `kyubi logs`) | `serde/derive` | API |
 | `inventory` | `0.3.25` | 2026-10-07 | MIT OR Apache-2.0 | 1.68 | `kyubi-settings`, `kyubi-feature-api`; `kyubi-feature-*` register through it (D10) | none | API. `inventory::submit!` expands unsafe code into the calling crate, which may clash with `forbid(unsafe_code)` ([Q53](open-questions.md#settled-by-a-test-or-prototype)) |
 | `syn` | `3.0.10` | 2026-11-09 | MIT OR Apache-2.0 | 1.71 | `kyubi-settings-macros` | `full` as needed | API (**proposed**; see below) |
 | `quote`, `proc-macro2` | `1.0.47`, `1.0.107` | 2026-07-19 | MIT OR Apache-2.0 | 1.71 | `kyubi-settings-macros` | none | API |
@@ -407,12 +505,83 @@ Depends on `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma`,
 `gpui`, `schemars`, `serde`, `serde_json` and `inventory`, all at the
 versions above. It adds no crate of its own.
 
+### kyubi-media: attachments
+
+**Proposed.** The [crate map](architecture.md#crate-map) gives
+attachment processing to `kyubi-media`: decoding, orientation, metadata
+stripping, re-encoding, thumbnails and blurhash. The pipeline and its
+rules are in
+[privacy-and-security.md](privacy-and-security.md#metadata-in-content),
+which names the crates below. What may be sent is a `kyubi-core`
+decision over the inventory these crates produce, and the send permit is
+the core's ([D15](architecture.md#decision-records),
+[D16](architecture.md#decision-records)). None of these crates opens a
+socket or decides anything. All rows are API, read 2026-11-29.
+
+| Crate | Version | Released | Licence | MSRV | Used for | Features | Evidence |
+|---|---|---|---|---|---|---|---|
+| `image` | `0.25.10` | 2026-03-10 | MIT OR Apache-2.0 | 1.88.0 | decoding with `Limits`, `apply_orientation`, downscaling, JPEG and PNG encoding | **`default-features = false`**, then `jpeg`, `png`, `gif`, `webp`. Not `avif` (an AVIF encoder through `ravif`), `avif-native` (the C `dav1d` decoder, [Q106](open-questions.md#for-the-user)), `nasm` or `rayon` | API. Defaults are `rayon` and `default-formats`, which is 15 formats including `avif`, `exr`, `tiff` and `dds`. `moxcms ^0.8.0` is a non-optional dependency |
+| `moxcms` | `0.8.1` | 2026-03-07 | BSD-3-Clause OR Apache-2.0 | 1.85.0 | ICC profile to sRGB conversion | default (SIMD code paths, `lut`) | API. 0.9.2 (2026-11-07, MSRV 1.89.0) is newer. Declaring it would put a second moxcms beside the 0.8.x line that image requires, so kyubi declares `0.8.1` and moves with image |
+| `img-parts` | `0.4.2` | 2026-11-03 | MIT OR Apache-2.0 | 1.63 | original-quality path: segment and chunk allow-lists for JPEG, PNG and WebP | default `std` | API |
+| `nom-exif` | `3.8.0` | 2026-09-07 | MIT, by licence file (the API reports `non-standard`) | 1.83 | reading video metadata for the review panel; candidate for the image re-parse | none; not `tokio` | API. The manifest has `license-file = "LICENSE"` and no `license` key, and that file is the MIT licence text (src: the 3.8.0 `.crate`, read 2026-11-29). Depends on `chrono ^0.4` and `regex` unconditionally |
+| `kamadak-exif` | `0.6.2` | 2026-11-05 | BSD-2-Clause | 1.60 | candidate for the independent re-parse of encoded images | none exist | API |
+| `lofty` | `0.25.5` | 2026-10-25 | MIT OR Apache-2.0 | 1.89 | removing audio tags; listing what remains | default `id3v2_compression_support` (`flate2`, to read compressed ID3v2 frames) | API |
+| `lopdf` | `0.47.0` | 2026-11-04 | MIT | 1.88 | reading a PDF's Info dictionary and XMP for the panel; never writing | **`default-features = false`**. Defaults are `chrono-clock` and `rayon` | API. Unconditional dependencies include `aes`, `cbc`, `md-5`, `sha2`, `rand`, `flate2`, `nom` 8 and `brotli-decompressor` |
+| `zip` | `9.9.0` | 2026-11-28 | MIT | 1.89 | reading entry timestamps and extra fields (Info-ZIP `0x7875`) for the panel; never extracting | **`default-features = false`**, no features. Defaults are `aes-crypto`, `bzip2`, `deflate64`, `deflate`, `lzma`, `ppmd`, `time`, `zstd`, `xz`. `zstd` and `bzip2` bring native code | API. Published with trusted publishing, the only crate in this table that is. Released one day before this read, so it falls inside the proposed seven-day publish-age cooldown ([rust skill, tooling](../.agents/skills/rust/references/tooling.md)) |
+| `blurhash` | `0.2.3` | 2024-07-23 | Apache-2.0/MIT | not declared | the blurhash of the processed pixels | default `fast-linear-to-srgb`; not `image` or `gdk-pixbuf` (kyubi passes the pixel buffer) | API. Last release 16 months before this read; no known defect that matters here |
+
+Notes:
+
+- **The EXIF re-parser is not chosen yet.**
+  [privacy-and-security.md](privacy-and-security.md#images) names
+  "`kamadak-exif`, or `nom-exif` once its licence is checked" for step
+  7, and nom-exif alone for video. Its licence is now checked: MIT, as
+  above. nom-exif is in the graph for video either way. One parser for
+  both would mean one fewer crate. kamadak-exif would give images a
+  parser that shares no code with the video reader. The choice is not
+  made here, and it has no Q-number yet.
+- **nom-exif in cargo-deny.** Its licence comes only from a file.
+  cargo-deny identifies a licence file's text with askalono and rejects
+  a match below `confidence-threshold` (default 0.8), and a crate it
+  cannot identify is "considered unlicensed"
+  ([licences configuration](https://embarkstudios.github.io/cargo-deny/checks/licenses/cfg.html),
+  read 2026-11-29). An unmodified MIT text should pass (inferred). The
+  proposal is to pin it anyway with a `[[licenses.clarify]]` entry for
+  `nom-exif`, `expression = "MIT"`, and the `LICENSE` file's hash, which
+  is not computed yet. cargo-deny uses a clarification only "as long as
+  the source files in the crate exactly match the clarification's
+  hashes", so a release whose `LICENSE` changes is reviewed again.
+- **Defaults off.** image, lopdf and zip default to far more than
+  kyubi's reading and re-encoding needs: other formats, rayon thread
+  pools, decompressors and encryption. That the listed features suffice
+  for the pipeline is inferred from the feature tables, not built
+  ([Unverified claims](#unverified-claims)).
+- **Native code.** With the features above, no crate in this table
+  compiles C (inferred from the dependency lists: `zune-jpeg`, `png`,
+  `gif` and `image-webp` are Rust crates, and `dav1d`, `zstd` and
+  `bzip2` stay off).
+- **HEIC and AVIF decoding** is [Q106](open-questions.md#for-the-user).
+  One candidate, `libheif-rs` 3.0.0 (2026-08-18, MSRV 1.82.0) with
+  `libheif-sys` 5.3.2+1.23.7 (2026-11-20), is MIT on crates.io (API,
+  read 2026-11-29). It binds the C libheif library, which Q106 describes
+  as LGPL. cargo-deny reads a crate's manifest and licence files, not
+  what the crate links, so the licence of a linked C library is reviewed
+  by hand.
+- **`little_exif`** (0.6.23, 2026-01-13, MIT OR Apache-2.0; API, read
+  2026-11-29) is not used: privacy-and-security.md reports that its docs
+  say unsupported types panic.
+
 ### kyubi-core
 
-**Decided** by the crate map: `vstd` only, at `=0.0.0-2026-11-22-0344`,
-with `[package.metadata.verus] verify = true`. No other dependency may
-be added. A dependency of a verified crate would also be compiled by the
-Verus-pinned rustc, and it would have to be erasure-safe
+**Decided** in part. [D15](architecture.md#decision-records) keeps the
+core to decisions over plain data, with no I/O and no calls into GPUI,
+matrix-sdk, arti or the OS, and [D1](architecture.md#decision-records)
+pins `vstd` at `=0.0.0-2026-11-22-0344`. The stricter rule, `vstd` and
+no other dependency, with `[package.metadata.verus] verify = true`, is
+stated in the crate map and AGENTS.md but has no D-record of its own, so
+it is **proposed** here. No other dependency is planned. A dependency of
+a verified crate would also be compiled by the Verus-pinned rustc, and
+it would have to be erasure-safe
 ([verification.md](verification.md#toolchain-and-pinning)). No test
 crate is added either: the core's property tests live in the shell
 crates that consume it, and `kyubi-socks`'s live in `kyubi-tor`
@@ -443,8 +612,21 @@ others, so their "used by" column is **proposed**.
 | `uuid` | `1.29.3` | 2026-11-17 | Apache-2.0 OR MIT | 1.89 | `kyubi-matrix` (`acct-id`s, cache file names) | `v4` | API |
 | `directories` | `6.0.0` | 2025-01-12 | MIT OR Apache-2.0 | not declared | `kyubi` (resolves `ProjectDirs` once and passes paths down) | none | API. Last release about 22 months ago; it has no known defect that matters here |
 | `tracing` | `0.1.44` | 2025-12-18 | MIT | 1.65 | every non-verified crate | defaults `std`, `attributes` | API |
-| `tracing-subscriber` | `0.3.23` | 2026-03-13 | MIT | 1.65 | `kyubi` only (installs the one formatting layer that feeds the redactor, [privacy-and-security.md](privacy-and-security.md)) | defaults (`smallvec`, `fmt`, `ansi`, `tracing-log`, `std`); `env-filter` if the log view needs runtime filters | API |
+| `tracing-subscriber` | `0.3.23` | 2026-03-13 | MIT | 1.65 | `kyubi` (installs kyubi's own JSON Lines layer, which redacts before it serializes, [privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)); `kyubi-tor` has its own row in [tor/](#tor-kyubi-tor-and-kyubi-socks) | defaults (`smallvec`, `fmt`, `ansi`, `tracing-log`, `std`); `fmt` brings `registry`, which kyubi's layer sits on. **Not `json`** (below). `env-filter` if the log view needs runtime filters | API (feature table read 2026-11-29; `fmt` = `registry`, `std`) |
 | `windows` or `windows-sys` (one of them) | `0.62.2` or `0.61.2` | both 2025-10-06 | MIT OR Apache-2.0 | 1.82 or 1.71 | `cfg(windows)` only. Which kyubi crates call it, including the one that carries the directory ACL code, is part of [Q28](open-questions.md#for-the-user) | the API features for `WerAddExcludedApplication`, `SetWindowDisplayAffinity`, directory ACLs and clipboard formats, chosen with the crate | API. The choice between the two crates is [Q28](open-questions.md#for-the-user) |
+
+**D22's JSON Lines layer is kyubi's own** (**proposed**, with
+[D22](architecture.md#decision-records)).
+[privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)
+designs one layer that passes every string value through `kyubi-core`'s
+redactor and only then serializes the record with `serde_json`, which is
+already in the graph. Redaction has to happen before serialization, so
+tracing-subscriber's `json` feature, whose `fmt::format::Json` formatter
+would do the serializing, is not enabled. The feature would also bring
+`tracing-serde` 0.2.0 (2024-11-27, MIT, MSRV 1.63; API, read
+2026-11-29), which is not added either
+([Rejected crates](#rejected-crates)). `kyubi logs` reads the files back
+with `serde_json` and needs no further crate.
 
 `keyring` 4.2.0 is not used directly. Its README tells applications to
 depend on `keyring-core` and store crates
@@ -466,7 +648,9 @@ or `kyubi-socks` ([kyubi-core](#kyubi-core)).
 | `anyhow` | `1.0.105` | 2026-11-23 | MIT OR Apache-2.0 | 1.68 | kyubi's own code: the `kyubi` and `kyubi-tor` binaries' startup code, and tests. The vendored `gpui_tokio` also uses it, as upstream does | default | API |
 | `proptest` | `1.12.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: the shell crates that test core components (`kyubi-settings`, `kyubi-ui`, `kyubi-matrix`, `kyubi`, `kyubi-tor`; [verification.md](verification.md#property-tests-in-the-shell)) | default | API |
 | `proptest-state-machine` | `0.9.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: candidate for `kyubi-ui`'s random layout-edit sequences checked against a reference model ([verification.md](verification.md#property-tests-in-the-shell)) | default | API. No design document names it yet |
-| `insta` | `1.49.0` | 2026-10-03 | Apache-2.0 | 1.66.0 | dev: output too large to write by hand, such as the generated schemas and diagnostics in `kyubi-settings` | `json`, `redactions` | API |
+| `insta` | `1.49.0` | 2026-10-03 | Apache-2.0 | 1.66.0 | dev: output too large to write by hand: the generated schemas and diagnostics in `kyubi-settings`, the keymap schema, golden semantic snapshots of views, `formatted_body` rendering ([testing-and-automation.md](testing-and-automation.md#6-snapshot-tests)) | `json`, `yaml` (the semantic snapshots), `redactions`. Default `colors` kept | API (rechecked 2026-11-29: `json` = `serde`; `yaml` and `redactions` exist) |
+| `rstest` | `0.29.0` | 2026-11-22 | MIT OR Apache-2.0 | 1.85.0 | dev: fixtures and named parameter tables (`#[case::name]`) in any shell crate's tests ([rust skill, testing](../.agents/skills/rust/references/testing.md#fixtures-with-rstest)). A `const` table with one loop is an equal alternative that needs no crate | defaults `async-timeout`, `crate-name` | API, read 2026-11-29. The rust skill's testing reference says breaking 0.x releases are frequent; the caret on `0.29` pins the minor |
+| `mockall` | `0.15.0` | 2026-06-28 | MIT OR Apache-2.0 | 1.77.0 | dev, **candidate only**: only where the call expectations are themselves the assertion. Hand-written fakes behind kyubi-owned traits come first ([testing-and-automation.md](testing-and-automation.md)) | none (its one feature, `nightly`, stays off) | API, read 2026-11-29. No design names a use yet |
 | `matrix-sdk`, feature `testing` | `0.20.0` | 2026-11-25 | Apache-2.0 | 1.96 | dev: `kyubi-matrix` (`MatrixMockServer`) | `testing` = `matrix-sdk-base/testing`, `matrix-sdk-sqlite?/testing`, `matrix-sdk-indexeddb?/testing`, `wiremock`, `matrix-sdk-test`, `strass`, `dep:regex` | API |
 | `matrix-sdk-test` | `0.20.0`, through `testing` | 2026-11-25 | Apache-2.0 | 1.96 | dev: sync-response builders, `EventFactory`, `async_test` | none | API; matrix-sdk requires `^0.20.0` |
 | `wiremock` | `0.6.5`, through `testing` | 2025-08-24 | MIT/Apache-2.0 | not declared | dev: the mock server under `MatrixMockServer`, re-exported as `matrix_sdk::test_utils::wiremock` for endpoints it lacks | none | API; matrix-sdk requires `^0.6.5` |
@@ -475,16 +659,91 @@ or `kyubi-socks` ([kyubi-core](#kyubi-core)).
 Notes:
 
 - **`testing` stays a dev feature.** In `[dependencies]` it would
-  compile wiremock and the test helpers into the shipped binary.
+  compile wiremock and the test helpers into the shipped binary. The one
+  exception is the dev-only crates
+  ([below](#dev-only-crates-automation-and-end-to-end-tests)):
+  `kyubi-e2e-peer` is a library that `kyubi-mcp` links, so it needs
+  matrix-sdk, and possibly wiremock, in `[dependencies]`. The exception
+  covers only `publish = false` members that no shipping crate depends
+  on, and the release check proves that no shipping crate does
+  ([testing-and-automation.md](testing-and-automation.md#gating-dev-builds-only)).
 - **`fuzz/` is a third Cargo workspace.** `cargo fuzz init` creates it
   with its own `[workspace]`, outside the two in
   [Two workspaces](#two-workspaces-and-the-libsqlite3-sys-conflict).
   cargo-fuzz needs nightly, so fuzzing runs as its own Linux CI job with
   `cargo +nightly fuzz run <target>`. Installing nightly waits on the
-  user. Targets: `kyubi-socks`'s `feed`, the settings readers, the
-  `formatted_body` sanitizer and the keymap parser.
-- **rstest** (0.29.0, 2026-11-22) is not planned. No design document or
-  skill uses it.
+  user. Whether it also runs on Windows with MSVC AddressSanitizer is
+  [Q94](open-questions.md#settled-by-a-test-or-prototype). The targets
+  are listed in
+  [testing-and-automation.md](testing-and-automation.md#8-fuzzing).
+  libfuzzer-sys's `NCSA` licence is allowed for it alone
+  ([cargo-deny](#cargo-deny)).
+- **rstest** is planned because the rust skill's testing reference names
+  it for fixtures and parameter tables. No design document names a use
+  yet, so its "used by" column is a proposal.
+
+### Dev-only crates: automation and end-to-end tests
+
+**Proposed** by [D19](architecture.md#decision-records). These five
+kyubi crates are root-workspace members in the
+[crate map](architecture.md#crate-map), and every one of them is
+**never part of a release build**. They exist so agents can drive the
+running app and so end-to-end tests can run against a throwaway local
+homeserver
+([testing-and-automation.md](testing-and-automation.md#live-automation-of-the-running-app)).
+
+| Crate | Kind | How it reaches a build | Third-party crates it adds |
+|---|---|---|---|
+| `kyubi-automation` | lib | optional dependency of `kyubi` behind the `automation` feature; `compile_error!` without `debug_assertions` | `interprocess`; `gpui-pre` with `test-support` (for `render_to_image`); `xcap` if the screenshot fallback lives here (below) |
+| `kyubi-automation-proto` | lib | through `kyubi-automation` and `kyubi-mcp` only | none beyond `serde` and `schemars` |
+| `kyubi-mcp` | bin, dev tool | built on its own, never with `-p kyubi` | `rmcp`; `xa11y` (the `a11y_*` driver) |
+| `kyubi-e2e-peer` | lib, `publish = false` | through `kyubi-mcp` and `kyubi-e2e` | matrix-sdk in `[dependencies]` (the exception [above](#errors-tests-and-fuzzing)); `fast-socks5` if the fake SOCKS recorder uses it |
+| `kyubi-e2e` | tests and the `kyubi-e2e-seed` bin | `cargo nextest run -p kyubi-e2e` only | none beyond `kyubi-e2e-peer` |
+
+How "never in a release build" is kept, from D19 and
+[testing-and-automation.md](testing-and-automation.md#gating-dev-builds-only):
+
+- Release artifacts are built with `cargo build --release -p kyubi`.
+  Cargo unifies features only across the packages one command selects,
+  so no dev crate's features reach `kyubi`'s dependencies. The
+  workspace's `default-members` lists only shipping crates.
+- `kyubi-automation`'s compile guard stops any `--release --workspace`
+  build.
+- The release job fails if `kyubi`'s release graph contains any of the
+  five crates or wiremock, or enables `gpui-pre`'s or
+  `gpui-pre-platform`'s `test-support` or matrix-sdk's `testing`. It
+  also searches the binary for a sentinel string.
+- cargo-deny still checks these crates' dependencies. They are in the
+  workspace graph, and a licence or advisory problem in a dev tool is
+  still a problem.
+
+`test-support` exists on both GPUI crates in 0.3.14. On `gpui-pre` it
+enables `proptest`, `wayland`, `x11` and the test-support features of
+`collections` and `http_client`. On `gpui-pre-platform` it enables the
+same feature on `gpui` and on the macOS, Windows and wgpu platform
+crates (API, read 2026-11-29).
+
+Third-party crates, all API, read 2026-11-29:
+
+| Crate | Version | Released | Licence | MSRV | Used by | Features | Evidence |
+|---|---|---|---|---|---|---|---|
+| `rmcp` | `3.12.0` | 2026-11-26 | Apache-2.0 | 1.88 | `kyubi-mcp` under option A; `kyubi-automation` under option B ([Q82](open-questions.md#for-the-user)) | **`default-features = false`**, then `server`, `transport-io`, `macros`, `schemars`; under option B also `transport-streamable-http-server`. Never `reqwest`, `reqwest-native-tls`, `reqwest-tls-no-provider` or `transport-streamable-http-client-reqwest`, so rmcp adds no HTTP client ([D16](architecture.md#decision-records)) | API. Defaults are `base64`, `chrono`, `macros`, `server`. `server` = `transport-async-rw`, `schemars`, `pastey`, `uuid`. Requires `schemars ^1.0`, which unifies with kyubi's 1.2.3. One publisher, no trusted publishing. Which MCP revision clients negotiate is [Q93](open-questions.md#settled-by-a-test-or-prototype) |
+| `interprocess` | `2.4.10` | 2026-11-25 | 0BSD OR Apache-2.0 | 1.75 | `kyubi-automation` (named pipe or Unix socket listener) | `tokio` (= `dep:tokio`, `async`); default set empty | API; the source facts are in testing-and-automation.md. Peer credentials without `unsafe` are [Q101](open-questions.md#settled-by-a-test-or-prototype) |
+| `xa11y` | `0.16.2` | 2026-11-27 | MIT | 1.88 | `kyubi-mcp` (proposed; the testing document's diagram puts the a11y driver in the bridge) | default `cli`, which maps to an empty list; not `test-support` or `testing` | API. Pulls `xa11y-windows`, `xa11y-linux` or `xa11y-macos` `=0.16.2` per target. Working against kyubi is [Q88](open-questions.md#settled-by-a-test-or-prototype) and [Q89](open-questions.md#settled-by-a-test-or-prototype) |
+| `xcap` | `0.9.11` | 2026-11-28 | Apache-2.0 | not declared | screenshot fallback where `render_to_image` is unavailable or fails; owner not decided (`kyubi-automation` or `kyubi-mcp`) | none by default; `wgc` (Windows Graphics Capture) only if the fallback needs it | API. Requires `image ^0.25` with `png`, which unifies with `kyubi-media`'s image, and on Windows `windows ^0.62`. On Linux it adds `pipewire`, `xcb` and `ashpd`, which link system libraries (inferred from the crate names). Published one day before this read |
+| `fast-socks5` | `1.0.0` | 2026-01-20 | MIT | not declared | `kyubi-e2e-peer`, candidate: the fake SOCKS5 recorder, or a small tokio server of kyubi's own ([testing-and-automation.md](testing-and-automation.md#11-the-network-leak-harness)) | default set empty; not `socks4` | API. Depends on `thiserror ^1`, a second major beside kyubi's 2, and on `anyhow`, `socket2 ^0.5.8` and tokio |
+
+Notes:
+
+- **Release ages.** rmcp, interprocess, xa11y and xcap were all
+  published in the seven days before 2026-11-29. Under the proposed
+  publish-age cooldown, the first lockfile already needs it waived
+  ([rust skill, tooling](../.agents/skills/rust/references/tooling.md)),
+  and the commit says so.
+- **No owner in the crate map** for `xa11y`, `xcap` or `fast-socks5`.
+  The crate map's dependency column for `kyubi-automation` and
+  `kyubi-mcp` names neither, so their rows here are proposals until the
+  crate map lists them.
 
 ### tor/: kyubi-tor and kyubi-socks
 
@@ -498,7 +757,7 @@ workspace with its own `Cargo.lock`.
 | `rustls` | `0.23.46` | 2026-10-14 | Apache-2.0 OR ISC OR MIT | 1.71 | `kyubi-tor` (installs the crypto provider at startup) | defaults: `aws_lc_rs`, `logging`, `prefer-post-quantum`, `std`, `tls12`. Not `ring` | API for the version and features. tor-rtcompat 0.48.0 requires `rustls 0.23.46` (src) |
 | `tokio` | `1.54.1` | 2026-10-21 | MIT | 1.85 | `kyubi-tor` | `rt-multi-thread`, `net`, `io-util`, `macros`, `sync`, `time` | API; tor-rtcompat 0.48.0 requires `tokio 1.54.1` (src) |
 | `vstd` | `=0.0.0-2026-11-22-0344` | 2026-11-22 | MIT | not declared | `kyubi-socks` only | default | Must equal the root workspace's pin ([verification.md](verification.md#pins)) |
-| `secrecy`, `zeroize`, `tracing`, `tracing-subscriber` | as above | | | | `kyubi-tor` | as above | |
+| `secrecy`, `zeroize`, `tracing`, `tracing-subscriber` | as above | | | | `kyubi-tor` | as above. The helper's subscriber writes its log lines to stderr, and kyubi wraps each line as a redacted record of its own event; stdout carries only the bootstrap protocol | [privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor) |
 
 What the arti-client features do, from its 0.48.0 feature table (API):
 
@@ -514,6 +773,11 @@ What the arti-client features do, from its 0.48.0 feature table (API):
   does not use.
 - `experimental-api` turns on `__is_experimental`. It is never enabled
   ([Rejected crates](#rejected-crates)).
+- `deny.toml` denies arti-client's `native-tls`, `static-native-tls` and
+  `static` features (`static` = `static-sqlite` plus
+  `tor-rtcompat/static`; API, read 2026-11-29), so a dependency that
+  re-enables arti's defaults fails the check
+  ([cargo-deny](#cargo-deny)).
 
 ## TLS: one crypto provider
 
@@ -567,7 +831,7 @@ fine because they are different processes.
 |---|---|---|---|
 | `gpui` (crates.io) | 0.2.2, 2025-10-22, Apache-2.0 | 13 months stale. No AccessKit, no `ListState::set_follow_mode`, no `App::set_window_appearance`. Its README's `gpui_platform` is not on crates.io. A second GPUI in the graph would also bring incompatible `App` and `Entity` types ([D2](architecture.md#decision-records)) | API; [research/gpui.md](research/gpui.md#11-the-official-gpui-crate-on-cratesio-is-stale-v) (R) |
 | `gpui-unofficial`, `gpui-fast`, `gpui-ce` | 1.30.2 (2026-11-25), and others | Any of them alongside `gpui-pre` is a second GPUI. `gpui-unofficial` is Option B under [Q4](open-questions.md#settled-by-a-test-or-prototype), not a co-dependency | API; [research/gpui.md](research/gpui.md) (R) |
-| Zed's GPL crates (`workspace`, `ui`, `theme`, `settings`, `keymap_file`, `editor`, `markdown`, `picker`, `command_palette`, ...) | GPL-3.0-or-later, git only | [D3](architecture.md#decision-records): read for design only. The same rule covers theGrid and Huddle (GPL-3.0) and Rivet (AGPL) | [research/gpui.md](research/gpui.md#13-licensing-v) (R) |
+| Zed's GPL crates (`workspace`, `ui`, `theme`, `settings`, `keymap_file`, `editor`, `markdown`, `picker`, `command_palette`, ...) as Cargo dependencies | GPL-3.0-or-later, git only | Not for their licence: [D21](architecture.md#decision-records) (2026-11-29) allows GPL-3.0-or-later code, and AGPL code such as Rivet's, with notices and a recorded origin. They are not on crates.io, they are coupled to Zed's application crates, and they need GPUI at Zed's commit rather than the `gpui-pre` snapshot ([D2](architecture.md#decision-records), [Q4](open-questions.md#settled-by-a-test-or-prototype)). Adapting their code into kyubi's crates is allowed under D21 | [research/gpui.md](research/gpui.md#13-licensing-v) (R); D21 |
 | `serde_yaml` | 0.9.34+deprecated, 2024-03-25 | Deprecated and archived by its author | API |
 | `serde_yml` | 0.0.13, 2026-05-27 | RUSTSEC-2025-0068 (unsound, unmaintained). Its `libyml` dependency has RUSTSEC-2025-0067. The final release is a deprecation shim | API; [research/config.md](research/config.md#3-crates-versions-from-the-cratesio-api) (R) |
 | `serde_norway` | 0.9.42, 2024-12-21 | No release in 23 months. Built on `unsafe-libyaml-norway`. It also does not preserve comments, and lossless editing is what kyubi needs ([D9](architecture.md#decision-records)) | API; (R) |
@@ -579,6 +843,7 @@ fine because they are different processes.
 | `linux-keyutils-keyring-store` for keys | 1.0.0 | Kernel keyring does not persist across reboot | (R) |
 | `cargo-verus` from crates.io | 0.0.0, 2025-07-01 | Placeholder; the real binary is in the Verus release zip | (R) |
 | HTTP clients other than reqwest (`ureq`, `isahc`, `surf`, `arti-ureq`) | | One network constructor ([privacy-and-security.md](privacy-and-security.md)) | design rule |
+| tracing-subscriber's `json` feature, and `tracing-serde` with it | tracing-subscriber 0.3.23; tracing-serde 0.2.0, 2024-11-27 (read 2026-11-29) | D22's records are redacted before they are serialized, so kyubi's own layer serializes them with `serde_json` ([Shared crates](#shared-crates-without-an-owner-in-the-crate-map)) | API; [privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor) |
 
 ## Two workspaces and the libsqlite3-sys conflict
 
@@ -675,57 +940,124 @@ That documentation is not versioned, so the first `deny.toml` is checked
 against 0.22.2's behaviour when it is written.
 
 **Licences (`[licenses]`).** cargo-deny denies every licence not in
-`allow`. The allow-list below is **provisional**. It covers the licences
-found in the tables above. The first real `Cargo.lock` will show
-transitive licences this document has not seen, and each addition is
-reviewed against D3 and
-[Q2](open-questions.md#for-the-user).
+`allow`. The policy follows [D21](architecture.md#decision-records)
+(accepted 2026-11-29, superseding D3, answering
+[Q2](open-questions.md#for-the-user)): kyubi is GPL-3.0-or-later; GPL
+and AGPL code may be reused with notices and a recorded origin;
+GPL-2.0-only code is never used; permissive licences are used as before.
+The allow-list below is **provisional**. It covers kyubi's own licence,
+the licences D21 admits, and the licences found in the tables above. The
+first real `Cargo.lock` will show transitive licences this document has
+not seen, and each addition is reviewed against D21.
 
 | SPDX identifier | Needed by (examples from this document) |
 |---|---|
+| `GPL-3.0-or-later` | kyubi's own crates, which set `license = "GPL-3.0-or-later"` through `[workspace.package]`, and dependencies under the same licence (D21). The vendored `gpui_tokio` keeps upstream's `Apache-2.0` ([gpui\_tokio](#gpui_tokio-vendored)) |
+| `AGPL-3.0-only`, `AGPL-3.0-or-later` | D21 admits AGPL-3.0 code, such as Rivet's. No crate in the tables needs either yet |
+| `LGPL-2.1-or-later`, `LGPL-3.0-or-later` | only when a crate in the lockfile declares one, each with the crate named in a comment. None in the tables does |
 | `Apache-2.0`, `MIT` | most crates |
 | `ISC` | `aws-lc-rs` (`ISC AND (Apache-2.0 OR ISC)`), `aws-lc-sys` |
 | `BSD-3-Clause` | `aws-lc-sys`, whose expression is `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)` (API). Its OR groups are satisfied by `Apache-2.0` or `ISC` |
+| `BSD-2-Clause` | `kamadak-exif`, if it is chosen ([kyubi-media](#kyubi-media-attachments)) |
 | `MPL-2.0` | `eyeball`, `eyeball-im` |
 | `CC0-1.0` | `notify` |
 
 Other identifiers are added only when the first lockfile shows a crate
-that needs them, each with the crate named in a comment.
+that needs them, each with the crate named in a comment. One is already
+expected on a condition: `CDLA-Permissive-2.0` for `webpki-roots` or
+`webpki-root-certs` if Q76 picks them ([kyubi-net](#kyubi-net-http)),
+added as a `[[licenses.exceptions]]` entry for that crate.
+
+**GNU identifiers are matched exactly.** Since cargo-deny 0.18.4, GPL,
+AGPL, LGPL and GFDL identifiers are "treated pedantically": allowing
+`GPL-3.0-or-later` does not allow `GPL-3.0-only`, and a crate that
+declares the deprecated `GPL-2.0` matches only that string
+([licences configuration](https://embarkstudios.github.io/cargo-deny/checks/licenses/cfg.html),
+"Note on GNU licenses", read 2026-11-29). So each admitted form is
+listed, and the forms D21 excludes need no deny rule:
+
+- `GPL-2.0-only` and the deprecated `GPL-2.0` are never listed, so a
+  crate under either fails the check. This is D21's GPL-2.0-only rule
+  enforced at the dependency level.
+- `GPL-2.0-or-later` is not listed yet. A crate under it can be taken
+  under GPL-3.0-or-later, but D21 does not name it, so the first such
+  crate is a review, not an automatic pass.
+- `GPL-3.0-only` and the deprecated `GPL-3.0` and `AGPL-3.0` are not
+  listed either. D21 admits AGPL-3.0 code, and a crate that declares the
+  deprecated `AGPL-3.0` would need that exact string added; D21 does not
+  mention GPL-3.0-only. Each is added when a crate needs it, with the
+  crate named.
+- The licence check reads a crate's manifest and licence files, not what
+  it links. A C library that a `-sys` crate links, such as libheif under
+  Q106, is reviewed by hand.
+
+**kyubi's own crates are checked, not ignored.** The rust skill proposed
+`[licenses] private = { ignore = true }` while Q2 left kyubi's `license`
+field unset. With D21 every member except the vendored `gpui_tokio`
+(Apache-2.0, as upstream) declares `GPL-3.0-or-later`, which is on the
+allow-list, so the check covers kyubi's crates like any other
+(**proposed**; the skill's proposal is superseded). That a member which
+loses the field is then reported is inferred, not checked against
+0.22.2.
 
 `NCSA` is not on the allow-list. libfuzzer-sys needs it, and only the
 `fuzz/` workspace uses libfuzzer-sys, so that workspace's check allows
 it for libfuzzer-sys alone through a `[[licenses.exceptions]]` entry.
 
-GPL, AGPL and LGPL identifiers are never allowed while D3 stands. A
-crate under one of them fails the check, which is the intended
-enforcement of D3 at the dependency level.
+nom-exif declares its licence by file only, so it gets a
+`[[licenses.clarify]]` entry ([kyubi-media](#kyubi-media-attachments)).
 
-One licence note depends on [Q2](open-questions.md#for-the-user).
-tor-rtcompat 0.48.0's manifest still marks its `rustls` feature
-non-additive because the TLS stack once carried code under the old
-OpenSSL licence, which is GPL-incompatible. Its source says aws-lc was
-relicensed in March 2026 (src). The `aws-lc-sys` expression above
-contains no OpenSSL identifier (API). If kyubi chooses GPL-3.0-or-later,
-the licence check must still confirm that no `OpenSSL` or `SSLeay`
-identifier appears in either graph.
+**OpenSSL licence text.** tor-rtcompat 0.48.0's manifest still marks its
+`rustls` feature non-additive because the TLS stack once carried code
+under the old OpenSSL licence, which is GPL-incompatible. Its source
+says aws-lc was relicensed in March 2026 (src). The `aws-lc-sys`
+expression above contains no OpenSSL identifier (API). Kyubi is
+GPL-3.0-or-later (D21), so neither `OpenSSL` nor `SSLeay` goes on the
+allow-list: a crate in either graph that declares one fails the check.
 
 **Bans (`[bans]`).**
 
 - `deny`: `gpui` (crates.io), `gpui-unofficial`, `gpui-fast`, `gpui-ce`
   (one GPUI); `serde_yaml`, `serde_yml`, `libyml`; `arti-hyper`;
   `keyring`; `ureq`, `isahc`, `surf`, `arti-ureq` (HTTP clients other
-  than reqwest, [privacy-and-security.md](privacy-and-security.md)).
-  `tor/` has no HTTP client at all, which the `cargo tree -i reqwest`
-  audit below checks.
+  than reqwest, [privacy-and-security.md](privacy-and-security.md));
+  `native-tls` (one TLS stack). `tor/` has no HTTP client at all, which
+  the `cargo tree -i reqwest` audit below checks.
+
 - `multiple-versions = "warn"`. The skip list, with a reason for each
   entry, is built from the first lockfile. Two duplicates are already
   known from the published requirements: `notify` 8.x (gpui-component)
   beside 9.0.0 (kyubi), and `syn` 2.x beside 3.x. A real graph of this
   size will have more.
-- `[[bans.features]]` for reqwest denies `system-proxy` and
-  `default-tls`, and for jsonschema denies `resolve-http` and
-  `resolve-file`. Then a stray default fails the build instead of
-  passing silently.
+
+- `[[bans.features]]` turns a stray default into a failed check instead
+  of a silent pass. Each entry takes `crate`, `deny` and a `reason`
+  (bans configuration page, read 2026-11-29):
+
+  | Crate | Denied features | Why |
+  |---|---|---|
+  | `reqwest` | `system-proxy`, `default-tls`, and every native-tls feature: `native-tls`, `native-tls-no-alpn`, `native-tls-vendored`, `native-tls-vendored-no-alpn` | the OS proxy ([D20](architecture.md#decision-records)); a second TLS stack. All four native-tls features enable `__native-tls` in reqwest 0.13.5 (API, read 2026-11-29) |
+  | `jsonschema` | `resolve-http`, `resolve-file` | a `$ref` must not reach the network or the filesystem |
+  | `arti-client` (in `tor/`) | `native-tls`, `static-native-tls`, `static` | rustls is the one TLS stack ([tor/](#tor-kyubi-tor-and-kyubi-socks)) |
+  | `rmcp` | `reqwest`, `reqwest-native-tls`, `reqwest-tls-no-provider`, `transport-streamable-http-client-reqwest` | the MCP bridge needs no HTTP client ([Dev-only crates](#dev-only-crates-automation-and-end-to-end-tests)) |
+
+  The native-tls entry is the rust skill's proposal, written into the
+  design here (**proposed**). The crate `native-tls` itself is also on
+  the `deny` list above, in both workspaces, so a path that does not go
+  through these features fails too.
+
+- `[bans.std-replacements]` with `scope = "workspace"` (**proposed**,
+  from the rust skill). cargo-deny 0.20.0 (2026-07-09) added it to flag
+  crates.io crates that std or core has partly or fully replaced
+  ([CHANGELOG at 0.22.2](https://github.com/EmbarkStudios/cargo-deny/blob/0.22.2/CHANGELOG.md),
+  read 2026-11-29). Without the table the check is skipped entirely.
+  `workspace` limits it to crates that kyubi's own members depend on,
+  which kyubi can change. `level` defaults to `deny`. By default a hit
+  needs a `rust-version` at or above the version that stabilized the
+  replacement, and every kyubi member declares `rust-version = "1.100"`
+  ([Rust](#rust)). The entry is the machine check for the skill's "std
+  first" rule.
+
 - Whether to add a `[bans.build]` allowlist of the crates permitted to
   run build scripts (`aws-lc-sys` and `libsqlite3-sys` are known) is
   [Q57](open-questions.md#settled-by-a-test-or-prototype), decided once
@@ -789,7 +1121,9 @@ with the first MSVC build, settles
 |---|---|---|
 | No system proxy code | `cargo tree -e features -i reqwest` | no `system-proxy` feature node |
 | One TLS provider | `cargo tree -i aws-lc-sys`, `cargo tree -i ring` | aws-lc-sys present; ring absent, or present only through a path listed in `deny.toml` with a reason |
-| No native-tls in `tor/` | `cargo tree -i native-tls` in `tor/` | not found |
+| No native-tls | `cargo tree -i native-tls`, in both workspaces | not found |
+| No HTTP client in the MCP bridge | `cargo tree -e features -i rmcp` | no `__reqwest` feature node |
+| One moxcms | `cargo tree -i moxcms` | one version, the 0.8.x line image requires |
 | No HTTP client in `tor/` | `cargo tree -i reqwest` in `tor/` | not found |
 | One GPUI | `cargo tree -i gpui-pre` | one version, 0.3.14 |
 | No jsonschema resolvers | `cargo tree -e features -i jsonschema` | no `resolve-http`, `resolve-file` |
@@ -890,6 +1224,23 @@ source before code depends on it.
 - **`idna`'s effect in jsonschema** and
   **reqwest's empty `socks` feature gating SOCKS code** are inferred
   from feature names and lists.
+- **`kyubi-media` with defaults off.** That `image` with `jpeg`, `png`,
+  `gif` and `webp`, `lopdf` with no features, and `zip` with no features
+  are enough for the attachment pipeline, and that none of them then
+  compiles C, is inferred from feature tables and dependency lists. The
+  first build of `kyubi-media` settles it.
+- **nom-exif's licence in cargo-deny.** The `LICENSE` file is the MIT
+  text, read in the 3.8.0 tarball. The `[[licenses.clarify]]` hash is
+  not computed yet.
+- **OS revocation fetches outside the proxy.** The flags and comments
+  are read in rustls-platform-verifier 0.7.1's source. That Windows and
+  macOS then fetch CRL, OCSP or AIA URLs outside the account's proxy is
+  inferred, and a test settles it
+  ([Q76](open-questions.md#settled-by-a-test-or-prototype)).
+- **xcap on Linux** links system libraries through `pipewire` and `xcb`.
+  Inferred from the crate names, not built.
+- **Dev-crate owners.** Which crate declares `xa11y`, `xcap` and
+  `fast-socks5` is a proposal; the crate map does not list them.
 - **The licence allow-list** covers only the crates named here, not the
   full transitive graph.
 - **Feature lists for tokio and tracing-subscriber** (`macros`,

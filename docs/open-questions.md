@@ -67,9 +67,9 @@ document in brackets at the end of an entry is the one that raised it.
   default, given the spec's advice that clients avoid unstable features
   in stable releases? [features-and-mscs.md]
 - **Q21. The shape of a key-share opt-in.** Directional (A to B does not
-  imply B to A) or symmetric? The exact Tor rule (proposed: never share
-  if either account is marked isolated; if either uses `tor` or
-  `tor-external`, share only with an explicit per-pair linkability
+  imply B to A) or symmetric? The exact Tor rule (proposed in
+  accounts-and-crypto.md's rule 6: if either account uses `tor` or
+  `tor-external`, share only after an explicit per-pair linkability
   acknowledgement)? Should a space-level opt-in cover a room only when
   the room's `m.space.parent` and the space's `m.space.child` agree, or
   only after the user confirms the binding locally, since a space admin

@@ -37,8 +37,8 @@ client. `kyubi-net` maps the answer onto reqwest builder calls; it does
 not choose a route itself.
 
 **Status: decided** that only
-`kyubi_net::make_http_client(account, NetworkPolicy)` builds a
-`reqwest::Client` (architecture boundary 3). **Proposed** (a detail in
+`kyubi_net::make_http_client(EgressPermit)` builds a `reqwest::Client`
+(architecture boundary 3). **Proposed** (a detail in
 privacy-and-security.md): only `kyubi_matrix::account::build_client`
 builds a `matrix_sdk::Client`, always with `.http_client(..)`. The
 recipe is

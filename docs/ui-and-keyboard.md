@@ -87,18 +87,17 @@ document and are **proposed**. The properties to prove belong in
 | What `enter` does in the composer: accept the selected completion while a completion menu is open (`completing`), otherwise send; `secondary-enter` always sends | the key pressed, whether a completion menu is open and which entry is selected | [Composer](#composer), [The composer](#the-composer) |
 | Whether a receipt or typing notice is sent, and from which account (D11) | focus, composer focus and draft state, tail state, window activity | [Focus rules](#focus-rules) |
 | The theme mode | `appearance.mode` and the OS appearance, both as enums | [Following the OS](#following-the-os) |
-| Account badge-shape assignment; theme contrast checks | registry order; 8-bit colour channels, with an integer linearization table | [Themes and appearance](#themes-and-appearance) |
+| An `auto` account marker colour (`accounts.marker_color`); theme contrast checks | the registry's `order` and the palette; 8-bit colour channels, with an integer linearization table | [accounts-and-crypto.md](accounts-and-crypto.md#account-markers); [Themes and appearance](#themes-and-appearance) |
 | Announcements: which events, coalescing, rate and politeness | events for the focused panel, the clock | [Accessibility](#accessibility) |
 
 What stays in `kyubi-ui` falls under D15's exception classes: GPUI calls
 and rendering; pixel geometry in floating point (element bounds and a
 divider drag's pixel delta, before they are rounded to integers);
 converting text units to pixels and a window's pixel size to whole text
-units; Unicode tables (case folding for palette matching, grapheme
-boundaries for account tags), done by a library before the core sees the
-strings; parsing HTML and Markdown and serializing `formatted_body` with
-libraries; and async control flow (draining diff streams, sending
-commands to account actors).
+units; Unicode tables (case folding for palette matching), done by a
+library before the core sees the strings; parsing HTML and Markdown and
+serializing `formatted_body` with libraries; and async control flow
+(draining diff streams, sending commands to account actors).
 
 ## The workspace model
 
@@ -427,15 +426,15 @@ centre target, keeping opened content out of docks.
   that name its group
   ([Navigation panels and links](#navigation-panels-and-links)). A panel
   whose context has no account (settings, log viewer) carries no marker.
-  Markers are the account's label, badge shape and accent colour
+  A marker is the account's label, colour, optional tag and avatar
   ([Account identity markers](#account-identity-markers)), following the
   prior-art lesson that every room-list entry and composer needs an
   account marker so the user never sends from the wrong account
   ([research/prior-art.md](research/prior-art.md), lesson 1). The
   composer header names the sending account in words
   ([architecture.md](architecture.md#data-flow)).
-- **Tab**: short title, the account tag inside its badge, and an unread
-  or highlight count.
+- **Tab**: short title, the account's colour with its tag (its label
+  when no tag is set), and an unread or highlight count.
 - **States**: a preview tab is in italics with a "preview" label. A
   collapsed group is drawn as a strip one line (or one em) thick at its
   split's edge, showing the active panel's tab and the group's panel
@@ -498,7 +497,7 @@ rather than an account switcher: the SchildiChat Revenge model of a
 merged inbox with a per-account filter
 ([research/prior-art.md](research/prior-art.md), Part 1). Presets are
 shape only. A preset is a compiled-in nested layout that goes through
-the same verified `Workspace::from_nested` as a file
+the same verified `Layout::from_nested` as a file
 ([Persistence](#persistence)). Three steps around that call decide
 things, so they are `kyubi-core` functions too (D15):
 
@@ -559,11 +558,12 @@ proof obligations are listed here, and
 
 The workspace is four regions, each holding a layout tree, plus the
 facts the core needs about each panel and the link graph. All of it is
-one value, `kyubi-core::layout::Workspace`, inside `verus!` (D8, D15,
-D17). The `kyubi-ui` entity that owns it is also named `Workspace`, and
-this document says "the core's `Workspace`" or "the `Workspace` entity"
-where the two could be confused. The trees of all four regions live in
-one arena with one root per region, as
+one value, `kyubi-core::layout::Layout`, inside `verus!` (D8, D15, D17),
+and `kyubi-ui`'s `Workspace` entity owns it. `Layout` is the whole
+workspace's value, not one region's layout tree and not a saved layout;
+the name is
+[verification.md](verification.md#1-workspace-and-layout-tree)'s. The
+trees of all four regions live in one arena with one root per region, as
 [verification.md](verification.md#1-workspace-and-layout-tree) proposes,
 so a move between regions is a move inside one structure.
 
@@ -617,7 +617,7 @@ pub struct Arena {                // everything layout undo restores
     mru:        Vec<NodeId>,      // focus history of tab groups in every region, most recent first, bounded
 }
 
-pub struct Workspace {            // the whole workspace's value; kyubi-ui's Workspace entity owns it
+pub struct Layout {               // the whole workspace's value; kyubi-ui's Workspace entity owns it
     arena:      Arena,
     closed:     Vec<(PanelInfo, NodeId, usize)>,  // recently closed: facts, old group (may be stale), tab index
     jumps:      Vec<PanelInfo>,   // jump list of focused room, thread and space panels, oldest first
@@ -735,10 +735,10 @@ text units ([Regions](#regions)).
 
 ### Edit operations
 
-Each operation is a pure function from `Workspace` (the whole workspace)
-to `Result<Workspace, EditError>`. On error the workspace is unchanged.
-A tree operation acts only inside the named group's region. D8's six
-operations come first; the rest are **proposed** additions with the same
+Each operation is a pure function from `Layout` (the whole workspace) to
+`Result<Layout, EditError>`. On error the workspace is unchanged. A tree
+operation acts only inside the named group's region. D8's six operations
+come first; the rest are **proposed** additions with the same
 obligations. Four rules apply after every edit and are not repeated in
 each row:
 
@@ -885,8 +885,8 @@ Proof obligations for [verification.md](verification.md):
   inside F's region (likewise for the other directions); `focus_move` is
   deterministic and leaves the region only by step 3; and the focused
   group is drawn in full after every edit.
-- Load: `Workspace::from_nested` (below) returns a workspace only if it
-  is well-formed, and the lenient loaders return well-formed workspaces
+- Load: `Layout::from_nested` (below) returns a workspace only if it is
+  well-formed, and the lenient loaders return well-formed workspaces
   whatever their input.
 
 ### Zoom
@@ -943,8 +943,8 @@ nested, not an arena, so files are readable:
     to sum to `WEIGHT_TOTAL` by the largest-remainder method. The result
     must still give every child at least `MIN_WEIGHT`. A file written by
     kyubi already sums to `WEIGHT_TOTAL` and is unchanged by it.
-  - `Workspace::from_nested` is strict: it returns a workspace only if
-    the value is well-formed (weights in range and summing to
+  - `Layout::from_nested` is strict: it returns a workspace only if the
+    value is well-formed (weights in range and summing to
     `WEIGHT_TOTAL`, depth, non-empty groups, dock sizes in range, links
     whose ends exist, no filter cycle, no self-target).
   - `restore_session(nested, fallback)` is what the session uses. It
@@ -1022,7 +1022,7 @@ nested, not an arena, so files are readable:
 
 ### Reconcile into GPUI entities
 
-`kyubi-ui`'s `Workspace` entity owns the core's `Workspace` value, a
+`kyubi-ui`'s `Workspace` entity owns the core's `Layout` value, a
 version counter, and a map
 `PanelId → PanelEntry { spec, view: AnyView }`. **Decided (D8):** it
 reconciles the trees into GPUI entities each frame they change.
@@ -1058,13 +1058,18 @@ workspace stays the only source of truth.
 ### What gpui-component's dock is and is not used for
 
 kyubi's docks (D17) share a name and a rough shape with this widget, not
-its code. `gpui-base` 0.11.0's dock is a pure-data `PaneTree` with
-`Split` and `Tabs` containers, edits that return `EditResult`, and a
-`DockArea` that projects the tree into entities, a centre plus left,
-right and bottom docks. Its sizes are `Vec<Option<Pixels>>`, and its
-only keyboard actions are `dock::ToggleZoom` and `dock::ClosePanel`
-([research/gpui.md](research/gpui.md) §11.1, confirmed in the 0.11.0
-sources).
+its code. The data model is in `gpui-base` 0.11.0: a pure-data
+`PaneTree` with `Split` and `Tabs` containers, edits that return
+`EditResult`, and a `DockArea` that projects the tree into entities, a
+centre plus left, right and bottom docks. Its sizes are
+`Vec<Option<Pixels>>` (`src/dock/dock_area.rs`,
+`src/dock/layout/edit.rs`). gpui-base's dock declares no actions.
+`gpui-component` 0.11.0 re-exports those types from its `dock` module
+and declares the only dock actions, `dock::ToggleZoom` and
+`dock::ClosePanel` (`actions!` in `src/dock/mod.rs`), and neither crate
+binds them to any key ([research/gpui.md](research/gpui.md) §11.1; the
+0.11.0 sources of both crates, checked against their crates.io checksums
+and read 2026-11-29).
 
 - **Not used for:** the regions, layout data, edits, sizes, focus, links
   or persistence. `DockArea`, `PaneTree` and `DockAreaState` are not the
@@ -1100,7 +1105,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 |---|---|---|---|---|---|
 | Account list | `AccountList` | none | the account registry and each account actor's status | `kyubi-ui` | yes; drives account filters |
 | Space list | `SpaceList` | A set of accounts (all, or one) | `SpaceService::top_level_joined_spaces` per account | `kyubi-ui`, enabled by `kyubi-feature-spaces` | yes; drives space filters |
-| Room list | `RoomList` | A set of accounts (all, or one), optionally a space filter per account | `RoomListService::all_rooms()` per account, merged in the UI | `kyubi-ui` | yes |
+| Room list | `RoomList` | A set of accounts (all, or one), optionally a space filter per account | `RoomListService::all_rooms()` per account; order, account filter and the folding of shared rooms are `kyubi-core` decisions ([accounts-and-crypto.md](accounts-and-crypto.md#the-merged-room-list)) | `kyubi-ui` | yes |
 | Timeline | `Timeline` | (account, room) | `Timeline` with `TimelineFocus::Live` | `kyubi-ui` | |
 | Thread | `ThreadPanel` around `Timeline` | (account, room) plus the thread root event | `TimelineFocus::Thread { thread_id }` | `kyubi-ui`, enabled by `kyubi-feature-threads` | |
 | Thread list | `ThreadList` | (account, room) | `ThreadListService` | `kyubi-ui`, enabled by `kyubi-feature-threads` | yes |
@@ -1128,14 +1133,20 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 - **Every view works in every region** (D17). A view lays itself out for
   its panel's size, not for its region: a timeline in a 28 em dock wraps
   as it would in a narrow centre group.
-- **Room-list entries across accounts.** Whether a room that two
-  accounts have both joined appears once per account or as one merged
-  entry with a marker per account is
-  [Q16](open-questions.md#for-the-user). This document assumes one entry
-  per (account, room) context, each with its account marker, because
-  receipts, typing and sending go through one account. Under a merged
-  entry, the bindings below act through the account last used for the
-  room.
+- **Room-list entries across accounts.** A room that two local accounts
+  have both joined appears as one entry with a chip per account,
+  carrying that account's marker and its own unread and highlight
+  counts, while `room_list.merge_shared_rooms` is on (proposed default
+  `true`); with it off, each (account, room) context has its own entry
+  ([accounts-and-crypto.md](accounts-and-crypto.md#a-room-joined-by-two-local-accounts);
+  RL-2 and RL-3 in [verification.md](verification.md#14-room-list)).
+  Which should be the default is [Q16](open-questions.md#for-the-user).
+  Receipts, typing and sending still go through one account, so every
+  binding on a shared entry acts through one account: the one
+  `room_list::OpenAs` names, or else the entry's account with the latest
+  last-use time for that room, or else the first of its accounts in
+  registry order (RL-5). No binding acts through every chip at once
+  (D11).
 - **What navigation panels open.** Every navigation panel opens through
   the rules in [Where an open lands](#where-an-open-lands), so `p`, `v`
   and `s` work in each. Opening a member opens the direct-message room
@@ -1475,8 +1486,9 @@ group ([Navigation panels and links](#navigation-panels-and-links)), a
 | `/` | focus the filter | yes |
 | `a` / `shift-a` | next / previous account filter (all, then each account) | yes |
 | `u` / `shift-u` | next / previous room with unread messages | yes |
-| `shift-r` | mark the room read, from that entry's account only | yes |
-| `i` / `m` | room info / members, in the target group | yes |
+| `shift-o` (proposed) | open the selected entry through a chosen account (`room_list::OpenAs`): a picker of the accounts with a chip in it; on an entry with one account it opens as `enter` does | yes |
+| `shift-r` | mark the room read, through the entry's one account only ([Views](#views)) | yes |
+| `i` / `m` | room info / members, in the target group, through the entry's one account | yes |
 | `escape` (in the filter) | clear the filter and focus the list | `RoomList > Input` |
 
 #### Timeline
@@ -1650,9 +1662,12 @@ binding.
 lists the rooms and spaces of every account, plus the open panels:
 
 - Each entry shows the room's name, canonical alias or DM partner, and
-  its account marker. A room joined by two accounts appears twice,
-  unless [Q16](open-questions.md#for-the-user) is answered with merged
-  entries.
+  its account marker. A room joined by two accounts follows the room
+  list: one entry with a chip per account while
+  `room_list.merge_shared_rooms` is on, one entry per context while it
+  is off ([Q16](open-questions.md#for-the-user)). A shared entry opens
+  through the account the room list would pick (RL-5); opening it
+  through another account is `room_list::OpenAs` in a room list.
 - Matching is local, over the merged room lists. Nothing is sent to a
   server while typing.
 - `enter` opens the room by the rules in
@@ -1750,9 +1765,10 @@ below lists the ones that most often lack one.
 - **Panels without one account.** A focused merged room list,
   notifications view or any panel whose context spans accounts sends no
   receipts and no typing notices. Explicit commands on one entry, such
-  as `shift-r` (mark read) in the room list, act through that entry's
-  account alone. D11 restricts automatic sending and fan-out, and a
-  deliberate action on one account is neither.
+  as `shift-r` (mark read) in the room list, act through one account
+  alone, the entry's account as [Views](#views) picks it for a shared
+  entry. D11 restricts automatic sending and fan-out, and a deliberate
+  action on one account is neither.
 - **Previews and unfocused panels** send nothing automatically. A
   preview never has focus until it stops being a preview, so peeking at
   a room with `p` sends no receipt ([Preview panels](#preview-panels)),
@@ -2381,21 +2397,28 @@ transitions read that flag too.
 
 ### Account identity markers
 
-**Proposed.** Each account has three markers, so that identity never
-depends on colour alone (WCAG 2.2 SC 1.4.1,
-<https://www.w3.org/TR/WCAG22/#use-of-color>):
+**Proposed.** The marker is designed in
+[accounts-and-crypto.md](accounts-and-crypto.md#account-markers); this
+section says how `kyubi-ui` draws it. Each account's marker has four
+parts:
 
-1. **A label**: the account's display label from the account registry
+1. **The label**: the account's `label` from the account registry
    ([architecture.md](architecture.md#on-disk-layout)), shown in words
-   in panel headers, the composer header and the switcher. A short tag
-   of up to three characters is derived from it for tabs and room-list
-   entries.
-2. **A badge shape**: circle, square, diamond, triangle, hexagon, …
-   assigned in registry order and changeable by the user. The tag is
-   drawn inside it. The default assignment is a `kyubi-core` function of
-   registry order and the user's choices (D15).
-3. **An accent colour**: one of the theme's `account_n` tokens, so it
+   in panel headers, the composer header and the switcher.
+2. **The colour**: the account-scope setting `accounts.marker_color`.
+   Its default, `auto`, is resolved by `kyubi-core` from the registry's
+   `order` to one of eight palette colours (D15), and each palette
+   colour is one of the theme's `account_1` … `account_8` tokens, so it
    adapts to light, dark and high contrast.
+3. **The tag**: the account-scope setting `accounts.marker_tag`, a text
+   of up to three characters, empty by default. Tabs, room-list entries
+   and chips show the tag where one is set and the label otherwise.
+4. **The avatar**, fetched through that account's own HTTP client
+   ([Q73](open-questions.md#settled-by-a-test-or-prototype)).
+
+Colour is never the only signal (WCAG 2.2 SC 1.4.1,
+<https://www.w3.org/TR/WCAG22/#use-of-color>): wherever the colour is
+drawn, the tag or the label is drawn beside it as text.
 
 The markers are local presentation only. They are never sent to a server
 or written into a device name
@@ -2645,8 +2668,10 @@ Questions this document depends on, all held in
   editing, for the keymap editor and named layouts in YAML.
 - [Q11](open-questions.md#settled-by-a-test-or-prototype): screen
   readers and the virtualized timeline.
-- [Q16](open-questions.md#for-the-user): one room-list entry per
-  (account, room) context, or one merged entry.
+- [Q16](open-questions.md#for-the-user): whether
+  `room_list.merge_shared_rooms` defaults to one merged entry with a
+  chip per account (proposed) or one room-list entry per (account, room)
+  context.
 - [Q17](open-questions.md#for-the-user): the vim-like preset or a
   chord-only preset as the default.
 - [Q22](open-questions.md#for-the-user): protecting

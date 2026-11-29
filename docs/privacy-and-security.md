@@ -397,8 +397,8 @@ out its answer and never re-check the rules themselves.
 ### The one HTTP client constructor
 
 Only `kyubi-net` builds a `reqwest::Client` (architecture boundary 3,
-**decided**). Its entry point is
-`make_http_client(account, NetworkPolicy)`. The recipe for each policy:
+**decided**). Its entry point is `make_http_client(EgressPermit)`. The
+recipe for each policy:
 
 ```rust
 // Common to every policy.
@@ -492,16 +492,28 @@ strips `Authorization` and `Cookie` on cross-host hops
 | `matrix_sdk::ClientBuilder::proxy`, `matrix_sdk::ClientBuilder::user_agent` | Ignored when `http_client` is set; their presence would mislead a reader |
 | `std::net::TcpStream::connect`, `tokio::net::TcpStream::connect`, `tokio::net::lookup_host`, `std::net::ToSocketAddrs::to_socket_addrs` | Raw sockets and local name resolution |
 
-Exactly two functions carry
+For the client-constructor entries in this table, exactly two functions
+in shipping crates carry
 `#[expect(clippy::disallowed_methods, reason = "...")]`:
 `kyubi_net::make_http_client`, and
-`kyubi_matrix::account::build_client`. The second takes the `kyubi-net`
-client by a newtype that only `kyubi-net` can construct, and it always
-calls `.http_client(..)`. CI runs clippy with warnings denied. The lint
-cannot see code inside dependencies, so a dependency audit backs it up:
-`cargo tree -i` for `reqwest`, `hyper-util`, `ureq`, `isahc` and `surf`
-in the main workspace, and a cargo-deny ban list for HTTP client crates
-other than reqwest ([dependencies.md](dependencies.md)).
+`kyubi_matrix::account::build_client`. Other sanctioned sites are
+designed where they are used: the dev-only scripted-peer constructor in
+`kyubi-e2e-peer`, which calls `matrix_sdk::Client::builder`, and the
+automation endpoint's socket bind (D19), both in
+[testing-and-automation.md](testing-and-automation.md); and
+`kyubi-matrix/src/key_share.rs` for the room-key export and import
+methods, a separate entry
+([accounts-and-crypto.md](accounts-and-crypto.md#the-permit-a-capability-token)).
+The rust skill's
+[lint reference](../.agents/skills/rust/references/lints.md#where-an-entry-is-allowed)
+lists the sanctioned sites of every entry group. The second of the two
+client constructors takes the `kyubi-net` client by a newtype that only
+`kyubi-net` can construct, and it always calls `.http_client(..)`. CI
+runs clippy with warnings denied. The lint cannot see code inside
+dependencies, so a dependency audit backs it up: `cargo tree -i` for
+`reqwest`, `hyper-util`, `ureq`, `isahc` and `surf` in the main
+workspace, and a cargo-deny ban list for HTTP client crates other than
+reqwest ([dependencies.md](dependencies.md)).
 
 **GPUI cannot fetch (decided).** GPUI's `App` HTTP client stays
 `NullHttpClient`. `img()` given a URL string fetches it through that
@@ -1060,6 +1072,29 @@ about. Both need a record that amends D16 and fail-closed rule 5, as D19
 did for the automation socket. Until one exists, review item 2 blocks
 the calls module.
 
+**Calls are out of scope until that record is accepted (proposed).** No
+calls module is designed further, and `features.calls` has no value that
+turns calls on, until
+[architecture.md](architecture.md#decision-records) holds an accepted
+record for the libwebrtc exception. The record this document proposes
+would say:
+
+- libwebrtc may open its own TURN and media sockets, and resolve TURN
+  host names through system DNS, only for an account whose network
+  policy is `direct`;
+- the egress decision's permit is required to create each peer
+  connection, and it names the TURN servers that connection may use;
+- ICE is relay-only, as in the table below, and the module does not ship
+  before [Q77](open-questions.md#settled-by-a-test-or-prototype)'s test;
+- `tor` and `tor-external` accounts never get calls (D6, D16), and
+  `proxy` accounts get none unless the owner's answer to
+  [Q19](open-questions.md#for-the-user) asks for them, in which case the
+  record says that their media leaves outside the proxy;
+- IPv6 on `direct` accounts follows the OS's routing
+  ([Real-address leaks behind a VPN or Tor](#real-address-leaks-behind-a-vpn-or-tor)),
+  so whether the module binds to IPv4 behind an IPv4-only VPN follows
+  [Q104](open-questions.md#for-the-user).
+
 **By network policy.**
 
 | Policy | Calls |
@@ -1218,13 +1253,17 @@ first sync (signature checked on
 
 **Timezone.** The `m.tz` profile field (spec v1.16) is never published
 unless the user sets `privacy.profile.publish_timezone` (account scope,
-`tighten-only`, default `false`). It publishes data about the user, so
-it takes the merge kind [features-and-mscs.md](features-and-mscs.md)
-requires for such settings. kyubi never reads the OS timezone to fill
-it. Whether to drop the setting and make "never published" a fixed rule,
-with a `kyubi-core` gate that refuses to write `m.tz`, is
-[Q68](open-questions.md#for-the-user). Other ways content reveals the
-timezone are in [Timezone in content](#timezone-in-content).
+`replace`, default `false`). The merge kind is `replace`, as
+[configuration.md](configuration.md#initial-registry-outline) registers
+it, like `privacy.presence.publish`, so one account can opt in under an
+application-wide `false`. The setting still has a safety order (`false`
+is the safe end), so an untrusted layer could only tighten it, and with
+max scope `account` no space or condition block reaches it. kyubi never
+reads the OS timezone to fill it. Whether to drop the setting and make
+"never published" a fixed rule, with a `kyubi-core` gate that refuses to
+write `m.tz`, is [Q68](open-questions.md#for-the-user). Other ways
+content reveals the timezone are in
+[Timezone in content](#timezone-in-content).
 
 **Identity servers.** `privacy.identity_server.url` (account scope,
 default none). The `m.identity_server` entry in `.well-known` is
@@ -1525,7 +1564,7 @@ kyubi does about it (**proposed** unless marked):
 | WebRTC ICE candidates: host candidates carry LAN and global IPv6 addresses, server-reflexive candidates the public address a STUN server saw | No calls on Tor accounts (decided by D6 and D16; mechanisms proposed). Any calls module uses relay-only ICE over TURN-TLS or TCP ([Calls](#calls)). libwebrtc, as LiveKit ships it, does no mDNS obfuscation of host candidates (`GetMdnsResponder()` returns null) |
 | UDP of any kind under a Tor policy | Refused by the egress decision (D16). `kyubi-socks` rejects `UDP ASSOCIATE`. A test fails if any UDP socket opens under a Tor policy |
 | DNS sent to the local resolver | kyubi's own names resolve at the proxy (`socks5h`, [DNS](#dns)). The OS's own lookups are outside kyubi |
-| IPv6 outside an IPv4-only VPN | Under `tor`, `tor-external` and `proxy`, kyubi connects only to the configured endpoint. A `direct` account follows the OS's routing, so its connections can leave over IPv6 from the real address. kyubi does not bind `direct` clients to IPv4 in the first release |
+| IPv6 outside an IPv4-only VPN | Under `tor`, `tor-external` and `proxy`, kyubi connects only to the configured endpoint. A `direct` account follows the OS's routing, so its connections can leave over IPv6 from the real address. kyubi does not bind `direct` clients to IPv4 in the first release; whether to do so behind an IPv4-only VPN is [Q104](open-questions.md#for-the-user) |
 | Split tunnelling and per-application VPN exclusions | Not preventable from inside kyubi. The documentation says that `direct` means whatever route the OS picks |
 | Fetches delegated to the OS: certificate revocation, the browser, `ShellExecute` of a link, notification images, webviews | Never delegated without a decision: local roots for Tor and proxy accounts (Q76), copy-only links on Tor accounts, no notification images, no webview |
 | OS connectivity checks, time sync, updates | Not preventable; out of scope |
@@ -1701,17 +1740,21 @@ What kyubi can and cannot change:
   the aws-lc-rs provider. `ring` has its own fingerprint, no
   post-quantum key exchange, and no Matrix clients in its population.
 - **Can, and must decide (proposed):** rustls's `prefer-post-quantum`
-  feature. It is among rustls's default features, but reqwest,
-  hyper-rustls, tokio-rustls, rustls-platform-verifier and matrix-sdk
-  all depend on rustls with `default-features = false`, so a plain graph
-  lacks it, and any crate in kyubi's graph that depends on rustls with
-  default features turns it on silently. With it, the key shares lead
-  with X25519MLKEM768, and the HelloRetryRequest round trip that the
-  default order likely causes (inferred) is avoided, which matters over
-  Tor. JA4 stays the same. The recommendation is to enable it explicitly
-  and record the decision, so it is not an accident of feature
-  unification. The `tor/` workspace's rustls already uses its default
-  features ([dependencies.md](dependencies.md)).
+  feature. It is among rustls's default features, but reqwest 0.13.5,
+  hyper-rustls 0.27.10, tokio-rustls 0.26.6 and rustls-platform-verifier
+  0.7.1 all depend on rustls with `default-features = false`. matrix-sdk
+  0.20.0 has no rustls dependency of its own: it reaches rustls only
+  through reqwest's `rustls-no-provider` feature, and its default
+  `rustls-aws-lc-rs` feature turns on `reqwest/rustls` (crates.io API,
+  checked 2026-11-29). So a plain graph lacks `prefer-post-quantum`, and
+  any crate in kyubi's graph that depends on rustls with default
+  features turns it on silently. With it, the key shares lead with
+  X25519MLKEM768, and the HelloRetryRequest round trip that the default
+  order likely causes (inferred) is avoided, which matters over Tor. JA4
+  stays the same. The recommendation is to enable it explicitly and
+  record the decision, so it is not an accident of feature unification.
+  The `tor/` workspace's rustls already uses its default features
+  ([dependencies.md](dependencies.md)).
 - **Certificate verification does not change the ClientHello.** The
   platform verifier reports the provider's signature schemes on every
   OS, so the OS does not leak through `signature_algorithms`. That the
@@ -2058,14 +2101,21 @@ clean needs its own explicit confirmation, or is refused when
 
 Under D15 the decisions are `kyubi-core` functions over a plain-data
 inventory, and the shell does the parsing and the byte work. The
-[crate map](architecture.md#crate-map) does not yet say which shell
-crate owns attachment processing.
+[crate map](architecture.md#crate-map) gives attachment processing to
+`kyubi-media`: decoding, orientation, metadata stripping, re-encoding,
+thumbnails and blurhash. The format and image crates in the right-hand
+column below are its dependencies
+([dependencies.md](dependencies.md#kyubi-media-attachments)). The crate
+map gives `kyubi-media` no matrix-sdk dependency, so building
+matrix-sdk's attachment types and calling the profile API fall to
+`kyubi-matrix` (inferred from the crate map), and the review panel is
+`kyubi-ui`'s.
 
 | Decision in `kyubi-core` | Shell work and its crates |
 |---|---|
 | What to do with an attachment (strip, re-encode, ask, refuse), from the inventory of segments and tags and the resolved settings | Parsing formats into that inventory: `img-parts`, `kamadak-exif` or `nom-exif`, `lofty`, `lopdf`, `zip` |
 | Which segments and chunks to keep: the allow-list | Splicing bytes, truncating after the end marker, rewriting `VP8X` |
-| The neutral name. Proof: every output is in the finite set of stems times extensions, uses only `[a-z.-]`, and takes no input from the original name (the device-name proof pattern) | Sniffing the MIME type |
+| The neutral name. Proof: every output is in the finite set of stems times extensions, uses only `[a-z0-9.-]`, and takes no input from the original name (the device-name proof pattern) | Sniffing the MIME type |
 | `body` and `filename`, from the caption, the keep-name flag, the neutral name and the original name | Building `AttachmentSource::Data` and `AttachmentConfig` |
 | Generated fallback text. Proof: the output is a table constant joined with user-supplied fields only | Rendering the review panel (`kyubi-ui`) |
 | The orientation transform, and the eight synthetic EXIF byte strings | Decoding, resizing, colour conversion and encoding (`image`, `moxcms`); blurhash (`blurhash`) |
@@ -2082,7 +2132,7 @@ everything below, and nothing on this list is shared between accounts
 
 | Layer | Per account |
 |---|---|
-| HTTP | Its own `reqwest::Client`, with its own connection pool and TLS session cache. Cookies are off (D4) |
+| HTTP | Its own `reqwest::Client` (D4), with its own connection pool and TLS session cache. Cookies are off, because reqwest's `cookies` feature is not enabled ([The one HTTP client constructor](#the-one-http-client-constructor)) |
 | Tor | Its own SOCKS credentials and `isolated_client()` (D6) |
 | Stores | Its own matrix-sdk store directory and cache path, opened with `sqlite_store_with_config_and_cache_path` (D4) |
 | Keys | Its own random store key, and its session in the keyring under its `acct-id` (D14) |
@@ -2099,12 +2149,17 @@ everything below, and nothing on this list is shared between accounts
 D14 (**decided**): every matrix-sdk store is opened with a random
 32-byte key.
 
-- The store is opened with
-  `SqliteStoreConfig::new(path).key(Some(&key))`, which runs no key
-  derivation, through `sqlite_store_with_config_and_cache_path`.
-  `passphrase()` is not used, because it runs an expensive derivation on
-  every open. `ClientBuilder::sqlite_store(path, Option<&str>)` is not
-  used either, because it goes through `passphrase()`.
+- The store config is built, by default with
+  `SqliteStoreConfig::with_low_memory_config(path)` (the
+  `accounts.store_profile` setting can choose `SqliteStoreConfig::new`,
+  [accounts-and-crypto.md](accounts-and-crypto.md#store-configuration-with-many-accounts)),
+  and then given `.key(Some(&key))`, which runs no key derivation. The
+  store is opened through `sqlite_store_with_config_and_cache_path`.
+  Both constructors and `key` are in matrix-sdk-sqlite 0.20.0's
+  `src/lib.rs` (L126, L147, L210, checked 2026-11-29). `passphrase()` is
+  not used, because it runs an expensive derivation on every open.
+  `ClientBuilder::sqlite_store(path, Option<&str>)` is not used either,
+  because it goes through `passphrase()`.
 - matrix-sdk-sqlite encrypts values with XChaCha20-Poly1305 and hashes
   keys with keyed blake3, per table. This covers the state, crypto,
   event-cache and media stores
@@ -2389,8 +2444,8 @@ research record recommends `true` on Windows
 The cost is that kyubi's window is then blank in every screen share and
 screenshot, including ones the user makes on purpose. Whether to default
 to `true` on Windows, with a notice the first time a share shows it
-blank, is a choice for the user and needs a Q-number; until it is
-answered the default stays `false`.
+blank, is [Q103](open-questions.md#for-the-user); until it is answered
+the default stays `false`.
 
 | Platform | Mechanism | Limit |
 |---|---|---|
@@ -2470,7 +2525,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.receipts.public` | `false` (private receipts) | room | replace\* | P |
 | `privacy.typing.send` | `false` | room | replace\* | P |
 | `privacy.presence.publish` | `false` (offline before first sync) | account | replace\* | P |
-| `privacy.profile.publish_timezone` | `false`; a fixed "never" is [Q68](open-questions.md#for-the-user) | account | tighten-only\* | P |
+| `privacy.profile.publish_timezone` | `false`; a fixed "never" is [Q68](open-questions.md#for-the-user) | account | replace\* | P |
 | `privacy.identity_server.url` | none; `.well-known` advertisement ignored | account | replace | P |
 | Fixed: pushers | None registered. A desktop client needs none | n/a | n/a | P |
 | Fixed: analytics | None. No code exists to configure | n/a | n/a | P |
@@ -2496,7 +2551,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.attachments.max_dimension` | `2048` (long edge, pixels) | application | replace | P |
 | `privacy.attachments.keep_filenames` | `false` (neutral names) | room | replace\* | P |
 | `privacy.attachments.unstrippable` | `ask`; values `ask`, `refuse` | room | tighten-only\* | P |
-| `privacy.attachments.review` | `always`; values `always`, `when_unclean` | application | replace | P |
+| `privacy.attachments.review` | `always`; values `always`, `when-unclean` | application | replace | P |
 | `privacy.attachments.ffmpeg_path` | none; never used for `tor` and `tor-external` accounts until tested | application | replace | P |
 | Fixed: attachment source | `AttachmentSource::Data` only, through a wrapper API; never `File(path)` | n/a | n/a | P |
 | Fixed: thumbnails and blurhash | Computed from the processed pixels only | n/a | n/a | P |
