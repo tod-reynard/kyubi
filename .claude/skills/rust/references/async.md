@@ -1,100 +1,100 @@
-# Async: tokio practice and the GPUI boundary
+# Async: tokio practice
 
-Kyubi has two executors. GPUI runs the main thread and its own
-background pool. One multi-thread tokio runtime, owned by the `kyubi`
-binary, runs every account actor, matrix-sdk, the Tor supervisor and
-file watching (**decided**:
-[architecture.md, runtimes and threads](../../../../docs/architecture.md#runtimes-and-threads)).
-This file is the tokio side. Everything that runs on GPUI's side
-(`cx.spawn`, `gpui_tokio::Tokio::spawn`, storing `Task`s, draining
-streams into views, applying `VectorDiff` batches to a `ListState`) is
-in **the gpui skill**'s `references/async-and-tokio.md`; load it for any
-code that crosses the boundary. matrix-sdk services in depth: the
+The tokio side of async Rust: the runtime, actors, cancellation,
+`select!`, locks, blocking work, timers and tests. Code that runs on
+GPUI's executor (`cx.spawn`, storing `Task`s, draining streams into
+views) is in the gpui skill; matrix-sdk's own services are in the
 matrix-sdk skill.
 
-Patterns below are **proposed**. Versions: tokio 1.54.1, tokio-util
-0.7.20. Sources: tokio's docs and source at 1.54.1 and Alice Ryhl's
-"Actors with Tokio" and "Async: what is blocking?", read 2026-11-28.
+Versions: tokio 1.54.1, tokio-util 0.7.20, checked 2026-11-28. Sources:
+tokio's docs and source at 1.54.1
+(<https://docs.rs/tokio/1.54.1/tokio/>,
+<https://github.com/tokio-rs/tokio/tree/tokio-1.54.1>), Alice Ryhl's
+"Actors with Tokio" (<https://ryhl.io/blog/actors-with-tokio/>) and
+"Async: what is blocking?"
+(<https://ryhl.io/blog/async-what-is-blocking/>). Re-check a version
+against `Cargo.lock` before relying on it. Code sketches are unchecked.
 
 ## Contents
 
 - [The runtime](#the-runtime)
-- [The boundary in one paragraph](#the-boundary-in-one-paragraph)
-- [Account actors and channels](#account-actors-and-channels)
+- [A second executor](#a-second-executor)
+- [Actors and sans-IO steps](#actors-and-sans-io-steps)
 - [Structured concurrency and cancellation](#structured-concurrency-and-cancellation)
 - [select! and cancel safety](#select-and-cancel-safety)
 - [Locks](#locks)
 - [Blocking work](#blocking-work)
-- [Timing between accounts](#timing-between-accounts)
+- [Timing and fan-out](#timing-and-fan-out)
 - [Testing async code](#testing-async-code)
 - [Silent failures](#silent-failures)
 
 ## The runtime
 
-- The `kyubi` binary builds one runtime at startup
-  (`Builder::new_multi_thread().enable_all()`) and hands its handle to
-  `gpui_tokio::init_from_handle`. Never `gpui_tokio::init(cx)`, which
-  builds a second runtime of its own.
+- One multi-thread runtime per process, built by the binary at startup
+  (`Builder::new_multi_thread().enable_all()`), unless the project says
+  otherwise.
 - Library crates never build a runtime and never call `block_on`. They
   are called from inside the runtime or take a `tokio::runtime::Handle`.
-- Drop the `Runtime` in `main` after GPUI returns, or call
+- Drop the `Runtime` in `main` after the event loop returns, or call
   `shutdown_timeout` there. Dropping it inside async code panics.
-- `kyubi-tor` has its own runtime in its own process (D5).
-- tokio 1.54 needs MSRV 1.85. `LocalRuntime` (stable since 1.51) exists
-  for `!Send` work, but kyubi has no need for it today.
+- tokio 1.54 needs MSRV 1.85. `LocalRuntime` exists for `!Send` work.
+- A helper process (a sidecar, a proxy) has its own runtime in its own
+  process.
 
-## The boundary in one paragraph
+## A second executor
 
 A future that uses tokio's I/O or timers (reqwest, tokio sockets,
 `tokio::time`, every matrix-sdk call) must run on the tokio runtime.
-Awaited directly on GPUI's executor it panics with
+Awaited directly on another executor (GPUI's, `futures::executor`,
+smol's) it panics with
 `there is no reactor running, must be called from the context of a Tokio 1.x runtime`.
-Views therefore talk to accounts only through the `AccountHandle` trait,
-which sends commands to the actor and hands back streams, so view tests
-can substitute a fake. tokio's `sync` primitives are the exception: "All
-synchronization primitives provided in this module are runtime
-agnostic", except methods ending in `_timeout` (`tokio/src/sync/mod.rs`
-at 1.54.1), so a view may await `mpsc::Receiver::recv` on GPUI's side.
-The mechanics are the gpui skill's.
+It compiles, so only a run finds it.
 
-## Account actors and channels
+- Spawn the work on the runtime through its `Handle` and send the result
+  back over a channel, or use the bridge the other framework provides.
+  With GPUI's `gpui_tokio` crate, hand it the existing runtime with
+  `gpui_tokio::init_from_handle`; `gpui_tokio::init(cx)` builds a second
+  runtime of its own (the gpui skill).
+- tokio's `sync` primitives are the exception: "All synchronization
+  primitives provided in this module are runtime agnostic", except
+  methods ending in `_timeout` (`tokio/src/sync/mod.rs` at 1.54.1), so a
+  UI thread may await `mpsc::Receiver::recv`.
+- Put the boundary behind a trait the project owns (an account or
+  service handle that sends commands and hands back streams), so UI
+  tests can substitute a fake, and convert library items into the
+  project's own types on the tokio side.
 
-One actor task per local account owns its `matrix_sdk::Client`,
-`SyncService`, `RoomListService` and open `Timeline`s (glossary,
-*account actor*).
+## Actors and sans-IO steps
+
+One task owns each stateful resource (a connection, an account, a client
+and its streams) and others reach it by message.
 
 - **Commands in:** a bounded `tokio::sync::mpsc` channel. Bounded, so a
   stuck actor applies backpressure instead of growing a queue. An
   unbounded channel needs a comment proving its producer is bounded.
 - **Replies:** a `oneshot::Sender` inside the command for
   request-response operations.
-- **Streams out:** room-list and timeline diffs and status values,
-  forwarded over channels rather than handing matrix-sdk streams to the
-  UI. Convert SDK items into kyubi's own row type on the tokio side, so
-  the GPUI side never calls into matrix-sdk. The timeline subscription
-  carries a drop handle; dropping it is how a closed panel releases it.
-- **State changes:** `watch` for latest-value status (sync state, Tor
-  bootstrap), `broadcast` only for fan-out to several listeners.
-- **No shared mutable state between actors.** Two accounts share only
-  the runtime. The key-share executor reads both stores only under a
-  `ShareGrant` from the verified policy (D12).
-- **Decisions stay in the core** (D15). An actor's loop converts inputs,
-  calls `kyubi-core`, and carries out the answer. A retry delay, a sort
-  order or a "should this notify" check written inline in the actor is a
-  misplaced decision.
-- **The actor is sans-IO** (D18, decided). The async code keeps every
-  `.await`, task, timeout and I/O call, and nothing else. The logic
-  between two awaits is a synchronous step function: the input that just
-  arrived and the current state go in, the next state and the actions to
-  perform come out, as in `rustls` and `quinn-proto`. A step that
-  decides over plain data is a core function; one that converts or works
-  on library types is a candidate verified island (the verus skill); the
-  rest is shell code tested without a network. Await ordering,
-  cancellation and races stay in the async shell and are tested
-  ([testing-and-automation.md, Step functions and the async shell](../../../../docs/testing-and-automation.md#step-functions-and-the-async-shell)),
-  including a drop test at each await where a task can be cancelled. A
-  decision written inside an `async fn` is a review finding
-  ([verification.md, Sans-IO shells](../../../../docs/verification.md#sans-io-shells)).
+- **Streams out:** diffs and status values forwarded over channels,
+  converted to the project's own types, rather than handing a library's
+  streams to the UI. A subscription that carries a drop handle is
+  released by dropping it.
+- **State changes:** `watch` for latest-value status (connection state,
+  progress), `broadcast` only for fan-out to several listeners.
+- **No shared mutable state between actors.** Two actors share only the
+  runtime. Code that must touch two actors' state does so through both
+  actors, under whatever permission the project's policy grants.
+- **Sans-IO.** The async code keeps every `.await`, task, timeout and
+  I/O call, and nothing else. The logic between two awaits is a
+  synchronous step function: the input that just arrived and the current
+  state go in, the next state and the actions to perform come out, as in
+  `rustls` and `quinn-proto`. A step that decides over plain data
+  belongs in the project's pure or verified core if it has one; the rest
+  is shell code tested without a network. Await ordering, cancellation
+  and races stay in the async shell and get their own tests, including a
+  drop test at each await where a task can be cancelled. A decision
+  written inside an `async fn` is a review finding; so is a retry delay,
+  sort order or "should this notify" check written inline in the actor
+  loop when the project has a core.
 
 ```rust
 // Unchecked sketch of the shape; the names are illustrative.
@@ -114,22 +114,22 @@ loop {
 - **No detached `tokio::spawn`.** Every task belongs to a `JoinSet`
   ("When the JoinSet is dropped, all tasks in the JoinSet are
   immediately aborted") or a `tokio_util::task::TaskTracker`. An
-  orphaned task outlives its account and leaks state between accounts.
-- **Shut down with `CancellationToken`:** one per account, derived with
+  orphaned task outlives its owner and leaks state between owners.
+- **Shut down with `CancellationToken`:** one per owner, derived with
   `child_token` from an application token; `run_until_cancelled` and
   `drop_guard` exist on tokio-util 0.7.20.
 - **Supervise.** The code that starts an actor holds its handle, and
   logs and surfaces its exit, panic included. An actor that dies
-  silently looks to the user like an account with no new messages.
+  silently looks to the user like a connection with nothing new.
 - **Span context does not follow `tokio::spawn`.** Pass it:
   `tokio::spawn(fut.in_current_span())` ([logging.md](logging.md)).
 - A future is cancelled by being dropped at an `.await`. Code between
   two awaits always completes, so keep invariants restored at each await
   point.
 - **Deadlines.** Every network or IPC await has a
-  `tokio::time::timeout`, unless the SDK owns the timeout (inferred
-  rule). matrix-sdk's send queue owns retries and local echo: never wrap
-  a send in kyubi's own retry loop.
+  `tokio::time::timeout`, unless the library owns the timeout (inferred
+  rule). A library that owns retries (matrix-sdk's send queue owns
+  retries and local echo) is never wrapped in a second retry loop.
 
 ## select! and cancel safety
 
@@ -171,35 +171,39 @@ Keep each stretch between `.await`s under roughly 10 to 100 µs (Ryhl).
 | Work | Where it runs |
 |---|---|
 | OS keyring reads and writes, file I/O in an actor | `tokio::task::spawn_blocking`, which cannot be aborted |
-| Argon2id passphrase stretching (D14) | `spawn_blocking`; it is deliberately slow |
-| CPU batches (indexing, a large schema validation) | GPUI's background executor (architecture), or `rayon` off both executors |
-| Anything on the GPUI main thread | Nothing that waits: no file I/O, no lock a tokio task holds, no `Handle::block_on` |
+| Password hashing and key stretching (Argon2id) | `spawn_blocking`; it is deliberately slow |
+| CPU batches (indexing, a large schema validation) | A UI framework's background executor, or `rayon` off the async workers |
+| Anything on a UI main thread | Nothing that waits: no file I/O, no lock a tokio task holds, no `Handle::block_on` |
 
 `std::thread::sleep`, `futures::executor::block_on`, `Handle::block_on`
-and `task::block_in_place` are in `disallowed-methods`
+and `task::block_in_place` belong in `disallowed-methods`
 ([lints.md](lints.md#clippytoml)). Box futures larger than
 `future-size-threshold` (16384 bytes; `large_futures`, pedantic):
 matrix-sdk futures are large.
 
-## Timing between accounts
+## Timing and fan-out
 
-D11 (**proposed**): accounts start syncing after independent random
-delays; receipts and typing notices go only from the focused panel's
-account; no action fans out to several accounts in the same instant.
-
-- No `join_all` over every account's actor for a user action.
-- Startup spawns each actor after its own delay. The delay is a
-  decision, so `kyubi-core` computes it from a random seed the shell
-  supplies (D15); the shell draws the seed and sleeps.
-- Which account a receipt or typing notice may go from is likewise the
-  core's answer, not a check in the view.
-- A deliberate multi-account action adds per-account jitter and has a
-  test.
+- `tokio::time::interval` completes its first tick at once and defaults
+  to `MissedTickBehavior::Burst`, so after a stall (a suspended laptop,
+  a paused actor) it fires a burst of catch-up ticks, in every actor at
+  the same instant. Call
+  `interval.set_missed_tick_behavior(MissedTickBehavior::Delay)` (or
+  `Skip`) on every interval, and use
+  `interval_at(start + period, period)` when the first tick must wait
+  (tokio 1.54.1 `time/interval.rs`).
+- In a privacy-sensitive application with several identities (accounts,
+  profiles) on one machine, actions that fire for all of them in the
+  same instant let colluding servers link them, even over separate Tor
+  circuits. Do not `join_all` over every identity for a user action;
+  start each after an independent random delay; add per-identity jitter
+  to a deliberate multi-identity action, and test it. If the project has
+  a core, the delay is a decision computed there from a seed the shell
+  supplies.
 
 ## Testing async code
 
-- `#[tokio::test]` for `kyubi-matrix` and `kyubi-net`, against
-  matrix-sdk's mock server ([testing.md](testing.md)).
+- `#[tokio::test]` for code that runs on the runtime, against a mock
+  server for network code ([testing.md](testing.md)).
 - **Never sleep on the wall clock.**
   `#[tokio::test(start_paused = true)]` starts the runtime with time
   paused; it "requires the `test-util` feature" (tokio-macros 1.54.1
@@ -211,10 +215,10 @@ account; no action fans out to several accounts in the same instant.
   exercising the timing, or hangs. Wall-clock timestamps for display are
   `jiff::Timestamp`.
 - GPUI's deterministic test dispatcher does not run tokio tasks; work
-  that crosses `Tokio::spawn` escapes `run_until_parked`. View tests use
-  the fake `AccountHandle` (the gpui skill).
-- loom 0.7.3 only for a hand-written synchronization primitive, which
-  kyubi does not plan; shuttle 0.9.10 for randomized scheduling.
+  that crosses into tokio escapes `run_until_parked`. UI tests use a
+  fake behind the project's handle trait (the gpui skill).
+- loom 0.7.3 only for a hand-written synchronization primitive; shuttle
+  0.9.10 for randomized scheduling.
 
 ## Silent failures
 
@@ -232,18 +236,12 @@ None of these raises anything:
   `biased;` only when the order matters, and then put the always-ready
   branch last.
 - `spawn_blocking` work keeps running after its caller is cancelled.
-- `tokio::time::interval` completes its first tick at once and defaults
-  to `MissedTickBehavior::Burst`, so after a stall (a suspended laptop,
-  a paused actor) it fires a burst of catch-up ticks, in every account
-  at the same instant (D11). Call
-  `interval.set_missed_tick_behavior(MissedTickBehavior::Delay)` (or
-  `Skip`) on every interval, and use
-  `interval_at(start + period, period)` when the first tick must wait
-  (tokio 1.54.1 `time/interval.rs`).
+- An interval's burst of catch-up ticks after a stall
+  ([above](#timing-and-fan-out)).
 - A `tokio::process::Child` keeps running after its handle is dropped
   unless `kill_on_drop(true)` is set (tokio 1.54.1 `process/mod.rs`).
-  Spawn `kyubi-tor` with `tokio::process::Command` and
-  `.kill_on_drop(true)`, alongside its stdin-EOF shutdown; never
-  `std::process::Command` in async code.
+  Spawn a helper process with `tokio::process::Command` and
+  `.kill_on_drop(true)`, alongside a graceful shutdown such as stdin
+  EOF; never `std::process::Command` in async code.
 - A task panic surfaces only as a `JoinError` on a handle somebody must
   be holding.

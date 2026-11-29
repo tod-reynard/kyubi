@@ -114,8 +114,9 @@ code that enforces them exists. Each one links to its record.
   for the task. New log events get written-out names that a test pins.
 - **No identifiers where they do not belong.** MXIDs, room IDs,
   homeserver names, tokens and message content never appear in file
-  names, keyring entry names, log lines, panic messages or test fixture
-  names drawn from real accounts. Accounts are named by their `acct-id`.
+  names, keyring entry names, log lines, tracing span names and fields,
+  panic or error messages, or test fixture names drawn from real
+  accounts. Event IDs count too. Accounts are named by their `acct-id`.
 - **Nothing on the wire names kyubi**
   ([D23](docs/architecture.md#decision-records)). Kyubi passes for a
   plain matrix-rust-sdk client. The User-Agent is the SDK's own default,
@@ -134,8 +135,29 @@ code that enforces them exists. Each one links to its record.
   ICE candidates, IPv6, DNS, UDP) is part of the review.
 - **One network constructor**
   ([architecture](docs/architecture.md#shape-of-the-system)). Only
-  `kyubi-net` builds a `reqwest::Client`. GPUI's HTTP client stays
-  `NullHttpClient`.
+  `kyubi-net` builds a `reqwest::Client`. Only one function in
+  `kyubi-matrix` builds a `matrix_sdk::Client` (proposed:
+  `kyubi_matrix::account::build_client`), and it always passes the
+  `kyubi-net` client through `.http_client(..)`. A third site is a
+  design change. GPUI's HTTP client stays `NullHttpClient`: never call
+  `Application::with_http_client`. Media reaches `img()` as bytes, never
+  as an `mxc://` or `https://` string. The sanctioned sites are in
+  [docs/implementation/rust.md](docs/implementation/rust.md#sanctioned-sites).
+- **No implicit network configuration**
+  ([D20](docs/architecture.md#decision-records)). Every
+  `reqwest::Client` gets exactly one `Proxy::all` (the account's SOCKS
+  endpoint, or the proxy URL the user entered) or `.no_proxy()`. Never
+  take a proxy, resolver or route from the environment or the operating
+  system. An environment variable such as `TOR_SOCKS_HOST` may pre-fill
+  onboarding, never change a running account.
+- **Tor fails closed** ([D6](docs/architecture.md#decision-records)).
+  For a `tor` or `tor-external` account an unreachable bridge is an
+  error the user sees. Nothing retries over another route, and no error
+  path builds a different client.
+- **Two workspaces stay apart**
+  ([D5](docs/architecture.md#decision-records)). Never add matrix-sdk,
+  matrix-sdk-sqlite or anything else that pulls rusqlite 0.41 to `tor/`,
+  and never add arti-client or a `tor-*` crate to the root workspace.
 - **Logic goes in the verified core**
   ([D15](docs/architecture.md#decision-records)). Before writing a
   function in a shell crate, ask whether it could be written over plain
@@ -145,6 +167,51 @@ code that enforces them exists. Each one links to its record.
   the answer. Exceptions are the listed classes in
   [verification.md](docs/verification.md). Convenience is not one of
   them.
+- **Shells are sans-IO** ([D18](docs/architecture.md#decision-records)).
+  Async code keeps every `.await`, task, timeout and library call. The
+  logic between two awaits is a synchronous step function from (input,
+  state) to (next state, actions). A decision written inside an
+  `async fn` is a defect.
+- **Accounts are not linked by timing**
+  ([D11](docs/architecture.md#decision-records), proposed). No action
+  fans out to several accounts at the same moment. A deliberate
+  multi-account action takes per-account jitter from the core's
+  schedule.
+- **Room keys move between own accounts only locally**
+  ([D12](docs/architecture.md#decision-records), proposed). Never over
+  Matrix: no to-device messages, key requests or `m.forwarded_room_key`
+  between local accounts. The only route is the local export and import
+  under the core's key-share permit.
+- **The workspace is core data**
+  ([D8, D17](docs/architecture.md#decision-records)). Regions, layout
+  trees, panel membership, dock state and links live in `kyubi-core`. A
+  layout change is a core edit, and `kyubi-ui` reconciles GPUI entities
+  from it. Never keep them in a GPUI entity or in gpui-component's dock
+  types
+  ([docs/implementation/gpui.md](docs/implementation/gpui.md#the-workspace-and-its-docks)).
+- **Every panel has a context**
+  ([D11](docs/architecture.md#decision-records), proposed). Actions,
+  settings lookups, receipts and typing take their account from the
+  focused panel's context, never from a "current account" global. Focus
+  moves only on user action.
+- **Views reach accounts only through `AccountHandle`**
+  ([architecture](docs/architecture.md#runtimes-and-threads)). No view
+  holds a `matrix_sdk::Client`, a tokio handle or an SDK stream.
+- **One GPUI** ([D2](docs/architecture.md#decision-records), proposed).
+  Every crate uses the workspace's `gpui` alias, and only `kyubi-ui`
+  depends on gpui-component and gpui-base
+  ([docs/implementation/gpui.md](docs/implementation/gpui.md#pins-and-the-one-gpui)).
+- **Every behaviour is a named action**
+  ([D25](docs/architecture.md#decision-records)). Every click, drag and
+  hover affordance is also a GPUI action with a key binding, listed in
+  the palette and reachable through `kyubi-ctl do`. A new control ships
+  with its action in the same change.
+- **Views are readable without pixels**
+  ([D25](docs/architecture.md#decision-records)). Every structural
+  control carries a role, a label and an `accessibility_id` from the
+  scheme in [ui-and-keyboard.md](docs/ui-and-keyboard.md#accessibility),
+  and each panel's view model implements `Snapshot`. Neither carries a
+  Matrix identifier.
 - **Every verification attempt is recorded**
   ([D18](docs/architecture.md#decision-records)). Kyubi is an experiment
   in how far AI-written Verus proofs reach in a practical application.
@@ -173,6 +240,11 @@ nested text, to `## Done` at the end of the file, marked `- [x]`, with
 what shipped and where its evidence is. Partial work stays open and says
 what is left.
 
+Unfinished code is an open `TODO.md` item, never a `todo!()`,
+`unimplemented!()` or placeholder `panic!`; the code that is there
+returns a real error. A `TODO` comment in code names its TODO.md item or
+Q-number.
+
 ## Committing
 
 Commit your own finished work without waiting to be asked. Before every
@@ -192,10 +264,12 @@ work against the live app with `kyubi-ctl` (D25), are in
 
 Commit on the branch that is checked out. Do not create, switch or
 delete branches, and do not stash, rebase, reset or rewrite history
-unless the user asks. Other agents may be working in this tree at the
-same time. Commit only the paths your task changed, named on the commit
-after `--`, from a list you kept while editing. Never take that list
-from `git diff --name-only`. A new file needs `git add -- <path>` first.
+unless the user asks. Never run `git checkout -- <file>` or
+`git restore` on a file you did not create: it discards other agents'
+uncommitted work. Other agents may be working in this tree at the same
+time. Commit only the paths your task changed, named on the commit after
+`--`, from a list you kept while editing. Never take that list from
+`git diff --name-only`. A new file needs `git add -- <path>` first.
 Inspect the diff of shared files before naming them, especially
 `docs/architecture.md`, `docs/open-questions.md`, this file and
 `TODO.md`. If someone else's change is in a file you need to commit,
@@ -233,17 +307,32 @@ copy, kept so Claude Code discovers the skills natively. Edit only
 `.agents/skills/`, then run `just sync-skills`. `just check` fails when
 the two differ.
 
-| Skill | Use it when |
-|---|---|
-| `rust` | Writing, reviewing or configuring any Rust in kyubi: the house style and its formatter and lint settings, modern idioms, library choices, errors, async, tests, dependencies, security, logging, Windows |
-| `verus` | Writing or changing specs, proofs or exec code in a verified crate (`kyubi-core`, `kyubi-socks`), or debugging a verification failure |
-| `gpui` | Writing or changing GPUI views, actions, key bindings, focus, lists, text input, themes, accessibility or UI tests |
-| `matrix-sdk` | Code that drives `matrix_sdk::Client`: sync, timelines, threads, spaces, encryption, key sharing, custom events and MSCs, or Matrix transport and Tor |
+The skills are project-neutral. They carry technical know-how about
+Rust, Verus, GPUI and matrix-sdk and are shared with other repositories.
+Kyubi's choices for each technology (pins, crate placement, names,
+setting keys, the value it picks where a skill offers options, and the
+traps only kyubi has) are in a companion document under
+[docs/implementation/](docs/implementation/). Whenever you load a skill,
+read its companion too. On a kyubi matter the companion and the design
+records it links win over the skill. On what a library does, the pinned
+source wins. Kyubi facts go in the companion, never back into a skill.
 
-A skill describes intended conventions while the code does not yet
-exist. Once code exists and disagrees with a skill, the code and the
-design documents are the evidence. Fix whichever is wrong, in the same
-commit as the change that exposed it.
+| Skill | Companion | Use it when |
+|---|---|---|
+| `rust` | [rust.md](docs/implementation/rust.md) | Writing, reviewing or configuring any Rust in kyubi: the house style and its formatter and lint settings, modern idioms, library choices, errors, async, tests, dependencies, security, logging, Windows |
+| `verus` | [verus.md](docs/implementation/verus.md) | Writing or changing specs, proofs or exec code in a verified crate (`kyubi-core`, `kyubi-socks`), or debugging a verification failure |
+| `gpui` | [gpui.md](docs/implementation/gpui.md) | Writing or changing GPUI views, actions, key bindings, focus, lists, text input, themes, accessibility or UI tests in `kyubi-ui` and feature-module views |
+| `matrix-sdk` | [matrix-sdk.md](docs/implementation/matrix-sdk.md) | Code that drives `matrix_sdk::Client`: sync, timelines, threads, spaces, encryption, key sharing, custom events and MSCs, or Matrix transport and Tor |
+
+The companions describe intended conventions while the code does not yet
+exist. Once code exists and disagrees with a companion or a skill, the
+code and the design documents are the evidence. Fix whichever is wrong,
+in the same commit as the change that exposed it. A skill updated from
+outside kyubi is checked against its companion in the same commit: a
+changed default in a skill does not change kyubi until the companion
+says so. A version bump of a stack a skill covers re-reads every API the
+skill and its companion name at the new version, and updates both in the
+same commit.
 
 ## The toolchain
 
@@ -260,7 +349,12 @@ build matrix-sdk 0.20. The development machine has the tools installed
   binaries with cargo-binstall;
 - the Visual Studio 2022 Build Tools with the C++ workload.
 
-Do not install other versions over them. A version bump goes through
-dependencies.md and D1 like any other dependency change.
+Do not install other versions over them. Installing anything not listed
+here (a nightly toolchain, cargo-insta, cargo-fuzz, kani-verifier, NASM)
+waits on the user's go-ahead. A dependency change is one commit: the
+manifest, the lockfile and its row in
+[docs/dependencies.md](docs/dependencies.md). `[patch.crates-io]`
+entries and git dependencies need a D-record. A version bump goes
+through dependencies.md and D1 like any other dependency change.
 [docs/dependencies.md](docs/dependencies.md) records every planned
 dependency with its version and date.

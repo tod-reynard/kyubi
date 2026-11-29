@@ -1,4 +1,4 @@
 interface:
-  display_name: "matrix-sdk in kyubi"
-  short_description: "Drive matrix-rust-sdk 0.20 Clients the kyubi way"
-  default_prompt: "Use $matrix-sdk to write or review this kyubi-matrix or kyubi-net change against matrix-sdk 0.20."
+  display_name: "matrix-sdk"
+  short_description: "Build and review Rust Matrix clients on matrix-rust-sdk"
+  default_prompt: "Use $matrix-sdk to write or review this Rust code that uses matrix-sdk and ruma."

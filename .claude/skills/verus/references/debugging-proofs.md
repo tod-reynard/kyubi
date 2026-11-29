@@ -4,8 +4,8 @@ How to turn a failing or slow `cargo verus` run into a passing one
 without weakening anything. Flags and messages are from upstream Verus
 at release `release/0.2026.11.22.1ce6a59` (commit `1ce6a59bd727`):
 option definitions in [`rust_verify/src/config.rs`][config] and message
-strings in `vir/src` and `rust_verify/src`. Nothing here has been run on
-a kyubi crate yet.
+strings in `vir/src` and `rust_verify/src`, read 2026-11-29. They are
+read from source and not reproduced in a run.
 
 ## Contents
 
@@ -26,14 +26,14 @@ a kyubi crate yet.
 Verify one function, without dependencies and without `--no-cheating`:
 
 ```text
-cargo verus focus -p kyubi-core -- --verify-only-module layout --verify-function split --expand-errors
+cargo verus focus -p <crate> -- --verify-only-module <module> --verify-function <function> --expand-errors
 ```
 
 - `focus` skips re-verifying dependencies, stores its artifacts in
   `target/verus-partial`, and forwards the arguments after `--` to the
   root crates only ([cargo_verus.md][cargo-guide]).
-- `--verify-module` takes a module path such as `layout` or
-  `layout::geometry` and verifies that module and its descendants.
+- `--verify-module` takes a module path such as `parser` or
+  `parser::header` and verifies that module and its descendants.
   `--verify-only-module` takes the same path but excludes descendants.
   `--verify-function` "matches on unique substring (foo) or wildcards at
   ends of the argument (*foo, foo*, *foo*)" within exactly one
@@ -45,7 +45,8 @@ cargo verus focus -p kyubi-core -- --verify-only-module layout --verify-function
   `--verify-module`, `--verify-only-module`, `--verify-function`), so
   every command on this page that uses them is an iterate run, and the
   gate run is always unfocused (SKILL.md gotcha 5).
-- For `kyubi-socks`, add `--manifest-path tor/Cargo.toml` before `--`.
+- For a crate in another workspace, add
+  `--manifest-path <dir>/Cargo.toml` before `--`.
 
 A passing focused run proves nothing about the crate. Finish with the
 unfocused gate from SKILL.md.
@@ -98,7 +99,7 @@ The exact strings, so a search of the output finds the row.
 | ``safe API violation: `requires` clause is nontrivial`` | `-V check-api-safety` found a public fn with `requires` | Remove it: validate inside and return `Result`/`Option`, or make the fn private |
 | ``unexpected extended option `-V check-safe-api` `` | Misspelled flag from the guide | `-V check-api-safety` |
 | `` `--verify-function` is not allowed with `--no-cheating` `` | Focus flag in a gate run | Drop the focus flags, or drop `--no-cheating` while iterating |
-| `` `--is-vstd` is not allowed with `--no-cheating` `` | `--no-cheating` forwarded to `vstd` (expected from source, not yet observed; [Q51](../../../../docs/open-questions.md#settled-by-a-test-or-prototype)) | Add `--fwd-verus-args-to roots` |
+| `` `--is-vstd` is not allowed with `--no-cheating` `` | `--no-cheating` forwarded to `vstd` (expected from source, not yet observed) | Add `--fwd-verus-args-to roots` |
 
 The table's backticked strings are from `vir/src/ast_to_sst.rs`,
 `vir/src/recursion.rs`, `vir/src/triggers_auto.rs`,
@@ -125,10 +126,9 @@ with temporary `assume`s:
 5. Delete every `assume`. The gate's `--no-cheating` rejects any that
    remain.
 
-If no supplied step closes the gap, the function stays in `kyubi-core`
-with its real `ensures`, failing. Report it as an open item and ask. Do
-not move it out of the proof
-([D15](../../../../docs/architecture.md#decision-records)).
+If no supplied step closes the gap, the function stays where it is, with
+its real `ensures`, failing. Report it as an open item and ask. Do not
+move it out of the proof (SKILL.md gotcha 1).
 
 Iterate on the focused command, which does not carry `--no-cheating`,
 while `assume`s are present.
@@ -136,12 +136,11 @@ while `assume`s are present.
 ## Timeouts: rlimit exceeded
 
 The default rlimit is 10, "meant to be around 2 seconds"
-([reference-attributes.md][attrs]). kyubi's ceiling is
-`#[verifier::rlimit(30)]` on a single function, with a comment saying
-why; CI never passes `--rlimit`
-([verification.md, Proof maintenance](../../../../docs/verification.md#proof-maintenance)).
-The guide's checklist ([checklist.md][checklist]) and kyubi's rules give
-this order:
+([reference-attributes.md][attrs]). Follow the project's ceiling for a
+single function's `#[verifier::rlimit(n)]`; without one, 30 (three times
+the default) with a comment saying why is a sound limit, and CI never
+passes `--rlimit`. The guide's checklist ([checklist.md][checklist])
+gives this order:
 
 1. **Profile the triggers** ([below](#profiling-quantifier-triggers)). A
    quantifier that instantiates thousands of times is the usual cause.
@@ -152,7 +151,7 @@ this order:
    keep it `closed` and export lemmas about it.
 4. **Split the proof** into lemmas ([below](#splitting-a-proof)).
 5. **Isolate the function** with `#[verifier::spinoff_prover]`.
-6. Only then raise that one function's rlimit, at most to 30.
+6. Only then raise that one function's rlimit, within the ceiling.
 
 Other common causes: nonlinear arithmetic left to the default solver
 (use `by (nonlinear_arith)` with a `requires` that lists only the needed
@@ -204,8 +203,9 @@ the difference between a timeout and a quick pass
   `requires`, and the last gives the original `ensures`. Name the
   intermediate conditions as spec functions.
 
-In kyubi, a lemma that carries a property is named with the property ID
-(`lemma_lt3_…`); a helper lemma is private and named for what it states.
+Name a lemma that carries a documented property after that property
+(with its ID, if the project numbers properties); keep a helper lemma
+private and name it for what it states.
 
 ## Flaky proofs and spinoff_prover
 
@@ -230,9 +230,8 @@ it.
   resources (rlimit) used.
 - `--num-threads N` sets verification parallelism (default: available
   parallelism).
-- kyubi's CI keeps the `--time` output as an artifact so a slowdown
-  shows up in review
-  ([verification.md, CI](../../../../docs/verification.md#ci)).
+- Keep CI's `--time` output as an artifact so a slowdown shows up in
+  review ([cargo-and-ci.md](cargo-and-ci.md#ci-recipe)).
 
 ## Other diagnostic flags
 
@@ -246,21 +245,18 @@ it.
 
 ## What not to do
 
-- Raise `--rlimit` globally, or a function's rlimit above 30, or use
-  `rlimit(infinity)`.
+- Raise `--rlimit` globally, or a function's rlimit above the ceiling,
+  or use `rlimit(infinity)`.
 - Add `#[verifier::loop_isolation(false)]` to avoid restating facts in
-  an invariant (proposed by this skill,
-  [Q32](../../../../docs/open-questions.md#for-the-user); the other
-  items are rules from verification.md and D15).
+  an invariant.
 - Leave an `assume` "for now", or add `external_body` to get past a hard
   function.
 - Weaken an `ensures`, strengthen a `requires`, or change a spec
   function to make the proof go through. Replacing the property with a
   trivially true `ensures` is the same defect.
-- Move the hard part out of the proof: into a shell crate, outside
+- Move the hard part out of the proof: into an unverified crate, outside
   `verus!{}`, or under `#[verifier::external]`. `--no-cheating` does not
-  catch this; review does
-  ([D15](../../../../docs/architecture.md#decision-records)).
+  catch this; review does (SKILL.md gotcha 1).
 - Guess a `vstd` lemma name and iterate on "not found" errors; look it
   up ([vstd-map.md](vstd-map.md)).
 

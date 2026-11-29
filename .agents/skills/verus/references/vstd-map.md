@@ -31,8 +31,7 @@ Search the `vstd` that the repository actually pins, not the latest one.
    ```
 
    The directory holding that `Cargo.toml` is the `vstd` source root.
-   This is standard `cargo metadata` output; it has not been tried on
-   kyubi yet.
+   This is standard `cargo metadata` output.
 
 2. **The pinned tree on GitHub:**
    `https://github.com/verus-lang/verus/tree/1ce6a59bd72713cf486a7660097fe5ac57519617/source/vstd`.
@@ -46,8 +45,7 @@ Search the `vstd` that the repository actually pins, not the latest one.
    browsing; confirm names in the pinned source.
 
 The release zip ships `libvstd.rlib` and `vstd.vir`, not the `.rs`
-sources
-([research/verus.md](../../../../docs/research/verus.md)).
+sources ([releases][releases]).
 
 ## Search recipes
 
@@ -182,8 +180,8 @@ lines in each file at the pinned commit.
 | `pervasive.rs` | `arbitrary`, `affirm`, `unreached`, `runtime_assert`, `assert_by_contradiction!` | |
 | `prelude.rs` | What `use vstd::prelude::*` brings in: `Seq`, `Set`, `Map`, `IMap`, `ISet`, their macros, `View`, the `verus!` macro and builtins | |
 | `std_specs/` | Specifications of `core`, `alloc` and `std` ([below](#specifications-of-std)) | |
-| `contrib/exec_spec/` | `exec_spec_verified!` and `exec_spec_unverified!` (not used in kyubi) | |
-| `tokens.rs`, `invariant.rs`, `atomic*.rs`, `cell/`, `rwlock.rs`, `resource/`, `simple_pptr.rs`, `raw_ptr.rs`, `proph.rs`, `logatom.rs` | Concurrency, ghost resources, pointers, prophecy | not used by kyubi's pure components |
+| `contrib/exec_spec/` | `exec_spec_verified!` and `exec_spec_unverified!` ([crate-design.md](crate-design.md#module-shape-spec-next-to-exec)) | |
+| `tokens.rs`, `invariant.rs`, `atomic*.rs`, `cell/`, `rwlock.rs`, `resource/`, `simple_pptr.rs`, `raw_ptr.rs`, `proph.rs`, `logatom.rs` | Concurrency, ghost resources, pointers, prophecy | not needed by pure sequential components |
 
 Blank lemma counts were not tallied.
 
@@ -218,10 +216,10 @@ pinned commit: `alloc.rs`, `array.rs`, `atomic.rs`, `bits.rs`,
 1. Look for another std call that `vstd` does specify, or write the
    operation in verified code over `Vec`, `Seq` or integers.
 2. If neither works, the missing spec is an assumption. It goes in the
-   crate's `src/trusted.rs` as an `assume_specification`, with a comment
-   naming the std API, why it is needed and the test that exercises it,
-   and it needs the user's review, recorded in the commit
-   ([project-layout.md](project-layout.md#the-trusted-module)). Stop and
+   crate's `#[verus::trusted]` module as an `assume_specification`, with
+   a comment naming the std API, why it is needed and the test that
+   exercises it, and it needs a human review, recorded in the commit
+   ([crate-design.md](crate-design.md#the-trusted-module)). Stop and
    raise it rather than adding it on your own.
 3. A duplicate of a spec `vstd` already has is rejected by Verus.
 
@@ -249,3 +247,4 @@ Verus source. Lines marked `// FAILS` are expected to fail.
 [llm]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/docs/guide/src/llmforverusproof.md
 [vstd-default]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/vstd/vstd.rs#L113-L165
 [arith-readme]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/vstd/arithmetic/README.md
+[releases]: https://github.com/verus-lang/verus/releases

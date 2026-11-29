@@ -323,7 +323,8 @@ will yield. A `for` over a range needs no `decreases`; the macro inserts
 one ([exec_termination.rs L234-247][test-for-decreases]). An iterator
 whose spec gives no `decrease()` measure, such as an infinite one, needs
 `#[verifier::exec_allows_no_decreases_clause]`
-([iterators.rs L325-332][it-inf]), which kyubi does not use. Quoted from
+([iterators.rs L325-332][it-inf]); that attribute drops the termination
+check, so avoid it unless the loop is meant to run forever. Quoted from
 [iterators.rs L205-221][it-range]:
 
 ```rust
@@ -373,9 +374,8 @@ the removed interface ([migration-iterators.md][it-mig]).
 
 **Loop isolation.** `#[verifier::loop_isolation(false)]` on a function
 or loop lets the body see facts about variables the loop does not
-mutate. This skill proposes keeping the default (`true`) in kyubi and
-restating what the body needs in the invariant; verification.md does not
-decide it ([Q32](../../../../docs/open-questions.md#for-the-user)).
+mutate. Keep the default (`true`) and restate what the body needs in the
+invariant, so the invariant documents every fact the body relies on.
 Described in [while.md][while-guide] and
 [reference-attributes.md][attrs].
 
@@ -475,9 +475,9 @@ fn test_call_ghost_mut() {
 }
 ```
 
-The component designs in verification.md use no tracked state; their
-capability tokens are exec structs with private fields
-([project-layout.md](project-layout.md#capability-tokens)).
+Pure sequential components rarely need tracked state. A capability token
+there is an exec struct with private fields
+([crate-design.md](crate-design.md#capability-tokens)).
 
 ## Quantifiers and triggers
 
@@ -526,7 +526,7 @@ proof fn test_distinct3(s: Seq<int>)
 
 `choose|x: T| P(x)` picks a witness of an `exists`. Quoted from
 [syntax.rs L275-287][syn-choose]; the two `assume` lines are upstream
-scaffolding that creates the `exists` hypothesis, which in kyubi code
+scaffolding that creates the `exists` hypothesis, which in real code
 comes from a `requires` or an earlier proof:
 
 ```rust
@@ -702,9 +702,11 @@ proof fn concrete_pow() {
 // ANCHOR_END: pow_concrete
 ```
 
-`integer_ring` is a fourth mode; it needs Singular, which kyubi's pins
-do not include
-([verification.md, Pins](../../../../docs/verification.md#pins)).
+`integer_ring` is a fourth mode; it needs Singular, which the Windows
+x86_64 release zip does not include (the release's toolchain manifest
+lists Singular 4.3.2 as optional,
+[cargo-and-ci.md](cargo-and-ci.md#installing-verus)). Check that the
+project's CI provides it before writing a proof that needs it.
 
 ## opaque, reveal, fuel
 
@@ -848,9 +850,9 @@ proof fn ext_equal_struct() {
 ## Overflow-free exec arithmetic
 
 Exec `+`, `-`, `*` on fixed-width integers must be proved not to
-overflow. A private function may bound its inputs; a public kyubi
-function checks at run time instead, which also keeps it
-precondition-free. Quoted from [overflow.rs L21-42][ovf]:
+overflow. A private function may bound its inputs; a public function
+that unverified code calls checks at run time instead, which also keeps
+it precondition-free. Quoted from [overflow.rs L21-42][ovf]:
 
 ```rust
 // ANCHOR: compute_sum_limited
@@ -916,11 +918,11 @@ invariant
 
 ## Trusted code: external_body, assume_specification, external_type_specification
 
-Each of these is an unproved assumption. In kyubi they appear only in
-the crate's `src/trusted.rs`, which is expected to stay empty, and
-`--no-cheating` rejects them anywhere else
-([project-layout.md](project-layout.md#the-trusted-module)). They are
-listed so that you can recognise them in review and in `vstd`.
+Each of these is an unproved assumption. Keep them only in the crate's
+`#[verus::trusted]` module, which in a pure core is expected to stay
+empty; `--no-cheating` rejects them anywhere else
+([crate-design.md](crate-design.md#the-trusted-module)). They are listed
+so that you can recognise them in review and in `vstd`.
 
 **`#[verifier::external_body]`** trusts a function's signature and
 ignores its body. Quoted from [requires_ensures.rs L5-11][ext-body]:
@@ -976,32 +978,28 @@ mod trusted;
 `#[verifier::external]` tells Verus to ignore an item entirely; verified
 code cannot call it. Code outside `verus!{}` is external already
 ([reference-attributes.md][attrs]). `--no-cheating` does not reject
-either, because neither adds an assumption. In kyubi neither is used to
-take deciding logic out of a proof
-([D15](../../../../docs/architecture.md#decision-records)); only review
-catches it.
+either, because neither adds an assumption. Never use either to take
+deciding logic out of a proof; only review catches it.
 
 ## Attributes worth knowing
 
 Effects from [reference-attributes.md][attrs] at the pinned commit. The
-last column is kyubi policy where verification.md sets it (`rlimit`,
-`spinoff_prover`, type invariants, trusted-only items) and this skill's
-proposal otherwise
-([Q32](../../../../docs/open-questions.md#for-the-user)).
+last column is this skill's recommendation; a project's own rules
+override it.
 
-| Attribute | Effect | kyubi use |
+| Attribute | Effect | Recommended use |
 |---|---|---|
-| `#[verifier::rlimit(n)]` | Per-function solver budget; default 10, about 2 s | `n <= 30`, with a comment |
+| `#[verifier::rlimit(n)]` | Per-function solver budget; default 10, about 2 s | Under the project's ceiling (30 if it sets none), with a comment |
 | `#[verifier::spinoff_prover]` | Verify the function in its own Z3 instance | Flaky or slow functions |
 | `#[verifier::opaque]` | Hide a spec body until `reveal` | Heavy definitions |
-| `#[verifier::loop_isolation(false)]` | Let a loop see outer facts | Not used; restate in invariants |
+| `#[verifier::loop_isolation(false)]` | Let a loop see outer facts | Avoid; restate in invariants |
 | `#[verifier::type_invariant]` | Declare a type invariant | All structured state |
 | `#[verifier::ext_equal]` | Allow `=~=` on a struct with collection fields | As needed |
 | `#[verifier::truncate]` | Silence the recommends check on an `as` cast that truncates | Only where truncation is intended |
 | `#[verifier::when_used_as_spec(f)]` | Let an exec fn's name stand for spec `f` in specs | Accessors such as `len` |
 | `#![verifier::proof_note("text")]` | Attach text to a `requires`/`ensures` failure | Property IDs on clauses |
-| `#[verifier::exec_allows_no_decreases_clause]` | Drop the termination lint | Not used |
-| `#[verifier::external_body]`, `external`, `assume_termination` | Trust or ignore code | `src/trusted.rs` only; never to escape a proof (D15) |
+| `#[verifier::exec_allows_no_decreases_clause]` | Drop the termination lint | Avoid; only for a loop meant to run forever |
+| `#[verifier::external_body]`, `external`, `assume_termination` | Trust or ignore code | The trusted module only; never to escape a proof |
 
 [cargo-guide]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/source/docs/guide/src/cargo_verus.md
 [syn-modes]: https://github.com/verus-lang/verus/blob/1ce6a59bd72713cf486a7660097fe5ac57519617/examples/syntax.rs#L17-L66

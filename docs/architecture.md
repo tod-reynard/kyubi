@@ -254,8 +254,8 @@ key them by opaque IDs is Q22 in
 
 ## Glossary
 
-The terms below are used with exactly these meanings in every document
-and skill.
+The terms below are used with exactly these meanings in every design and
+implementation document.
 
 | Term | Meaning |
 |---|---|

@@ -2240,10 +2240,8 @@ handling, and stable accessibility IDs.
   [Q44](open-questions.md#settled-by-a-test-or-prototype) shows that the
   override breaks IME composition, the design switches to the event
   route (`submit_on_enter(true)` and a `PressEnter` subscription) and
-  drops the `enter` binding, never using both. The gpui skill's composer
-  example in `.agents/skills/gpui/references/gpui-component.md` must
-  show the same binding route; on 2026-11-28 it still showed the event
-  route.
+  drops the `enter` binding, never using both. The code-level form is in
+  [implementation/gpui.md, The composer](implementation/gpui.md#the-composer).
 - **Markdown.** The draft is Markdown. On send, kyubi renders it to
   `formatted_body` restricted to the same allowlist the sanitizer
   accepts, and puts the plain text in `body`. If the Markdown produces

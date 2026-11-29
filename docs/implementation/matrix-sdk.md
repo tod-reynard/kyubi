@@ -1,0 +1,824 @@
+# matrix-sdk in kyubi
+
+This is the kyubi-specific companion to the generic `matrix-sdk` skill
+in
+[.agents/skills/matrix-sdk/](../../.agents/skills/matrix-sdk/SKILL.md).
+An agent loads the skill for matrix-rust-sdk itself (builder defaults,
+sync, timelines, encryption, transport, the 33 gotchas and their source
+evidence) and reads this file for kyubi's choices: the pinned versions,
+which crate each piece of Matrix code goes in, kyubi's names, paths and
+setting keys, the value kyubi picks wherever the skill says
+"Recommended", worked examples, and the gotchas only kyubi has. Where
+the skill's defaults and this file differ, this file and the design
+documents it links win, as the skill's first move says.
+
+kyubi talks to Matrix only through matrix-sdk, matrix-sdk-ui and ruma,
+one `Client` per account ([D4][dr], accepted). The binding working rules
+are in
+[AGENTS.md](../../AGENTS.md#rules-that-bind-from-the-first-line-of-code),
+and the design is in the documents linked below. This file restates
+neither at length. It links them and states only what an implementer
+needs. Where this file and a design document disagree, the design
+document decides, and this file is fixed in the same commit.
+
+Status: **design only**. No code exists yet, and every crate, function,
+type, file and test named `kyubi*` below is planned. Decision IDs (D4,
+D12, ...) are the [decision records][dr]; Q-numbers are in
+[open-questions.md](../open-questions.md). Status words follow
+[AGENTS.md](../../AGENTS.md#changing-the-design): **decided** is backed
+by an accepted D-record, **proposed** is a recommendation not yet
+depended on, **open** has a Q-number, and a passing test is **tested**,
+never verified. Records cited here: D1, D4, D5, D6, D14, D15, D16, D18,
+D20, D23, D25 and D26 are accepted; D11, D12, D13 and D22 are proposed.
+
+## Contents
+
+- [Versions and features](#versions-and-features)
+- [Which document governs what](#which-document-governs-what)
+- [Crates and names](#crates-and-names)
+- [Paths and identifiers](#paths-and-identifiers)
+- [Decisions that live in kyubi-core](#decisions-that-live-in-kyubi-core)
+- [Building a Client](#building-a-client)
+- [Onboarding, login and sessions](#onboarding-login-and-sessions)
+- [Privacy defaults and their settings](#privacy-defaults-and-their-settings)
+- [Sync, room list and send queue](#sync-room-list-and-send-queue)
+- [Timelines, threads and spaces](#timelines-threads-and-spaces)
+- [Encryption and key sharing](#encryption-and-key-sharing)
+- [Custom events and feature modules](#custom-events-and-feature-modules)
+- [Transport and Tor](#transport-and-tor)
+- [Tests](#tests)
+- [Worked examples](#worked-examples)
+- [Gotchas specific to kyubi](#gotchas-specific-to-kyubi)
+- [Review checklist](#review-checklist)
+- [Open questions](#open-questions)
+
+## Versions and features
+
+[dependencies.md, kyubi-matrix: the Matrix stack](../dependencies.md#kyubi-matrix-the-matrix-stack)
+and [kyubi-net: HTTP](../dependencies.md#kyubi-net-http) are
+authoritative. Until a lockfile exists, they and the upstream tag
+`matrix-sdk-0.20.0` are the version source; once `Cargo.lock` exists, it
+is. As recorded there (checked 2026-11-28 and 2026-11-29):
+
+| Crate | Version | Used in | Features |
+|---|---|---|---|
+| `matrix-sdk` | `0.20.0` (2026-11-25) | `kyubi-matrix`; feature crates through it | defaults kept, plus `bundled-sqlite`, `qrcode`, `sso-login`; `unstable-msc4388` and `unstable-msc4354` only when a module in the default set needs them; not `socks`, which only forwards to `reqwest/socks` |
+| `matrix-sdk-ui` | `0.20.0` | `kyubi-matrix` | default `rustls-aws-lc-rs`, plus `experimental-search` for the Search view |
+| `matrix-sdk-base` | `0.20.0` | `kyubi-matrix`, directly | none; it is a direct dependency only for `CollectStrategy`, `DecryptionSettings` and `TrustRequirement`, which matrix-sdk does not re-export ([crate map](../architecture.md#crate-map)). Keep it at matrix-sdk's version |
+| `ruma` | `0.18.0` (2026-11-16) | `kyubi-feature-api`, `kyubi-feature-*`, `kyubi-matrix` | each module enables the `unstable-mscNNNN` features it needs; the cfg `ruma_unstable_exhaustive_types` stays unset |
+| `reqwest` | `0.13.5` (2026-09-08) | `kyubi-net` only | `default-features = false`, then `rustls`, `socks`, `http2`, `gzip`, `stream` |
+| `eyeball-im` | `0.9.1` | `kyubi-matrix`, `kyubi-ui` | default |
+| `matrix-sdk-test` | `0.20.0`, through `testing` | dev-dependency | none |
+
+- Pin crates.io releases, never git `main` ([D4][dr]). The workspace
+  toolchain is Rust 1.100.0 ([D1][dr]); matrix-sdk 0.20 needs 1.96.
+- Never in `kyubi-net`: a second TLS backend (`native-tls` and its
+  variants), reqwest's `cookies`, `hickory-dns` or `system-proxy`
+  features. cargo-deny bans `system-proxy`, `default-tls` and the
+  native-tls features ([cargo-deny](../dependencies.md#cargo-deny),
+  [D20][dr]), and the
+  [feature-unification audits](../dependencies.md#feature-unification-audits)
+  check that no rustls `prefer-post-quantum` node enters the root
+  workspace ([D23][dr]; [Q105][qu], answered no).
+- A bump follows [Bump cadence](../dependencies.md#bump-cadence): one
+  change moves every matrix-sdk crate, ruma and the ruma features
+  together, after reading the CHANGELOGs. Re-read every API the skill
+  and this file name at the new tag and update both in the same commit
+  (proposed; see the AGENTS.md proposal returned with this file).
+
+## Which document governs what
+
+| Area | Authority |
+|---|---|
+| Building, restoring and removing a `Client`; sessions; account states; the merged room list; encryption per account; key sharing; timing linkage | [accounts-and-crypto.md](../accounts-and-crypto.md) |
+| Network policies, the one HTTP client constructor, fail-closed rules, the `kyubi-tor` helper, login without leaving Tor, Matrix leak controls, the egress inventory and review, fingerprinting, clipboard | [privacy-and-security.md](../privacy-and-security.md) |
+| Feature modules, the gate and its tiers, event types and identifier tiers, the timeline filter, renderers, threads, spaces, the MSC roadmap | [features-and-mscs.md](../features-and-mscs.md) |
+| Setting keys, their scopes, merge kinds and safety orders | [configuration.md](../configuration.md#initial-registry-outline) |
+| `TimelineRow` fields, the timeline view, focus rules for receipts | [ui-and-keyboard.md](../ui-and-keyboard.md#what-the-timeline-stream-carries) |
+| What `kyubi-core` proves about each decision, verified islands, exception classes | [verification.md](../verification.md) |
+| Mock-server, real-server and wire tests, the harness allowlist, `kyubi-ctl` | [testing-and-automation.md](../testing-and-automation.md) |
+| Versions, features, bans | [dependencies.md](../dependencies.md) |
+
+## Crates and names
+
+Placement follows the [crate map](../architecture.md#crate-map)
+(decided):
+
+| Crate | Matrix code it holds |
+|---|---|
+| `kyubi-matrix` | Account actors, one `matrix_sdk::Client` each; `build_client`; sync, room list, timelines and send queue streamed as kyubi-owned rows; the key-share coordinator and execution; device naming; settings-sync account data; keyring access |
+| `kyubi-net` | `make_http_client(EgressPermit)`, the only place a `reqwest::Client` is built (architecture boundary 3, decided); `SDK_DEFAULT_USER_AGENT`; the Tor helper supervisor |
+| `kyubi-core` | Every decision over plain data, inside `verus!` ([D15][dr]); see [below](#decisions-that-live-in-kyubi-core) |
+| `kyubi-feature-api` | `FeatureModule`, `Gate`, the registries; its signatures name `AccountHandle`, `TimelineRow` and `matrix_sdk::Client` (in `ServiceCtx`) |
+| `kyubi-feature-*` | One feature or MSC each. Reaches Matrix only through `kyubi-matrix` and `kyubi-feature-api`, never through another module or `kyubi-ui` internals |
+| `kyubi-ui` | Views. Sees accounts only through `AccountHandle`, builds the composed event filter for `OpenTimeline` |
+| `kyubi-e2e-peer` | Dev-only scripted peers; the one sanctioned `matrix_sdk::Client::builder` call outside `build_client` |
+
+kyubi's names for things the skill describes generically:
+
+| Name | What it is | Status and source |
+|---|---|---|
+| `kyubi_matrix::account::build_client` | The one function that builds a `matrix_sdk::Client`, for onboarding and for the running account. Takes the HTTP client only as a newtype that `kyubi-net` alone constructs, and always calls `.http_client(..)` | proposed; [Building an account's Client](../accounts-and-crypto.md#building-an-accounts-client), [The one HTTP client constructor](../privacy-and-security.md#the-one-http-client-constructor) |
+| `kyubi_net::make_http_client(EgressPermit)` | The one `reqwest::Client` constructor | decided (boundary 3); recipe proposed |
+| `SDK_DEFAULT_USER_AGENT` | `kyubi-net` constant `"matrix-rust-sdk"` | decided ([D23][dr]) |
+| `AccountHandle`, `FakeAccount` | The UI's only view of an account, and its test fake. Commands go to the actor over an mpsc channel; `VectorDiff` streams and status values come back and are drained by a GPUI-side `cx.spawn` loop. No tokio future is awaited on GPUI's executor | [Runtimes and threads](../architecture.md#runtimes-and-threads) |
+| `TimelineRow` | The glossary's **row**: kyubi's representation of one timeline item. An item in the room list is an **entry** | [glossary](../architecture.md#glossary) |
+| `OpenTimeline`, `StartServices` | Actor commands carrying the composed filter, and module service futures | proposed; [Shape of a feature module](../features-and-mscs.md#shape-of-a-feature-module) |
+| `AccountHooks` (`on_ready`, `on_gate_changed`, `on_removed`) | A module's account hook, run on the main thread | proposed; [Account lifecycle hooks](../features-and-mscs.md#account-lifecycle-hooks) |
+| `kyubi-core::egress`, `EgressPermit` | Whether a request may leave and by which route | decided ([D16][dr]); [The egress decision](../privacy-and-security.md#the-egress-decision) |
+| `kyubi-core::key_share::decide`, `KeySharePermit::admit`, `SessionFact::from_sdk` | The key-share decision, the permit, and the export predicate's conversion | proposed; [The permit: a capability token](../accounts-and-crypto.md#the-permit-a-capability-token) |
+| `kyubi-core::account_state::after_unknown_token` | The account state after `SessionChange::UnknownToken` | proposed; [Token refresh and server-side sign-out](../accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
+| `SendPermit`, `ReceiptPermit` | Permits for a send and for a receipt or typing notice | proposed; [Never sending from the wrong account](../accounts-and-crypto.md#never-sending-from-the-wrong-account), [Types that make bugs uncompilable](../testing-and-automation.md#1-types-that-make-bugs-uncompilable) |
+| `resolve(gate, flag, &ServerFacts, ..)` | Gate evaluation in `kyubi-core` | proposed; [The gate](../features-and-mscs.md#the-gate) |
+| `kyubi_core::timeline::admits(&EventFacts, &claims)` | Terms 2 and 3 of the composed filter; the path is illustrative | proposed; [Timeline filter composition](../features-and-mscs.md#timeline-filter-composition) |
+| `kyubi-matrix/src/key_share.rs` | The only sanctioned call site of `export_room_keys` and `import_room_keys` | proposed |
+
+The conversion from `TimelineItem` to `TimelineRow` has no name in the
+design yet. Any name used in code or prose until the design names it
+(the old skill used `to_row`) is a placeholder.
+
+## Paths and identifiers
+
+From [On-disk layout](../architecture.md#on-disk-layout) and
+[What each account owns](../accounts-and-crypto.md#what-each-account-owns)
+(decided by [D4][dr], [D6][dr], [D14][dr]):
+
+- State and crypto stores: `<data>/accounts/<acct-id>/sdk/`. Event-cache
+  and media stores: `<cache>/accounts/<acct-id>/`, through the
+  `cache_path` argument of `sqlite_store_with_config_and_cache_path`.
+  Two accounts never share a directory (skill gotcha 15).
+- Store key and serialized session: the OS keyring under the `acct-id`;
+  `<data>/keys.enc` where no keyring exists; the session goes to
+  `<data>/accounts/<acct-id>/session.enc` when it exceeds Windows
+  Credential Manager's limit ([Q37][qt]). The keyring entry holds the
+  payload with a kind tag.
+- Key share: the encrypted ledger in
+  `<data>/accounts/<acct-id>/keyshare/`, and the export file in the
+  target account's owner-only `keyshare/tmp/` while a share runs.
+- `acct-id` is `acct-` plus a random UUID. Every tracing span of an
+  actor carries the `acct-id` and never the MXID ([D22][dr], proposed).
+  No MXID, room ID or server name appears in a file, directory, keyring,
+  log or span name
+  ([AGENTS.md](../../AGENTS.md#rules-that-bind-from-the-first-line-of-code)).
+  Local names may say `kyubi` ([D23][dr]).
+
+## Decisions that live in kyubi-core
+
+[D15][dr] (accepted) and its binding rule in AGENTS.md put every
+decision computable over plain data in `kyubi-core`. [D18][dr]
+(accepted) makes the actor sans-IO: its async code keeps every `.await`,
+task, timeout and SDK call, and the logic between two awaits is a step
+function. For Matrix code, the decisions are:
+
+| Decision | Core answer | Where designed |
+|---|---|---|
+| Whether a session may move between local accounts | `KeySharePermit`, or a refusal with reasons | [The key-share policy](../accounts-and-crypto.md#the-key-share-policy) |
+| The send-as check, including confirm-before-send | `SendPermit` bound to (account, room) | [Never sending from the wrong account](../accounts-and-crypto.md#never-sending-from-the-wrong-account) |
+| Which account may send a receipt or typing notice (focus) | `ReceiptPermit`, one `acct-id` or none | [No side effects across accounts](../accounts-and-crypto.md#no-side-effects-across-accounts) |
+| Gate evaluation, and which identifier the resolved tier sends | a resolution and a type string | [The gate](../features-and-mscs.md#the-gate), [How the tier selects identifiers](../features-and-mscs.md#how-the-tier-selects-identifiers) |
+| Whether a notification is shown, its content, deduplication | plain values | [Notifications and unread counts](../accounts-and-crypto.md#notifications-and-unread-counts) |
+| Room-list order, account filter, folding of shared rooms | an order over entry keys | [The merged room list](../accounts-and-crypto.md#the-merged-room-list) |
+| Start order and per-account delays; jitter for explicit multi-account actions | delays from a seed the shell supplies | [Timing linkage](../accounts-and-crypto.md#timing-linkage-d11) |
+| Account state after `UnknownToken` | `after_unknown_token` | [Token refresh and server-side sign-out](../accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
+| Whether a request may leave and by which route; each redirect hop | `EgressPermit`; allow or refuse | [The egress decision](../privacy-and-security.md#the-egress-decision) |
+| Which policies an account may have, whether it may start, whether a proxy URL's scheme is acceptable, the harness allowlist | allow or refuse | [Network policies](../privacy-and-security.md#network-policies), [Harness homeservers](../testing-and-automation.md#harness-homeservers-and-the-https-rule) |
+| Timeline filter terms 2 and 3; renderer choice for a row; the back-pagination trigger | plain answers | [Timeline filter composition](../features-and-mscs.md#timeline-filter-composition), [Renderer registry](../features-and-mscs.md#renderer-registry), [ui-and-keyboard.md](../ui-and-keyboard.md#the-timeline) |
+| Space child union and the power-level check for space edits | plain answers over each actor's reports | [Spaces across accounts](../accounts-and-crypto.md#spaces-across-accounts) |
+| Whether to request a server URL preview | allow or refuse | [Matrix leak controls](../privacy-and-security.md#matrix-leak-controls) |
+
+`kyubi-matrix` and `kyubi-net` only gather the inputs (membership,
+history visibility, `/versions`, resolved settings), convert them into
+core types, call the core and carry out the answer. The permits are
+capability tokens: private fields, no public constructor, no `Clone`,
+taken by value by the effect path
+([verification.md](../verification.md#how-the-shell-uses-the-core)). The
+`UnknownToken` step is the model actor step (see
+[Worked examples](#worked-examples)). Timeline merging and local-echo
+reconciliation in `kyubi-matrix` are the verified-island candidates that
+convert SDK types ([D18][dr];
+[verification.md](../verification.md#verified-islands)); they load the
+`verus` skill and [verus.md](verus.md).
+
+## Building a Client
+
+The recipe is
+[Building an account's Client](../accounts-and-crypto.md#building-an-accounts-client)
+(proposed). kyubi's value for each "Recommended" row of the skill's
+[client-and-sync reference](../../.agents/skills/matrix-sdk/references/client-and-sync.md#building-an-accounts-client)
+and
+[encryption settings](../../.agents/skills/matrix-sdk/references/encryption.md#settings-fixed-at-build):
+
+| Builder input | kyubi value | Setting key, record |
+|---|---|---|
+| `sliding_sync_version_builder` | `VersionBuilder::Discover`; failure is the account state `Unsupported`. No `/v3/sync` fallback | [D13][dr] (proposed), [Q7][qt] |
+| Store | `SqliteStoreConfig::with_low_memory_config(..).key(Some(..))` with the random 32-byte key; never `passphrase` | [D14][dr]; `accounts.store_profile` (`low-memory` default, or `default`), cost unmeasured ([Q33][qt]) |
+| `http_client` | the `kyubi-net` client for the account's network policy and egress stage | boundary 3, [D16][dr], [D20][dr], [D23][dr] |
+| `handle_refresh_tokens` | on | |
+| `with_encryption_settings` | `auto_enable_cross_signing: true`, `auto_enable_backups: true`, `AfterDecryptionFailure` | [Settings fixed when the Client is built](../accounts-and-crypto.md#settings-fixed-when-the-client-is-built) |
+| `with_room_key_recipient_strategy` | from `encryption.send_to`: `verified-devices`, **`cross-signed-devices`**, `all-devices` map to `OnlyTrustedDevices`, `IdentityBasedStrategy`, `AllDevices` | `tighten-only`; [Excluding insecure devices (MSC4153)](../accounts-and-crypto.md#excluding-insecure-devices-msc4153) |
+| `with_decryption_settings` | from `encryption.receive_from`: `cross-signed`, **`cross-signed-or-legacy`**, `any-device` map to `CrossSigned`, `CrossSignedOrLegacy`, `Untrusted` | `tighten-only`; same section |
+| `with_enable_share_history_on_invite` | `true` | [D12][dr] (proposed) |
+| `with_event_cache` | on (SDK default, kept) | |
+| `with_threading_support` | `Enabled { with_subscriptions }` when `features.threads` is on at account start, with `with_subscriptions` from `threads.subscriptions`; otherwise `Disabled` | [Threads](../features-and-mscs.md#threads) |
+| `media_fetcher` | proposed: kyubi's own, authenticated endpoints only, caches keyed per account; design open | [Q73][qt] |
+| `proxy`, `user_agent` on `ClientBuilder` | never called; both are on the clippy `disallowed-methods` list | [Enforcement](../privacy-and-security.md#the-one-http-client-constructor) |
+
+- Only `build_client` builds a `matrix_sdk::Client` (proposed). It and
+  `kyubi_net::make_http_client` are the only two shipping functions with
+  `#[expect(clippy::disallowed_methods, reason = "...")]` for the
+  client-constructor entries
+  ([The one HTTP client constructor](../privacy-and-security.md#the-one-http-client-constructor)).
+- The recipient strategy, decryption settings and threading support are
+  builder inputs only. A change to `encryption.send_to` or
+  `encryption.receive_from` restarts the account actor with a rebuilt
+  `Client` from the same store
+  ([Building an account's Client](../accounts-and-crypto.md#building-an-accounts-client)),
+  and a network-policy change rebuilds the `Client`
+  ([Network policies](../privacy-and-security.md#network-policies)). A
+  changed `accounts.store_profile` takes effect at the actor's next
+  restart. `features.threads` and `threads.subscriptions` are read at
+  account start ([Threads](../features-and-mscs.md#threads)); restarting
+  the actor when they change is proposed, not designed.
+- After every `build()`, the privacy defaults below run before
+  `SyncService::start`.
+
+## Onboarding, login and sessions
+
+[Adding an account](../accounts-and-crypto.md#adding-an-account)
+(proposed) gives the steps;
+[Login without leaving Tor](../privacy-and-security.md#login-without-leaving-tor)
+and [Network policies](../privacy-and-security.md#network-policies) give
+the routes. What an implementer must carry:
+
+- **Policy first.** The network policy is chosen before any request.
+  Discovery runs on submit, never per keystroke, through `build_client`
+  with the onboarding-stage `kyubi-net` client: under `tor` and
+  `tor-external` a throwaway slot. After login the actor rebuilds the
+  `Client` on the account's own slot, restores the session, and
+  `kyubi-net` removes the throwaway slot with `remove_client`. Discovery
+  and login are inventory row 2
+  ([The inventory](../privacy-and-security.md#the-inventory)). The
+  `m.identity_server`, `m.tile_server` and `m.integrations` keys
+  discovery returns are never acted on automatically.
+- **Server check.** `ClientBuildError::SlidingSyncVersion` becomes the
+  account state `Unsupported`
+  ([States](../accounts-and-crypto.md#states)) before the user types
+  credentials ([D13][dr]).
+- **Device names ([D23][dr], accepted).** Password and SSO logins never
+  call `.initial_device_display_name(..)` unless the user typed a name,
+  or picked one from the verified generator in `kyubi-core`, after the
+  spec's warning; the setting is `privacy.device_name` (account scope,
+  default none). Dehydrated devices get `None`. Never send `""`. After
+  OAuth, D23 has kyubi clear a server-derived name where the server
+  allows it; whether any server does is [Q12][qt], so write no clearing
+  call until Q12 is answered
+  ([Matrix leak controls](../privacy-and-security.md#matrix-leak-controls)).
+  The device-name path is inventory row 41.
+- **OAuth.** `ClientMetadata` is the minimum the server accepts: no
+  `client_name`, never `logo_uri`, `policy_uri` or `tos_uri` only if a
+  server requires one; the required `client_uri` is the residual
+  fingerprint, inventory row 40, and its host depends on [Q18][qu]
+  ([D23][dr];
+  [OAuth client metadata](../privacy-and-security.md#oauth-client-metadata),
+  where keeping the metadata byte-identical across installs is
+  proposed). For `tor` and `tor-external` accounts kyubi never opens the
+  system browser itself: it offers QR login, or shows the URL to copy or
+  scan and accepts the redirect pasted back into `finish_login`
+  (proposed). The device authorization grant has no public API in 0.20
+  ([Q64][qw]).
+- **Persist.** On login and on every `SessionChange::TokensRefreshed`,
+  write `Client::session()` to the keyring under the `acct-id` (or
+  `session.enc`), then the registry entry.
+- **Sign-out.** On `SessionChange::UnknownToken` the next state is
+  `after_unknown_token`'s answer, never the actor's choice
+  ([worked example 1](#1-unknowntoken-to-the-next-account-state)).
+- **Offline restore** is open ([Q71][qt]). One option, proposed and not
+  decided, stores the resolved homeserver URL and the selected
+  sliding-sync `Version` in the account registry and builds without
+  discovery. Do not implement it until Q71 is answered.
+
+## Privacy defaults and their settings
+
+The defaults are in
+[Matrix leak controls](../privacy-and-security.md#matrix-leak-controls)
+and the [Defaults](../privacy-and-security.md#defaults) table; the call
+order below is proposed.
+
+| SDK call | kyubi rule | Setting (scope, default) |
+|---|---|---|
+| `client.set_presence(PresenceState::Offline, None, false)` | after every `build()`, before `SyncService::start`, unless the setting is on | `privacy.presence.publish` (account, `false`) |
+| `mark_as_read` / `send_single_receipt` | `ReceiptType::ReadPrivate` unless the setting resolves true for (account, room); sent only under a `ReceiptPermit` for the focused panel's account ([D11][dr], proposed). `kyubi-ui` passes focus, composer and tail state to the core and sends only what it allows ([Focus rules](../ui-and-keyboard.md#focus-rules)); the actor never compares focus itself | `privacy.receipts.public` (room, `false`) |
+| `typing_notice` | only when the setting is on, and then only under a `ReceiptPermit` | `privacy.typing.send` (room, `false`) |
+| `Media::get_media_preview` | one call site, the gated server-preview path; never in encrypted rooms, whatever the setting | `privacy.url_previews.server` (room, `false`) |
+| media and avatars | only through the account's own `Client`, on authenticated endpoints, never `?access_token=`; bytes reach GPUI as `ImageSource::Image` or `Render`, never a URL; GPUI's HTTP client stays `NullHttpClient` | `privacy.media.autoload` (room, `joined`) |
+| recovery key display | shown once with the clipboard protections, never stored | `privacy.clipboard.mark_messages`, `privacy.clipboard.secret_clear_secs` ([Clipboard](../privacy-and-security.md#clipboard)) |
+
+No action fans out to several accounts at the same moment: sync starts,
+`/versions` fetches, space hierarchies and receipts each go through one
+account at a time ([D11][dr], proposed). D23 accepts that these defaults
+make kyubi stand out among SDK clients; privacy wins there
+([Behaviour](../privacy-and-security.md#behaviour)).
+
+## Sync, room list and send queue
+
+- **Startup**
+  ([Restoring at startup](../accounts-and-crypto.md#restoring-at-startup),
+  proposed). `kyubi-core` computes the start order and each account's
+  delay from a seed `kyubi` draws and
+  `privacy.timing.startup_delay_max_secs` (default 30); the actor only
+  waits. Then: keyring, `build_client`, `restore_session` once, privacy
+  defaults, `SyncService` and `RoomListService`. A newly added account
+  starts at once.
+- **Offline.** `SyncService`'s offline mode brings every account back
+  within about a second, which D11 treats as a linkage signal. Whether
+  kyubi uses it or restarts each actor after its own random delay is
+  [Q72][qt].
+- **Spans.** The `SyncService` span, like every actor span, carries the
+  `acct-id` only.
+- **Room list**
+  ([The merged room list](../accounts-and-crypto.md#the-merged-room-list),
+  proposed). Each account's stream stays separate in `kyubi-matrix`,
+  tagged with its `acct-id`; the merged order is the core's and
+  `kyubi-ui` renders it. Unread, DM, favourite, space and name filters
+  are the SDK's room-list filters, run per account before the merge.
+  Space filtering uses `new_filter_identifiers` over that account's
+  `SpaceFilter.descendants` ([Spaces](../features-and-mscs.md#spaces)).
+  The default for a room two accounts share is [Q16][qu]
+  (`room_list.merge_shared_rooms`).
+- **Send queue.** The send path takes the `SendPermit` by value. When
+  the queue disables itself (skill gotcha 13), the actor re-enables it
+  with `set_enabled(true)` once sync is `Running` again (proposed).
+
+## Timelines, threads and spaces
+
+- **Opening.** The UI sends `OpenTimeline { room_id, focus, filter }`
+  (proposed; field names illustrative). The actor builds the timeline
+  with `TimelineBuilder` and every option set explicitly; it never
+  builds the filter. `kyubi-ui` builds the composed closure around the
+  claim set `kyubi-core` computed
+  ([Timeline filter composition](../features-and-mscs.md#timeline-filter-composition)):
+  `default_event_filter` OR the core's `admits` over the event's kind,
+  type string and `msgtype`. The filter is fixed at build, so when the
+  active modules change, `kyubi-ui` closes and reopens the timeline and
+  restores the scroll anchor by event ID; the cost is [Q47][qt].
+- **Focus.** Main timeline:
+  `TimelineFocus::Live { hide_threaded_events }`, `true` when the
+  threads module is active for the context. Thread panel:
+  `TimelineFocus::Thread { thread_id }`, a panel of view *thread* hosted
+  in `kyubi-ui` and placed at the timeline's thread place
+  ([Threads](../features-and-mscs.md#threads)).
+- **Rows.** The UI never sees a `TimelineItem`. The actor converts each
+  item into a `TimelineRow` in `kyubi-matrix` (a boundary conversion)
+  and forwards `VectorDiff<TimelineRow>`. The row's fields are in
+  [What the timeline stream carries](../ui-and-keyboard.md#what-the-timeline-stream-carries).
+  For custom and unknown events the actor copies `original_json()` or
+  `latest_json()` into the row; whether that is the decrypted event for
+  encrypted items is [Q48][qt]. Choosing a renderer for a row is the
+  core's
+  ([Renderer registry](../features-and-mscs.md#renderer-registry));
+  applying diffs to a `ListState` is the `gpui` skill's.
+- **Pagination** goes only through the panel's own account ([D11][dr]).
+  When to request a page is the core's back-pagination trigger over row
+  IDs, the visible range and whether a request is in flight.
+- **Sends, edits, replies, reactions and redactions** run only with the
+  `SendPermit` for that (account, room), and relations only within one
+  context.
+- **Receipts** follow the table in
+  [Privacy defaults](#privacy-defaults-and-their-settings).
+- **Spaces** ([Spaces](../features-and-mscs.md#spaces),
+  [Spaces across accounts](../accounts-and-crypto.md#spaces-across-accounts)).
+  Only the panel's own account pages a hierarchy; never page one space
+  through several accounts. The union of children and the power-level
+  check for edits are core decisions over what each actor reports.
+
+## Encryption and key sharing
+
+[Encryption per account](../accounts-and-crypto.md#encryption-per-account)
+decides. Each account is its own cryptographic identity; only Megolm
+room keys move between accounts, and only locally.
+
+- **Settings** are in [Building a Client](#building-a-client).
+  `encryption.send_to` and `encryption.receive_from` are `tighten-only`
+  along their safety order.
+- **Cross-signing.** Adding a second account leaves the first's
+  cross-signing status and backup version unchanged
+  ([Cross-signing bootstrap](../accounts-and-crypto.md#cross-signing-bootstrap)).
+- **Verification**
+  ([Verification](../accounts-and-crypto.md#verification), proposed). An
+  incoming request for account A opens a verification panel in A's
+  context with A's marker in its title, never a dialog that could be
+  read as B's. Driving SAS on both sides between two local accounts is a
+  separate design, off by default
+  ([Cross-verifying own accounts](../accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)).
+- **Shields** ([Shields](../accounts-and-crypto.md#shields), proposed).
+  `get_shield(strict)` takes `strict` from `encryption.strict_shields`
+  (account, `false`, `tighten-only`); the actor stores the shield state
+  in the `TimelineRow`. kyubi's key-share provenance badge sits beside
+  the SDK shield and never replaces or downgrades it.
+- **MSC4268 on invite**
+  ([Route 1](../accounts-and-crypto.md#route-1-msc4268-history-sharing-on-invite),
+  [D12][dr]). A failed share aborts the invite; the actor reports it as
+  an invite failure with its cause. What the UI then offers is
+  [Q70][qu]. Route 1's requests are inventory rows 31 to 36.
+- **Route 2, local export and import**
+  ([Executing a share](../accounts-and-crypto.md#executing-a-share),
+  [D12][dr], proposed). The key-share coordinator in `kyubi-matrix`
+  gathers each actor's facts, asks `kyubi-core::key_share::decide`, and
+  gets a `KeySharePermit` or a refusal with reasons; nothing in
+  `kyubi-matrix` decides whether a session may move. The export
+  predicate is `|s| permit.admit(&SessionFact::from_sdk(s))` and is the
+  only filter. The file goes in the target's `keyshare/tmp/` under a
+  random name, with a passphrase held only in memory, and is deleted
+  after import. The file is the only public route in 0.20 ([Q15][qw]).
+  Imported sessions are uploaded to the target's backup ([Q9][qt],
+  [Key backup of shared keys](../accounts-and-crypto.md#key-backup-of-shared-keys-q9),
+  inventory row 39); whether they decrypt under `CrossSignedOrLegacy` is
+  [Q10][qt]; re-decryption is [Q34][qt]; they cannot be deleted
+  afterwards ([Q61][qw]).
+- **Never over Matrix.** Keys never move between own accounts by
+  to-device messages, key requests or `m.forwarded_room_key`
+  ([D12][dr]).
+- **Tor accounts.** Share keys for a Tor account only when the key-share
+  policy permits it for that pair; the defaults are in
+  [Tor accounts](../accounts-and-crypto.md#tor-accounts).
+
+## Custom events and feature modules
+
+[features-and-mscs.md](../features-and-mscs.md) decides, and
+[Adding a module](../features-and-mscs.md#adding-a-module) is the
+checklist to follow for a new module.
+
+- **Boundary.** A module reaches Matrix only through `kyubi-matrix` and
+  `kyubi-feature-api`. The actor never sees a module; it receives
+  closures and futures in `OpenTimeline` and `StartServices`. A module
+  registers its event handlers in its `AccountHooks::on_ready` for each
+  account it is active on (proposed).
+- **Identifiers** ([Event types](../features-and-mscs.md#event-types)).
+  The type string a send uses is the one `kyubi-core` chose for the
+  resolved tier
+  ([How the tier selects identifiers](../features-and-mscs.md#how-the-tier-selects-identifiers)).
+  By default kyubi sends no kyubi-specific event type, account-data type
+  or unstable identifier; a feature that needs one is off by default and
+  says in the UI, when turned on, that the homeserver will learn the
+  client's name ([D23][dr]). Settings sync (`accounts.settings_sync`,
+  default `false`) is the current case; its namespace is [Q18][qu].
+- **Sending** goes through `kyubi-matrix`, whose send path takes the
+  `SendPermit` by value. Custom types use
+  `RoomSendQueue::send_raw(content, event_type)` (skill gotcha 12).
+  Never use to-device between two local accounts.
+- **Receiving.** Renderers see rows, never SDK items. matrix-sdk-ui
+  aggregates only unstable polls, so the polls module sends unstable
+  identifiers and aggregates stable responses itself ([Q63][qw]);
+  reactions on `Other` items are [Q49][qt]; custom-type edits are hidden
+  at the renderer stage
+  ([Limits of the module path](../features-and-mscs.md#limits-of-the-module-path)).
+  MatrixRTC types missing from ruma are [Q65][qw].
+- **Gate.** The actor gathers `/versions`, `unstable_features` and
+  `/capabilities`, converts them into `ServerFacts` and calls `resolve`;
+  tier order and re-evaluation triggers are in
+  [The gate](../features-and-mscs.md#the-gate). Never fetch `/versions`
+  for several accounts at the same moment ([D11][dr]).
+- **Features.** matrix-sdk's own opt-ins are enabled in `kyubi`'s
+  manifest only when a module in the default set needs them. ruma
+  `unstable-*` features are per module
+  ([ruma unstable features versus runtime gating](../features-and-mscs.md#ruma-unstable-features-versus-runtime-gating)).
+  Leave `ruma_unstable_exhaustive_types` unset.
+
+## Transport and Tor
+
+[Tor](../privacy-and-security.md#tor) in privacy-and-security.md decides
+([D5][dr], [D6][dr], [D20][dr], [D23][dr], all accepted). kyubi's policy
+names for the skill's four
+[network policy](../../.agents/skills/matrix-sdk/references/transport-and-tor.md#network-policies)
+rows:
+
+| Skill row | kyubi policy | Route |
+|---|---|---|
+| Tor through a bundled helper | `tor` | `socks5h://<user>:<pass>@127.0.0.1:<port>` to `kyubi-tor` |
+| Tor the user runs | `tor-external` | `socks5h://<user>:<pass>@<host>:<port>` |
+| User's proxy | `proxy` | the URL the user entered: `http`, `https` or `socks5h` |
+| Direct | `direct` | `.no_proxy()` |
+
+The policy lives in `accounts.json` (`network.policy`,
+`network.tor.external_socks`, `network.proxy.url`, provisional names),
+not in a settings scope; `network.default_policy` only preselects
+onboarding.
+
+- **Constructor.** Every client gets
+  `.user_agent(SDK_DEFAULT_USER_AGENT)`, TLS 1.2 minimum,
+  `.referer(false)`, a custom redirect policy whose hop decision is the
+  core's (proposed), and exactly one `Proxy::all` or `.no_proxy()`;
+  `tor`, `tor-external` and `proxy` call `tls_certs_only` with locally
+  loaded roots ([Q76][qt], proposed). Recipe:
+  [The one HTTP client constructor](../privacy-and-security.md#the-one-http-client-constructor).
+- **No implicit configuration** ([D20][dr]). Never call
+  `ClientBuilder::proxy`; never read a proxy from the environment or the
+  OS. `TOR_SOCKS_HOST` and similar may pre-fill onboarding, never change
+  a running account. A "use the OS proxy" option is not in the first
+  release.
+- **Policy check.** The shell splits each URL into scheme and host with
+  a URL library and passes plain data to the core; `kyubi-net` never
+  re-checks the rules. A `.onion` homeserver can only have `tor` or
+  `tor-external`
+  ([Fail-closed rules](../privacy-and-security.md#fail-closed-rules),
+  rule 4); onion homeservers end to end are [Q14][qt].
+- **Helper credentials**
+  ([The kyubi-tor helper](../privacy-and-security.md#the-kyubi-tor-helper)).
+  Per account, a random slot ID and 128-bit username and password, 32
+  hex characters each, sent to the helper in `add_client` over stdin,
+  never in arguments or environment. `kyubi-tor` maps each pair to that
+  account's `TorClient::isolated_client()` ([D6][dr]). Hex needs no
+  percent-encoding in the URL (proposed). The host is the literal
+  `127.0.0.1`.
+- **Rebuilding.** When the helper's port changes, the account's reqwest
+  client and `Client` are rebuilt, or held behind the connect gate (rule
+  7 of
+  [Fail-closed rules](../privacy-and-security.md#fail-closed-rules),
+  proposed).
+- **Timeouts** ([Q41][qt], open). Set `connect_timeout` and
+  `read_timeout` on the reqwest builder, long enough for circuit
+  building; do not set a client-wide `.timeout(..)`, because the SDK
+  sets per-request totals and media downloads use `Duration::MAX`
+  (proposed). The Tor values are not chosen.
+- **Outside the SDK.** The OAuth or SSO browser hop, calls and any
+  webview bypass the proxy; they are disabled or replaced for Tor
+  accounts. Each is a path in the
+  [egress inventory](../privacy-and-security.md#the-inventory). Anything
+  that contacts a host other than the account's own homeserver passes
+  the
+  [third-party egress review](../privacy-and-security.md#third-party-egress-review)
+  before merge ([D16][dr]; AGENTS.md).
+
+## Tests
+
+Tiers are in [Tiers](../testing-and-automation.md#tiers) (proposed): T0
+`MatrixMockServer` in-process, T1a a throwaway tuwunel homeserver with
+kyubi's real constructors and no window, T1b with a live window, T2
+OAuth against tuwunel's built-in OAuth server and then Synapse with MAS.
+
+- **Actor tests**
+  ([Mock homeserver through kyubi's own constructor](../testing-and-automation.md#mock-homeserver-through-kyubis-own-constructor),
+  proposed) are `#[tokio::test]` in `kyubi-matrix`. They build the
+  `Client` with `kyubi_net::make_http_client` and `build_client`,
+  network policy `direct`, pointed at `mock.uri()`, and mount
+  `mock_versions().with_simplified_sliding_sync()`, `mock_who_am_i()`
+  and the sliding-sync mock. The core's harness allowlist names that
+  URL, so the `.onion`-only `http://` rule admits it
+  ([Harness homeservers and the `https` rule](../testing-and-automation.md#harness-homeservers-and-the-https-rule),
+  [Q74][qt]). Never weaken the rule itself to make a test pass.
+- **`MockClientBuilder`** is only for SDK behaviour in isolation, such
+  as checking what an SDK call sends before kyubi relies on it, and for
+  the T0 E2EE scenarios, because the encryption mocks know only tokens
+  that `client_builder_for_crypto_end_to_end` registered. Passing
+  kyubi's settings through `on_builder` still skips `build_client`, so
+  it never stands in for an actor test. The same E2EE scenarios run
+  through `build_client` in T1a; whether restoring the registered token
+  closes the gap is [Q99][qt]
+  ([E2EE scenarios](../testing-and-automation.md#e2ee-scenarios)).
+- **Fixtures** use synthetic identifiers on reserved domains, never a
+  real account. In automation sessions (a development build that
+  `kyubi-ctl launch --fixture <name>` starts on an isolated data root,
+  [D25][dr], [D26][dr]) credentials live in the fixture store inside
+  that root, never the OS keyring, and the core's account-start decision
+  refuses every homeserver not on the harness allowlist. Both exist only
+  in development builds under a data-root override that carries a
+  harness file; a release build started with `--data-root` passes the
+  empty list
+  ([Gating: dev builds only](../testing-and-automation.md#gating-dev-builds-only)).
+- **View tests** use `FakeAccount` behind `AccountHandle` and never a
+  real `Client`
+  ([GPUI view tests](../testing-and-automation.md#4-gpui-view-tests)).
+
+Actor tests to keep (proposed; carried over from the skill before it
+became project-neutral, not yet in a design document), all
+`#[tokio::test]` in `kyubi-matrix` through `build_client`:
+
+| Test | Asserts |
+|---|---|
+| server without either MSC4186 flag | `ClientBuildError::SlidingSyncVersion` yields `Unsupported` |
+| presence after build | after build and restore, the first sliding-sync request carries `set_presence: offline` |
+| two accounts in one process | adding the second leaves the first's cross-signing status and backup version unchanged |
+| session changes | `TokensRefreshed` rewrites the keyring entry; `UnknownToken` passes `soft_logout` and the current state to `after_unknown_token` and publishes its answer, stopping sync and send |
+| a feature module's event type, one test per tier | `mock_versions()` with `.with_versions(..)` and `.with_feature(name, bool)`: the actor gathered the right `ServerFacts`, the type string sent is the tier's, and both stable and unstable names are received |
+| a custom event end to end | it reaches the module's renderer through the composed filter as a `TimelineRow`, and renders through the generic fallback when the module's flag is off |
+
+Module tests also round-trip each event's serde shape against the MSC's
+example JSON; the tier choice itself is covered by the core's proofs and
+unit tests over plain `ServerFacts`.
+
+Transport and wire tests are designed in
+[layer 11, the network-leak harness](../testing-and-automation.md#11-the-network-leak-harness),
+and
+[layer 12, what kyubi presents on the wire](../testing-and-automation.md#12-what-kyubi-presents-on-the-wire)
+(proposed). They include:
+
+- `tor_policy_never_connects_directly` in `kyubi-net`
+  ([Fail-closed rules](../privacy-and-security.md#fail-closed-rules),
+  rule 6), extended by the leak harness to the whole account actor at
+  `http://hs.test` through a fake SOCKS5 recorder: every CONNECT uses
+  the domain address type, two accounts never present the same SOCKS
+  username, an onboarding attempt uses a username no account uses, and
+  the plain listener, a hostile-environment listener (`ALL_PROXY`,
+  `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `TOR_SOCKS_HOST`) and a
+  panicking resolver see nothing;
+- the header set, ClientHello (JA4) and minimal OAuth registration
+  against golden snapshots; no `initial_device_display_name` key at
+  password or SSO login; no `kyubi` in any request other than the OAuth
+  registration;
+- `SDK_DEFAULT_USER_AGENT` against the literal in the pinned SDK source,
+  and byte-identical User-Agents from `build_client` and the
+  scripted-peer constructor, in `kyubi-e2e`.
+
+One transport test from the old skill is not in layer 11 or 12
+(proposed): a media endpoint answering 307 to a second host gets a
+second request with no `Authorization` header, and for a Tor client that
+request goes through the fake SOCKS server.
+
+The `kyubi-core` decisions (egress, key share, send-as, gate, account
+state) are covered by their proofs
+([verification.md](../verification.md)); the shell tests above check
+only that each answer is carried out.
+
+## Worked examples
+
+### 1. `UnknownToken` to the next account state
+
+1. The actor's session-change task receives
+   `SessionChange::UnknownToken(data)` from
+   `client.subscribe_to_session_changes()`.
+2. It converts the SDK value into the plain flag `data.soft_logout`.
+3. It calls
+   `kyubi_core::account_state::after_unknown_token(current, soft_logout)`.
+   The answer is `SoftLoggedOut` exactly when `soft_logout` is true and
+   `current` is not `SignedOut`, and `SignedOut` otherwise.
+4. It stops its sync and send paths and publishes the returned state on
+   its status stream. Panels stay readable from the local store.
+
+No `match` in the actor chooses between the two states; that would be a
+decision in an `async fn` ([D15][dr], [D18][dr]). Design:
+[Token refresh and server-side sign-out](../accounts-and-crypto.md#token-refresh-and-server-side-sign-out).
+
+### 2. A read receipt from the focused panel
+
+1. The timeline panel of (A, R) reaches the latest event while focused.
+2. `kyubi-ui` asks the core which account may send a receipt, over the
+   focus, composer and tail state
+   ([Focus rules](../ui-and-keyboard.md#focus-rules)). The core returns
+   a `ReceiptPermit` for A, or nothing.
+3. With the permit, the UI sends the receipt command through A's
+   `AccountHandle`. A's actor takes `privacy.receipts.public` as
+   resolved for (A, R) and calls the SDK with
+   `ReceiptType::ReadPrivate`, or `Read` only when the setting resolves
+   true, consuming the permit.
+4. B, which shares R, sends nothing
+   ([No side effects across accounts](../accounts-and-crypto.md#no-side-effects-across-accounts)).
+
+The flow is proposed; where the `ReceiptPermit` is issued is not yet
+designed beyond [D11][dr] and the focus rules.
+
+### 3. An actor test through kyubi's constructor
+
+1. Start `MatrixMockServer`; mount `/versions` with simplified sliding
+   sync, `who_am_i` and the sliding-sync mock.
+2. Build the harness allowlist with `mock.uri()`'s scheme, host and
+   port, and pass it to the core's account-start decision.
+3. Build the HTTP client with `kyubi_net::make_http_client` for a
+   `direct` account, then the `Client` with
+   `kyubi_matrix::account::build_client` at `mock.uri()`, with synthetic
+   identifiers such as `@alice:example.org`.
+4. Drive the actor through its commands and assert on its streams of
+   `TimelineRow` diffs and status values.
+
+### 4. A Route 2 key share from A to B
+
+The sequence is
+[Executing a share](../accounts-and-crypto.md#executing-a-share)
+(proposed); no actor touches another account's `Client`.
+
+1. The key-share coordinator in `kyubi-matrix` gathers facts from A
+   (membership, history visibility) and from B (membership, withheld
+   codes, backup), and calls `kyubi_core::key_share::decide` on the
+   pair's facts. The answer is a `KeySharePermit` or a refusal with
+   reasons.
+2. The coordinator has A export with the predicate
+   `|s| permit.admit(&SessionFact::from_sdk(s))` to a file with a random
+   name in `<data>/accounts/<B>/keyshare/tmp/`, under a passphrase of 32
+   random bytes held in `Zeroizing` memory. A returns the permit, now
+   holding the admitted sessions, and the file. A downloads nothing from
+   its backup for the share.
+3. The coordinator has B import with the permit and the file: B rechecks
+   memberships and the opt-in, calls `import_room_keys`, and runs the
+   post-import check, returning `RoomKeyImportResult`.
+4. The coordinator deletes the file, zeroizes the passphrase and writes
+   B's encrypted ledger (`keyshare/ledger`: room ID, session ID, source
+   `acct-id`, time), which drives the provenance badge. At startup kyubi
+   deletes leftover files in `keyshare/tmp/`.
+
+The export and import calls live in `kyubi-matrix/src/key_share.rs`, the
+sanctioned site for their clippy entry
+([The one HTTP client constructor](../privacy-and-security.md#the-one-http-client-constructor)).
+
+## Gotchas specific to kyubi
+
+1. **Two signatures for `make_http_client`.** The recipe in
+   [Building an account's Client](../accounts-and-crypto.md#building-an-accounts-client)
+   calls `kyubi_net::make_http_client(&acct, &acct.network)`, while the
+   [crate map](../architecture.md#crate-map) and
+   [The one HTTP client constructor](../privacy-and-security.md#the-one-http-client-constructor)
+   give `make_http_client(EgressPermit)`. Follow the crate map: the
+   client is built from the core's `EgressPermit` ([D16][dr]), and the
+   accounts recipe needs fixing.
+2. **Builder inputs are not live settings.** matrix-sdk 0.20 has no
+   setter for the recipient strategy, the decryption settings or
+   threading support on a built `Client`
+   (`Client::decryption_settings()` is only a getter), so a changed
+   `encryption.send_to`, `encryption.receive_from`, `features.threads`
+   or `threads.subscriptions` reaches the SDK only through a rebuilt
+   `Client`. Do not look for a way to apply it live; route the change to
+   an actor restart as [Building a Client](#building-a-client)
+   describes.
+3. **"No device name" means not calling the method.** An empty string is
+   a name: Synapse stores `""` and returns it to key queries, and no
+   rename returns a device to none. Do not write the OAuth clearing call
+   until [Q12][qt] is answered.
+4. **A public receipt still needs the permit.**
+   `privacy.receipts.public` resolving true chooses the receipt type,
+   not the account. Without a `ReceiptPermit` for the focused panel's
+   account, nothing is sent.
+5. **`MockClientBuilder` proves nothing about kyubi's construction.** It
+   skips discovery, `kyubi-net` and `build_client`, even with kyubi's
+   settings passed through `on_builder`. Header, User-Agent, proxy and
+   discovery tests must go through the real constructor.
+6. **The harness allowlist is not a release feature.** It is non-empty
+   only in development builds under a data-root override with a harness
+   file. A test that passes by relaxing the `.onion`-only rule, rather
+   than by naming its URL in the allowlist, has weakened a production
+   check.
+7. **The actor never sees feature modules.** It must not import a
+   `kyubi-feature-*` crate or build the event filter; the filter arrives
+   with `OpenTimeline`, and a gate change is `kyubi-ui`'s
+   close-and-reopen.
+8. **No `/v3/sync` fallback.** A server without MSC4186 is `Unsupported`
+   for the first release ([D13][dr]); do not add a fallback path while
+   [Q7][qt] is open.
+9. **The `socks` feature of matrix-sdk is not needed** and does nothing
+   for kyubi: SOCKS support comes from `reqwest/socks` in `kyubi-net`.
+10. **Local names may say `kyubi`, wire names may not.** Directory,
+    keyring and log names are local ([D23][dr]); headers, device names,
+    OAuth metadata, event types, account-data types, state keys and
+    unstable identifiers leave the machine.
+
+## Review checklist
+
+On top of the skill's checklist:
+
+- [ ] No `matrix_sdk::Client::builder` outside `build_client` (and the
+      dev-only peer constructor); no `reqwest::Client` outside
+      `kyubi-net`.
+- [ ] Every decision in the
+      [core table](#decisions-that-live-in-kyubi-core) is a `kyubi-core`
+      call; no decision sits inside an `async fn`.
+- [ ] Every send, receipt, typing notice, key share and request carries
+      its permit by value.
+- [ ] Setting keys are read through the resolver for the right context,
+      with the names in
+      [configuration.md](../configuration.md#initial-registry-outline).
+- [ ] No MXID, room ID or server name in a span, log, file or keyring
+      name; no `kyubi` in anything sent.
+- [ ] A new request path has its egress inventory row; a new third-party
+      path passed the review.
+- [ ] Tests go through `make_http_client` and `build_client`, or say why
+      they use `MockClientBuilder`.
+- [ ] Each convention changed here carries its status, and a changed
+      design fact was changed in its design document first.
+
+## Open questions
+
+Each question that bears on Matrix code, and where above it applies:
+
+| Q | Topic | Section |
+|---|---|---|
+| [Q7][qt] | servers without MSC4186; `/v3/sync` fallback | [Building a Client](#building-a-client) |
+| [Q9][qt], [Q10][qt], [Q34][qt] | imported keys: backup upload, strict trust, re-decryption | [Encryption and key sharing](#encryption-and-key-sharing) |
+| [Q12][qt] | clearing an OAuth-derived device name | [Onboarding](#onboarding-login-and-sessions) |
+| [Q14][qt] | onion homeservers end to end | [Transport and Tor](#transport-and-tor) |
+| [Q15][qw], [Q61][qw] | in-memory key export; deleting imported sessions | [Encryption and key sharing](#encryption-and-key-sharing) |
+| [Q16][qu] | a room joined by two local accounts | [Sync, room list and send queue](#sync-room-list-and-send-queue) |
+| [Q18][qu] | namespace for kyubi's own identifiers | [Custom events](#custom-events-and-feature-modules), [Onboarding](#onboarding-login-and-sessions) |
+| [Q33][qt] | memory per account, low-memory store config | [Building a Client](#building-a-client) |
+| [Q37][qt] | sessions and the keyring size limit | [Paths and identifiers](#paths-and-identifiers) |
+| [Q41][qt] | timeouts with a custom client | [Transport and Tor](#transport-and-tor) |
+| [Q47][qt], [Q48][qt] | reopening a timeline; raw JSON of encrypted items | [Timelines](#timelines-threads-and-spaces) |
+| [Q49][qt], [Q63][qw], [Q65][qw] | reactions on `Other` items; stable polls; MatrixRTC types | [Custom events](#custom-events-and-feature-modules) |
+| [Q64][qw] | device authorization grant | [Onboarding](#onboarding-login-and-sessions) |
+| [Q70][qu] | UI after a failed history share | [Encryption and key sharing](#encryption-and-key-sharing) |
+| [Q71][qt], [Q72][qt] | offline restore; offline mode versus staggered restarts | [Onboarding](#onboarding-login-and-sessions), [Sync](#sync-room-list-and-send-queue) |
+| [Q73][qt] | authenticated-only media fetcher | [Building a Client](#building-a-client) |
+| [Q74][qt], [Q99][qt] | loopback homeservers in tests; encryption mocks and `build_client` | [Tests](#tests) |
+| [Q76][qt] | certificate roots for proxied policies | [Transport and Tor](#transport-and-tor) |
+| [Q105][qu] | post-quantum key exchange (answered no, D23) | [Versions and features](#versions-and-features) |
+
+[dr]: ../architecture.md#decision-records
+[qu]: ../open-questions.md#for-the-user
+[qt]: ../open-questions.md#settled-by-a-test-or-prototype
+[qw]: ../open-questions.md#waiting-on-upstream

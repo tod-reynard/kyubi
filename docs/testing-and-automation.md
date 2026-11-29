@@ -183,7 +183,7 @@ for each of these:
 - **`#[must_use]`** on permits, on functions returning `Result` or a
   decision, and on guards. The workspace lints `let_underscore_must_use`
   and `unused_result_ok` stop a silent discard
-  ([rust skill lints](../.agents/skills/rust/references/lints.md)).
+  ([lints](implementation/rust.md#lints)).
 - **Hand-written `Debug`** on types that hold tokens or identifiers, so
   a derive cannot print them into a log (rust skill).
 
@@ -199,9 +199,10 @@ misuse with a comment naming the error it expects. Doctests run under
 
 **Proposed** details of a decided rule (boundary 3 in
 [architecture.md](architecture.md#shape-of-the-system)). The lint set
-itself is in the rust skill's
-[lints reference](../.agents/skills/rust/references/lints.md); this
-section lists what it catches for testing purposes.
+itself is in
+[implementation/rust.md, Lints](implementation/rust.md#lints), which
+takes the rust skill's block and records kyubi's values and sanctioned
+sites; this section lists what it catches for testing purposes.
 
 - **Clippy** with the default groups, `pedantic`, and cherry-picked
   restriction lints (`unwrap_used`, `panic`, `string_slice`,
@@ -1602,8 +1603,8 @@ mechanics below are proposed.
   a repository outside `%USERPROFILE%` may carry an ACL that admits
   Authenticated Users (plausible, not checked). That keeps the ACL code,
   and its `unsafe`, with the code that already sets the directories'
-  ACL: the rust skill's
-  [security reference](../.agents/skills/rust/references/security.md)
+  ACL:
+  [implementation/rust.md, Unsafe and platform calls](implementation/rust.md#unsafe-and-platform-calls)
   lists it under `kyubi`, and which crate carries it in the end is
   [Q28](open-questions.md#for-the-user). The default isolated root lives
   under `%LOCALAPPDATA%`, not in the repository. The app writes the file

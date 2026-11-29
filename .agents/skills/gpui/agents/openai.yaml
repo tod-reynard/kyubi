@@ -1,4 +1,4 @@
 interface:
   display_name: "GPUI"
-  short_description: "Build kyubi's GPUI views against the pinned source"
-  default_prompt: "Use $gpui to write or change this kyubi view, key binding or GPUI test against the pinned gpui-pre and gpui-component source."
+  short_description: "Build GPUI views and tests against the pinned source"
+  default_prompt: "Use $gpui to write or change this GPUI view, key binding or test against the pinned GPUI and gpui-component source."

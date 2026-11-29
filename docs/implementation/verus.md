@@ -1,0 +1,540 @@
+# Verus in kyubi
+
+This is the kyubi-specific companion to the generic `verus` skill in
+[.agents/skills/verus/](../../.agents/skills/verus/SKILL.md). An agent
+loads the skill for Verus itself (syntax, `vstd`, debugging,
+cargo-verus, CI mechanics) and reads this file for kyubi's choices:
+which crates are verified, the pins, where code goes, the commands, the
+limits, the record-keeping and what a kyubi review adds. Where the
+skill's defaults and this file differ, this file and the design
+documents it links win, as the skill's first move says.
+
+The design itself is [verification.md](../verification.md), and the
+binding rules are in
+[AGENTS.md](../../AGENTS.md#rules-that-bind-from-the-first-line-of-code).
+This file restates neither at length. It links them and states only what
+an implementer needs. Where this file and verification.md disagree,
+verification.md decides, and this file is fixed in the same commit.
+
+Status: **design only**. No code exists yet, and every crate path, file
+and command below is planned and has not been run against a kyubi crate.
+Status words follow [AGENTS.md](../../AGENTS.md#changing-the-design):
+**decided** is backed by an accepted D-record, **proposed** is a
+recommendation not yet depended on, **open** has a Q-number.
+
+## Contents
+
+- [What kyubi verifies](#what-kyubi-verifies)
+- [Pins](#pins)
+- [Crate configuration](#crate-configuration)
+- [Module shape and naming](#module-shape-and-naming)
+- [Public API, tokens and the Rust subset](#public-api-tokens-and-the-rust-subset)
+- [Commands](#commands)
+- [Limits and attributes](#limits-and-attributes)
+- [Skill recommendations kyubi has not decided (Q32)](#skill-recommendations-kyubi-has-not-decided-q32)
+- [Placement, failure and sans-IO steps](#placement-failure-and-sans-io-steps)
+- [The ledger](#the-ledger)
+- [Kyubi gotchas](#kyubi-gotchas)
+- [Worked example: a change to `split`](#worked-example-a-change-to-split)
+- [Review checklist](#review-checklist)
+- [Open questions](#open-questions)
+
+## What kyubi verifies
+
+Two crates are verified as a whole (**decided**,
+[crate map](../architecture.md#crate-map),
+[verification.md, The two verified crates](../verification.md#the-two-verified-crates)):
+
+| Crate | Workspace | Holds | Depends on |
+|---|---|---|---|
+| `kyubi-core` | root workspace, under `crates/` | components 1 to 6 and 8 to 18 of [verification.md](../verification.md#summary), and every decision listed under [Decisions without a section yet](../verification.md#decisions-without-a-section-yet) once it has a section | `vstd` only |
+| `kyubi-socks` | `tor/`, a separate workspace ([D5](../architecture.md#decision-records)) | component 7: the SOCKS5 subset parser and the credential-to-slot map | `vstd` only |
+
+Both are pure: synchronous, deterministic, no I/O, no async, no GPUI,
+matrix-sdk, ruma, tokio or serde. Randomness arrives as a seed argument
+and time is never read.
+
+`kyubi-core`'s modules are the ones in the
+[summary table](../verification.md#summary): `layout`, `settings`,
+`key_share`, `ids`, `device_name`, `redact`, `gate`, `send`, `notify`,
+`timing`, `appearance`, `egress`, `network`, `room_list`, `keys`,
+`rich_text`, `attachment`, `account_state`, plus `trusted`. The names
+for components 8 to 18 are **proposed**. A new decision gets its own
+module, or a fold into an existing one as verification.md proposes,
+never a helper in the shell crate that needed it.
+
+Beyond the two crates, [D18](../architecture.md#decision-records) has
+agents also try *verified islands*: synchronous kernels inside shell
+crates that touch library types. The principle is **decided**; the
+mechanics and the four candidates (in `kyubi-matrix`, `kyubi-tor`,
+`kyubi-settings` and `kyubi-media`) are **proposed** in
+[verification.md, Verified islands](../verification.md#verified-islands).
+A crate that gains an island sets `verify = true`, pins `vstd` exactly
+as `kyubi-core` does, keeps everything but the island outside
+`verus!{}`, and is marked in the
+[crate map](../architecture.md#crate-map) in the same commit. No island
+ever adds a dependency to `kyubi-core` or `kyubi-socks`. None exists
+yet.
+
+Verification reaches as far as Verus can express and is never narrowed
+to save effort
+([Reach of verification](../verification.md#reach-of-verification-d18)).
+
+Property tests of the verified crates do not live in them, so the crates
+keep `vstd` as their only dependency (**proposed**,
+[Property tests in the shell](../verification.md#property-tests-in-the-shell)).
+`kyubi-core`'s tests live in the shell crates that consume each
+component (the table there names them), and `kyubi-socks`'s tests live
+in `kyubi-tor`. An island crate holds its own tests, including those of
+its trusted library specifications.
+
+## Pins
+
+[verification.md, Pins](../verification.md#pins) is authoritative
+(**decided** by [D1](../architecture.md#decision-records)); read it
+before starting, since a Verus update changes it first. As checked there
+on 2026-11-28: Verus `release/0.2026.11.22.1ce6a59` (commit
+`1ce6a59bd727`), Rust `1.100.0` with rustfmt and clippy,
+`vstd = "=0.0.0-2026-11-22-0344"` in both workspaces, Z3 4.16.0 from the
+release zip, verusfmt 0.7.4. These match the release the skill's
+snippets are quoted from, so its examples apply as written.
+
+- One `rust-toolchain.toml` at the repository root governs both
+  workspaces; `tor/` has none of its own (**proposed**,
+  [Pins](../verification.md#pins)).
+- cvc5 and Singular are not used, and kyubi's proofs must not need them
+  ([Pins](../verification.md#pins)). So no `by (integer_ring)` proofs,
+  which need Singular.
+- The release zips and their SHA-256 digests are in
+  [Release archives](../verification.md#release-archives). The crates.io
+  `cargo-verus 0.0.0` placeholder is never installed.
+- An update follows [Updating Verus](../verification.md#updating-verus):
+  its own pull request, one commit moving the toolchain, both `vstd`
+  pins, both lockfiles, the CI release name and digests, and the pin
+  table.
+- The development machine already has these tools
+  ([AGENTS.md, The toolchain](../../AGENTS.md#the-toolchain)). Do not
+  install other versions over them.
+
+## Crate configuration
+
+From
+[verification.md, Crate configuration](../verification.md#crate-configuration):
+
+- `[package.metadata.verus] verify = true` in `kyubi-core` and
+  `kyubi-socks` (**decided**) and in any island crate (**proposed**).
+- `trusted_crates = ["vstd"]` in each verified crate's metadata
+  (**proposed**). Whether it saves meaningful time is part of
+  [Q51](../open-questions.md#settled-by-a-test-or-prototype), which
+  measured a cold run that re-verifies `vstd` at 3 min 26 s on
+  2026-11-29.
+- kyubi uses only the metadata keys `verify` and `trusted_crates`. Any
+  other key is copied from `metadata.rs`, not from `CARGO-VERUS.md`
+  ([Metadata key names](../verification.md#metadata-key-names)).
+- Both workspace roots (the repository root and `tor/`) carry the
+  `unexpected_cfgs` declaration for `cfg(verus_only)`. Member crates use
+  Cargo's documented form, a top-level `[lints]` table with
+  `workspace = true`, not the guide's `[lints.rust] workspace = true`
+  ([Cargo.toml](../verification.md#cargotoml)). Verified crates inherit
+  the whole workspace lint table; whether it passes on code inside
+  `verus!{}` is
+  [Q56](../open-questions.md#settled-by-a-test-or-prototype), and
+  whether a verified crate may use edition 2024 is
+  [Q55](../open-questions.md#settled-by-a-test-or-prototype).
+- `cfg(verus_only)` appears only on `use` items and
+  `cfg_attr(verus_only, verifier::...)` attributes, and a CI grep
+  rejects any other occurrence (**proposed**,
+  [The `verus_only` cfg](../verification.md#the-verus_only-cfg)).
+- The trusted module is `src/trusted.rs`, declared at the crate root
+  with `#[verus::trusted] mod trusted;` (**proposed**,
+  [One trusted module per verified crate](../verification.md#one-trusted-module-per-verified-crate)).
+  Its expected content in `kyubi-core` and `kyubi-socks` is nothing. If
+  a real need appears there, such as a `std` method `vstd` does not
+  specify, the item goes in with a comment naming the upstream API, why
+  it is needed and the test that exercises it. Library specifications
+  are added only in an island's crate, and only those the island needs,
+  each sourced, exercised by a test and listed one line per item in
+  [What kyubi trusts](../verification.md#what-kyubi-trusts) and in the
+  island's ledger entry. Every change to `src/trusted.rs`, in any crate,
+  needs the user's review, and the commit says so
+  ([D15](../architecture.md#decision-records)).
+  `external_type_specification` is not rejected by `--no-cheating` at
+  the pinned commit, so kyubi's rule and the `trust-audit` grep keep it
+  there too ([Verified islands](../verification.md#verified-islands)).
+  `vstd`'s own assumptions are trusted as a whole.
+
+## Module shape and naming
+
+- **Property IDs.** Every component has numbered properties with a
+  prefix: `LT-` (layout), `SR-` (settings), `KS-` (key share), `ID-`
+  (identifiers), `DN-` (device names), `LR-` (log redactor), `SX-`
+  (kyubi-socks), `GT-` (gates), `SA-` (sending account), `NT-`
+  (notifications), `TM-` (timing), `AP-` (appearance), `EG-`, `LA-`,
+  `NP-` and `RS-` (network decisions), `RL-` (room list), `KT-`
+  (keyboard tools), `HS-` (sanitizer), `AT-` (attachments), `AS-`
+  (account state). The ranges are in the
+  [summary table](../verification.md#summary).
+- **Naming.** A `spec fn`'s doc comment states the requirement in prose
+  and names its property ID. A lemma that carries a property has the ID
+  in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
+  helper lemma is private and named for what it states. Property tests
+  cite the same IDs
+  ([Verified components](../verification.md#verified-components)).
+- **A new property** goes into its component's section of
+  verification.md in the same change as the code that proves it. A
+  decision without a section gets one, with numbered properties, before
+  its code lands
+  ([Decisions without a section yet](../verification.md#decisions-without-a-section-yet)).
+- **Module order and `closed` specs** follow the skill's
+  [crate-design.md](../../.agents/skills/verus/references/crate-design.md#module-shape-spec-next-to-exec)
+  until [Q32](../open-questions.md#for-the-user) is answered.
+  verification.md's sketches write `open spec fn`; they are unchecked
+  sketches and do not decide the default.
+- **The layout tree** is a flat arena with generational IDs, not a `Box`
+  tree ([D8](../architecture.md#decision-records)). Its type invariant
+  cannot be broken temporarily, so multi-step edits work on an inner
+  field with private pre- and postconditions and re-establish the outer
+  invariant on return
+  ([Precondition-free public APIs](../verification.md#precondition-free-public-apis)).
+- **`exec_spec_verified!` and `exec_spec_unverified!`** are not used
+  (**proposed** here; no design document has evaluated them). Adopting
+  either is a design change to verification.md first.
+- **No tracked or ghost-resource state.** None of the component designs
+  in verification.md uses it; their capability tokens are exec structs
+  with private fields. This is an observation of the current designs,
+  not a recorded rule. A design that needs tracked state is a change to
+  its component's section.
+
+## Public API, tokens and the Rust subset
+
+The rules in
+[How the shell uses the core](../verification.md#how-the-shell-uses-the-core)
+(**proposed**) apply to both crates and to islands. In short:
+
+- Public exec functions have no `requires`; private ones may.
+  `-V check-api-safety` enforces it.
+- Structured state (`Layout`, `LayerStack`, `KeySharePermit`,
+  `CredentialMap`) has crate-private fields and a
+  `#[verifier::type_invariant]`.
+- Outside data enters through a checked constructor that returns
+  `Result` and is proved to return `Ok` exactly when the input is well
+  formed (LT-12, SR-0, SX-4).
+- Errors are enumerated `Result` reasons that the shell maps to UI text.
+  The core never panics on any input, and every component lists totality
+  as a property.
+
+**Capability tokens** are `KeySharePermit` (key share), `SendPermit`
+(message), `ReceiptPermit` (receipt or typing notice), `EgressPermit` (a
+route off the machine), `AttachmentPermit` (an upload) and `Authorized`
+(a SOCKS connection). Each has private fields, no public constructor
+other than its verified decision function and no `Clone`, and the
+shell's effect function takes it by value. The core cannot make the
+shell ask for a token, so a shell integration test checks each effect
+path
+([Property tests in the shell](../verification.md#property-tests-in-the-shell),
+[testing-and-automation.md](../testing-and-automation.md)).
+
+**The Rust subset** is
+[Rust subset inside `verus!{}`](../verification.md#rust-subset-inside-verus)
+(**proposed**). The kyubi-specific points:
+
+- No `unsafe` code, so the guide's `unsafe fn` wrapper pattern is not
+  available and every public function falls under the API-safety check:
+  no `requires`, no `impl Trait` return, no specs on public trait
+  methods.
+- No public traits with specs
+  ([Q32](../open-questions.md#for-the-user)); behaviour that varies goes
+  in an enum the core matches on.
+- Geometry and weights are integers, never floats; floating-point pixel
+  geometry stays in the shell under EX-1. Avoid `dyn` in public
+  signatures.
+- Maps are `Vec`-backed or keyed by `String` or integer types.
+  `HashMap<String, V>` with the default hasher needs no trusted
+  assumption; a custom key type would need one in `src/trusted.rs`,
+  which is expected to stay empty, so use the key types `vstd` covers or
+  a `Vec`-backed map.
+- No `Debug`, `Display` or serde derives inside `verus!{}` until
+  [Q13](../open-questions.md#settled-by-a-test-or-prototype) settles how
+  derives behave there. Where formatting of core types lives is
+  [Q26](../open-questions.md#for-the-user).
+
+## Commands
+
+Planned and not yet run on a kyubi crate. Cargo options go before `--`,
+Verus options after.
+
+**Iterate** on one function, without `--no-cheating` (the skill's gotcha
+5):
+
+```sh
+cargo verus focus -p kyubi-core -- --verify-only-module layout --verify-function split --expand-errors
+cargo verus focus --manifest-path tor/Cargo.toml -p kyubi-socks -- --verify-only-module <module> --verify-function <function> --expand-errors
+```
+
+**Gate** before calling work done, unfocused, with `--no-cheating` and
+the API-safety check
+([No-cheating mode](../verification.md#no-cheating-mode)):
+
+```sh
+cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating -V check-api-safety
+cargo verus verify --manifest-path tor/Cargo.toml -p kyubi-socks --fwd-verus-args-to roots -- --no-cheating -V check-api-safety
+```
+
+CI's `verus-verify` job runs the workspace form instead, quoted from the
+unchecked sketch in [verification.md, CI](../verification.md#ci):
+
+```sh
+cargo verus verify --workspace --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
+cargo verus verify --manifest-path tor/Cargo.toml --workspace --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety
+```
+
+Whether CI keeps `--workspace`, which runs the whole root graph (GPUI
+and matrix-sdk included) through the Verus wrapper, or narrows to
+`-p kyubi-core` is
+[Q50](../open-questions.md#settled-by-a-test-or-prototype).
+`--fwd-verus-args-to roots` is there because `--no-cheating` rejects the
+`--is-vstd` that `vstd` receives; that is read from source and not yet
+confirmed by a run
+([Q51](../open-questions.md#settled-by-a-test-or-prototype)).
+
+**Erasure.** Plain `cargo build` and `cargo test` of both workspaces on
+1.100.0, with no Verus on `PATH` (the `erasure` job). A scratch crate
+built and tested this way on Windows (MSVC) on 2026-11-29; derives
+inside `verus!{}` are still open
+([Q13](../open-questions.md#settled-by-a-test-or-prototype)). Which
+build produces release binaries is
+[Q50](../open-questions.md#settled-by-a-test-or-prototype).
+
+**Format.** `cargo verus fmt` in each workspace, with verusfmt 0.7.4 on
+`PATH`; CI runs `cargo verus fmt --check` in both.
+
+**Windows.** The development machine is Windows, where Git for Windows'
+`link` can shadow MSVC's `link.exe`. Run cargo from PowerShell, or put
+the MSVC tools ahead of Git's `/usr/bin` on `PATH`
+([verification.md, CI](../verification.md#ci)).
+
+These are not `just` recipes yet. Recipes are added with the first code,
+as [AGENTS.md](../../AGENTS.md#committing) says, and the full pre-commit
+gate is in
+[testing-and-automation.md](../testing-and-automation.md#what-an-agent-runs-before-committing).
+
+## Limits and attributes
+
+From [Proof maintenance](../verification.md#proof-maintenance)
+(**proposed** rules):
+
+| Item | kyubi's rule | Source |
+|---|---|---|
+| `--rlimit` | Never raised globally or in CI | rule 3 |
+| `#[verifier::rlimit(n)]` | At most 30 on one function, with a comment saying why; above that, restructure | rules 3 and 4 |
+| `#[verifier::spinoff_prover]` | For a flaky or slow function, after triggers, asserts and lemma splits | rules 4 and 5 |
+| `#[verifier::type_invariant]` | On all structured state and every capability token | [How the shell uses the core](../verification.md#how-the-shell-uses-the-core) |
+| `assume`, `admit`, `external_body`, `external_type_specification`, `assume_specification`, `axiom fn` | `src/trusted.rs` only; never to escape a proof | [D15](../architecture.md#decision-records), [One trusted module](../verification.md#one-trusted-module-per-verified-crate) |
+| `#[verifier::external]` | Never to move deciding logic out of `verus!{}`; the `trust-audit` grep flags it | [D15](../architecture.md#decision-records), [No-cheating mode](../verification.md#no-cheating-mode) |
+| Verification time | All of `kyubi-core` under a minute on a CI runner; a pull request adding more than 10 seconds explains why. `--time` output is kept as the `verus-times` artifact | rule 8, [CI](../verification.md#ci) |
+
+The skill's
+[syntax.md attribute table](../../.agents/skills/verus/references/syntax.md#attributes-worth-knowing)
+uses 30 as a fallback ceiling; in kyubi 30 is the ceiling
+verification.md proposes. Of the items in the skill's
+[debugging-proofs.md, What not to do](../../.agents/skills/verus/references/debugging-proofs.md#what-not-to-do):
+the rlimit ceiling and not weakening a spec come from
+[Proof maintenance](../verification.md#proof-maintenance) (proposed); no
+`assume` or `external_body` outside the trusted module and not moving
+the hard part out of the proof come from
+[D15](../architecture.md#decision-records) (decided); avoiding
+`loop_isolation(false)` is a Q32 item; looking `vstd` names up is rule 7
+of Proof maintenance.
+
+## Skill recommendations kyubi has not decided (Q32)
+
+The skill states these as its own recommendations. kyubi has not adopted
+them; [Q32](../open-questions.md#for-the-user) asks the user whether to,
+and if so they move into
+[Proof maintenance](../verification.md#proof-maintenance):
+
+- leave `loop_isolation` at its default (`true`) and restate in the
+  invariant what the body needs;
+- never add `#[verifier::exec_allows_no_decreases_clause]`;
+- never add `#[verifier::deprecated_postcondition_mut_ref_style(true)]`;
+- module order: spec model, exec types with `View` and type invariant,
+  exec functions, property lemmas;
+- public spec functions `closed` unless other modules must unfold them;
+- no public traits with specs in the verified crates.
+
+Until Q32 is answered, follow the skill's recommendation and cite Q32
+when a change depends on it. A departure is a question for the user, not
+a defect. One kyubi reason already bears on the termination items: every
+component lists totality as a property, and an
+`exec_allows_no_decreases_clause` loop would drop the termination check
+that property rests on.
+
+## Placement, failure and sans-IO steps
+
+- **Placement.** Before writing a function in a shell crate, apply
+  [the placement test](../verification.md#the-placement-test)
+  ([D15](../architecture.md#decision-records)). Code that decides stays
+  out of `kyubi-core` only under one of
+  [EX-1 to EX-5](../verification.md#exception-classes) (decided), and a
+  comment at the code names its class by ID (proposed). A commit that
+  adds shell code under a class updates the table in the same commit
+  (proposed,
+  [Where verification stops](../verification.md#where-verification-stops)).
+- **A core proof that will not finish** stays in `kyubi-core` with its
+  full `ensures`, failing, is recorded in [TODO.md](../../TODO.md) and
+  in a ledger entry, and the user is asked
+  ([Order of work](../verification.md#order-of-work)).
+- **An island that will not verify** stays as ordinary tested code, its
+  attempt goes into the ledger with what stopped it, and the code is
+  listed under its exception class. If no class fits, adding one is the
+  user's decision
+  ([Verified islands](../verification.md#verified-islands)).
+- **Sans-IO steps.** The logic between two awaits is a synchronous step
+  function. kyubi's existing examples are `Handshake::feed` (component
+  7), `restart_step` (component 13) and `after_unknown_token` (component
+  18). Sans-IO shells are decided by D18. In review, a decision written
+  inside an `async fn` is a defect and moves into a step function
+  (proposed, [Sans-IO shells](../verification.md#sans-io-shells)).
+
+## The ledger
+
+Every attempt at a component or an island, verified or not, adds an
+entry to [verification-ledger.md](../verification-ledger.md) in the same
+commit (**decided**, [D18](../architecture.md#decision-records)). The
+ledger owns the format
+([How to write an entry](../verification-ledger.md#how-to-write-an-entry)):
+a `###` heading `YYYY-MM-DD, <component>, <outcome>`, with outcome
+`verified`, `partly verified`, `not verified` or `abandoned`, then every
+field it lists, "none" where empty. **Kind** is core (`kyubi-core` or
+`kyubi-socks`) or island (and its crate).
+
+- Count size with Verus's `line_count` tool (**proposed**,
+  [The ledger](../verification.md#the-ledger)); whether the release zip
+  ships it has not been checked.
+- Effort: verification time is the `verus-times` output of the gate run.
+- **Human help** lists every skeleton, invariant or lemma a person wrote
+  or corrected. The layout tree (component 1) comes first in the
+  [order of work](../verification.md#order-of-work), and its inductive
+  invariant, link repair (LT-18) and generation renaming (LT-36) are
+  expected to need human-written skeletons
+  ([1. Workspace and layout tree](../verification.md#1-workspace-and-layout-tree)).
+  Ask for or propose a skeleton before filling in those proofs.
+- The figures are results, not gates. A high ratio, a long time or many
+  skeletons does not stop the work or narrow D15.
+
+## Kyubi gotchas
+
+These defeat a reasonable assumption about kyubi specifically. The
+skill's own gotchas cover Verus in general.
+
+1. **`kyubi-socks` is in another workspace.** Every `cargo verus`
+   command for it needs `--manifest-path tor/Cargo.toml` before `--`;
+   run from the root without it and `-p kyubi-socks` is not found
+   ([D5](../architecture.md#decision-records)).
+2. **`--no-cheating` needs `--fwd-verus-args-to roots`.** Without it the
+   flag is forwarded to `vstd`, which is passed `--is-vstd`, and the run
+   is expected to fail
+   ([No-cheating mode](../verification.md#no-cheating-mode),
+   [Q51](../open-questions.md#settled-by-a-test-or-prototype)).
+3. **No `integer_ring`.** Singular is not part of kyubi's toolchain, so
+   nonlinear facts use `nonlinear_arith` or `vstd::arithmetic` lemmas
+   ([Pins](../verification.md#pins)).
+4. **No `unsafe fn` wrapper.** kyubi has no `unsafe` code, so a
+   precondition cannot be pushed onto the caller that way; validate
+   inside and return `Result`
+   ([Rust subset](../verification.md#rust-subset-inside-verus)).
+5. **The key-share token is `KeySharePermit`.** Older text said
+   `ShareGrant`; no design document uses that name.
+6. **On Windows, check which `link` resolves** before blaming the build:
+   Git's coreutils `link` shadows MSVC's on the development machine
+   ([CI](../verification.md#ci)).
+7. **A failing core proof is also a TODO.** It is recorded in
+   [TODO.md](../../TODO.md) as well as in the ledger, and the user is
+   asked ([Order of work](../verification.md#order-of-work)).
+8. **The trusted module of the core is expected to stay empty.** A proof
+   that seems to need an assumption there is first restructured; a real
+   `std` gap goes in only with the user's review.
+
+## Worked example: a change to `split`
+
+A change to `kyubi-core::layout::split`, which carries LT-3
+("`split(group, axis, side)` succeeds only if `group` is a live tab
+group, and then adds exactly one panel in `group`'s region"):
+
+1. Read
+   [1. Workspace and layout tree](../verification.md#1-workspace-and-layout-tree):
+   LT-3's full statement, the well-formedness invariant, and its
+   **Not proved** paragraph. Read `src/trusted.rs`, which should be
+   empty.
+2. Write the `ensures` against the spec model so it states LT-3, not
+   only that the result is well formed. The lemma is
+   `lemma_lt3_split_adds_one_panel`.
+3. Iterate with
+   `cargo verus focus -p kyubi-core -- --verify-only-module layout --verify-function split --expand-errors`.
+4. Gate with
+   `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating -V check-api-safety`,
+   then plain `cargo build` and `cargo test`, then `cargo verus fmt`.
+5. The layout tree's property tests in `kyubi-ui` (random edit sequences
+   against an independent model) name LT-3 among the IDs they exercise
+   ([Property tests in the shell](../verification.md#property-tests-in-the-shell)).
+6. The same commit adds a ledger entry titled like
+   `YYYY-MM-DD, Workspace and layout tree, partly verified`, with LT-3
+   under the properties proved and anything still failing under those
+   not proved.
+
+## Review checklist
+
+Run the skill's
+[Reviewing a Verus diff](../../.agents/skills/verus/SKILL.md#reviewing-a-verus-diff),
+then check the kyubi items:
+
+- each changed `spec fn` still says what its verification.md property
+  says, by property ID;
+- each new or changed public `ensures` meets
+  [What counts as verified](../verification.md#what-counts-as-verified);
+- if `src/trusted.rs` changed, the commit records the user's review, and
+  each island specification is sourced, tested against the library and
+  listed in [What kyubi trusts](../verification.md#what-kyubi-trusts);
+- the commit adds its ledger entry, failed attempts included;
+- a change to `kyubi-core::egress` (component 13) still proves D16's
+  safety properties: EG-1 (Tor is never direct), EG-2 (no UDP over Tor)
+  and EG-3 (third parties only when their setting is on)
+  ([The egress route](../verification.md#the-egress-route));
+- a new egress path also has its row in the
+  [egress inventory](../privacy-and-security.md#egress-inventory), and a
+  path to a third party has passed the
+  [third-party egress review](../privacy-and-security.md#third-party-egress-review),
+  which no proof replaces ([D16](../architecture.md#decision-records));
+- `kyubi-net` still gives each client exactly one explicit route,
+  `Proxy::all` or `no_proxy()`
+  ([D20](../architecture.md#decision-records)), and remains the only
+  crate that builds a `reqwest::Client`;
+- the diff adds no deciding code to a shell crate, outside `verus!{}` or
+  under `#[verifier::external]` that the placement test puts in
+  `kyubi-core`, and no decision inside an `async fn`;
+- shell code under an exception class names its class by ID.
+
+Report each finding as the property ID, the clause, what changed, and
+the consequence for the shell. For a misplaced function, name it and the
+`kyubi-core` module it belongs in.
+
+## Open questions
+
+The questions an implementer meets here, all in
+[open-questions.md](../open-questions.md):
+
+- [Q13](../open-questions.md#settled-by-a-test-or-prototype): erasure on
+  stable (partly answered 2026-11-29) and derives inside `verus!{}`.
+- [Q26](../open-questions.md#for-the-user): where `Debug` and `Display`
+  for core types live.
+- [Q32](../open-questions.md#for-the-user): the skill's conventions
+  listed above.
+- [Q50](../open-questions.md#settled-by-a-test-or-prototype): verifying
+  through the whole graph, island crates that depend on matrix-sdk, arti
+  or GPUI, and the release build.
+- [Q51](../open-questions.md#settled-by-a-test-or-prototype):
+  `--no-cheating` with `vstd`, `--fwd-verus-args-to roots`, and what
+  `trusted_crates` saves.
+- [Q55](../open-questions.md#settled-by-a-test-or-prototype) and
+  [Q56](../open-questions.md#settled-by-a-test-or-prototype): the
+  edition of verified crates and the workspace lints on them.

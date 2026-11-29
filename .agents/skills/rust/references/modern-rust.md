@@ -1,22 +1,21 @@
 # Modern Rust on 1.100.0, edition 2024
 
-What the pinned toolchain offers, what it replaced, and what is still
-not stable. Release facts are from `RELEASES.md` in rust-lang/rust, the
-release announcements on blog.rust-lang.org and the edition guide, read
-on 2026-11-28. Check anything not listed here against `RELEASES.md` or
-`https://doc.rust-lang.org/1.100.0/std/` before using it. The research
-records behind this file are
-[rust-language.md](../../../../docs/research/rust-language.md), release
-by release, and
-[rust-practice.md](../../../../docs/research/rust-practice.md) (section
-0, what 1.88 to 1.100 changed in the style).
+What Rust 1.100.0 offers, what it replaced, and what is still not
+stable. Release facts are from `RELEASES.md` in rust-lang/rust
+(<https://github.com/rust-lang/rust/blob/master/RELEASES.md>), the
+release announcements on <https://blog.rust-lang.org/> and the edition
+guide (<https://doc.rust-lang.org/edition-guide/rust-2024/>), read on
+2026-11-28. A project pinned to an older toolchain cannot use what
+arrived later: check the release column against its
+`rust-toolchain.toml` and `rust-version`. Check anything not listed here
+against `RELEASES.md` or `https://doc.rust-lang.org/<version>/std/`
+before using it.
 
-These idioms apply to the shell crates. Inside `verus!` the Verus subset
-rules
-([verification.md](../../../../docs/verification.md#rust-subset-inside-verus);
-the `verus` skill), and whether Verus accepts let chains, if-let guards,
-`!` in type position or `use<..>` has not been checked. Do not use them
-in `kyubi-core` or `kyubi-socks` until a verified build shows they work.
+These idioms apply to ordinary Rust. Inside `verus!` the Verus subset
+rules (the verus skill), and whether Verus accepts let chains, if-let
+guards, `!` in type position or `use<..>` was unchecked on 2026-11-28.
+Do not use them in verified crates until a verified build shows they
+work.
 
 ## Contents
 
@@ -29,13 +28,14 @@ in `kyubi-core` or `kyubi-socks` until a verified build shows they work.
 
 ## The toolchain
 
-- **1.100.0** (2026-11-12) is pinned (D1). **1.100.1** was released on
-  2026-11-27; its version string carries the build date 2026-11-25. Its
-  only fix is a regression in which some types were not inferred as
-  implementing `Iterator`, caused by unstable `const Iterator` work.
-  Kyubi does not get that fix. If a valid `Iterator` impl is rejected or
-  not inferred, suspect the toolchain before the code, and bump only
-  with a Verus release that moves (D1).
+- **1.100.0** was released on 2026-11-12. **1.100.1** was released on
+  2026-11-27 (<https://blog.rust-lang.org/2026/11/27/Rust-1.100.1/>);
+  its version string carries the build date 2026-11-25. Its only fix is
+  a regression in which some types were not inferred as implementing
+  `Iterator`, caused by unstable `const Iterator` work. A project pinned
+  to 1.100.0 (for example because Verus names that exact toolchain) does
+  not get that fix: if a valid `Iterator` impl is rejected or not
+  inferred there, suspect the toolchain before the code.
 - No edition after 2024 exists. The edition guide lists none; 2027 is a
   planning label.
 
@@ -89,7 +89,7 @@ let-else and GATs 1.65, `OnceLock`, `IsTerminal` and `is_some_and` 1.70,
 | 1.75 | 2023-12-28 | `async fn` and RPIT in traits |
 | 1.76 | 2024-02-08 | `Option::inspect`, `Result::inspect_err` (not for log-and-return); `Arc::unwrap_or_clone` |
 | 1.77 | 2024-03-21 | C-string literals `c"..."`; `mem::offset_of!`; `chunk_by`; `File::create_new` |
-| 1.78 | 2024-05-02 | `#[diagnostic::on_unimplemented(message = .., note = ..)]` on traits others implement (`FeatureModule`, `Setting`) |
+| 1.78 | 2024-05-02 | `#[diagnostic::on_unimplemented(message = .., note = ..)]` on traits others implement (plugin and settings traits) |
 | 1.79 | 2024-06-13 | Inline `const {}`; associated type bounds; `NonZero<T>` |
 | 1.80 | 2024-07-25 | `LazyLock`, `LazyCell`; exclusive range patterns; `Option::take_if` |
 | 1.81 | 2024-09-05 | `#[expect(lint, reason = "...")]`; `core::error::Error` |

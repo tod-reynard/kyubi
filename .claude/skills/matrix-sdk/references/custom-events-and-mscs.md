@@ -1,20 +1,13 @@
 # Custom events and MSCs
 
-How a feature module defines, sends, receives and gates event types that
-the SDK does not render itself. The module system, the gate and the
-identifier tiers are designed in
-[features-and-mscs.md](../../../../docs/features-and-mscs.md); that
-document decides. SDK paths are relative to
+How to define, send, receive and gate event types that the SDK does not
+render itself, for example in a feature module implementing an MSC. SDK
+paths are relative to
 `https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/`.
 ruma facts were read in the crates.io sources of `ruma` 0.18.0,
 `ruma-macros` 0.20.3 (the exact version `ruma-events` 0.36.0 pins),
 `ruma-common` 0.21.0 and `ruma-client-api` 0.26.0, on 2026-11-28.
 Snippets have **not been compiled**.
-
-Decision IDs (D4, D12, ...) refer to
-[architecture.md](../../../../docs/architecture.md#decision-records) and
-Q-numbers to
-[open-questions.md](../../../../docs/open-questions.md).
 
 ## Contents
 
@@ -34,26 +27,22 @@ Q-numbers to
    [spec.matrix.org/proposals](https://spec.matrix.org/proposals/). If
    it is in a released spec version, read that version's text instead.
    Record the source of every identifier in the module.
-2. Collect the full identifier set for each tier: event types, content
-   keys, endpoint paths, account-data types, the `/versions` flags
-   (`org.matrix.mscNNNN` and `org.matrix.mscNNNN.stable`), and any
-   `/capabilities` key. Unstable MSCs often rename content keys as well
-   as types
-   ([features-and-mscs.md](../../../../docs/features-and-mscs.md#event-types)).
-   Use the MSC's own identifiers. By default kyubi sends no
-   kyubi-specific event type, account-data type or unstable identifier;
-   a feature that needs one is off by default and says in the UI, when
-   turned on, that the homeserver will learn the client's name (D23,
-   gotcha 33).
+2. Collect the full identifier set for each tier (stable, `.stable`
+   flag, unstable): event types, content keys, endpoint paths,
+   account-data types, the `/versions` flags (`org.matrix.mscNNNN` and
+   `org.matrix.mscNNNN.stable`), and any `/capabilities` key. Unstable
+   MSCs often rename content keys as well as types. Use the MSC's own
+   identifiers. A client-specific event type, account-data type or
+   unstable identifier names the client on the wire (gotcha 33); where
+   privacy matters, send none by default.
 3. Check whether ruma already has the types behind an `unstable-mscNNNN`
    feature (`ruma-0.18.0/Cargo.toml`), and whether matrix-sdk-ui already
-   renders or aggregates them (the roadmap table in
-   features-and-mscs.md). Where ruma lacks them, the module defines its
-   own `EventContent` types; MatrixRTC is the current case, since
-   ruma-events 0.36 has only `m.rtc.notification` and `m.rtc.decline`
-   ([Q65](../../../../docs/open-questions.md#waiting-on-upstream)).
-4. Follow the checklist in
-   [features-and-mscs.md, Adding a module](../../../../docs/features-and-mscs.md#adding-a-module).
+   renders or aggregates them. Where ruma lacks them, define your own
+   `EventContent` types. MatrixRTC was such a case at ruma-events 0.36:
+   it has only `m.rtc.notification` and `m.rtc.decline`, not
+   `m.rtc.member`, `m.rtc.slot` or `m.rtc.encryption_key`.
+4. Follow the project's own checklist for adding a feature, if it has
+   one.
 
 ## Content types with the EventContent derive
 
@@ -88,14 +77,13 @@ Field attributes: `skip_redaction`, `type_fragment`.
 The derive generates `FooEvent`, `SyncFooEvent`, `OriginalSyncFooEvent`,
 `RedactedFooEventContent` and the others listed at L256–282. The struct
 name must end in `EventContent`. Generated types are `#[non_exhaustive]`
-unless the cfg `ruma_unstable_exhaustive_types` is set (L248–254); kyubi
-leaves it unset.
+unless the cfg `ruma_unstable_exhaustive_types` is set (L248–254); leave
+it unset.
 
 **Stable and unstable names.** `alias` helps only deserialization: a
 value always serializes with `type`, and the SDK's typed event handlers
 match only `type` (see [Receiving](#receiving)). Two patterns, both used
-by ruma
-([features-and-mscs.md](../../../../docs/features-and-mscs.md#event-types)):
+by ruma:
 
 - Same content shape under both names: one struct with `alias`. Send
   with an explicit type string chosen by the resolved tier.
@@ -104,20 +92,22 @@ by ruma
 
 ## ruma unstable features
 
-- ruma 0.18 has about a hundred `unstable-mscNNNN` Cargo features. A
-  module enables what it needs in its own `Cargo.toml` against the
+- ruma 0.18 has about a hundred `unstable-mscNNNN` Cargo features.
+  Enable what a module needs in its own `Cargo.toml` against the
   workspace `ruma`.
 - matrix-sdk enables many already (its workspace `ruma` dependency, root
-  `Cargo.toml` L71, and `crates/matrix-sdk/Cargo.toml` L153). Cargo
-  unifies features, so a feature on anywhere is on everywhere.
+  `Cargo.toml` L71, and `crates/matrix-sdk/Cargo.toml` L153). At 0.20.0
+  the workspace enables
+  `unstable-msc1763/3230/3401/3417/3488/3489/4075/4140/4143/4171/4195/4278/4286/4306/4308/4310`.
+  Cargo unifies features, so a feature on anywhere is on everywhere.
 - Consequences: never rely on a feature being off; give every match on a
   ruma `#[non_exhaustive]` enum a wildcard arm; "unknown to ruma"
-  depends on the build and is not a stable category for the event
-  filter.
-- matrix-sdk's own opt-ins (`unstable-msc4388`, `unstable-msc4354`, ...,
-  `crates/matrix-sdk/Cargo.toml` L92–108) are enabled in `kyubi`'s
-  manifest only when a module in the default set needs them.
-- A compiled-in type does nothing until its module's gate opens.
+  depends on the build and is not a stable category for an event filter.
+- matrix-sdk's own opt-ins (`unstable-msc4388`, `unstable-msc4274`
+  galleries, `unstable-msc4354` sticky events, ...,
+  `crates/matrix-sdk/Cargo.toml` L92–108) belong in the application's
+  manifest only when a default-on feature needs them.
+- A compiled-in type should do nothing until its feature's gate opens.
 
 ## Sending
 
@@ -131,17 +121,15 @@ by ruma
 | Timeline | `Timeline::send(AnyMessageLikeEventContent)` only (`matrix-sdk-ui/src/timeline/mod.rs` L408) | yes |
 
 ```rust
-// In a feature module, through kyubi-matrix. Not compiled.
-// `event_type` is the type string kyubi-core chose for the resolved tier
-// (features-and-mscs.md, How the tier selects identifiers). The module does not branch on the tier.
-// The send goes through kyubi-matrix, whose send path takes the core's send permit by value.
+// Not compiled.
+// `event_type` is the type string chosen for the server's resolved tier.
+// Choose it once, outside the module, so the module does not branch on the tier.
 let raw = Raw::new(&content)?.cast_unchecked::<AnyMessageLikeEventContent>();
 let handle = room.send_queue().send_raw(raw, event_type.to_owned()).await?;
 ```
 
-- Which type string a tier sends is a `kyubi-core` decision (D15). The
-  module picks the content struct that matches the string the core chose
-  ([features-and-mscs.md](../../../../docs/features-and-mscs.md#how-the-tier-selects-identifiers)).
+- Pick the content struct that matches the type string chosen for the
+  tier.
 - `Raw::cast_unchecked` (`ruma-common-0.21.0/src/serde/raw.rs` L228) is
   needed because a custom content type is not castable to
   `AnyMessageLikeEventContent` by the checked `cast`.
@@ -159,7 +147,8 @@ let handle = room.send_queue().send_raw(raw, event_type.to_owned()).await?;
   `Client::subscribe_to_custom_to_device_messages(types)`
   (`matrix-sdk/src/client/mod.rs` L1563) to receive; sending custom
   to-device needs the `experimental-send-custom-to-device` feature.
-  Never use to-device between two local accounts (D12).
+  Never use to-device between two of the user's own local accounts: the
+  traffic links them on both homeservers.
 
 ## Receiving
 
@@ -167,15 +156,14 @@ let handle = room.send_queue().send_raw(raw, event_type.to_owned()).await?;
 not know becomes `MsgLikeKind::Other(OtherMessageLike)`, which carries
 only `event_type()`
 (`matrix-sdk-ui/src/timeline/event_item/content/other.rs` L32). ruma's
-`_Custom` content discards the payload. The actor therefore copies
+`_Custom` content discards the payload. So copy
 `EventTimelineItem::latest_json()` (`event_item/mod.rs` L533; the latest
-edit, else `original_json()` at L516) into the `TimelineRow` it
-forwards, and the module's renderer parses the row's JSON. Renderers see
-rows, never SDK items
-([features-and-mscs.md, Renderer registry](../../../../docs/features-and-mscs.md#renderer-registry)).
+edit, else `original_json()` at L516) into the row type you hand to
+renderers, and let the module's renderer parse the row's JSON. Renderers
+see rows, never SDK items.
 
 ```rust
-// Renderer side, over a TimelineRow. Not compiled.
+// Renderer side, over the project's row type. Not compiled.
 // `raw`: the row's latest JSON, a Raw<AnySyncTimelineEvent>; no JSON means the fallback renders it.
 let ev: SyncMessageLikeEvent<FooEventContent> = raw.deserialize_as_unchecked()?;
 ```
@@ -184,16 +172,11 @@ let ev: SyncMessageLikeEvent<FooEventContent> = raw.deserialize_as_unchecked()?;
   The module renders its own echo from the content it sent, keyed by
   transaction ID.
 - Whether the JSON of an item that arrived encrypted is the decrypted
-  event is
-  [Q48](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
+  event or the `m.room.encrypted` envelope is untested.
 - Edits of custom types are not aggregated by the SDK; the module does
-  it
-  ([features-and-mscs.md, Limits](../../../../docs/features-and-mscs.md#limits-of-the-module-path)).
-  Whether reactions are aggregated onto `Other` items is
-  [Q49](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
+  it. Whether reactions are aggregated onto `Other` items is untested.
 - Stable `m.poll.start` also arrives as `Other`, because matrix-sdk-ui
-  0.20 aggregates only the unstable poll events
-  ([Q63](../../../../docs/open-questions.md#waiting-on-upstream)).
+  0.20 aggregates only the unstable poll events.
 
 **Outside the timeline.** Event handlers run on sliding-sync responses
 too (`matrix-sdk/src/sliding_sync/client.rs` L303, L419):
@@ -210,10 +193,9 @@ too (`matrix-sdk/src/sliding_sync/client.rs` L303, L419):
   use an untyped handler such as `Raw<AnySyncTimelineEvent>`
   (`TYPE = None`, L181–183, and `impl SyncEvent for Raw<T>` L211) and
   dispatch on the type string.
-- Handlers are per `Client`, so per account. A module registers its
-  handlers in its account hook for each account it is active on, and
-  removes them with the returned `EventHandlerHandle` when the gate
-  closes.
+- Handlers are per `Client`, so per account. Register a module's
+  handlers for each account it is active on, and remove them with the
+  returned `EventHandlerHandle` when the gate closes.
 
 ## Gating on the server
 
@@ -232,35 +214,36 @@ different homeserver):
 
 - `FeatureFlag` (`metadata.rs` L713) is `#[non_exhaustive]`, has named
   variants for some flags (`Msc3916`, `Msc3916Stable`, `Msc4186`,
-  `Msc4186Stable`, ...) and converts from any string; compare with
-  `FeatureFlag::from("org.matrix.msc4306")`, as the SDK itself does.
+  `Msc4186Stable`, ...) and converts from any string; for a flag with no
+  variant compare with `FeatureFlag::from("org.matrix.msc4306")`, as the
+  SDK itself does.
 - `MatrixVersion` runs to `V1_19` (L428).
 - The spec says `unstable_features` may differ per user and that clients
   should authenticate the request
   ([spec v1.19, `/versions`](https://spec.matrix.org/v1.19/client-server-api/#get_matrixclientversions)).
   Read the facts after login, not from the pre-login probe.
-- Tier order (spec version, then `.stable` flag, then unstable flag) and
-  the re-evaluation triggers are in
-  [features-and-mscs.md, The gate](../../../../docs/features-and-mscs.md#the-gate).
-  Gate evaluation is `kyubi-core`'s pure `resolve` (D15); the actor only
-  gathers the facts above and converts them into the core's
-  `ServerFacts`.
-- Never fetch `/versions` for several accounts at the same moment (D11).
+- A reasonable tier order: spec version, then the `.stable` flag, then
+  the unstable flag. Re-evaluate when the facts change (after login, on
+  reconnect). Make gate evaluation a pure function over the gathered
+  facts, so it is testable without a server; the async code only gathers
+  the facts above and converts them.
+- In a multi-account client, never fetch `/versions` for several
+  accounts at the same moment.
 
 ## Tests
 
 - Serde round-trips for each name and shape, with example JSON from the
   MSC.
-- The tier's choice is a `kyubi-core` function, so the core's own proofs
-  and unit tests cover it over plain `ServerFacts`, without a server.
+- The tier choice, as a pure function, gets unit tests (or proofs) over
+  plain facts, without a server.
 - One `#[tokio::test]` per tier against `MatrixMockServer` (feature
-  `testing`), with the account's `Client` built by
-  `kyubi_matrix::account::build_client` pointed at `server.uri()`
-  ([client-and-sync.md](client-and-sync.md#testing-an-actor-against-a-mock-homeserver)):
+  `testing`), with the account's `Client` built by the project's own
+  constructor pointed at `server.uri()`
+  ([client-and-sync.md](client-and-sync.md#testing-against-a-mock-homeserver)):
   `mock_versions()` with `.with_versions(..)` and
   `.with_feature(name, bool)` (`matrix-sdk/src/test_utils/mocks/mod.rs`
-  L1192, L4150, L4113). Assert that the actor gathered the right facts,
-  the type actually sent, and that both names are received.
+  L1192, L4150, L4113). Assert that the right facts were gathered, the
+  type actually sent, and that both names are received.
 - A custom event reaches the module's renderer through the composed
-  filter as a `TimelineRow`, and the same event renders through the
-  generic fallback when the flag is off.
+  filter as a row, and the same event renders through the generic
+  fallback when the flag is off.

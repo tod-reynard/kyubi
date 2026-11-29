@@ -1,22 +1,23 @@
 # Logging with tracing
 
 Nothing makes an agent add logging: no test asserts it, and the feature
-works without it. On kyubi the opposite failure is as costly, because a
-log line is the easiest way for an MXID, a room ID or a token to leave
-the process. Both halves are here. The design is in
-[privacy-and-security.md, logs](../../../../docs/privacy-and-security.md#logs-and-the-verified-redactor);
-the redactor in `kyubi-core` is **proposed, to be proved with Verus**,
-not yet verified. The record format, event names and the `kyubi logs`
-outline follow [D22](../../../../docs/architecture.md#decision-records),
-which is **proposed**, and so is everything else here. Versions: tracing
-0.1.44, tracing-subscriber 0.3.23 (crates.io API, 2026-11-28).
+works without it. In a project that handles user identifiers, tokens or
+private content, the opposite failure is as costly, because a log line
+is the easiest way for them to leave the process. Both halves are here.
+A project's own logging design wins where it has one.
+
+Versions: tracing 0.1.44, tracing-subscriber 0.3.23 (crates.io API,
+2026-11-28). Sources: <https://docs.rs/tracing/0.1.44/tracing/>,
+<https://docs.rs/tracing-subscriber/0.3.23/tracing_subscriber/>, and
+tracing's source at the same versions
+(<https://github.com/tokio-rs/tracing>). Code sketches are unchecked.
 
 ## Contents
 
-- [The pipeline](#the-pipeline)
-- [Structured records (D22)](#structured-records-d22)
+- [A redacting pipeline](#a-redacting-pipeline)
+- [Structured records with written-out names](#structured-records-with-written-out-names)
 - [Who installs the subscriber](#who-installs-the-subscriber)
-- [Per-account spans](#per-account-spans)
+- [Per-owner spans](#per-owner-spans)
 - [What a field may hold](#what-a-field-may-hold)
 - [instrument and its defaults](#instrument-and-its-defaults)
 - [Levels](#levels)
@@ -25,176 +26,157 @@ which is **proposed**, and so is everything else here. Versions: tracing
 - [When to add logging](#when-to-add-logging)
 - [Testing logs](#testing-logs)
 
-## The pipeline
+## A redacting pipeline
+
+The shape for a privacy-sensitive application:
 
 ```mermaid
 flowchart LR
-    k["kyubi code<br/>tracing events and spans"] --> L
-    d["matrix-sdk, ruma, reqwest<br/>tracing events"] --> L
-    g["gpui<br/>log records via LogTracer"] --> L
-    h["kyubi-tor stderr"] --> L
-    L["kyubi's one layer<br/>keyed-hash tags per run"] --> R["kyubi-core redactor"]
+    k["own code<br/>tracing events and spans"] --> L
+    d["dependencies<br/>tracing events"] --> L
+    g["log-crate users<br/>via LogTracer"] --> L
+    h["helper process stderr"] --> L
+    L["one project layer"] --> R["redactor"]
     R --> J["JSON Lines record"]
-    J --> ring["in-memory ring buffer<br/>log view, kyubi-ctl logs"]
-    J -. "privacy.logs.to_file" .-> files["per-acct-id .jsonl files<br/>under &lt;cache&gt;/logs/"]
-    ring --> O["kyubi logs: outline,<br/>names and types only"]
-    files --> O
+    J --> ring["in-memory ring buffer"]
+    J -. "opt-in setting" .-> files["log files"]
 ```
 
 - Every message and field value passes through the redactor before it is
-  shown or written. It replaces each identifier with a kind and a tag
-  that is a keyed hash under a key generated at startup, so lines
-  correlate within a run and not across runs.
-- The default sink is an in-memory ring buffer shown in the log view.
-  `privacy.logs.to_file` (application scope, default `false`) also
-  writes one JSON Lines file per `acct-id` plus one for the application.
-  Nothing reaches the disk while it is `false`.
+  shown or written. A redactor that replaces each identifier with a kind
+  and a tag keyed by a per-run random key lets lines correlate within a
+  run and not across runs.
+- An in-memory ring buffer as the default sink, with files opt-in, keeps
+  logs off the disk unless the user asked.
 - No setting turns the redactor off. A level filter removes records,
   never the redaction of the ones it keeps.
 - tracing-subscriber 0.3.20 and later escape ANSI sequences in field
   values (RUSTSEC-2025-0055). **Escaping is not redaction**; the
   redactor still has to remove identifiers.
+- tracing-subscriber's `json` feature serializes before any redaction
+  can run. Redact-then-serialize needs the project's own layer.
 
-## Structured records (D22)
+## Structured records with written-out names
 
-Agents debug from logs, and kyubi's logs hold identifiers and message
-metadata. Names and shapes are safe to read; values are not. D22
-separates the two
-([privacy-and-security.md](../../../../docs/privacy-and-security.md#logs-and-the-verified-redactor)).
+Agents debug from logs. Names and shapes are safe to read; values may
+not be. Keeping the two apart makes logs useful without exposing data.
 
 - **Written-out event names, declared once.** Each crate that logs
-  declares its events in one `log_events` module: a constant per event
-  holding its name (lowercase and dotted, such as `net.client_built`),
-  its level, and the names and JSON types of its fields. Every call site
-  passes that constant through the macros' `name:` argument; a string
-  literal, a `format!` or a missing `name:` fails the source-walk test.
-  Without a name, tracing calls the event `"event <file>:<line>"`, which
-  changes whenever code moves. tracing 0.1.44 accepts `name:` on
-  `event!` and on `info!`, `warn!` and the other level macros, before
-  `target:` and `parent:`, and stores it in the callsite's `static`
-  metadata, so it must be a constant expression (`src/macros.rs`, read
-  2026-11-29). A name never carries data. The macro or table type that
-  declares the constants is settled with the first logging code.
+  declares its events in one module: a constant per event holding its
+  name (lowercase and dotted, such as `net.client_built`), its level,
+  and the names and types of its fields. Every call site passes that
+  constant through the macros' `name:` argument. Without a name, tracing
+  calls the event `"event <file>:<line>"`, which changes whenever code
+  moves. tracing 0.1.44 accepts `name:` on `event!` and on `info!`,
+  `warn!` and the other level macros, before `target:` and `parent:`,
+  and stores it in the callsite's `static` metadata, so it must be a
+  constant expression (`src/macros.rs`, read 2026-11-29). A name never
+  carries data.
 
   ```rust
   // Unchecked sketch; the event and module names are illustrative.
   tracing::info!(name: log_events::SYNC_STARTED, rooms = n);
   ```
 
-- **Tests pin the names**
-  ([testing-and-automation.md, layer 7](../../../../docs/testing-and-automation.md#7-log-event-names)).
-  An insta snapshot per crate pins the declared list (name, level, field
-  names and types), so adding, renaming or removing an event or field is
-  a snapshot diff the commit justifies. A test in `kyubi` fails on a
-  duplicate name, a name outside the dotted form, or a field name on a
-  short deny list (`token`, `password`, `body`, `display_name` and the
-  like). A source walk checks that every event macro uses a declared
-  constant, and a capturing layer checks that emitted fields match their
-  declaration. Dependencies' events pass through the same layer and
-  redactor under whatever names they bring.
+- **Tests pin the names.** A snapshot per crate pins the declared list
+  (name, level, field names and types), so adding, renaming or removing
+  an event or field is a snapshot diff the commit justifies. A test
+  fails on a duplicate name, a name outside the dotted form, or a field
+  name on a short deny list (`token`, `password`, `body`, `display_name`
+  and the like). A source walk checks that every event macro uses a
+  declared constant, and a capturing layer checks that emitted fields
+  match their declaration.
 
-- **One JSON object per line.** kyubi's own layer serializes each event
-  as JSON Lines: time (UTC), level, target, event name, the fields of
-  the spans the event is in, and the event's own fields. String values
-  go through the redactor before serialization; numbers and booleans
-  pass unchanged. tracing-subscriber's `json` feature is not used,
-  because redaction has to happen before serializing.
+- **One JSON object per line.** Time (UTC), level, target, event name,
+  the fields of the spans the event is in, and the event's own fields.
+  String values go through the redactor before serialization; numbers
+  and booleans pass unchanged.
 
 - **Messages are static.** A message argument, when there is one, is a
-  plain string. Interpolated text is data the outline cannot separate
+  plain string. Interpolated text is data an outline cannot separate
   from the name; put it in a field.
 
-- **Debug by outline.** `kyubi logs` reads log files only, and prints
-  for each record its time, level, target, event name and the names and
-  JSON types of its fields, and never a value. The shipping `kyubi`
-  binary is not a client of the automation endpoint. A running
-  development build's ring buffer is read by `kyubi-ctl logs`, through
-  the automation endpoint (D25), which prints the same outline. How the
-  outline would reach a running release build's buffer is
-  [Q113](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
-  Use the outline first: it shows what happened, when and in which
-  account's span.
-
-- **Values by name, with permission.** `kyubi logs --show FIELD` prints
-  only the named field's stored, redacted values. Run it only with the
-  user's permission for the task. `kyubi-ctl logs --show` follows D22
-  too, but every automation session runs on harness accounts only, so
-  its values are synthetic and need no permission
-  ([testing-and-automation.md](../../../../docs/testing-and-automation.md#subcommands)).
+- **Debug by outline first.** A tool that prints each record's time,
+  level, target, event name and field names and types, never a value,
+  shows what happened, when and in which span. Read a value only by
+  field name, and only with the user's permission when the logs are
+  theirs.
 
 ## Who installs the subscriber
 
-- Only the `kyubi` binary installs a subscriber, once, at startup,
-  before the tokio runtime starts a task. `kyubi-tor` installs a minimal
-  one that writes to stderr, which the GUI reads and redacts; its stdout
-  carries only the bootstrap protocol.
+- Only the binary installs a subscriber, once, at startup, before the
+  runtime starts a task. A helper process installs a minimal one that
+  writes to stderr, which the parent reads and redacts; if its stdout is
+  a protocol, nothing else goes there.
 - Library crates call the `tracing` macros and nothing else. A library
   that calls `tracing_subscriber::fmt::init()` or `set_global_default`
-  takes the decision from the binary and bypasses the redactor.
-- GPUI logs through the `log` crate. tracing-subscriber's default
-  `tracing-log` feature makes `init()` and `try_init()` install
-  `LogTracer`, so those records arrive as tracing events (checked in
-  tracing-subscriber's `util.rs`). A hand-built subscriber registered
-  with `set_global_default` must install `LogTracer` itself.
-- No `log`, `env_logger`, `println!`, `eprintln!` or `dbg!` in kyubi
-  code (the restriction lints in [lints.md](lints.md)).
+  takes the decision from the binary and bypasses any redaction.
+- Crates that log through the `log` crate (GPUI, keyring-core):
+  tracing-subscriber's default `tracing-log` feature makes `init()` and
+  `try_init()` install `LogTracer`, so those records arrive as tracing
+  events (checked in tracing-subscriber's `util.rs`). A hand-built
+  subscriber registered with `set_global_default` must install
+  `LogTracer` itself.
+- No `log`, `env_logger`, `println!`, `eprintln!` or `dbg!` in the
+  project's code (the restriction lints in [lints.md](lints.md)).
 
-## Per-account spans
+## Per-owner spans
 
-Each account actor runs inside one span carrying its `acct-id`
-([accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md)).
+Each actor or long-lived owner (an account, a connection) runs inside
+one span carrying an internal, non-identifying ID.
 
 ```rust
 // Unchecked sketch.
 use tracing::Instrument;
 
-let span = tracing::info_span!("account", acct = %acct_id);
+let span = tracing::info_span!("account", acct = %account_id);
 tracker.spawn(actor.run().instrument(span));
 ```
 
-- `acct` is the field name everywhere; its value is the `AcctId`
-  newtype's `Display`, `acct-` and a UUID. The log view filters on it.
+- Use one field name for that ID everywhere, so a log view can filter on
+  it.
 - **Span context does not follow `tokio::spawn`.** A task spawned inside
   the actor starts with no parent unless passed one:
   `tokio::spawn(fut.in_current_span())`. The same holds for
   `spawn_blocking` (enter a cloned span inside the closure) and for
-  futures sent across `gpui_tokio`. A line without `acct` cannot be
-  filtered to its account and lands in the application file.
+  futures sent across an executor bridge. A line without the ID cannot
+  be filtered to its owner.
 - Never hold `Span::enter()` or `entered()` across `.await`; the tracing
   docs say it gives incorrect traces. Use `.instrument(span)` or
-  `span.in_scope(..)`. `clippy.toml` lists both guard types in
-  `await-holding-invalid-types`.
-- Do not nest one account's span inside another's. Code acting for two
-  accounts (the key-share executor, D12) opens a span per side, in turn.
+  `span.in_scope(..)`. `clippy.toml` can list both guard types in
+  `await-holding-invalid-types` ([lints.md](lints.md#clippytoml)).
+- Do not nest one owner's span inside another's. Code acting for two
+  owners opens a span per side, in turn.
 
 ## What a field may hold
 
 | May hold | Never holds |
 |---|---|
-| `acct-id`, `PanelId`, `NodeId`, interned row numbers | MXIDs, room IDs, aliases, event IDs, `mxc://` URIs, homeserver names (AGENTS.md) |
-| Counts, sizes, durations, HTTP status codes, retry numbers | Access or refresh tokens, `Authorization` values, SOCKS credentials, keys, passphrases |
+| Internal random IDs, interned row numbers, UI node IDs | User IDs, room or document IDs, aliases, event IDs, content URIs, user-tied host names |
+| Counts, sizes, durations, HTTP status codes, retry numbers | Access or refresh tokens, `Authorization` values, proxy credentials, keys, passphrases |
 | Static step names: `step = "keyring_read"` (the event's own name goes in `name:`) | Message bodies, display names, topics, any user-written text, at any level |
-| Variants of kyubi's own error types | `to_string()` of a foreign error chain inside the message |
+| Variants of the project's own error types | `to_string()` of a foreign error chain inside the message |
 
 - Structured fields, not interpolation:
-  `info!(name: log_events::SYNC_STARTED, rooms = n)` inside the
-  account's span. Filters, the redactor and the outline see fields; they
-  cannot parse a formatted message.
-- The redactor is the second line, not the first. Its proof is relative
-  to the identifier grammar: an identifier split across fields,
+  `info!(name: log_events::SYNC_STARTED, rooms = n)` inside the owner's
+  span. Filters, a redactor and an outline see fields; they cannot parse
+  a formatted message.
+- A redactor is the second line, not the first. It is only as good as
+  its identifier grammar: an identifier split across fields,
   base64-encoded or in a format the grammar does not cover can survive.
-- When a room ID is needed to diagnose a problem, record it as its own
-  field (`room = %room_id`) so the redactor sees it whole. Prefer the
-  interned row number when it suffices.
-- Message bodies never reach a log, redacted or not. The redactor does
-  not look for them; the sentinel test is the only guard
+- When an identifier is needed to diagnose a problem, record it as its
+  own field (`room = %room_id`) so a redactor sees it whole. Prefer an
+  interned number when it suffices.
+- Message bodies never reach a log, redacted or not. A redactor does not
+  look for them; a sentinel test is the only guard
   ([testing.md](testing.md#privacy-tests)).
 
 ## instrument and its defaults
 
 `#[tracing::instrument]` records **every argument** as a span field by
-default (tracing docs). A function taking `&Room`, `&UserId` or a
-session puts identifiers or tokens into every span it opens.
+default (<https://docs.rs/tracing/0.1.44/tracing/attr.instrument.html>).
+A function taking `&Room`, `&UserId` or a session puts identifiers or
+tokens into every span it opens.
 
 ```rust
 // Unchecked sketch.
@@ -207,43 +189,42 @@ async fn paginate(&self, room: &Room, count: u16) -> Result<(), PaginateError> {
 - Always `skip_all`, then add fields by hand.
 - `ret` and `err` record the return value and error: use them only when
   the type carries no identifier.
-- matrix-sdk's own functions add identifiers on purpose
-  (`#[instrument(skip_all, fields(room_id = ?self.inner.room_id()))]` in
-  `room/mod.rs` at 0.20.0). Those fields reach kyubi's layer like any
-  other, which is why the redactor runs on dependency events too.
+- Libraries add identifiers on purpose: matrix-sdk 0.20.0's
+  `room/mod.rs` has
+  `#[instrument(skip_all, fields(room_id = ?self.inner.room_id()))]`.
+  Those fields reach the project's layer like any other, which is why a
+  redactor runs on dependency events too.
 
 ## Levels
 
 | Level | For | Example |
 |---|---|---|
-| `error` | A failure the user sees, or an account that stopped | actor exited; store failed to open; bridge refused every request |
-| `warn` | Degraded but working, or a security refusal | a retry; a setting ignored above its max scope; a key share refused by policy |
-| `info` | Lifecycle, at most a few lines a minute per account | account started; sync state changed; Tor bootstrap at 100% |
+| `error` | A failure the user sees, or an owner that stopped | actor exited; store failed to open; proxy refused every request |
+| `warn` | Degraded but working, or a security refusal | a retry; a setting ignored; a request refused by policy |
+| `info` | Lifecycle, at most a few lines a minute per owner | account started; connection state changed; bootstrap at 100% |
 | `debug` | Per operation | a pagination request and its duration; a cache hit or miss |
-| `trace` | Wire-level and loop internals | each `VectorDiff` batch's size |
+| `trace` | Wire-level and loop internals | each diff batch's size |
 
 - Fallback paths and caches log at `debug` when they fire.
-- A refusal on a security path (fail-closed Tor, policy denial,
-  disallowed scope) logs at `warn` with a static reason.
+- A refusal on a security path (fail-closed proxy, policy denial) logs
+  at `warn` with a static reason.
 
 ## Dependencies' logs
 
-- Default filter (**proposed**): `info` for kyubi's crates; `warn` for
-  `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*`. Raising a
-  dependency's level is a debugging act, and the case where most
-  identifiers appear.
-- Whether the filter is a setting or comes from `RUST_LOG` is not
-  designed yet. If `RUST_LOG` is honoured, it never disables the
-  redactor. `env-filter` is a tracing-subscriber feature to enable for
-  it.
-- arti in `kyubi-tor` already uses `safelog`; kyubi redacts the helper's
-  stderr anyway.
+- A sensible default filter: `info` for the project's crates; `warn` for
+  chatty or identifier-heavy dependencies (`matrix_sdk*`, `ruma*`,
+  `reqwest`, `hyper*`, `gpui*`). Raising a dependency's level is a
+  debugging act, and the case where most identifiers appear.
+- If `RUST_LOG` is honoured, it never disables redaction. `env-filter`
+  is the tracing-subscriber feature to enable for it.
+- arti uses `safelog` for its own redaction; redact a helper's stderr
+  anyway.
 
 ## Panic messages
 
-- The panic hook writes a local, redacted crash report: the redacted
+- A panic hook can write a local, redacted crash report: the redacted
   message and a symbolized backtrace, no memory contents, never uploaded
-  ([crash dumps](../../../../docs/privacy-and-security.md#crash-dumps)).
+  without consent.
 - Panic messages are static:
   `.expect("every panel should be in one tab group")`. Never
   `panic!("unknown room {room_id}")`
@@ -259,7 +240,7 @@ a sentence in the report saying why not:
 - a network call or a retry;
 - a cache, a fallback, or a decision that silently picks one of two
   paths;
-- a subprocess (the Tor helper), a file watcher, a keyring access;
+- a subprocess, a file watcher, a keyring access;
 - an actor's start, stop and exit reason.
 
 ## Testing logs
@@ -271,7 +252,7 @@ a sentence in the report saying why not:
   runtime, or events from tokio workers escape the capture and the
   assertion passes on an empty buffer.
 - Assert on event names and fields, not formatted strings.
-- The event-name test is updated in the same commit as the event; never
+- An event-name test is updated in the same commit as the event; never
   delete an entry to make it pass.
-- The sentinel and redactor-corpus tests are required for any change to
-  the log pipeline ([testing.md](testing.md#privacy-tests)).
+- Sentinel and redactor-corpus tests belong with any change to the log
+  pipeline ([testing.md](testing.md#privacy-tests)).

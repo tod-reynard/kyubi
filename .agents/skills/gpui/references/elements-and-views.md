@@ -1,19 +1,19 @@
 # Elements and views
 
 Entities, `Render`, `Context`, element styling, the two virtualized
-lists, and images, as they exist in `gpui-pre` 0.3.14 and
-`gpui-component` 0.11.0. Snippets are adapted from the cited files and
-are unchecked against a compiler. Paths are relative to the pinned
-crate's root.
+lists, images, and reconciling views from a layout model, as they exist
+in `gpui-pre` 0.3.14 and `gpui-component` 0.11.0 (checked 2026-11-28).
+Snippets are adapted from the cited files and are unchecked against a
+compiler. Paths are relative to the pinned crate's root.
 
 ## Contents
 
 - [Entities and views](#entities-and-views)
 - [Starting the app and a window](#starting-the-app-and-a-window)
-- [The workspace reconciles from the layout tree](#the-workspace-reconciles-from-the-layout-tree)
+- [Reconciling views from a layout model](#reconciling-views-from-a-layout-model)
 - [Styling with div](#styling-with-div)
 - [uniform_list for fixed-height rows](#uniform_list-for-fixed-height-rows)
-- [list and ListState for the timeline](#list-and-liststate-for-the-timeline)
+- [list and ListState for variable-height rows](#list-and-liststate-for-variable-height-rows)
 - [Images](#images)
 
 ## Entities and views
@@ -42,15 +42,15 @@ A view:
 // Adapted from gpui-pre/examples/testing.rs. Unchecked against a compiler.
 use gpui::{prelude::*, App, Context, FocusHandle, Focusable, Window, actions, div};
 
-actions!(room_info, [ToggleDetails]);
+actions!(details, [ToggleDetails]);
 
-pub struct RoomInfoView {
-    context: PanelContext,      // kyubi's (account, room); illustrative
+pub struct DetailsView {
+    context: PanelContext,      // what this panel serves; fixed for its life
     focus_handle: FocusHandle,
     expanded: bool,
 }
 
-impl RoomInfoView {
+impl DetailsView {
     pub fn new(context: PanelContext, cx: &mut Context<Self>) -> Self {
         Self { context, focus_handle: cx.focus_handle(), expanded: false }
     }
@@ -61,17 +61,17 @@ impl RoomInfoView {
     }
 }
 
-impl Focusable for RoomInfoView {
+impl Focusable for DetailsView {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
         self.focus_handle.clone()
     }
 }
 
-impl Render for RoomInfoView {
+impl Render for DetailsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
-            .id("room-info")
-            .key_context("RoomInfo")
+            .id("details")
+            .key_context("Details")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::toggle))
             .size_full()
@@ -82,8 +82,8 @@ impl Render for RoomInfoView {
 }
 ```
 
-`PanelContext` stands for whatever type `kyubi-ui` uses for a panel's
-context. Every panel view takes it at construction and never changes it.
+`PanelContext` stands for whatever the project's panels are created with
+(an account, a document, a connection).
 
 ## Starting the app and a window
 
@@ -101,8 +101,8 @@ wants its `init` called first and every window's root view wrapped in
 fn run(tokio: tokio::runtime::Handle) {
     gpui_platform::application().run(move |cx: &mut gpui::App| {
         gpui_component::init(cx);
-        gpui_tokio::init_from_handle(cx, tokio);   // kyubi owns the runtime
-        kyubi_ui::keymap::load_all(cx);            // illustrative
+        gpui_tokio::init_from_handle(cx, tokio);   // the app owns the runtime
+        my_ui::keymap::load_all(cx);               // illustrative
         let bounds = gpui::Bounds::centered(None, gpui::size(gpui::px(1200.), gpui::px(800.)), cx);
         cx.open_window(
             gpui::WindowOptions {
@@ -120,60 +120,42 @@ fn run(tokio: tokio::runtime::Handle) {
 }
 ```
 
-Never chain `.with_http_client(…)` onto the `Application`: GPUI must
-have no network path (SKILL.md, "GPUI never touches the network").
+If the project owns all networking, never chain `.with_http_client(…)`
+onto the `Application`: that gives GPUI a network path of its own.
 
-## The workspace reconciles from the layout tree
+## Reconciling views from a layout model
 
-**Decided (D8, D17):** the workspace lives in `kyubi-core`, and
-`kyubi-ui` reconciles GPUI entities from it. Under D17 the workspace has
-regions (the free centre and the left, right and bottom docks), each
-holding its own layout tree, and links between panels
-([glossary](../../../../docs/architecture.md#glossary)). The mechanics
-are **proposed** in
-[ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#reconcile-into-gpui-entities):
-`kyubi-ui`'s `Workspace` entity owns the core's `Workspace` value and a
-map from `PanelId` to the panel's view; an action handler calls a core
-edit, and on `Ok` creates views for new panel IDs, drops views for
-removed ones, and calls `cx.notify()`.
+When the project keeps its workspace layout (splits, tab groups, docks,
+panel membership) as data outside GPUI, a `Workspace` entity owns that
+model and a map from panel ID to the panel's view. An action handler
+calls a model edit and, on success, creates views for new panel IDs,
+drops views for removed ones, and calls `cx.notify()`.
 
-Rules when writing that code:
-
-- `render` asks the core which docks are drawn and at what size in text
-  units (`dock_extents` in ui-and-keyboard.md), converts the text units
-  to pixels, lays out the docks and the centre, then walks each drawn
-  region's tree. Converting text units to pixels is rendering; which
-  docks are shown, auto-hidden or yield to a narrow window is the core's
-  answer ([Regions](../../../../docs/ui-and-keyboard.md#regions)). Zoom
-  hides the docks because the core's state says so.
+- `render` asks the model which regions are drawn and at what size,
+  converts the model's units to pixels, lays out the regions, then walks
+  each drawn region's tree. Converting units to pixels is rendering;
+  which regions are shown is the model's answer.
 - A split is a flex row or column whose children get `flex_grow` from
-  the integer weights. A tab group is a tab bar plus the active panel's
-  view. Inactive panels and the panels of hidden docks keep their
-  entities and are not drawn. A collapsed child draws as a fixed strip.
-- A navigation panel's header shows the link chips for its target and
-  filter links as the core reports them. Opening an entry is a core
-  `open` edit given the workspace, the opening panel, the context key
-  and the kind of open; the core answers where it lands, whether it
-  focuses an existing panel and whether it replaces a preview panel
-  ([Where an open lands](../../../../docs/ui-and-keyboard.md#where-an-open-lands)).
-  The view never picks the tab group or the region.
-- Element IDs come from the region and a `NodeId`, or from a `PanelId`
-  (index and generation), never from a position in a `Vec`, so they stay
-  stable across frames.
-- A divider drag produces one `resize` edit when the drag ends, and a
-  dock-edge drag one `resize_dock` edit in whole text units. Turning the
-  pixel delta into weights or text units is floating-point pixel
-  geometry, a D15 exception, and stays in `kyubi-ui`; clamping and the
-  new sizes are the core's. Nothing writes pixel sizes back into a view.
-- What a panel shows for its context is the core's answer. A view that a
-  feature module enables (thread panel, thread list, space browser) is
-  offered only while `kyubi-core`'s gate evaluation says the module's
-  gate is open for that context
-  ([ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#views)). The
-  workspace does not check flags, spec versions or room state itself.
-- gpui-component's `DockArea`, `PaneTree` and `DockAreaState` are not
-  used for layout data. Kyubi's docks are core regions, not these types
-  ([gpui-component.md](gpui-component.md#the-dock-data-model)).
+  the model's integer weights. A tab group is a tab bar plus the active
+  panel's view. Inactive panels, and the panels of hidden regions, keep
+  their entities and are not drawn. A collapsed child draws as a fixed
+  strip.
+- Opening something is a model edit given the opening panel and the kind
+  of open; the model answers where it lands and whether it reuses an
+  existing panel. The view never picks the tab group or the region.
+- Element IDs come from the model's stable node or panel IDs (index and
+  generation), never from a position in a `Vec`, so they stay stable
+  across frames.
+- A divider drag produces one resize edit when the drag ends. Turning
+  the pixel delta into weights is pixel geometry and stays in the view
+  layer; clamping and the new sizes are the model's. Nothing writes
+  pixel sizes back into a view.
+- Whether an optional view is offered for a panel's context (a feature
+  that is gated per account or per document) is the model's or the
+  decision layer's answer; the workspace does not test flags itself.
+- gpui-component's `DockArea`, `PaneTree` and `DockAreaState` hold their
+  own layout data with pixel sizes; do not use them as a second source
+  of truth ([gpui-component.md](gpui-component.md#the-dock-data-model)).
 
 ## Styling with div
 
@@ -197,14 +179,13 @@ Conditional styling is `.when(cond, |this| …)` and
   `use gpui_component::ActiveTheme;` then `cx.theme().background`,
   `.foreground`, `.border`, `.accent`, `.muted_foreground`, `.ring`
   (`gpui-component/src/theme/theme_color.rs`; `Theme` derefs to
-  `ThemeColor`). Kyubi's token names map onto these at theme load
-  ([ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#theme-files-and-tokens),
-  proposed).
+  `ThemeColor`). A project with its own design tokens maps them onto
+  these at theme load.
 
 ## uniform_list for fixed-height rows
 
-Room lists, member lists and the keymap editor have rows of one height.
-Use
+For lists whose rows share one height (sidebars, member lists, keymap
+editors) use
 `uniform_list(id, item_count, |range, window, cx| -> Vec<impl IntoElement>)`.
 It measures one row and renders only the visible range
 (`src/elements/uniform_list.rs`).
@@ -212,14 +193,14 @@ It measures one row and renders only the visible range
 ```rust
 // Adapted from gpui-pre/examples/uniform_list.rs. Unchecked against a compiler.
 uniform_list(
-    "room-list",
+    "item-list",
     self.rows.len(),
     cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
         range
             .map(|ix| {
                 let row = &this.rows[ix];
                 div()
-                    .id(row.element_key)        // interned integer, never a room ID
+                    .id(row.element_key)        // interned integer, never a user identifier
                     .px_2()
                     .when(this.selected == Some(ix), |d| d.bg(cx.theme().accent))
                     .child(row.label.clone())
@@ -236,9 +217,9 @@ view. Keyboard selection calls
 `scroll_handle.scroll_to_item(ix, ScrollStrategy::Nearest)` (`Top`,
 `Center`, `Bottom` and `Nearest` exist).
 
-## list and ListState for the timeline
+## list and ListState for variable-height rows
 
-The timeline has rows of different heights. Use
+Chat logs, feeds and timelines have rows of different heights. Use
 `list(state, render_item)` with a `ListState` stored on the view
 (`src/elements/list.rs`). The list keeps row heights in a sum tree; it
 renders only rows in the viewport plus `overdraw`.
@@ -272,62 +253,53 @@ What each call does (all in `src/elements/list.rs`):
 | `scroll_to_reveal_item(ix)`, `scroll_to(ListOffset)`, `logical_scroll_top()` | Programmatic scrolling and position |
 | `set_scroll_handler(fn(&ListScrollEvent, …))` | Called on scroll **inside the `ListState` borrow**: read only the event's `visible_range`, `count`, `is_scrolled`, `is_following_tail`, or `cx.defer` anything that touches the `ListState` |
 
-Rules for the timeline (design in
-[ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#the-timeline),
-proposed):
+Rules for a chat-style list fed by a diff stream:
 
-- Each `VectorDiff` batch is applied to the view's row mirror and the
-  `ListState` together, then `cx.notify()` once. The diff-to-splice
-  table is in
-  [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#applying-vectordiffs).
-  The mapping is a `kyubi-core` function over row IDs and kinds (D15);
-  the view makes the `ListState` calls it returns. A stored `cx.spawn`
-  task drains the account stream and applies the batches
+- Apply each diff batch to the view's row mirror and the `ListState`
+  together, then `cx.notify()` once per batch. A stored `cx.spawn` task
+  drains the backend stream and applies the batches
   ([async-and-tokio.md](async-and-tokio.md#applying-vectordiff-batches)).
 - Rows that hold a focus handle are always spliced with
-  `splice_focusable`, passing the existing handle, so a `Set` diff does
-  not drop focus.
-- Selection is the row's stable ID. Re-resolving it to an index after
-  each batch, and selection moves that skip virtual items, are core
-  functions too.
+  `splice_focusable`, passing the existing handle, so replacing a row's
+  value does not drop focus.
+- Selection is the row's stable ID, not its index. Re-resolve it to an
+  index after each batch.
 - A row whose height can change later (media, link previews, an edit)
   either reserves its final size up front or is remeasured with
   `remeasure_items`.
-- Back-pagination is triggered from the scroll handler. The handler
-  reads `event.visible_range` and passes it, with the loaded count and
-  whether a request is in flight, to `kyubi-core`, which answers
-  paginate or not; the view does not compare against a threshold itself.
-  On "paginate", it sends one command through `AccountHandle`. Calling
+- Trigger back-pagination from the scroll handler using only
+  `event.visible_range` and `event.count`; send one request through the
+  backend handle and track that it is in flight. Calling
   `list_state.logical_scroll_top()` inside the handler panics on the
   borrow.
 - gpui-component's `MessageScrollerState` uses `ListAlignment::Top` with
-  `FollowMode::Tail` and a 400 px overdraw. Kyubi's design uses
-  `Bottom`; both are valid inputs to the same API.
+  `FollowMode::Tail` and a 400 px overdraw; `Bottom` is the other valid
+  choice for a chat log. Both are inputs to the same API.
 
 ## Images
 
 `img(source)` takes anything `Into<ImageSource>`
 (`src/elements/img.rs`):
 
-| Variant | Loaded by | kyubi use |
+| Variant | Loaded by | Use |
 |---|---|---|
-| `Resource(Uri)` | `App`'s `HttpClient` | never; the client is `NullHttpClient` |
-| `Resource(Path \| Embedded)` | the file system or the asset source | bundled icons only |
-| `Image(Arc<Image>)` | GPUI's app-wide asset cache, decoding the bytes | decrypted media, avatars |
-| `Render(Arc<RenderImage>)` | nothing; already decoded | media kyubi decodes itself |
-| `Custom(…)` | a closure | not planned |
+| `Resource(Uri)` | `App`'s `HttpClient` | only if the app deliberately gives GPUI an HTTP client; with `NullHttpClient` it never loads |
+| `Resource(Path \| Embedded)` | the file system or the asset source | bundled icons |
+| `Image(Arc<Image>)` | GPUI's app-wide asset cache, decoding the bytes | bytes the app fetched or decrypted itself, avatars |
+| `Render(Arc<RenderImage>)` | nothing; already decoded | images the app decodes itself on the background executor |
+| `Custom(…)` | a closure | custom loaders |
 
 A `&str`, `String` or `SharedString` converts to `Resource(Uri)` if it
-parses as a URL and to `Resource(Embedded)` otherwise. Never pass an
-`mxc://` or `https://` string.
+parses as a URL and to `Resource(Embedded)` otherwise. Never pass a
+remote URL string when the app fetches media itself.
 
 ```rust
 // Adapted from gpui-pre/src/platform.rs (Image::from_bytes) and src/elements/img.rs.
 // Unchecked against a compiler.
-let image = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Jpeg, decrypted_bytes));
+let image = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Jpeg, bytes));
 div()
     .w(px(scaled.width))
-    .h(px(scaled.height))       // reserved from the event's info.w/h
+    .h(px(scaled.height))       // reserved from known dimensions, so the row does not jump
     .child(img(image.clone()).size_full())
 ```
 
@@ -336,11 +308,11 @@ div()
   any `.image_cache(…)` (`ImageSource::use_data`). No eviction tied to a
   view's release was found in `src/asset_cache.rs`, so call
   `image.remove_asset(cx)` when the row or panel that showed it goes
-  away. Whether that actually frees the decoded data and textures is
-  [Q59](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
-- For media kyubi decodes on the background executor, pass
-  `Arc<RenderImage>` and release its GPU textures with
+  away. Whether that actually frees the decoded data and textures was
+  not verified as of 2026-11-28.
+- For images decoded on the background executor, pass `Arc<RenderImage>`
+  and release its GPU textures with
   `cx.drop_image(render_image, Some(window))` (`src/app.rs`).
 - `ImageFormat` (in `src/platform.rs`) has variants for PNG, JPEG, WebP,
-  GIF, SVG, BMP, TIFF, ICO and Netpbm; pass the format the event's
-  `mimetype` names after checking it against the bytes.
+  GIF, SVG, BMP, TIFF, ICO and Netpbm; pass the format the source's MIME
+  type names after checking it against the bytes.

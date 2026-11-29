@@ -293,9 +293,11 @@ Without the entry, every `#[cfg(kani)]` raises `unexpected_cfgs`, and
 `CARGO_BUILD_WARNINGS=deny` turns that into a failed build. The
 `cfg(verus_only)` entry comes from
 [verification.md](verification.md#cargotoml), which uses the same
-`[workspace.lints.rust]` table, and from the rust skill's lint table.
-The `cfg(kani)` entry is added only if Q84 adopts Kani, so the table
-never declares a cfg nothing sets.
+`[workspace.lints.rust]` table, and from
+[implementation/rust.md, The workspace block](implementation/rust.md#the-workspace-block),
+which enables the entry the rust skill leaves commented out. The
+`cfg(kani)` entry is added only if Q84 adopts Kani, so the table never
+declares a cfg nothing sets.
 
 ## Planned dependencies
 

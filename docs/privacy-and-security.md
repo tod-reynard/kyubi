@@ -518,8 +518,7 @@ automation endpoint's socket bind (D19's rule, kept by D25), both in
 `kyubi-matrix/src/key_share.rs` for the room-key export and import
 methods, a separate entry
 ([accounts-and-crypto.md](accounts-and-crypto.md#the-permit-a-capability-token)).
-The rust skill's
-[lint reference](../.agents/skills/rust/references/lints.md#where-an-entry-is-allowed)
+[implementation/rust.md, Sanctioned sites](implementation/rust.md#sanctioned-sites)
 lists the sanctioned sites of every entry group. The second of the two
 client constructors takes the `kyubi-net` client by a newtype that only
 `kyubi-net` can construct, and it always calls `.http_client(..)`. CI

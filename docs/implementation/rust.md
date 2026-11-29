@@ -1,0 +1,1170 @@
+# Rust in kyubi
+
+This is the kyubi-specific companion to the generic `rust` skill in
+[.agents/skills/rust/](../../.agents/skills/rust/SKILL.md). An agent
+loads the skill for Rust itself (house style, lints, idioms, errors,
+async, tests, dependencies, security, logging, Windows) and reads this
+file for kyubi's choices: the pinned stack, which crate code goes in,
+kyubi's lint and `clippy.toml` entries, the commands for two workspaces,
+worked examples, and the gotchas that are correct Rust and wrong for
+kyubi. Where the skill's defaults and this file differ, this file and
+the design documents it links win, as the skill's first move says.
+
+Three failures are specific to kyubi and none of them is a compiler
+error: a decision written outside the verified core
+([D15](../architecture.md#decision-records)), an HTTP or Matrix client
+built outside its one constructor
+([architecture, boundary 3](../architecture.md#shape-of-the-system)),
+and an identifier in text that leaves its call site
+([AGENTS.md](../../AGENTS.md#rules-that-bind-from-the-first-line-of-code)).
+Most of this file exists to prevent those three.
+
+The design is in the documents linked from each section, and the binding
+rules are in
+[AGENTS.md](../../AGENTS.md#rules-that-bind-from-the-first-line-of-code).
+This file restates neither at length. Verus-specific conventions (pins,
+`verus_only`, the trusted module, proof commands) are in the sibling
+[verus.md](verus.md); GPUI and matrix-sdk conventions are in
+[gpui.md](gpui.md) and
+[matrix-sdk.md](matrix-sdk.md).
+
+Status: **design only**. No `Cargo.toml` exists, so every configuration
+block, recipe and crate path below is planned and **proposed** until the
+first workspace commit
+([TODO.md, *Workspace*](../../TODO.md#workspace)). Once those files
+exist they win over this file; where they disagree, fix whichever is
+wrong in the same commit ([AGENTS.md, Skills](../../AGENTS.md#skills)).
+Status words follow [AGENTS.md](../../AGENTS.md#changing-the-design):
+**decided** is backed by an accepted D-record, **proposed** is a
+recommendation, **open** has a Q-number, and *verified* means proved by
+Verus and nothing else. Of the records this file cites, D2, D11, D12,
+D13 and D22 are still proposed; D3, D7 and D19 are superseded by D21,
+D23 and D25. Versions were checked on 2026-11-28 unless a date says
+otherwise, and [dependencies.md](../dependencies.md) wins on any
+version.
+
+## Contents
+
+- [Before writing Rust here](#before-writing-rust-here)
+- [Kyubi gotchas](#kyubi-gotchas)
+- [Stack at a glance](#stack-at-a-glance)
+- [Toolchain](#toolchain)
+- [Two workspaces](#two-workspaces)
+- [Crates and what to load](#crates-and-what-to-load)
+- [Runtimes and account actors](#runtimes-and-account-actors)
+- [The Tor helper process](#the-tor-helper-process)
+- [The network boundary](#the-network-boundary)
+- [Errors and panics](#errors-and-panics)
+- [Types, traits and feature modules](#types-traits-and-feature-modules)
+- [Lints](#lints)
+- [Unsafe and platform calls](#unsafe-and-platform-calls)
+- [Formatting, naming and comments](#formatting-naming-and-comments)
+- [Manifests and profiles](#manifests-and-profiles)
+- [Dependencies](#dependencies)
+- [Logging](#logging)
+- [Testing](#testing)
+- [Security review](#security-review)
+- [Windows](#windows)
+- [Tooling, commands and CI](#tooling-commands-and-ci)
+- [Done means, and review](#done-means-and-review)
+- [Sources](#sources)
+
+## Before writing Rust here
+
+Read, in this order, whatever exists:
+
+1. [AGENTS.md](../../AGENTS.md) and
+   [architecture.md](../architecture.md): requirements, the crate map,
+   the glossary, the decision records.
+2. The root `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`,
+   `rustfmt.toml`, `clippy.toml` and `deny.toml`, and `tor/Cargo.toml`,
+   `tor/Cargo.lock` and `tor/clippy.toml`, the second workspace
+   ([Two workspaces](#two-workspaces)). None of them exists yet.
+3. [dependencies.md](../dependencies.md), which records every planned
+   crate with its version, date, licence, MSRV and features.
+4. The design document for the area you touch (the requirements table in
+   architecture.md names it), and the matching entries in
+   [open-questions.md](../open-questions.md) and
+   [TODO.md](../../TODO.md).
+
+Use the glossary's words in names and prose ([Naming](#naming)).
+
+## Kyubi gotchas
+
+These defeat a reasonable assumption about kyubi specifically. The
+skill's gotchas cover Rust in general.
+
+1. **Placement comes before the function.** Before writing a function in
+   a shell crate, apply
+   [the placement test](../verification.md#the-placement-test). Focus
+   targets, layout edits, resolved settings, gates, key-share
+   permissions, the account a receipt may go from, sort orders, startup
+   delays and notification decisions are all `kyubi-core` work
+   ([D15](../architecture.md#decision-records)); the exception classes
+   are only those in
+   [verification.md](../verification.md#exception-classes).
+2. **A bare `cargo` runs the wrong compiler today.** rustup's default on
+   the development machine is still `stable` at 1.90.0, which cannot
+   build matrix-sdk 0.20 (MSRV 1.96). Until `rust-toolchain.toml`
+   exists, write `cargo +1.100.0` ([Toolchain](#toolchain)).
+3. **`channel = "1.100"` resolves to 1.100.1** (released 2026-11-27).
+   Write `channel = "1.100.0"`, the toolchain the pinned Verus release
+   names ([D1](../architecture.md#decision-records)).
+4. **`tor/` is invisible from the root.** Every cargo command, lint run,
+   `cargo deny check` and `cargo verus fmt` needs a second invocation
+   pointed at `tor/Cargo.toml`: `-m tor/Cargo.toml` for cargo's own
+   commands, `--manifest-path tor/Cargo.toml` for `cargo deny` and
+   `cargo verus` ([D5](../architecture.md#decision-records)).
+5. **There are two client constructors, not one.**
+   `kyubi_net::make_http_client` builds every `reqwest::Client`;
+   `kyubi_matrix::account::build_client` builds every
+   `matrix_sdk::Client` and always calls `.http_client(..)`.
+   `matrix_sdk::Client::builder()` without it builds an unproxied client
+   inside the SDK ([The network boundary](#the-network-boundary)).
+6. **The User-Agent is `matrix-rust-sdk`, never kyubi's.**
+   `http_client(..)` makes matrix-sdk ignore its own `user_agent`, so
+   `kyubi-net` sets `SDK_DEFAULT_USER_AGENT` itself
+   ([D23](../architecture.md#decision-records)). Nothing that leaves the
+   machine says `kyubi`; local file, keyring and log names may.
+7. **The key-share token is `KeySharePermit`.** Older text said
+   `ShareGrant`; no design document uses that name
+   ([verification.md](../verification.md#how-the-shell-uses-the-core)).
+8. **No formatting inside `kyubi-core` yet.** The orphan rule stops a
+   shell crate implementing `Display` for a core type, and whether the
+   core may hold a formatting module outside `verus!` is
+   [Q26](../open-questions.md#for-the-user). Until then the shell maps
+   each core value into its own type with an exhaustive `match`.
+9. **Never `panic = "abort"`.** Account actors are supervised through
+   `JoinError`; an abort turns one account's panic into the whole
+   window's exit ([Manifests and profiles](#manifests-and-profiles)).
+10. **Logs are written by name.** Every kyubi event passes a constant
+    from its crate's `log_events` module as `name:`; a string literal or
+    `format!` there fails the source-walk test ([Logging](#logging)).
+11. **`inventory` registration may not compile under
+    `forbid(unsafe_code)`.** That is
+    [Q53](../open-questions.md#settled-by-a-test-or-prototype);
+    registering crates start at `deny`
+    ([Unsafe and platform calls](#unsafe-and-platform-calls)).
+
+## Stack at a glance
+
+Versions as read on 2026-11-28 for
+[dependencies.md](../dependencies.md), which is authoritative.
+
+| Job | Kyubi's choice | Status |
+|---|---|---|
+| Toolchain | Rust 1.100.0 in the root `rust-toolchain.toml`, with rustfmt and clippy | decided, [D1](../architecture.md#decision-records) |
+| Edition and MSRV | Edition 2024; `rust-version = "1.100"` in each workspace's `[workspace.package]`. The verified crates' edition is [Q55](../open-questions.md#settled-by-a-test-or-prototype) | proposed ([dependencies.md, Rust](../dependencies.md#rust)) |
+| GPUI | `gpui = { package = "gpui-pre", version = "=0.3.14" }`, with `gpui-component` and `gpui-base` `=0.11.0` in `kyubi-ui` only. Never the crates.io `gpui` 0.2.2 | proposed, [D2](../architecture.md#decision-records) |
+| Async | tokio 1.54.1, one multi-thread runtime owned by the `kyubi` binary, bridged to GPUI through `gpui_tokio` | one runtime and the bridge decided ([runtimes and threads](../architecture.md#runtimes-and-threads)); vendoring `gpui_tokio` proposed ([dependencies.md](../dependencies.md#gpui_tokio-vendored)) |
+| Matrix | matrix-sdk and matrix-sdk-ui 0.20.0 from crates.io, one `Client` per account | decided, [D4](../architecture.md#decision-records) |
+| HTTP | reqwest 0.13.5 in `kyubi-net` only, `default-features = false` plus `rustls`, `socks`, `http2`, `gzip`, `stream` | decided boundary, [D16](../architecture.md#decision-records), [D20](../architecture.md#decision-records) ([features](../dependencies.md#kyubi-net-http)) |
+| TLS | rustls with aws-lc-rs, exactly as matrix-sdk's defaults leave it | decided for the root workspace by [D23](../architecture.md#decision-records), proposed for `tor/` ([TLS](../dependencies.md#tls-one-crypto-provider)) |
+| Errors | thiserror 2 in library crates; anyhow 1.0.105 in the two binaries' startup code, tests, and at GPUI's `anyhow` boundary; miette only in the `kyubi config check` CLI | proposed ([Errors and panics](#errors-and-panics)) |
+| Logging | tracing 0.1.44; kyubi's own JSON Lines layer that redacts through `kyubi-core` before serializing; never tracing-subscriber's `json` feature | proposed, [D22](../architecture.md#decision-records) |
+| Tests | cargo-nextest 0.9.152 plus `cargo test --doc`; proptest 1.12.0; insta 1.49.0; `FakeAccount` behind `AccountHandle`; matrix-sdk's `MatrixMockServer` | the `AccountHandle` boundary is decided; the rest proposed ([Testing](#testing)) |
+| Config files | `toml_edit`, `jsonc-parser` and `yaml-edit` as the lossless editors | lossless editing decided by [D9](../architecture.md#decision-records); the crates planned in [configuration.md](../configuration.md#crates-used), and YAML editing open until [Q8](../open-questions.md#settled-by-a-test-or-prototype) |
+| Supply chain | cargo-deny 0.22.2 against both workspaces; cargo-vet 0.10.3 for `gpui-pre` snapshots before a public release | proposed ([supply-chain policy](../dependencies.md#supply-chain-policy)) |
+
+## Toolchain
+
+- **The pin.** One `rust-toolchain.toml` at the repository root, which
+  `tor/` inherits ([dependencies.md, Rust](../dependencies.md#rust),
+  [verification.md, Pins](../verification.md#pins)):
+
+  ```toml
+  [toolchain]
+  channel = "1.100.0"
+  components = ["rustfmt", "clippy"]
+  ```
+
+- **Why not 1.100.1.** The Verus launcher runs
+  `rustup run 1.100.0 -- rust_verify`, so a newer toolchain would
+  compile the graph with two compilers, which D1 exists to prevent.
+  1.100.1's only fix is a regression in which some types were not
+  inferred as implementing `Iterator`; kyubi does not get it, so if a
+  valid `Iterator` impl is rejected or not inferred, suspect the
+  toolchain before the code.
+
+- **What is installed.** [Q3](../open-questions.md#for-the-user) was
+  answered on 2026-11-29 and the tools in
+  [AGENTS.md, The toolchain](../../AGENTS.md#the-toolchain) are on the
+  development machine. Do not install other versions over them. Still
+  not installed, and each needing the user's go-ahead: a nightly
+  toolchain, cargo-insta, cargo-fuzz, kani-verifier and NASM
+  ([Q29](../open-questions.md#for-the-user))
+  ([dependencies.md, Installed](../dependencies.md#installed-on-the-development-machine)).
+
+- **Until `rust-toolchain.toml` exists** a bare `cargo` in the
+  repository runs 1.90.0; use `cargo +1.100.0`. Once it exists, rustup
+  selects 1.100.0 by itself.
+
+- **Bumping.** Only with a Verus release that moves its toolchain, in
+  one commit with `vstd` and the Verus binary
+  ([D1](../architecture.md#decision-records),
+  [verus.md, Pins](verus.md#pins)).
+
+## Two workspaces
+
+The root workspace holds `crates/`; `tor/` holds `kyubi-tor` and
+`kyubi-socks` (**decided**, [D5](../architecture.md#decision-records)),
+because arti-client 0.48 and matrix-sdk 0.20 link incompatible
+`libsqlite3-sys` versions
+([dependencies.md](../dependencies.md#two-workspaces-and-the-libsqlite3-sys-conflict)).
+So, while D5 stands:
+
+- Never add matrix-sdk, matrix-sdk-sqlite or anything else that pulls
+  rusqlite 0.41 to `tor/`, and never add arti-client or a `tor-*` crate
+  to the root workspace. Either one puts two `libsqlite3-sys` versions
+  that both declare `links = "sqlite3"` in one graph, which Cargo
+  refuses to resolve. D5 says when to revisit this: once arti releases
+  its widened rusqlite range (the helper process stays either way).
+- Each workspace has its own `Cargo.lock` (both committed), its own
+  `[workspace.lints]` block (`tor/Cargo.toml` repeats the root's) and
+  its own complete `clippy.toml`. Workspace lints do not cross
+  workspaces, and clippy uses the first `clippy.toml` it finds walking
+  up without merging.
+- Every command runs twice: `cargo <cmd> ...` and
+  `cargo <cmd> ... -m tor/Cargo.toml` (`--manifest-path tor/Cargo.toml`
+  for `cargo deny` and `cargo verus`, as in the recipes below). A root
+  `cargo fmt`, `cargo tree` or `cargo deny check` does not reach `tor/`.
+- One `rustfmt.toml` and one `deny.toml` at the root serve both: rustfmt
+  finds the root file walking up from `tor/`, and `deny.toml` is run
+  against each workspace's manifest. That
+  `cargo deny --manifest-path tor/Cargo.toml check` finds the root
+  `deny.toml` is untested.
+- What the two must share (toolchain, the `vstd` pin, tokio, rustls,
+  tracing, secrecy and zeroize versions) is in
+  [dependencies.md](../dependencies.md#two-workspaces-and-the-libsqlite3-sys-conflict).
+- rust-analyzer needs both:
+  `rust-analyzer.linkedProjects = ["Cargo.toml", "tor/Cargo.toml"]` in a
+  local `rust-analyzer.toml` or editor settings.
+- `fuzz/` becomes a third workspace when fuzzing starts
+  ([dependencies.md, fuzzing notes](../dependencies.md#errors-tests-and-fuzzing)).
+
+## Crates and what to load
+
+The [crate map](../architecture.md#crate-map) decides what each crate
+holds and depends on. Which skill references an agent loads for each:
+
+| Crate | Holds (summary) | Load |
+|---|---|---|
+| `kyubi-core`, `kyubi-socks` | Every decision over plain data, inside `verus!`; `vstd` only | the verus skill and [verus.md](verus.md); the rust skill's `errors-and-api.md` for the shell side of core values |
+| `kyubi-net` | `make_http_client(EgressPermit)`, the Tor helper supervisor, bootstrap status | `async.md`, `security.md`, `logging.md`; the matrix-sdk skill and [matrix-sdk.md](matrix-sdk.md) for transport |
+| `kyubi-matrix` | Account actors, `build_client`, key-share execution, keyring access | `async.md`, `security.md`, `logging.md`, the matrix-sdk skill and [matrix-sdk.md](matrix-sdk.md) |
+| `kyubi-ui`, feature-module views | GPUI views, the workspace, keymap, themes | the gpui skill and [gpui.md](gpui.md); `async.md` for anything crossing to tokio |
+| `kyubi-settings`, `kyubi-settings-macros` | The `Setting` registry, schemas, lossless editing, file watching; `#[derive(Setting)]` | `errors-and-api.md`, `testing.md`; [configuration.md](../configuration.md) |
+| `kyubi-feature-api`, `kyubi-feature-*` | `FeatureModule`, `Gate`, registries; one feature or MSC each | [Types, traits and feature modules](#types-traits-and-feature-modules); [features-and-mscs.md](../features-and-mscs.md) |
+| `kyubi`, `kyubi-tor` | The two shipping binaries | `errors-and-api.md` (reporting from `main`), `logging.md`, `windows.md` |
+
+Boundary rules a review checks against the crate map:
+
+- `kyubi-core` gains no dependency, no I/O, no async and no derive
+  inside `verus!`, and its tests live in shell crates
+  ([verus.md](verus.md#what-kyubi-verifies)).
+- Feature modules depend only on `kyubi-feature-api`, `kyubi-matrix` and
+  `gpui` (whose macros expand to literal `gpui::` paths), never on each
+  other or on `kyubi-ui`'s internals. A module view that needs
+  `kyubi-ui`'s components is hosted there and enabled by the module's
+  gate.
+- Code adapted from Zed or another GPUI client keeps its notices and an
+  origin comment ([D21](../architecture.md#decision-records),
+  [D24](../architecture.md#decision-records)). Code that mirrors Zed's
+  `workspace` or `settings` line for line with no origin comment is a
+  finding even when it compiles.
+
+## Runtimes and account actors
+
+The decisions are in
+[architecture.md, Runtimes and threads](../architecture.md#runtimes-and-threads)
+(**decided**). What an implementer needs:
+
+- **Two executors.** GPUI runs the main thread and its own background
+  pool. The `kyubi` binary builds one multi-thread tokio runtime at
+  startup and hands its handle to `gpui_tokio::init_from_handle`; it
+  hosts every account actor, matrix-sdk, the Tor supervisor and file
+  watching. `kyubi-tor` has its own runtime in its own process (D5).
+  Kyubi has no need for tokio's `LocalRuntime`.
+- **Views reach accounts only through the `AccountHandle` trait**, which
+  sends commands to the actor and hands back streams, so view tests
+  substitute `FakeAccount`. The trait is deliberate: it exists for the
+  fake, and inlining it is a finding. Never await a tokio-only future on
+  GPUI's executor; use `gpui_tokio` (the gpui skill).
+- **Ownership.** UI state lives in GPUI entities; account state lives in
+  its actor and is reached through messages. No `Arc<Mutex<..>>` shared
+  between them.
+- **One actor per account** owns its `matrix_sdk::Client`,
+  `SyncService`, `RoomListService` and open `Timeline`s (glossary,
+  *account actor*). It converts SDK items into kyubi's `TimelineRow` and
+  entry types on the tokio side, so the GPUI side never calls
+  matrix-sdk. Latest-value status (sync state, Tor bootstrap) goes out
+  over `watch`.
+- **Two accounts share only the runtime.** The key-share executor reads
+  both stores only under a `KeySharePermit` from the verified policy
+  ([D12](../architecture.md#decision-records),
+  [accounts-and-crypto.md](../accounts-and-crypto.md#the-permit-a-capability-token)),
+  and opens a span per side ([Logging](#logging)).
+- **Actors are sans-IO** ([D18](../architecture.md#decision-records)).
+  The loop converts inputs, calls `kyubi-core` or a step function, and
+  carries out the answer; a retry delay, a sort order or a "should this
+  notify" check written inline is a misplaced decision
+  ([verification.md, Sans-IO shells](../verification.md#sans-io-shells),
+  [testing-and-automation.md](../testing-and-automation.md#step-functions-and-the-async-shell)).
+  The existing step functions are `Handshake::feed`, `restart_step` and
+  the actor's `UnknownToken` step.
+- **Supervision.** One `CancellationToken` per account, a child of the
+  application's. Every actor task belongs to a `JoinSet` or
+  `TaskTracker`; an orphaned task outlives its account and leaks state
+  between accounts. The code that starts an actor holds its handle and
+  logs and surfaces its exit, panic included: an actor that dies
+  silently looks to the user like an account with no new messages.
+- **Retries.** matrix-sdk's send queue owns retries and local echo.
+  Never wrap a send in a retry loop of kyubi's own.
+- **Blocking work.** Argon2id passphrase stretching
+  ([D14](../architecture.md#decision-records)) and keyring calls go
+  through `spawn_blocking` on the account's actor. CPU batches with no
+  tokio dependency (image decoding, search indexing, validating a large
+  file) run on GPUI's background executor.
+- **Timing between accounts**
+  ([D11](../architecture.md#decision-records), proposed;
+  [accounts-and-crypto.md](../accounts-and-crypto.md#timing-linkage-d11)).
+  Startup spawns each actor after its own delay, which `kyubi-core`'s
+  timing schedule computes from a seed the shell draws
+  ([verification.md, 11](../verification.md#11-timing-schedule)); the
+  shell only sleeps. Which account a receipt or typing notice may go
+  from is the core's `ReceiptPermit`, not a check in the view. No
+  `join_all` over every account's actor for a user action, and a
+  `tokio::time::interval` started for every account at once bursts in
+  lockstep. A deliberate multi-account action takes per-account jitter
+  from the core's fan-out schedule and has a test.
+
+## The Tor helper process
+
+`kyubi-tor` is a separate binary the GUI spawns and supervises
+([D5](../architecture.md#decision-records),
+[privacy-and-security.md, The kyubi-tor helper](../privacy-and-security.md#the-kyubi-tor-helper)).
+
+- Spawn it with `tokio::process::Command` and `.kill_on_drop(true)`,
+  alongside its stdin-EOF shutdown: dropping the handle kills the child,
+  and the closed stdin covers exits where no drop runs. On Windows set
+  `creation_flags(CREATE_NO_WINDOW)`, a safe API, so no console flashes
+  up.
+- Secrets (SOCKS credentials and the rest) go over its stdin, never in
+  arguments or environment variables.
+- Its stdout is the bootstrap protocol and nothing else; its log lines
+  go to stderr, which the GUI reads and wraps as redacted records of its
+  own event. It stays a console program.
+- Its `main` installs the aws-lc-rs rustls provider before building the
+  `TorClient` ([TLS](../dependencies.md#tls-one-crypto-provider)).
+
+## The network boundary
+
+The rules are decided in
+[privacy-and-security.md, The one HTTP client constructor](../privacy-and-security.md#the-one-http-client-constructor),
+[D6](../architecture.md#decision-records),
+[D16](../architecture.md#decision-records),
+[D20](../architecture.md#decision-records) and
+[D23](../architecture.md#decision-records). In code:
+
+- `kyubi_net::make_http_client` takes an `EgressPermit` from
+  `kyubi-core::egress` and builds the client its route names: exactly
+  one `Proxy::all` (`socks5h://` to `127.0.0.1` for Tor, never
+  `socks5://` or `localhost`, or the user's URL for `proxy`) or
+  `.no_proxy()`. Nothing reads a proxy from the environment or the OS.
+- `kyubi_matrix::account::build_client` takes that client as a newtype
+  only `kyubi-net` can construct and always calls `.http_client(..)`.
+  The sanctioned sites of every disallowed path are listed under
+  [Sanctioned sites](#sanctioned-sites).
+- A route chosen in `kyubi-net` or a feature module instead of taken
+  from the core's decision is a defect, and so is a new path off the
+  machine without its
+  [egress inventory](../privacy-and-security.md#egress-inventory) row
+  or, for a third party, the
+  [third-party egress review](../privacy-and-security.md#third-party-egress-review).
+- Before writing transport code, walk the
+  [pitfalls checklist](../privacy-and-security.md#pitfalls-checklist).
+
+## Errors and panics
+
+The skill's `errors-and-api.md` holds the rules; kyubi's placement
+(**proposed**):
+
+| Crate | Error type | Why |
+|---|---|---|
+| `kyubi-core`, `kyubi-socks` | Plain enums of reasons inside `verus!`, no derives until [Q13](../open-questions.md#settled-by-a-test-or-prototype) | The verified subset excludes `Debug`, `Display` and serde ([verus.md](verus.md#public-api-tokens-and-the-rust-subset)) |
+| Library crates: `kyubi-net`, `kyubi-matrix`, `kyubi-settings`, `kyubi-ui`, `kyubi-feature-*` | `thiserror` 2 enums, one per unit of fallibility | Callers branch on the variant: retry, show "server not supported", fail closed |
+| `kyubi`, `kyubi-tor` | `anyhow::Result` in `main` and startup wiring | Nobody matches on a startup failure |
+| The GPUI boundary in `kyubi-ui` | `anyhow::Error` where a GPUI API returns or expects `anyhow::Result` (task results, `gpui_tokio::Tokio::spawn_result`) | That is GPUI's signature; convert kyubi's typed error at that call, never earlier |
+
+- **`#[from]` hides what D6 and D13 must tell apart.** A blanket
+  `#[from] matrix_sdk::Error` relabels every SDK failure as one case;
+  write `.map_err(|source| ...)` into the variant the caller acts on.
+- **No `#[non_exhaustive]` on kyubi's own error types.** Nothing outside
+  the workspace matches them, and the attribute would force `_ =>` arms
+  across kyubi's crates.
+- **Error text carries no identifiers.** Kyubi's own messages name the
+  step, never the data; context goes in structured fields (`acct`, a
+  static step name, a status code). A foreign error's `Display`
+  (matrix-sdk, ruma, reqwest, url) reaches a log or crash report only
+  through the redactor ([Logging](#logging)). The UI builds its message
+  from the typed variant and the context the view holds.
+- **Errors from `kyubi-core` are authoritative.** Do not retry with
+  other arguments to get an `Ok`, and do not take a path that skips the
+  check. Permissions arrive as capability tokens
+  ([verification.md](../verification.md#how-the-shell-uses-the-core)).
+- **Fail closed** ([D6](../architecture.md#decision-records)). For a
+  `tor` or `tor-external` account, an unreachable bridge is an error the
+  user sees. Nothing retries over another route, and no error path
+  builds a different client. A `match` arm that turns any security
+  refusal into a default value is a defect.
+- **Reporting from `main`.** `kyubi`'s `main` returns `ExitCode`, calls
+  `fn run() -> anyhow::Result<()>`, logs the chain through the redactor
+  and writes the startup or crash report itself: a release build under
+  `windows_subsystem = "windows"` has no console ([Windows](#windows)).
+  `kyubi-tor`, a console program, may return `anyhow::Result<()>` from
+  `main` and report on stderr.
+- **Panics.** `kyubi-core` never panics on any input; totality is a
+  proved property
+  ([verification.md](../verification.md#how-the-shell-uses-the-core)).
+  In shell code a panic inside an account actor stops that account
+  silently unless its supervisor logs the `JoinError`
+  ([Runtimes and account actors](#runtimes-and-account-actors)).
+  Unfinished work is an open TODO.md item, and the code that is there
+  returns a real error, never `todo!()`.
+
+Worked example, an unchecked sketch in `kyubi-matrix`'s account module:
+
+```rust
+#[derive(Debug, thiserror::Error)]
+pub enum SyncStartError {
+    #[error("the homeserver does not offer simplified sliding sync")]
+    SlidingSyncUnsupported,                       // D13: the "server not supported" state
+    #[error("the Tor bridge is not reachable")]
+    BridgeDown(#[source] kyubi_net::BridgeError), // D6: shown to the user, never retried direct
+    #[error("matrix-sdk refused to build the client")]
+    Build(#[source] matrix_sdk::ClientBuildError),
+}
+```
+
+## Types, traits and feature modules
+
+- **Identifiers are newtypes.** `AcctId` (its `Display` is `acct-` and a
+  random v4 UUID, so it is unlinkable;
+  [accounts-and-crypto.md](../accounts-and-crypto.md#the-account-registry-and-acct-ids)),
+  `PanelId`, `NodeId`; ruma's owned IDs (`OwnedRoomId`, `OwnedUserId`,
+  `OwnedEventId`) for Matrix identifiers. Never `String` for an MXID, a
+  room ID or an `acct-id`
+  ([testing-and-automation.md, layer 1](../testing-and-automation.md#1-types-that-make-bugs-uncompilable)).
+- **Parse, don't validate.** The core's verified identifier parsers
+  (`parse(&str) -> Result<Self, IdError>`) are the model for every
+  checked constructor.
+- **Exhaustive matches** on kyubi's own enums, matrix-sdk's `VectorDiff`
+  and network policies: no `_ =>` arm, so a new variant breaks the build
+  where it must be handled.
+- **Typestate** for the account lifecycle where an operation is valid in
+  one state only, such as an account not yet logged in
+  ([accounts-and-crypto.md, States](../accounts-and-crypto.md#states)).
+  Actor and connection state machines stay runtime enums.
+- **`Debug` by hand** on types that hold tokens or identifiers.
+- **The skill's modern idioms are for shell crates.** Inside `verus!`
+  the [Rust subset](../verification.md#rust-subset-inside-verus) rules.
+  Whether Verus accepts let chains, if-let guards, `!` in type position
+  or `use<..>` is untested, so `kyubi-core` and `kyubi-socks` use none
+  of them until a verified build shows they work.
+- **Generic parameters and iteration** follow the skill's
+  `errors-and-api.md` conventions (**proposed** for kyubi): `impl Trait`
+  in argument position unless a type is named twice or a caller needs
+  turbofish; iterator chains for values, `for` loops for side effects.
+- **`FeatureModule` is meant to be implemented, so it is not sealed.**
+  Native `async fn` in traits is not dyn-compatible; a
+  `dyn FeatureModule` method that must be async returns
+  `Pin<Box<dyn Future<Output = T> + Send + '_>>` or uses `async-trait`
+  0.1.92, which matrix-sdk already pulls in.
+- **`#[diagnostic::on_unimplemented]`** on `FeatureModule` and
+  `Setting`, the two traits other crates implement, with a message that
+  names the design section.
+- **Registration links by name**
+  ([D10](../architecture.md#decision-records)). A feature crate linked
+  only for its `inventory::submit!` looks unused to
+  `cargo::unused_dependencies`; reference it from `kyubi`'s `main.rs`
+  with `use kyubi_feature_threads as _;`. That this also keeps the crate
+  linked is inferred, not tested.
+
+## Lints
+
+Everything here is **proposed**, to be committed with the first
+`Cargo.toml` and checked by the first `cargo clippy`; any entry it
+rejects is fixed here in the same commit. The lint names were checked
+against the Clippy index for 1.100.0 on 2026-11-28 for the skill's
+`lints.md`; the research is [rust-lints.md](../research/rust-lints.md).
+The lint set's role in testing is in
+[testing-and-automation.md, layer 2](../testing-and-automation.md#2-lints).
+
+### The workspace block
+
+Kyubi takes the skill's
+[workspace lint block](../../.agents/skills/rust/references/lints.md#the-workspace-lint-block)
+as it stood on 2026-11-29, when the skills were made project-neutral, in
+the root `Cargo.toml` and again in `tor/Cargo.toml`. The skill is shared
+with other repositories, so a change to its block is not a change to
+kyubi's: a commit that updates the skill's `lints.md` checks the block
+against this section and records here any lint kyubi adopts or declines,
+in the same commit. Once the first `Cargo.toml` exists, its block is the
+record and the skill is only its origin.
+
+Kyubi's values in that block:
+
+- `unexpected_cfgs` is enabled, not commented out, because both
+  workspaces hold a verified crate:
+  `unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_only)"] }`
+  ([verus.md, Crate configuration](verus.md#crate-configuration)).
+  `cfg(kani)` joins the list only if
+  [Q84](../open-questions.md#for-the-user) adopts Kani
+  ([dependencies.md](../dependencies.md#development-tools)).
+- The block's comments say why in kyubi's terms: `missing_errors_doc` is
+  re-enabled in source for `kyubi-core` and `kyubi-feature-api`;
+  `print_stdout` because diagnostics go through tracing and the
+  redactor; `string_slice` because `&s[..n]` on Matrix text panics
+  inside a character.
+- Every member has `[lints] workspace = true`, except the vendored
+  `gpui_tokio` (below).
+- CI and `just check` run with `CARGO_BUILD_WARNINGS=deny`, never
+  `-D warnings`.
+
+### Per crate
+
+A member cannot override inherited lints, so stricter levels go at the
+crate root:
+
+| Crate | Root attributes | Why |
+|---|---|---|
+| `kyubi-core`, `kyubi-socks` | `#![forbid(unsafe_code)]`, `#![warn(missing_docs, clippy::missing_errors_doc)]` | No unsafe ever; the core's API is read by every shell crate |
+| `kyubi-feature-api` | `#![warn(missing_docs, clippy::missing_errors_doc)]` | The contract every feature module implements |
+| `kyubi-net`, `kyubi-matrix`, `kyubi-settings` | `#![warn(clippy::expect_used, clippy::indexing_slicing)]` | They handle server and file input, where a panic is a remote crash |
+| `kyubi-settings`, `kyubi-feature-api` | `#![warn(clippy::iter_over_hash_type)]` | They generate schemas and registries, whose order must not vary between runs |
+| Crates with no FFI and no `inventory` registration | `#![forbid(unsafe_code)]` | Nothing may lower the level later |
+| Crates that register through `inventory` (`#[derive(Setting)]`, feature modules) | none until [Q53](../open-questions.md#settled-by-a-test-or-prototype) is tested | [Unsafe and platform calls](#unsafe-and-platform-calls) |
+| `kyubi`, `kyubi-tor` | `#![warn(dead_code_pub_in_binary)]` | Workspace-wide it false-fires on Cargo 1.100 under `--all-targets` (fixed in 1.101) |
+
+Kyubi's reasons for lints the skill leaves off: `expect_used`
+workspace-wide, because `.expect("... should ...")` is how kyubi states
+an invariant; `rust_2024_compatibility`, because kyubi starts on 2024;
+`missing_debug_implementations`, because a derived `Debug` is how tokens
+and MXIDs reach logs.
+
+### The vendored gpui_tokio
+
+Copied from Zed with its notice and origin record and kept byte-close to
+upstream ([dependencies.md](../dependencies.md#gpui_tokio-vendored)). It
+gets an empty `[lints]` table, and in its `lib.rs`:
+
+```rust
+#![forbid(unsafe_code)]
+#![allow(
+    clippy::all,
+    clippy::pedantic,
+    reason = "vendored Apache-2.0 upstream; kept byte-close to Zed"
+)]
+```
+
+The `forbid` line is a local change (Zed's file has no `unsafe` on
+`main`, 2026-11-28), listed in its README.
+
+### clippy.toml
+
+One complete file at the root and a full copy in `tor/clippy.toml`, so
+the blocking, socket and environment entries apply there too; entries
+for crates `tor/` does not load are expected to be ignored (that is the
+proposed answer to
+[Q54](../open-questions.md#settled-by-a-test-or-prototype), which a
+canary settles). Start from the skill's
+[clippy.toml](../../.agents/skills/rust/references/lints.md#clippytoml)
+and make these kyubi changes:
+
+```toml
+doc-valid-idents = ["MXID", "MXIDs", "JSONC", "GPUI", "Megolm", "Verus", "SOCKS5", ".."]
+
+disallowed-methods = [
+  # One network constructor (architecture boundary 3). Sanctioned site: kyubi_net::make_http_client.
+  { path = "reqwest::Client::new", reason = "only kyubi-net builds HTTP clients", replacement = "kyubi_net::make_http_client" },
+  { path = "reqwest::Client::builder", reason = "only kyubi-net builds HTTP clients", replacement = "kyubi_net::make_http_client" },
+  # ... the skill's other reqwest entries, with "the network module" read as kyubi-net ...
+  # matrix-sdk would build its own unproxied client. Sanctioned site: kyubi_matrix::account::build_client.
+  { path = "matrix_sdk::Client::new", reason = "use kyubi_matrix::account::build_client, which always calls .http_client(..)" },
+  { path = "matrix_sdk::Client::builder", reason = "use kyubi_matrix::account::build_client, which always calls .http_client(..)" },
+  { path = "matrix_sdk::ClientBuilder::proxy", reason = "ignored once http_client is set; proxying lives in kyubi-net" },
+  { path = "matrix_sdk::ClientBuilder::user_agent", reason = "ignored once http_client is set; the UA, matrix-sdk's own default, is set in kyubi-net (D23)" },
+  # Enabled in kyubi: key sharing only under the verified policy's permit (D12).
+  { path = "matrix_sdk::encryption::Encryption::export_room_keys", reason = "only kyubi-matrix's key_share module, holding a permit or the user's confirmation" },
+  { path = "matrix_sdk::encryption::Encryption::import_room_keys", reason = "only kyubi-matrix's key_share module, holding a permit or the user's confirmation" },
+  # Socket and DNS entries: reasons cite D6. GPUI's open_url and open_with_system:
+  { path = "gpui::App::open_url", reason = "the browser hop leaves Tor; only the link opener, which asks the core for the account's network policy" },
+  { path = "tokio::runtime::Handle::block_on", reason = "panics inside a runtime and freezes the UI; use gpui_tokio" },
+  { path = "jiff::tz::TimeZone::system", reason = "identifying; only kyubi-ui's display formatter" },
+]
+```
+
+The `disallowed-types` reasons name `kyubi-net`, and the UDP entries
+cite D6. The paths were read in source only in part (the `Encryption`
+methods at the matrix-sdk-0.20.0 tag, the `gpui::App` methods for
+gpui-pre 0.3.14); the first clippy run warns on any that does not
+resolve.
+[privacy-and-security.md](../privacy-and-security.md#the-one-http-client-constructor)
+holds the authoritative list of network entries.
+
+### Sanctioned sites
+
+Each sanctioned function carries
+`#[expect(clippy::disallowed_methods, reason = "...")]`:
+
+- **Client constructors** (the rule is decided, architecture boundary 3;
+  the two sites are proposed details): in shipping crates, exactly
+  `kyubi_net::make_http_client` and
+  `kyubi_matrix::account::build_client`. `kyubi-net` also puts
+  `#![expect(clippy::disallowed_types, reason = "...")]` at its root. A
+  third shipping site is a design change. The dev-only scripted-peer
+  constructor in `kyubi-e2e-peer` and the automation endpoint's socket
+  bind are sanctioned in
+  [testing-and-automation.md](../testing-and-automation.md)
+  ([privacy-and-security.md](../privacy-and-security.md#the-one-http-client-constructor)).
+- **Room-key export and import**: only `kyubi-matrix/src/key_share.rs`,
+  whose four call sites are the permit-driven export and import and the
+  user's own file export and import
+  ([accounts-and-crypto.md](../accounts-and-crypto.md#the-permit-a-capability-token)).
+- **The OS time zone** (proposed): only `kyubi-ui`'s display formatter.
+  `impl TryFrom<SystemTime> for jiff::ZonedDateTime` reads it through a
+  trait impl the list cannot catch, so review does.
+- **`open_url` and `open_with_system`** (proposed): only the link
+  opener, which asks `kyubi-core` whether the account's network policy
+  allows leaving through the browser
+  ([D6](../architecture.md#decision-records),
+  [D16](../architecture.md#decision-records)).
+
+A canary outside `kyubi-net` calls `reqwest::Client::new()` and CI
+asserts clippy rejects it
+([testing-and-automation.md, layer 2](../testing-and-automation.md#2-lints)).
+
+### Running and what is unchecked
+
+```sh
+CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --all-features --locked
+CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --all-features --locked -m tor/Cargo.toml
+CARGO_BUILD_WARNINGS=deny cargo doc --workspace --no-deps --locked
+CARGO_BUILD_WARNINGS=deny cargo doc --workspace --no-deps --locked -m tor/Cargo.toml
+```
+
+Untested: how clippy and pedantic treat code inside `verus!`
+([Q56](../open-questions.md#settled-by-a-test-or-prototype); run clippy
+on `kyubi-core`'s first module before tightening anything); a disallowed
+path for an unloaded crate
+([Q54](../open-questions.md#settled-by-a-test-or-prototype)); whether
+`--all-features` stays safe if GPUI's platform features turn out
+mutually exclusive (then lint each set separately).
+
+## Unsafe and platform calls
+
+The skill's unsafe policy applies (**proposed**): `unsafe_code = "deny"`
+in both workspace blocks, `#![forbid(unsafe_code)]` at the roots listed
+under [Per crate](#per-crate), and each exception in one module named
+for what it wraps (`platform::windows`), one unsafe operation per block
+with a `// SAFETY:` comment and
+`#[expect(unsafe_code, reason = "...")]`.
+
+The exception list. Adding a row is a design change and goes in the
+commit with its reason:
+
+| Crate | Unsafe allowed for | Design |
+|---|---|---|
+| `kyubi` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on its directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits | [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions) |
+| `kyubi-tor` | `prctl(PR_SET_DUMPABLE, 0)` on Linux | [crash dumps](../privacy-and-security.md#crash-dumps) |
+| `kyubi-ui` | `SetWindowDisplayAffinity` on Windows, if the screen-capture setting ships; platform clipboard calls that mark secret copies | [screen capture](../privacy-and-security.md#screen-capture), [clipboard](../privacy-and-security.md#clipboard) |
+
+- **Binding crate.** `windows` or `windows-sys` is
+  [Q28](../open-questions.md#for-the-user), which also decides which
+  crate carries the ACL code. Either adds no crate: gpui-pre 0.3.14
+  already depends on `windows` ^0.62 and tokio 1.54.1 on `windows-sys`
+  ^0.61. Match those majors; a feature added to `windows` unifies with
+  GPUI's. Record the choice in
+  [dependencies.md](../dependencies.md#shared-crates-without-an-owner-in-the-crate-map).
+- **Native window handle.** Whether `gpui-pre` 0.3.14 exposes
+  `HasWindowHandle` for `SetWindowDisplayAffinity` is
+  [Q39](../open-questions.md#settled-by-a-test-or-prototype); custom
+  clipboard formats are
+  [Q40](../open-questions.md#settled-by-a-test-or-prototype).
+- **`inventory` under `forbid`**
+  ([Q53](../open-questions.md#settled-by-a-test-or-prototype)).
+  `inventory::submit!` (D10, and every `#[derive(Setting)]` through
+  `kyubi-settings-macros`) expands unsafe code into the calling crate.
+  With the first registering crate, add `#![forbid(unsafe_code)]` and
+  run `cargo check`: keep it if it builds, otherwise remove it and say
+  at the crate root why it stays at `deny`. Record the answer in Q53
+  either way.
+
+## Formatting, naming and comments
+
+### Formatting
+
+- **rustfmt** keeps its defaults with the skill's three-line
+  `rustfmt.toml` at the root, which covers `crates/` and `tor/`; its
+  `newline_style` matches `.gitattributes`' `* text=auto eol=lf`. Run it
+  from the pinned stable toolchain only: nightly rustfmt is a second
+  toolchain, which D1 rules out. Research:
+  [rust-formatting-style.md](../research/rust-formatting-style.md).
+- **verusfmt 0.7.4** formats inside `verus!` through `cargo verus fmt`,
+  which sends every other package to rustfmt. Its `--edition` defaults
+  to 2021; the recipes below pass 2024, and change if
+  [Q55](../open-questions.md#settled-by-a-test-or-prototype) settles the
+  verified crates on 2021. It is installed on the development machine
+  ([verus.md, Commands](verus.md#commands)).
+- **Tombi** 1.11.3, run as `uvx tombi@1.11.3`, formats TOML; Markdown
+  stays rumdl's job ([AGENTS.md, Markdown](../../AGENTS.md#markdown)).
+
+The planned recipes extend the justfile's existing `fmt` and `check`
+(the justfile runs `sh`). Add each only once it runs:
+
+```just
+fmt:
+    cargo verus fmt --all -- --edition 2024
+    cargo verus fmt --all --manifest-path tor/Cargo.toml -- --edition 2024
+    uvx tombi@1.11.3 format --offline
+    {{ rumdl }} fmt .
+    just sync-skills
+
+fmt-check:
+    verusfmt --version | grep -q ' 0.7.4' || (echo 'verusfmt 0.7.4 required' >&2; exit 1)
+    cargo verus fmt --check --all -- --edition 2024
+    cargo verus fmt --check --all --manifest-path tor/Cargo.toml -- --edition 2024
+    uvx tombi@1.11.3 format --check --offline
+```
+
+Never drop the rumdl and `just sync-skills` steps from `fmt`, or
+`md-check` and `skills-check` from `check`: the next `just check` would
+fail on skill drift. How `check` composes the rest is in
+[Tooling, commands and CI](#tooling-commands-and-ci).
+
+### Naming
+
+- Crate names are hyphenated (`kyubi-core`), their paths underscored
+  (`kyubi_core`), and both lowercase everywhere, prose in code font
+  included ([AGENTS.md](../../AGENTS.md)).
+- Use the [glossary](../architecture.md#glossary)'s words: `Panel`,
+  never `Pane`; `Scope`, never `Level` or `Profile` for a scope;
+  `Account` for a local account, never `Session`; `TimelineRow` for a
+  row and *entry* for a room-list item. GPUI actions are
+  `namespace::Name`. Acronyms are one word: `AcctId`, `MxcUri`.
+- **Spelling** (**proposed**): identifiers use the ecosystem's American
+  spelling (`Color`, `serialize`), so kyubi's names agree with GPUI's
+  and std's; comments, doc comments and messages use the repository's
+  British spelling (`behaviour`, `licence`), as the design documents do.
+  Optional detector: typos-cli 1.52.2 with a root `_typos.toml` holding
+  `[default] locale = "en-gb"` and `[type.rust] locale = "en"` (the
+  per-type split is inferred from typos' reference); add it to
+  `just check` only once it runs clean.
+- No `prelude` modules of kyubi's own.
+
+### Comments and doc comments
+
+- A `TODO` comment links the TODO.md item or Q-number it belongs to. No
+  identifiers, versions or dates in code comments; those go in the
+  design documents, which carry dates.
+- A doc comment on a type that implements a design names the design
+  document and section, and links kyubi types as intra-doc links
+  (``[`AccountHandle`]``).
+- A field of a `#[derive(Setting)]` struct is end-user text: its doc
+  comment becomes the setting's description in the settings UI and in
+  editors' hovers on JSONC, YAML and TOML files
+  ([configuration.md, Setting metadata](../configuration.md#setting-metadata)).
+
+## Manifests and profiles
+
+Manifest conventions (**proposed**), following the skill's `style.md`:
+
+- The root `Cargo.toml` is a virtual manifest with `resolver = "3"`.
+  `[workspace.package]` holds `edition = "2024"`,
+  `rust-version = "1.100"`, `publish = false` and
+  `license = "GPL-3.0-or-later"`
+  ([D21](../architecture.md#decision-records)); `tor/Cargo.toml` repeats
+  it. The vendored `gpui_tokio` keeps `Apache-2.0`.
+- cargo-deny checks kyubi's own crates against the licence allow-list
+  like any other. The skill's earlier
+  `[licenses] private = { ignore = true }` is superseded
+  ([dependencies.md, cargo-deny](../dependencies.md#cargo-deny)).
+- `kyubi-core` and `kyubi-socks` depend on `vstd` alone, at the exact
+  pin in [verus.md, Pins](verus.md#pins); anything else there is a
+  design change.
+- An `.editorconfig` is **proposed**, with contents to be settled when
+  it is added.
+
+The release profile, root manifest only (Cargo ignores `[profile.*]` in
+members):
+
+```toml
+[profile.release]
+debug = "line-tables-only"   # symbolized crash backtraces for the local crash report
+lto = "thin"
+codegen-units = 1
+# panic stays "unwind": account actors are supervised through JoinError. Never "abort".
+# overflow-checks: decide explicitly with the first root manifest and say why in the commit.
+
+[profile.dev.package]
+taffy = { opt-level = 3 }    # GPUI layout (a gpui-pre 0.3.14 dependency); Zed does the same
+resvg = { opt-level = 3 }
+```
+
+The development profile's `debug` setting follows the skill's
+`tooling.md`. Whether `tor/` repeats this profile is not designed; it is
+its own workspace root, so the root's profile does not apply to it
+(inferred from Cargo's rule that only the workspace root's profiles
+count).
+
+## Dependencies
+
+The procedure is the skill's `dependencies.md`; the record is
+[dependencies.md](../dependencies.md). A dependency change is one
+commit: manifest, lockfile and its row in dependencies.md.
+
+### Before adding a crate
+
+Kyubi's bars, on top of the skill's table:
+
+- **Version**: match the major that matrix-sdk 0.20 resolves, to keep
+  the graph deduplicated. The skill's
+  [libraries.md, rule 2](../../.agents/skills/rust/references/libraries.md#three-rules-that-override-habit)
+  lists matrix-sdk 0.20's requirements as of 2026-11; check them against
+  the lockfile once it exists.
+- **Licence**: on the provisional allow-list in
+  [dependencies.md, cargo-deny](../dependencies.md#cargo-deny), which
+  follows D21; never GPL-2.0-only.
+- **MSRV**: at or below 1.100.
+- **Publisher**: a single-publisher crate on a sensitive path gets the
+  scrutiny D2 gives `gpui-pre`
+  ([commit checks](../dependencies.md#gpui-pre-snapshots-commit-checks)).
+- **Links**: a crate with a `links` value that collides across the
+  workspaces is the reason `tor/` exists; check which workspace it may
+  enter ([D5](../architecture.md#decision-records)).
+- **Network**: nothing reaches the network except through `kyubi-net`. A
+  crate that brings its own HTTP client or reads proxy settings is
+  rejected.
+- **Avoid-list crates already in the graph.** GPUI and gpui-component
+  pull in crates the skill says to avoid (chrono, rand 0.9, parking_lot,
+  log, instant, paste and others; the full list is the skill's
+  [libraries.md, rule 1](../../.agents/skills/rust/references/libraries.md#three-rules-that-override-habit)).
+  Kyubi cannot remove them, and kyubi's own crates do not add them. No
+  `smol` and no `log` in kyubi code.
+
+### Crate choices this file records
+
+Kyubi's usage notes for crates in the domain choices. The HTML,
+Markdown, binary-cache and file-log rows are not yet in
+dependencies.md's tables and are **proposed**; the keyring and UUID
+crates are in
+[dependencies.md](../dependencies.md#shared-crates-without-an-owner-in-the-crate-map),
+and only the usage notes are added here:
+
+| Domain | Choice | Kyubi note |
+|---|---|---|
+| HTML (`formatted_body`) | `ruma-html` 0.10 (`ruma_html::Html::parse`), already in the graph through matrix-sdk-ui 0.20's ruma `html` feature (html5ever 0.39) | Parse only: the core's sanitizer decides, so `Html::sanitize` is not the policy ([verification.md, 16](../verification.md#16-rich-text-sanitizer)). `parse` logs parse errors at `debug`, which the default `warn` filter for `ruma*` hides. Never `scraper`, `ammonia` or a direct `html5ever` |
+| Markdown (composer) | matrix-sdk's `markdown` feature (`ruma/markdown`; pulldown-cmark 0.13) | Received plain text is never parsed as Markdown ([ui-and-keyboard.md](../ui-and-keyboard.md)). Not comrak or markdown-rs |
+| OS keyring | `keyring-core` and the store crates in [dependencies.md](../dependencies.md#shared-crates-without-an-owner-in-the-crate-map); `keyring_core::mock` in tests | `kyubi-matrix` calls `keyring_core::set_default_store` once at startup. Stores may not handle one credential from several threads reliably (keyring-core's docs), so each account's entries go through its actor and `spawn_blocking`. keyring-core logs through `log`, which reaches the redactor through `LogTracer` |
+| Binary caches | `rmp-serde` 1.3.1, already in the graph | `kyubi-core` has no serde |
+| UUID | `uuid` `v4` for `acct-id`s; `v7` for sortable cache keys if needed | |
+| File logs | `tracing-appender`, if file logs ship (`privacy.logs.to_file`) | [Logging](#logging) |
+| Async | tokio's runtime and GPUI's executor, nothing else | |
+
+### Lockfiles and the cooldown
+
+- Both `Cargo.lock` files are committed and CI builds with `--locked`.
+  Exact pins and the no-patch rule are in
+  [dependencies.md, Lockfiles and pins](../dependencies.md#lockfiles-and-pins);
+  the cadence per family is in
+  [Bump cadence](../dependencies.md#bump-cadence).
+- **The first resolve meets the publish-age cooldown**
+  (`global-min-publish-age = "7 days"`, the skill's `tooling.md`). As of
+  2026-11-28 several required versions were under seven days old:
+  matrix-sdk, matrix-sdk-ui and matrix-sdk-test 0.20.0 (2026-11-25),
+  gpui-pre 0.3.14 and gpui-component and gpui-base 0.11.0 (2026-11-23),
+  and vstd `0.0.0-2026-11-22-0344` (2026-11-22); clap, interprocess,
+  xa11y and xcap were published in the seven days before 2026-11-29
+  ([dependencies.md](../dependencies.md#dev-only-crates-automation-and-end-to-end-tests)).
+  The `=` pins get no exemption, so resolution should fail (inferred).
+  Create the first lockfile, and do each weekly `gpui-pre` or `vstd`
+  bump, with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` on that one
+  command, and say so in the commit body.
+
+### deny.toml
+
+One `deny.toml` at the root, designed in
+[dependencies.md, cargo-deny](../dependencies.md#cargo-deny); edit that
+design and the file together. Two facts for writing it the first time:
+
+- RUSTSEC-2026-0543 (chrono), RUSTSEC-2024-0384 (instant) and
+  RUSTSEC-2024-0436 (paste) all arrive through GPUI and gpui-component.
+  If the advisory scope reports them, ignore each with a reason and an
+  expiry.
+- Beyond the notify and syn duplicates dependencies.md names, rand,
+  getrandom and parking_lot are already known duplicates for the skip
+  list.
+
+### Looking things up
+
+- Before the workspace exists, read a crate's API on docs.rs at the
+  version dependencies.md names; afterwards, read the locked source with
+  kyubi's feature set
+  ([How to check a version claim](../dependencies.md#how-to-check-a-version-claim)).
+- The research records are frozen evidence from 2026-11-28. For crate
+  choices start at [rust-libraries.md](../research/rust-libraries.md);
+  the rest are under [Sources](#sources).
+- No search makes `OlmMachine` callable: it is `pub(crate)` on `Client`
+  in matrix-sdk 0.20 ([Q15](../open-questions.md#waiting-on-upstream)).
+  The crates.io `gpui` 0.2.2 is not what kyubi builds on
+  ([D2](../architecture.md#decision-records)), so its docs mislead.
+- Settings files are edited through `toml_edit`, `jsonc-parser`'s CST
+  and `yaml-edit`, never by re-serializing
+  ([configuration.md, Lossless editing](../configuration.md#lossless-editing)).
+
+## Logging
+
+The design is [D22](../architecture.md#decision-records) (**proposed**)
+and
+[privacy-and-security.md, Logs and the verified redactor](../privacy-and-security.md#logs-and-the-verified-redactor);
+the redactor in `kyubi-core` is to be proved, not yet verified. What an
+implementer needs:
+
+- **Subscriber.** Only the `kyubi` binary installs one: kyubi's own JSON
+  Lines layer on tracing-subscriber's `registry`. `kyubi-tor` installs a
+  minimal one that writes to stderr. No `log` and no `println!` for
+  diagnostics in kyubi code.
+- **Event names** come from a `log_events` module per crate: a constant
+  per event with its name, level and field names and types, passed as
+  `name:`. The macro or table type that declares them is settled with
+  the first logging code
+  ([testing-and-automation.md, layer 7](../testing-and-automation.md#7-log-event-names)).
+  A change that adds, renames or removes an event updates the pinned
+  list in the same commit.
+- **Per-account spans.** Each account actor runs inside one span
+  carrying `acct`. `acct` is the field name everywhere; its value is
+  `AcctId`'s `Display`. The log view and the per-account files key on
+  it; a record without `acct` lands in the application file. Spans do
+  not follow `tokio::spawn` or futures sent across `gpui_tokio`, so pass
+  them with `.in_current_span()`. Code acting for two accounts (the
+  key-share executor) opens a span per side.
+
+| A field may hold | A field never holds |
+|---|---|
+| `acct-id`, `PanelId`, `NodeId`, interned row numbers | MXIDs, room IDs, aliases, event IDs, `mxc://` URIs, homeserver names |
+| Counts, sizes, durations, status codes, retry numbers | Tokens, `Authorization` values, SOCKS credentials, keys, passphrases |
+| Static step names | Message bodies, display names, topics, any user-written text |
+| Variants of kyubi's own error types | `to_string()` of a foreign error chain |
+
+- **Levels**, with kyubi examples: `error` for a failure the user sees
+  (an actor exited, a store failed to open, the bridge refused every
+  request); `warn` for degraded operation or a security refusal (a
+  setting ignored above its max scope, a key share refused by policy, a
+  disallowed scope); `info` for lifecycle (account started, Tor
+  bootstrap at 100%); `trace` for loop internals (each `VectorDiff`
+  batch's size).
+- **Default filter** (**proposed**): `info` for kyubi's crates; `warn`
+  for `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*`. Whether
+  the filter comes from a setting or `RUST_LOG` is
+  [Q27](../open-questions.md#for-the-user); either way no filter
+  disables the redactor. `env-filter` is the tracing-subscriber feature
+  it needs.
+- **The helper.** arti in `kyubi-tor` already uses `safelog`; kyubi
+  redacts the helper's stderr anyway.
+- **Panics** go through the hook to the local, redacted crash report
+  ([crash dumps](../privacy-and-security.md#crash-dumps)); panic
+  messages are static.
+- **Tests.** The sentinel-body test and the redactor-corpus test are
+  required for any change to the log pipeline (proposed).
+
+## Testing
+
+The boundary is decided: GPUI's deterministic test dispatcher does not
+run tokio tasks, so view tests use `FakeAccount` behind `AccountHandle`,
+and `kyubi-matrix` is tested under `#[tokio::test]` against a mock
+homeserver
+([runtimes and threads](../architecture.md#runtimes-and-threads)). The
+layers, commands and CI are designed in
+[testing-and-automation.md](../testing-and-automation.md); research is
+[rust-tooling-testing.md](../research/rust-tooling-testing.md).
+
+| Code | Tests live in | Harness |
+|---|---|---|
+| `kyubi-core` | The consuming shell crate, never `kyubi-core` itself, so `vstd` stays its only dependency, dev-dependencies included ([verification.md](../verification.md#property-tests-in-the-shell)) | `#[test]`, proptest |
+| `kyubi-socks` | `kyubi-tor` | `#[test]`, proptest, a fuzz target on `feed` |
+| `kyubi-settings` | In-crate units; `tests/it/` for file round trips | `#[test]`, proptest, insta, fuzz |
+| `kyubi-net`, `kyubi-matrix` | In-crate; `tests/it/` for mock-homeserver flows | `#[tokio::test]` |
+| `kyubi-ui`, feature-module views | In-crate | `#[gpui::test]` with `FakeAccount` (the gpui skill) |
+
+- **`FakeAccount: AccountHandle`** is the model fake: scripted room-list
+  and timeline batches, send results and status values, and a record of
+  every command the view sent. Assert on the recorded commands; with two
+  fake accounts, only the focused panel's account gets typing and
+  receipts (D11).
+- **Mock homeserver.** In `kyubi-matrix/Cargo.toml`, `matrix-sdk` with
+  `features = ["testing"]` and `matrix-sdk-test` (0.20.0, the same
+  release) as dev-dependencies only. Actor tests build their `Client`
+  through kyubi's real path, `make_http_client` then `build_client`,
+  pointed at the mock's URI with a `direct` client;
+  `server.client_builder()` would test matrix-sdk, not kyubi. The E2EE
+  exception and the rest are in
+  [Mock homeserver through kyubi's own constructor](../testing-and-automation.md#mock-homeserver-through-kyubis-own-constructor).
+  The mock binds plain-HTTP loopback and cannot stand in for the SOCKS
+  bridge; Tor paths are tested against `kyubi-tor`'s fixtures and the
+  fake SOCKS recorder. Each capability tier gets its own server
+  ([features-and-mscs.md](../features-and-mscs.md)).
+- **Snapshots** redact `acct-` UUIDs and the redactor's keyed-hash tags
+  as well as the event IDs, timestamps and ports in
+  [layer 6](../testing-and-automation.md#6-snapshot-tests).
+- **No loom.** Kyubi plans no hand-written synchronization primitive,
+  which is what loom tests.
+- **Isolation.** Every test account gets its own store directory. The
+  property, fuzz and privacy tests are in layers
+  [5](../testing-and-automation.md#5-property-and-model-based-tests),
+  [8](../testing-and-automation.md#8-fuzzing),
+  [11](../testing-and-automation.md#11-the-network-leak-harness) and
+  [12](../testing-and-automation.md#12-what-kyubi-presents-on-the-wire).
+
+## Security review
+
+The threat model, the Tor design and the at-rest design are in
+[privacy-and-security.md](../privacy-and-security.md), which wins over
+the skill.
+
+- **When.** Run the skill's security pass on any diff in `kyubi-net`,
+  `kyubi-matrix`, `kyubi-tor`, the account registry, keyring code, the
+  log setup, a build script, or any `unsafe`. Walk the
+  [pitfalls checklist](../privacy-and-security.md#pitfalls-checklist) as
+  part of it.
+- **Secrets** in kyubi: store keys (D14), the serialized session with
+  access and refresh tokens, SOCKS credentials, recovery keys and
+  passphrases, typed passwords, and the per-run key of the redactor's
+  keyed-hash tags. They reach `kyubi-tor` only over its stdin, and
+  keyring entries are named by `acct-id`
+  ([secrets in memory](../privacy-and-security.md#secrets-in-memory)).
+- **Untrusted input.** Matrix identifiers go through the core's verified
+  parsers. `formatted_body` HTML goes through `ruma-html`'s parser into
+  the core's sanitizer and kyubi's span model, which is fuzzed and
+  property-tested. File and directory names come from `acct-id`s and
+  fixed names (D23).
+- **Build scripts.** `kyubi-settings-macros` is deterministic, does no
+  I/O, and its output depends only on its input tokens; it reports
+  errors with `syn::Error::into_compile_error`, never a panic. The
+  native builds already planned are `aws-lc-sys` and `libsqlite3-sys`; a
+  `[bans.build]` allowlist is
+  [Q57](../open-questions.md#settled-by-a-test-or-prototype).
+- **Supply chain.** `gpui-pre` is republished weekly by one crates.io
+  account without trusted publishing (D2): before a public release,
+  check the snapshot against Zed with cargo-vet or by hand, or move to a
+  pinned Zed revision
+  ([Q4](../open-questions.md#settled-by-a-test-or-prototype)).
+
+## Windows
+
+- **Windows is the first development platform.** Rust work is done only
+  when its builds and checks pass for both workspaces on Windows
+  ([TODO.md, *Workspace*](../../TODO.md#workspace)). The machine's state
+  is in [AGENTS.md, The toolchain](../../AGENTS.md#the-toolchain) and
+  [dependencies.md, Windows](../dependencies.md#windows-msvc-build-tools-and-native-code),
+  including NASM ([Q29](../open-questions.md#for-the-user)) and linker
+  shadowing.
+- **Line endings.** The repository pins LF in `.gitattributes`
+  (`* text=auto eol=lf`).
+- **Shells.** Agents here have Git Bash and PowerShell 7.
+  `CARGO_BUILD_WARNINGS=deny cargo ...` is POSIX syntax; in PowerShell
+  set `$env:CARGO_BUILD_WARNINGS = 'deny'` first. The justfile's recipes
+  run under `sh`. Pass JSON and long text through a file or stdin where
+  a tool accepts them, as `kyubi-ctl` is designed to
+  ([testing-and-automation.md, Subcommands](../testing-and-automation.md#subcommands)).
+- **Paths.** Directory roots come from `kyubi-core`'s directory decision
+  over `directories`' `ProjectDirs`, `--data-root` and, in development
+  builds only, `KYUBI_DATA_ROOT`
+  ([D26](../architecture.md#decision-records),
+  [on-disk layout](../architecture.md#on-disk-layout)). Kyubi sets and
+  checks ACLs on its own directories
+  ([file permissions](../privacy-and-security.md#file-permissions)).
+- **Processes.** The `kyubi` binary uses
+  `#![windows_subsystem = "windows"]` in release builds (**proposed**),
+  so `main` reports errors itself. `kyubi-tor` stays a console program
+  ([The Tor helper process](#the-tor-helper-process)).
+
+## Tooling, commands and CI
+
+- **Planned recipes** are
+  [testing-and-automation.md, Planned just recipes](../testing-and-automation.md#planned-just-recipes),
+  and that table wins: `lint` runs clippy on both workspaces, the
+  canaries and `cargo deny check`; `test` runs nextest on both
+  workspaces, insta and `cargo test --doc`; `verify` runs
+  `cargo verus verify` with `--no-cheating`
+  ([verus.md, Commands](verus.md#commands)); `check` runs `md-check`,
+  `skills-check`, the format check, `lint`, `test` and `verify`. The
+  Rust-specific `fmt` and `fmt-check` bodies are under
+  [Formatting](#formatting). Every recipe runs for both workspaces;
+  `cargo deny` runs as `cargo deny check` and
+  `cargo deny --manifest-path tor/Cargo.toml check`.
+- **Edit loop.** `cargo check`, then `just check` before a commit.
+- **CI** is
+  [testing-and-automation.md, CI matrix](../testing-and-automation.md#ci-matrix)
+  and [verification.md, CI](../verification.md#ci).
+- **Tools** kyubi adopts or not, with its reasons: cargo-vet audits
+  `gpui-pre` snapshots and single-publisher crates before a public
+  release (D2, Q4); cargo-hack checks the per-module features (D10)
+  weekly; cargo-semver-checks is not used, because kyubi publishes no
+  library; cargo-msrv is not used, because the toolchain is pinned;
+  cargo-about is adopted with the first release build, for the
+  third-party notices a GPL-3.0-or-later binary ships (D21);
+  cargo-expand is for reading `inventory::submit!` (Q53) and
+  `#[derive(Setting)]` expansions, never in CI.
+
+## Done means, and review
+
+**Writing.** Apply the placement test before each new function. Rust
+work is done when, for every workspace it touched, the format check,
+clippy and rustdoc with `CARGO_BUILD_WARNINGS=deny`, nextest plus
+`cargo test --doc`, and `cargo deny check` pass, on Windows, through
+`just check` once its recipes exist. Before then, run the commands above
+by hand and say which ran. The commit rules and the extra checks for
+network, parser, UI, verification and logging changes are in
+[testing-and-automation.md, What an agent runs before committing](../testing-and-automation.md#what-an-agent-runs-before-committing)
+and [AGENTS.md, Committing](../../AGENTS.md#committing).
+
+**Reviewing.** Lead with D15 placement, then the skill's agent-defect
+checklist. Name the design document and D-record the change implements.
+Kyubi's blocking findings: a privacy or security guarantee broken (D6,
+D14, D23, the network boundary); a decision outside the verified core
+(D15); reused code without its notices or origin record, or GPL-2.0-only
+code (D21); a D-record contradicted. Kyubi items for the general
+checklist: exhaustive matches on kyubi's enums, `VectorDiff` and network
+policies; view tests through `FakeAccount`; dependencies.md updated in
+the same commit as a dependency change.
+
+A kyubi finding in the skill's report format:
+
+> [blocking] `crates/kyubi-matrix/src/account.rs:88`. `start` builds its
+> client with `matrix_sdk::Client::builder()` and no `.http_client(..)`.
+> Cause: the SDK's README pattern, and an `#[expect]` added to silence
+> `disallowed_methods`. Consequence: matrix-sdk builds its own reqwest
+> client, which ignores the account's network policy, so a `tor` account
+> connects directly and reveals its IP address to the homeserver. Fix:
+> build through `kyubi_matrix::account::build_client` and remove the
+> `#[expect]`. Detector: the clippy canary test.
+
+## Sources
+
+The dated research records behind this file, frozen as of 2026-11-28:
+
+- [rust-language.md](../research/rust-language.md): the language and
+  toolchain through 1.100.
+- [rust-formatting-style.md](../research/rust-formatting-style.md):
+  rustfmt, verusfmt, Tombi, naming.
+- [rust-lints.md](../research/rust-lints.md): the lint set and
+  `clippy.toml`.
+- [rust-libraries.md](../research/rust-libraries.md): crate choices.
+- [rust-tooling-testing.md](../research/rust-tooling-testing.md): Cargo,
+  tools, tests, CI.
+- [rust-practice.md](../research/rust-practice.md): errors, API design,
+  async practice.
+- [rust-agent-failures.md](../research/rust-agent-failures.md): the
+  defects agents write in Rust.
+- [verus.md](../research/verus.md): the Verus toolchain and its Windows
+  pitfalls.

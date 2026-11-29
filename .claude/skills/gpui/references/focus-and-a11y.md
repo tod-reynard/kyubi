@@ -1,23 +1,21 @@
 # Focus and accessibility
 
-Focus handles, tab order, focus styling, directional focus through
-kyubi's layout tree, AccessKit roles and properties, and announcements.
-Read in `gpui-pre` 0.3.14, `gpui-base` 0.11.0 and `gpui-component`
-0.11.0. Snippets are adapted from the cited files and are unchecked
-against a compiler. Kyubi's focus rules and role table are **proposed**
-in [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#focus-rules)
-and
-[ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#accessibility);
-this file covers the GPUI mechanics.
+Focus handles, tab order, focus styling, directional focus through a
+layout model, focus traps, AccessKit roles and properties, and
+announcements. Read in `gpui-pre` 0.3.14, `gpui-base` 0.11.0 and
+`gpui-component` 0.11.0 on 2026-11-28. Snippets are adapted from the
+cited files and are unchecked against a compiler. The project's own
+focus rules and role table belong in its design documents; this file
+covers the GPUI mechanics.
 
 ## Contents
 
 - [Focus handles](#focus-handles)
 - [Tab order](#tab-order)
 - [Focus styling](#focus-styling)
-- [Directional focus comes from the layout tree](#directional-focus-comes-from-the-layout-tree)
+- [Directional focus comes from the layout model](#directional-focus-comes-from-the-layout-model)
 - [Overlays and focus traps](#overlays-and-focus-traps)
-- [Focus is a privacy-relevant act](#focus-is-a-privacy-relevant-act)
+- [When focus has side effects](#when-focus-has-side-effects)
 - [How elements reach AccessKit](#how-elements-reach-accesskit)
 - [Properties and actions](#properties-and-actions)
 - [Virtualized lists](#virtualized-lists)
@@ -50,9 +48,9 @@ tab index, with tab groups nested (`src/tab_stop.rs`). Element builders:
 `shift-tab` in the `Root` context to these, and keeps focus inside an
 active focus trap (`gpui-base/src/root.rs`).
 
-Kyubi (**proposed**): each panel's root element is a `.tab_group()` so a
-panel's stops stay together; inside a text input `tab` belongs to the
-input. `gpui-pre/examples/tab_stop.rs` shows nested groups.
+Making each panel's root element a `.tab_group()` keeps a panel's stops
+together. Inside a text input, `tab` belongs to the input.
+`gpui-pre/examples/tab_stop.rs` shows nested groups.
 
 ## Focus styling
 
@@ -61,85 +59,67 @@ input. `gpui-pre/examples/tab_stop.rs` shows nested groups.
   like CSS `:focus-visible`. It needs a focusable element
   (`.track_focus`) (`src/elements/div.rs`; `examples/focus_visible.rs`).
 
-Kyubi draws its keyboard focus ring with `focus_visible`, and draws the
-focused tab group's frame and active tab bar unconditionally, because
-the focused panel's account is the one receipts and typing notices may
-go from (D11, proposed, ui-and-keyboard.md). The user must always be
-able to see it.
+Draw the keyboard focus ring with `focus_visible`. If which panel is
+focused matters to what the app does (see
+[When focus has side effects](#when-focus-has-side-effects)), draw the
+focused panel's frame unconditionally, so the user can always see it.
 
-## Directional focus comes from the layout tree
+## Directional focus comes from the layout model
 
 GPUI has no spatial focus navigation. Zed's
-`PaneGroup::find_pane_in_direction` hit-tests pixels, so it is no model
-even though D21 would allow adapting it. Kyubi's rule
-(**D8, accepted**): directional moves are computed by
-`kyubi-core::layout`'s verified `focus_move` on the tree's integer
-geometry. The GPUI side is a thin handler:
+`PaneGroup::find_pane_in_direction` (GPL-3.0-or-later,
+<https://github.com/zed-industries/zed/blob/main/crates/workspace/src/pane_group.rs>)
+hit-tests pixels, so it is no model for a project whose layout lives in
+data. When the project has a layout model, compute directional moves
+from the model's own geometry, and keep the GPUI side a thin handler:
 
 ```rust
-// Illustrative; the core API names follow D8 and ui-and-keyboard.md. Unchecked.
+// Illustrative; the layout-model API is the project's. Unchecked against a compiler.
 fn focus_left(&mut self, _: &FocusLeft, window: &mut Window, cx: &mut Context<Self>) {
-    match self.layout.focus_move(Direction::Left) {   // kyubi-core, pure
+    match self.layout.focus_move(Direction::Left) {   // pure model function
         Ok(edit) => {
-            self.apply(edit, cx);                     // reconcile, bump version
+            self.apply(edit, cx);                     // reconcile entities
             if let Some(view) = self.panel_view(self.layout.focused_panel()) {
                 view.focus_handle(cx).focus(window, cx);
             }
         }
-        Err(_) => {}                                  // the core found no target: nothing moves
+        Err(_) => {}                                  // no target: nothing moves
     }
 }
 ```
 
 Never decide the target from element bounds, and never let a GPUI focus
-change that the tree did not produce go unrecorded: clicking a panel is
-a `focus` edit in the core first.
-
-Under D17 (accepted) the workspace has several regions, the centre and
-three docks, each with its own tree
-([glossary](../../../../docs/architecture.md#glossary)). `self.layout`
-above stands for the core's whole `Workspace` value. Under D17 as
-revised, a focus move across the centre never stops in a dock, but a
-move off the centre's edge may step into the dock on that side, and a
-move off a dock's inner edge leads back to the centre. Hidden docks and
-docks with no tree are not entered, and there is no wrap. A dock is
-otherwise reached by its own keys. The edge step (the core's
-`edge_step`) and the setting `keyboard.focus_enters_docks` that turns it
-off are **proposed**
-([Regions](../../../../docs/ui-and-keyboard.md#regions),
-[Directional focus](../../../../docs/ui-and-keyboard.md#directional-focus)).
-All of it is the core's answer: the handler carries out whatever edit
-`focus_move` returns, and adds no fallback of its own, such as stepping
-into the nearest dock or wrapping around.
+change that the model did not produce go unrecorded: clicking a panel is
+a focus edit in the model first. Rules about docks, edges and wrapping
+belong to the model, and the handler adds no fallback of its own (such
+as stepping into the nearest dock or wrapping around).
 
 ## Overlays and focus traps
 
-The palette, switcher, hint mode, dialogs and the media viewer trap
-focus and restore it on close (proposed). `gpui-base` provides
+Palettes, switchers, dialogs and viewers usually trap focus and restore
+it on close. `gpui-base` provides
 `FocusTrapElement::focus_trap(id, &container_handle)` on any interactive
 element, re-exported by gpui-component; `Root` keeps tab cycling inside
 the active trap (`gpui-base/src/focus_trap.rs`, `src/root.rs`). Remember
 the previous handle as a `WeakFocusHandle` (`handle.downgrade()`) and
 refocus it on dismiss.
 
-The which-key overlay is the exception: it never takes focus, because
+A which-key overlay is the exception: it never takes focus, because
 pending input is dropped on a focus change.
 
-## Focus is a privacy-relevant act
+## When focus has side effects
 
-Receipts and typing notices go only from the focused panel's account
-(D11, proposed). So:
+In some apps focus is observable to others: a chat client sends read
+receipts or typing notices for the focused room, an editor marks the
+focused document as viewed. Then:
 
-- Focus moves only on user action. Sync, incoming messages and
-  notifications never call `focus`.
-- Whether a receipt or typing notice is sent, and from which account, is
-  a `kyubi-core` decision (D15;
-  [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#focus-rules)).
-  The view supplies the facts as plain data: which panel is focused,
-  whether the composer's handle `is_focused`, whether the draft is
-  empty, whether the timeline is at its tail, and whether the window is
-  active. It sends what the core allows through the panel's
-  `AccountHandle`, and nothing else.
+- Move focus only on user action. Background updates, incoming messages
+  and notifications never call `focus`.
+- Whether the side effect fires is a decision over plain facts: which
+  panel is focused, whether the input's handle `is_focused`, whether the
+  draft is empty, whether a list is at its tail, whether the window is
+  active. The view gathers those facts and carries out the answer
+  through the panel's backend handle, nothing else.
 
 ## How elements reach AccessKit
 
@@ -152,44 +132,33 @@ An element is exported only when it has a `GlobalElementId` and a role
   `Role::GenericContainer` is filtered out and `debug_assert`s.
 - The AccessKit node identity is the `GlobalElementId`, the chain of
   ancestor IDs. A changed ID is a removed node plus a new node to a
-  screen reader. Derive IDs from stable keys: `NodeId`/`PanelId`, the
-  `TimelineRow` stable ID, an interned integer per (account, room) row.
+  screen reader. Derive IDs from stable keys: model node or panel IDs, a
+  row's stable ID, an interned integer per row.
 - Duplicate global IDs in one frame silently drop nodes in release
   builds.
 - `text!("…")` derives its ID from the call site. In a loop use
   `text!(s).with_id(ix)` or `text!(id = ix, s)`
-  (`src/elements/text.rs`), or wrap each row in `div().id(key)`.
-  ui-and-keyboard.md proposes banning `gpui::text!` with clippy's
-  `disallowed_macros` in favour of a helper that requires an ID.
+  (`src/elements/text.rs`), or wrap each row in `div().id(key)`. A
+  project can ban `gpui::text!` with clippy's `disallowed_macros` in
+  favour of a helper that requires an ID.
 - `.accessibility_id(…)` sets the platform automation ID, which other
-  processes can read. Never put an MXID, room ID or `acct-id` in it.
-  Every structural control gets one from the dotted scheme proposed in
-  [testing-and-automation.md](../../../../docs/testing-and-automation.md#what-kyubis-ui-must-do-for-automation)
-  (D19, kept by D25; `kyubi-ctl a11y` drives the tree by these IDs):
-  `kyubi.region.centre`, `kyubi.dock.left`, `kyubi.dock.right`,
-  `kyubi.dock.bottom`, `kyubi.group.<i>.<g>` (a tab group's `NodeId`
-  index and generation), `kyubi.panel.<view>.<p>` (`<p>` the raw
-  `PanelId`, as in `kyubi.panel.timeline.<p>`), the panel's composer as
-  `kyubi.panel.<view>.<p>.composer`, and
-  `kyubi.palette.item.<action-name>`, with `.<j>` appended for the `j`th
-  preset entry of an action that has several.
-  [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#accessibility)
-  owns the scheme. IDs are unique per window and are a public test
-  contract, so renaming one is a reviewed change. Rows and entries use
-  the interned per-process keys, never a Matrix identifier.
+  processes can read. Never put a user, account or document identifier
+  in it. Give every structural control one from a documented dotted
+  scheme (for example `app.region.<name>`, `app.panel.<view>.<n>`,
+  `app.palette.item.<action-name>`), unique per window, and treat the
+  scheme as a public test contract: renaming an ID is a reviewed change.
 - Every user-facing action also has an accessibility action: palette and
   menu entries as options or menu items with Click, panels with Focus,
-  and `aria_keyshortcuts` with the real binding. Passwords and recovery
+  and `aria_keyshortcuts` with the real binding. Passwords and secret
   keys are masked inputs that publish no value.
-- `Application::new_inaccessible` turns all of this off. Kyubi does not
-  use it.
+- `Application::new_inaccessible` turns all of this off.
 
 ```rust
 // Adapted from gpui-pre/examples/a11y.rs. Unchecked against a compiler.
 div()
-    .id(("event", row.element_key))
+    .id(("row", row.element_key))
     .role(Role::Article)
-    .aria_label(SharedString::from(format!("{}, {}, {}", row.sender_name, row.time_text, row.plain_text)))
+    .aria_label(SharedString::from(format!("{}, {}, {}", row.author, row.time_text, row.plain_text)))
     .aria_position_in_set(ix + 1)
     .aria_size_of_set(loaded_count)
     .aria_selected(self.selected == Some(row.stable_id))
@@ -213,8 +182,8 @@ Setters on `StatefulInteractiveElement` (`src/elements/div.rs`):
   answers a screen reader's request. `AccessibleAction` is
   `accesskit::Action` re-exported (`src/gpui.rs`); it is unrelated to
   GPUI's `Action`. `on_click` registers `Click` automatically.
-- Split dividers are `Role::Splitter` with `aria_numeric_value` and
-  `Increment`/`Decrement` handlers that issue `resize` edits (proposed).
+- Split dividers can be `Role::Splitter` with `aria_numeric_value` and
+  `Increment`/`Decrement` handlers that issue resize edits.
 - `aria_keyshortcuts(window.keystroke_text_for(&action, cx))` advertises
   a binding.
 - A custom element exposes its role through `Element::a11y_role`, its
@@ -228,24 +197,24 @@ Setters on `StatefulInteractiveElement` (`src/elements/div.rs`):
 Rows outside a list's viewport and overdraw are not rendered, so they
 are not in the AccessKit tree. Give every rendered row
 `aria_position_in_set` and `aria_size_of_set`; `aria_size_of_set` takes
-a `usize`, so a partly loaded timeline reports its loaded count.
-`j`/`k`, which move real focus, are kyubi's supported way to read
-history. How NVDA, Orca and VoiceOver behave with this is
-[Q11](../../../../docs/open-questions.md#settled-by-a-test-or-prototype).
+a `usize`, so a partly loaded list reports its loaded count. Keys that
+move real focus row by row (`j`/`k`, arrows) are the dependable way for
+a screen-reader user to read history. How NVDA, Orca and VoiceOver
+behave with this was not tested as of 2026-11-28.
 
 ## Announcements without a live-region API
 
 Core GPUI has no live-region API (no `set_live` anywhere in `gpui-pre`
 0.3.14's source), and **neither `gpui-component` 0.11.0 nor `gpui-base`
 0.11.0 contains a `LiveRegion`**. gpui-kit's `main` branch has one in
-`crates/component/src/live_region.rs` (Apache-2.0); its doc comment says
-"GPUI elements cannot mark themselves live".
+`crates/component/src/live_region.rs` (Apache-2.0,
+<https://github.com/longbridge/gpui-kit/blob/main/crates/component/src/live_region.rs>);
+its doc comment says "GPUI elements cannot mark themselves live".
 
-**Proposed:** until a pinned gpui-component release ships it
-([Q66](../../../../docs/open-questions.md#waiting-on-upstream)),
-`kyubi-ui` carries its own element on the same hooks. Either write it
-independently or vendor gpui-kit's file (Apache-2.0) with its notice and
-an origin comment naming the crate, commit and path (D21). Its shape:
+Until a pinned gpui-component release ships it, carry your own element
+on the same hooks: write it independently, or vendor gpui-kit's file
+with its Apache-2.0 notice and an origin comment naming the crate,
+commit and path. Its shape:
 
 ```rust
 // Adapted from gpui-kit main, crates/component/src/live_region.rs, whose
@@ -267,13 +236,8 @@ impl Element for Announcer {
 
 Facts from that file to keep: platforms announce a change of text, so
 repeating the same text is silent; a new element ID is announced as a
-new node; an announcer with no visible text can be sized to zero.
-Kyubi's announcement policy (focused room only, coalesced, at most every
-2 s; send failures and Tor loss assertive; typing not announced) is
-proposed in
-[ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#accessibility).
-Which events are announced, how they are coalesced and at which
-politeness is a `kyubi-core` decision over the focused panel's events
-and the clock (D15). The announcer element only writes the text and
-politeness the core returns; the timer that waits out the interval is
-async control flow and stays in `kyubi-ui`.
+new node; an announcer with no visible text can be sized to zero. Which
+events are announced, how they are coalesced and at which politeness is
+a policy decision over plain data; the announcer element only writes the
+text and politeness it is given, and the timer that waits out a
+coalescing interval is async control flow in the view layer.

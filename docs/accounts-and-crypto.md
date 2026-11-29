@@ -466,8 +466,9 @@ The actor's part is a sans-IO step ([D18][dr]): on
 `after_unknown_token`, and carries out the answer. It stops its sync and
 send paths and publishes the new state. No shell code chooses between
 `SoftLoggedOut` and `SignedOut`. Documents that cite the transition,
-such as [verification.md](verification.md) and the `matrix-sdk` skill,
-point here.
+such as [verification.md](verification.md) and
+[implementation/matrix-sdk.md](implementation/matrix-sdk.md), point
+here.
 
 ### Removing an account
 

@@ -25,7 +25,8 @@ Planned work, by topic. Format and rules are in
   - the crates as empty libraries, and `tor/` as a second workspace
     (D5);
   - `rustfmt.toml` and the workspace lints from the rust skill's house
-    style;
+    style, with kyubi's values from
+    [docs/implementation/rust.md](docs/implementation/rust.md#lints);
   - a `clippy.toml` with `disallowed-methods` for every
     `reqwest::Client` constructor outside `kyubi-net`;
   - a `deny.toml` for licences (D21), advisories, sources and bans;

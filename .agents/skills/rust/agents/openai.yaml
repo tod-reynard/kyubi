@@ -1,4 +1,4 @@
 interface:
   display_name: "Rust"
-  short_description: "Write and review kyubi Rust in its house style"
-  default_prompt: "Use $rust to write or review this Rust code in kyubi against its house style, lints, verified-core rule and current crate versions."
+  short_description: "Write and review Rust with current crates and lints"
+  default_prompt: "Use $rust to write or review this Rust code against the project's conventions, current crate versions, lints and house style."
