@@ -25,6 +25,13 @@ fields, writing "none" rather than leaving one out:
 - **Kind**: core (in `kyubi-core` or `kyubi-socks`) or island (in which
   shell crate).
 - **Versions**: the Verus release, `vstd` pin and Rust toolchain.
+- **Model and effort**: the model ID and effort level that did the work
+  (for example `claude-fable-5-2`, `xhigh`), the harness (Claude Code,
+  Codex, ...), and any switch to another model during the task, such as
+  a cyber-flag rerun or a fallback to another provider. If several
+  models worked on the component, give one line per attempt. Without
+  this field, entries cannot be compared across models, and the
+  experiment cannot say which model reached how far.
 - **Size**: exec lines and proof lines (spec, proof functions,
   invariants and hints together), and their ratio. Count with the same
   method every time and name it.

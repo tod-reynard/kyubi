@@ -3,6 +3,8 @@
 Planned work, by topic. Format and rules are in
 [AGENTS.md](AGENTS.md#todos). Design detail lives in
 [docs/](docs/README.md); entries link to it rather than repeating it.
+The order in which this work is done, grouped into milestones M0 to M6
+with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Decisions waiting on the user
 

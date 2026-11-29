@@ -20,6 +20,8 @@ and no build. What exists:
 | [docs/open-questions.md](docs/open-questions.md) | Every open question, numbered `Q1`, `Q2`, ..., with who can answer it |
 | [docs/research/](docs/research/) | The dated research records the design cites. They are frozen evidence and are not maintained |
 | [TODO.md](TODO.md) | Planned work, in den's TODO format |
+| [docs/milestones.md](docs/milestones.md) | The order of the work: milestones M0 to M6, each with a `/goal`-ready exit condition |
+| [.claude/agents/verus-prover.md](.claude/agents/verus-prover.md) | The subagent for Verus proof work (Fable 5.2 at `xhigh`) |
 | [.agents/skills/](.agents/skills/) | Skills for agents working here (see *Skills*) |
 | `justfile` | `just fmt`, `just check` and the skill-mirror recipes |
 | [LICENSE](LICENSE) | GPL-3.0; kyubi is GPL-3.0-or-later (D21) |
@@ -39,12 +41,14 @@ later, the code's names are built on. Writing "pane" where the glossary
 says "panel", or "profile" for what it calls a "scope", makes the next
 reader guess.
 
-Before planning work that may already be recorded, search `TODO.md` and
-`docs/open-questions.md` for the feature and related terms. Read the
-matching entries and the documents they link. They carry requirements,
-prior decisions and unanswered questions that the request may not
-repeat. The user's current request takes precedence over a recorded
-plan. Say so when it overrides one.
+Before starting implementation work, find its milestone in
+[docs/milestones.md](docs/milestones.md) and check that the questions it
+needs answered are answered. Before planning work that may already be
+recorded, search `TODO.md` and `docs/open-questions.md` for the feature
+and related terms. Read the matching entries and the documents they
+link. They carry requirements, prior decisions and unanswered questions
+that the request may not repeat. The user's current request takes
+precedence over a recorded plan. Say so when it overrides one.
 
 ## Changing the design
 
