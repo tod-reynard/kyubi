@@ -11,7 +11,9 @@ verusfmt. Every config block is **proposed** (no `Cargo.toml` exists
 yet) and was checked against rustfmt 1.11.0 as vendored in
 rust-lang/rust at tag `1.100.0`, verusfmt 0.7.4, and cargo-verus's
 `cli.rs`, `subcommands.rs` and `metadata.rs` at the pinned Verus release
-tag, on 2026-11-28. No formatter was run.
+tag, on 2026-11-28. No formatter was run. The evidence behind these
+rules is the research record
+[rust-formatting-style.md](../../../../docs/research/rust-formatting-style.md).
 
 ## Contents
 

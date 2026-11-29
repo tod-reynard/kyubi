@@ -1,4 +1,4 @@
 interface:
   display_name: "Verus"
-  short_description: "Write, prove and record Verus code in kyubi-core, kyubi-socks and verified islands"
+  short_description: "Write and prove Verus code in kyubi's verified crates"
   default_prompt: "Use $verus to write, prove or debug this change to kyubi-core, kyubi-socks or a verified island, and record the attempt in the verification ledger."

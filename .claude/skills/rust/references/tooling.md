@@ -4,7 +4,8 @@ The local check pipeline, CI and the tools around Cargo. Everything is
 **proposed** and nothing in it runs yet: there is no workspace, and
 installing the toolchain and tools waits on the user (Q3). Versions are
 from the crates.io API and GitHub releases on 2026-11-28; Cargo facts
-from `RELEASES.md` and the Cargo book at 1.100.
+from `RELEASES.md` and the Cargo book at 1.100. The research record is
+[rust-tooling-testing.md](../../../../docs/research/rust-tooling-testing.md).
 
 ## Contents
 

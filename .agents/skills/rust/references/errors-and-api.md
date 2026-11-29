@@ -6,7 +6,9 @@ unchecked, because no workspace exists yet. Sources: std's `Error` and
 `Result::expect` docs at 1.100.1, the Rust API Guidelines (whose naming,
 conversion and error rules still hold; their advice to use `error-chain`
 is dated), the Reference, and Sabrina Jewson's "Modular Errors in Rust"
-(2023), all read 2026-11-28.
+(2023), all read 2026-11-28. The research record is
+[rust-practice.md](../../../../docs/research/rust-practice.md) (sections
+1 to 3).
 
 ## Contents
 

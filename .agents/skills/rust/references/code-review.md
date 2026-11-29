@@ -2,7 +2,9 @@
 
 Two tasks: reviewing a diff (anyone's, your own included), and auditing
 a crate or the workspace. Both run the machines first and read second.
-The commands are planned; none runs until the workspace exists.
+The commands are planned; none runs until the workspace exists. The
+agent-defect checklist and its evidence come from the research record
+[rust-agent-failures.md](../../../../docs/research/rust-agent-failures.md).
 
 ## Contents
 

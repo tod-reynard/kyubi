@@ -7,7 +7,9 @@ fake, while `kyubi-matrix` is tested under `#[tokio::test]` against a
 mock homeserver
 ([architecture.md](../../../../docs/architecture.md#runtimes-and-threads)).
 Tool choices are **proposed**. Versions are from the crates.io API on
-2026-11-28; code sketches are unchecked.
+2026-11-28; code sketches are unchecked. The research record is
+[rust-tooling-testing.md](../../../../docs/research/rust-tooling-testing.md)
+(section 2).
 
 ## Contents
 

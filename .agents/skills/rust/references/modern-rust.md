@@ -4,7 +4,12 @@ What the pinned toolchain offers, what it replaced, and what is still
 not stable. Release facts are from `RELEASES.md` in rust-lang/rust, the
 release announcements on blog.rust-lang.org and the edition guide, read
 on 2026-11-28. Check anything not listed here against `RELEASES.md` or
-`https://doc.rust-lang.org/1.100.0/std/` before using it.
+`https://doc.rust-lang.org/1.100.0/std/` before using it. The research
+records behind this file are
+[rust-language.md](../../../../docs/research/rust-language.md), release
+by release, and
+[rust-practice.md](../../../../docs/research/rust-practice.md) (section
+0, what 1.88 to 1.100 changed in the style).
 
 These idioms apply to the shell crates. Inside `verus!` the Verus subset
 rules

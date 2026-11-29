@@ -99,10 +99,11 @@ the decision records, verification.md or upstream.
 **Iterate** (focused, no `--no-cheating`, which rejects the focus flags)
 
 5. Verify one function:
-   `cargo verus focus -p kyubi-core -- --verify-module layout --verify-function split --expand-errors`.
+   `cargo verus focus -p kyubi-core -- --verify-only-module layout --verify-function split --expand-errors`.
    For `kyubi-socks`, use
    `-p kyubi-socks --manifest-path tor/Cargo.toml` before `--`.
-   `--verify-function` needs `--verify-module` or `--verify-root`.
+   `--verify-function` needs `--verify-only-module` or `--verify-root`,
+   and Verus rejects it alongside `--verify-module`.
 6. Read the whole error output, every note and every `--expand-errors`
    span, before editing.
    [references/debugging-proofs.md](references/debugging-proofs.md) maps

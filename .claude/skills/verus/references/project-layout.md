@@ -415,7 +415,7 @@ After `--`. From [`config.rs`][config-rs]; debugging flags are in
 | `--no-cheating` | Every gate and CI run. Rejects assumptions outside `#[verus::trusted]`, and also rejects the focus flags and `--is-vstd`. It does not reject `#[verifier::external]` or code moved outside `verus!{}` (SKILL.md gotcha 1) |
 | `-V check-api-safety` | Every gate and CI run (marked experimental upstream) |
 | `--expand-errors` | Every iterate run |
-| `--verify-module M`, `--verify-function F` | Iterate runs only, never with `--no-cheating` |
+| `--verify-module M`, `--verify-only-module M`, `--verify-function F` | Iterate runs only, never with `--no-cheating`. `--verify-function` needs one `--verify-only-module` or `--verify-root` and is rejected with `--verify-module` |
 | `--time` | CI, saved as an artifact |
 | `--rlimit` | Never raised (lowered to 1 only with `--profile`); per-function `#[verifier::rlimit(n)]`, `n <= 30` |
 

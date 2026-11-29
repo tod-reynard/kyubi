@@ -147,7 +147,9 @@ source that answers; each later one is weaker.
    `main` only for what is coming.
 5. **The research records** in
    [docs/research/](../../../../docs/research/): frozen evidence from
-   2026-11-28. Check again when the locked version has moved.
+   2026-11-28. Check again when the locked version has moved. For crate
+   choices, start at
+   [rust-libraries.md](../../../../docs/research/rust-libraries.md).
 6. **Documentation servers and web search**, for discovery only. A
    snippet is a lead to read in source, not evidence.
 

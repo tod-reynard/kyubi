@@ -26,17 +26,21 @@ a kyubi crate yet.
 Verify one function, without dependencies and without `--no-cheating`:
 
 ```text
-cargo verus focus -p kyubi-core -- --verify-module layout --verify-function split --expand-errors
+cargo verus focus -p kyubi-core -- --verify-only-module layout --verify-function split --expand-errors
 ```
 
 - `focus` skips re-verifying dependencies, stores its artifacts in
   `target/verus-partial`, and forwards the arguments after `--` to the
   root crates only ([cargo_verus.md][cargo-guide]).
 - `--verify-module` takes a module path such as `layout` or
-  `layout::geometry`. `--verify-function` "matches on unique substring
-  (foo) or wildcards at ends of the argument (*foo, foo*, *foo*)" within
-  the module given by `--verify-module` or `--verify-root`
-  ([config.rs][config]).
+  `layout::geometry` and verifies that module and its descendants.
+  `--verify-only-module` takes the same path but excludes descendants.
+  `--verify-function` "matches on unique substring (foo) or wildcards at
+  ends of the argument (*foo, foo*, *foo*)" within exactly one
+  `--verify-only-module` or `--verify-root`. Verus rejects
+  `--verify-function` together with `--verify-module`; the flag's help
+  text still names `--verify-module`, but the argument check does not
+  accept it ([config.rs][config], read 2026-11-29).
 - `--no-cheating` refuses all four focus flags (`--verify-root`,
   `--verify-module`, `--verify-only-module`, `--verify-function`), so
   every command on this page that uses them is an iterate run, and the
@@ -164,8 +168,9 @@ From [profiling.md][profiling]:
   launches the analysis. The guide "strongly recommend[s]" combining it
   with `--rlimit 1`, so the log stays small.
 - `--profile-all` profiles a function that verifies but slowly; combine
-  it with `--verify-module` and `--verify-function` in an iterate run,
-  without `--no-cheating`.
+  it with one `--verify-only-module` (Verus rejects `--verify-module`
+  here; [config.rs][config], read 2026-11-29) and `--verify-function` in
+  an iterate run, without `--no-cheating`.
 - The report lists each user-level quantifier with its instantiation
   count and a cost that weights instantiations which cause further
   instantiations. The top entry is usually the culprit; a quantifier

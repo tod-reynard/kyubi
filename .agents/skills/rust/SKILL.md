@@ -111,7 +111,8 @@ Cross-cutting tasks load several:
 - `kyubi-matrix` or `kyubi-net`: `async.md`, `security.md`,
   `logging.md`, and the matrix-sdk skill.
 - Code crossing between GPUI and tokio: `async.md`, and the gpui skill
-  with its `references/async-and-tokio.md`.
+  with its
+  [references/async-and-tokio.md](../gpui/references/async-and-tokio.md).
 
 ## Gotchas that apply on every task
 
@@ -225,8 +226,9 @@ Cross-cutting tasks load several:
     to 2021 ([style.md](references/style.md)).
 14. **Never await a tokio future on GPUI's executor.** It compiles and
     panics with "there is no reactor running". The bridge is in the gpui
-    skill's `references/async-and-tokio.md`; views reach accounts only
-    through `AccountHandle`.
+    skill's
+    [references/async-and-tokio.md](../gpui/references/async-and-tokio.md);
+    views reach accounts only through `AccountHandle`.
 15. **Never hold a lock guard, `RefCell` borrow or entered span across
     `.await`,** and do not lock inside a `match` scrutinee, whose
     temporaries live for every arm. The std `Mutex` is the default in

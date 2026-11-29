@@ -7,7 +7,8 @@ for 1.100.0 (`https://clippy.rust-lang.org/rust-1.100.0/index.html`),
 the rustc and rustdoc lint pages at doc.rust-lang.org/1.100.0, and the
 Cargo 0.101.0 source on 2026-11-28. None of it has been run. The first
 `cargo clippy` is the real check, and any entry it rejects is fixed here
-in the same commit.
+in the same commit. The research record is
+[rust-lints.md](../../../../docs/research/rust-lints.md).
 
 ## Contents
 

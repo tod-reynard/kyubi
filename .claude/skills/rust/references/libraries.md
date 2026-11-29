@@ -9,7 +9,10 @@ features is recorded in
 [docs/dependencies.md](../../../../docs/dependencies.md), which wins
 where the two differ. Choices here are **proposed** unless a D-record or
 docs/dependencies.md is cited. Judgements of maintenance that rest only
-on release dates are marked *inferred*.
+on release dates are marked *inferred*. The research records are
+[rust-libraries.md](../../../../docs/research/rust-libraries.md) and
+[rust-practice.md](../../../../docs/research/rust-practice.md) (section
+15).
 
 ## Contents
 
