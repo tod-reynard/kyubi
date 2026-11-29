@@ -31,7 +31,7 @@ document in brackets at the end of an entry is the one that raised it.
   keyring unlock. Confirm the reading.
 - **Q2. Kyubi's licence.** *Answered by the user, 2026-11-29:* GPL is
   acceptable. Kyubi is GPL-3.0-or-later, Zed's GPL crates and the GPL
-  GPUI Matrix clients may be reused, and AGPL code still is not copied.
+  GPUI Matrix clients may be reused, and AGPL code may be reused too.
   Recorded as D21, superseding D3.
 - **Q3. Installing tools on the development machine.** Rust 1.100.0
   (rustup installs it on first use once `rust-toolchain.toml` exists),

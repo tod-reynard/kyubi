@@ -780,9 +780,9 @@ through a stranger, and nothing in the UI would show it.
 
 ### D21. Kyubi is GPL-3.0-or-later; GPL code may be reused (accepted)
 
-Supersedes D3. The owner accepted GPL on 2026-11-29 (Q2). Kyubi is
-licensed GPL-3.0-or-later, the licence of Zed's GPL crates, and the
-repository carries the licence text in `LICENSE`.
+Supersedes D3. The owner accepted GPL, and then AGPL, on 2026-11-29
+(Q2). Kyubi is licensed GPL-3.0-or-later, the licence of Zed's GPL
+crates, and the repository carries the licence text in `LICENSE`.
 
 - Code from GPL-3.0-or-later sources may be copied, adapted or depended
   on, with its copyright and licence notices kept and its origin
@@ -791,10 +791,12 @@ repository carries the licence text in `LICENSE`.
   `workspace` crates, and the GUI Matrix clients theGrid and Huddle.
 - Permissively licensed code (Apache-2.0, MIT, BSD) is used as before,
   with its notices.
-- GPL-2.0-only code is incompatible with GPL-3.0 and is not used.
-- AGPL-3.0 code, such as Rivet, is still not copied. GPLv3 section 13
-  allows combining it, but the combined work would carry AGPL's network
-  clause for those parts, and that needs its own decision.
+- AGPL-3.0 code, such as the GPUI Matrix client Rivet, may also be
+  reused (owner, 2026-11-29). GPLv3 section 13 allows the combination.
+  Parts adapted from AGPL sources keep their AGPL notices, and AGPL's
+  network clause covers them. For a desktop client used locally that
+  clause rarely applies, but the origin record makes it traceable.
+- GPL-2.0-only code cannot be combined with GPL-3.0 and is not used.
 - `deny.toml`'s licence allow-list follows this record
   ([dependencies.md](dependencies.md)).
 

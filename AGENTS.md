@@ -103,8 +103,9 @@ code that enforces them exists. Each one links to its record.
 - **Licence** ([D21](docs/architecture.md#decision-records)). Kyubi is
   GPL-3.0-or-later. GPL-3.0-or-later and permissive code may be reused:
   keep its copyright and licence notices, and record where it came from
-  (crate, commit, path) in a comment at the top of what you adapt. Never
-  copy AGPL code (Rivet) or GPL-2.0-only code.
+  (crate, commit, path) in a comment at the top of what you adapt. AGPL
+  code (Rivet) may be reused the same way and keeps its AGPL notice.
+  Never use GPL-2.0-only code.
 - **Logs are read by outline**
   ([D22](docs/architecture.md#decision-records)). Debug from
   `kyubi logs`, which shows event names and field names and types, never
