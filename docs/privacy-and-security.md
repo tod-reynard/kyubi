@@ -1463,9 +1463,9 @@ is open.
 | 38 | Cross-verification: upload of the user-signing signature over the other account's master key (`UserIdentity::verify`, `/keys/signatures/upload`), once in each direction | the verifying account's homeserver | TCP | To that homeserver, which stores it: a lasting record that one account vouches for the other. Other users cannot see user-signing signatures ([spec v1.19, cross-signing](https://spec.matrix.org/v1.19/client-server-api/#cross-signing)) | account slot | account slot | proxy | direct | off, as row 37 | P |
 | 39 | Server-side key backup upload of sessions a key share copied into the target account (Route 2), and possibly of sessions an MSC4268 bundle delivered (not checked) | the target account's homeserver | TCP | To B's homeserver, in clear: the room ID and session ID of every shared session, with `first_message_index`, `forwarded_count` and `is_verified`; only `session_data` is encrypted. So B's homeserver learns that B holds keys for events sent before B could have received them through any visible channel, and an operator who also sees A's backup can match the two ([Q9](open-questions.md#settled-by-a-test-or-prototype)) | account slot | account slot | proxy | direct | whenever B has backups enabled and a share ran: `import_room_keys` triggers the upload, and the public API cannot suppress it (read from matrix-sdk 0.20.0 source, untested). Key sharing is off by default (D12), and each room's bulk share waits for the [bulk-share delay](#isolation-between-accounts-over-tor) | D12 (proposed), [Q9](open-questions.md#settled-by-a-test-or-prototype) |
 
-**Rows 31 to 39 link two local accounts.** Every request in them goes to
-the sending account's own homeserver, so under D16 each needs only its
-inventory row and not the third-party review; no third party is
+**Rows 31 to 39 can link two local accounts.** Every request in them
+goes to the sending account's own homeserver, so under D16 each needs
+only its inventory row and not the third-party review; no third party is
 contacted. The rows exist so that the linkage is written down where the
 egress decision's routes are, and each request takes the account's route
 like row 1. Route 1 stays on by default: matrix-sdk 0.20.0's
@@ -1473,10 +1473,13 @@ like row 1. Route 1 stays on by default: matrix-sdk 0.20.0's
 `mod.rs` L181, checked on 2026-11-29), and D12 keeps that default. The
 order of the requests in rows 31 to 35 is that of `share_room_history`
 in the same release (`shared_room_history.rs` L71 to L127, checked on
-2026-11-29). An invite always publishes the link between the two user
-IDs in room state, and the invite dialog says so when the invitee is
-another local account. Cross-verification and key sharing stay off until
-the user opts in for the pair.
+2026-11-29), and row 36 follows `maybe_accept_key_bundle` in the same
+file (L218 to L270, checked on 2026-11-29). Rows 31 to 36 run on every
+invite; they link two local accounts only when the invitee is one. An
+invite always publishes the link between the two user IDs in room state,
+and the invite dialog says so when the invitee is another local account.
+Cross-verification and key sharing stay off until the user opts in for
+the pair.
 
 Recall (row 25) honours the capture-exclusion flag. Microsoft's
 *Manage Recall* page says that with `WDA_EXCLUDEFROMCAPTURE` "the window
@@ -1538,13 +1541,13 @@ Items 1 to 5 are D16's requirements (**decided**). The rest extend them
 (**proposed**), from
 [research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#third-party-egress-review-checklist).
 
-The review, and item 1 with it, binds third-party paths: a feature that
-contacts a host other than the account's own homeserver. A path to the
-account's own homeserver needs only its inventory row (D16), and what it
-sends still follows [Metadata in content](#metadata-in-content). Such a
-path may be on by default. MSC4268 history sharing on invite (rows 31 to
-36) is one: it stays on, as the SDK default that D12 keeps, although it
-sends key material on an invite.
+Item 1 (off by default) binds third-party paths: a feature that contacts
+a host other than the account's own homeserver. A path to the account's
+own homeserver needs only its inventory row (D16), so it may be on by
+default, and new content or metadata it sends is still reviewed against
+[Metadata in content](#metadata-in-content) (item 13). MSC4268 history
+sharing on invite (rows 31 to 36) is one: it stays on, as the SDK
+default that D12 keeps, although it sends key material on an invite.
 
 1. **Off by default.** The feature's flag defaults to off. Its merge
    kind is `tighten-only`, so an
@@ -2285,7 +2288,11 @@ read by outline without seeing their values.
   full list of names with the field names each carries, so a rename or a
   removal shows up in review. Field names are compile-time constants in
   tracing's metadata. Neither event names nor field names carry data,
-  which is what makes them safe to show.
+  which is what makes them safe to show. The pinned list covers kyubi's
+  own events, including the one that wraps the helper's stderr lines.
+  Events from matrix-sdk and other dependencies pass through the same
+  layer and the same redactor, but their names are whatever the
+  dependency gives them.
 - **Where records go.** By default only into an in-memory ring buffer of
   a fixed number of records, shown in the log view. The automation
   endpoint's log tool tails the same buffer (D19, inventory row 30).
@@ -2597,10 +2604,12 @@ a guarantee above.
       OS fields are replaced ([Calls](#calls)). libwebrtc's media
       sockets and TURN lookups stay outside `kyubi-net`, so no calls
       module merges before a record grants that exception.
-- [ ] Every new path off the machine passes the
-      [third-party egress review](#third-party-egress-review) and adds
-      its row to the [egress inventory](#the-inventory) before merge
-      (D16). A request that skips the egress decision is a bug.
+- [ ] Every new path off the machine adds its row to the
+      [egress inventory](#the-inventory) before merge (D16). A path that
+      contacts a host other than the account's own homeserver also
+      passes the
+      [third-party egress review](#third-party-egress-review). A request
+      that skips the egress decision is a bug.
 - [ ] Tor and proxy clients call `tls_certs_only` with local roots. The
       platform verifier lets the OS fetch revocation data outside the
       proxy (Q76).
