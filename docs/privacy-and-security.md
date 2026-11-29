@@ -29,7 +29,9 @@ specification was read. "Verified" keeps its glossary meaning: proved by
 Verus.
 
 Setting keys in this document are **provisional**. They use the
-`privacy.`, `network.` and `notifications.` prefixes and must match
+`privacy.`, `network.`, `notifications.` and `features.` prefixes (a
+feature module's flag is `features.<id>`, and its other keys start with
+`<id>.`) and must match
 [configuration.md](configuration.md#initial-registry-outline)'s registry
 outline. They become final when the registry is written as code. Scope
 names, merge kinds, safety orders and untrusted layers are the
@@ -307,12 +309,14 @@ Registry fields per account (provisional names): `network.policy`,
 `network.tor.external_socks` (for `tor-external`) and
 `network.proxy.url` (for `proxy`).
 
-**No implicit proxy settings (proposed).** kyubi never reads the OS's or
-the environment's proxy settings on its own. By default reqwest adds a
-matcher that reads `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` (and,
-with its `system-proxy` feature, the OS settings) unless the builder
-sets an explicit proxy or calls `no_proxy()`. matrix-sdk's own
-`HttpSettings::make_client` never calls `no_proxy()` (checked in
+**No implicit proxy settings (decided,
+[D20](architecture.md#decision-records)).** kyubi never takes a proxy,
+resolver or route from the OS or the environment without being told to.
+By default reqwest adds a matcher that reads `HTTP_PROXY`, `HTTPS_PROXY`
+and `ALL_PROXY` (and, with its `system-proxy` feature, the OS settings)
+unless the builder sets an explicit proxy or calls `no_proxy()`.
+matrix-sdk's own `HttpSettings::make_client` never calls `no_proxy()`
+(checked in
 [reqwest 0.13.5 source](https://docs.rs/crate/reqwest/0.13.5/source/src/async_impl/client.rs),
 lines 417 and 1423-1440;
 [research/tor-privacy.md](research/tor-privacy.md#28-other-ways-to-route-through-tor)).
@@ -325,10 +329,10 @@ So:
   `.no_proxy()`. A variable set by some other program must not silently
   route a "Direct" account through a proxy the UI does not show.
 - reqwest's `system-proxy` feature stays off, and cargo-deny bans it
-  ([dependencies.md](dependencies.md)). A later "use the OS proxy"
-  option would read the OS setting in kyubi's own code, show the result
-  to the user, and pass it to reqwest as an explicit `Proxy::all`. It is
-  not in the first release.
+  ([dependencies.md](dependencies.md)). These three rules are D20's. A
+  later "use the OS proxy" option would read the OS setting in kyubi's
+  own code, show the result to the user, and pass it to reqwest as an
+  explicit `Proxy::all`. It is not in the first release.
 
 **Proxy URLs are restricted (proposed).** `tor-external` accepts only
 `socks5h`. `proxy` accepts `http`, `https` and `socks5h`. `socks5` and
@@ -375,7 +379,11 @@ session it just obtained, and the throwaway slot is removed with
 `remove_client` (**proposed**). The throwaway slot and the isolated
 slots ([The egress decision](#the-egress-decision)) are registered with
 `add_client` like an account's slot, each with its own random
-credentials, so protocol version 1 needs no extra field for them.
+credentials. An isolated slot also carries the `per_destination` flag
+([Messages](#the-kyubi-tor-helper)), so the helper pins it to one
+destination host. The throwaway slot does not: one onboarding attempt
+legitimately reaches the server name's domain, the host it delegates to
+and the OAuth issuer.
 
 **In the core.** Which policies an account may have, and whether it may
 start, is one `kyubi-core` function. Its inputs are plain data: the
@@ -625,13 +633,21 @@ each affected account. A `blocked` reason links to the bridge settings
 | Direction | Message | Meaning |
 |---|---|---|
 | GUI to helper | `configure {bridges, transports}` | Sent before the first `add_client`. Applied with `TorClient::reconfigure` if sent again |
-| GUI to helper | `add_client {slot, user, pass}` | Creates one `isolated_client()` and maps the credentials to it |
+| GUI to helper | `add_client {slot, user, pass, per_destination}` | Creates one `isolated_client()` and maps the credentials to it. `per_destination` is `true` only for an isolated slot: the helper then pins the slot to the host named by its first `CONNECT` and refuses a `CONNECT` to any other host ([The SOCKS5 subset](#the-socks5-subset)). It is `false` for account slots and the throwaway slot |
 | GUI to helper | `remove_client {slot}` | Drops the mapping. Open streams of that slot are closed |
 | GUI to helper | `dormant {mode: "soft" or "normal"}` | Calls `TorClient::set_dormant` |
 | GUI to helper | `shutdown`, or EOF on stdin | Exit cleanly. EOF covers a crashed GUI, so no helper is left orphaned |
 | helper to GUI | `listening {port, protocol}` | Ready to accept SOCKS connections |
 | helper to GUI | `bootstrap {frac, ready, blocked, text}` | Bootstrap progress |
 | helper to GUI | `error {kind, text}` | A recoverable error, for example a pluggable transport that will not start |
+
+The `per_destination` pin is a second barrier behind the redirect rule
+that refuses a hop to another host on an isolated slot
+([Redirects](#the-one-http-client-constructor)). If a bug in `kyubi-net`
+sent a second host's request on an isolated slot's client, the helper
+would still keep it off that slot's circuit. Under `tor-external` the
+flag has no carrier, because the user's Tor speaks plain SOCKS5, so the
+redirect rule is the only barrier there (**proposed**).
 
 <a id="restart"></a>**Restart.** The helper can die: a panic, or arti's
 own `exit(1)` when the consensus marks its version obsolete (arti issue
@@ -658,7 +674,16 @@ when stdout reaches EOF or the child exits.
 6. After five exits within ten minutes, the supervisor stops retrying.
    It shows the exit status and a "Restart Tor" action. Repeated exit
    code 1 soon after bootstrap is reported as "this kyubi's Tor
-   component may be out of date".
+   component may be out of date". "Soon after bootstrap" is the constant
+   `HELPER_OUTDATED_WINDOW_SECS = 120` (**proposed**): the message is
+   shown when every exit in the run that made the supervisor give up had
+   code 1 and came either before that helper instance's first `ready`
+   bootstrap event or at most 120 s after it. The reason is that arti
+   learns its version is obsolete from a consensus, and the first
+   consensus arrives during bootstrap (inferred from arti issue #1932,
+   not checked in arti's source); 120 s also covers a consensus that
+   completes just after `ready`. A crash hours into a session is not
+   reported as an outdated component.
 
 The decisions in these steps are `kyubi-core`'s, not the supervisor's
 (D15): the next backoff delay, when to give up, whether to rebuild the
@@ -708,6 +733,7 @@ credentials to slots. `kyubi-tor` does the I/O around it. **Proposed.**
 | Subnegotiation | `VER = 1`, `ULEN` 1-255, `UNAME`, `PLEN` 1-255, `PASSWD` | |
 | Credential check | The pair matches a registered slot. Comparison is constant time against every registered pair | `STATUS` non-zero and close, as RFC 1929 requires |
 | Request | `VER = 5`, `CMD = X'01'` (CONNECT), `RSV = 0`; `ATYP` `X'03'` (domain name), `X'01'` (IPv4) or `X'04'` (IPv6) | Reply `X'07'` (command not supported) for BIND and UDP ASSOCIATE, `X'08'` (address type not supported) otherwise |
+| Destination pin | Only for a slot registered with `per_destination: true`: the first accepted request's host (the domain name, or the IP literal) becomes the slot's pinned host, and every later request must name the same host | Reply `X'02'` (connection not allowed by ruleset) and close |
 | Connect | `connect_with_prefs((host, port), &prefs)` on the slot's isolated client, then `tokio::io::copy_bidirectional`, flushing arti's buffered writes | Reply `X'04'` (host unreachable) or `X'01'` (general failure) |
 
 Each phase has a read deadline of 10 s and a connection cap per slot
@@ -717,8 +743,11 @@ Properties to prove, stated fully in [verification.md](verification.md):
 the parser never reads past a declared length or the input buffer; a
 connection is produced only for a pair present in the credential map;
 and the only commands that can produce one are CONNECT with the three
-address types above. `tor-socksproto` is not used: it is arti's least
-stable layer, and the subset is small enough to prove.
+address types above. The destination pin adds a fourth property,
+proposed here and not yet in verification.md: a per-destination slot
+never produces a connection to a host other than its pinned one.
+`tor-socksproto` is not used: it is arti's least stable layer, and the
+subset is small enough to prove.
 
 ### Isolation between accounts over Tor
 
@@ -746,9 +775,11 @@ stable layer, and the subset is small enough to prove.
   says so. D6 states the rule without that condition.
 - One-off destinations, such as client-side URL preview fetches if they
   are ever enabled, use an **isolated slot** per (account, destination
-  host), never an account's slot (**proposed**). Each isolated slot is
-  its own reqwest client with its own random SOCKS credentials,
-  registered with the helper by `add_client` under `tor` and passed to
+  host), never an account's slot. That each third-party destination gets
+  its own isolation is decided by D16; the slot mechanism is
+  **proposed**. Each isolated slot is its own reqwest client with its
+  own random SOCKS credentials, registered with the helper by
+  `add_client` with `per_destination: true` under `tor` and passed to
   the user's Tor under `tor-external`. Separate credentials give
   separate circuits under both policies, and a separate client shares no
   connection pool or TLS session ticket with the account or with another
@@ -775,6 +806,21 @@ stable layer, and the subset is small enough to prove.
   [Q72](open-questions.md#settled-by-a-test-or-prototype). Verus can
   check how each delay is computed from its seed and bound; that the
   seeds are independent is the shell's job and is tested, not verified.
+- **Bulk-share delay (proposed).** Turning key sharing on for a pair
+  starts one bulk share per room
+  ([accounts-and-crypto.md](accounts-and-crypto.md#when-shares-run)).
+  Each room's share waits
+  `delay_in(seed, BULK_SHARE_DELAY_MIN_SECS, BULK_SHARE_DELAY_MAX_SECS)`
+  seconds, with `BULK_SHARE_DELAY_MIN_SECS = 60` and
+  `BULK_SHARE_DELAY_MAX_SECS = 1800`, and a fresh seed per room. These
+  are the bounds property TM-8 in [verification.md](verification.md)
+  checks. The target's backup upload follows each import (row 39), so
+  the delay decides when B's homeserver sees new session IDs. Thirty
+  minutes spreads a share of many rooms over a period much longer than
+  the moment the user was active in either account, and independent
+  draws keep the rooms' uploads from arriving as one burst. The bound is
+  longer than the 5 to 60 second window for shares triggered by
+  decryption failures, because a bulk share has no user waiting on it.
 
 ### DNS
 
@@ -1196,12 +1242,17 @@ no setting to turn them on. Crash reports stay local
 
 **Integration managers and widgets (fixed).** Never loaded. There is no
 widget or integration-manager module in the first release, so no setting
-exists. A future module would add `privacy.widgets.enabled` and
-`privacy.integration_manager.url`, default off. Widget state in a room
-renders as a notice that names the widget type and loads nothing. An
-integration manager receives an OpenID token and so learns the MXID, and
-a widget or Element Call runs in a webview with its own network stack,
-DNS, WebRTC, cookies and fingerprint
+exists. A future module follows the `features.<id>` convention
+([configuration.md](configuration.md#initial-registry-outline)): the
+flags `features.widgets` and `features.integration_manager`, each
+default `false`, `tighten-only` and tagged `third-party`, and the
+module's own keys under its prefix, such as `integration_manager.url`
+(default none). Both modules would reach third parties, so both pass the
+[third-party egress review](#third-party-egress-review) first. Widget
+state in a room renders as a notice that names the widget type and loads
+nothing. An integration manager receives an OpenID token and so learns
+the MXID, and a widget or Element Call runs in a webview with its own
+network stack, DNS, WebRTC, cookies and fingerprint
 ([research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#6-integration-managers-widgets-webviews),
 inferred there). kyubi embeds no webview.
 
@@ -1267,9 +1318,11 @@ unless another source is linked.
 ### The egress decision
 
 Every connection that goes through a `kyubi-net` client is covered by
-one `kyubi-core` function (module name proposed: `kyubi-core::egress`).
-The shell converts the request into plain data, calls the function and
-carries out its answer. It never routes on its own judgement.
+one `kyubi-core` function in `kyubi-core::egress`, whose answer is an
+`EgressPermit` that `kyubi-net` requires to build or use a client (D16,
+**decided**). The shell converts the request into plain data, calls the
+function and carries out its answer. It never routes on its own
+judgement.
 
 **Where it is asked (proposed).** matrix-sdk calls reqwest directly, so
 `kyubi-net` never sees matrix-sdk's individual requests. The decision is
@@ -1308,15 +1361,16 @@ helper's connections to the Tor network follow D5 and D6. The OS's are
 either prevented by not delegating to it or out of scope.
 
 - **Inputs** (D16): the account's network policy, the destination class,
-  the transport (TCP or UDP), and the settings in force for the context.
-  Two more inputs are proposed: whether the request follows an explicit
-  user action, and whether the account exists yet (onboarding discovery
-  and login).
+  the transport (TCP or UDP), the settings in force for the context, and
+  the stage: onboarding before an account exists (discovery and login),
+  or a running account. One more input is proposed: whether the request
+  follows an explicit user action.
 
 - **Destination classes** (D16): the account's homeserver; another
   homeserver reached through it; a third party; the operating system.
 
-- **Answer** (proposed): refuse, or one route:
+- **Answer**: refuse, or an `EgressPermit` (D16) for one route. The
+  routes are proposed:
   - *account slot*: the account's own SOCKS credentials, under `tor` and
     `tor-external`;
   - *isolated slot*: a reqwest client and random SOCKS credentials of
@@ -1329,11 +1383,12 @@ either prevented by not delegating to it or out of scope.
   - *proxy*: the user's proxy, for `proxy` accounts;
   - *direct*: no proxy, for `direct` accounts.
 
-  A route is returned as a capability token (D15). `kyubi-net` needs one
-  to build a client with that route, and one per request or hop at the
-  other two points, so no client, feature request or redirect can
-  connect without asking. For matrix-sdk traffic the token gates
-  building the client, not each connection the client then opens.
+  The `EgressPermit` is a capability token in D15's sense: the shell
+  cannot forge one. `kyubi-net` needs one to build a client with that
+  route, and one per request or hop at the other two points, so no
+  client, feature request or redirect can connect without asking. For
+  matrix-sdk traffic the token gates building the client, not each
+  connection the client then opens.
 
 Properties Verus proves:
 
@@ -1343,13 +1398,15 @@ Properties Verus proves:
 3. No third-party destination is reached unless its setting is on for
    that context (D16, **decided**).
 4. Under `tor` and `tor-external`, a third-party destination always gets
-   an isolated slot, never the account slot (**proposed**).
+   an isolated slot, never the account slot. D16 requires the isolation;
+   proving it of the function is **proposed**.
 5. A third-party destination is refused unless the request follows an
    explicit user action (**proposed**; see
    [the review](#third-party-egress-review), item 9).
 6. No request is answered before the account has a network policy: the
    policy is a required input, not an optional one, so onboarding cannot
-   ask before the user has chosen (**proposed**).
+   ask before the user has chosen, and an onboarding-stage request gets
+   only the throwaway slot, proxy or direct route (**proposed**).
 7. A redirect hop from `https` to `http` is refused unless the next host
    ends in `.onion`, and an isolated slot never follows a hop to another
    host (**proposed**).
@@ -1395,7 +1452,31 @@ is open.
 | 27 | A saved file processed by the OS or opened by another program: Explorer parsing a file's contents or icon, antivirus cloud lookups and sample submission (Microsoft Defender; inferred), a document that fetches remote content when opened (inferred) | the operating system, or another program contacting a third party | outside kyubi | The real address and the file, to whoever the file or the scanner contacts. On Windows, files such as `.library-ms` or `.url` with a UNC path can make Explorer authenticate to an attacker's SMB host over NTLM without being opened (CVE-2025-24054, patched; search snippets only) | outside kyubi; names sanitized, and opening warns that the program runs outside Tor | same | same | outside kyubi; names sanitized | names sanitized on save ([Saved files](#saved-files)) | P |
 | 28 | Data directories copied off the machine (inferred): Windows roaming profiles, backups (File History, Time Machine), folders synced to a cloud | the operating system or another program | outside kyubi | Whatever the copied files show at rest ([What value-level encryption leaves visible](#what-value-level-encryption-leaves-visible)): homeserver names in `accounts.json`, room IDs in settings files, arti state, encrypted stores. With `directories` 6.0.0, `ProjectDirs::data_dir` and `config_dir` are under the roaming AppData folder on Windows | same for every policy | same | same | same | `<data>` on Windows uses `data_local_dir`, which does not roam; `<config>` roams ([Saved files](#saved-files)). Keyring entries use `Local` persistence, so Credential Manager does not roam them ([Store encryption and the keyring](#store-encryption-and-the-keyring)) | P |
 | 29 | Requests the homeserver makes to other servers on the user's behalf: joining over `via` servers a link chose, room previews and `/hierarchy` of remote rooms, remote room directories, remote profile and key queries | another homeserver reached through the account's homeserver | TCP, server to server | The account's homeserver and the time, to the remote server; a link's author can choose `via` servers to learn when it was followed | account slot | account slot | proxy | direct | joins, previews and directory browsing only on the user's action; key and profile queries as the protocol needs them | P |
-| 30 | The automation endpoint (development builds only) | a local process, then possibly the agent's model provider | local socket | What the endpoint returns, redacted by default: identifiers become aliases | same for every policy | same | same | same | compiled out of release builds; off unless `KYUBI_AUTOMATION=1` on an isolated root | D19 (proposed) |
+| 30 | The automation endpoint (development builds only): actions, view models, the semantic snapshot, the redacted log, screenshots ([D19](architecture.md#decision-records)) | a local process (the agent's MCP bridge), which may pass what it reads to the agent's model provider, a third party outside kyubi | a listening local socket opened by `kyubi-automation`, not `kyubi-net`: a named pipe admitting only the current user on Windows, a Unix socket in a `0700` directory elsewhere, `127.0.0.1` only where neither is possible. It is the one exception to fail-closed rule 5, limited to builds with the `automation` feature | What the endpoint returns, redacted by default: identifiers become automation aliases and text is redacted. Unredacted text and screenshots only when every account in the session is on the local test homeserver. Log values follow D22: names and types, values only by name with permission ([Logs](#logs-and-the-verified-redactor)) | same for every policy | same | same | same | compiled out of release builds (the crate fails to compile without `debug_assertions`); off unless `KYUBI_AUTOMATION=1` on an isolated root; every connection presents the token from the owner-only discovery file | D19 (proposed) |
+| 31 | Key share Route 1 (MSC4268), step 3: the inviter downloads its backed-up keys for the room (`download_room_keys_for_room`) unless it already has ([accounts-and-crypto.md](accounts-and-crypto.md#route-1-msc4268-history-sharing-on-invite)) | the inviting account's homeserver | TCP | To A's homeserver: that A fetches every backed-up key for the room just before an invite. Part of row 1, listed because it starts a share | account slot | account slot | proxy | direct | on, on every invite kyubi sends to any user, when A has a cross-signing identity and the room's current history visibility is neither `joined` nor `invited`: the SDK default, kept by D12 (below) | D12 (proposed) |
+| 32 | Route 1, step 5: upload of the encrypted key bundle to the inviter's media repository (`upload_encrypted_file`) | the inviting account's homeserver | TCP | To A's homeserver: an encrypted file of the bundle's size, uploaded just before an invite. The stored file is a record that outlives the share | account slot | account slot | proxy | direct | as row 31, when the bundle is not empty | D12 (proposed) |
+| 33 | Route 1, step 6: key query for the invitee's devices (`/keys/query`) | the inviting account's homeserver, which queries the invitee's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that A wants the invitee's device keys at the moment of the invite. When the invitee is another local account and the invite request then fails, rows 33 to 35 are the only link, and only the two homeservers see it | account slot | account slot | proxy | direct | as row 32 | D12 (proposed) |
+| 34 | Route 1, step 6: one-time-key claim for the invitee's devices (`/keys/claim`) | as row 33 (federation inferred) | TCP | To both homeservers: that A opens Olm sessions with the invitee's devices | account slot | account slot | proxy | direct | as row 32 | D12 (proposed) |
+| 35 | Route 1, step 6: the Olm-encrypted to-device message carrying the bundle's file pointer to the invitee's devices (`/sendToDevice`), sent before the invite request | the inviting account's homeserver, which delivers it to the invitee's homeserver over federation (inferred) | TCP | To both homeservers: a to-device message from A to the invitee's devices, its size and time. The content is encrypted | account slot | account slot | proxy | direct | as row 32 | D12 (proposed) |
+| 36 | Route 1, accepting side: after joining, the invitee queries the inviter's keys (`/keys/query`) and downloads the bundle through authenticated media (`maybe_accept_key_bundle`) | the invitee's homeserver, which reaches the inviter's homeserver over federation for the query and the media fetch (inferred) | TCP | To B's homeserver, and through federation to A's: that B accepted a bundle from A, and which upload B fetched | the invitee's account slot | the invitee's account slot | proxy | direct | on, when a bundle from the inviter arrived and the acceptance conditions in [accounts-and-crypto.md](accounts-and-crypto.md#route-1-msc4268-history-sharing-on-invite) hold | D12 (proposed) |
+| 37 | Cross-verification of two local accounts: key query for the other account (`request_user_identity`, `/keys/query`), once in each direction ([accounts-and-crypto.md](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)) | the verifying account's homeserver, which queries the other account's homeserver over federation when they differ (inferred) | TCP | To the verifying account's homeserver: that it wants the other account's identity now. The second direction tells the other homeserver the same about the first | account slot | account slot | proxy | direct | off: `accounts.cross_verify` is empty by default, a pair with a Tor account needs a second confirmation, and the second direction runs after an independent random delay (D11) | P |
+| 38 | Cross-verification: upload of the user-signing signature over the other account's master key (`UserIdentity::verify`, `/keys/signatures/upload`), once in each direction | the verifying account's homeserver | TCP | To that homeserver, which stores it: a lasting record that one account vouches for the other. Other users cannot see user-signing signatures ([spec v1.19, cross-signing](https://spec.matrix.org/v1.19/client-server-api/#cross-signing)) | account slot | account slot | proxy | direct | off, as row 37 | P |
+| 39 | Server-side key backup upload of sessions a key share copied into the target account (Route 2), and possibly of sessions an MSC4268 bundle delivered (not checked) | the target account's homeserver | TCP | To B's homeserver, in clear: the room ID and session ID of every shared session, with `first_message_index`, `forwarded_count` and `is_verified`; only `session_data` is encrypted. So B's homeserver learns that B holds keys for events sent before B could have received them through any visible channel, and an operator who also sees A's backup can match the two ([Q9](open-questions.md#settled-by-a-test-or-prototype)) | account slot | account slot | proxy | direct | whenever B has backups enabled and a share ran: `import_room_keys` triggers the upload, and the public API cannot suppress it (read from matrix-sdk 0.20.0 source, untested). Key sharing is off by default (D12), and each room's bulk share waits for the [bulk-share delay](#isolation-between-accounts-over-tor) | D12 (proposed), [Q9](open-questions.md#settled-by-a-test-or-prototype) |
+
+**Rows 31 to 39 link two local accounts.** Every request in them goes to
+the sending account's own homeserver, so under D16 each needs only its
+inventory row and not the third-party review; no third party is
+contacted. The rows exist so that the linkage is written down where the
+egress decision's routes are, and each request takes the account's route
+like row 1. Route 1 stays on by default: matrix-sdk 0.20.0's
+`ClientBuilder` sets `enable_share_history_on_invite: true` (builder
+`mod.rs` L181, checked on 2026-11-29), and D12 keeps that default. The
+order of the requests in rows 31 to 35 is that of `share_room_history`
+in the same release (`shared_room_history.rs` L71 to L127, checked on
+2026-11-29). An invite always publishes the link between the two user
+IDs in room state, and the invite dialog says so when the invitee is
+another local account. Cross-verification and key sharing stay off until
+the user opts in for the pair.
 
 Recall (row 25) honours the capture-exclusion flag. Microsoft's
 *Manage Recall* page says that with `WDA_EXCLUDEFROMCAPTURE` "the window
@@ -1456,6 +1537,14 @@ the pull request, and the answers become the feature's inventory row.
 Items 1 to 5 are D16's requirements (**decided**). The rest extend them
 (**proposed**), from
 [research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#third-party-egress-review-checklist).
+
+The review, and item 1 with it, binds third-party paths: a feature that
+contacts a host other than the account's own homeserver. A path to the
+account's own homeserver needs only its inventory row (D16), and what it
+sends still follows [Metadata in content](#metadata-in-content). Such a
+path may be on by default. MSC4268 history sharing on invite (rows 31 to
+36) is one: it stays on, as the SDK default that D12 keeps, although it
+sends key material on an invite.
 
 1. **Off by default.** The feature's flag defaults to off. Its merge
    kind is `tighten-only`, so an
@@ -1522,17 +1611,17 @@ Items 1 to 5 are D16's requirements (**decided**). The rest extend them
     feature, and a test fails if any UDP socket opens under a Tor
     policy.
 
-D16 says that over Tor "each request gets its own isolation token". This
-document proposes isolation per destination host instead, as the
-[Tor isolation rules](#isolation-between-accounts-over-tor) describe.
-What per-destination isolation gives up is that one host can link an
-account's requests to it while the slot lives, through the shared
-circuit, connection pool and TLS session tickets. Separating those would
-take a fresh client and circuit per request, and arti's docs warn that
-isolating every stream costs and adds no privacy. D16 is accepted, so
-the per-destination reading is **proposed** until a record supersedes
-D16's wording. No feature that needs an isolated slot is in the first
-release, so nothing depends on the difference yet.
+D16 says that over Tor "each third-party destination gets its own
+isolation token" (**decided**). The
+[Tor isolation rules](#isolation-between-accounts-over-tor) carry it out
+with one isolated slot per (account, destination host), and the helper's
+`per_destination` pin keeps each slot to its host. What per-destination
+isolation gives up is that one host can link an account's requests to it
+while the slot lives, through the shared circuit, connection pool and
+TLS session tickets. Separating those would take a fresh client and
+circuit per request, and arti's docs warn that isolating every stream
+costs and adds no privacy. No feature that needs an isolated slot is in
+the first release.
 
 ## Fingerprinting
 
@@ -1995,9 +2084,9 @@ everything below, and nothing on this list is shared between accounts
 | Stores | Its own matrix-sdk store directory and cache path, opened with `sqlite_store_with_config_and_cache_path` (D4) |
 | Keys | Its own random store key, and its session in the keyring under its `acct-id` (D14) |
 | Media | Its own cache under `<data>/accounts/<acct-id>/media/`, and its own GPUI `ImageCache` entity. Cache keys are (account, mxc). No image is shared across accounts, even when two accounts see the same `mxc://` URI |
-| Logs | A tracing span field carrying the `acct-id`. Log files, if enabled, are separate per account |
+| Logs | A per-account tracing span keyed by `acct-id`, whose fields appear in every JSON Lines record inside it (D22). Log files, if enabled, are separate per account |
 | Timing | An independent random start delay; receipts and typing only from the focused account; no fan-out (D11, proposed) |
-| Keys between accounts | Off by default and local only, never over Matrix. With matrix-sdk 0.20 the copy goes through an encrypted export file in an owner-only directory, deleted after import (D12, [Q15](open-questions.md#waiting-on-upstream); [accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)). Imported sessions are uploaded to the target account's server-side backup whenever its backups are enabled, so its homeserver learns session IDs the source's homeserver also holds. That was read from source and is untested; how to suppress it is [Q9](open-questions.md#settled-by-a-test-or-prototype) |
+| Keys between accounts | Off by default and local only, never over Matrix. With matrix-sdk 0.20 the copy goes through an encrypted export file in an owner-only directory, deleted after import (D12, [Q15](open-questions.md#waiting-on-upstream); [accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)). Imported sessions are uploaded to the target account's server-side backup whenever its backups are enabled, so its homeserver learns session IDs the source's homeserver also holds (inventory row 39). That was read from source and is untested; how to suppress it is [Q9](open-questions.md#settled-by-a-test-or-prototype) |
 | Sending | The composer header always shows which account sends ([architecture.md](architecture.md#data-flow)), so a message is not sent from the wrong identity |
 
 ## At rest
@@ -2172,17 +2261,62 @@ kyubi does not lock memory pages in the first release.
 
 ### Logs and the verified redactor
 
-- Logging goes through `tracing`. kyubi installs one formatting layer,
-  and every message and field passes through `kyubi-core`'s log redactor
-  before it is shown or written. The helper's stderr goes through the
-  same redactor. arti already uses `safelog`.
-- By default logs live only in an in-memory ring buffer shown in the log
-  view. `privacy.logs.to_file` (application scope, default `false`)
-  writes them to `<cache>/logs/`, one file per `acct-id` plus one for
-  the application.
-- `privacy.logs.redact` (application scope, default `true`) can be
-  turned off for a debugging session. While it is off, the UI shows a
-  persistent banner.
+Logs follow [D22](architecture.md#decision-records) (**proposed**):
+structured records, redacted before they are stored, that an agent can
+read by outline without seeing their values.
+
+- **Records.** Every log record is a `tracing` event recorded inside
+  per-account spans keyed by `acct-id`. kyubi installs one layer of its
+  own that serializes each event as one line of JSON (JSON Lines) with
+  these members: the time (UTC), the level, the target (the module
+  path), the event name, the fields of the spans the event is in, and
+  the event's own fields. Every string value, in span fields and event
+  fields alike, passes through `kyubi-core`'s redactor (below) before
+  the record is serialized, so no unredacted record exists in the ring
+  buffer or on disk. Numbers and booleans pass unchanged. The layer
+  serializes the records itself rather than through tracing-subscriber's
+  `json` feature, which [dependencies.md](dependencies.md) does not
+  enable, because redaction has to happen before serialization.
+- **Stable event names.** Each event's name is a written-out string
+  constant given with the macros' `name:` argument (present in tracing
+  0.1.44's `event!`, checked on docs.rs on 2026-11-29), never a format
+  string. Names such as `net.client_built` or `tor.helper_exited` are
+  illustrative; the real list is written with the code. A test pins the
+  full list of names with the field names each carries, so a rename or a
+  removal shows up in review. Field names are compile-time constants in
+  tracing's metadata. Neither event names nor field names carry data,
+  which is what makes them safe to show.
+- **Where records go.** By default only into an in-memory ring buffer of
+  a fixed number of records, shown in the log view. The automation
+  endpoint's log tool tails the same buffer (D19, inventory row 30).
+  `privacy.logs.to_file` (application scope, default `false`) also
+  writes the records as JSON Lines files under `<cache>/logs/`, one file
+  per `acct-id` plus one for the application, so no file name contains
+  an identifier (D7). Nothing reaches the disk while it is `false`.
+- **The `kyubi logs` outline.** `kyubi logs` reads a log file, or the
+  running app's ring buffer, and prints for each record its time, level,
+  target and event name, and the names and JSON types of its span fields
+  and fields. It never prints a value. An agent uses the outline to find
+  what happened, when and in which account's span, without reading
+  content. How the command reaches the ring buffer of a running release
+  build is not designed: a listening socket there would need its own
+  exception to fail-closed rule 5, which D19 grants only to the
+  `automation` feature. Until that is settled, `kyubi logs` on a release
+  build reads files only, and a development build reaches the buffer
+  through the automation endpoint.
+- **Values by name, with permission.** `kyubi logs --show FIELD` prints
+  the values of the named field only. An agent uses it only with the
+  user's permission for the task, and the automation endpoint's log tool
+  follows the same rule. The values it shows are the stored, redacted
+  ones: an identifier appears as its tag, never in clear.
+- **No switch turns the redactor off.** D22 passes every value through
+  the redactor, so the earlier `privacy.logs.redact` setting is dropped
+  (**proposed**). Where the level filter comes from is
+  [Q27](open-questions.md#for-the-user); whatever it is, a filter can
+  remove records, never the redaction of the ones it keeps.
+- **The helper's log.** The `kyubi-tor` helper writes its log lines to
+  stderr. kyubi wraps each line as a record of its own event, with the
+  text as a redacted string field. arti already uses `safelog`.
 
 **The redactor (proposed; to be proved with Verus).** `kyubi-core`
 depends on `vstd` only, so it has no keyed hash and no randomness. The
@@ -2302,8 +2436,8 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `network.policy` (registry) | Chosen at onboarding from `network.default_policy` | n/a | n/a | D6 |
 | `network.default_policy` | `direct`; onboarding preselects `tor-external` when Tails or Whonix is detected | application | replace | P |
 | `network.require_tor` | `false`; a [derived policy value](configuration.md#derived-policy-values) pins `true` on Tails or Whonix | application | tighten-only\* | P |
-| `network.proxy.url` (registry) | none; entered by the user. kyubi never reads OS or environment proxy settings | n/a | n/a | P |
-| Fixed: implicit proxies | `direct` clients call `.no_proxy()`; reqwest's `system-proxy` feature is banned. A hidden route would contradict the account's label | n/a | n/a | P |
+| `network.proxy.url` (registry) | none; entered by the user. kyubi never reads OS or environment proxy settings | n/a | n/a | D20 |
+| Fixed: implicit proxies | `direct` clients call `.no_proxy()`; reqwest's `system-proxy` feature is banned. A hidden route would contradict the account's label | n/a | n/a | D20 |
 | `network.tor.external_socks` (registry) | none; filled from detection | n/a | n/a | P |
 | `network.tor.bridges` | `[]` | application | replace | P |
 | `network.tor.transports` | `{}` | application | replace | P |
@@ -2311,7 +2445,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `network.tor.dormant_when_idle` | `true` | application | replace | P |
 | Fixed: SOCKS scheme | `socks5h` only. Local DNS on a Tor path is never correct | n/a | n/a | D6 |
 | Fixed: per-account Tor isolation | One `isolated_client` per account. Sharing would break D6 | n/a | n/a | D6 |
-| Fixed: third-party destinations over Tor | An isolated slot per destination host (its own credentials and reqwest client), never the account's slot ([The egress decision](#the-egress-decision)); D16 says per request, so per destination needs a superseding record | n/a | n/a | D16 (details P) |
+| Fixed: third-party destinations over Tor | An isolated slot per destination host (its own credentials and reqwest client, and the helper's `per_destination` pin under `tor`), never the account's slot ([The egress decision](#the-egress-decision)) | n/a | n/a | D16 (details P) |
 | Fixed: redirects | Every hop asks `kyubi-core`: no `https` to `http` except to `.onion` hosts, no other host on an isolated slot, at most 10 hops | n/a | n/a | P |
 | Fixed: UDP under `tor` and `tor-external` | Refused by the egress decision | n/a | n/a | D16 |
 | Fixed: certificate verification for `tor`, `tor-external`, `proxy` | Local roots through `tls_certs_only`, so the OS fetches no revocation data outside the proxy | n/a | n/a | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
@@ -2333,7 +2467,10 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.identity_server.url` | none; `.well-known` advertisement ignored | account | replace | P |
 | Fixed: pushers | None registered. A desktop client needs none | n/a | n/a | P |
 | Fixed: analytics | None. No code exists to configure | n/a | n/a | P |
-| Fixed: widgets, integration managers | Not loaded. No module exists in the first release | n/a | n/a | P |
+| Fixed: widgets, integration managers | Not loaded. No module exists in the first release; a future one adds `features.widgets` or `features.integration_manager`, default `false` | n/a | n/a | P |
+| Fixed: MSC4268 history sharing on invite | On: the SDK default, kept by D12. Sent to the inviter's own homeserver, so it needs only its inventory rows (31 to 36) | n/a | n/a | D12 (P) |
+| Fixed: Tor helper outdated report | Shown when every exit of a give-up run had code 1 within `HELPER_OUTDATED_WINDOW_SECS = 120` of that instance's first `ready`, or before it ([Restart](#restart)) | n/a | n/a | P |
+| Fixed: bulk-share delay | 60 to 1800 s per room, an independent draw each ([Isolation between accounts over Tor](#isolation-between-accounts-over-tor)) | n/a | n/a | D11 (P) |
 | Fixed: webviews | None. Element Call and widgets would bring their own network stack | n/a | n/a | P |
 | `features.calls` | Off until a calls module exists; a [derived policy value](configuration.md#derived-policy-values) pins `false` for `tor` and `tor-external` accounts; `proxy` is [Q19](open-questions.md#for-the-user) | room | tighten-only\* | D6, D16 (the pin P) |
 | Fixed: call ICE | Relay-only, with no `NoHost` or `All` value; TURN over TLS or TCP, no host or IPv6 candidates. The module does not ship before Q77's test ([Calls](#calls); Q77, Q80) | n/a | n/a | P |
@@ -2342,8 +2479,8 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `notifications.content` | `generic` | room | replace\* | P |
 | `notifications.images` | `false` | room | replace\* | P |
 | `privacy.at_rest.key_storage` | `keyring`, with automatic passphrase fallback | application | replace | D14 (details P) |
-| `privacy.logs.to_file` | `false` | application | replace | P |
-| `privacy.logs.redact` | `true` | application | replace | P |
+| `privacy.logs.to_file` | `false`; when `true`, JSON Lines files under `<cache>/logs/` | application | replace | D22 (P) |
+| Fixed: log redaction | Always on. Every string value passes the verified redactor before a record is stored, so the former `privacy.logs.redact` switch is dropped; `kyubi logs` shows names and types, and values only by name with permission | n/a | n/a | D22 (P) |
 | `privacy.screen_capture.exclude` | `false`; `true` in the built-in "private" profile | profile | replace | P |
 | `privacy.clipboard.mark_messages` | `false`; secrets are always marked | room | replace\* | P |
 | `privacy.clipboard.secret_clear_secs` | `45` | application | replace | P |
@@ -2402,7 +2539,7 @@ a guarantee above.
 - [ ] `direct` clients call `.no_proxy()`. Without it, `HTTP_PROXY` or
       `ALL_PROXY` from the environment routes traffic. Never enable
       reqwest's `system-proxy` feature; kyubi reads no proxy setting it
-      was not given.
+      was not given ([D20](architecture.md#decision-records)).
 - [ ] Never set `unix_socket` or `windows_named_pipe` on a reqwest
       builder. Both clear every proxy.
 - [ ] Set `.referer(false)`. reqwest sends `Referer` on redirects by
@@ -2449,6 +2586,9 @@ a guarantee above.
       given: allow-listed extension, shell-interpreted types renamed,
       Mark-of-the-Web without `HostUrl`.
 - [ ] Never log a message body, at any level.
+- [ ] Give every log event a written-out `name:` constant and add it to
+      the pinned list (D22). Never put data in an event or field name,
+      and never add a way to write a record before the redactor runs.
 - [ ] Do not turn on reqwest's `cookies` or `hickory-dns` features in
       the main workspace.
 - [ ] Calls must not activate for Tor accounts. WebRTC does not use the
