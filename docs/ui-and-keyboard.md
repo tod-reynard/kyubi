@@ -55,9 +55,16 @@ gpui-component facts were read in the `gpui-component` 0.11.0 and
 R2 is held to one testable rule (**proposed**): every mouse handler in
 `kyubi-ui` dispatches a registered GPUI action instead of running a
 closure. Every action is listed in the command palette with its binding,
-so anything the mouse can do, the keyboard can do. A unit test walks the
-action registry and fails on any action that is neither bound in the
-default keymap nor listed in the palette.
+so anything the mouse can do, the keyboard can do. The same rule serves
+D19 (**proposed**), under which every behaviour in kyubi is reachable
+through a named action, so the automation endpoint, the palette, the
+keymap and the mouse all reach the same set. A unit test walks the
+action registry and fails on any kyubi action that has no documentation
+(`App::action_documentation`), cannot be built from its name and JSON
+arguments, or is neither bound in the default keymap nor listed in the
+palette
+([testing-and-automation.md](testing-and-automation.md#4-gpui-view-tests),
+the action-registry drift test).
 
 ## What kyubi-core decides
 
@@ -77,6 +84,7 @@ document and are **proposed**. The properties to prove belong in
 | Timeline selection and diffs: the `ListState` splice for each `VectorDiff`, selection moves that skip virtual items, re-resolving the selected stable ID, the back-pagination trigger | row IDs and kinds, the visible range, whether a request is in flight | [The timeline](#the-timeline) |
 | Rich-text sanitizing: the allowlist, the limits, colour checks and contrast adjustment | the node tree an HTML parser library produces | [Rich text](#rich-text-formatted_body-to-kyubis-span-model) |
 | Mention ranges in the draft under edits; the order in which `escape` unwinds composer state | the draft's edits and ranges; the composer's state | [The composer](#the-composer) |
+| What `enter` does in the composer: accept the selected completion while a completion menu is open (`completing`), otherwise send; `secondary-enter` always sends | the key pressed, whether a completion menu is open and which entry is selected | [Composer](#composer), [The composer](#the-composer) |
 | Whether a receipt or typing notice is sent, and from which account (D11) | focus, composer focus and draft state, tail state, window activity | [Focus rules](#focus-rules) |
 | The theme mode | `appearance.mode` and the OS appearance, both as enums | [Following the OS](#following-the-os) |
 | Account badge-shape assignment; theme contrast checks | registry order; 8-bit colour channels, with an integer linearization table | [Themes and appearance](#themes-and-appearance) |
@@ -449,16 +457,20 @@ Empty states say what to press:
 
 | Where | Shown | Hints |
 |---|---|---|
-| The centre with nothing open | the **start panel**: "No room open" | `secondary-k` quick switcher, `space d h` left dock, `space w o` layouts |
+| The centre with nothing open | the **start panel**: "No room open", the window's recent contexts and the main keys | `secondary-k` quick switcher, `space d h` left dock, `space w o` layouts |
 | A shown dock with no panels (shown with `space d shift-h/l/j`; a dock that empties is hidden) | "Empty dock"; it cannot take focus, so `space d h` and `ctrl-w d` on it say "Left dock is empty" in the status line | `space m h`, `space m l` or `space m j` moves the focused panel there |
 | A room list with no accounts | "No accounts" | `space o a` account manager |
 | A list whose filter matches nothing | "Nothing matches" and the active filters | `escape` clears the text filter, `space l c` clears links |
 | A navigation panel whose target was cleared | the chip reads "opens in: last centre group" | `space l t` |
 
 The start panel is a panel like any other, with its own view kind, so
-the centre is never an empty tree. It is not a required view: it holds
-no content, and the next open into its group replaces it (rule 5 above).
-Whether the centre should be allowed to be an empty tree instead is
+the centre is never an empty tree. It lists the window's recent
+contexts, taken from the session-only jump list, so nothing new is
+stored at rest (**proposed**), and the main keys. It is not a required
+view: it holds no context of its own, and the next open into its group
+replaces it (rule 5 above). It lives only in centre groups, so it never
+keeps a dock alive (invariant 9). Whether the centre should be allowed
+to be an empty tree instead is
 [Q24](open-questions.md#for-the-user).
 
 ### Layout presets and saved layouts
@@ -486,7 +498,7 @@ rather than an account switcher: the SchildiChat Revenge model of a
 merged inbox with a per-account filter
 ([research/prior-art.md](research/prior-art.md), Part 1). Presets are
 shape only. A preset is a compiled-in nested layout that goes through
-the same verified `Layout::from_nested` as a file
+the same verified `Workspace::from_nested` as a file
 ([Persistence](#persistence)). Three steps around that call decide
 things, so they are `kyubi-core` functions too (D15):
 
@@ -547,8 +559,11 @@ proof obligations are listed here, and
 
 The workspace is four regions, each holding a layout tree, plus the
 facts the core needs about each panel and the link graph. All of it is
-one value in `kyubi-core::layout`, inside `verus!` (D8, D15, D17). The
-trees of all four regions live in one arena with one root per region, as
+one value, `kyubi-core::layout::Workspace`, inside `verus!` (D8, D15,
+D17). The `kyubi-ui` entity that owns it is also named `Workspace`, and
+this document says "the core's `Workspace`" or "the `Workspace` entity"
+where the two could be confused. The trees of all four regions live in
+one arena with one root per region, as
 [verification.md](verification.md#1-workspace-and-layout-tree) proposes,
 so a move between regions is a move inside one structure.
 
@@ -602,7 +617,7 @@ pub struct Arena {                // everything layout undo restores
     mru:        Vec<NodeId>,      // focus history of tab groups in every region, most recent first, bounded
 }
 
-pub struct Layout {               // the whole workspace's value; kyubi-ui's Workspace entity owns it
+pub struct Workspace {            // the whole workspace's value; kyubi-ui's Workspace entity owns it
     arena:      Arena,
     closed:     Vec<(PanelInfo, NodeId, usize)>,  // recently closed: facts, old group (may be stale), tab index
     jumps:      Vec<PanelInfo>,   // jump list of focused room, thread and space panels, oldest first
@@ -720,10 +735,10 @@ text units ([Regions](#regions)).
 
 ### Edit operations
 
-Each operation is a pure function from `Layout` (the whole workspace) to
-`Result<Layout, EditError>`. On error the workspace is unchanged. A tree
-operation acts only inside the named group's region. D8's six operations
-come first; the rest are **proposed** additions with the same
+Each operation is a pure function from `Workspace` (the whole workspace)
+to `Result<Workspace, EditError>`. On error the workspace is unchanged.
+A tree operation acts only inside the named group's region. D8's six
+operations come first; the rest are **proposed** additions with the same
 obligations. Four rules apply after every edit and are not repeated in
 each row:
 
@@ -870,8 +885,8 @@ Proof obligations for [verification.md](verification.md):
   inside F's region (likewise for the other directions); `focus_move` is
   deterministic and leaves the region only by step 3; and the focused
   group is drawn in full after every edit.
-- Load: `Layout::from_nested` (below) returns a workspace only if it is
-  well-formed, and the lenient loaders return well-formed workspaces
+- Load: `Workspace::from_nested` (below) returns a workspace only if it
+  is well-formed, and the lenient loaders return well-formed workspaces
   whatever their input.
 
 ### Zoom
@@ -928,8 +943,8 @@ nested, not an arena, so files are readable:
     to sum to `WEIGHT_TOTAL` by the largest-remainder method. The result
     must still give every child at least `MIN_WEIGHT`. A file written by
     kyubi already sums to `WEIGHT_TOTAL` and is unchanged by it.
-  - `Layout::from_nested` is strict: it returns a workspace only if the
-    value is well-formed (weights in range and summing to
+  - `Workspace::from_nested` is strict: it returns a workspace only if
+    the value is well-formed (weights in range and summing to
     `WEIGHT_TOTAL`, depth, non-empty groups, dock sizes in range, links
     whose ends exist, no filter cycle, no self-target).
   - `restore_session(nested, fallback)` is what the session uses. It
@@ -1007,7 +1022,7 @@ nested, not an arena, so files are readable:
 
 ### Reconcile into GPUI entities
 
-`kyubi-ui`'s `Workspace` entity owns the core's `Layout` value, a
+`kyubi-ui`'s `Workspace` entity owns the core's `Workspace` value, a
 version counter, and a map
 `PanelId → PanelEntry { spec, view: AnyView }`. **Decided (D8):** it
 reconciles the trees into GPUI entities each frame they change.
@@ -1061,8 +1076,9 @@ sources).
   `DockArea`. If one of these cannot be used without the dock's state,
   kyubi writes its own.
 - **Read for design:** `gpui-base`'s tree and normalization are
-  Apache-2.0 and are a useful reference for the reconcile step (D3
-  allows vendoring with notice; nothing is planned).
+  Apache-2.0 and are a useful reference for the reconcile step (D21
+  allows vendoring with its notice and a recorded origin; nothing is
+  planned).
 
 ## Views
 
@@ -1098,7 +1114,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Account manager | `AccountManager` | none | account registry, login and logout, network policy | `kyubi-ui` | |
 | Tor status | `TorStatus` | none; one entry per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` | |
 | Notifications | `Notifications` | A set of accounts | per-account unread and highlight counts, `NotificationClient` | `kyubi-ui` | yes; opens the room at the event |
-| Start | `Start` | none | none; the centre's empty state ([Panel chrome and empty states](#panel-chrome-and-empty-states)) | `kyubi-ui` | |
+| Start (the start panel) | `Start` | none | the window's jump list for recent contexts, the keymap for the main keys; the centre's empty state ([Panel chrome and empty states](#panel-chrome-and-empty-states)) | `kyubi-ui` | |
 
 Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 §3 (matrix-sdk-ui 0.20.0). Notes:
@@ -1187,8 +1203,8 @@ flowchart TB
     Timeline --> TimelineEvent
     Timeline2 --> TimelineEvent2["TimelineEvent"]
     Panel --> Composer
-    Composer --> Input["Input (gpui-base)"]
-    Composer2 --> Input2["Input"]
+    Composer --> Input["Input (gpui-base TextareaState)"]
+    Composer2 --> Input2["Input (TextareaState)"]
     RoomList --> Input3["Input (filter)"]
     Root --> Palette["Palette mode=commands|switcher"]
     Palette --> Input4["Input (query)"]
@@ -1232,9 +1248,12 @@ Hence two rules (**proposed**):
   `ctrl`, `alt` or `cmd` has `!Input` in its predicate.** The tables
   mark these "not in text". The conflict checker reports violations
   ([below](#conflict-detection)).
-- **Overrides of `gpui-base`'s `Input` bindings are written
-  `Composer > Input`** (or `Palette > Input`, `RoomList > Input`). Such
-  a predicate matches at the `Input`'s depth, which is the same depth as
+- **Overrides of `gpui-base`'s bindings in the `Input` key context are
+  written `Composer > Input`** (or `Palette > Input`,
+  `RoomList > Input`). Every `gpui-base` text field pushes that context,
+  the multi-line `TextareaState` of the composer as well as the
+  single-line `InputState` of filters and queries. Such a predicate
+  matches at the `Input`'s depth, which is the same depth as
   `gpui-base`'s own `Input` bindings. kyubi's bindings are added after
   `gpui_component::init` installs its own, so kyubi's win. `gpui-base`
   0.11.0 binds, among others, `enter`, `shift-enter`, `secondary-enter`,
@@ -1301,8 +1320,9 @@ Consequences for kyubi (**proposed** rules):
    and Linux are
    [Q43](open-questions.md#settled-by-a-test-or-prototype). Whether GPUI
    types the keystrokes of an unmatched pending sequence into the input
-   has not been checked. The conflict checker reports every such user
-   binding ([Conflict detection](#conflict-detection)).
+   is [Q109](open-questions.md#settled-by-a-test-or-prototype). The
+   conflict checker reports every such user binding
+   ([Conflict detection](#conflict-detection)).
 4. **The which-key overlay pauses an armed timeout while it is shown**,
    using `Window::set_pending_input_timeout_paused`, so reading the
    overlay never races the flush. Under rule 1 this rarely matters for
@@ -1499,9 +1519,14 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 
 #### Composer
 
-Context `Composer`, around `gpui-base`'s `Input`. The composer adds
-`empty` to its context when the draft is empty and `completing` while a
-completion menu is open. Whether the predicate grammar accepts the
+Context `Composer`, around the composer's multi-line text field,
+`gpui-base`'s `TextareaState` ([The composer](#the-composer)). Its
+element pushes the key context `Input`, the same as single-line fields,
+so the `Input` predicates below match it. The composer adds `empty` to
+its context when the draft is empty and `completing` while a completion
+menu is open. With `completing`, whether `enter` accepts or sends is the
+core's answer ([What kyubi-core decides](#what-kyubi-core-decides)), so
+one binding serves both. Whether the predicate grammar accepts the
 parenthesized forms below is
 [Q44](open-questions.md#settled-by-a-test-or-prototype).
 
@@ -1646,7 +1671,7 @@ lists the rooms and spaces of every account, plus the open panels:
 so that any item on screen is two or three keystrokes away:
 
 - **Targets.** Tab groups in every shown region, docks included, and
-  collapsed strips (focus), tabs (activate), entries in navigation
+  collapsed groups (focus), tabs (activate), entries in navigation
   panels (open), timeline events (select), links and mentions inside
   events (open), reactions (toggle), link chips (re-point), buttons
   (press) and the composer (focus). `space l t` and `space l f` run the
@@ -1659,13 +1684,16 @@ so that any item on screen is two or three keystrokes away:
   lists draw only visible items, so only visible items register. The
   bounds are rounded to integer pixels before they leave `kyubi-ui`.
 - **Labels.** Drawn from `keyboard.hint_alphabet` (proposed default
-  `asdfghjkl`). With `n` targets and an alphabet of `k` letters, every
-  label has length `ceil(log_k n)`. Labels of equal length are
-  prefix-free, so a label completes the moment its last letter is typed.
-  They are assigned in reading order. Assignment is a `kyubi-core`
-  function over target IDs, integer bounds and the alphabet (D15). Its
-  property: every target gets exactly one label, and the labels are
-  distinct and of length `ceil(log_k n)`.
+  `asdfghjkl`). With `n` targets and an alphabet of `k` distinct
+  letters, `k` at least 2, every label has length
+  `max(1, ceil(log_k n))`, so a single target still gets a one-letter
+  label. Labels of equal length are prefix-free, so a label completes
+  the moment its last letter is typed. They are assigned in reading
+  order. Assignment is a `kyubi-core` function over target IDs, integer
+  bounds and the alphabet (D15). Its property: every target gets exactly
+  one label, and the labels are distinct and of length
+  `max(1, ceil(log_k n))`
+  ([verification.md](verification.md#15-keyboard-tools), KT-4).
 - **Input.** The overlay takes focus with key context `HintMode` and
   handles raw key-down events. Typing narrows the labels, `backspace`
   removes a letter, and `escape` or a letter that matches nothing
@@ -1692,7 +1720,7 @@ below lists the ones that most often lack one.
 | Click a dock's show/hide or pin button | `space d shift-h/l/j`, `space d a h/l/j` |
 | Click a panel to focus it | `ctrl-w h/j/k/l`, `ctrl-w w`, `ctrl-w d`, `space d h/l/j`, `secondary-1..9`, hint mode |
 | Click a link chip and pick a group | `space l t`, `space l f`, `space l c` |
-| Click a collapsed strip | focus it (`ctrl-w h/j/k/l`, hint mode) to see it in full, or `ctrl-w shift-c` on it to expand it for good |
+| Click a collapsed group | focus it (`ctrl-w h/j/k/l`, hint mode) to see it in full, or `ctrl-w shift-c` on it to expand it for good |
 | Single-click a room (opens a preview) | `p` in the room list |
 | Scroll the timeline | `j`/`k`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
 | Select part of a message's text | `shift-v` opens the text read-only; select with `shift`+arrows and copy |
@@ -1710,7 +1738,7 @@ below lists the ones that most often lack one.
 - **One focused panel per window** (glossary), in whichever region.
   Inside it, one element has GPUI focus: an entry, an event, the
   composer or a field.
-- **Decided (D11).** Read receipts and typing notices go only from the
+- **Proposed (D11).** Read receipts and typing notices go only from the
   focused panel's account. A typing notice is sent only while that
   panel's composer has focus and a non-empty draft. A read receipt is
   sent only when the focused panel's timeline is at its tail and the
@@ -1778,9 +1806,11 @@ checks this
 ([architecture.md](architecture.md#on-disk-layout)), in any of the three
 formats, read and edited through `kyubi-settings`' adapters
 ([configuration.md](configuration.md)). GPUI has no keymap-file loader,
-and Zed's `keymap_file` is GPL-3.0-or-later, so kyubi writes its own
-(D3; [research/gpui.md](research/gpui.md) §3). The file format is
-kyubi's:
+so kyubi writes its own. Zed's `keymap_file` is GPL-3.0-or-later, and
+under D21 its code may be adapted, keeping its notices and recording its
+origin ([research/gpui.md](research/gpui.md) §3). kyubi still needs its
+own loader, because the file format is kyubi's, in three formats, with
+feature-module layers and kyubi's diagnostics:
 
 ```jsonc
 // <config>/keymap.jsonc
@@ -2070,31 +2100,63 @@ handling, and stable accessibility IDs.
   `data-mx-maths`. `mx-reply` is stripped together with its content, as
   are `script` and `style`. Any other tag is dropped and its text kept
   ([spec v1.19, m.room.message msgtypes](https://spec.matrix.org/v1.19/client-server-api/#mroommessage-msgtypes)).
+
 - **Model.** Blocks: paragraph, heading (1–6), quote, list (ordered with
   `start`), list item, code block (language), rule, table, details and
   summary. Inlines: text, bold, italic, underline, strike, code,
   superscript, subscript, link, mention (user, room or event), colour,
   spoiler (with reason), image and line break.
+
 - **Links and mentions.** `matrix:` URIs and `https://matrix.to/#/…`
   links are parsed with `kyubi-core`'s verified Matrix URI parser and
   become in-app navigation through the panel's account. Other links show
-  their real target when the selection reaches them, and opening one
-  goes through the OS after the confirmation policy in
-  [privacy-and-security.md](privacy-and-security.md).
+  their real target when the selection reaches them. What opening one
+  does (open in the app, open in the browser after a confirmation that
+  shows the full URL, copy only, or refuse) follows the links and
+  permalinks policy in
+  [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls):
+  a `tor` or `tor-external` account never opens the browser and gets
+  "Copy link" only, `magnet:` links are copied, and `file:` URLs and UNC
+  paths are never linkified. The choice is a `kyubi-core` function of
+  the parsed scheme and host and the account's network policy (D15). The
+  same policy covers the permalinks `shift-y` copies: they are text and
+  contact nothing.
+
 - **Inline images** render only if the setting allows; otherwise their
   `alt` text shows. Any image fetch goes through the account actor.
+
 - **Limits.** Nesting is capped at 32 levels, with deeper content
-  flattened into its parent block, and spans and text length are capped
-  per event. Colours from `data-mx-color` must be `#RRGGBB`. They are
+  flattened into its parent block. Each event's output is also capped by
+  two constants (**proposed**), the per-event limits of the sanitizer's
+  HS-5 property
+  ([verification.md](verification.md#16-rich-text-sanitizer)):
+
+  | Constant | Value | What it counts |
+  |---|---|---|
+  | `RICH_TEXT_MAX_SPANS` | 4,096 | Spans: inline nodes of the output model (a text run, or one bold, italic, underline, strike, code, superscript, subscript, link, mention, colour, spoiler, image or line-break node), counted over the whole event |
+  | `RICH_TEXT_MAX_TEXT` | 65,536 bytes | Text: the UTF-8 bytes of every text run in the output, counted over the whole event |
+
+  The text limit equals the size the spec allows a whole event
+  ([spec v1.19, size limits](https://spec.matrix.org/v1.19/client-server-api/#size-limits)),
+  so an ordinary message stays well inside both. The cut is made in
+  document order: the sanitizer keeps content until the next span or the
+  next byte would pass a limit, cuts a text run only at a Unicode scalar
+  boundary (no grapheme tables in the core), and drops the rest. A cut
+  event ends with a "Message shortened" notice, and `g s` shows its
+  source. Colours from `data-mx-color` must be `#RRGGBB`. They are
   adjusted to keep 4.5:1 contrast against the theme's background, and
   ignored under a high-contrast theme.
+
 - **Fallback.** Without `formatted_body`, or when sanitizing leaves
   nothing, `body` is shown as plain text with URLs detected. Received
   plain text is not parsed as Markdown.
+
 - **Verification and testing.** The sanitizer's properties are proved in
-  `kyubi-core`: no output contains a disallowed construct, nesting never
-  exceeds 32, and output size is bounded by input size. The HTML parser
-  in `kyubi-ui` is fuzzed, and the whole path is property-tested.
+  `kyubi-core` (HS-1 to HS-8): no output contains a disallowed
+  construct, nesting never exceeds 32, the output stays within
+  `RICH_TEXT_MAX_SPANS` and `RICH_TEXT_MAX_TEXT`, and its size is
+  bounded by a linear function of the input size. The HTML parser in
+  `kyubi-ui` is fuzzed, and the whole path is property-tested.
 
 ## The composer
 
@@ -2106,15 +2168,24 @@ handling, and stable accessibility IDs.
   ([architecture.md](architecture.md#data-flow)). Sending goes to that
   account's actor and through matrix-sdk's send queue, so the local echo
   appears at once.
-- **Input and IME.** The composer is `gpui-base`'s multi-line `Input`.
-  Its `InputBaseState` implements `EntityInputHandler`, so platform IME
+- **Input and IME.** The composer's text field is `gpui-base` 0.11.0's
+  multi-line `TextareaState`, an alias for
+  `InputBaseState<TextareaMode>`, drawn by a `Textarea` element: the
+  unstyled one in `gpui-base`, or `gpui-component`'s styled wrapper of
+  the same state. The single-line `Input` and `InputState` are the same
+  engine in `InputMode`. The state's element pushes the key context
+  `Input` (`src/input/textarea/mod.rs`, `src/input/base/state.rs`, read
+  2026-11-29), so the `Composer > Input` bindings apply to it.
+  `InputBaseState` implements `EntityInputHandler`, so platform IME
   composition, marked text and candidate-window placement work without
   kyubi code (UTF-16 ranges; [research/gpui.md](research/gpui.md) §6).
-  kyubi implements its own `EntityInputHandler` only if mention pills
-  turn out to need an element `Input` cannot host. Whether kyubi's
-  `Composer > Input` overrides of `enter`, `escape`, `up` and `tab`
-  interfere with an active IME composition or the input's own menus is
-  [Q44](open-questions.md#settled-by-a-test-or-prototype).
+  `Textarea` also renders atomic inline tokens (`Textarea::token`, over
+  `src/input/base/inline_tokens.rs`), which are the first candidate for
+  mention pills. kyubi implements its own `EntityInputHandler` only if
+  mention pills turn out to need an element the textarea cannot host.
+  Whether kyubi's `Composer > Input` overrides of `enter`, `escape`,
+  `up` and `tab` interfere with an active IME composition or the input's
+  own menus is [Q44](open-questions.md#settled-by-a-test-or-prototype).
 - **Sending.** `gpui-base` 0.11.0's `InputBaseState::enter` always emits
   `InputEvent::PressEnter`, and in multi-line mode it also inserts a
   newline unless `submit_on_enter(true)` is set
@@ -2127,8 +2198,9 @@ handling, and stable accessibility IDs.
   composer leaves `submit_on_enter` unset and ignores `PressEnter`.
   `shift-enter` keeps `gpui-base`'s binding and inserts a newline. The
   binding route keeps send an action that the palette lists and the user
-  can rebind, and it lets the composer decide between sending and
-  accepting a completion. If the test for
+  can rebind, and it lets one handler choose between sending and
+  accepting a completion, a choice the core makes
+  ([What kyubi-core decides](#what-kyubi-core-decides)). If the test for
   [Q44](open-questions.md#settled-by-a-test-or-prototype) shows that the
   override breaks IME composition, the design switches to the event
   route (`submit_on_enter(true)` and a `PressEnter` subscription) and
@@ -2175,9 +2247,10 @@ handling, and stable accessibility IDs.
   and both show the same text, reply target and mention ranges, as two
   vim windows show one buffer. An edit in one appears in the other, so
   neither can silently overwrite the other's draft when it is stored.
-  Each composer's `InputState` loads the shared draft when it gains
+  Each composer's `TextareaState` loads the shared draft when it gains
   focus and writes every change back to it. Whether that keeps IME
-  composition and undo intact in gpui-base's input is untested.
+  composition and undo intact in gpui-base's textarea is
+  [Q108](open-questions.md#settled-by-a-test-or-prototype).
 
 ## Themes and appearance
 
@@ -2335,12 +2408,18 @@ or written into a device name
 `aria_label`, `aria_description`, `aria_keyshortcuts`, `aria_selected`,
 `aria_expanded`, `aria_level`, `aria_position_in_set`,
 `aria_size_of_set`, `aria_row_index`, `aria_row_count`,
-`aria_active_descendant`, `on_a11y_action` and `a11y_synthetic_children`
-on elements (`src/elements/div.rs`), and the `Element` hooks `a11y_role`
-and `write_a11y_info` (`src/element.rs`).
-`Application::new_inaccessible` exists to opt out; kyubi does not use
-it. The official `gpui` 0.2.2 on crates.io has none of this
-([research/gpui.md](research/gpui.md) §1.1, §9).
+`aria_active_descendant`, `on_a11y_action`, `a11y_synthetic_children`
+and `accessibility_id` on elements (`src/elements/div.rs`), and the
+`Element` hooks `a11y_role` and `write_a11y_info` (`src/element.rs`).
+`accessibility_id` sets AccessKit's author ID. Its documentation says
+that, unlike the GPUI element ID, the value is visible outside the
+process, and that AccessKit maps it to UIA's `AutomationId` on Windows,
+`AXIdentifier` on macOS, and AT-SPI `AccessibleId` "on Linux stacks
+whose deployed adapter exposes it" (read 2026-11-29). `.on_click()`
+registers an `AccessibleAction::Click` handler by itself
+(`src/_accessibility.rs`). `Application::new_inaccessible` exists to opt
+out; kyubi does not use it. The official `gpui` 0.2.2 on crates.io has
+none of this ([research/gpui.md](research/gpui.md) §1.1, §9).
 
 **Stable element IDs.** Only elements with both an ID and a role are
 exported, and the AccessKit node ID derives from the `GlobalElementId`.
@@ -2368,7 +2447,7 @@ Duplicate IDs in one frame silently drop nodes in release builds
 | Tab group | `TabList` of `Tab`s (`aria_selected` on the active one), the content `TabPanel`; a preview tab's label ends in "preview"; a collapsed group is its `TabList` with `aria_expanded` false while it is drawn as a strip |
 | Room list | `ListBox` of `ListBoxOption`s with `aria_selected`, `aria_position_in_set` and `aria_size_of_set`; the label includes the account label and unread count; each item is a room-list entry |
 | Timeline | `Feed` of `Article`s. Each loaded event carries `aria_position_in_set` (its index among loaded events) and `aria_size_of_set` (the loaded count); the label is "sender, time, text". ARIA defines a feed as a list of articles "where scrolling may cause articles to be added to or removed from either end" ([WAI-ARIA 1.2](https://www.w3.org/TR/wai-aria-1.2/#feed)), which is what virtualization produces. |
-| Composer | the input's own role (`MultilineTextInput`), labelled "Message to <room> as <account>" |
+| Composer | `MultilineTextInput`, labelled "Message to <room> as <account>". `gpui-component`'s styled `Textarea` defaults to that role (`src/input/input.rs`, `accessibility_role`); `gpui-base`'s unstyled one takes its role from `InputAccessibility`, so kyubi sets it there explicitly, together with the `accessibility_id` |
 | Overlays | `Dialog`; hint labels expose their label text so a reader can speak them |
 | Bound elements | `aria_keyshortcuts` from `Window::keystroke_text_for(action)` |
 
@@ -2380,6 +2459,72 @@ move real focus, are the supported way to read history. How NVDA, Orca
 and VoiceOver handle this is
 [Q11](open-questions.md#settled-by-a-test-or-prototype).
 
+**What the tree must give tests and automation** (**proposed**). The OS
+accessibility tree is also a test and automation channel (D19;
+[testing-and-automation.md](testing-and-automation.md#the-os-accessibility-channel)),
+so `kyubi-ui` holds it to these rules as well as the ones above:
+
+- **`accessibility_id` on every structural control**, from a dotted
+  scheme that is a public test contract and unique within a window:
+  `kyubi.region.centre`, `kyubi.dock.left`, `kyubi.dock.right`,
+  `kyubi.dock.bottom`, `kyubi.group.<i>.<g>`, `kyubi.panel.<view>.<p>`
+  (for example `kyubi.panel.timeline.<p>`), the composer of a panel as
+  `kyubi.panel.<view>.<p>.composer`, and
+  `kyubi.palette.item.<action-name>`, with `.<j>` appended for the `j`th
+  preset entry of an action that has several ("Split right", "Split
+  below"). `<i>` and `<g>` are a tab group's `NodeId` index and
+  generation, so a reused slot never repeats an ID, and `<p>` is the raw
+  `PanelId`. The composer ID is scoped to its panel, rather than the
+  single `kyubi.composer.input` of
+  [testing-and-automation.md](testing-and-automation.md#what-kyubis-ui-must-do-for-automation),
+  because a window holds a composer per timeline and thread panel.
+  Room-list entries append the per-process interned integer their
+  element IDs already use (`.entry.<k>`). Timeline rows append a
+  per-process interned integer too (`.row.<k>`), not the `TimelineRow`
+  stable ID their element IDs use, because the in-process element ID
+  never leaves the process and this one does. The value leaves the
+  process, so no Matrix identifier, `acct-id` or message text ever
+  appears in it. A change to the scheme is a change to the tests that
+  select on it.
+- **One accessibility action for every user-facing action.** Each
+  palette entry and menu item is an option or menu item with a `Click`
+  action that dispatches the same GPUI action as its key; each panel has
+  `Focus`; each divider has `Increment` and `Decrement`; and every
+  element bound to an action carries `aria_keyshortcuts` with the
+  binding in force. Because the R2 rule routes every mouse handler
+  through a registered action, the `Click` that `.on_click()` registers
+  reaches the same action as the key.
+- **Truthful focus and state.** Panels use `track_focus`, so the tree's
+  focus is the workspace's focused panel and the element inside it. Hint
+  mode, a pending key sequence, sync and send state are `Status` nodes.
+  Room-list entries and timeline rows carry their selected state, and
+  collapsible items (subspaces in the space list, a collapsed group's
+  `TabList`) their expanded state.
+- **No cached elements for anything a test must see.** At the pinned
+  GPUI commit, a view rendered through `.cached(..)` drops its nodes
+  from the tree on frames where it is reused (zed issue #66690), so
+  `kyubi-ui` does not cache any view that tests or assistive technology
+  must see until that is fixed. Elements clipped out of a scroll
+  container are still reported visible (#66730), so tests assert
+  visibility from bounds. Neither issue's status after the pinned commit
+  was checked. In the non-test code of `gpui-base` 0.11.0 and
+  `gpui-component` 0.11.0, only the dock's `TabPanel` caches views
+  (`gpui-component` `src/dock/tab_panel.rs`; every other `.cached(..)`
+  call is inside a `#[cfg(test)]` module, read 2026-11-29), and kyubi
+  does not use the dock widgets.
+- **Masked inputs publish no value.** Password, passphrase and
+  recovery-key fields are masked and set
+  `InputAccessibility::with_value_exposed(false)`, which `gpui-base`
+  0.11.0 documents as suppressing the value "even when the mask is
+  revealed".
+- **A gate in CI.** The in-process accessibility contract test checks
+  every view ([Testing](#testing)), and an out-of-process smoke test
+  reads the live OS tree and checks that the expected AutomationIds, or
+  role and label pairs on Linux, are present. The smoke test runs
+  nightly over AT-SPI and, until a Windows desktop runner exists, by
+  hand over UIA
+  ([testing-and-automation.md](testing-and-automation.md#ci-matrix)).
+
 **Live regions.** Core GPUI has no live-region API, and `LiveRegion` is
 not in the pinned gpui-component: it exists only on gpui-kit's `main`
 branch, not in `gpui-component` 0.11.0 or `gpui-base` 0.11.0
@@ -2388,8 +2533,8 @@ AccessKit's `live` property from `write_a11y_info`. **Proposed:** until
 a pinned gpui-component release ships it, `kyubi-ui` carries its own
 element on the same two hooks, which `gpui-pre` 0.3.14 has: role
 `Status`, `live` polite or assertive, text written to both label and
-value. Vendoring gpui-kit's Apache-2.0 file with its notice is equally
-acceptable under D3. Announcement policy:
+value. Vendoring gpui-kit's Apache-2.0 file with its notice and a
+recorded origin is equally acceptable under D21. Announcement policy:
 
 - New messages are announced politely only for the focused panel's room,
   coalesced ("3 new messages from Alice"), at most once every 2 seconds.
@@ -2467,11 +2612,23 @@ the test boundary in
   [Q8](open-questions.md#settled-by-a-test-or-prototype)); a test that
   the snapshot of component bindings survives a reload
   ([Q60](open-questions.md#settled-by-a-test-or-prototype)).
-- **Accessibility.** A test renders each view and asserts that every
-  element with a role has a unique ID in the frame. `gpui-base` 0.11.0's
-  `test_support` module may also allow assertions on roles and labels;
-  that is still to be evaluated. Screen-reader behaviour is tested by
-  hand ([Q11](open-questions.md#settled-by-a-test-or-prototype)).
+- **Accessibility.** The in-process accessibility contract test renders
+  each view and asserts, through `gpui-base` 0.11.0's
+  `test_support::snapshots(window)`, that every element reported with a
+  role has a label and an element path unique in the frame
+  ([testing-and-automation.md](testing-and-automation.md#4-gpui-view-tests)).
+  It has two limits (`src/test_support.rs`, read 2026-11-29).
+  `ElementSnapshot` records role, path, states, value, bounds, label,
+  description and placeholder but no `accessibility_id`, so the
+  `accessibility_id` scheme ([Accessibility](#accessibility)) is checked
+  only out of process. And `snapshots` lists only elements that called
+  `.test_support()`, so `kyubi-ui`'s helpers for role-bearing elements
+  always call it. Whether `test_support` fits kyubi's assertions under
+  `gpui-pre` is [Q75](open-questions.md#settled-by-a-test-or-prototype).
+  The out-of-process smoke test over the live OS tree is the second half
+  of the CI gate and catches what the helpers miss. Screen-reader
+  behaviour is tested by hand
+  ([Q11](open-questions.md#settled-by-a-test-or-prototype)).
 - **Rich text.** Proofs of the core sanitizer, fuzzing of the HTML
   parsing in `kyubi-ui`, and golden tests of representative
   `formatted_body` samples.
@@ -2516,6 +2673,12 @@ Questions this document depends on, all held in
   detection.
 - [Q66](open-questions.md#waiting-on-upstream): `LiveRegion` in a pinned
   gpui-component.
+- [Q75](open-questions.md#settled-by-a-test-or-prototype): whether
+  gpui-base's `test_support` suits the accessibility contract test.
+- [Q108](open-questions.md#settled-by-a-test-or-prototype): one draft
+  shared between two composers without losing IME state.
+- [Q109](open-questions.md#settled-by-a-test-or-prototype): whether an
+  unmatched pending sequence is typed into a focused text input.
 
 ## Sources
 
@@ -2524,10 +2687,10 @@ in the text are relative to each crate's root.
 
 | Source | Version | Where |
 |---|---|---|
-| `gpui-pre` (snapshot of `zed@f126950`) | 0.3.14 | <https://crates.io/crates/gpui-pre/0.3.14>; upstream <https://github.com/zed-industries/zed/tree/main/crates/gpui> |
+| `gpui-pre` (snapshot of `zed@f126950`) | 0.3.14 (`accessibility_id` in `src/elements/div.rs` and `src/_accessibility.rs` read 2026-11-29) | <https://crates.io/crates/gpui-pre/0.3.14>; upstream <https://github.com/zed-industries/zed/tree/main/crates/gpui> |
 | `gpui-pre-windows` | 0.3.14 | <https://crates.io/crates/gpui-pre-windows/0.3.14>; upstream <https://github.com/zed-industries/zed/tree/main/crates/gpui_windows> |
-| `gpui-component` | 0.11.0 | <https://crates.io/crates/gpui-component/0.11.0>; upstream <https://github.com/longbridge/gpui-kit> |
-| `gpui-base` | 0.11.0 (`src/input/base/state.rs` read again 2026-11-29 for `input::DeleteToPreviousWordStart`) | <https://crates.io/crates/gpui-base/0.11.0> |
+| `gpui-component` | 0.11.0 (`src/input/textarea.rs`, `src/input/input.rs` and the `.cached(..)` calls read 2026-11-29) | <https://crates.io/crates/gpui-component/0.11.0>; upstream <https://github.com/longbridge/gpui-kit> |
+| `gpui-base` | 0.11.0 (`src/input/base/state.rs` read again 2026-11-29 for `input::DeleteToPreviousWordStart`; `src/input/textarea/mod.rs`, `src/input/base/inline_tokens.rs`, `InputAccessibility` and `src/test_support.rs` read 2026-11-29) | <https://crates.io/crates/gpui-base/0.11.0> |
 | gpui-kit `LiveRegion` (main only) | `main` at `1c59d661` | <https://github.com/longbridge/gpui-kit/blob/main/crates/component/src/live_region.rs> |
 | `accesskit` | 0.24.0 | <https://crates.io/crates/accesskit/0.24.0> |
 | `matrix-sdk-ui` | 0.20.0 | <https://github.com/matrix-org/matrix-rust-sdk/tree/matrix-sdk-ui-0.20.0/crates/matrix-sdk-ui> |
