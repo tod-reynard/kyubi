@@ -105,8 +105,8 @@ lives. What that means while writing it:
   Zed, not from another client that also vendored it: theGrid did, and
   its origin record would then name the wrong source
   ([research/gpui.md](../research/gpui.md#8-async-executors-tokio-v)).
-  Whether it compiles with only the renames is
-  [Q52](../open-questions.md#settled-by-a-test-or-prototype).
+  It compiles with only the renames (the first MSVC build, 2026-11-29,
+  [Q52](../open-questions.md#settled-by-a-test-or-prototype)).
 - **`kyubi-core`** never sees a GPUI type. `kyubi-ui` converts GPUI
   values to plain data at the boundary
   ([below](#decisions-go-to-kyubi-core)).

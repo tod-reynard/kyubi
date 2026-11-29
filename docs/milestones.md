@@ -12,8 +12,8 @@ orders it and groups it. When a milestone finishes, its TODO items move
 to *Done* there, with their evidence.
 
 Status: **proposed**, 2026-11-29. M0 is done (2026-11-29): the empty
-workspace and its checks exist, and its questions are answered. M1 is
-next.
+workspace and its checks exist, and the questions it settles are
+answered, except the release-build half of Q50. M1 is next.
 
 ## Contents
 

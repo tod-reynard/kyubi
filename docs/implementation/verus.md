@@ -126,11 +126,11 @@ From
 
 - `[package.metadata.verus] verify = true` in `kyubi-core` and
   `kyubi-socks` (**decided**) and in any island crate (**proposed**).
-- `trusted_crates = ["vstd"]` in each verified crate's metadata
-  (**proposed**). Whether it saves meaningful time is part of
-  [Q51](../open-questions.md#settled-by-a-test-or-prototype), which
-  measured a cold run that re-verifies `vstd` at 3 min 26 s on
-  2026-11-29.
+- `trusted_crates = ["vstd"]` in each verified crate's metadata (in both
+  manifests since M0). It saves the re-verification of `vstd`: the gate
+  on `kyubi-core` took 59 s with it, against 3 to 6 minutes without
+  ([Q51](../open-questions.md#settled-by-a-test-or-prototype),
+  2026-11-29).
 - kyubi uses only the metadata keys `verify` and `trusted_crates`. Any
   other key is copied from `metadata.rs`, not from `CARGO-VERUS.md`
   ([Metadata key names](../verification.md#metadata-key-names)).
@@ -139,11 +139,12 @@ From
   Cargo's documented form, a top-level `[lints]` table with
   `workspace = true`, not the guide's `[lints.rust] workspace = true`
   ([Cargo.toml](../verification.md#cargotoml)). Verified crates inherit
-  the whole workspace lint table; whether it passes on code inside
-  `verus!{}` is
-  [Q56](../open-questions.md#settled-by-a-test-or-prototype), and
-  whether a verified crate may use edition 2024 is
-  [Q55](../open-questions.md#settled-by-a-test-or-prototype).
+  the whole workspace lint table, which reaches and passes on code
+  inside `verus!{}`
+  ([Q56](../open-questions.md#settled-by-a-test-or-prototype)), and they
+  use edition 2024
+  ([Q55](../open-questions.md#settled-by-a-test-or-prototype)), both
+  tested 2026-11-29.
 - `cfg(verus_only)` appears only on `use` items and
   `cfg_attr(verus_only, verifier::...)` attributes, and a CI grep
   rejects any other occurrence (**proposed**,
@@ -152,8 +153,10 @@ From
   with `#[verus::trusted] mod trusted;` *inside* `verus! { }`. Outside
   the macro a plain `cargo build` fails with "cannot find module or
   crate `verus`", because only Verus registers that tool namespace;
-  inside it the macro handles the attribute in both builds (tested
-  2026-11-29) (**proposed**,
+  inside it the macro handles the attribute in both builds, and the
+  module is trusted: an `assume(false)` in it passes the `--no-cheating`
+  gate, while the same in a plain module fails with "`assume`/`admit`
+  not allowed with `--no-cheating`" (tested 2026-11-29) (**proposed**,
   [One trusted module per verified crate](../verification.md#one-trusted-module-per-verified-crate)).
   Its expected content in `kyubi-core` and `kyubi-socks` is nothing. If
   a real need appears there, such as a `std` method `vstd` does not
@@ -541,18 +544,15 @@ the consequence for the shell. For a misplaced function, name it and the
 The questions an implementer meets here, all in
 [open-questions.md](../open-questions.md):
 
-- [Q13](../open-questions.md#settled-by-a-test-or-prototype): erasure on
-  stable (partly answered 2026-11-29) and derives inside `verus!{}`.
 - [Q26](../open-questions.md#for-the-user): where `Debug` and `Display`
   for core types live.
 - [Q32](../open-questions.md#for-the-user): the skill's conventions
   listed above.
-- [Q50](../open-questions.md#settled-by-a-test-or-prototype): verifying
-  through the whole graph, island crates that depend on matrix-sdk, arti
-  or GPUI, and the release build.
-- [Q51](../open-questions.md#settled-by-a-test-or-prototype):
-  `--no-cheating` with `vstd`, `--fwd-verus-args-to roots`, and what
-  `trusted_crates` saves.
-- [Q55](../open-questions.md#settled-by-a-test-or-prototype) and
-  [Q56](../open-questions.md#settled-by-a-test-or-prototype): the
-  edition of verified crates and the workspace lints on them.
+- [Q50](../open-questions.md#settled-by-a-test-or-prototype): which
+  build produces release binaries, and island crates that depend on
+  matrix-sdk, arti or GPUI. Verifying through the whole graph works and
+  is slow (answered 2026-11-29).
+
+Answered by M0 on 2026-11-29, and kept here for the record: Q13 (erasure
+and derives), Q51 (`--no-cheating` with `vstd`), Q55 (edition 2024) and
+Q56 (lints inside `verus!`).

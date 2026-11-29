@@ -219,28 +219,27 @@ sites; this section lists what it catches for testing purposes.
   ([privacy-and-security.md](privacy-and-security.md#the-one-http-client-constructor),
   [ui-and-keyboard.md](ui-and-keyboard.md#accessibility)).
 - **Unsafe.** `unsafe_code = "deny"` workspace-wide, raised to
-  `#![forbid(unsafe_code)]` at the root of every crate that has no FFI
-  and no `inventory` registration. Whether `inventory::submit!` passes
-  `forbid` is [Q53](open-questions.md#settled-by-a-test-or-prototype);
-  until it is answered, the rust skill's position (deny, then forbid per
-  crate) stands.
+  `#![forbid(unsafe_code)]` at the root of every crate that has no
+  planned FFI. `inventory::submit!` passes `forbid`
+  ([Q53](open-questions.md#settled-by-a-test-or-prototype), tested on
+  Windows 2026-11-29), so registering crates carry it too.
 - **Warnings fail the gate** through `CARGO_BUILD_WARNINGS=deny`, never
   `RUSTFLAGS=-Dwarnings`
   ([research](research/rust-tooling-testing.md#1-cargo-and-toolchain-changes-the-skill-must-teach-20252026)).
-- **Lint canaries (proposed).** A lint that silently stops firing is
-  worse than none. A small `lint-canary` package (proposed; not in the
-  crate map) outside the workspace members calls each disallowed path
-  once; `just lint` runs clippy on it and fails if clippy *passes*. This
-  also settles [Q54](open-questions.md#settled-by-a-test-or-prototype)
-  (how clippy treats a disallowed path in a crate that does not depend
-  on reqwest).
+- **Lint canary.** A lint that silently stops firing is worse than none.
+  `lint-canary/`, its own workspace outside both kyubi workspaces and
+  not in the crate map, calls the disallowed paths it can load once
+  each; `just lint-canary` (part of `just lint`) fails if clippy
+  *passes* or misses one. It settled
+  [Q54](open-questions.md#settled-by-a-test-or-prototype) on 2026-11-29:
+  an entry for a crate the linted crate does not load is silent.
 - **Dependency checks.** `cargo deny check` in each workspace (licences,
   advisories, sources, the HTTP-client ban list, and reqwest's
   `system-proxy` feature, which [D20](architecture.md#decision-records)
   bans in `deny.toml`) and `cargo tree -i` audits for HTTP clients
-  ([dependencies.md](dependencies.md#cargo-deny)). Whether feature
-  unification enables `system-proxy` through another crate is one of the
-  audits of [Q52](open-questions.md#settled-by-a-test-or-prototype).
+  ([dependencies.md](dependencies.md#cargo-deny)). Feature unification
+  does not enable `system-proxy` through another crate (the audits of
+  [Q52](open-questions.md#settled-by-a-test-or-prototype), 2026-11-29).
 
 **Command:** `just lint` runs clippy on both workspaces with
 `--all-targets --locked`, the canaries, and `cargo deny check`.

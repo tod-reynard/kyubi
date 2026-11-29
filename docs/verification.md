@@ -757,11 +757,12 @@ Cargo reference's form is a top-level `[lints]` table with
 kyubi uses Cargo's form. Both workspace roots carry the declaration,
 because `tor/` is a separate workspace. Cargo forbids mixing
 `[lints] workspace = true` with crate-level lint keys, so the verified
-crates inherit the whole workspace lint table. Whether that table passes
-on code inside `verus!{}` is
-[Q56](open-questions.md#settled-by-a-test-or-prototype). Whether a
-verified crate may use edition 2024, while `vstd` is edition 2021, is
-[Q55](open-questions.md#settled-by-a-test-or-prototype).
+crates inherit the whole workspace lint table. It reaches code inside
+`verus!{}` and passes on it
+([Q56](open-questions.md#settled-by-a-test-or-prototype)), and a
+verified crate verifies and builds in edition 2024 while `vstd` stays
+2021 ([Q55](open-questions.md#settled-by-a-test-or-prototype)); both
+were tested on 2026-11-29.
 
 **Proposed.** Each verified crate adds `trusted_crates = ["vstd"]` to
 its `[package.metadata.verus]`. cargo-verus then compiles `vstd` without
@@ -920,7 +921,9 @@ mod trusted;
 In kyubi the declaration sits inside `verus! { }` at the crate root.
 Outside it, a plain `cargo build` fails with "cannot find module or
 crate `verus`", because only Verus registers that tool namespace. The
-macro accepts it in both builds (tested 2026-11-29, M0).
+macro accepts it in both builds, and Verus treats the module as trusted:
+an `assume(false)` there passes the `--no-cheating` gate, and the same
+in a plain module fails it (tested 2026-11-29, M0).
 
 Trusted code must be transitively closed within its crate: every local
 item it references must also be trusted, so a change to untrusted code
@@ -3692,9 +3695,9 @@ flowchart LR
 
 0. **Plumbing first.** Pins, both trusted modules (empty), the CI jobs,
    and one verified function per crate whose `ensures` states a real
-   property. The erasure job answers
-   [Q13](open-questions.md#settled-by-a-test-or-prototype) before
-   anything depends on it.
+   property. The erasure build answered
+   [Q13](open-questions.md#settled-by-a-test-or-prototype) on 2026-11-29
+   (M0); the CI job keeps checking it.
 1. **The workspace and layout tree first.** It is the hardest proof in
    the core: an inductive invariant over an arena, edits that
    restructure the tree, moves between regions and link repair. The UI
@@ -4004,21 +4007,13 @@ The questions this design depends on, all held in
   [Q10](open-questions.md#settled-by-a-test-or-prototype) (imported keys
   after a share),
   [Q12](open-questions.md#settled-by-a-test-or-prototype) (device names
-  under OAuth), [Q13](open-questions.md#settled-by-a-test-or-prototype)
-  (erased `vstd` on stable),
-  [Q14](open-questions.md#settled-by-a-test-or-prototype) (onion
-  homeservers; NP-1),
+  under OAuth), [Q14](open-questions.md#settled-by-a-test-or-prototype)
+  (onion homeservers; NP-1),
   [Q43](open-questions.md#settled-by-a-test-or-prototype) (pending input
   in GPUI; KT-1),
-  [Q50](open-questions.md#settled-by-a-test-or-prototype) (verifying
-  through the whole graph, island crates that depend on matrix-sdk, arti
-  or GPUI included, and the release build),
-  [Q51](open-questions.md#settled-by-a-test-or-prototype)
-  (`--no-cheating` and `vstd`),
-  [Q55](open-questions.md#settled-by-a-test-or-prototype) (the edition
-  of verified crates),
-  [Q56](open-questions.md#settled-by-a-test-or-prototype) (workspace
-  lints on verified crates),
+  [Q50](open-questions.md#settled-by-a-test-or-prototype) (island crates
+  that depend on matrix-sdk, arti or GPUI, and the release build;
+  verifying through the whole graph was answered 2026-11-29),
   [Q58](open-questions.md#settled-by-a-test-or-prototype) (testing the
   appearance glue),
   [Q74](open-questions.md#settled-by-a-test-or-prototype) (loopback

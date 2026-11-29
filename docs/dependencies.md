@@ -362,8 +362,8 @@ and records its origin. It is not published on crates.io or in the
 | Re-vendoring | Every `gpui-pre` bump re-copies the file from the new snapshot's commit, in the same commit as the bump (**proposed**) | |
 
 Vendoring from the snapshot's own commit should make the copy match the
-GPUI it compiles against. Nobody has compiled it against
-`gpui-pre 0.3.14` yet
+GPUI it compiles against. It does: the first MSVC build on 2026-11-29
+compiled it against `gpui-pre 0.3.14` with only the renames
 ([Q52](open-questions.md#settled-by-a-test-or-prototype)).
 
 ### kyubi-matrix: the Matrix stack
@@ -541,7 +541,7 @@ lists the same versions.
 | `serde_path_to_error` | `0.1.20` | 2025-09-15 | MIT OR Apache-2.0 | 1.61 | `kyubi-settings` | none | API |
 | `miette` | `7.6.0` | 2025-04-27 | Apache-2.0 | 1.70 | `kyubi` (the `config check` CLI only) | as needed for terminal output | API |
 | `serde`, `serde_json` | `1.0.229`, `1.0.154` | 2026-07-18, 2026-10-11 | MIT OR Apache-2.0 | 1.56, 1.71 | `kyubi-settings`, `kyubi-feature-api`, `kyubi-matrix`; `serde_json` also in `kyubi` (D22's log layer and `kyubi logs`) | `serde/derive` | API |
-| `inventory` | `0.3.25` | 2026-10-07 | MIT OR Apache-2.0 | 1.68 | `kyubi-settings`, `kyubi-feature-api`; `kyubi-feature-*` register through it (D10) | none | API. `inventory::submit!` expands unsafe code into the calling crate, which may clash with `forbid(unsafe_code)` ([Q53](open-questions.md#settled-by-a-test-or-prototype)) |
+| `inventory` | `0.3.25` | 2026-10-07 | MIT OR Apache-2.0 | 1.68 | `kyubi-settings`, `kyubi-feature-api`; `kyubi-feature-*` register through it (D10) | none | API. `inventory::submit!` expands unsafe code into the calling crate; it still compiles under `forbid(unsafe_code)` ([Q53](open-questions.md#settled-by-a-test-or-prototype), Windows, 2026-11-29) |
 | `syn` | `3.0.10` | 2026-11-09 | MIT OR Apache-2.0 | 1.71 | `kyubi-settings-macros` | `full` as needed | API (**proposed**; see below) |
 | `quote`, `proc-macro2` | `1.0.47`, `1.0.107` | 2026-07-19 | MIT OR Apache-2.0 | 1.71 | `kyubi-settings-macros` | none | API |
 
@@ -1157,7 +1157,7 @@ Recorded on 2026-11-29 from the M0 workspace commit.
   `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo generate-lockfile`,
   then, under the default `deny`, `cargo update -p <name>@<version>` for
   each package younger than seven days. That moved 35 root and 21 `tor/`
-  packages back to an older release. The ones left (57 in the root, 3 in
+  packages back to an older release. The ones left (55 in the root, 1 in
   `tor/`) are those the pins require: `gpui-pre*`, gpui-component and
   gpui-base, the matrix-sdk family, jsonschema, toml_edit, clap,
   interprocess, xa11y, zip, anyhow, and a few they pull. One package is
@@ -1323,20 +1323,11 @@ source before code depends on it.
 - **GPUI's minimum Rust.** No `gpui-pre*` or gpui-component crate
   declares `rust_version` (API). That 1.100.0 builds them rests on Zed
   pinning 1.100.0 for the commit range the snapshot comes from.
-- **The vendored `gpui_tokio` compiles against `gpui-pre 0.3.14` and
-  `gpui-pre-util 0.3.14`.** Inferred from both coming from commit
-  `f126950` ([Q52](open-questions.md#settled-by-a-test-or-prototype)).
 - **Kani on Windows**, and the compiler `cargo kani setup` downloads.
   The install guide is unversioned and lists no Windows build.
 - **Windows resource compiler.** That `windows-manifest`
   (`embed-resource`) needs the Windows SDK's resource compiler is
   inferred.
-- **Bundled SQLite needs only a C compiler on Windows.** Inferred from
-  the feature; not built.
-- **aws-lc-sys Windows requirements** come from an unversioned
-  documentation page. They match aws-lc-sys 0.47.0's features
-  (`prebuilt-nasm`, `disable-prebuilt-nasm`), but nobody has built it
-  locally.
 - **A ring-based alternative.** Whether matrix-sdk 0.20 works with its
   TLS defaults off and an application-installed ring provider was not
   tried.
@@ -1349,12 +1340,17 @@ source before code depends on it.
   from feature names and lists.
 - **`kyubi-media` with defaults off.** That `image` with `jpeg`, `png`,
   `gif` and `webp`, `lopdf` with no features, and `zip` with no features
-  are enough for the attachment pipeline, and that none of them then
-  compiles C, is inferred from feature tables and dependency lists. The
-  first build of `kyubi-media` settles it.
+  are enough for the attachment pipeline is inferred, since no pipeline
+  code exists. The first build showed one thing the feature list cannot
+  control: `gpui-pre` and `gpui-pre-windows` enable `image`'s `exr`,
+  `tiff`, `dds`, `hdr`, `bmp`, `ico`, `pnm`, `qoi`, `tga`, `ff` and
+  `rayon` features, so feature unification gives `kyubi-media` those
+  decoders too (2026-11-29, `cargo tree -e features -i image`). The
+  pipeline must name the format it decodes rather than let `image` guess
+  ([TODO.md](../TODO.md#workspace)).
 - **nom-exif's licence in cargo-deny.** The `LICENSE` file is the MIT
-  text, read in the 3.8.0 tarball. The `[[licenses.clarify]]` hash is
-  not computed yet.
+  text, read in the 3.8.0 tarball. The `[[licenses.clarify]]` entry pins
+  its CRC-32, `0x96600c02`, computed 2026-11-29.
 - **OS revocation fetches outside the proxy.** The flags and comments
   are read in rustls-platform-verifier 0.7.1's source. That Windows and
   macOS then fetch CRL, OCSP or AIA URLs outside the account's proxy is

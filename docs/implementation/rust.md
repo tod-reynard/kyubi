@@ -157,7 +157,7 @@ Versions as read on 2026-11-28 for
 | Job | Kyubi's choice | Status |
 |---|---|---|
 | Toolchain | Rust 1.100.0 in the root `rust-toolchain.toml`, with rustfmt and clippy | decided, [D1](../architecture.md#decision-records) |
-| Edition and MSRV | Edition 2024; `rust-version = "1.100"` in each workspace's `[workspace.package]`. The verified crates' edition is [Q55](../open-questions.md#settled-by-a-test-or-prototype) | proposed ([dependencies.md, Rust](../dependencies.md#rust)) |
+| Edition and MSRV | Edition 2024; `rust-version = "1.100"` in each workspace's `[workspace.package]`. The verified crates verify and build on 2024 too ([Q55](../open-questions.md#settled-by-a-test-or-prototype), 2026-11-29) | in the manifests since M0 ([dependencies.md, Rust](../dependencies.md#rust)) |
 | GPUI | `gpui = { package = "gpui-pre", version = "=0.3.14" }`, with `gpui-component` and `gpui-base` `=0.11.0` in `kyubi-ui` only. Never the crates.io `gpui` 0.2.2 | proposed, [D2](../architecture.md#decision-records) |
 | Async | tokio 1.54.1, one multi-thread runtime owned by the `kyubi` binary, bridged to GPUI through `gpui_tokio` | one runtime and the bridge decided ([runtimes and threads](../architecture.md#runtimes-and-threads)); vendoring `gpui_tokio` proposed ([dependencies.md](../dependencies.md#gpui_tokio-vendored)) |
 | Matrix | matrix-sdk and matrix-sdk-ui 0.20.0 from crates.io, one `Client` per account | decided, [D4](../architecture.md#decision-records) |
@@ -234,9 +234,10 @@ So, while D5 stands:
   `cargo fmt`, `cargo tree` or `cargo deny check` does not reach `tor/`.
 - One `rustfmt.toml` and one `deny.toml` at the root serve both: rustfmt
   finds the root file walking up from `tor/`, and `deny.toml` is run
-  against each workspace's manifest. That
+  against each workspace's manifest.
   `cargo deny --manifest-path tor/Cargo.toml check` finds the root
-  `deny.toml` is untested.
+  `deny.toml` (shown by its `tor/`-only advisory ignores applying,
+  2026-11-29).
 - What the two must share (toolchain, the `vstd` pin, tokio, rustls,
   tracing, secrecy and zeroize versions) is in
   [dependencies.md](../dependencies.md#two-workspaces-and-the-libsqlite3-sys-conflict).
@@ -721,9 +722,9 @@ commit with its reason:
   [rust-formatting-style.md](../research/rust-formatting-style.md).
 - **verusfmt 0.7.4** formats inside `verus!` through `cargo verus fmt`,
   which sends every other package to rustfmt. Its `--edition` defaults
-  to 2021; the recipes below pass 2024, and change if
-  [Q55](../open-questions.md#settled-by-a-test-or-prototype) settles the
-  verified crates on 2021. It is installed on the development machine
+  to 2021; the recipes below pass 2024, which the verified crates use
+  ([Q55](../open-questions.md#settled-by-a-test-or-prototype), answered
+  2026-11-29). It is installed on the development machine
   ([verus.md, Commands](verus.md#commands)).
 - **Tombi** 1.11.3, run as `uvx tombi@1.11.3`, would format TOML;
   Markdown stays rumdl's job
@@ -1112,9 +1113,10 @@ the skill.
 - **Build scripts.** `kyubi-settings-macros` is deterministic, does no
   I/O, and its output depends only on its input tokens; it reports
   errors with `syn::Error::into_compile_error`, never a panic. The
-  native builds already planned are `aws-lc-sys` and `libsqlite3-sys`; a
-  `[bans.build]` allowlist is
-  [Q57](../open-questions.md#settled-by-a-test-or-prototype).
+  crates allowed to run a build script are `deny.toml`'s `[bans.build]`
+  allow-list (134 in the first lockfiles,
+  [Q57](../open-questions.md#settled-by-a-test-or-prototype)); a new one
+  fails `just deny` until it is reviewed and added.
 - **Supply chain.** `gpui-pre` is republished weekly by one crates.io
   account without trusted publishing (D2): before a public release,
   check the snapshot against Zed with cargo-vet or by hand, or move to a

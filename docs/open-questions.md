@@ -349,7 +349,7 @@ document in brackets at the end of an entry is the one that raised it.
   and verification narrows anyway.
   `cargo verus verify --workspace --fwd-verus-args-to roots --check-toolchain -- --no-cheating -V check-api-safety`
   checks the whole root graph (768 crates, GPUI and matrix-sdk included)
-  through the Verus wrapper and exits 0, in 22 min 60 s cold on the
+  through the Verus wrapper and exits 0, in 22 min 59 s cold on the
   development machine while two other cargo runs shared the CPU. The
   `-p kyubi-core` gate takes about a minute and checks the same verified
   code, so `just verify` and CI use `-p` for `kyubi-core` and
@@ -395,7 +395,11 @@ document in brackets at the end of an entry is the one that raised it.
   second HTTP client (`gpui-pre-reqwest` 0.12.15) appear, both only
   under `cfg(target_family = "wasm")` in gpui-kit-assets, a target kyubi
   does not build. `tor/` also builds (`cargo build --workspace` exits
-  0).
+  0). Two more native-target facts: `quinn`, `quinn-udp` and `rav1e` are
+  in the lockfile but reachable on no native target, and `image` gets
+  `exr`, `tiff`, `dds`, `rayon` and seven other features from `gpui-pre`
+  and `gpui-pre-windows`, far beyond kyubi-media's `jpeg`, `png`, `gif`
+  and `webp` (TODO.md, *Workspace*).
 - **Q53. `inventory` under `forbid(unsafe_code)`.** `inventory::submit!`
   expands an unsafe block, an `unsafe extern "C"` function and
   `link_section` statics into the calling crate. Does a crate that uses

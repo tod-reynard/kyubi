@@ -41,6 +41,16 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       lists them. Done when `cargo deny check bans` prints no
       `duplicate` warning that the skip list does not explain.
 
+- [ ] Attachment decoding names its format. `gpui-pre` and
+      `gpui-pre-windows` turn on `image`'s `exr`, `tiff`, `dds`, `hdr`,
+      `bmp`, `ico`, `pnm`, `qoi`, `tga`, `ff` and `rayon` features, so
+      `kyubi-media`'s `default-features = false` does not limit which
+      decoders exist (Q52, 2026-11-29). Done when the pipeline in
+      [privacy-and-security.md](docs/privacy-and-security.md#metadata-in-content)
+      decodes only the formats it accepts, with the format chosen by
+      kyubi rather than guessed by `image`, and a test feeds it a TIFF
+      or EXR file and sees a refusal.
+
 - [ ] The feature-unification audits as a recipe and a CI job
       ([dependencies.md](docs/dependencies.md#feature-unification-audits)).
       M0 ran them by hand on 2026-11-29 (Q52). Done when `just audit`
