@@ -9,6 +9,12 @@
 //! nothing (LT-2).
 use super::arena::Arena;
 #[cfg(verus_only)]
+use super::edit::entry_seq;
+#[cfg(verus_only)]
+use super::geometry::is_reading_order;
+#[cfg(verus_only)]
+use super::load::not_node;
+#[cfg(verus_only)]
 use super::model::*;
 #[cfg(verus_only)]
 use super::moves::*;
@@ -21,10 +27,12 @@ use super::reshape::*;
 #[cfg(verus_only)]
 use super::shape::{lemma_links_survive_step, links_survive};
 #[cfg(verus_only)]
+use super::trace::*;
+#[cfg(verus_only)]
 use super::tree::*;
-use super::util::get;
 #[cfg(verus_only)]
 use super::util::*;
+use super::util::{get, vec_append};
 #[cfg(verus_only)]
 use super::*;
 use super::{
@@ -161,6 +169,33 @@ pub open spec fn close_post(
     }
 }
 
+/// LT-4: the trees after `close(p)`.
+///
+/// When `p` was its group's only panel and not the centre's last, the
+/// group is removed and the nodes are those of [`nodes_after_removal`]: a
+/// split left with one child is replaced in its parent by that child, and
+/// in a split that keeps more the removed group's weight goes to its
+/// sibling. Otherwise only `p`'s group changes, and only in its panels and
+/// its active tab: every other node, the roots, the focus history and the
+/// zoom are as they were. Focus that was on a removed group with a sibling
+/// stays in the group's region.
+pub open spec fn close_frame(m: LayoutModel, m2: LayoutModel, p: PanelId) -> bool {
+    let g = m.info[p].group;
+    if empties_group(m, p) {
+        &&& m2.nodes == nodes_after_removal(m, g)
+        &&& (m.focus == g && m.nodes[g].parent is Some ==> m2.nodes[m2.focus].region
+            == m.nodes[g].region)
+    } else {
+        &&& m2.nodes == m.nodes.insert(g, m2.nodes[g])
+        &&& m2.nodes[g].parent == m.nodes[g].parent
+        &&& m2.nodes[g].depth == m.nodes[g].depth
+        &&& m2.nodes[g].kind->collapsed == m.nodes[g].kind->collapsed
+        &&& m2.roots == m.roots
+        &&& m2.mru == m.mru
+        &&& m2.zoomed == m.zoomed
+    }
+}
+
 /// Why `close(p)` was refused.
 pub open spec fn close_err(m: LayoutModel, p: PanelId, next: nat, e: EditError) -> bool {
     &&& (e is Stale <==> !m.info.contains_key(p))
@@ -257,6 +292,7 @@ impl Arena {
                     &&& final(self)@.wf()
                     &&& old(self)@.info.contains_key(p)
                     &&& close_post(old(self)@, final(self)@, p, next_panel as nat, start, out.start)
+                    &&& close_frame(old(self)@, final(self)@, p)
                     &&& out.entry == close_entry(old(self)@, p)
                     &&& (out.start is Some ==> next_panel < u64::MAX)
                     &&& final(self)@.panels_below(
@@ -292,6 +328,11 @@ impl Arena {
         if len >= 2 {
             let (_g, i) = self.remove_panel(p);
             let ghost m1 = self@;
+            proof {
+                assert forall|x: NodeId| #[trigger] m.is_group(x) implies m1.is_group(x)
+                    && m1.nodes[x].region == m.nodes[x].region by {}
+                lemma_refocus_identity(m, m1);
+            }
             self.finish(old_focus, None, None, true);
             proof {
                 assert(m.tabs(g).index_of(p) == i as int);
@@ -299,6 +340,7 @@ impl Arena {
                 assert(same_outside(m, self@, m.nodes[g].region)) by {
                     m.lemma_roots();
                 }
+                assert(self@.nodes =~= m.nodes.insert(g, self@.nodes[g]));
             }
             Ok(CloseOut { start: None, entry: Some(ClosedPanel { facts, group: g, index: i }) })
         } else {
@@ -319,6 +361,11 @@ impl Arena {
                 };
                 let _r = self.replace_panel(p, s, sf);
                 let ghost m1 = self@;
+                proof {
+                    assert forall|x: NodeId| #[trigger] m.is_group(x) implies m1.is_group(x)
+                        && m1.nodes[x].region == m.nodes[x].region by {}
+                    lemma_refocus_identity(m, m1);
+                }
                 self.finish(old_focus, None, None, true);
                 proof {
                     assert(_r.1 == 0);
@@ -327,6 +374,7 @@ impl Arena {
                     assert(same_outside(m, self@, m.nodes[g].region)) by {
                         m.lemma_roots();
                     }
+                    assert(self@.nodes =~= m.nodes.insert(g, self@.nodes[g]));
                 }
                 Ok(
                     CloseOut {
@@ -440,6 +488,16 @@ impl Arena {
                     &&& forall|i: int|
                         0 <= i < out.entries@.len() ==> (
                         #[trigger] out.entries@[i]).facts.role !is Start
+                    &&& exists|t: CloseTrace| #[trigger]
+                        closes_in_order(
+                            t,
+                            old(self)@,
+                            final(self)@,
+                            victims@,
+                            next_panel as nat,
+                            out.next_panel as nat,
+                            start_key,
+                        ) && out.entries@ == trace_entries(t, victims@, victims@.len() as int)
                 },
                 Err(e) => e is Stale || e is LastPanel || e is Exhausted,
             },
@@ -450,6 +508,11 @@ impl Arena {
         let mut entries: Vec<ClosedPanel> = Vec::new();
         let mut k: usize = 0;
         let ghost aged_from_448 = *self;
+        let ghost mut t = CloseTrace {
+            mids: seq![m],
+            starts: Seq::empty(),
+            nexts: seq![next_panel as nat],
+        };
         proof {
             reveal(LayoutModel::links_wf);
             assert(links_survive(m, m)) by {
@@ -490,11 +553,23 @@ impl Arena {
                 self@.dock_size == m.dock_size,
                 forall|i: int|
                     0 <= i < entries@.len() ==> (#[trigger] entries@[i]).facts.role !is Start,
+                trace_upto(
+                    t,
+                    m,
+                    self@,
+                    victims@,
+                    k as int,
+                    next_panel as nat,
+                    np as nat,
+                    start_key,
+                ),
+                entries@ == trace_entries(t, victims@, k as int),
             decreases victims@.len() - k,
         {
             let p = get(victims, k);
             let ghost c = self@;
             let ghost before = *self;
+            let ghost entries0 = entries@;
             proof {
                 lemma_push_contains(victims@.take(k as int), p);
                 assert(victims@.take(k as int + 1) =~= victims@.take(k as int).push(p));
@@ -548,9 +623,25 @@ impl Arena {
                 } else {
                     lemma_links_survive_step(m, c, c2, None, None);
                 }
+                t =
+                lemma_trace_push(
+                    t,
+                    m,
+                    c,
+                    c2,
+                    victims@,
+                    k as int,
+                    next_panel as nat,
+                    np as nat,
+                    start_key,
+                    out.start,
+                );
             }
             if let Some(e) = out.entry {
                 entries.push(e);
+            }
+            proof {
+                assert(entries@ =~= entries0 + entry_seq(out.entry));
             }
             if let Some(s) = out.start {
                 start = Some(s);
@@ -560,6 +651,7 @@ impl Arena {
         }
         proof {
             assert(victims@.take(victims@.len() as int) =~= victims@);
+            assert(closes_in_order(t, m, self@, victims@, next_panel as nat, np as nat, start_key));
         }
         Ok(ClosedMany { start, entries, next_panel: np })
     }
@@ -596,6 +688,24 @@ impl Arena {
                     &&& forall|i: int|
                         0 <= i < out.entries@.len() ==> (
                         #[trigger] out.entries@[i]).facts.role !is Start
+                    &&& out.entries@ == entries_at(old(self)@, g, old(self)@.tabs(g), 0)
+                    &&& group_closed(
+                        old(self)@,
+                        final(self)@,
+                        g,
+                        next_panel as nat,
+                        out.next_panel as nat,
+                    )
+                    &&& exists|t: CloseTrace| #[trigger]
+                        closes_in_order(
+                            t,
+                            old(self)@,
+                            final(self)@,
+                            old(self)@.tabs(g),
+                            next_panel as nat,
+                            out.next_panel as nat,
+                            start_key,
+                        )
                 },
                 Err(e) => if old(self)@.is_group(g) {
                     e is Stale || e is LastPanel || e is Exhausted
@@ -620,7 +730,33 @@ impl Arena {
                 m.lemma_tab(g, i);
             }
         }
-        self.close_all(&victims, Ghost(m.nodes[g].region), next_panel, start_key)
+        match self.close_all(&victims, Ghost(m.nodes[g].region), next_panel, start_key) {
+            Err(e) => Err(e),
+            Ok(out) => {
+                proof {
+                    let t = choose|t: CloseTrace| #[trigger]
+                        closes_in_order(
+                            t,
+                            m,
+                            self@,
+                            victims@,
+                            next_panel as nat,
+                            out.next_panel as nat,
+                            start_key,
+                        ) && out.entries@ == trace_entries(t, victims@, victims@.len() as int);
+                    lemma_lt4_close_group_steps(
+                        t,
+                        m,
+                        self@,
+                        g,
+                        next_panel as nat,
+                        out.next_panel as nat,
+                        start_key,
+                    );
+                }
+                Ok(out)
+            },
+        }
     }
 
     /// `close_other_tabs`: closes every panel of `g` but its active one
@@ -658,6 +794,24 @@ impl Arena {
                     &&& forall|i: int|
                         0 <= i < out.entries@.len() ==> (
                         #[trigger] out.entries@[i]).facts.role !is Start
+                    &&& out.entries@ == other_tabs_entries(m, g)
+                    &&& other_tabs_closed(
+                        m,
+                        final(self)@,
+                        g,
+                        next_panel as nat,
+                        out.next_panel as nat,
+                    )
+                    &&& exists|t: CloseTrace| #[trigger]
+                        closes_in_order(
+                            t,
+                            m,
+                            final(self)@,
+                            m.tabs(g).remove(a),
+                            next_panel as nat,
+                            out.next_panel as nat,
+                            start_key,
+                        )
                 },
                 Err(e) => if old(self)@.is_group(g) {
                     e is Stale || e is LastPanel || e is Exhausted
@@ -693,11 +847,39 @@ impl Arena {
                 m.lemma_tab(g, j);
             }
         }
-        self.close_all(&victims, Ghost(m.nodes[g].region), next_panel, start_key)
+        match self.close_all(&victims, Ghost(m.nodes[g].region), next_panel, start_key) {
+            Err(e) => Err(e),
+            Ok(out) => {
+                proof {
+                    let t = choose|t: CloseTrace| #[trigger]
+                        closes_in_order(
+                            t,
+                            m,
+                            self@,
+                            victims@,
+                            next_panel as nat,
+                            out.next_panel as nat,
+                            start_key,
+                        ) && out.entries@ == trace_entries(t, victims@, victims@.len() as int);
+                    lemma_lt4_close_other_tabs_steps(
+                        t,
+                        m,
+                        self@,
+                        g,
+                        next_panel as nat,
+                        out.next_panel as nat,
+                        start_key,
+                    );
+                }
+                Ok(out)
+            },
+        }
     }
 
     /// `close_others`: closes every panel of `g`'s region that is not in
-    /// `g` (LT-15). Other regions are unchanged.
+    /// `g` (LT-4, LT-15), one tab group after another in the region's
+    /// reading order, and each group's panels in tab order, by
+    /// `close_group`'s rules. Other regions are unchanged.
     pub(crate) fn close_others_op(
         &mut self,
         g: NodeId,
@@ -731,6 +913,22 @@ impl Arena {
                     &&& forall|i: int|
                         0 <= i < out.entries@.len() ==> (
                         #[trigger] out.entries@[i]).facts.role !is Start
+                    &&& out.next_panel == next_panel
+                    &&& out.start is None
+                    &&& final(self)@.focus == focus_after_others(m, g)
+                    &&& forall|q: PanelId| #[trigger]
+                        final(self)@.info.contains_key(q) ==> m.info.contains_key(q)
+                    &&& exists|s: Seq<NodeId>| #[trigger]
+                        is_reading_order(m, r, s) && out.entries@ == groups_entries(
+                            m,
+                            keep(s, not_node(g)),
+                        ) && groups_closed_in_order(
+                            m,
+                            final(self)@,
+                            keep(s, not_node(g)),
+                            next_panel as nat,
+                            start_key,
+                        )
                 },
                 Err(e) => if old(self)@.is_group(g) {
                     e is Stale || e is LastPanel || e is Exhausted
@@ -747,49 +945,130 @@ impl Arena {
             },
         }
         let region = self.region(g);
-        let all = self.panel_ids();
-        let ghost pred = |q: PanelId| m.panel_region(q) == region && m.info[q].group != g;
-        let mut victims: Vec<PanelId> = Vec::new();
-        let mut k: usize = 0;
-        while k < all.len()
+        let order = self.reading_order(region);
+        let mut entries: Vec<ClosedPanel> = Vec::new();
+        let mut j: usize = 0;
+        proof {
+            lemma_others_start(m, order@, g);
+            lemma_groups_closed_none(m, next_panel as nat, start_key);
+            assert(order@.take(0) =~= Seq::<NodeId>::empty());
+        }
+        while j < order.len()
             invariant
-                k <= all@.len(),
-                self@ == m,
+                j <= order@.len(),
+                self.aged(*old(self)),
+                m == old(self)@,
+                m.wf(),
+                m.is_group(g),
+                region == m.nodes[g].region,
+                is_reading_order(m, region, order@),
                 self.repr_ok(),
-                m.core(),
-                forall|q: PanelId| all@.contains(q) <==> m.info.contains_key(q),
-                pred == |q: PanelId| m.panel_region(q) == region && m.info[q].group != g,
-                victims@ == keep(all@.take(k as int), pred),
-            decreases all@.len() - k,
+                self@.wf(),
+                m.panels_below(next_panel as nat),
+                others_closed_upto(m, self@, order@, g, j as int),
+                groups_closed_in_order(
+                    m,
+                    self@,
+                    keep(order@.take(j as int), not_node(g)),
+                    next_panel as nat,
+                    start_key,
+                ),
+                entries@ == groups_entries(m, keep(order@.take(j as int), not_node(g))),
+                forall|i: int|
+                    0 <= i < entries@.len() ==> (#[trigger] entries@[i]).facts.role !is Start,
+            decreases order@.len() - j,
         {
-            let q = get(&all, k);
+            let h = get(&order, j);
+            let ghost c = self@;
+            let ghost before = *self;
+            let ghost entries0 = entries@;
             proof {
-                assert(all@.contains(all@[k as int]));
-                lemma_keep_step(all@, pred, k as int);
-                m.lemma_panel(q);
+                lemma_keep_step(order@, not_node(g), j as int);
             }
-            let gq = self.panel_group(q);
-            if self.region(gq).same(region) && !gq.same(g) {
-                victims.push(q);
+            if h.same(g) {
+                proof {
+                    lemma_others_skip(m, c, order@, g, j as int);
+                }
+            } else {
+                proof {
+                    assert(pending(m, c, order@[j as int], region));
+                    assert forall|q: PanelId| #[trigger] c.info.contains_key(q) implies (
+                    q.spec_raw() as nat) < next_panel as nat by {
+                        assert(m.info.contains_key(q));
+                    }
+                }
+                let out = match self.close_group_op(h, next_panel, start_key) {
+                    Ok(out) => out,
+                    Err(e) => {
+                        return Err(e);
+                    },
+                };
+                proof {
+                    lemma_others_step(
+                        m,
+                        c,
+                        self@,
+                        order@,
+                        g,
+                        j as int,
+                        next_panel as nat,
+                        out.next_panel as nat,
+                        start_key,
+                        out.start,
+                    );
+                    lemma_groups_entries_push(m, keep(order@.take(j as int), not_node(g)), h);
+                    let t = choose|t: CloseTrace| #[trigger]
+                        closes_in_order(
+                            t,
+                            c,
+                            self@,
+                            c.tabs(h),
+                            next_panel as nat,
+                            out.next_panel as nat,
+                            start_key,
+                        );
+                    lemma_groups_closed_push(
+                        m,
+                        c,
+                        self@,
+                        keep(order@.take(j as int), not_node(g)),
+                        h,
+                        next_panel as nat,
+                        start_key,
+                        t,
+                    );
+                }
+                vec_append(&mut entries, &out.entries);
+                proof {
+                    assert forall|i: int| 0 <= i < entries@.len() implies (
+                    #[trigger] entries@[i]).facts.role !is Start by {
+                        if i >= entries0.len() {
+                            assert(entries@[i] == out.entries@[i - entries0.len()]);
+                        }
+                    }
+                }
             }
-            k += 1;
+            j += 1;
         }
         proof {
-            assert(all@.take(all@.len() as int) =~= all@);
-            lemma_keep_no_duplicates(all@, pred);
-            assert forall|i: int| 0 <= i < victims@.len() implies m.info.contains_key(
-                #[trigger] victims@[i],
-            ) && m.panel_region(victims@[i]) == region by {
-                lemma_keep_contains(all@, pred, victims@[i]);
-                assert(victims@.contains(victims@[i]));
+            assert(order@.take(order@.len() as int) =~= order@);
+            lemma_others_done(m, self@, order@, g);
+            assert forall|q: PanelId| #[trigger] self@.info.contains_key(q) implies (
+            q.spec_raw() as nat) < next_panel as nat by {
+                assert(m.info.contains_key(q));
             }
-            assert forall|q: PanelId| #[trigger] m.info.contains_key(q) implies (victims@.contains(
-                q,
-            ) <==> pred(q)) by {
-                lemma_keep_contains(all@, pred, q);
-            }
+            assert(is_reading_order(m, region, order@) && entries@ == groups_entries(
+                m,
+                keep(order@, not_node(g)),
+            ) && groups_closed_in_order(
+                m,
+                self@,
+                keep(order@, not_node(g)),
+                next_panel as nat,
+                start_key,
+            ));
         }
-        self.close_all(&victims, Ghost(region), next_panel, start_key)
+        Ok(ClosedMany { start: None, entries, next_panel })
     }
 }
 

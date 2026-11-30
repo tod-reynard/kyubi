@@ -66,24 +66,18 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   when every operation verifies under `--no-cheating`, a property test
   in `kyubi-ui` drives it with random edit sequences, and its ledger
   entry is written. Progress (M1, 2026-11-30): every operation §1 names
-  is written and verifies (854 obligations), including LT-9 and LT-10
-  and the uniqueness of the reading order; the `kyubi-ui` property test
-  runs; three ledger entries are written (partly verified). Left, from
-  the latest entry's *Not proved*:
+  but `rects` is written and verifies (924 obligations), including LT-4,
+  LT-5, LT-9's disjointness, LT-10, LT-18 and the uniqueness of the
+  reading order; `restore_session` reports every repair and `prune`
+  re-normalizes by largest remainder; the `kyubi-ui` property test runs;
+  four ledger entries are written (partly verified). Left, from the
+  latest entry:
 
-  - LT-4 for `close_group`, `close_other_tabs` and `close_others`: which
-    `closed` entries, in what order, and where focus lands;
-  - LT-5's `Region(r)` destination and navigation-panel rule;
-  - LT-18's exact link set for `move_panel`;
-  - LT-37: that `restore_session`'s merge of passing regions is well
-    formed when the fallback is.
+  - LT-9's `rects(r, area)` for any area: disjointness is proved only
+    for the fixed `EXTENT` square, and there is no `rects` query;
+  - LT-25's frame: what `transfer` keeps of the destination's own links.
 
-  Two readings depart from the design and need fixing rather than
-  recording: `restore_session` can repair without a diagnostic
-  (ui-and-keyboard.md rules that out), and `prune` gives a removed
-  group's weight to its sibling instead of LT-37's largest-remainder
-  re-normalization. The `workspace::Open*` actions wait on wiring to
-  `open`.
+  The `workspace::Open*` actions wait on wiring to `open`.
 
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order:

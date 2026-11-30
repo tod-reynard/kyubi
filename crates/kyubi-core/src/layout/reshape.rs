@@ -12,6 +12,8 @@ use super::arena::Arena;
 #[cfg(verus_only)]
 use super::model::*;
 #[cfg(verus_only)]
+use super::pick::edge_leaf;
+#[cfg(verus_only)]
 use super::util::*;
 use super::util::{get, index_of_node, vec_copy, vec_insert, vec_remove, vec_set};
 #[cfg(verus_only)]
@@ -243,6 +245,65 @@ pub open spec fn child_removed(m: LayoutModel, g: NodeId, s: NodeId, i: int, res
     }
 }
 
+/// Every child of split `s` other than the one at `i` is a collapsed tab
+/// group. Removing the child at `i` then expands the sibling that takes its
+/// weight, so that the split keeps a child that is not a collapsed group
+/// (WF-14).
+pub open spec fn rest_collapsed(m: LayoutModel, s: NodeId, i: int) -> bool {
+    forall|x: int|
+        0 <= x < m.children(s).len() && x != i ==> m.is_collapsed(#[trigger] m.children(s)[x])
+}
+
+/// The index of node `s` among its parent's children, or zero for a root.
+pub open spec fn slot_of(m: LayoutModel, s: NodeId) -> int {
+    match m.nodes[s].parent {
+        Some(q) => m.children(q).index_of(s),
+        None => 0,
+    }
+}
+
+/// LT-4: the nodes after tab group `g` is removed.
+///
+/// A dock's only group goes alone. In a split that keeps two or more
+/// children, the group's weight goes to the sibling before it, or to the
+/// one after it when it was first ([`child_removed`]). A split left with one
+/// child goes too, and that child takes its place in the split's parent, or
+/// becomes the region's root; every node below it sits one step nearer the
+/// root ([`promoted_node`]).
+#[verifier::opaque]
+pub open spec fn nodes_after_removal(m: LayoutModel, g: NodeId) -> IMap<NodeId, NodeModel> {
+    match m.nodes[g].parent {
+        None => m.nodes.remove(g),
+        Some(s) => {
+            let i = m.children(s).index_of(g);
+            if m.children(s).len() >= 3 {
+                child_removed(m, g, s, i, rest_collapsed(m, s, i))
+            } else {
+                IMap::new(
+                    |n: NodeId| m.nodes.contains_key(n) && n != g && n != s,
+                    |n: NodeId| promoted_node(m, s, m.children(s)[heir_index(i)], slot_of(m, s), n),
+                )
+            }
+        },
+    }
+}
+
+/// LT-18: where a target link that named tab group `g` points once `g` is
+/// removed: the sibling that took `g`'s weight if that is a tab group, and
+/// otherwise the tab group of that sibling's subtree at the edge nearest
+/// `g` (its last when the sibling came before `g`, its first when after).
+/// None when `g` was the last group of its region. It is judged in the
+/// arrangement before the removal; [`lemma_heir_edge_kept`] shows that the
+/// removal does not change it.
+pub open spec fn heir_target(m: LayoutModel, g: NodeId) -> Option<NodeId> {
+    match heir_of(m, g) {
+        None => None,
+        Some(h) => Some(
+            edge_leaf(m.nodes, h, m.children(m.nodes[g].parent.unwrap()).index_of(g) > 0),
+        ),
+    }
+}
+
 /// The premises of [`lemma_remove_child`].
 spec fn rc_pre(
     m: LayoutModel,
@@ -430,6 +491,7 @@ impl Arena {
             r is Some ==> (r.unwrap().1 <==> old(self)@.children(
                 old(self)@.nodes[g].parent.unwrap(),
             ).index_of(g) > 0),
+            final(self)@.nodes == nodes_after_removal(old(self)@, g),
     {
         let ghost m = self@;
         let ghost a0 = *self;
@@ -514,6 +576,9 @@ impl Arena {
                 self.set_dock_visibility(region, Visibility::Hidden);
                 proof {
                     lemma_remove_root(m, self@, g);
+                    assert(self@.nodes == nodes_after_removal(m, g)) by {
+                        reveal(nodes_after_removal);
+                    }
                 }
                 None
             },
@@ -597,6 +662,7 @@ impl Arena {
                             assert(ch@[y2] == ch@.remove(i as int)[y]);
                         }
                         lemma_remove_child(m, self@, g, split_id, i as int, !any);
+                        lemma_child_nodes(m, self@, g, split_id, i as int, any);
                     }
                 } else {
                     let moved = heir;
@@ -686,6 +752,7 @@ impl Arena {
                     }
                     proof {
                         lemma_promote(m, self@, g, split_id, moved, i as int, j);
+                        lemma_promote_nodes(m, self@, g, split_id, moved, i as int, j);
                     }
                 }
                 Some((heir, i > 0))
@@ -1728,6 +1795,240 @@ proof fn lemma_rotate(m: LayoutModel, m2: LayoutModel, s: NodeId, forward: bool)
         m.lemma_panel(q);
     }
     lemma_core_intro(m, m2);
+}
+
+/// What the scan of a split's other children says: none of them is expanded
+/// exactly when all of them are collapsed.
+proof fn lemma_rest_collapsed(m: LayoutModel, s: NodeId, i: int, any: bool)
+    requires
+        0 <= i < m.children(s).len(),
+        any <==> exists|y: int|
+            0 <= y < m.children(s).remove(i).len() && !m.is_collapsed(
+                #[trigger] m.children(s).remove(i)[y],
+            ),
+    ensures
+        !any == rest_collapsed(m, s, i),
+{
+    let ch = m.children(s);
+    let ch2 = ch.remove(i);
+    if !any {
+        assert forall|x: int| 0 <= x < ch.len() && x != i implies m.is_collapsed(
+            #[trigger] ch[x],
+        ) by {
+            let y = if x < i {
+                x
+            } else {
+                x - 1
+            };
+            assert(ch2[y] == ch[x]);
+        }
+    } else {
+        let y = choose|y: int| 0 <= y < ch2.len() && !m.is_collapsed(#[trigger] ch2[y]);
+        let x = if y < i {
+            y
+        } else {
+            y + 1
+        };
+        assert(ch[x] == ch2[y]);
+    }
+}
+
+/// LT-4: the nodes [`lemma_remove_child`] leaves are those of
+/// [`nodes_after_removal`].
+proof fn lemma_child_nodes(m: LayoutModel, m2: LayoutModel, g: NodeId, s: NodeId, i: int, any: bool)
+    requires
+        rc_pre(m, m2, g, s, i, !any),
+        any <==> exists|y: int|
+            0 <= y < m.children(s).remove(i).len() && !m.is_collapsed(
+                #[trigger] m.children(s).remove(i)[y],
+            ),
+    ensures
+        m2.nodes == nodes_after_removal(m, g),
+{
+    reveal(nodes_after_removal);
+    m.lemma_node(g);
+    m.lemma_node(s);
+    assert(m.children(s).index_of(g) == i);
+    lemma_rest_collapsed(m, s, i, any);
+}
+
+/// LT-4: the nodes [`lemma_promote`] leaves are those of
+/// [`nodes_after_removal`].
+proof fn lemma_promote_nodes(
+    m: LayoutModel,
+    m2: LayoutModel,
+    g: NodeId,
+    s: NodeId,
+    c: NodeId,
+    i: int,
+    j: int,
+)
+    requires
+        promote_pre(m, m2, g, s, c, i, j),
+    ensures
+        m2.nodes == nodes_after_removal(m, g),
+{
+    reveal(nodes_after_removal);
+    lemma_promote_facts(m, m2, g, s, c, i, j);
+    let want = nodes_after_removal(m, g);
+    let k = slot_of(m, s);
+    if m.nodes[s].parent is Some {
+        let q = m.nodes[s].parent.unwrap();
+        m.lemma_node(q);
+        assert(m.children(q).index_of(s) == j);
+    }
+    assert forall|n: NodeId| #[trigger] want.contains_key(n) implies m2.nodes.contains_key(n)
+        && m2.nodes[n] == want[n] by {
+        assert(m2.nodes[n] == promoted_node(m, s, c, j, n));
+        assert(promoted_node(m, s, c, j, n) == promoted_node(m, s, c, k, n));
+    }
+    assert(m2.nodes =~= want);
+}
+
+/// Removing a tab group adds no node, and takes the group away.
+pub(crate) proof fn lemma_removal_dom(m: LayoutModel, g: NodeId)
+    requires
+        m.core(),
+        m.is_group(g),
+    ensures
+        forall|n: NodeId| #[trigger]
+            nodes_after_removal(m, g).contains_key(n) ==> m.nodes.contains_key(n) && n != g,
+{
+    reveal(nodes_after_removal);
+    m.lemma_node(g);
+    if m.nodes[g].parent is Some {
+        let s = m.nodes[g].parent.unwrap();
+        m.lemma_node(s);
+        let i = m.children(s).index_of(g);
+        assert(0 <= i < m.children(s).len() && m.children(s)[i] == g);
+        m.lemma_child(s, heir_index(i));
+    }
+}
+
+/// LT-4: a split that loses a tab group and keeps two or more children is
+/// still a split on the same axis, in the same place, with its other
+/// children in the same order.
+pub(crate) proof fn lemma_removal_split(m: LayoutModel, g: NodeId)
+    requires
+        m.core(),
+        m.is_group(g),
+        m.nodes[g].parent is Some,
+        m.children(m.nodes[g].parent.unwrap()).len() >= 3,
+    ensures
+        ({
+            let s = m.nodes[g].parent.unwrap();
+            let i = m.children(s).index_of(g);
+            let b = nodes_after_removal(m, g);
+            &&& m.is_split(s)
+            &&& 0 <= i < m.children(s).len()
+            &&& m.children(s)[i] == g
+            &&& b.contains_key(s)
+            &&& b[s].kind is Split
+            &&& b[s].kind->children == m.children(s).remove(i)
+            &&& b[s].kind->axis == m.nodes[s].kind->axis
+            &&& b[s].region == m.nodes[s].region
+        }),
+{
+    reveal(nodes_after_removal);
+    let s = m.nodes[g].parent.unwrap();
+    m.lemma_node(g);
+    m.lemma_node(s);
+    let i = m.children(s).index_of(g);
+    assert(0 <= i < m.children(s).len() && m.children(s)[i] == g);
+    m.lemma_child(s, heir_index(i));
+}
+
+/// The tab group at an edge of `n`'s subtree is the same in the nodes `b`
+/// as in `m`, when every node at or below `top` has in `b` the same kind,
+/// but for a collapsed flag, and a depth that is less by `shift`.
+proof fn lemma_edge_leaf_same(
+    m: LayoutModel,
+    b: IMap<NodeId, NodeModel>,
+    top: NodeId,
+    n: NodeId,
+    last: bool,
+    shift: nat,
+)
+    requires
+        m.core(),
+        m.nodes.contains_key(top),
+        m.nodes.contains_key(n),
+        under(m, top, n),
+        forall|x: NodeId| #[trigger]
+            m.nodes.contains_key(x) && under(m, top, x) ==> b.contains_key(x) && b[x].depth + shift
+                == m.nodes[x].depth && (b[x].kind is TabGroup <==> m.nodes[x].kind is TabGroup) && (
+            m.nodes[x].kind is Split ==> b[x].kind == m.nodes[x].kind),
+    ensures
+        edge_leaf(b, n, last) == edge_leaf(m.nodes, n, last),
+    decreases super::MAX_DEPTH - m.nodes[n].depth,
+{
+    m.lemma_node(n);
+    assert(b.contains_key(n));
+    if m.nodes[n].kind is Split {
+        let ch = m.children(n);
+        let x = if last {
+            ch.len() - 1
+        } else {
+            0
+        };
+        let c = ch[x];
+        assert(c == if last {
+            ch.last()
+        } else {
+            ch.first()
+        });
+        m.lemma_child(n, x);
+        lemma_under_step(m, top, c);
+        assert(under(m, top, c));
+        assert(b.contains_key(c));
+        lemma_edge_leaf_same(m, b, top, c, last, shift);
+    }
+}
+
+/// LT-18: the tab group that takes over the target links of a removed group
+/// is the same whether it is read before the removal or after it: removing
+/// `g` changes nothing below the sibling that takes its space but depths
+/// and that sibling's collapsed flag.
+pub(crate) proof fn lemma_heir_edge_kept(m: LayoutModel, g: NodeId, last: bool)
+    requires
+        m.core(),
+        m.is_group(g),
+        m.nodes[g].parent is Some,
+    ensures
+        edge_leaf(nodes_after_removal(m, g), heir_of(m, g).unwrap(), last) == edge_leaf(
+            m.nodes,
+            heir_of(m, g).unwrap(),
+            last,
+        ),
+{
+    reveal(nodes_after_removal);
+    let s = m.nodes[g].parent.unwrap();
+    let ch = m.children(s);
+    let i = ch.index_of(g);
+    let h = ch[heir_index(i)];
+    let b = nodes_after_removal(m, g);
+    m.lemma_node(g);
+    m.lemma_node(s);
+    assert(0 <= i < ch.len() && ch[i] == g);
+    m.lemma_child(s, heir_index(i));
+    lemma_under_step(m, h, h);
+    lemma_under_step(m, h, g);
+    let shift: nat = if ch.len() >= 3 {
+        0
+    } else {
+        1
+    };
+    assert forall|x: NodeId| #[trigger]
+        m.nodes.contains_key(x) && under(m, h, x) implies b.contains_key(x) && b[x].depth + shift
+        == m.nodes[x].depth && (b[x].kind is TabGroup <==> m.nodes[x].kind is TabGroup) && (
+    m.nodes[x].kind is Split ==> b[x].kind == m.nodes[x].kind) by {
+        assert(x != s);
+        assert(x != g);
+        if m.nodes[s].parent == Some(x) {
+            m.lemma_node(s);
+        }
+    }
+    lemma_edge_leaf_same(m, b, h, h, last, shift);
 }
 
 } // verus!

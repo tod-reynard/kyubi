@@ -609,3 +609,28 @@ impl fmt::Debug for crate::layout::LayoutDesc {
             .finish()
     }
 }
+
+impl fmt::Debug for crate::layout::SessionCase {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::AsWritten => "AsWritten",
+            Self::Merged => "Merged",
+            Self::Plain => "Plain",
+            Self::Fallback => "Fallback",
+            Self::Start => "Start",
+        })
+    }
+}
+
+impl fmt::Debug for crate::layout::SessionReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SessionReport")
+            .field("case", &self.case)
+            .field("rejected", &self.rejected)
+            .field("dropped_links", &self.dropped_links)
+            .field("dropped_history", &self.dropped_history)
+            .field("focus_dropped", &self.focus_dropped)
+            .field("cleared_marks", &self.cleared_marks)
+            .finish()
+    }
+}

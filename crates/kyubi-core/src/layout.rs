@@ -49,6 +49,7 @@ mod reshape;
 mod restore;
 mod shape;
 mod tiling;
+mod trace;
 mod transfer;
 mod tree;
 mod util;
@@ -64,6 +65,8 @@ pub use load::LoadError;
 pub use model::{KindModel, LayoutModel, NodeModel, PanelInfoModel, Rect, WorkspaceModel};
 pub use open::{OpenKind, OpenPlan, OpenTarget};
 pub use relocate::Plan;
+pub use restore::{SessionCase, SessionReport};
+pub use trace::CloseTrace;
 pub use transfer::{TransferItem, Transferred};
 pub use weights::normalize_weights;
 

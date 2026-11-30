@@ -311,6 +311,18 @@ impl Arena {
                     }
                     assert(seq![facts][0] == facts);
                     assert(seq![p][0] == p);
+                    assert(m2.info.contains_key(p));
+                    assert(m2.info[p].facts == facts && m2.info[p].group == g);
+                    assert(m2.is_group(g) && m2.focus == g);
+                    assert(panels_stay(m, m2)) by {
+                        assert forall|q: PanelId| #[trigger]
+                            m.info.contains_key(q) && m2.info.contains_key(
+                                q,
+                            ) implies m2.info[q].facts == m.info[q].facts && m2.info[q].group
+                            == m.info[q].group by {
+                            assert(m1.info.dom().contains(q));
+                        }
+                    }
                     assert(arrived(m, m2, seq![facts], seq![p], g, next_panel as nat));
                     assert(m2.panels_below(next_panel as nat + 1));
                 }

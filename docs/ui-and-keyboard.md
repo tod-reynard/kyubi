@@ -947,19 +947,29 @@ nested, not an arena, so files are readable:
     `WEIGHT_TOTAL`, depth, non-empty groups, dock sizes in range, links
     whose ends exist, no filter cycle, no self-target).
   - `restore_session(nested, fallback)` is what the session uses. It
-    loads each region that passes the check as written and replaces each
-    region that fails with the same region of `fallback`, the `classic`
-    preset. Links with an end in a replaced region are dropped. Focus
-    and `mru` entries that pointed into it are dropped too, and focus
-    falls back to the first remaining `mru` entry, else the centre's
-    first group. It returns the workspace and the list of rejected
-    regions, each with its reason. A missing `mru` means `[focus]`
-    followed by each region's groups in reading order, centre first.
+    checks the regions in order (centre, left, right, bottom), each
+    together with the regions already accepted, loads each region that
+    passes as written, and replaces each region that fails with the same
+    region of `fallback`, the `classic` preset. Checking in order rather
+    than each region alone is what makes the merge well formed: a thread
+    mark between two regions, or the node limit, is a property of the
+    pair, not of either region (2026-11-30, LT-37 in
+    [verification.md](verification.md#1-workspace-and-layout-tree)).
+    Links with an end in a replaced region are dropped. Focus and `mru`
+    entries that pointed into it are dropped too, and focus falls back
+    to the first remaining `mru` entry, else the centre's first group.
+    It returns the workspace and a report: which case was taken (as
+    written, merged, merged without links and focus history, the
+    fallback alone, or a start panel), the rejected regions with their
+    reasons, and the indices of the dropped links, focus history entries
+    and thread marks, and whether focus was dropped. A missing `mru`
+    means `[focus]` followed by each region's groups in reading order,
+    centre first.
   - Values that are out of range are never silently repaired: a region
     is either loaded as written or replaced, and every replacement is a
     diagnostic in the log viewer.
-- **A rejected file is kept.** Before the first save after a load that
-  rejected anything, `kyubi-ui` renames the file to
+- **A rejected file is kept.** Before the first save after a load whose
+  report is not "as written", `kyubi-ui` renames the file to
   `windows.json.rejected-N`, with the next free `N`, and the log viewer
   names it, so the next debounced save does not overwrite the only copy
   of the session. At most three such files are kept, the oldest deleted

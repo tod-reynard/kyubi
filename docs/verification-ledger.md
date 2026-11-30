@@ -1183,3 +1183,264 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the reading-order existentials in the earlier `ensures` determinate
   without rewriting them; rewriting them over a reading-order function
   would be a strengthening for a later task.
+
+### 2026-11-30, Workspace and layout tree (remaining gaps), partly verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  in `kyubi-core::layout`. This entry continues the
+  [previous one](#2026-11-30-workspace-and-layout-tree-partly-verified).
+  Its task was to close that entry's *Not proved* list and to fix two
+  readings that departed from the design. Attempted: LT-4 for
+  `close_group`, `close_other_tabs` and `close_others`; LT-5 for
+  `Dest::Region` and the navigation-panel rule; LT-18 for `move_panel`;
+  LT-37 for `restore_session` and for `prune`. No public signature
+  changed except that of `restore_session`, and no `ensures` was
+  weakened.
+
+  Proved in full, as the section states them:
+  - LT-4 for the three edits that close several panels. Each `ensures`
+    now gives the closed-list entries as a value and the place focus
+    lands. `close_group(g)` records the panels of `g` in tab order
+    (`entries_at`) and moves focus as `close` does when it removes a
+    group; the only group of the centre stays, with one start panel, and
+    focus stays (`group_closed`). `close_other_tabs(g)` records the tabs
+    before the active one and then those after it
+    (`other_tabs_entries`), leaves `g` with its active panel alone, and
+    does not move focus (`other_tabs_closed`). `close_others(g)` records
+    the other groups of the region one after another (`groups_entries`),
+    makes no start panel, and leaves focus on `g` when it was in the
+    region (`focus_after_others`). Lemmas:
+    `lemma_lt4_close_group_steps`, `lemma_lt4_close_other_tabs_steps`,
+    `lemma_lt4_entries_follow_tab_order`,
+    `lemma_lt4_last_closed_is_at_the_front`,
+    `lemma_lt4_close_group_moves_focus_as_close`,
+    `lemma_lt4_close_other_tabs_keeps_the_active_tab`,
+    `lemma_lt4_close_others_leaves_focus_on_the_group`.
+  - LT-4 for `close` itself gained the tree: `close_frame` gives the
+    exact nodes after a removal (`nodes_after_removal`), so "a split
+    left with one child is replaced in its parent by that child" is now
+    in the `ensures` and not only in the proof.
+  - LT-5 for `Dest::Region`. The destination is the function
+    `region_plan` of the arrangement, and `plan_meets` says the plan is
+    the value of that function. `landed` now gives the tab index for a
+    tab and the side for a new group (`placed_beside`).
+    `lemma_lt5_region_lands_in_most_recent_group`,
+    `lemma_lt5_navigation_panel_lands_beside`,
+    `lemma_lt5_region_move_is_refused_only_for_capacity`.
+  - LT-14 for the two dock cases of a move:
+    `lemma_lt14_region_into_empty_dock` and
+    `lemma_lt14_emptied_dock_is_hidden` (also LT-23).
+  - LT-18 for `move_panel`: `move_post` states the link set as
+    `repaired_links` of the old one, with the group that took over read
+    in the arrangement before the removal (`heir_target`).
+    `lemma_lt18_move_links_are_repaired`, and
+    `lemma_lt18_repair_target_is_the_heirs_nearest_group`, which shows
+    that the reading `close` makes after the removal names the same
+    group.
+  - LT-18 for the edits that close several panels, which the previous
+    entry stated only as `links_survive`. `close_group` and
+    `close_other_tabs` ensure a `CloseTrace` whose every step is a
+    `close` (`closes_in_order`), and `close_others` ensures that each
+    group closes as `close_group` closes it (`groups_closed_in_order`).
+    So the links after each step are the repaired links of the step
+    before: `lemma_lt18_multi_close_repairs_links_at_each_step`.
+
+  Proved with a stated difference from the section:
+  - LT-37, `restore_session`. The claim the previous entry left open,
+    that the merge of the regions that pass is well formed, was false as
+    that entry defined "passes". A thread mark between two passing
+    regions was checked by neither check, and two regions could each fit
+    beside the fallback and not fit together, since the limit on the
+    number of nodes is a limit on the whole description. The code was
+    restructured. The regions are checked in the order centre, left,
+    right, bottom, and a region passes when the plain merge of the
+    regions accepted before it, the region itself and the other regions
+    of the fallback is well formed (`passing`). The plain merge clears
+    every thread mark that leaves its region. The last check that passed
+    is then the check of all the passing regions, so their plain merge
+    is well formed by construction:
+    `lemma_lt37_passing_regions_are_sound_together`. This holds for any
+    fallback. `lemma_lt37_restore_session_cases` says which cases can be
+    reached. With a region that passed, the result is a merge and never
+    the fallback alone or a start panel. With none and a well-formed
+    fallback, it is the fallback as written. A single start panel is
+    returned only when no region passed and the fallback is not well
+    formed. The branch in which the plain merge fails to load is proved
+    dead in the code.
+  - LT-37, the report of `restore_session`. The result is now
+    `(Layout, SessionReport)`. The report names the case taken, the
+    rejected regions with the reason each check gave, the indices of the
+    links and of the focus-history entries that were dropped, whether
+    focus was dropped, and the panels whose thread mark was cleared
+    (`reported`, `lemma_lt37_dropped_lists_what_failed`,
+    `lemma_lt37_restore_session_reports_what_it_dropped`). No region
+    that passed is listed, so the placeholder reason is gone.
+  - LT-37, `prune`. Each named panel is closed by the rules of `close`,
+    and a split that loses a child and keeps two or more then has its
+    weights set to the largest-remainder normalization of the weights
+    its other children had (`reweighed`, `prunes_in_order`).
+    `lemma_lt37_prune_renormalizes_a_split_that_loses_a_child`,
+    `lemma_lt37_prune_otherwise_closes_as_close`,
+    `lemma_lt37_renormalized_weights_keep_the_minimum`. The difference:
+    a split that loses several children is re-normalized at each loss,
+    not once from its first weights, so the rounding can differ by a few
+    units of the 10,000.
+
+  Not proved:
+  - LT-37: that the check of a region does not depend on the regions
+    accepted before it. That is the renaming argument the previous entry
+    named. It was not attempted; checking the regions in order replaced
+    it. So "passes its own check" now means "passes together with the
+    regions already accepted".
+  - LT-9 for an area other than the fixed square, and the frame LT-25
+    needs for the old links of the destination, with its error cases.
+    Both are unchanged from the previous entry and were not part of this
+    task. Neither is among the readings verification.md records, which
+    is why this entry is not headed "verified".
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as the verus-prover
+  in a T3 Code child task (Claude Code harness) in a git worktree. No
+  switch of model. The advisor tool of the harness, a reviewer model
+  whose ID the session does not show, was called three times: twice
+  before the larger proofs, of which the first call timed out, and once
+  at the end. Its advice accepted the ordered region check on the
+  condition that the independence of the checks be listed as not proved.
+  It also said to load the fallback as written when no region passes, to
+  prove the failing plain load dead, to make `close_others` a loop over
+  `close_group`, and to keep the re-normalization off the path of
+  `shape_only`. The last call found that five files broke the module
+  order of D31 (lemmas ahead of exec functions, exec types ahead of the
+  spec model) and that one lemma's name promised the minimum weight
+  while its `ensures` did not state it; both were fixed.
+
+- **Size**: this task added 241 exec lines and 2,776 proof lines (615
+  spec, 2,161 proof), ratio 11.5. The layout as a whole is now 7,935
+  exec lines and 23,799 proof lines (4,951 spec, 18,848 proof), ratio
+  3.0, over `layout.rs` and the 33 files under `layout/`; it was 7,694
+  and 21,023. One file is new, `trace.rs`. Counted by the definition the
+  first entry of 2026-11-29 gives. The script was written again and
+  first reproduced the figures of the four earlier entries exactly (30,
+  10, 25; 136, 82, 168; 281, 292, 772; 7,694, 4,336, 16,687). Two rules
+  had to be found for that: a `#[verifier::..]` attribute counts with
+  the item it precedes, and a `reveal` statement outside a `proof` block
+  is proof. `fmt.rs` (636 lines, 25 of them new, outside `verus!`) is
+  not counted.
+
+- **Effort**: one agent task, about 06:15 to 08:15 UTC, of which about
+  25 minutes were reading. The crate went from 854 to 924 verified
+  obligations. 14 whole-crate or module runs reached the solver before
+  every proof passed, 7 of them with errors: a missing hint in one
+  lemma, a missing error clause, the known flaky `arrive_first` in
+  `transfer.rs`, a lemma about a sequence longer than `usize::MAX`,
+  `add_group_beside` over its resource limit, and three runs on a
+  recursive existential (below). The multi-close proofs (`trace.rs` and
+  the three operations) verified on their first run. Two more runs
+  stopped on a syntax error and a type error. The gate run of the whole
+  crate takes 56 s, with 173 s of solver time over 7 threads and 240
+  million rlimit units; before this task it took 58 s, 185 s and 226
+  million. No function has a raised rlimit. The costliest are
+  `Arena::remove_group` at 20.0 million units, which grew by the
+  `ensures` that gives the nodes, `Layout::transfer` at 17.7 and
+  `commit_at` at 12.3, both unchanged; none needed splitting.
+  `add_group_beside` did, and is now two functions for its two cases.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma.
+
+- **Unsupported features met**:
+  - **A recursive spec function with an existential over its own
+    recursive call could not be re-established.** A chain defined as
+    "there is an arrangement `c` with the chain up to `c` and one more
+    step" failed at the step lemma although both conjuncts were asserted
+    for the witness, with and without `reveal_with_fuel`. The likely
+    cause is that the trigger sits on the recursive call, which the
+    encoding names differently inside the body; this was not confirmed.
+    The chain is now one existential over a sequence of arrangements
+    (`group_chain`), which verified at once.
+  - **`matches` followed by `&&`** on the left of `==>` in an `ensures`
+    is a syntax error, as the Data root entry found for the right. The
+    clauses use `is` and `->`.
+  - **A false postcondition hides the callers.** Planting `false` in the
+    `ensures` of many functions at once makes every caller of a planted
+    function pass, so the vacuity check ran in three rounds.
+  - **A ghost struct survives erasure.** `CloseTrace` needs its field
+    types imported outside `cfg(verus_only)`, and an exec parameter that
+    only a proof reads is passed as `Ghost`.
+  - **Clippy in the erased build** asked for `?` in two `let .. else`
+    returns, which the API-safety check rejects, and for
+    `Option<&Vec<_>>` in a parameter, which was avoided by passing the
+    description.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. New `vstd`
+  lemmas relied on, all proved in `vstd`: `lemma_mul_inequality` of
+  `vstd::arithmetic::mul`, and `lemma_div_multiples_vanish` and
+  `lemma_div_is_ordered` of `vstd::arithmetic::div_mod`.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each new `ensures` with the text of its property;
+  - planted `false` as an extra postcondition in each of the 103
+    functions that are new or that the diff touches, in three rounds so
+    that no function was checked while one of its callees was planted:
+    Verus rejected all 103. Then planted `assert(false)` before 39 exits
+    of 19 functions that have several: 38 were rejected, and the 39th
+    was confirmed to be the branch of `restore_session` that the proof
+    shows dead. Both ran on the final sources, which were then restored
+    from a copy and compared byte for byte before the gate ran again;
+  - checked with `rg` that no other crate calls `restore_session` or
+    `prune`, and that `kyubi-ui` reads only `is_ok()` from `close_group`
+    and `close_others`;
+  - checked that no existing `ensures` was weakened. Strengthened:
+    `plan_meets`, `landed`, `move_post`, the `ensures` of `close`,
+    `move_panel` (its error clause, `move_err`), `close_group`,
+    `close_other_tabs`, `close_others` and `prune`, and those of
+    `add_group_beside` and `remove_group`. Changed in meaning, on
+    purpose: `passing`, `merged` and `session_restored`.
+
+  No scratch program was run this time: the crate may hold no tests, and
+  only `kyubi-core` was built.
+
+  Readings the section leaves open, for the parent to record:
+  - The edits that close several panels record each panel with the tab
+    index it has when its turn comes: 0, or 1 for a tab after the active
+    one in `close_other_tabs`. Reopening them last first puts the tabs
+    back in order.
+  - `close_others` closes the other groups of the region in reading
+    order and the panels of each group in tab order. Before, it closed
+    them in the order of the panel table of the arena, which the model
+    cannot see. This is a change of behaviour.
+  - `Dest::Region` into a region with a tree: the panel becomes the tab
+    after the active tab of the most recent group of the region, or of
+    the first tab group of its tree when the focus history has none. The
+    navigation rule puts the new group beside that group, on the edge of
+    that group: left of it from the left dock, right of it from the
+    right dock, below it from the bottom dock. "That split fails" means
+    the rules of `split` refuse it (`split_fits`: half the weight below
+    the minimum, or the depth limit). A full arena or a spent panel
+    counter refuses the move.
+  - `restore_session`: the ordered check and the cases above. When the
+    fallback itself is unsound, a region checked while an unsound
+    fallback region is still in the merge is rejected with it.
+  - `prune`: re-normalization at each loss; a split left with one child
+    is replaced by that child and nothing is re-normalized; the panels
+    are pruned in the order they are first named.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: the items under *Not proved*. The shell does not
+  call `restore_session` or `prune` yet; that it shows every field of
+  the report in the log viewer is for the shell.
+
+- **Notes**: `restore_session` makes four checks, each a merge and a
+  load, as it did before, and one or two loads after them.
+  `close_others` computes the reading order of the region once, which is
+  quadratic in its groups. `split` and `split_out` do not yet say on
+  which side the new group stands; `add_group_beside` now ensures it
+  (`placed_beside`), so adding it to their `ensures` is a strengthening
+  for a later task. LT-3 does not ask for it.

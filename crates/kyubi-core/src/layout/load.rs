@@ -27,6 +27,8 @@ use super::ops::survivors_stay;
 use super::repair::lemma_frame;
 #[cfg(verus_only)]
 use super::shape::{links_survive, listed_post};
+#[cfg(verus_only)]
+use super::trace::{CloseTrace, prunes_in_order};
 use super::util::{get, index_of_panel, one};
 #[cfg(verus_only)]
 use super::util::{
@@ -189,6 +191,27 @@ pub open spec fn prune_post(
     &&& links_survive(base, m2)
 }
 
+/// LT-37: `prune` takes the loaded arrangement `base` to `m2` one named
+/// panel after another. Each panel is closed by `close`'s rules, so the
+/// group and the dock it leaves empty are removed and its links go with
+/// it, and each split that loses a child and keeps two or more has its
+/// weights re-normalized by largest remainder ([`prunes_in_order`]). The
+/// panels pruned are the named ones, each once.
+pub open spec fn pruned_in_steps(
+    base: LayoutModel,
+    m2: LayoutModel,
+    d: LayoutSpec,
+    unavailable: Seq<PanelRef>,
+    next: nat,
+    next2: nat,
+    start_key: ContextKey,
+) -> bool {
+    exists|t: CloseTrace, victims: Seq<PanelId>| #[trigger]
+        prunes_in_order(t, base, m2, victims, next, next2, start_key) && victims.no_duplicates()
+            && forall|q: PanelId|
+            victims.contains(q) <==> pruned_upto(d, base, unavailable, unavailable.len() as int, q)
+}
+
 /// LT-37: what `prune` returns: the workspace loaded from `d` without the
 /// panels `unavailable` names, with empty histories.
 pub open spec fn pruned(
@@ -200,6 +223,14 @@ pub open spec fn pruned(
     &&& fresh(l, start)
     &&& exists|base: LayoutModel| #[trigger]
         loaded_now(base, d) && prune_post(
+            base,
+            l.now,
+            d,
+            unavailable,
+            panel_count(d) as nat,
+            l.next_panel,
+            start,
+        ) && pruned_in_steps(
             base,
             l.now,
             d,
@@ -449,11 +480,14 @@ impl Layout {
 
     /// The workspace a preset means without the panels whose view is
     /// unavailable (LT-37): the workspace `from_nested` makes of `d`, with
-    /// each panel that `unavailable` names closed by `close`'s rules. So a
-    /// group or a dock they leave empty is removed, the sibling of a
-    /// removed group takes its weight, their links go with them, and a
-    /// centre left empty gets a start panel. A start panel is never
-    /// pruned, and an entry that names no panel is skipped.
+    /// each panel that `unavailable` names closed by `close`'s rules, in the
+    /// order they are first named. So a group or a dock they leave empty is
+    /// removed, their links go with them, and a centre left empty gets a
+    /// start panel. A split that loses a child and keeps two or more has
+    /// the weights of the children that stay re-normalized by largest
+    /// remainder, each time it loses one; a split left with one child is
+    /// replaced by that child, which takes its weight. A start panel is
+    /// never pruned, and an entry that names no panel is skipped.
     ///
     /// # Errors
     ///
@@ -570,20 +604,54 @@ impl Layout {
         }
         match arena.close_listed(&victims, false, next, start) {
             Err(_) => Err(LoadError::Exhausted),
-            Ok(next_panel) => Ok(
-                Layout {
-                    arena,
-                    closed: Vec::new(),
-                    jumps: Vec::new(),
-                    jump_at: 0,
-                    undo: Vec::new(),
-                    redo: Vec::new(),
-                    next_panel,
-                    resize_run: None,
-                    start,
-                    _retired: Ghost(ISet::empty()),
-                },
-            ),
+            Ok(next_panel) => {
+                proof {
+                    assert(pruned_in_steps(
+                        base,
+                        arena@,
+                        d@,
+                        unavailable@,
+                        next as nat,
+                        next_panel as nat,
+                        start,
+                    )) by {
+                        let t = choose|t: CloseTrace| #[trigger]
+                            prunes_in_order(
+                                t,
+                                base,
+                                arena@,
+                                victims@,
+                                next as nat,
+                                next_panel as nat,
+                                start,
+                            );
+                        assert(prunes_in_order(
+                            t,
+                            base,
+                            arena@,
+                            victims@,
+                            next as nat,
+                            next_panel as nat,
+                            start,
+                        ) && victims@.no_duplicates());
+                    }
+                    assert(loaded_now(base, d@));
+                }
+                Ok(
+                    Layout {
+                        arena,
+                        closed: Vec::new(),
+                        jumps: Vec::new(),
+                        jump_at: 0,
+                        undo: Vec::new(),
+                        redo: Vec::new(),
+                        next_panel,
+                        resize_run: None,
+                        start,
+                        _retired: Ghost(ISet::empty()),
+                    },
+                )
+            },
         }
     }
 

@@ -106,6 +106,57 @@ pub open spec fn beside_post(
     &&& same_rest(m, m2)
 }
 
+/// LT-3, LT-5: `split`'s rules allow a new tab group beside tab group
+/// `target` along `axis`. When `target`'s parent is a split on `axis` with
+/// room for another child, half of `target`'s weight must reach
+/// `MIN_WEIGHT`; otherwise `target` is wrapped in a new split, which must
+/// not put a tab group below `MAX_DEPTH` splits.
+pub open spec fn split_fits(m: LayoutModel, target: NodeId, axis: Axis) -> bool {
+    let s = m.nodes[target].parent.unwrap();
+    if m.nodes[target].parent is Some && m.nodes[s].kind->axis == axis && m.children(s).len()
+        < MAX_CHILDREN {
+        m.weights(s)[m.children(s).index_of(target)] as int / 2 >= MIN_WEIGHT as int
+    } else {
+        m.nodes[target].depth < MAX_DEPTH
+    }
+}
+
+/// The parent of tab group `target` is a split on `axis` with room for
+/// another child, so a new group beside `target` joins that split.
+pub open spec fn joins_parent(m: LayoutModel, target: NodeId, axis: Axis) -> bool {
+    let s = m.nodes[target].parent.unwrap();
+    m.nodes[target].parent is Some && m.nodes[s].kind->axis == axis && m.children(s).len()
+        < MAX_CHILDREN
+}
+
+/// LT-3, LT-5: the tab group `h` stands beside tab group `target`: they are
+/// neighbours among the children of a split that lies along `axis`, with
+/// `h` before `target` for `Side::Before` and after it for `Side::After`.
+pub open spec fn placed_beside(
+    m2: LayoutModel,
+    target: NodeId,
+    h: NodeId,
+    axis: Axis,
+    side: Side,
+) -> bool {
+    let s = m2.nodes[target].parent.unwrap();
+    let ch = m2.children(s);
+    let t = ch.index_of(target);
+    let k = if side is Before {
+        t - 1
+    } else {
+        t + 1
+    };
+    &&& m2.nodes[target].parent is Some
+    &&& m2.nodes[h].parent == Some(s)
+    &&& m2.is_split(s)
+    &&& m2.nodes[s].kind->axis == axis
+    &&& 0 <= t < ch.len()
+    &&& ch[t] == target
+    &&& 0 <= k < ch.len()
+    &&& ch[k] == h
+}
+
 impl Arena {
     /// Replaces the weights of split `s` (LT-7).
     pub(crate) fn set_weights(&mut self, s: NodeId, weights: Vec<u32>)
@@ -476,8 +527,151 @@ impl Arena {
                     &&& final(self).repr_ok()
                     &&& final(self)@.core()
                     &&& beside_post(old(self)@, final(self)@, target, h, p, facts)
+                    &&& placed_beside(final(self)@, target, h, axis, side)
+                    &&& split_fits(old(self)@, target, axis)
                 },
-                Err(e) => e is TooSmall || e is DepthLimit || e is Full,
+                Err(e) => (e is TooSmall || e is DepthLimit || e is Full) && (e is Full
+                    <==> split_fits(old(self)@, target, axis)),
+            },
+    {
+        proof {
+            self@.lemma_node(target);
+            if self@.nodes[target].parent is Some {
+                self@.lemma_node(self@.nodes[target].parent.unwrap());
+            }
+        }
+        match self.parent(target) {
+            Some(s) if self.axis(s).same(axis) && self.child_count(s) < MAX_CHILDREN => {
+                self.add_sibling(target, s, Ghost(axis), side, p, facts)
+            },
+            _ => self.add_wrapped(target, axis, side, p, facts),
+        }
+    }
+
+    /// [`Self::add_group_beside`] when `target`'s parent `s` is a split on
+    /// `axis` with room: the new group becomes `target`'s sibling and takes
+    /// half its weight.
+    fn add_sibling(
+        &mut self,
+        target: NodeId,
+        s: NodeId,
+        Ghost(axis): Ghost<Axis>,
+        side: Side,
+        p: PanelId,
+        facts: PanelFacts,
+    ) -> (r: Result<NodeId, EditError>)
+        requires
+            old(self).repr_ok(),
+            old(self)@.core(),
+            old(self)@.is_group(target),
+            !old(self)@.info.contains_key(p),
+            facts.role !is Start,
+            old(self)@.nodes[target].parent == Some(s),
+            joins_parent(old(self)@, target, axis),
+        ensures
+            final(self).aged(*old(self)),
+            match r {
+                Ok(h) => {
+                    &&& final(self).repr_ok()
+                    &&& final(self)@.core()
+                    &&& beside_post(old(self)@, final(self)@, target, h, p, facts)
+                    &&& placed_beside(final(self)@, target, h, axis, side)
+                    &&& split_fits(old(self)@, target, axis)
+                },
+                Err(e) => (e is TooSmall || e is Full) && (e is Full <==> split_fits(
+                    old(self)@,
+                    target,
+                    axis,
+                )),
+            },
+    {
+        let ghost m = self@;
+        let region = self.region(target);
+        let depth = self.depth(target);
+        proof {
+            m.lemma_node(target);
+            m.lemma_region_root(target);
+            m.lemma_node(s);
+        }
+        let tabs = one(p);
+        proof {
+            assert(tabs@ =~= seq![p]);
+        }
+        let mut ch = self.children(s);
+        let mut ws = self.weights(s);
+        let i = if let Some(i) = index_of_node(&ch, target) {
+            i
+        } else {
+            proof {
+                assert(false);
+            }
+            0
+        };
+        let share = get(&ws, i);
+        let ghost ch0 = ch@;
+        proof {
+            assert(m.children(s).index_of(target) == i as int);
+        }
+        if share / 2 < MIN_WEIGHT {
+            return Err(EditError::TooSmall);
+        }
+        let slot_at = match side {
+            Side::Before => i,
+            Side::After => i + 1,
+        };
+        let h = match self.alloc_group(Some(s), region, depth, tabs, 0) {
+            Ok(h) => h,
+            Err(e) => {
+                return Err(e);
+            },
+        };
+        vec_insert(&mut ch, slot_at, h);
+        vec_set(&mut ws, i, share - share / 2);
+        vec_insert(&mut ws, slot_at, share / 2);
+        self.set_children(s, ch, ws);
+        self.table_add(p, facts, None, h);
+        proof {
+            lemma_add_sibling(m, self@, s, i as int, slot_at as int, h, p, facts);
+            lemma_add_frame(m, self@, target, h, p, facts);
+            self@.lemma_node(s);
+            lemma_placed_sibling(self@, s, ch0, i as int, target, h, axis, side);
+        }
+        Ok(h)
+    }
+
+    /// [`Self::add_group_beside`] when the new group cannot join
+    /// `target`'s parent: `target` is replaced by a new split of the two,
+    /// with equal weights.
+    fn add_wrapped(
+        &mut self,
+        target: NodeId,
+        axis: Axis,
+        side: Side,
+        p: PanelId,
+        facts: PanelFacts,
+    ) -> (r: Result<NodeId, EditError>)
+        requires
+            old(self).repr_ok(),
+            old(self)@.core(),
+            old(self)@.is_group(target),
+            !old(self)@.info.contains_key(p),
+            facts.role !is Start,
+            !joins_parent(old(self)@, target, axis),
+        ensures
+            final(self).aged(*old(self)),
+            match r {
+                Ok(h) => {
+                    &&& final(self).repr_ok()
+                    &&& final(self)@.core()
+                    &&& beside_post(old(self)@, final(self)@, target, h, p, facts)
+                    &&& placed_beside(final(self)@, target, h, axis, side)
+                    &&& split_fits(old(self)@, target, axis)
+                },
+                Err(e) => (e is DepthLimit || e is Full) && (e is Full <==> split_fits(
+                    old(self)@,
+                    target,
+                    axis,
+                )),
             },
     {
         let ghost m = self@;
@@ -492,125 +686,79 @@ impl Arena {
         proof {
             assert(tabs@ =~= seq![p]);
         }
-        let sibling = match par {
-            Some(s) => self.axis(s).same(axis) && self.child_count(s) < MAX_CHILDREN,
-            None => false,
+        if depth >= MAX_DEPTH {
+            return Err(EditError::DepthLimit);
+        }
+        let h = match self.alloc_group(None, region, depth + 1, tabs, 0) {
+            Ok(h) => h,
+            Err(e) => {
+                return Err(e);
+            },
         };
-        if sibling {
-            let s = match par {
-                Some(s) => s,
-                None => target,
-            };
+        let mut ch: Vec<NodeId> = Vec::new();
+        match side {
+            Side::Before => {
+                ch.push(h);
+                ch.push(target);
+            },
+            Side::After => {
+                ch.push(target);
+                ch.push(h);
+            },
+        }
+        let mut ws = one(WEIGHT_TOTAL / 2);
+        ws.push(WEIGHT_TOTAL / 2);
+        proof {
+            assert(ws@ =~= seq![5000u32, 5000u32]);
+            assert(ch@ =~= if side is Before {
+                seq![h, target]
+            } else {
+                seq![target, h]
+            });
+        }
+        let s2 = match self.alloc_split(par, region, depth, axis, ch, ws) {
+            Ok(s2) => s2,
+            Err(e) => {
+                return Err(e);
+            },
+        };
+        self.set_parent(h, Some(s2));
+        self.set_place(target, Some(s2), depth + 1);
+        proof {
+            assert(self@.nodes =~= wrap_nodes(m, target, s2, h, axis, side is Before, p));
+        }
+        if let Some(q) = par {
             proof {
-                m.lemma_node(s);
+                m.lemma_node(q);
             }
-            let mut ch = self.children(s);
-            let mut ws = self.weights(s);
-            let i = if let Some(i) = index_of_node(&ch, target) {
-                i
+            let mut qch = self.children(q);
+            let qws = self.weights(q);
+            let k = if let Some(k) = index_of_node(&qch, target) {
+                k
             } else {
                 proof {
                     assert(false);
                 }
                 0
             };
-            let share = get(&ws, i);
-            if share / 2 < MIN_WEIGHT {
-                return Err(EditError::TooSmall);
-            }
-            let slot_at = match side {
-                Side::Before => i,
-                Side::After => i + 1,
-            };
-            let h = match self.alloc_group(Some(s), region, depth, tabs, 0) {
-                Ok(h) => h,
-                Err(e) => {
-                    return Err(e);
-                },
-            };
-            vec_insert(&mut ch, slot_at, h);
-            vec_set(&mut ws, i, share - share / 2);
-            vec_insert(&mut ws, slot_at, share / 2);
-            self.set_children(s, ch, ws);
+            vec_set(&mut qch, k, s2);
+            self.set_children(q, qch, qws);
             self.table_add(p, facts, None, h);
             proof {
-                lemma_add_sibling(m, self@, s, i as int, slot_at as int, h, p, facts);
+                lemma_wrap(m, self@, target, s2, h, axis, side is Before, p, facts, k as int);
                 lemma_add_frame(m, self@, target, h, p, facts);
+                lemma_placed_wrap(self@, s2, target, h, axis, side);
             }
-            Ok(h)
         } else {
-            if depth >= MAX_DEPTH {
-                return Err(EditError::DepthLimit);
-            }
-            let h = match self.alloc_group(None, region, depth + 1, tabs, 0) {
-                Ok(h) => h,
-                Err(e) => {
-                    return Err(e);
-                },
-            };
-            let mut ch: Vec<NodeId> = Vec::new();
-            match side {
-                Side::Before => {
-                    ch.push(h);
-                    ch.push(target);
-                },
-                Side::After => {
-                    ch.push(target);
-                    ch.push(h);
-                },
-            }
-            let mut ws = one(WEIGHT_TOTAL / 2);
-            ws.push(WEIGHT_TOTAL / 2);
+            self.set_root(region, Some(s2));
+            self.table_add(p, facts, None, h);
             proof {
-                assert(ws@ =~= seq![5000u32, 5000u32]);
-                assert(ch@ =~= if side is Before {
-                    seq![h, target]
-                } else {
-                    seq![target, h]
-                });
+                lemma_wrap(m, self@, target, s2, h, axis, side is Before, p, facts, 0);
+                lemma_add_frame(m, self@, target, h, p, facts);
+                lemma_placed_wrap(self@, s2, target, h, axis, side);
             }
-            let s2 = match self.alloc_split(par, region, depth, axis, ch, ws) {
-                Ok(s2) => s2,
-                Err(e) => {
-                    return Err(e);
-                },
-            };
-            self.set_parent(h, Some(s2));
-            self.set_place(target, Some(s2), depth + 1);
-            proof {
-                assert(self@.nodes =~= wrap_nodes(m, target, s2, h, axis, side is Before, p));
-            }
-            if let Some(q) = par {
-                proof {
-                    m.lemma_node(q);
-                }
-                let mut qch = self.children(q);
-                let qws = self.weights(q);
-                let k = if let Some(k) = index_of_node(&qch, target) {
-                    k
-                } else {
-                    proof {
-                        assert(false);
-                    }
-                    0
-                };
-                vec_set(&mut qch, k, s2);
-                self.set_children(q, qch, qws);
-                self.table_add(p, facts, None, h);
-                proof {
-                    lemma_wrap(m, self@, target, s2, h, axis, side is Before, p, facts, k as int);
-                    lemma_add_frame(m, self@, target, h, p, facts);
-                }
-            } else {
-                self.set_root(region, Some(s2));
-                self.table_add(p, facts, None, h);
-                proof {
-                    lemma_wrap(m, self@, target, s2, h, axis, side is Before, p, facts, 0);
-                    lemma_add_frame(m, self@, target, h, p, facts);
-                }
-            }
-            Ok(h)
         }
+        Ok(h)
     }
 
     /// Makes the fresh panel `p` the single tab group of the empty dock `d`
@@ -1380,6 +1528,82 @@ proof fn lemma_new_root(
         }
     }
     lemma_core_intro(m, m2);
+}
+
+/// A group inserted among a split's children beside `target` is placed
+/// beside it.
+proof fn lemma_placed_sibling(
+    m2: LayoutModel,
+    s: NodeId,
+    ch: Seq<NodeId>,
+    i: int,
+    target: NodeId,
+    h: NodeId,
+    axis: Axis,
+    side: Side,
+)
+    requires
+        m2.is_split(s),
+        0 <= i < ch.len(),
+        ch[i] == target,
+        m2.children(s) == ch.insert(
+            if side is Before {
+                i
+            } else {
+                i + 1
+            },
+            h,
+        ),
+        m2.children(s).no_duplicates(),
+        m2.nodes[target].parent == Some(s),
+        m2.nodes[h].parent == Some(s),
+        m2.nodes[s].kind->axis == axis,
+    ensures
+        placed_beside(m2, target, h, axis, side),
+{
+    let c2 = m2.children(s);
+    let t = if side is Before {
+        i + 1
+    } else {
+        i
+    };
+    assert(c2[t] == target);
+    assert(c2.index_of(target) == t);
+}
+
+/// The two children of a new split of `target` and `h` are placed beside
+/// each other.
+proof fn lemma_placed_wrap(
+    m2: LayoutModel,
+    s2: NodeId,
+    target: NodeId,
+    h: NodeId,
+    axis: Axis,
+    side: Side,
+)
+    requires
+        m2.is_split(s2),
+        h != target,
+        m2.children(s2) == (if side is Before {
+            seq![h, target]
+        } else {
+            seq![target, h]
+        }),
+        m2.nodes[target].parent == Some(s2),
+        m2.nodes[h].parent == Some(s2),
+        m2.nodes[s2].kind->axis == axis,
+    ensures
+        placed_beside(m2, target, h, axis, side),
+{
+    let c2 = m2.children(s2);
+    let t = if side is Before {
+        1int
+    } else {
+        0int
+    };
+    assert(c2[t] == target);
+    assert(c2[1 - t] == h);
+    assert(c2.index_of(target) == t);
 }
 
 } // verus!

@@ -33,6 +33,10 @@ use super::repair::*;
 #[cfg(verus_only)]
 use super::reshape::*;
 #[cfg(verus_only)]
+use super::trace::*;
+#[cfg(verus_only)]
+use super::tree::{placed_beside, split_fits};
+#[cfg(verus_only)]
 use super::util::*;
 #[cfg(verus_only)]
 use super::*;
@@ -196,6 +200,417 @@ pub proof fn lemma_lt14_move_loses_no_panel(
         && m2.info[q].facts == m.info[q].facts by {
         assert(m.info.contains_key(q));
         assert(m2.info.contains_key(q));
+    }
+}
+
+/// LT-5: `Region(r)` into a region that has a tree puts the panel in the
+/// region's most recent tab group, as the tab after its active one, and
+/// focuses it there. A start panel that was the group's only panel gives
+/// way to it. (The navigation panel that comes from a dock into the centre
+/// is [`lemma_lt5_navigation_panel_lands_beside`].)
+pub proof fn lemma_lt5_region_lands_in_most_recent_group(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    r: Region,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        plan_meets(m, p, Dest::Region(r), plan),
+        !(plan is Noop),
+        move_post(m, m2, p, plan, next, start_key, start),
+        m.roots.contains_key(r),
+        !(r is Centre && m.info[p].facts.role is Navigation
+            && m.nodes[m.info[p].group].region !is Centre),
+        m.nodes[region_group_of(m, r)].kind->active < usize::MAX,
+    ensures
+        ({
+            let t = region_group_of(m, r);
+            &&& plan == Plan::Into(t, (m.nodes[t].kind->active + 1) as usize)
+            &&& m2.info[p].group == t
+            &&& m2.focus == t
+            &&& m2.focused_panel() == p
+            &&& m2.nodes[t].region == r
+            &&& m2.tabs(t) == (if replaces_start(m, t) {
+                seq![p]
+            } else {
+                m.tabs(t).insert(m.nodes[t].kind->active as int + 1, p)
+            })
+        }),
+{
+}
+
+/// LT-5: a navigation panel moved by `Region(Centre)` from a dock lands in
+/// a new tab group beside the centre's most recent group, on that group's
+/// edge nearest the dock it came from. It becomes a tab of that group only
+/// when `split`'s rules do not allow the new group.
+pub proof fn lemma_lt5_navigation_panel_lands_beside(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        m.wf(),
+        m.info.contains_key(p),
+        m.info[p].facts.role is Navigation,
+        m.nodes[m.info[p].group].region !is Centre,
+        plan_meets(m, p, Dest::Region(Region::Centre), plan),
+        move_post(m, m2, p, plan, next, start_key, start),
+    ensures
+        ({
+            let t = region_group_of(m, Region::Centre);
+            let edge = dock_edge(m.nodes[m.info[p].group].region).unwrap();
+            let h = m2.info[p].group;
+            &&& !(plan is Noop)
+            &&& m2.focus == h
+            &&& m2.nodes[h].region is Centre
+            &&& split_fits(m, t, edge.0) ==> plan == Plan::Beside(t, edge.0, edge.1) && h != t
+                && m2.tabs(h) == seq![p] && placed_beside(m2, t, h, edge.0, edge.1)
+            &&& !split_fits(m, t, edge.0) ==> h == t
+        }),
+{
+    m.lemma_roots();
+}
+
+/// LT-5: a move into a region is never refused because a navigation
+/// panel's split would not fit: the panel becomes a tab instead. Only a
+/// stale or start panel, a spent panel counter or a full arena refuses it.
+pub proof fn lemma_lt5_region_move_is_refused_only_for_capacity(
+    m: LayoutModel,
+    p: PanelId,
+    r: Region,
+    e: EditError,
+)
+    requires
+        move_err(m, p, Dest::Region(r), e),
+    ensures
+        e is Stale || e is StartPanel || e is Exhausted || e is Full,
+        e !is TooSmall,
+        e !is DepthLimit,
+{
+}
+
+/// LT-14: `Region(d)` into a dock with no tree makes the panel that dock's
+/// single group, focuses it and shows the dock.
+pub proof fn lemma_lt14_region_into_empty_dock(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    d: Region,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        plan_meets(m, p, Dest::Region(d), plan),
+        !(plan is Noop),
+        !m.roots.contains_key(d),
+        move_post(m, m2, p, plan, next, start_key, start),
+    ensures
+        plan == Plan::NewDock(d),
+        m2.roots.contains_key(d),
+        m2.roots[d] == m2.info[p].group,
+        m2.tabs(m2.roots[d]) == seq![p],
+        m2.nodes[m2.roots[d]].region == d,
+        m2.focus == m2.roots[d],
+        m2.dock_visibility[d] !is Hidden,
+{
+}
+
+/// LT-14, LT-23: a dock that a move empties has no tree afterwards and is
+/// hidden, and keeps its size.
+pub proof fn lemma_lt14_emptied_dock_is_hidden(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        move_post(m, m2, p, plan, next, start_key, start),
+        empties_group(m, p),
+        m.nodes[m.info[p].group].parent is None,
+    ensures
+        !m2.roots.contains_key(m.panel_region(p)),
+        m2.dock_visibility[m.panel_region(p)] is Hidden,
+        m2.dock_size == m.dock_size,
+{
+}
+
+/// LT-18: the links after a move are exactly what repair makes of the old
+/// ones. A link that did not name the group the move removed is kept when
+/// it is still sound and cleared when it is not, as a target link from the
+/// moved panel to the group it joined is (LT-28). A target link that named
+/// the removed group names the group that took its place, if there is one
+/// and the link is sound there, and is cleared otherwise. No link joins.
+pub proof fn lemma_lt18_move_links_are_repaired(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+    l: Link,
+)
+    requires
+        move_post(m, m2, p, plan, next, start_key, start),
+    ensures
+        m2.links == repaired_links(m2, m.links, vacated(m, p), vacated_target(m, p), false),
+        m.links.contains(l) && !(l is Target && Some(l->Target_to) == vacated(m, p)) ==> (
+        m2.links.contains(l) <==> m2.link_ok(l)),
+        (l is Target && m.links.contains(l) && Some(l->Target_to) == vacated(m, p)
+            && vacated_target(m, p) is Some && m2.link_ok(
+            Link::Target { from: l->Target_from, to: vacated_target(m, p).unwrap() },
+        )) ==> m2.links.contains(
+            Link::Target { from: l->Target_from, to: vacated_target(m, p).unwrap() },
+        ),
+        m2.links.contains(l) ==> exists|o: Link|
+            m.links.contains(o) && #[trigger] repaired_link(
+                m2,
+                o,
+                vacated(m, p),
+                vacated_target(m, p),
+                false,
+            ) == Some(l),
+{
+    let removed = vacated(m, p);
+    let target = vacated_target(m, p);
+    if m.links.contains(l) && !(l is Target && Some(l->Target_to) == removed) {
+        assert(repaired_link(m2, l, removed, target, false) == (if m2.link_ok(l) {
+            Some(l)
+        } else {
+            None
+        }));
+        if m2.links.contains(l) {
+            let o = choose|o: Link|
+                m.links.contains(o) && #[trigger] repaired_link(m2, o, removed, target, false)
+                    == Some(l);
+            assert(m2.link_ok(l));
+        }
+    }
+    if l is Target && m.links.contains(l) && Some(l->Target_to) == removed && target is Some {
+        let x = Link::Target { from: l->Target_from, to: target.unwrap() };
+        if m2.link_ok(x) {
+            assert(repaired_link(m2, l, removed, target, false) == Some(x));
+        }
+    }
+    if m2.links.contains(l) {
+        let o = choose|o: Link|
+            m.links.contains(o) && #[trigger] repaired_link(m2, o, removed, target, false) == Some(
+                l,
+            );
+        assert(repaired_link(m2, o, removed, target, false) == Some(l));
+    }
+}
+
+/// LT-18: the group that `close` moves the target links of a removed group
+/// to is the one LT-18 names: the sibling that took the group's weight if
+/// that is a tab group, else that sibling's tab group nearest the removed
+/// one. It is the same whether it is read before the removal or after.
+pub proof fn lemma_lt18_repair_target_is_the_heirs_nearest_group(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        m.wf(),
+        m.info.contains_key(p),
+        close_post(m, m2, p, next, start_key, start),
+        close_frame(m, m2, p),
+        empties_group(m, p),
+    ensures
+        repair_target(m, m2, m.info[p].group) == heir_target(m, m.info[p].group),
+        m2.links == repaired_links(
+            m2,
+            m.links,
+            Some(m.info[p].group),
+            heir_target(m, m.info[p].group),
+            true,
+        ),
+{
+    let g = m.info[p].group;
+    m.lemma_panel(p);
+    if m.nodes[g].parent is Some {
+        lemma_heir_edge_kept(m, g, m.children(m.nodes[g].parent.unwrap()).index_of(g) > 0);
+    }
+}
+
+/// LT-4: the closed-list entries of a group's panels follow tab order:
+/// when none of them is a start panel, there is one entry per panel, with
+/// that panel's facts, the group and the tab index it closed at.
+pub proof fn lemma_lt4_entries_follow_tab_order(
+    m: LayoutModel,
+    g: NodeId,
+    tabs: Seq<PanelId>,
+    index: usize,
+    i: int,
+)
+    requires
+        0 <= i < tabs.len(),
+        forall|j: int| 0 <= j < tabs.len() ==> m.info[#[trigger] tabs[j]].facts.role !is Start,
+    ensures
+        entries_at(m, g, tabs, index).len() == tabs.len(),
+        entries_at(m, g, tabs, index)[i] == (ClosedPanel {
+            facts: m.info[tabs[i]].facts,
+            group: g,
+            index,
+        }),
+    decreases tabs.len(),
+{
+    let d = tabs.drop_last();
+    assert forall|j: int| 0 <= j < d.len() implies m.info[#[trigger] d[j]].facts.role !is Start by {
+        assert(d[j] == tabs[j]);
+    }
+    assert(tabs.last() == tabs[tabs.len() - 1]);
+    if d.len() > 0 {
+        lemma_lt4_entries_follow_tab_order(
+            m,
+            g,
+            d,
+            index,
+            if i < d.len() {
+                i
+            } else {
+                0
+            },
+        );
+    }
+}
+
+/// LT-4: the panel an edit closed last is at the front of the closed list.
+pub proof fn lemma_lt4_last_closed_is_at_the_front(
+    closed: Seq<ClosedPanel>,
+    entries: Seq<ClosedPanel>,
+)
+    requires
+        entries.len() > 0,
+    ensures
+        closed_all(closed, entries)[0] == entries.last(),
+{
+}
+
+/// LT-4: `close_group(g)` moves focus as `close` does when it removes a
+/// group. Focus that was elsewhere stays. Focus that was on `g` goes to
+/// the most recent live group of `g`'s region in the focus history, else
+/// to the first tab group of the sibling that took `g`'s space; from a
+/// dock that `g` left empty, to the most recent live group of any region,
+/// else the centre's first tab group. The centre's only group stays, with
+/// a start panel, and focus does not move.
+pub proof fn lemma_lt4_close_group_moves_focus_as_close(
+    m: LayoutModel,
+    m2: LayoutModel,
+    g: NodeId,
+    next: nat,
+    next2: nat,
+)
+    requires
+        group_closed(m, m2, g, next, next2),
+    ensures
+        m.focus != g ==> m2.focus == m.focus,
+        centre_only(m, g) ==> m2.focus == m.focus && m2.is_group(g) && next2 == next + 1,
+        !centre_only(m, g) ==> m2.focus == focus_after_removal(m, m2, g) && !m2.nodes.contains_key(
+            g,
+        ) && next2 == next,
+        m.focus == g && m.nodes[g].parent is Some ==> m2.nodes[m2.focus].region
+            == m.nodes[g].region,
+{
+}
+
+/// LT-4: `close_other_tabs(g)` leaves `g` with its active panel alone and
+/// focus where it was, and records the other tabs in tab order: those
+/// before the active one at tab index 0, those after it at tab index 1.
+pub proof fn lemma_lt4_close_other_tabs_keeps_the_active_tab(
+    m: LayoutModel,
+    m2: LayoutModel,
+    g: NodeId,
+    next: nat,
+    next2: nat,
+)
+    requires
+        other_tabs_closed(m, m2, g, next, next2),
+    ensures
+        m2.tabs(g) == seq![m.tabs(g)[m.nodes[g].kind->active as int]],
+        m2.focus == m.focus,
+        m2.mru == m.mru,
+        next2 == next,
+        forall|n: NodeId| #[trigger]
+            m.nodes.contains_key(n) && n != g ==> m2.nodes[n] == m.nodes[n],
+        other_tabs_entries(m, g) == entries_at(
+            m,
+            g,
+            m.tabs(g).take(m.nodes[g].kind->active as int),
+            0,
+        ) + entries_at(m, g, m.tabs(g).skip(m.nodes[g].kind->active as int + 1), 1),
+{
+}
+
+/// LT-4: after `close_others(g)`, focus that was in `g`'s region is on
+/// `g`, and focus that was in another region has not moved.
+pub proof fn lemma_lt4_close_others_leaves_focus_on_the_group(m: LayoutModel, g: NodeId)
+    ensures
+        m.nodes[m.focus].region == m.nodes[g].region ==> focus_after_others(m, g) == g,
+        m.nodes[m.focus].region != m.nodes[g].region ==> focus_after_others(m, g) == m.focus,
+{
+}
+
+/// LT-18: in an edit that closes several panels, the links after each
+/// close are what repair makes of the links before it, exactly as LT-18
+/// says for `close`: nothing else changes them along the way.
+pub proof fn lemma_lt18_multi_close_repairs_links_at_each_step(
+    t: CloseTrace,
+    m: LayoutModel,
+    m2: LayoutModel,
+    victims: Seq<PanelId>,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+    i: int,
+)
+    requires
+        closes_in_order(t, m, m2, victims, next, next2, key),
+        0 <= i < victims.len(),
+    ensures
+        ({
+            let c = t.mids[i];
+            let c2 = t.mids[i + 1];
+            let p = victims[i];
+            let g = c.info[p].group;
+            &&& c.wf()
+            &&& c.info.contains_key(p)
+            &&& close_post(c, c2, p, t.nexts[i], key, t.starts[i])
+            &&& c2.links == (if empties_group(c, p) {
+                repaired_links(c2, c.links, Some(g), heir_target(c, g), true)
+            } else {
+                repaired_links(c2, c.links, None, None, true)
+            })
+        }),
+{
+    assert(close_step(t, victims, key, i));
+    let c = t.mids[i];
+    let p = victims[i];
+    if empties_group(c, p) {
+        lemma_lt18_repair_target_is_the_heirs_nearest_group(
+            c,
+            t.mids[i + 1],
+            p,
+            t.nexts[i],
+            key,
+            t.starts[i],
+        );
     }
 }
 

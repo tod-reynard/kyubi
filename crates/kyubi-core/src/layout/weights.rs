@@ -5,6 +5,8 @@
 //! largest-remainder method. Each child gets its exact share rounded down,
 //! and the units that are left go, one each, to the children with the
 //! largest remainders.
+#[cfg(verus_only)]
+use super::MIN_WEIGHT;
 use super::WEIGHT_TOTAL;
 #[cfg(verus_only)]
 use super::links::lemma_distinct_within;
@@ -399,6 +401,40 @@ pub fn normalize_weights(ws: &Vec<u32>) -> (r: Option<Vec<u32>>)
         }
     }
     Some(out)
+}
+
+/// A weight's share of a sum that is at most `t` is at least the weight.
+proof fn lemma_share_grows(w: int, s: int, t: int)
+    requires
+        0 <= w,
+        0 < s <= t,
+    ensures
+        (w * t) / s >= w,
+{
+    vstd::arithmetic::mul::lemma_mul_inequality(s, t, w);
+    assert(w * t == t * w) by (nonlinear_arith);
+    vstd::arithmetic::div_mod::lemma_div_multiples_vanish(w, s);
+    vstd::arithmetic::div_mod::lemma_div_is_ordered(s * w, t * w, s);
+}
+
+/// LT-37: re-normalizing the weights that are left when a split loses a
+/// child shrinks none of them. They sum to less than `WEIGHT_TOTAL`, so
+/// each share is at least the weight it comes from, and every child keeps
+/// at least `MIN_WEIGHT`.
+pub proof fn lemma_lt37_renormalized_weights_keep_the_minimum(ws: Seq<u32>, r: Seq<u32>)
+    requires
+        normalized(ws, r),
+        0 < wsum(ws) <= WEIGHT_TOTAL,
+    ensures
+        forall|i: int| 0 <= i < ws.len() ==> #[trigger] r[i] >= ws[i],
+        (forall|i: int| 0 <= i < ws.len() ==> #[trigger] ws[i] >= MIN_WEIGHT) ==> forall|i: int|
+            0 <= i < r.len() ==> #[trigger] r[i] >= MIN_WEIGHT,
+{
+    let s = wsum(ws);
+    assert forall|i: int| 0 <= i < ws.len() implies #[trigger] r[i] >= ws[i] by {
+        lemma_share_grows(ws[i] as int, s, WEIGHT_TOTAL as int);
+        assert(r[i] == share_floor(ws[i], s) || r[i] == share_floor(ws[i], s) + 1);
+    }
 }
 
 } // verus!

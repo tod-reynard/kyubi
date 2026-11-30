@@ -90,6 +90,33 @@ pub(crate) fn vec_copy<T: Copy>(v: &Vec<T>) -> (r: Vec<T>)
     r
 }
 
+/// Appends a copy of `w` to `v`.
+pub(crate) fn vec_append<T: Copy>(v: &mut Vec<T>, w: &Vec<T>)
+    ensures
+        final(v)@ == old(v)@ + w@,
+{
+    let mut k: usize = 0;
+    proof {
+        assert(v@ =~= old(v)@ + w@.take(0));
+    }
+    while k < w.len()
+        invariant
+            k <= w@.len(),
+            v@ == old(v)@ + w@.take(k as int),
+        decreases w@.len() - k,
+    {
+        v.push(w.as_slice()[k]);
+        proof {
+            assert(w@.take(k as int + 1) =~= w@.take(k as int).push(w@[k as int]));
+            assert(v@ =~= old(v)@ + w@.take(k as int + 1));
+        }
+        k += 1;
+    }
+    proof {
+        assert(w@.take(w@.len() as int) =~= w@);
+    }
+}
+
 /// The position of `x` in `v`, if it is there.
 pub(crate) fn index_of_node(v: &Vec<super::NodeId>, x: super::NodeId) -> (r: Option<usize>)
     ensures

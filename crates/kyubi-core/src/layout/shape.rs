@@ -18,12 +18,23 @@ use super::moves::panels_stay;
 use super::ops::*;
 #[cfg(verus_only)]
 use super::repair::*;
-use super::util::get;
+#[cfg(verus_only)]
+use super::reshape::{lemma_removal_split, nodes_after_removal};
+#[cfg(verus_only)]
+use super::trace::*;
 #[cfg(verus_only)]
 use super::util::*;
+use super::util::{get, index_of_node, vec_remove};
+use super::weights::normalize_weights;
+#[cfg(verus_only)]
+use super::weights::{lemma_lt37_renormalized_weights_keep_the_minimum, normalized};
 #[cfg(verus_only)]
 use super::*;
-use super::{ContextKey, EditError, Layout, PanelAccounts, PanelFacts, PanelId, PanelRole, Region};
+use super::{
+    ContextKey, EditError, Layout, NodeId, PanelAccounts, PanelFacts, PanelId, PanelRole, Region,
+};
+#[cfg(verus_only)]
+use super::{MIN_WEIGHT, WEIGHT_TOTAL};
 use vstd::prelude::*;
 
 verus! {
@@ -229,6 +240,97 @@ pub(crate) proof fn lemma_links_survive_step(
 }
 
 impl Arena {
+    /// LT-37: when closing `p` would take its tab group out of a split
+    /// that keeps two or more children, that split and the weights of the
+    /// children that stay, in order.
+    #[expect(clippy::question_mark, reason = "Verus's API-safety check rejects the `?` operator")]
+    pub(crate) fn sibling_weights(&self, p: PanelId) -> (r: Option<(NodeId, Vec<u32>)>)
+        requires
+            self.repr_ok(),
+            self@.core(),
+            self@.info.contains_key(p),
+        ensures
+            r is Some <==> loses_child(self@, p),
+            r matches Some((s, ws)) ==> {
+                let g = self@.info[p].group;
+                &&& self@.nodes[g].parent == Some(s)
+                &&& ws@ == self@.weights(s).remove(self@.children(s).index_of(g))
+            },
+    {
+        proof {
+            self@.lemma_panel(p);
+        }
+        let g = self.panel_group(p);
+        if self.tab_count(g) != 1 {
+            return None;
+        }
+        let Some(s) = self.parent(g) else {
+            return None;
+        };
+        proof {
+            self@.lemma_node(g);
+            self@.lemma_node(s);
+        }
+        if self.child_count(s) < 3 {
+            return None;
+        }
+        let ch = self.children(s);
+        let mut ws = self.weights(s);
+        let Some(i) = index_of_node(&ch, g) else {
+            return None;
+        };
+        proof {
+            assert(ch@.index_of(g) == i as int);
+        }
+        let _gone = vec_remove(&mut ws, i);
+        Some((s, ws))
+    }
+
+    /// LT-37: sets the weights of split `s` to the largest-remainder
+    /// normalization of `rest`, the weights its children had before a
+    /// sibling of theirs left.
+    pub(crate) fn renormalize(&mut self, s: NodeId, rest: &Vec<u32>)
+        requires
+            old(self).repr_ok(),
+            old(self)@.wf(),
+            old(self)@.is_split(s),
+            rest@.len() == old(self)@.children(s).len(),
+            0 < wsum(rest@) <= WEIGHT_TOTAL,
+            forall|i: int| 0 <= i < rest@.len() ==> #[trigger] rest@[i] >= MIN_WEIGHT,
+        ensures
+            final(self).aged(*old(self)),
+            final(self).repr_ok(),
+            final(self)@.wf(),
+            normalized(rest@, final(self)@.weights(s)),
+            final(self)@ == (LayoutModel {
+                nodes: old(self)@.nodes.insert(
+                    s,
+                    NodeModel {
+                        kind: KindModel::Split {
+                            axis: old(self)@.nodes[s].kind->axis,
+                            children: old(self)@.children(s),
+                            weights: final(self)@.weights(s),
+                        },
+                        ..old(self)@.nodes[s]
+                    },
+                ),
+                ..old(self)@
+            }),
+    {
+        let ghost m = self@;
+        if let Some(nw) = normalize_weights(rest) {
+            proof {
+                lemma_lt37_renormalized_weights_keep_the_minimum(rest@, nw@);
+            }
+            self.set_weights(s, nw);
+            proof {
+                assert forall|x: NodeId| #[trigger] m.is_group(x) implies self@.is_group(x)
+                    && self@.nodes[x].region == m.nodes[x].region by {}
+                lemma_wf_local(m, self@);
+            }
+        }
+    }
+
     /// Replaces panel `p`, the single panel of a centre group, by a fresh
     /// start panel with the ID `next_panel` (LT-37).
     pub(crate) fn blank_op(&mut self, p: PanelId, next_panel: u64, start: ContextKey) -> (r: Result<
@@ -382,9 +484,12 @@ impl Arena {
     }
 
     /// Closes each of `victims`, which are distinct panels other than
-    /// start panels (LT-37). With `blank`, the single panel of a centre
-    /// group is replaced by a start panel; every other panel is closed by
-    /// `close`'s rules. Returns the panel counter afterwards.
+    /// start panels (LT-37). With `blank`, as `shape_only` asks, the single
+    /// panel of a centre group is replaced by a start panel, and every
+    /// other panel is closed by `close`'s rules. Without it, as `prune`
+    /// asks, every panel is closed by `close`'s rules and a split that
+    /// loses a child and keeps two or more has its weights re-normalized by
+    /// largest remainder. Returns the panel counter afterwards.
     pub(crate) fn close_listed(
         &mut self,
         victims: &Vec<PanelId>,
@@ -416,6 +521,16 @@ impl Arena {
                         start_key,
                     )
                     &&& final(self)@.panels_below(next2 as nat)
+                    &&& (!blank ==> exists|t: CloseTrace| #[trigger]
+                        prunes_in_order(
+                            t,
+                            old(self)@,
+                            final(self)@,
+                            victims@,
+                            next_panel as nat,
+                            next2 as nat,
+                            start_key,
+                        ))
                 },
                 Err(e) => e is Exhausted,
             },
@@ -432,8 +547,23 @@ impl Arena {
         }
         let mut np = next_panel;
         let mut k: usize = 0;
+        let ghost mut t = CloseTrace {
+            mids: seq![m],
+            starts: Seq::empty(),
+            nexts: seq![next_panel as nat],
+        };
         while k < victims.len()
             invariant
+                !blank ==> prunes_upto(
+                    t,
+                    m,
+                    self@,
+                    victims@,
+                    k as int,
+                    next_panel as nat,
+                    np as nat,
+                    start_key,
+                ),
                 self.aged(*old(self)),
                 m == old(self)@,
                 k <= victims@.len(),
@@ -483,6 +613,14 @@ impl Arena {
                 self.region(g),
                 Region::Centre
             );
+            // The weights to re-normalize, read before the group goes.
+            let rest = if blank {
+                None
+            } else {
+                self.sibling_weights(p)
+            };
+            let ghost np0 = np as nat;
+            let ghost mut step_start: Option<PanelId> = None;
             let ghost removed: Option<NodeId>;
             let ghost replacement: Option<NodeId>;
             if in_place {
@@ -501,6 +639,9 @@ impl Arena {
             } else {
                 match self.close_op(p, np, start_key) {
                     Ok(out) => {
+                        proof {
+                            step_start = out.start;
+                        }
                         if out.start.is_some() {
                             np += 1;
                         }
@@ -562,11 +703,67 @@ impl Arena {
                     assert(c.is_group(x) && c.nodes[x].region == m.nodes[x].region);
                 }
                 lemma_links_survive_step(m, c, c2, removed, replacement);
+                assert(survivors_stay(m, c2));
+                assert(groups_stable(m, c2));
+                assert(blank ==> centre_kept(m, c2));
+            }
+            let ghost c1 = self@;
+            if let Some((s, ws)) = rest {
+                proof {
+                    lemma_removal_split(c, g);
+                    c.lemma_node(s);
+                    let i = c.children(s).index_of(g);
+                    lemma_wsum_remove(c.weights(s), i);
+                    lemma_remove_props(c.weights(s), i);
+                    lemma_wsum_bound(c.weights(s), i);
+                    lemma_wsum_bound(ws@, 0);
+                    assert forall|x: int| 0 <= x < ws@.len() implies #[trigger] ws@[x]
+                        >= MIN_WEIGHT by {
+                        if x < i {
+                            assert(ws@[x] == c.weights(s)[x]);
+                        } else {
+                            assert(ws@[x] == c.weights(s)[x + 1]);
+                        }
+                    }
+                }
+                self.renormalize(s, &ws);
+                proof {
+                    lemma_reweighed_keeps(m, c1, self@, s);
+                }
+            }
+            proof {
+                if !blank {
+                    t =
+                    lemma_prune_push(
+                        t,
+                        m,
+                        c,
+                        c1,
+                        self@,
+                        victims@,
+                        k as int,
+                        next_panel as nat,
+                        np0,
+                        start_key,
+                        step_start,
+                    );
+                }
             }
             k += 1;
         }
         proof {
             assert(victims@.take(victims@.len() as int) =~= victims@);
+            if !blank {
+                assert(prunes_in_order(
+                    t,
+                    m,
+                    self@,
+                    victims@,
+                    next_panel as nat,
+                    np as nat,
+                    start_key,
+                ));
+            }
         }
         Ok(np)
     }
@@ -614,6 +811,31 @@ impl Layout {
                     _retired: Ghost(ISet::empty()),
                 },
             ),
+        }
+    }
+}
+
+/// Changing the weights of a split keeps what `close_listed` has
+/// established about the panels, the tab groups and the links.
+proof fn lemma_reweighed_keeps(m: LayoutModel, c1: LayoutModel, c2: LayoutModel, s: NodeId)
+    requires
+        c1.is_split(s),
+        c2 == (LayoutModel { nodes: c1.nodes.insert(s, c2.nodes[s]), ..c1 }),
+        c2.nodes[s].kind is Split,
+        c2.nodes[s].region == c1.nodes[s].region,
+    ensures
+        survivors_stay(m, c1) ==> survivors_stay(m, c2),
+        groups_stable(m, c1) ==> groups_stable(m, c2),
+        centre_kept(m, c1) ==> centre_kept(m, c2),
+        links_survive(m, c1) ==> links_survive(m, c2),
+{
+    assert forall|x: NodeId| c1.is_group(x) == c2.is_group(x) by {}
+    if links_survive(m, c1) {
+        assert forall|from: PanelId, to: NodeId| #[trigger]
+            m.links.contains(Link::Target { from, to }) && c2.info.contains_key(from)
+                && c2.nodes.contains_key(to) implies c2.links.contains(Link::Target { from, to })
+            && c2.is_group(to) by {
+            assert(c1.nodes.contains_key(to));
         }
     }
 }

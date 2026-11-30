@@ -1763,9 +1763,34 @@ them so:
   leaves the jump list empty. `shape_only` returns a workspace, never
   drops a start panel, turns a centre group's sole tab into a start
   panel in place, and removes an emptied dock group by `close`'s rules.
-  `restore_session` keeps only the session's links, clears thread marks
-  that would cross tables, and falls back to the first tab group of the
-  centre's node table.
+  `restore_session` keeps only the session's links and falls back to the
+  first tab group of the centre's node table.
+- LT-37 `restore_session`: "passes its own check" reads as passing
+  together with the regions accepted before it, in the order centre,
+  left, right, bottom. The independent reading is false: a thread mark
+  between two passing regions is checked by neither, and the node limit
+  is on the whole description. The merge clears every thread mark that
+  leaves its region. The result carries a `SessionReport` naming the
+  case taken (`AsWritten`, `Merged`, `Plain`, `Fallback`, `Start`), the
+  rejected regions, and the dropped links, focus history and thread
+  marks, so no repair is silent. With one region passing the result is a
+  merge; the fallback alone only when none passes and it is sound; a
+  start panel only when the fallback is unsound too.
+- LT-37 `prune`: each split that loses a child is re-normalized by
+  largest remainder at that loss, not once from its first weights; a
+  split left with one child is promoted and nothing is re-normalized.
+  Panels are pruned in the order first named.
+- LT-4 for `close_group`, `close_other_tabs` and `close_others`: each
+  panel enters `closed` with the tab index it has when its turn comes
+  (0, or 1 for a tab after the active one in `close_other_tabs`).
+  `close_others` closes the region's other groups in reading order, each
+  group's panels in tab order.
+- LT-5: `Dest::Region(r)` into a region with a tree lands after the
+  active tab of the region's most recent group, else of the first tab
+  group of its tree. Under the navigation rule the new group goes beside
+  that group on its own edge (left of it from the left dock, right from
+  the right, below from the bottom); "that split fails" means `split`'s
+  rules refuse it.
 
 *Unchecked sketch* of one edit's contract:
 

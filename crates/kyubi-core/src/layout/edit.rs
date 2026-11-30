@@ -11,6 +11,8 @@ use super::focus::*;
 #[cfg(verus_only)]
 use super::geometry::*;
 #[cfg(verus_only)]
+use super::load::not_node;
+#[cfg(verus_only)]
 use super::local::*;
 #[cfg(verus_only)]
 use super::model::*;
@@ -24,6 +26,10 @@ use super::relocate::*;
 use super::repair::*;
 #[cfg(verus_only)]
 use super::reshape::*;
+#[cfg(verus_only)]
+use super::trace::*;
+#[cfg(verus_only)]
+use super::util::keep;
 #[cfg(verus_only)]
 use super::*;
 use super::{
@@ -300,6 +306,7 @@ impl Layout {
                         old(self)@.start,
                         start,
                     )
+                    &&& close_frame(old(self)@.now, final(self)@.now, p)
                     &&& final(self)@ == pushed(
                         old(self)@,
                         final(self)@.now,
@@ -346,6 +353,16 @@ impl Layout {
     /// is focused. Returns the fresh start panel when the move emptied the
     /// centre. When `p` is already where `dest` says, nothing changes.
     ///
+    /// `Dest::Region` puts `p` after the active tab of the region's most
+    /// recent tab group, or makes it the single group of a dock that has no
+    /// tree, which is then shown. A navigation panel that comes from a dock
+    /// into the centre goes instead into a new group beside the centre's
+    /// most recent group, on that group's edge nearest the dock, and
+    /// becomes a tab only when that split would not fit. The links are
+    /// repaired (LT-18): a target link that named a group the move removed
+    /// names the group that took its place, and a link that is no longer
+    /// sound is cleared.
+    ///
     /// # Errors
     ///
     /// `Stale` when `p` or the destination group is not live (LT-10),
@@ -381,7 +398,7 @@ impl Layout {
                             start,
                         ))
                 },
-                Err(e) => final(self)@ == old(self)@,
+                Err(e) => final(self)@ == old(self)@ && move_err(old(self)@.now, p, dest, e),
             },
     {
         proof {
@@ -951,8 +968,15 @@ impl Layout {
         }
     }
 
-    /// Closes every panel of `group`, by [`Layout::close`]'s rules
-    /// (LT-33). Returns the fresh start panel when the centre was emptied.
+    /// Closes every panel of `group`, by [`Layout::close`]'s rules (LT-4,
+    /// LT-33), in tab order. Returns the fresh start panel when the centre
+    /// was emptied.
+    ///
+    /// The closed list gains the group's panels in tab order, so the last
+    /// tab is at its front; each is recorded with the group and tab index
+    /// 0, the index it has when its turn comes. Focus moves as it does when
+    /// `close` removes the group; the centre's only group stays, with one
+    /// start panel, and focus stays with it.
     ///
     /// # Errors
     ///
@@ -966,14 +990,12 @@ impl Layout {
                 Ok(start) => {
                     let m = old(self)@.now;
                     &&& m.is_group(group)
-                    &&& exists|closed: Seq<ClosedPanel>|
-                        #![trigger closed_all(old(self)@.closed, closed)]
-                        final(self)@ == pushed_many(
-                            old(self)@,
-                            final(self)@.now,
-                            final(self)@.next_panel,
-                            closed,
-                        )
+                    &&& final(self)@ == pushed_many(
+                        old(self)@,
+                        final(self)@.now,
+                        final(self)@.next_panel,
+                        entries_at(m, group, m.tabs(group), 0),
+                    )
                     &&& close_all_post(
                         m,
                         final(self)@.now,
@@ -984,6 +1006,23 @@ impl Layout {
                         old(self)@.start,
                         start,
                     )
+                    &&& group_closed(
+                        m,
+                        final(self)@.now,
+                        group,
+                        old(self)@.next_panel,
+                        final(self)@.next_panel,
+                    )
+                    &&& exists|t: CloseTrace| #[trigger]
+                        closes_in_order(
+                            t,
+                            m,
+                            final(self)@.now,
+                            m.tabs(group),
+                            old(self)@.next_panel,
+                            final(self)@.next_panel,
+                            old(self)@.start,
+                        )
                 },
                 Err(e) => final(self)@ == old(self)@ && (!old(self)@.now.is_group(group)
                     ==> group_err(old(self)@.now, group, e)),
@@ -1003,7 +1042,11 @@ impl Layout {
     }
 
     /// Closes every panel of `group` but its active one, by
-    /// [`Layout::close`]'s rules (LT-33).
+    /// [`Layout::close`]'s rules (LT-4, LT-33), in tab order.
+    ///
+    /// The closed list gains the tabs before the active one, each recorded
+    /// with tab index 0, then the tabs after it, each with tab index 1:
+    /// the index each has when its turn comes. Focus does not move.
     ///
     /// # Errors
     ///
@@ -1015,14 +1058,12 @@ impl Layout {
                 Ok(()) => {
                     let m = old(self)@.now;
                     &&& m.is_group(group)
-                    &&& exists|closed: Seq<ClosedPanel>|
-                        #![trigger closed_all(old(self)@.closed, closed)]
-                        final(self)@ == pushed_many(
-                            old(self)@,
-                            final(self)@.now,
-                            final(self)@.next_panel,
-                            closed,
-                        )
+                    &&& final(self)@ == pushed_many(
+                        old(self)@,
+                        final(self)@.now,
+                        final(self)@.next_panel,
+                        other_tabs_entries(m, group),
+                    )
                     &&& closed_set_post(
                         m,
                         final(self)@.now,
@@ -1032,6 +1073,23 @@ impl Layout {
                         final(self)@.next_panel,
                         old(self)@.start,
                     )
+                    &&& other_tabs_closed(
+                        m,
+                        final(self)@.now,
+                        group,
+                        old(self)@.next_panel,
+                        final(self)@.next_panel,
+                    )
+                    &&& exists|t: CloseTrace| #[trigger]
+                        closes_in_order(
+                            t,
+                            m,
+                            final(self)@.now,
+                            m.tabs(group).remove(m.nodes[group].kind->active as int),
+                            old(self)@.next_panel,
+                            final(self)@.next_panel,
+                            old(self)@.start,
+                        )
                 },
                 Err(e) => final(self)@ == old(self)@ && (!old(self)@.now.is_group(group)
                     ==> group_err(old(self)@.now, group, e)),
@@ -1065,7 +1123,14 @@ impl Layout {
     }
 
     /// Closes every panel of `group`'s region that is not in `group`, by
-    /// [`Layout::close`]'s rules (LT-15). Other regions are unchanged.
+    /// [`Layout::close`]'s rules (LT-4, LT-15). Other regions are
+    /// unchanged.
+    ///
+    /// The region's other tab groups close one after another in reading
+    /// order, each as [`Layout::close_group`] closes it, so the closed list
+    /// gains their panels group by group and tab by tab, each recorded with
+    /// its group and tab index 0. Focus that was in the region lands on
+    /// `group`; focus elsewhere does not move. No start panel is made.
     ///
     /// # Errors
     ///
@@ -1079,9 +1144,22 @@ impl Layout {
                     let m2 = final(self)@.now;
                     let reg = m.nodes[group].region;
                     &&& m.is_group(group)
-                    &&& exists|closed: Seq<ClosedPanel>|
-                        #![trigger closed_all(old(self)@.closed, closed)]
-                        final(self)@ == pushed_many(old(self)@, m2, final(self)@.next_panel, closed)
+                    &&& exists|s: Seq<NodeId>| #[trigger]
+                        is_reading_order(m, reg, s) && final(self)@ == pushed_many(
+                            old(self)@,
+                            m2,
+                            old(self)@.next_panel,
+                            groups_entries(m, keep(s, not_node(group))),
+                        ) && groups_closed_in_order(
+                            m,
+                            m2,
+                            keep(s, not_node(group)),
+                            old(self)@.next_panel,
+                            old(self)@.start,
+                        )
+                    &&& m2.focus == focus_after_others(m, group)
+                    &&& forall|q: PanelId| #[trigger]
+                        m2.info.contains_key(q) ==> m.info.contains_key(q)
                     &&& forall|q: PanelId| #[trigger]
                         m.info.contains_key(q) ==> (m2.info.contains_key(q) <==> (m.panel_region(q)
                             != reg || m.info[q].group == group))

@@ -44,6 +44,8 @@ use super::shape::*;
 #[cfg(verus_only)]
 use super::tiling::*;
 #[cfg(verus_only)]
+use super::trace::*;
+#[cfg(verus_only)]
 use super::transfer::*;
 #[cfg(verus_only)]
 use super::util::*;
@@ -1250,6 +1252,87 @@ pub proof fn lemma_lt37_prune_removes_exactly_the_named_panels(
     }
 }
 
+/// LT-37: `prune` re-normalizes the weights of each split that loses a
+/// child. At the step that takes a tab group out of a split that keeps two
+/// or more children, the split keeps its other children in order, and
+/// their weights are the largest-remainder normalization of the weights
+/// they had: they sum to `WEIGHT_TOTAL`, each is the weight's exact share
+/// rounded down or one more, and none is smaller than it was.
+pub proof fn lemma_lt37_prune_renormalizes_a_split_that_loses_a_child(
+    t: CloseTrace,
+    m: LayoutModel,
+    m2: LayoutModel,
+    victims: Seq<PanelId>,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+    i: int,
+)
+    requires
+        prunes_in_order(t, m, m2, victims, next, next2, key),
+        0 <= i < victims.len(),
+        loses_child(t.mids[i], victims[i]),
+    ensures
+        ({
+            let c = t.mids[i];
+            let c2 = t.mids[i + 1];
+            let g = c.info[victims[i]].group;
+            let s = c.nodes[g].parent.unwrap();
+            let rest = c.weights(s).remove(c.children(s).index_of(g));
+            &&& c2.is_split(s)
+            &&& c2.children(s) == c.children(s).remove(c.children(s).index_of(g))
+            &&& normalized(rest, c2.weights(s))
+            &&& wsum(c2.weights(s)) == WEIGHT_TOTAL
+            &&& forall|k: int| 0 <= k < rest.len() ==> #[trigger] c2.weights(s)[k] >= rest[k]
+        }),
+{
+    assert(prune_step(t, victims, key, i));
+    let c = t.mids[i];
+    let p = victims[i];
+    let g = c.info[p].group;
+    let s = c.nodes[g].parent.unwrap();
+    c.lemma_panel(p);
+    c.lemma_node(g);
+    c.lemma_node(s);
+    let x = c.children(s).index_of(g);
+    assert(0 <= x < c.children(s).len() && c.children(s)[x] == g);
+    let rest = c.weights(s).remove(x);
+    lemma_wsum_remove(c.weights(s), x);
+    lemma_wsum_bound(c.weights(s), x);
+    lemma_wsum_bound(rest, 0);
+    assert(rest[0] >= MIN_WEIGHT) by {
+        if x == 0 {
+            assert(rest[0] == c.weights(s)[1]);
+        } else {
+            assert(rest[0] == c.weights(s)[0]);
+        }
+    }
+    lemma_lt37_renormalized_weights_keep_the_minimum(rest, t.mids[i + 1].weights(s));
+}
+
+/// LT-37: a step of `prune` that takes no child from a split that keeps
+/// two or more is exactly `close`: nothing is re-weighted.
+pub proof fn lemma_lt37_prune_otherwise_closes_as_close(
+    t: CloseTrace,
+    m: LayoutModel,
+    m2: LayoutModel,
+    victims: Seq<PanelId>,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+    i: int,
+)
+    requires
+        prunes_in_order(t, m, m2, victims, next, next2, key),
+        0 <= i < victims.len(),
+        !loses_child(t.mids[i], victims[i]),
+    ensures
+        close_post(t.mids[i], t.mids[i + 1], victims[i], t.nexts[i], key, t.starts[i]),
+        close_frame(t.mids[i], t.mids[i + 1], victims[i]),
+{
+    assert(prune_step(t, victims, key, i));
+}
+
 /// LT-37: `apply_layout` carries the focused panel into the new layout's
 /// first centre group: a panel with its facts is made there and focused,
 /// and the only panel it can replace is a start panel.
@@ -1286,26 +1369,30 @@ pub proof fn lemma_lt37_apply_layout_carries_the_focused_panel(
 /// written, and rejects nothing.
 pub proof fn lemma_lt37_restore_session_keeps_a_sound_session(
     l: WorkspaceModel,
+    case: SessionCase,
     rejected: Seq<(Region, LoadError)>,
     d: LayoutSpec,
     f: LayoutSpec,
     start: ContextKey,
 )
     requires
-        session_restored(l, rejected, d, f, start),
+        session_restored(l, case, rejected, d, f, start),
         desc_wf(d),
     ensures
+        case is AsWritten,
         loaded(l, d, start),
         rejected.len() == 0,
 {
 }
 
-/// LT-37: when `restore_session` keeps some of the session, the rejection
-/// list names exactly the regions that failed their own check, and each
-/// region it does not name is the session's region as written, without
-/// the thread marks that pointed into a replaced region.
+/// LT-37: when `restore_session` cannot load the session as written, the
+/// rejection list names exactly the regions that failed their check. When
+/// some region passed, each region the list does not name is the session's
+/// region as written, without the thread marks that pointed into a
+/// replaced region, and each region it names is the fallback's.
 pub proof fn lemma_lt37_restore_session_rejects_exactly_the_failing_regions(
     l: WorkspaceModel,
+    case: SessionCase,
     rejected: Seq<(Region, LoadError)>,
     d: LayoutSpec,
     f: LayoutSpec,
@@ -1313,14 +1400,89 @@ pub proof fn lemma_lt37_restore_session_rejects_exactly_the_failing_regions(
     r: Region,
 )
     requires
-        session_restored(l, rejected, d, f, start),
+        session_restored(l, case, rejected, d, f, start),
         !desc_wf(d),
-        desc_wf(merged(d, f, passing(d, f), false)) || desc_wf(merged(d, f, passing(d, f), true)),
     ensures
-        rejects(rejected, r) <==> !passes(d, f, r),
-        !rejects(rejected, r) ==> region_desc(merged(d, f, passing(d, f), false), r)
-            == strip_region(region_desc(d, r), r, passing(d, f)),
+        rejects(rejected, r) <==> !kept(passing(d, f), r),
+        any_kept(passing(d, f)) ==> (case is Merged || case is Plain) && region_desc(
+            merged(d, f, passing(d, f), false),
+            r,
+        ) == strip_region(
+            if rejects(rejected, r) {
+                region_desc(f, r)
+            } else {
+                region_desc(d, r)
+            },
+            r,
+            passing(d, f),
+            false,
+        ),
 {
+}
+
+/// LT-37: which cases of `restore_session` a session can reach. With a
+/// region that passed its check the workspace is a merge, never the
+/// fallback alone or a start panel: the regions that pass are well formed
+/// together, so the plain merge always loads. With no such region and a
+/// well-formed fallback the workspace is the fallback's. So a single start
+/// panel is returned only when no region passed and the fallback itself is
+/// not well formed.
+pub proof fn lemma_lt37_restore_session_cases(
+    l: WorkspaceModel,
+    case: SessionCase,
+    rejected: Seq<(Region, LoadError)>,
+    d: LayoutSpec,
+    f: LayoutSpec,
+    start: ContextKey,
+)
+    requires
+        session_restored(l, case, rejected, d, f, start),
+    ensures
+        case is AsWritten <==> desc_wf(d),
+        case is Merged || case is Plain <==> !desc_wf(d) && any_kept(passing(d, f)),
+        case is Plain ==> desc_wf(merged(d, f, passing(d, f), true)) && loaded(
+            l,
+            merged(d, f, passing(d, f), true),
+            start,
+        ),
+        case is Fallback <==> !desc_wf(d) && !any_kept(passing(d, f)) && desc_wf(f),
+        case is Start <==> !desc_wf(d) && !any_kept(passing(d, f)) && !desc_wf(f),
+        desc_wf(f) ==> case !is Start,
+{
+    if any_kept(passing(d, f)) {
+        lemma_lt37_passing_regions_are_sound_together(d, f);
+    }
+}
+
+/// LT-37: no repair of `restore_session` is silent. A session link that is
+/// not in the workspace it returns is named in the report, and so is a
+/// focus-history entry that was dropped: the report lists exactly the
+/// indices that the merge did not keep.
+pub proof fn lemma_lt37_restore_session_reports_what_it_dropped(
+    rep: SessionReport,
+    d: LayoutSpec,
+    f: LayoutSpec,
+    i: int,
+)
+    requires
+        reported(rep, d, f),
+        rep.case !is AsWritten,
+        0 <= i < d.links.len(),
+        d.links.len() <= usize::MAX,
+    ensures
+        rep.dropped_links@.contains(i as usize) <==> !(rep.case is Merged && link_kept(
+            d.links[i],
+            passing(d, f),
+        )),
+        rep.focus_dropped <==> !(rep.case is Merged && kept(passing(d, f), d.focus.region)),
+{
+    let mask = if rep.case is Merged || rep.case is Plain {
+        passing(d, f)
+    } else {
+        (false, false, false, false)
+    };
+    let plain = !(rep.case is Merged);
+    lemma_lt37_dropped_lists_what_failed(d.links, link_stays(mask, plain), i);
 }
 
 /// LT-22: collapsing the focused group always moves focus, to another

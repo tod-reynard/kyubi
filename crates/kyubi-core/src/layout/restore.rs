@@ -1,19 +1,23 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The lenient loader of the session (LT-37): `restore_session` loads each
-//! region of a description that passes its own check and takes every other
+//! region of a description that passes its check and takes every other
 //! region from a fallback description, so a damaged session file still
-//! gives a well-formed workspace.
+//! gives a well-formed workspace, and it says what it did.
 //!
 //! Everything is decided on descriptions. [`merged`] is the description
 //! that has some regions of the session and the rest of the fallback, and
-//! the strict loader says whether a description is well formed. A region
-//! passes its own check when the fallback with that one region swapped in,
-//! without links, is well formed.
+//! the strict loader says whether a description is well formed. The regions
+//! are checked in the order centre, left, right, bottom: a region passes
+//! when the session's regions accepted so far, that region and the
+//! fallback's other regions, without links, are well formed together
+//! ([`passing`]). So the regions that pass are well formed together by
+//! construction, and whatever `restore_session` repairs it reports
+//! ([`SessionReport`]).
 use super::arena::Arena;
 #[cfg(verus_only)]
 use super::desc::*;
-use super::desc::{LayoutDesc, LinkDesc, NodeDesc, NodeRef, PanelDesc, RegionDesc};
+use super::desc::{LayoutDesc, LinkDesc, NodeDesc, NodeRef, PanelDesc, PanelRef, RegionDesc};
 use super::load::LoadError;
 #[cfg(verus_only)]
 use super::load::*;
@@ -41,24 +45,42 @@ pub open spec fn kept(mask: (bool, bool, bool, bool), r: Region) -> bool {
     }
 }
 
-/// The mask that names region `r` alone.
-pub open spec fn only(r: Region) -> (bool, bool, bool, bool) {
-    (r is Centre, r is Left, r is Right, r is Bottom)
+/// The mask names a region.
+pub open spec fn any_kept(mask: (bool, bool, bool, bool)) -> bool {
+    mask.0 || mask.1 || mask.2 || mask.3
 }
 
-/// A panel of region `own` as a merge takes it: its thread mark is kept
-/// only when the timeline it names is in a region that comes from the same
-/// description, since an index into a swapped table names another panel.
+/// A merge keeps the thread mark of a panel of region `own` that names a
+/// timeline of region `to`. A plain merge keeps only the marks that stay
+/// inside one region. Any other merge keeps a mark when both regions come
+/// from the same description, since an index into a swapped table names
+/// another panel.
+pub open spec fn mark_kept(
+    to: Region,
+    own: Region,
+    mask: (bool, bool, bool, bool),
+    plain: bool,
+) -> bool {
+    if plain {
+        to == own
+    } else {
+        kept(mask, to) == kept(mask, own)
+    }
+}
+
+/// A panel of region `own` as a merge takes it: with its thread mark only
+/// when the merge keeps that mark ([`mark_kept`]).
 pub open spec fn merged_panel(
     p: PanelDesc,
     own: Region,
     mask: (bool, bool, bool, bool),
+    plain: bool,
 ) -> PanelDesc {
     PanelDesc {
         facts: p.facts,
         group: p.group,
         thread_of: match p.thread_of {
-            Some(t) => if kept(mask, t.region) == kept(mask, own) {
+            Some(t) => if mark_kept(t.region, own, mask, plain) {
                 Some(t)
             } else {
                 None
@@ -73,11 +95,12 @@ pub open spec fn strip_region(
     x: RegionSpec,
     own: Region,
     mask: (bool, bool, bool, bool),
+    plain: bool,
 ) -> RegionSpec {
     RegionSpec {
         nodes: x.nodes,
         root: x.root,
-        panels: Seq::new(x.panels.len(), |i: int| merged_panel(x.panels[i], own, mask)),
+        panels: Seq::new(x.panels.len(), |i: int| merged_panel(x.panels[i], own, mask, plain)),
         size: x.size,
         visibility: x.visibility,
     }
@@ -89,6 +112,7 @@ pub open spec fn merged_region(
     d: LayoutSpec,
     f: LayoutSpec,
     mask: (bool, bool, bool, bool),
+    plain: bool,
     r: Region,
 ) -> RegionSpec {
     strip_region(
@@ -99,6 +123,7 @@ pub open spec fn merged_region(
         },
         r,
         mask,
+        plain,
     )
 }
 
@@ -159,21 +184,22 @@ pub open spec fn merged_mru(d: LayoutSpec, mask: (bool, bool, bool, bool)) -> Se
 /// else the first tab group of the centre's table. The focus history is
 /// the session's without the entries in regions that were replaced.
 ///
-/// With `plain`, the merge has no links and no focus history, and focus is
-/// the first tab group of the centre's table.
+/// With `plain`, the merge has no links and no focus history, focus is the
+/// first tab group of the centre's table, and every thread mark that
+/// leaves its own region is cleared, so that no region refers to another.
 pub open spec fn merged(
     d: LayoutSpec,
     f: LayoutSpec,
     mask: (bool, bool, bool, bool),
     plain: bool,
 ) -> LayoutSpec {
-    let centre = merged_region(d, f, mask, Region::Centre);
+    let centre = merged_region(d, f, mask, plain, Region::Centre);
     let mru = merged_mru(d, mask);
     LayoutSpec {
         centre,
-        left: merged_region(d, f, mask, Region::Left),
-        right: merged_region(d, f, mask, Region::Right),
-        bottom: merged_region(d, f, mask, Region::Bottom),
+        left: merged_region(d, f, mask, plain, Region::Left),
+        right: merged_region(d, f, mask, plain, Region::Right),
+        bottom: merged_region(d, f, mask, plain, Region::Bottom),
         links: if plain {
             Seq::empty()
         } else {
@@ -196,20 +222,20 @@ pub open spec fn merged(
     }
 }
 
-/// LT-37: region `r` of the session passes its own check: the fallback
-/// with that one region swapped in, without links, is well formed.
-pub open spec fn passes(d: LayoutSpec, f: LayoutSpec, r: Region) -> bool {
-    desc_wf(merged(d, f, only(r), true))
-}
-
-/// The regions of the session that pass their own check.
+/// LT-37: the regions of the session that pass their check.
+///
+/// The regions are checked in the order centre, left, right, bottom. A
+/// region passes when the plain merge of the regions that passed before
+/// it, the region itself and the fallback's other regions is well formed.
+/// So a region is loaded only if it is sound together with the regions
+/// already accepted, and the last check that passed is the check of all
+/// the regions that pass ([`lemma_lt37_passing_regions_are_sound_together`]).
 pub open spec fn passing(d: LayoutSpec, f: LayoutSpec) -> (bool, bool, bool, bool) {
-    (
-        passes(d, f, Region::Centre),
-        passes(d, f, Region::Left),
-        passes(d, f, Region::Right),
-        passes(d, f, Region::Bottom),
-    )
+    let c = desc_wf(merged(d, f, (true, false, false, false), true));
+    let l = desc_wf(merged(d, f, (c, true, false, false), true));
+    let r = desc_wf(merged(d, f, (c, l, true, false), true));
+    let b = desc_wf(merged(d, f, (c, l, r, true), true));
+    (c, l, r, b)
 }
 
 /// The rejection list names region `r`.
@@ -217,18 +243,19 @@ pub open spec fn rejects(rejected: Seq<(Region, LoadError)>, r: Region) -> bool 
     exists|i: int| 0 <= i < rejected.len() && (#[trigger] rejected[i]).0 == r
 }
 
-/// LT-37: what `restore_session` returns.
+/// LT-37: the workspace `restore_session` returns, the case it reports and
+/// its rejection list.
 ///
 /// A session that is well formed as written is loaded as written, and
-/// nothing is rejected. Otherwise the workspace is the first of these that
-/// is well formed: the merge of
-/// the session's passing regions with the fallback's other regions; that
-/// merge without links, with its fallback focus; the fallback alone; a
-/// single start panel. In the first two cases the rejection list names
-/// exactly the regions that failed their own check, and so came from the
-/// fallback. In the last two it names every region.
+/// nothing is rejected. Otherwise the rejection list names exactly the
+/// regions that failed their check. When some region passed, the
+/// workspace is the merge of the passing regions with the fallback's other
+/// regions if that is well formed, and else the plain merge, which always
+/// is. When no region passed, the workspace is the fallback's as written
+/// if that is well formed, and else a single start panel.
 pub open spec fn session_restored(
     l: WorkspaceModel,
+    case: SessionCase,
     rejected: Seq<(Region, LoadError)>,
     d: LayoutSpec,
     f: LayoutSpec,
@@ -238,16 +265,181 @@ pub open spec fn session_restored(
     let main = merged(d, f, mask, false);
     let plain = merged(d, f, mask, true);
     if desc_wf(d) {
-        loaded(l, d, start) && rejected.len() == 0
-    } else if desc_wf(main) {
-        loaded(l, main, start) && forall|r: Region| rejects(rejected, r) <==> !kept(mask, r)
-    } else if desc_wf(plain) {
-        loaded(l, plain, start) && forall|r: Region| rejects(rejected, r) <==> !kept(mask, r)
-    } else if desc_wf(f) {
-        loaded(l, f, start) && forall|r: Region| rejects(rejected, r)
+        case is AsWritten && loaded(l, d, start) && rejected.len() == 0
     } else {
-        is_single(l, start) && forall|r: Region| rejects(rejected, r)
+        &&& forall|r: Region| rejects(rejected, r) <==> !kept(mask, r)
+        &&& if any_kept(mask) {
+            if desc_wf(main) {
+                case is Merged && loaded(l, main, start)
+            } else {
+                case is Plain && loaded(l, plain, start)
+            }
+        } else if desc_wf(f) {
+            case is Fallback && loaded(l, f, start)
+        } else {
+            case is Start && is_single(l, start)
+        }
     }
+}
+
+/// The indices of the elements of `s` that fail `pred`, in order.
+pub open spec fn dropped<T>(s: Seq<T>, pred: spec_fn(T) -> bool) -> Seq<usize>
+    decreases s.len(),
+{
+    if s.len() == 0 {
+        Seq::empty()
+    } else if pred(s.last()) {
+        dropped(s.drop_last(), pred)
+    } else {
+        dropped(s.drop_last(), pred).push((s.len() - 1) as usize)
+    }
+}
+
+/// The links a merge keeps, as a predicate: none when it is plain.
+pub open spec fn link_stays(mask: (bool, bool, bool, bool), plain: bool) -> spec_fn(
+    LinkDesc,
+) -> bool {
+    |l: LinkDesc| !plain && link_kept(l, mask)
+}
+
+/// The focus-history entries a merge keeps, as a predicate: none when it
+/// is plain.
+pub open spec fn node_stays(mask: (bool, bool, bool, bool), plain: bool) -> spec_fn(
+    NodeRef,
+) -> bool {
+    |n: NodeRef| !plain && kept(mask, n.region)
+}
+
+/// The panels of `panels`, the panel table of region `own`, whose thread
+/// mark a merge clears.
+pub open spec fn marks_cleared(
+    panels: Seq<PanelDesc>,
+    own: Region,
+    mask: (bool, bool, bool, bool),
+    plain: bool,
+) -> Seq<PanelRef>
+    decreases panels.len(),
+{
+    if panels.len() == 0 {
+        Seq::empty()
+    } else {
+        let rest = marks_cleared(panels.drop_last(), own, mask, plain);
+        match panels.last().thread_of {
+            Some(t) => if mark_kept(t.region, own, mask, plain) {
+                rest
+            } else {
+                rest.push(PanelRef { region: own, index: (panels.len() - 1) as usize })
+            },
+            None => rest,
+        }
+    }
+}
+
+/// The panels of the session's region `r` whose thread mark a merge
+/// clears: none when the region is not the session's.
+pub open spec fn region_cleared(
+    d: LayoutSpec,
+    r: Region,
+    mask: (bool, bool, bool, bool),
+    plain: bool,
+) -> Seq<PanelRef> {
+    if kept(mask, r) {
+        marks_cleared(region_desc(d, r).panels, r, mask, plain)
+    } else {
+        Seq::empty()
+    }
+}
+
+/// The panels of the session's kept regions whose thread mark a merge
+/// clears, region by region: centre, left, right, bottom.
+pub open spec fn session_cleared(d: LayoutSpec, mask: (bool, bool, bool, bool), plain: bool) -> Seq<
+    PanelRef,
+> {
+    region_cleared(d, Region::Centre, mask, plain) + region_cleared(d, Region::Left, mask, plain)
+        + region_cleared(d, Region::Right, mask, plain) + region_cleared(
+        d,
+        Region::Bottom,
+        mask,
+        plain,
+    )
+}
+
+/// LT-37: the report of `restore_session` names everything of the session
+/// that was dropped.
+///
+/// A session loaded as written lost nothing. For a merge, the report lists
+/// the links with an end in a replaced region, the focus-history entries in
+/// replaced regions, whether focus was in one, and the thread marks that
+/// named a panel of one. For a plain merge it lists every link, every
+/// focus-history entry and every thread mark that left its region, and
+/// focus. When nothing of the session was kept, it lists every link and
+/// every focus-history entry, and focus.
+pub open spec fn reported(rep: SessionReport, d: LayoutSpec, f: LayoutSpec) -> bool {
+    let mask = if rep.case is Merged || rep.case is Plain {
+        passing(d, f)
+    } else {
+        (false, false, false, false)
+    };
+    let plain = !(rep.case is Merged);
+    if rep.case is AsWritten {
+        &&& rep.dropped_links@.len() == 0
+        &&& rep.dropped_history@.len() == 0
+        &&& !rep.focus_dropped
+        &&& rep.cleared_marks@.len() == 0
+    } else {
+        &&& rep.dropped_links@ == dropped(d.links, link_stays(mask, plain))
+        &&& rep.dropped_history@ == (match d.mru {
+            Some(v) => dropped(v, node_stays(mask, plain)),
+            None => Seq::empty(),
+        })
+        &&& rep.focus_dropped == (plain || !kept(mask, d.focus.region))
+        &&& rep.cleared_marks@ == session_cleared(d, mask, plain)
+    }
+}
+
+/// Which workspace `restore_session` built (LT-37).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SessionCase {
+    /// The session is well formed and is loaded as written.
+    AsWritten,
+    /// The regions that passed their check are the session's, as written,
+    /// with the session's links, focus and focus history where they name
+    /// those regions; every other region is the fallback's.
+    Merged,
+    /// As `Merged`, without the session's links, focus and focus history
+    /// and without the thread marks that leave their region: with them the
+    /// workspace was not well formed.
+    Plain,
+    /// No region of the session passed its check: the workspace is the
+    /// fallback's, as written.
+    Fallback,
+    /// No region passed and the fallback is not well formed either: the
+    /// workspace is a single start panel.
+    Start,
+}
+
+/// What `restore_session` did to the session (LT-37): which workspace it
+/// built, which regions it replaced and why, and everything else of the
+/// session that it dropped. Nothing is repaired without being named here.
+pub struct SessionReport {
+    /// Which workspace was built.
+    pub case: SessionCase,
+    /// The regions of the session that failed their check, each with the
+    /// reason the check gave. Unless the case is `Start`, they are the
+    /// regions that were replaced by the fallback's.
+    pub rejected: Vec<(Region, LoadError)>,
+    /// The session's links that were dropped, by index in
+    /// [`LayoutDesc::links`].
+    pub dropped_links: Vec<usize>,
+    /// The entries of the session's focus history that were dropped, by
+    /// index in [`LayoutDesc::mru`].
+    pub dropped_history: Vec<usize>,
+    /// Whether the session's focused group was dropped, so that focus fell
+    /// back to another group.
+    pub focus_dropped: bool,
+    /// The panels of the session's kept regions whose thread mark was
+    /// cleared.
+    pub cleared_marks: Vec<PanelRef>,
 }
 
 /// Whether `mask` names region `r`.
@@ -260,6 +452,18 @@ fn in_mask(mask: (bool, bool, bool, bool), r: Region) -> (b: bool)
         Region::Left => mask.1,
         Region::Right => mask.2,
         Region::Bottom => mask.3,
+    }
+}
+
+/// Whether a merge keeps a thread mark from region `own` to region `to`.
+fn mark_stays(to: Region, own: Region, mask: (bool, bool, bool, bool), plain: bool) -> (b: bool)
+    ensures
+        b == mark_kept(to, own, mask, plain),
+{
+    if plain {
+        to.same(own)
+    } else {
+        in_mask(mask, to) == in_mask(mask, own)
     }
 }
 
@@ -295,9 +499,10 @@ fn copy_node(n: &NodeDesc) -> (out: NodeDesc)
     clippy::manual_filter,
     reason = "kept as a match: `Option::filter` with a closure was not tried under Verus"
 )]
-fn copy_region(x: &RegionDesc, own: Region, mask: (bool, bool, bool, bool)) -> (out: RegionDesc)
+fn copy_region(x: &RegionDesc, own: Region, mask: (bool, bool, bool, bool), plain: bool) -> (out:
+    RegionDesc)
     ensures
-        out@ == strip_region(x@, own, mask),
+        out@ == strip_region(x@, own, mask, plain),
 {
     let mut nodes: Vec<NodeDesc> = Vec::new();
     let mut i: usize = 0;
@@ -311,21 +516,24 @@ fn copy_region(x: &RegionDesc, own: Region, mask: (bool, bool, bool, bool)) -> (
         nodes.push(copy_node(&x.nodes.as_slice()[i]));
         i += 1;
     }
-    let side = in_mask(mask, own);
     let mut panels: Vec<PanelDesc> = Vec::new();
     let mut k: usize = 0;
     while k < x.panels.len()
         invariant
             k <= x.panels@.len(),
             panels@.len() == k,
-            side == kept(mask, own),
             forall|j: int|
-                0 <= j < k ==> #[trigger] panels@[j] == merged_panel(x.panels@[j], own, mask),
+                0 <= j < k ==> #[trigger] panels@[j] == merged_panel(
+                    x.panels@[j],
+                    own,
+                    mask,
+                    plain,
+                ),
         decreases x.panels@.len() - k,
     {
         let p = get(&x.panels, k);
         let thread_of = match p.thread_of {
-            Some(t) => if in_mask(mask, t.region) == side {
+            Some(t) => if mark_stays(t.region, own, mask, plain) {
                 Some(t)
             } else {
                 None
@@ -338,7 +546,7 @@ fn copy_region(x: &RegionDesc, own: Region, mask: (bool, bool, bool, bool)) -> (
     let out = RegionDesc { nodes, root: x.root, panels, size: x.size, visibility: x.visibility };
     proof {
         assert(out@.nodes =~= x@.nodes);
-        assert(out@.panels =~= strip_region(x@, own, mask).panels);
+        assert(out@.panels =~= strip_region(x@, own, mask, plain).panels);
     }
     out
 }
@@ -392,6 +600,7 @@ fn merge(d: &LayoutDesc, f: &LayoutDesc, mask: (bool, bool, bool, bool), plain: 
         },
         Region::Centre,
         mask,
+        plain,
     );
     let left = copy_region(
         if mask.1 {
@@ -401,6 +610,7 @@ fn merge(d: &LayoutDesc, f: &LayoutDesc, mask: (bool, bool, bool, bool), plain: 
         },
         Region::Left,
         mask,
+        plain,
     );
     let right = copy_region(
         if mask.2 {
@@ -410,6 +620,7 @@ fn merge(d: &LayoutDesc, f: &LayoutDesc, mask: (bool, bool, bool, bool), plain: 
         },
         Region::Right,
         mask,
+        plain,
     );
     let bottom = copy_region(
         if mask.3 {
@@ -419,6 +630,7 @@ fn merge(d: &LayoutDesc, f: &LayoutDesc, mask: (bool, bool, bool, bool), plain: 
         },
         Region::Bottom,
         mask,
+        plain,
     );
     let fallback = NodeRef { region: Region::Centre, index: first_tabs(&centre) };
     let mut links: Vec<LinkDesc> = Vec::new();
@@ -504,22 +716,6 @@ fn merge(d: &LayoutDesc, f: &LayoutDesc, mask: (bool, bool, bool, bool), plain: 
     out
 }
 
-/// Whether region `r` of the session passes its own check (LT-37), and
-/// the reason if it does not.
-fn region_check(d: &LayoutDesc, f: &LayoutDesc, r: Region) -> (res: Option<LoadError>)
-    ensures
-        res is None <==> passes(d@, f@, r),
-{
-    let mask = match r {
-        Region::Centre => (true, false, false, false),
-        Region::Left => (false, true, false, false),
-        Region::Right => (false, false, true, false),
-        Region::Bottom => (false, false, false, true),
-    };
-    let solo = merge(d, f, mask, true);
-    Arena::load(&solo).err()
-}
-
 /// A workspace with the arrangement `arena` and empty histories.
 fn fresh_layout(arena: Arena, next_panel: u64, start: ContextKey) -> (l: Layout)
     requires
@@ -545,24 +741,28 @@ fn fresh_layout(arena: Arena, next_panel: u64, start: ContextKey) -> (l: Layout)
     }
 }
 
-/// LT-37: checks each region of the session on its own. Returns the
-/// regions that pass, the rejection list of those that fail, and each
-/// region's reason, if any, in the order centre, left, right, bottom.
-#[expect(clippy::type_complexity, reason = "the three results are read once, by the caller")]
+/// LT-37: checks the regions of the session in the order centre, left,
+/// right, bottom, each together with the regions accepted before it.
+/// Returns the regions that pass and the rejection list of those that
+/// fail, each with the reason its check gave.
+#[expect(clippy::type_complexity, reason = "the two results are read once, by the caller")]
 fn region_checks(d: &LayoutDesc, fallback: &LayoutDesc) -> (r: (
     (bool, bool, bool, bool),
     Vec<(Region, LoadError)>,
-    (Option<LoadError>, Option<LoadError>, Option<LoadError>, Option<LoadError>),
 ))
     ensures
         r.0 == passing(d@, fallback@),
         forall|x: Region| rejects(r.1@, x) <==> !kept(r.0, x),
 {
     let mut rejected: Vec<(Region, LoadError)> = Vec::new();
-    let centre = region_check(d, fallback, Region::Centre);
-    let left = region_check(d, fallback, Region::Left);
-    let right = region_check(d, fallback, Region::Right);
-    let bottom = region_check(d, fallback, Region::Bottom);
+    let centre = Arena::load(&merge(d, fallback, (true, false, false, false), true)).err();
+    let centre_ok = centre.is_none();
+    let left = Arena::load(&merge(d, fallback, (centre_ok, true, false, false), true)).err();
+    let left_ok = left.is_none();
+    let right = Arena::load(&merge(d, fallback, (centre_ok, left_ok, true, false), true)).err();
+    let right_ok = right.is_none();
+    let bottom = Arena::load(&merge(d, fallback, (centre_ok, left_ok, right_ok, true), true)).err();
+    let bottom_ok = bottom.is_none();
     if let Some(e) = centre {
         rejected.push((Region::Centre, e));
     }
@@ -575,15 +775,15 @@ fn region_checks(d: &LayoutDesc, fallback: &LayoutDesc) -> (r: (
     if let Some(e) = bottom {
         rejected.push((Region::Bottom, e));
     }
-    let mask = (centre.is_none(), left.is_none(), right.is_none(), bottom.is_none());
+    let mask = (centre_ok, left_ok, right_ok, bottom_ok);
     proof {
         assert(mask == passing(d@, fallback@));
-        assert forall|r: Region| rejects(rejected@, r) <==> !kept(mask, r) by {
-            if rejects(rejected@, r) {
-                let i = choose|i: int| 0 <= i < rejected@.len() && (#[trigger] rejected@[i]).0 == r;
+        assert forall|x: Region| rejects(rejected@, x) <==> !kept(mask, x) by {
+            if rejects(rejected@, x) {
+                let i = choose|i: int| 0 <= i < rejected@.len() && (#[trigger] rejected@[i]).0 == x;
             }
-            if !kept(mask, r) {
-                let i = match r {
+            if !kept(mask, x) {
+                let i = match x {
                     Region::Centre => 0int,
                     Region::Left => if mask.0 {
                         0int
@@ -601,94 +801,332 @@ fn region_checks(d: &LayoutDesc, fallback: &LayoutDesc) -> (r: (
                     }),
                     Region::Bottom => rejected@.len() - 1,
                 };
-                assert(rejected@[i].0 == r);
+                assert(rejected@[i].0 == x);
             }
         }
     }
-    (mask, rejected, (centre, left, right, bottom))
+    (mask, rejected)
 }
 
-/// The rejection list that names every region, with each region's own
-/// reason when its check gave one.
-#[expect(
-    clippy::vec_init_then_push,
-    reason = "`vec!` expands to a call that Verus's API-safety check rejects"
-)]
-fn all_regions(
-    reasons: (Option<LoadError>, Option<LoadError>, Option<LoadError>, Option<LoadError>),
-) -> (all: Vec<(Region, LoadError)>)
+/// The indices of the session's links that a merge drops.
+fn dropped_links(links: &Vec<LinkDesc>, mask: (bool, bool, bool, bool), plain: bool) -> (out: Vec<
+    usize,
+>)
     ensures
-        forall|x: Region| rejects(all@, x),
+        out@ == dropped(links@, link_stays(mask, plain)),
 {
-    let (centre, left, right, bottom) = reasons;
-    let mut all: Vec<(Region, LoadError)> = Vec::new();
-    all.push((Region::Centre, centre.unwrap_or(LoadError::NotWellFormed)));
-    all.push((Region::Left, left.unwrap_or(LoadError::NotWellFormed)));
-    all.push((Region::Right, right.unwrap_or(LoadError::NotWellFormed)));
-    all.push((Region::Bottom, bottom.unwrap_or(LoadError::NotWellFormed)));
+    let mut out: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
     proof {
-        assert forall|r: Region| rejects(all@, r) by {
-            let i = match r {
-                Region::Centre => 0int,
-                Region::Left => 1int,
-                Region::Right => 2int,
-                Region::Bottom => 3int,
-            };
-            assert(all@[i].0 == r);
+        assert(links@.take(0) =~= Seq::<LinkDesc>::empty());
+    }
+    while i < links.len()
+        invariant
+            i <= links@.len(),
+            out@ == dropped(links@.take(i as int), link_stays(mask, plain)),
+        decreases links@.len() - i,
+    {
+        proof {
+            lemma_dropped_step(links@, link_stays(mask, plain), i as int);
+        }
+        if plain || !link_in_mask(get(links, i), mask) {
+            out.push(i);
+        }
+        i += 1;
+    }
+    proof {
+        assert(links@.take(links@.len() as int) =~= links@);
+    }
+    out
+}
+
+/// The indices of the session's focus-history entries that a merge drops.
+fn dropped_history(d: &LayoutDesc, mask: (bool, bool, bool, bool), plain: bool) -> (out: Vec<usize>)
+    ensures
+        out@ == (match d@.mru {
+            Some(v) => dropped(v, node_stays(mask, plain)),
+            None => Seq::empty(),
+        }),
+{
+    let mut out: Vec<usize> = Vec::new();
+    if let Some(given) = &d.mru {
+        let mut i: usize = 0;
+        proof {
+            assert(given@.take(0) =~= Seq::<NodeRef>::empty());
+        }
+        while i < given.len()
+            invariant
+                i <= given@.len(),
+                out@ == dropped(given@.take(i as int), node_stays(mask, plain)),
+            decreases given@.len() - i,
+        {
+            proof {
+                lemma_dropped_step(given@, node_stays(mask, plain), i as int);
+            }
+            if plain || !in_mask(mask, get(given, i).region) {
+                out.push(i);
+            }
+            i += 1;
+        }
+        proof {
+            assert(given@.take(given@.len() as int) =~= given@);
         }
     }
-    all
+    out
+}
+
+/// Appends the panels of the session's region `own` whose thread mark a
+/// merge clears.
+fn cleared_in(
+    x: &RegionDesc,
+    own: Region,
+    mask: (bool, bool, bool, bool),
+    plain: bool,
+    out: &mut Vec<PanelRef>,
+)
+    ensures
+        final(out)@ == old(out)@ + (if kept(mask, own) {
+            marks_cleared(x@.panels, own, mask, plain)
+        } else {
+            Seq::empty()
+        }),
+{
+    if !in_mask(mask, own) {
+        proof {
+            assert(out@ =~= old(out)@ + Seq::<PanelRef>::empty());
+        }
+        return;
+    }
+    let mut k: usize = 0;
+    proof {
+        assert(x.panels@.take(0) =~= Seq::<PanelDesc>::empty());
+        assert(out@ =~= old(out)@ + marks_cleared(x.panels@.take(0), own, mask, plain));
+    }
+    while k < x.panels.len()
+        invariant
+            k <= x.panels@.len(),
+            out@ == old(out)@ + marks_cleared(x.panels@.take(k as int), own, mask, plain),
+        decreases x.panels@.len() - k,
+    {
+        let p = get(&x.panels, k);
+        let ghost before = out@;
+        proof {
+            lemma_marks_step(x.panels@, own, mask, plain, k as int);
+        }
+        match p.thread_of {
+            Some(t) if !mark_stays(t.region, own, mask, plain) => {
+                out.push(PanelRef { region: own, index: k });
+                proof {
+                    assert(out@ =~= old(out)@ + marks_cleared(
+                        x.panels@.take(k as int),
+                        own,
+                        mask,
+                        plain,
+                    ).push(PanelRef { region: own, index: k }));
+                }
+            },
+            _ => {},
+        }
+        k += 1;
+    }
+    proof {
+        assert(x.panels@.take(x.panels@.len() as int) =~= x.panels@);
+    }
+}
+
+/// The report of a merge that keeps the regions `mask` names: everything
+/// of the session `d` that the merge drops.
+fn report(
+    case: SessionCase,
+    rejected: Vec<(Region, LoadError)>,
+    d: &LayoutDesc,
+    mask: (bool, bool, bool, bool),
+    plain: bool,
+) -> (rep: SessionReport)
+    ensures
+        rep.case == case,
+        rep.rejected == rejected,
+        rep.dropped_links@ == dropped(d@.links, link_stays(mask, plain)),
+        rep.dropped_history@ == (match d@.mru {
+            Some(v) => dropped(v, node_stays(mask, plain)),
+            None => Seq::empty(),
+        }),
+        rep.focus_dropped == (plain || !kept(mask, d@.focus.region)),
+        rep.cleared_marks@ == session_cleared(d@, mask, plain),
+{
+    let mut cleared: Vec<PanelRef> = Vec::new();
+    cleared_in(&d.centre, Region::Centre, mask, plain, &mut cleared);
+    cleared_in(&d.left, Region::Left, mask, plain, &mut cleared);
+    cleared_in(&d.right, Region::Right, mask, plain, &mut cleared);
+    cleared_in(&d.bottom, Region::Bottom, mask, plain, &mut cleared);
+    proof {
+        assert(cleared@ =~= session_cleared(d@, mask, plain));
+    }
+    SessionReport {
+        case,
+        rejected,
+        dropped_links: dropped_links(&d.links, mask, plain),
+        dropped_history: dropped_history(d, mask, plain),
+        focus_dropped: plain || !in_mask(mask, d.focus.region),
+        cleared_marks: cleared,
+    }
 }
 
 impl Layout {
-    /// The workspace of a session file, whatever the file says (LT-37). A
-    /// session that is well formed is loaded as written. Otherwise each
-    /// region of `d` that passes its own check is loaded as written,
-    /// and each region that fails is replaced by the same region of
-    /// `fallback`. A link with an end in a replaced region is dropped, and
-    /// so are the focus-history entries in it; focus falls back to the
-    /// first remaining entry, else to the first tab group of the centre's
-    /// table. Returns the workspace and the rejected regions, each with
-    /// the reason its check gave.
+    /// The workspace of a session file, whatever the file says, and what
+    /// was done to it (LT-37).
     ///
-    /// When what is left is still not well formed, the links and the focus
-    /// history are dropped too; failing that the workspace is `fallback`'s
-    /// alone, and failing that a single start panel, and then every region
-    /// is listed as rejected.
+    /// A session that is well formed is loaded as written. Otherwise the
+    /// regions of `d` are checked in the order centre, left, right,
+    /// bottom: a region passes when it is well formed together with the
+    /// regions that passed before it and the fallback's other regions.
+    /// Each region that passes is loaded as written, and each region that
+    /// fails is replaced by the same region of `fallback`. A link with an
+    /// end in a replaced region is dropped, and so are the focus-history
+    /// entries in it and a thread mark that names a panel of it; focus
+    /// falls back to the first remaining entry, else to the first tab
+    /// group of the centre's table. When what is left is still not well
+    /// formed, the session's links, focus and focus history and the thread
+    /// marks that leave their region are dropped too.
+    ///
+    /// When no region passes, the workspace is `fallback`'s as written,
+    /// and failing that a single start panel.
+    ///
+    /// The report names the case, the rejected regions with the reason each
+    /// check gave, and every link, focus-history entry and thread mark of
+    /// the session that was dropped. No repair is made without it.
     pub fn restore_session(d: &LayoutDesc, fallback: &LayoutDesc, start: ContextKey) -> (r: (
         Layout,
-        Vec<(Region, LoadError)>,
+        SessionReport,
     ))
         ensures
-            session_restored(r.0@, r.1@, d@, fallback@, start),
+            session_restored(r.0@, r.1.case, r.1.rejected@, d@, fallback@, start),
+            reported(r.1, d@, fallback@),
     {
         hide(merged);
         hide(desc_wf);
         hide(loaded_now);
         hide(fresh);
-        hide(passes);
+        hide(passing);
         hide(kept);
         hide(rejects);
+        hide(dropped);
+        hide(session_cleared);
+        let none = (false, false, false, false);
         if let Ok((arena, next)) = Arena::load(d) {
-            return (fresh_layout(arena, next, start), Vec::new());
+            let rep = SessionReport {
+                case: SessionCase::AsWritten,
+                rejected: Vec::new(),
+                dropped_links: Vec::new(),
+                dropped_history: Vec::new(),
+                focus_dropped: false,
+                cleared_marks: Vec::new(),
+            };
+            return (fresh_layout(arena, next, start), rep);
         }
-        let (mask, rejected, reasons) = region_checks(d, fallback);
-        let main = merge(d, fallback, mask, false);
-        if let Ok((arena, next)) = Arena::load(&main) {
-            return (fresh_layout(arena, next, start), rejected);
+        let (mask, rejected) = region_checks(d, fallback);
+        if mask.0 || mask.1 || mask.2 || mask.3 {
+            let main = merge(d, fallback, mask, false);
+            if let Ok((arena, next)) = Arena::load(&main) {
+                let rep = report(SessionCase::Merged, rejected, d, mask, false);
+                return (fresh_layout(arena, next, start), rep);
+            }
+            let plain = merge(d, fallback, mask, true);
+            if let Ok((arena, next)) = Arena::load(&plain) {
+                let rep = report(SessionCase::Plain, rejected, d, mask, true);
+                (fresh_layout(arena, next, start), rep)
+            } else {
+                proof {
+                    // The plain merge is the last check that passed.
+                    lemma_lt37_passing_regions_are_sound_together(d@, fallback@);
+                    assert(false);
+                }
+                (Layout::single(start), report(SessionCase::Start, rejected, d, none, true))
+            }
+        } else if let Ok((arena, next)) = Arena::load(fallback) {
+            let rep = report(SessionCase::Fallback, rejected, d, none, true);
+            (fresh_layout(arena, next, start), rep)
+        } else {
+            (Layout::single(start), report(SessionCase::Start, rejected, d, none, true))
         }
-        let plain = merge(d, fallback, mask, true);
-        if let Ok((arena, next)) = Arena::load(&plain) {
-            return (fresh_layout(arena, next, start), rejected);
-        }
-        // Nothing of the session is kept: every region is the fallback's.
-
-        let all = all_regions(reasons);
-        if let Ok((arena, next)) = Arena::load(fallback) {
-            return (fresh_layout(arena, next, start), all);
-        }
-        (Layout::single(start), all)
     }
+}
+
+/// `dropped` over one more element.
+proof fn lemma_dropped_step<T>(s: Seq<T>, pred: spec_fn(T) -> bool, i: int)
+    requires
+        0 <= i < s.len(),
+    ensures
+        dropped(s.take(i + 1), pred) == if pred(s[i]) {
+            dropped(s.take(i), pred)
+        } else {
+            dropped(s.take(i), pred).push(i as usize)
+        },
+{
+    assert(s.take(i + 1).drop_last() =~= s.take(i));
+}
+
+/// `marks_cleared` over one more panel.
+proof fn lemma_marks_step(
+    panels: Seq<PanelDesc>,
+    own: Region,
+    mask: (bool, bool, bool, bool),
+    plain: bool,
+    i: int,
+)
+    requires
+        0 <= i < panels.len(),
+    ensures
+        marks_cleared(panels.take(i + 1), own, mask, plain) == (match panels[i].thread_of {
+            Some(t) => if mark_kept(t.region, own, mask, plain) {
+                marks_cleared(panels.take(i), own, mask, plain)
+            } else {
+                marks_cleared(panels.take(i), own, mask, plain).push(
+                    PanelRef { region: own, index: i as usize },
+                )
+            },
+            None => marks_cleared(panels.take(i), own, mask, plain),
+        }),
+{
+    assert(panels.take(i + 1).drop_last() =~= panels.take(i));
+}
+
+/// LT-37: `dropped` lists exactly the indices whose element fails the
+/// predicate. So each link and each focus-history entry of the session is
+/// either kept or named in the report.
+pub proof fn lemma_lt37_dropped_lists_what_failed<T>(s: Seq<T>, pred: spec_fn(T) -> bool, i: int)
+    requires
+        s.len() <= usize::MAX,
+        0 <= i <= usize::MAX,
+    ensures
+        (i < s.len() && !pred(s[i])) <==> dropped(s, pred).contains(i as usize),
+    decreases s.len(),
+{
+    if s.len() > 0 {
+        let d = s.drop_last();
+        lemma_lt37_dropped_lists_what_failed(d, pred, i);
+        let rest = dropped(d, pred);
+        let last = (s.len() - 1) as usize;
+        if i < d.len() {
+            assert(d[i] == s[i]);
+        }
+        if !pred(s.last()) {
+            super::util::lemma_push_contains(rest, last);
+            assert(i as usize == last <==> i == s.len() - 1);
+        }
+    }
+}
+
+/// LT-37: the regions that pass their check are sound together: when any
+/// region passes, the plain merge of the passing regions with the
+/// fallback's other regions is well formed. It is the last check that
+/// passed.
+pub proof fn lemma_lt37_passing_regions_are_sound_together(d: LayoutSpec, f: LayoutSpec)
+    requires
+        any_kept(passing(d, f)),
+    ensures
+        desc_wf(merged(d, f, passing(d, f), true)),
+{
 }
 
 } // verus!
