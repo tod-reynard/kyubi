@@ -1,0 +1,595 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The Win32 calls, through the `windows` crate (D35). Every `unsafe` block
+//! holds one operation and says why it is sound; nothing here decides policy.
+
+use std::ffi::{OsStr, OsString, c_void};
+use std::fs::File;
+use std::io;
+use std::os::windows::ffi::OsStrExt as _;
+use std::os::windows::io::AsRawHandle as _;
+use std::path::Path;
+
+use windows::Win32::Foundation::{
+    CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HLOCAL, LocalFree,
+    SetHandleInformation, WAIT_OBJECT_0,
+};
+use windows::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+    GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT, SetNamedSecurityInfoW,
+};
+use windows::Win32::Security::{
+    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation, CopySid,
+    CreateWellKnownSid, DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetAclInformation,
+    GetSecurityDescriptorControl, GetSecurityDescriptorDacl, GetTokenInformation,
+    PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SE_DACL_PROTECTED,
+    SECURITY_MAX_SID_SIZE, TOKEN_QUERY, TOKEN_USER, TokenUser, WELL_KNOWN_SID_TYPE,
+    WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid,
+};
+use windows::Win32::System::Threading::{
+    CREATE_NEW_PROCESS_GROUP, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DETACHED_PROCESS,
+    DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
+    GetExitCodeProcess, InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
+    OpenProcessToken, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
+    STARTUPINFOEXW, UpdateProcThreadAttribute, WaitForSingleObject,
+};
+use windows::core::{PCWSTR, PWSTR};
+
+use crate::{AceFact, AceKind, AclFacts, Trustee};
+
+/// `ACCESS_ALLOWED_ACE_TYPE` and `ACCESS_DENIED_ACE_TYPE` (winnt.h).
+const ACCESS_ALLOWED: u8 = 0;
+const ACCESS_DENIED: u8 = 1;
+
+fn wide(s: &OsStr) -> Vec<u16> {
+    s.encode_wide().chain(std::iter::once(0)).collect()
+}
+
+fn win_err(e: &windows::core::Error) -> io::Error {
+    io::Error::from_raw_os_error(e.code().0)
+}
+
+// --- SIDs --------------------------------------------------------------------
+
+/// A SID in an owned, suitably aligned buffer.
+struct OwnedSid {
+    // u64 storage keeps the SID's u32 sub-authorities aligned.
+    buf: Vec<u64>,
+}
+
+impl OwnedSid {
+    fn psid(&self) -> PSID {
+        PSID(self.buf.as_ptr().cast_mut().cast())
+    }
+}
+
+#[expect(unsafe_code, reason = "Win32 SID construction (D35)")]
+fn well_known_sid(kind: WELL_KNOWN_SID_TYPE) -> io::Result<OwnedSid> {
+    let mut buf = vec![0u64; (SECURITY_MAX_SID_SIZE as usize).div_ceil(8)];
+    let mut size = SECURITY_MAX_SID_SIZE;
+    // SAFETY: `buf` holds SECURITY_MAX_SID_SIZE writable bytes, the size the
+    // call is told, and no domain SID is needed for these machine-wide SIDs.
+    unsafe {
+        CreateWellKnownSid(
+            kind,
+            None,
+            Some(PSID(buf.as_mut_ptr().cast())),
+            &raw mut size,
+        )
+    }
+    .map_err(|e| win_err(&e))?;
+    Ok(OwnedSid { buf })
+}
+
+/// The SID of the user this process runs as, from its token.
+#[expect(unsafe_code, reason = "Win32 token query (D35)")]
+fn current_user_sid() -> io::Result<OwnedSid> {
+    let mut token = HANDLE::default();
+    // SAFETY: GetCurrentProcess returns a pseudo-handle that needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: `token` is a valid out-pointer; the handle is closed below.
+    unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) }.map_err(|e| win_err(&e))?;
+    let token = Handle(token);
+    let mut len = 0u32;
+    // SAFETY: a null buffer of length 0 asks only for the needed length,
+    // written to `len`; the call fails with ERROR_INSUFFICIENT_BUFFER by design.
+    let _sizing = unsafe { GetTokenInformation(token.0, TokenUser, None, 0, &raw mut len) };
+    let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+    // SAFETY: `buf` holds at least `len` writable bytes, aligned for TOKEN_USER.
+    unsafe {
+        GetTokenInformation(
+            token.0,
+            TokenUser,
+            Some(buf.as_mut_ptr().cast()),
+            len,
+            &raw mut len,
+        )
+    }
+    .map_err(|e| win_err(&e))?;
+    // SAFETY: the call above wrote a TOKEN_USER at the start of `buf`.
+    let sid = unsafe { buf.as_ptr().cast::<TOKEN_USER>().read() }.User.Sid;
+    // Copy the SID out of `buf`, which it points into.
+    let mut out = vec![0u64; (SECURITY_MAX_SID_SIZE as usize).div_ceil(8)];
+    // SAFETY: `out` holds SECURITY_MAX_SID_SIZE writable bytes; `sid` points
+    // into `buf`, which is alive.
+    unsafe { CopySid(SECURITY_MAX_SID_SIZE, PSID(out.as_mut_ptr().cast()), sid) }
+        .map_err(|e| win_err(&e))?;
+    Ok(OwnedSid { buf: out })
+}
+
+/// Converts a `LocalAlloc`-allocated wide string to a Rust string and frees it.
+#[expect(unsafe_code, reason = "Win32 string conversion (D35)")]
+fn take_local_wide(string: PWSTR) -> String {
+    // SAFETY: `string` is a NUL-terminated wide string the OS allocated.
+    let text = unsafe { string.to_string() }.unwrap_or_default();
+    // SAFETY: the string was allocated with LocalAlloc and is not used again.
+    let _freed = unsafe { LocalFree(Some(HLOCAL(string.0.cast()))) };
+    text
+}
+
+// --- security descriptors ----------------------------------------------------
+
+/// A self-relative security descriptor the OS allocated, freed on drop.
+struct SecurityDescriptor(PSECURITY_DESCRIPTOR);
+
+impl SecurityDescriptor {
+    #[expect(unsafe_code, reason = "Win32 SDDL parsing (D35)")]
+    fn from_sddl(sddl: &str) -> io::Result<Self> {
+        let text = wide(OsStr::new(sddl));
+        let mut sd = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: `text` is NUL-terminated and outlives the call; the
+        // descriptor it allocates is freed by Drop.
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                PCWSTR(text.as_ptr()),
+                SDDL_REVISION_1,
+                &raw mut sd,
+                None,
+            )
+        }
+        .map_err(|e| win_err(&e))?;
+        Ok(Self(sd))
+    }
+
+    #[expect(unsafe_code, reason = "Win32 security descriptor query (D35)")]
+    fn dacl(&self) -> io::Result<*mut ACL> {
+        let mut present = windows::core::BOOL::default();
+        let mut defaulted = windows::core::BOOL::default();
+        let mut dacl: *mut ACL = std::ptr::null_mut();
+        // SAFETY: `self.0` is a valid descriptor; the out-pointers are valid,
+        // and the DACL pointer it returns lives as long as the descriptor.
+        unsafe {
+            GetSecurityDescriptorDacl(self.0, &raw mut present, &raw mut dacl, &raw mut defaulted)
+        }
+        .map_err(|e| win_err(&e))?;
+        Ok(dacl)
+    }
+
+    #[expect(unsafe_code, reason = "Win32 security descriptor query (D35)")]
+    fn protected(&self) -> io::Result<bool> {
+        let mut control = 0u16;
+        let mut revision = 0u32;
+        // SAFETY: `self.0` is a valid descriptor; the out-pointers are valid.
+        unsafe { GetSecurityDescriptorControl(self.0, &raw mut control, &raw mut revision) }
+            .map_err(|e| win_err(&e))?;
+        Ok(control & SE_DACL_PROTECTED.0 != 0)
+    }
+}
+
+impl Drop for SecurityDescriptor {
+    #[expect(unsafe_code, reason = "Win32 free (D35)")]
+    fn drop(&mut self) {
+        // SAFETY: the descriptor was allocated by the OS with LocalAlloc and
+        // nothing borrows it past this point.
+        let _freed = unsafe { LocalFree(Some(HLOCAL(self.0.0))) };
+    }
+}
+
+// --- directory ACLs ----------------------------------------------------------
+
+/// Gives `dir` a protected DACL that allows full control to the current
+/// user, SYSTEM and Administrators only, inherited by everything created
+/// inside it (privacy-and-security.md, File permissions).
+#[expect(unsafe_code, reason = "Win32 ACL write (D35)")]
+pub(crate) fn set_owner_only(dir: &Path) -> io::Result<()> {
+    let user = current_user_sid()?;
+    let mut string = PWSTR::null();
+    // SAFETY: `user` is a valid SID in a live buffer; the string the call
+    // allocates is freed by take_local_wide.
+    unsafe { ConvertSidToStringSidW(user.psid(), &raw mut string) }.map_err(|e| win_err(&e))?;
+    let user = take_local_wide(string);
+    let sd = SecurityDescriptor::from_sddl(&format!(
+        "D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+    ))?;
+    let dacl = sd.dacl()?;
+    let path = wide(dir.as_os_str());
+    // SAFETY: `path` is NUL-terminated; `dacl` points into `sd`, which lives
+    // to the end of this function.
+    let status = unsafe {
+        SetNamedSecurityInfoW(
+            PCWSTR(path.as_ptr()),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            Some(dacl.cast_const()),
+            None,
+        )
+    };
+    status.ok().map_err(|e| win_err(&e))
+}
+
+/// Reads the DACL of `path` into plain facts.
+#[expect(unsafe_code, reason = "Win32 ACL read (D35)")]
+pub(crate) fn read_acl(path: &Path) -> io::Result<AclFacts> {
+    let wide_path = wide(path.as_os_str());
+    let mut dacl: *mut ACL = std::ptr::null_mut();
+    let mut raw = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: `wide_path` is NUL-terminated; the descriptor it allocates is
+    // freed by SecurityDescriptor's Drop, and `dacl` points into it.
+    let status = unsafe {
+        GetNamedSecurityInfoW(
+            PCWSTR(wide_path.as_ptr()),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            Some(&raw mut dacl),
+            None,
+            &raw mut raw,
+        )
+    };
+    status.ok().map_err(|e| win_err(&e))?;
+    let sd = SecurityDescriptor(raw);
+    let protected = sd.protected()?;
+    if dacl.is_null() {
+        return Ok(AclFacts {
+            protected,
+            dacl_present: false,
+            aces: Vec::new(),
+        });
+    }
+
+    let user = current_user_sid()?;
+    let system = well_known_sid(WinLocalSystemSid)?;
+    let admins = well_known_sid(WinBuiltinAdministratorsSid)?;
+    let owner_rights = well_known_sid(WinCreatorOwnerRightsSid)?;
+    let known = [
+        (Trustee::CurrentUser, &user),
+        (Trustee::System, &system),
+        (Trustee::Administrators, &admins),
+        (Trustee::OwnerRights, &owner_rights),
+    ];
+
+    let mut info = ACL_SIZE_INFORMATION::default();
+    // SAFETY: `dacl` is a valid ACL inside the live descriptor; `info` is a
+    // writable ACL_SIZE_INFORMATION of the size given.
+    unsafe {
+        GetAclInformation(
+            dacl,
+            (&raw mut info).cast::<c_void>(),
+            u32::try_from(size_of::<ACL_SIZE_INFORMATION>()).unwrap_or(u32::MAX),
+            AclSizeInformation,
+        )
+    }
+    .map_err(|e| win_err(&e))?;
+
+    let mut aces = Vec::new();
+    for index in 0..info.AceCount {
+        let mut ace: *mut c_void = std::ptr::null_mut();
+        // SAFETY: `index` is below the ACL's ACE count; `ace` receives a
+        // pointer into the live ACL.
+        unsafe { GetAce(dacl, index, &raw mut ace) }.map_err(|e| win_err(&e))?;
+        // SAFETY: every ACE starts with an ACE_HEADER; `ace` points to one.
+        let header = unsafe { ace.cast::<ACE_HEADER>().read_unaligned() };
+        let kind = match header.AceType {
+            ACCESS_ALLOWED => AceKind::Allow,
+            ACCESS_DENIED => AceKind::Deny,
+            other => AceKind::Other(other),
+        };
+        let (mask, trustee) = if matches!(kind, AceKind::Allow | AceKind::Deny) {
+            // Allowed and denied ACEs share ACCESS_ALLOWED_ACE's layout, and
+            // the header says this is one of them; the field addresses are
+            // computed without dereferencing.
+            let base = ace.cast::<u8>();
+            #[expect(
+                clippy::cast_ptr_alignment,
+                reason = "the mask is read with read_unaligned"
+            )]
+            let mask_at = base
+                .wrapping_add(std::mem::offset_of!(ACCESS_ALLOWED_ACE, Mask))
+                .cast::<u32>();
+            // SAFETY: `mask_at` lies inside the ACE, which GetAce returned
+            // from the live ACL.
+            let mask = unsafe { mask_at.read_unaligned() };
+            // The SID begins at SidStart and runs to the end of the ACE.
+            let sid = PSID(
+                base.wrapping_add(std::mem::offset_of!(ACCESS_ALLOWED_ACE, SidStart))
+                    .cast(),
+            );
+            let trustee = known
+                .iter()
+                .find(|(_, known)| {
+                    // SAFETY: both SIDs are valid: one inside the live ACL,
+                    // the other in an owned buffer.
+                    unsafe { EqualSid(sid, known.psid()) }.is_ok()
+                })
+                .map_or(Trustee::Other, |(t, _)| *t);
+            (mask, trustee)
+        } else {
+            (0, Trustee::Other)
+        };
+        aces.push(AceFact {
+            kind,
+            flags: header.AceFlags,
+            mask,
+            trustee,
+        });
+    }
+    Ok(AclFacts {
+        protected,
+        dacl_present: true,
+        aces,
+    })
+}
+
+// --- processes ---------------------------------------------------------------
+
+/// An owned process or thread handle, closed on drop.
+#[derive(Debug)]
+struct Handle(HANDLE);
+
+impl Drop for Handle {
+    #[expect(unsafe_code, reason = "Win32 handle close (D35)")]
+    fn drop(&mut self) {
+        // SAFETY: the handle is owned here and closed exactly once.
+        let _closed = unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// A child started by [`spawn_detached`].
+#[derive(Debug)]
+pub(crate) struct Child {
+    process: Handle,
+    pid: u32,
+}
+
+impl Child {
+    pub(crate) fn id(&self) -> u32 {
+        self.pid
+    }
+
+    #[expect(unsafe_code, reason = "Win32 process wait (D35)")]
+    pub(crate) fn try_wait(&self) -> io::Result<Option<u32>> {
+        // SAFETY: `process` is a live process handle with SYNCHRONIZE access.
+        let event = unsafe { WaitForSingleObject(self.process.0, 0) };
+        if event != WAIT_OBJECT_0 {
+            return Ok(None);
+        }
+        let mut code = 0u32;
+        // SAFETY: `process` is live and has PROCESS_QUERY_INFORMATION access.
+        unsafe { GetExitCodeProcess(self.process.0, &raw mut code) }.map_err(|e| win_err(&e))?;
+        Ok(Some(code))
+    }
+}
+
+/// Marks a handle this module owns as inheritable, so it can be listed.
+#[expect(unsafe_code, reason = "Win32 handle flag (D35)")]
+fn make_inheritable(file: &File) -> io::Result<HANDLE> {
+    let handle = HANDLE(file.as_raw_handle());
+    // SAFETY: `file` owns the handle and outlives the spawn that uses it.
+    unsafe {
+        SetHandleInformation(
+            handle,
+            HANDLE_FLAG_INHERIT.0,
+            HANDLE_FLAGS(HANDLE_FLAG_INHERIT.0),
+        )
+    }
+    .map_err(|e| win_err(&e))?;
+    Ok(handle)
+}
+
+/// A process thread attribute list with one slot, freed on drop.
+struct AttributeList {
+    // usize storage keeps the opaque list pointer-aligned.
+    buf: Vec<usize>,
+}
+
+impl AttributeList {
+    fn ptr(&mut self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
+        LPPROC_THREAD_ATTRIBUTE_LIST(self.buf.as_mut_ptr().cast())
+    }
+
+    #[expect(unsafe_code, reason = "Win32 attribute list (D35)")]
+    fn with_one_attribute() -> io::Result<Self> {
+        let mut size = 0usize;
+        // SAFETY: a null list asks only for the size, written to `size`; the
+        // call fails with ERROR_INSUFFICIENT_BUFFER by design.
+        let _sizing = unsafe { InitializeProcThreadAttributeList(None, 1, None, &raw mut size) };
+        let mut list = Self {
+            buf: vec![0usize; size.div_ceil(size_of::<usize>())],
+        };
+        let ptr = list.ptr();
+        // SAFETY: `buf` holds at least `size` writable, aligned bytes.
+        unsafe { InitializeProcThreadAttributeList(Some(ptr), 1, None, &raw mut size) }
+            .map_err(|e| win_err(&e))?;
+        Ok(list)
+    }
+}
+
+impl Drop for AttributeList {
+    #[expect(unsafe_code, reason = "Win32 attribute list (D35)")]
+    fn drop(&mut self) {
+        let ptr = self.ptr();
+        // SAFETY: the list was initialized and is not used after this.
+        unsafe { DeleteProcThreadAttributeList(ptr) };
+    }
+}
+
+/// Quotes one argument for `CommandLineToArgvW` and the MSVC runtime: the
+/// rules in "Parsing C++ command-line arguments".
+fn push_arg(line: &mut Vec<u16>, arg: &OsStr) {
+    let units: Vec<u16> = arg.encode_wide().collect();
+    let quote = units.is_empty()
+        || units
+            .iter()
+            .any(|&u| u == u16::from(b' ') || u == u16::from(b'\t') || u == u16::from(b'"'));
+    if !line.is_empty() {
+        line.push(u16::from(b' '));
+    }
+    if !quote {
+        line.extend_from_slice(&units);
+        return;
+    }
+    line.push(u16::from(b'"'));
+    let mut backslashes = 0usize;
+    for &u in &units {
+        if u == u16::from(b'\\') {
+            backslashes += 1;
+        } else {
+            if u == u16::from(b'"') {
+                // Double the run of backslashes and escape the quote.
+                line.extend(std::iter::repeat_n(u16::from(b'\\'), backslashes + 1));
+            }
+            backslashes = 0;
+        }
+        line.push(u);
+    }
+    // Backslashes before the closing quote are doubled.
+    line.extend(std::iter::repeat_n(u16::from(b'\\'), backslashes));
+    line.push(u16::from(b'"'));
+}
+
+/// The child's environment block: this process's environment without the
+/// names in `remove`, sorted case-insensitively as `CreateProcessW` requires.
+fn environment_block(remove: &[&str]) -> Vec<u16> {
+    let mut vars: Vec<(OsString, OsString)> = std::env::vars_os()
+        .filter(|(name, _)| {
+            !remove
+                .iter()
+                .any(|r| name.to_string_lossy().eq_ignore_ascii_case(r))
+        })
+        .collect();
+    vars.sort_by_key(|(name, _)| name.to_string_lossy().to_uppercase());
+    let mut block = Vec::new();
+    for (name, value) in vars {
+        block.extend(name.encode_wide());
+        block.push(u16::from(b'='));
+        block.extend(value.encode_wide());
+        block.push(0);
+    }
+    if block.is_empty() {
+        block.push(0);
+    }
+    block.push(0);
+    block
+}
+
+/// Starts `program` detached from this process's console, with stdin and
+/// stdout on `NUL`, stderr on `stderr` (or `NUL`), and exactly those three
+/// handles inherited (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), so the child
+/// never holds a pipe of the caller's.
+#[expect(
+    unsafe_code,
+    reason = "Win32 process creation with a handle list (D35)"
+)]
+pub(crate) fn spawn_detached(
+    program: &Path,
+    args: &[&OsStr],
+    env_remove: &[&str],
+    stderr: Option<File>,
+) -> io::Result<Child> {
+    let stdin = File::open("NUL")?;
+    let stdout = std::fs::OpenOptions::new().write(true).open("NUL")?;
+    let stderr = match stderr {
+        Some(file) => file,
+        None => std::fs::OpenOptions::new().write(true).open("NUL")?,
+    };
+    // The list holds each handle once; three distinct opens make three
+    // distinct handles.
+    let handles = [
+        make_inheritable(&stdin)?,
+        make_inheritable(&stdout)?,
+        make_inheritable(&stderr)?,
+    ];
+
+    let mut list = AttributeList::with_one_attribute()?;
+    let list_ptr = list.ptr();
+    // SAFETY: `list` is initialized with one slot; `handles` lives until
+    // after CreateProcessW below, as the attribute requires.
+    unsafe {
+        UpdateProcThreadAttribute(
+            list_ptr,
+            0,
+            PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+            Some(handles.as_ptr().cast()),
+            size_of_val(&handles),
+            None,
+            None,
+        )
+    }
+    .map_err(|e| win_err(&e))?;
+
+    let mut info = STARTUPINFOEXW::default();
+    info.StartupInfo.cb = u32::try_from(size_of::<STARTUPINFOEXW>()).unwrap_or(u32::MAX);
+    info.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    info.StartupInfo.hStdInput = handles[0];
+    info.StartupInfo.hStdOutput = handles[1];
+    info.StartupInfo.hStdError = handles[2];
+    info.lpAttributeList = list_ptr;
+
+    let application = wide(program.as_os_str());
+    let mut line = Vec::new();
+    push_arg(&mut line, program.as_os_str());
+    for arg in args {
+        push_arg(&mut line, arg);
+    }
+    line.push(0);
+    let environment = environment_block(env_remove);
+    let mut process = PROCESS_INFORMATION::default();
+    // SAFETY: every pointer is valid for the call: the NUL-terminated
+    // application name, the mutable NUL-terminated command line, the
+    // double-NUL-terminated Unicode environment block (flagged as such), the
+    // STARTUPINFOEXW (flagged with EXTENDED_STARTUPINFO_PRESENT) whose
+    // attribute list and handle array outlive the call, and the out-struct.
+    // bInheritHandles is true, which the handle list then narrows.
+    unsafe {
+        CreateProcessW(
+            PCWSTR(application.as_ptr()),
+            Some(PWSTR(line.as_mut_ptr())),
+            None,
+            None,
+            true,
+            DETACHED_PROCESS
+                | CREATE_NEW_PROCESS_GROUP
+                | CREATE_UNICODE_ENVIRONMENT
+                | EXTENDED_STARTUPINFO_PRESENT,
+            Some(environment.as_ptr().cast()),
+            PCWSTR::null(),
+            &raw const info.StartupInfo,
+            &raw mut process,
+        )
+    }
+    .map_err(|e| win_err(&e))?;
+    drop(Handle(process.hThread));
+    drop(list);
+    // The child has its own copies now; ours close here.
+    drop((stdin, stdout, stderr));
+    Ok(Child {
+        process: Handle(process.hProcess),
+        pid: process.dwProcessId,
+    })
+}
+
+/// Converts a wide NUL-terminated buffer, for tests of the quoting.
+#[cfg(test)]
+pub(crate) fn command_line(program: &Path, args: &[&OsStr]) -> OsString {
+    use std::os::windows::ffi::OsStringExt as _;
+    let mut line = Vec::new();
+    push_arg(&mut line, program.as_os_str());
+    for arg in args {
+        push_arg(&mut line, arg);
+    }
+    OsString::from_wide(&line)
+}

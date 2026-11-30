@@ -272,6 +272,15 @@ fn launch(
 
     std::fs::create_dir_all(root.join(DISCOVERY_DIR))
         .map_err(|e| Failure::new(1, "Failed", format!("could not create the root: {e}")))?;
+    // Owner-only before anything is written inside, as the app sets it again
+    // before it writes the discovery file.
+    kyubi_platform::set_owner_only(&root.join(DISCOVERY_DIR)).map_err(|e| {
+        Failure::new(
+            1,
+            "Failed",
+            format!("could not restrict the automation directory: {e}"),
+        )
+    })?;
     clear_discovery(root);
     let harness = json!({
         "run_id": "empty",
@@ -318,28 +327,29 @@ fn launch(
     let stderr_path = root.join(DISCOVERY_DIR).join("launch-stderr.log");
     let stderr = std::fs::File::create(&stderr_path)
         .map_err(|e| Failure::new(1, "Failed", format!("could not create the stderr log: {e}")))?;
-    let mut command = std::process::Command::new(&shadow);
-    command
-        .arg("--automation")
-        .arg("--data-root")
-        .arg(root)
-        .env_remove("KYUBI_DATA_ROOT")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(stderr);
-    detach(&mut command);
-    let mut child = command
-        .spawn()
-        .map_err(|e| Failure::new(3, "CannotDetach", format!("could not start the app: {e}")))?;
+    // Detached, with exactly its three stdio handles inherited: a child that
+    // inherited this process's stdout would hold a caller's `$(...)` pipe
+    // open until the app exits (kyubi-platform, D35).
+    let mut child = kyubi_platform::spawn_detached(
+        &shadow,
+        &[
+            std::ffi::OsStr::new("--automation"),
+            std::ffi::OsStr::new("--data-root"),
+            root.as_os_str(),
+        ],
+        &["KYUBI_DATA_ROOT"],
+        Some(stderr),
+    )
+    .map_err(|e| Failure::new(3, "CannotDetach", format!("could not start the app: {e}")))?;
 
     let deadline = Instant::now() + Duration::from_secs(timeout);
     loop {
-        if let Ok(Some(status)) = child.try_wait() {
+        if let Ok(Some(code)) = child.try_wait() {
             let reason = std::fs::read_to_string(&stderr_path).unwrap_or_default();
             return Err(Failure::new(
                 3,
                 "AppExited",
-                format!("the app exited ({status}): {}", reason.trim()),
+                format!("the app exited (exit code {code}): {}", reason.trim()),
             ));
         }
         if let Ok(d) = discover(root)
@@ -371,20 +381,6 @@ fn launch(
         )]
         std::thread::sleep(Duration::from_millis(200));
     }
-}
-
-#[cfg(windows)]
-fn detach(command: &mut std::process::Command) {
-    use std::os::windows::process::CommandExt;
-    // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP: no console, and no ctrl-c
-    // from the caller's console.
-    command.creation_flags(0x0000_0008 | 0x0000_0200);
-}
-
-#[cfg(not(windows))]
-fn detach(command: &mut std::process::Command) {
-    use std::os::unix::process::CommandExt;
-    command.process_group(0);
 }
 
 fn clear_discovery(root: &Path) {

@@ -16,6 +16,7 @@ directories.workspace = true
 interprocess.workspace = true
 kyubi-automation-proto.workspace = true
 kyubi-e2e-peer.workspace = true
+kyubi-platform.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
 xa11y.workspace = true

@@ -26,4 +26,5 @@ serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros", "io-util"] }
 
 [target.'cfg(windows)'.dependencies]
+kyubi-platform.workspace = true
 widestring.workspace = true

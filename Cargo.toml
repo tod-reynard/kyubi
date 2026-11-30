@@ -16,6 +16,7 @@ default-members = [
   "crates/kyubi-matrix",
   "crates/kyubi-media",
   "crates/kyubi-net",
+  "crates/kyubi-platform",
   "crates/kyubi-settings",
   "crates/kyubi-settings-macros",
   "crates/kyubi-ui",
@@ -39,6 +40,7 @@ kyubi-feature-api = { path = "crates/kyubi-feature-api" }
 kyubi-matrix = { path = "crates/kyubi-matrix" }
 kyubi-media = { path = "crates/kyubi-media" }
 kyubi-net = { path = "crates/kyubi-net" }
+kyubi-platform = { path = "crates/kyubi-platform" }
 kyubi-settings = { path = "crates/kyubi-settings" }
 kyubi-settings-macros = { path = "crates/kyubi-settings-macros" }
 kyubi-ui = { path = "crates/kyubi-ui" }
@@ -120,6 +122,9 @@ getrandom = "0.4.3"
 interprocess = { version = "2.4.10", features = ["tokio"] }
 xa11y = "0.16.2"
 widestring = "1.2.1"
+
+# Platform calls (D35): GPUI's major, so the crate is shared and features unify.
+windows = "0.62.2"
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }  # elided_lifetimes_in_paths and friends

@@ -5131,6 +5131,7 @@ dependencies = [
  "kyubi-core",
  "kyubi-feature-api",
  "kyubi-matrix",
+ "kyubi-platform",
  "kyubi-ui",
  "schemars",
  "serde_json",
@@ -5163,6 +5164,7 @@ dependencies = [
  "interprocess",
  "kyubi-automation-proto",
  "kyubi-e2e-peer",
+ "kyubi-platform",
  "serde_json",
  "tokio",
  "xa11y",
@@ -5263,6 +5265,13 @@ dependencies = [
  "tokio",
  "tracing",
  "zeroize",
+]
+
+[[package]]
+name = "kyubi-platform"
+version = "0.0.0"
+dependencies = [
+ "windows 0.62.2",
 ]
 
 [[package]]

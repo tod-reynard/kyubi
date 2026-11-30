@@ -2414,6 +2414,19 @@ Config files never contain tokens or keys.
   These Win32 calls go through the `windows` crate and live in
   `kyubi-platform` ([D35](architecture.md#decision-records), from
   [Q28](open-questions.md#for-the-user)).
+  *Built, 2026-11-30, for the automation directory:*
+  - `kyubi_platform::set_owner_only` sets the protected DACL
+    `D:P(A;OICI;FA;;;<user SID>)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`.
+  - `kyubi_platform::read_acl` reads a DACL back as plain facts: whether
+    it is protected, and each entry's type, flags, mask and trustee.
+  - A test checks that a file created inside the directory carries only
+    the three inherited entries.
+  - `kyubi-automation` and `kyubi-ctl launch` apply the ACL to the
+    isolated root's `automation` directory.
+  - Not built yet: applying the ACL to `<config>`, `<data>` and
+    `<cache>`, and the startup check. Whether a set of facts is
+    acceptable is to be a `kyubi-core` predicate, like the Unix mode
+    check.
 
 ### Secrets in memory
 

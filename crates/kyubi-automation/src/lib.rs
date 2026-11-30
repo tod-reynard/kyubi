@@ -174,9 +174,11 @@ fn create_private_dir(dir: &Path) -> std::io::Result<()> {
 
 #[cfg(not(unix))]
 fn create_private_dir(dir: &Path) -> std::io::Result<()> {
-    // The owner-only ACL on Windows waits on Q28 (TODO.md, automation
-    // endpoint); the root lives under the user's own %LOCALAPPDATA%.
-    std::fs::create_dir_all(dir)
+    // A protected DACL for the current user, SYSTEM and Administrators,
+    // which the discovery file inherits; nothing from the directory's parent
+    // reaches it (privacy-and-security.md, File permissions; D35).
+    std::fs::create_dir_all(dir)?;
+    kyubi_platform::set_owner_only(dir)
 }
 
 #[cfg(unix)]

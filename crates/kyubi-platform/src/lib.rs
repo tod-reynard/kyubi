@@ -1,0 +1,215 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Every `unsafe` operating-system call kyubi makes outside `kyubi-ui`'s
+//! window-handle and clipboard calls (D35;
+//! [implementation/rust.md](../../docs/implementation/rust.md#unsafe-and-platform-calls)).
+//!
+//! This crate is the exception to the workspace's `unsafe_code = "deny"`:
+//! each function that calls the OS carries `#[expect(unsafe_code)]`, and
+//! each `unsafe` block holds one operation with a safety comment.
+//! Everything else in kyubi reaches these calls through the safe functions
+//! here. The crate depends on no other kyubi crate.
+//!
+//! It carries out decisions and reports facts; it decides nothing. Whether
+//! an ACL read with [`read_acl`] is acceptable is a `kyubi-core` predicate
+//! over [`AclFacts`].
+
+use std::ffi::OsStr;
+use std::fs::File;
+use std::io;
+use std::path::Path;
+
+#[cfg(windows)]
+mod windows;
+
+/// Restricts `dir` to its owner, so that nothing created inside it is
+/// readable by other users
+/// ([privacy-and-security.md](../../docs/privacy-and-security.md#file-permissions)).
+///
+/// On Windows the directory gets a protected DACL (it inherits nothing from
+/// its parent) with three entries, each inherited by files and
+/// subdirectories created inside it: full control for the current user,
+/// SYSTEM and Administrators. Existing children receive the inheritable
+/// entries too. On Unix the directory's mode becomes `0700`.
+///
+/// # Errors
+///
+/// When the directory's security cannot be read or set.
+pub fn set_owner_only(dir: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        windows::set_owner_only(dir)
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+    }
+}
+
+/// Who an access-control entry names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trustee {
+    /// The user this process runs as.
+    CurrentUser,
+    /// `NT AUTHORITY\SYSTEM`.
+    System,
+    /// `BUILTIN\Administrators`.
+    Administrators,
+    /// `OWNER RIGHTS` (S-1-3-4).
+    OwnerRights,
+    /// Any other SID.
+    Other,
+}
+
+/// The type of an access-control entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AceKind {
+    /// `ACCESS_ALLOWED_ACE_TYPE`.
+    Allow,
+    /// `ACCESS_DENIED_ACE_TYPE`.
+    Deny,
+    /// Any other type, by its number.
+    Other(u8),
+}
+
+/// One access-control entry, as plain data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AceFact {
+    /// Allow, deny or another type.
+    pub kind: AceKind,
+    /// The ACE flags (`OBJECT_INHERIT_ACE` 0x1, `CONTAINER_INHERIT_ACE` 0x2,
+    /// `INHERIT_ONLY_ACE` 0x8, `INHERITED_ACE` 0x10, ...).
+    pub flags: u8,
+    /// The access mask; 0 for types other than allow and deny.
+    pub mask: u32,
+    /// Whom it names.
+    pub trustee: Trustee,
+}
+
+/// A file's or directory's discretionary ACL, as plain data for the core's
+/// check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AclFacts {
+    /// Whether the DACL is protected from inheriting its parent's entries.
+    pub protected: bool,
+    /// Whether there is a DACL at all; without one, everyone has access.
+    pub dacl_present: bool,
+    /// The entries, in order.
+    pub aces: Vec<AceFact>,
+}
+
+/// Reads the discretionary ACL of `path` (Windows only).
+///
+/// # Errors
+///
+/// When the security information cannot be read.
+#[cfg(windows)]
+pub fn read_acl(path: &Path) -> io::Result<AclFacts> {
+    windows::read_acl(path)
+}
+
+/// A child process started by [`spawn_detached`].
+#[derive(Debug)]
+pub struct DetachedChild {
+    #[cfg(windows)]
+    inner: windows::Child,
+    #[cfg(unix)]
+    inner: std::process::Child,
+}
+
+impl DetachedChild {
+    /// The child's process ID.
+    #[must_use]
+    pub fn id(&self) -> u32 {
+        self.inner.id()
+    }
+
+    /// The child's exit code if it has exited, without waiting.
+    ///
+    /// # Errors
+    ///
+    /// When the process's state cannot be read.
+    pub fn try_wait(&mut self) -> io::Result<Option<i64>> {
+        #[cfg(windows)]
+        {
+            Ok(self.inner.try_wait()?.map(i64::from))
+        }
+        #[cfg(unix)]
+        {
+            Ok(self
+                .inner
+                .try_wait()?
+                .map(|status| status.code().map_or(-1, i64::from)))
+        }
+    }
+}
+
+/// Starts `program` with `args`, detached from this process: no console,
+/// its own process group, stdin and stdout on the null device, stderr on
+/// `stderr` (or the null device), and the variables in `env_remove` taken
+/// out of the environment it inherits.
+///
+/// On Windows the child inherits exactly those three handles
+/// (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), never another inheritable handle
+/// of this process, such as the pipe a caller's `$(...)` reads this
+/// process's output from. A child holding that pipe would keep the
+/// caller waiting until the child exits.
+///
+/// # Errors
+///
+/// When the process cannot be started.
+pub fn spawn_detached(
+    program: &Path,
+    args: &[&OsStr],
+    env_remove: &[&str],
+    stderr: Option<File>,
+) -> io::Result<DetachedChild> {
+    #[cfg(windows)]
+    {
+        windows::spawn_detached(program, args, env_remove, stderr)
+            .map(|inner| DetachedChild { inner })
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        let mut command = std::process::Command::new(program);
+        command
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(stderr.map_or_else(std::process::Stdio::null, std::process::Stdio::from))
+            .process_group(0);
+        for name in env_remove {
+            command.env_remove(name);
+        }
+        command.spawn().map(|inner| DetachedChild { inner })
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::ffi::OsStr;
+    use std::path::Path;
+
+    #[test]
+    fn command_lines_quote_as_the_msvc_runtime_parses() {
+        let line = super::windows::command_line(
+            Path::new(r"C:\Program Files\kyubi.exe"),
+            &[
+                OsStr::new("--data-root"),
+                OsStr::new(r"C:\a b\c\"),
+                OsStr::new(r#"say "hi""#),
+                OsStr::new(""),
+                OsStr::new(r"plain\path"),
+            ],
+        );
+        assert_eq!(
+            line,
+            OsStr::new(
+                r#""C:\Program Files\kyubi.exe" --data-root "C:\a b\c\\" "say \"hi\"" "" plain\path"#
+            )
+        );
+    }
+}

@@ -1668,11 +1668,13 @@ mechanics below are proposed.
   ACL:
   [implementation/rust.md, Unsafe and platform calls](implementation/rust.md#unsafe-and-platform-calls)
   puts it in `kyubi-platform` ([D35](architecture.md#decision-records),
-  from [Q28](open-questions.md#for-the-user)). The default isolated root
-  lives under `%LOCALAPPDATA%`, not in the repository. The app writes
-  the file under a temporary name in that directory and renames it into
-  place, so a reader never sees a partial file. Every `kyubi-ctl`
-  subcommand reads the file in the data root it is given
+  from [Q28](open-questions.md#for-the-user); built 2026-11-30: both
+  `kyubi-automation` and `kyubi-ctl launch` set it through
+  `kyubi_platform::set_owner_only`). The default isolated root lives
+  under `%LOCALAPPDATA%`, not in the repository. The app writes the file
+  under a temporary name in that directory and renames it into place, so
+  a reader never sees a partial file. Every `kyubi-ctl` subcommand reads
+  the file in the data root it is given
   ([How `kyubi-ctl` finds an instance](#shape)), and `launch` polls for
   it rather than reading the app's output.
 - **Token:** 256 random bits, required in the first message even on a

@@ -141,21 +141,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       Left: `wait` and the idle engine (`do` and `keys` settle on a
       fixed 150 ms), `type`, `find`, `logs`, `a11y`, `fixture`, `peer`,
       `replay`, session recording, the stale-build sidecar, `--panel`
-      and the snapshot's `--format aria`, the owner-only ACL on the
-      Windows `automation` directory (in `kyubi-platform`, D35), Unix
-      peer-credential checks, the release-artifact check, the skill, and
-      the launch defect below.
-- [ ] `kyubi-ctl launch` hangs a capturing pipe on Windows:
-      `$(kyubi-ctl launch)` or `kyubi-ctl launch | jq` returns only when
-      kyubi exits. The app starts with null stdio, but Windows hands it
-      every inheritable handle of `kyubi-ctl`, the caller's stdout pipe
-      included (found 2026-11-30; with the output redirected to a file,
-      `launch` returns at once). The fix is a `CreateProcess` with an
-      explicit `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, or clearing the
-      inherit flag, both `unsafe`; D35 puts it in `kyubi-platform`
-      ([implementation/rust.md](docs/implementation/rust.md#unsafe-and-platform-calls)).
-      Done when the test that `$(kyubi-ctl launch)` returns within a few
-      seconds of `hello` passes from Git Bash and pwsh.
+      and the snapshot's `--format aria`, Unix peer-credential checks,
+      the release-artifact check and the skill. Since M2 (2026-11-30)
+      the Windows `automation` directory has the owner-only ACL from
+      `kyubi-platform` (D35), and `launch` starts the app with an
+      explicit inherited-handle list (Done, below).
 - [ ] `kyubi logs`, the log outline (D22): event names, field names and
       types, no values; `--show FIELD` only with permission. Done when
       it works on a log file and on the running app's ring buffer, and a
@@ -185,6 +175,22 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] `kyubi-ctl launch` hangs a capturing pipe on Windows (M2,
+      2026-11-30). `$(kyubi-ctl launch)` returned only when kyubi
+      exited, because the app inherited every inheritable handle of
+      `kyubi-ctl`, the caller's stdout pipe included: reproduced on the
+      old tree, where the capture returned after 275 s, when the app was
+      shut down. `kyubi_platform::spawn_detached` now starts the app
+      with `CreateProcessW` and a `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` of
+      exactly its three stdio handles (D35). Evidence: from Git Bash,
+      `$(kyubi-ctl launch)` returned in 7.7 s including the app's start,
+      and through a pipe end-of-file came 0.3 s after the JSON line;
+      from pwsh, `$out = & kyubi-ctl launch` and `$(& kyubi-ctl launch)`
+      returned in 4.6 s and 3.6 s; each time the app kept running.
+      `crates/kyubi-platform/tests/spawn.rs` checks the mechanism in
+      `just test`, with a control case that shows
+      `std::process::Command` holding the pipe for the grandchild's
+      life.
 - [x] The workspace layout (regions, layout trees and links, D17) in
       `kyubi-core::layout`, with the properties in
       [verification.md](docs/verification.md) §1 (M1, 2026-11-30). Every
