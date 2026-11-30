@@ -16,8 +16,8 @@ use gpui::{
 };
 use kyubi_core::appearance::{self, AppearanceMode, OsAppearance, ThemeMode};
 use kyubi_core::layout::{
-    Axis, Dest, Direction, Drawn, EditError, Layout, NodeId, NodeView, PanelId, Region, Side,
-    Visibility,
+    Axis, Dest, Direction, Drawn, EditError, Layout, NodeId, NodeView, OpenKind, PanelId, Region,
+    Side, Visibility,
 };
 
 use crate::actions::{self, RegionArg};
@@ -176,6 +176,14 @@ impl Workspace {
             return;
         };
         self.edit(window, cx, |l| l.split(group, axis, Side::After, facts));
+    }
+
+    /// Opens `kind` from the focused panel by the core's rules for where an
+    /// open lands (LT-16, LT-19): an open context is focused, else a panel is
+    /// made in the focused panel's target.
+    fn open_view(&mut self, kind: ViewKind, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let from = self.layout.focused_panel();
+        self.edit(window, cx, |l| l.open(from, kind.facts(), OpenKind::Target));
     }
 
     /// One `RESIZE_STEP` (5 % of the parent) toward `dir` (LT-41).
@@ -688,6 +696,18 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &actions::MoveGroupToRegion, w, cx| {
                 let (g, r) = (this.layout.focus(), Self::region(a.region));
                 this.edit(w, cx, |l| l.move_group(g, Dest::Region(r)));
+            }))
+            .on_action(cx.listener(|this, _: &actions::OpenRoomList, w, cx| {
+                this.open_view(ViewKind::RoomList, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::OpenAccountManager, w, cx| {
+                this.open_view(ViewKind::AccountManager, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::OpenSettings, w, cx| {
+                this.open_view(ViewKind::Settings, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::OpenLog, w, cx| {
+                this.open_view(ViewKind::Log, w, cx);
             }))
             .on_action(
                 cx.listener(|this, _: &actions::palette::Open, w, cx| this.open_palette(w, cx)),

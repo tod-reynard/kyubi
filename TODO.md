@@ -58,27 +58,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Verified core
 
-- [ ] The workspace layout (regions, layout trees and links, D17) in
-  `kyubi-core::layout`, with the properties in
-  [verification.md](docs/verification.md). It is the first verified
-  component and the first entry in
-  [verification-ledger.md](docs/verification-ledger.md) (R8, D18). Done
-  when every operation verifies under `--no-cheating`, a property test
-  in `kyubi-ui` drives it with random edit sequences, and its ledger
-  entry is written. Progress (M1, 2026-11-30): every operation §1 names
-  but `rects` is written and verifies (924 obligations), including LT-4,
-  LT-5, LT-9's disjointness, LT-10, LT-18 and the uniqueness of the
-  reading order; `restore_session` reports every repair and `prune`
-  re-normalizes by largest remainder; the `kyubi-ui` property test runs;
-  four ledger entries are written (partly verified). Left, from the
-  latest entry:
-
-  - LT-9's `rects(r, area)` for any area: disjointness is proved only
-    for the fixed `EXTENT` square, and there is no `rects` query;
-  - LT-25's frame: what `transfer` keeps of the destination's own links.
-
-  The `workspace::Open*` actions wait on wiring to `open`.
-
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order:
   - network decisions;
@@ -186,6 +165,20 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] The workspace layout (regions, layout trees and links, D17) in
+      `kyubi-core::layout`, with the properties in
+      [verification.md](docs/verification.md) §1 (M1, 2026-11-30). Every
+      operation §1 names verifies under `--no-cheating` and
+      `-V check-api-safety`, LT-0 to LT-42, as stated or under the
+      readings recorded after LT-42: `just verify` reports 985 verified,
+      0 errors for `kyubi-core`, with no trusted assumption added. The
+      `kyubi-ui` property test (`tests/layout_props.rs`) drives it with
+      random edit sequences. Five ledger entries record the attempt, the
+      last headed "2026-11-30, Workspace and layout tree (rects and
+      transfer), verified". The shell drives the edits through actions,
+      including the `workspace::Open*` actions through `open`, checked
+      live with `kyubi-ctl` (split, move into the left dock, tab merge,
+      opens).
 - [x] A GPUI shell (M1, 2026-11-30): one window with the workspace's
       regions reconciled from the core's layout into docks, splits, tab
       groups and panels, the command palette ranked by

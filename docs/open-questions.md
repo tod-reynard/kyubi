@@ -335,7 +335,10 @@ document in brackets at the end of an entry is the one that raised it.
   keystrokes carry a `key_char` that would arm GPUI's 1 s pending-input
   timeout inside text inputs? When escape is pressed during a pending
   sequence, does GPUI deliver escape to the focused element afterwards?
-  [ui-and-keyboard.md]
+  [ui-and-keyboard.md] *Not settled by M1 (2026-11-30):* M1 ran on
+  Windows 11 only, with no text input inside a pending sequence beyond
+  the palette; the macOS and Linux half needs those platforms, and the
+  escape half a test with a pending sequence over a focused input.
 - **Q44. Composer overrides.** Do the composer's overrides of gpui-base
   `Input`'s enter, escape, up and tab, and parenthesized predicates such
   as `(Composer && empty) > Input`, parse and work without breaking IME
@@ -343,7 +346,9 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q45. Layout-dependent keys.** Do bindings written as `?`, `<`, `>`,
   `+`, `:` and `alt-1..9` match as intended on non-US keyboard layouts
   and on macOS (where Option-digit types a character)?
-  [ui-and-keyboard.md]
+  [ui-and-keyboard.md] *Not settled by M1 (2026-11-30):* the M1 bindings
+  were exercised only on a US layout on Windows 11; non-US layouts and
+  macOS remain untested.
 - **Q46. Relative `$schema` paths.** Do editors (VS Code's JSON language
   service in particular) resolve a relative `"$schema"` path in a JSONC
   file from the file's own location? Kyubi writes relative paths so no
@@ -502,7 +507,8 @@ document in brackets at the end of an entry is the one that raised it.
   their bytes, with no eviction tied to view release. Does
   `Image::remove_asset`, or `ImageSource::Render` plus
   `App::drop_image`, actually free decoded data and textures when a
-  panel closes? [gpui skill]
+  panel closes? [gpui skill] *Not settled by M1 (2026-11-30):* M1's
+  panels draw no images; it is settled with media in the timeline.
 - **Q60. Restoring component default bindings.** After
   `App::clear_key_bindings`, how are gpui-component's and gpui-base's
   own default bindings restored when their init functions are
