@@ -550,6 +550,7 @@ crate root:
 | `kyubi-settings`, `kyubi-feature-api` | `#![warn(clippy::iter_over_hash_type)]` | They generate schemas and registries, whose order must not vary between runs |
 | Crates with no planned FFI, including those that register through `inventory` (`kyubi-settings`, `kyubi-feature-api`, feature modules) | `#![forbid(unsafe_code)]` | Nothing may lower the level later; `inventory::submit!` compiles under it ([Q53](../open-questions.md#settled-by-a-test-or-prototype)) |
 | `kyubi`, `kyubi-ui`, `kyubi-tor` | none: the workspace `deny` | Their planned platform calls ([Unsafe and platform calls](#unsafe-and-platform-calls)) need `#[expect(unsafe_code)]`, which `forbid` would refuse |
+| `kyubi-platform` | none: the workspace `deny` | The exception D35 names (M2, 2026-11-30): each function that calls the OS carries `#[expect(unsafe_code)]`, and each `unsafe` block holds one operation with a safety comment |
 | `kyubi`, `kyubi-tor` | `#![warn(dead_code_pub_in_binary)]` | Workspace-wide it false-fires on Cargo 1.100 under `--all-targets` (fixed in 1.101) |
 
 Kyubi's reasons for lints the skill leaves off: `expect_used`

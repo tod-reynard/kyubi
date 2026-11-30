@@ -246,7 +246,13 @@ cmd_run() {
         *) die "unknown argument to e2e: $1" ;;
         esac
     done
-    TIERS=${TIERS:-" mock real"}
+    # With no --tier, the run takes every tier that is built and reports
+    # the others as skipped; a tier asked for by name that is not built fails.
+    UNBUILT=""
+    if [ -z "$TIERS" ]; then
+        TIERS=" mock real"
+        UNBUILT="gui oauth leak"
+    fi
     case " $TIERS " in *" all "*) TIERS=" mock real gui oauth leak" ;; esac
     mkdir -p "$TARGET/e2e"
     rm -f "$TARGET/e2e/summary.json"
@@ -269,6 +275,9 @@ cmd_run() {
             ;;
         *) die "unknown tier: $tier" ;;
         esac
+    done
+    for tier in $UNBUILT; do
+        record "$tier" skipped reason not-built-yet
     done
 
     printf '{"server":"%s","scenario":"%s","ran":"%s","skipped":"%s","failed":"%s","tiers":[%s]}\n' \

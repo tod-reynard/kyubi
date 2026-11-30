@@ -240,8 +240,9 @@ document in brackets at the end of an entry is the one that raised it.
   Conduit. Is a `/v3/sync` fallback worth its cost? Until then, D13.
   *Partly answered by a test, 2026-11-30, for tuwunel v2.1.0:* it
   supports simplified sliding sync. Its `/versions` advertises
-  `org.matrix.simplified_msc3575` (checked with `curl`), and the T1a
-  test `simplified_sliding_sync_lists_a_new_room` in
+  `org.matrix.simplified_msc3575: true` (`curl` against a `just e2e-up`
+  server, 2026-11-30), and the T1a test
+  `simplified_sliding_sync_lists_a_new_room` in
   `crates/kyubi-e2e/tests/real.rs` passes under `just e2e` on Windows
   against tuwunel in the harness's WSL2 distribution: a matrix-sdk
   0.20.0 client built with `VersionBuilder::Discover`, as D13 has kyubi
@@ -325,13 +326,16 @@ document in brackets at the end of an entry is the one that raised it.
   serializes to 141 bytes in the form kyubi stores (`StoredSession` in
   `kyubi-matrix`, JSON with a kind tag), measured by the T1a test
   `session_from_a_password_login_fits_the_credential_blob` in
-  `crates/kyubi-e2e/tests/keyring.rs`. The session held a 26-byte user
-  ID, a 10-character device ID and tuwunel's access token, and no
-  refresh token, because the peer client that logged in asks for none. A
-  user ID is at most 255 bytes and tuwunel's and Synapse's tokens are
-  tens of bytes, so every password session should fit even with a
-  refresh token (inferred). windows-native-keyring-store 1.1.0 does not
-  handle larger secrets: `set_secret` refuses more than
+  `crates/kyubi-e2e/tests/keyring.rs`. Its parts were not printed
+  separately: the user ID is `@peer-b-<8 hex>:hs.test`, 24 bytes, and
+  the login asked for no refresh token, because matrix-sdk 0.20.0's
+  `LoginBuilder` requests one only when the client handles refresh
+  tokens (`login_builder.rs`, read 2026-11-30), which the peer client
+  does not; kyubi's will, so its sessions add a refresh token. A user ID
+  is at most 255 bytes and tuwunel's and Synapse's tokens are tens of
+  bytes, so every password session should fit even with a refresh token
+  (inferred). windows-native-keyring-store 1.1.0 does not handle larger
+  secrets: `set_secret` refuses more than
   `CRED_MAX_CREDENTIAL_BLOB_SIZE` (2,560) bytes with `Error::TooLong`,
   and `set_password` encodes UTF-16, which halves the room
   (`src/utils.rs`, `validate_secret` and `validate_password`, read
@@ -658,11 +662,11 @@ document in brackets at the end of an entry is the one that raised it.
   *Partly answered by a test, 2026-11-30, for tuwunel v2.1.0:* yes, with
   the SDK's own API and ruma types, and no request of kyubi's own. A
   `POST /v3/register` without `auth` returns HTTP 401 with one flow,
-  `{"stages": ["m.login.registration_token"]}`, and a session (checked
-  with `curl` against the harness server). `Peer::register` in
-  `crates/kyubi-e2e-peer` sends `matrix_auth().register(..)`, reads the
-  flows and session from `Error::as_uiaa_response()`, and sends the
-  request again with
+  `{"stages": ["m.login.registration_token"]}`, and a session (`curl`
+  with `-w '%{http_code}'` against a `just e2e-up` server, 2026-11-30).
+  `Peer::register` in `crates/kyubi-e2e-peer` sends
+  `matrix_auth().register(..)`, reads the flows and session from
+  `Error::as_uiaa_response()`, and sends the request again with
   `AuthData::RegistrationToken(RegistrationToken { token, session })`,
   the spec's two-step flow. `just e2e` seeds the default scenario that
   way and the T1a tests register further users the same way, all passing

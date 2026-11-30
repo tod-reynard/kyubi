@@ -1217,11 +1217,12 @@ and stop the stack alone, for live automation sessions.
 
 *Built, 2026-11-30 (M2), in part.* `just e2e` runs `e2e/harness/e2e.sh`:
 
-- **Tiers.** Without `--tier` it runs `mock` and `real`. `--tier all`
-  selects all five. `gui`, `oauth` and `leak` do not exist yet, and
-  `--server` accepts only `tuwunel`. A selected tier that does not exist
-  is reported as `FAILED tier=<tier> reason=not-implemented` and makes
-  the run exit non-zero. It is never skipped quietly.
+- **Tiers.** Without `--tier` it runs `mock` and `real`, and reports
+  `gui`, `oauth` and `leak`, which do not exist yet, as
+  `SKIPPED tier=<tier> reason=not-built-yet`. `--tier all` selects all
+  five. A tier selected by name that does not exist is reported as
+  `FAILED tier=<tier> reason=not-implemented` and makes the run exit
+  non-zero. `--server` accepts only `tuwunel`.
 - **Mock (T0).** `cargo nextest run -p kyubi-e2e -p kyubi-e2e-peer`. For
   now these are the scripted-peer constructor's tests against
   `MatrixMockServer`, in `crates/kyubi-e2e/tests/mock.rs`.
