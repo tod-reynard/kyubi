@@ -247,6 +247,11 @@ document in brackets at the end of an entry is the one that raised it.
   account. Add a redactor category (device IDs have no sigil, so it
   would match by field name or by key shape), drop those fields in the
   logging layer, or accept them? [verification.md, D22, D33]
+- **Q116. The interface typeface.** Bundle Atkinson Hyperlegible Next
+  (OFL-1.1) for the interface and Atkinson Hyperlegible Mono for keys,
+  code and hint labels, or use each platform's system font? Bundling
+  makes kyubi look the same everywhere and adds a font dependency; the
+  Mono's licence has not been read yet. [design-language.md]
 
 ## Settled by a test or prototype
 

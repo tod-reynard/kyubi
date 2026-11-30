@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 The Kyubi contributors
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<!-- The wordmark, drawn as strokes on a 100-unit x-height grid: ascender 0,
+     x-height 40, baseline 100, descender 140, stroke 14. The dot of the i is
+     foxfire. Ink follows the light or dark preference of whatever shows it. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12 -26 388 182" role="img" aria-labelledby="t">
+  <title id="t">kyubi</title>
+  <style>
+    .ink { stroke: #1A1F25; }
+    @media (prefers-color-scheme: dark) { .ink { stroke: #E8ECEF; } }
+  </style>
+  <g class="ink" fill="none" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 7 0 V 100 M 60 40 L 9 77 M 30 62 L 62 100"/>
+    <path d="M 92 40 V 74 A 26 26 0 0 0 144 74 V 40 M 144 40 V 114 A 26 26 0 0 1 118 140 H 104"/>
+    <path d="M 176 40 V 74 A 26 26 0 0 0 228 74 V 40 V 100"/>
+    <path d="M 260 0 V 100"/>
+    <circle cx="290" cy="70" r="30"/>
+    <path d="M 352 40 V 100"/>
+  </g>
+  <path d="M 349 22 C 339 18 337 6 345 -2 C 349 -6 351 -11 350 -17 C 359 -10 365 0 361 11 C 359 18 355 22 349 22 Z" fill="#F5822F"/>
+</svg>

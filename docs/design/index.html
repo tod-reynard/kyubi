@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<!--
+SPDX-FileCopyrightText: 2026 The Kyubi contributors
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kyubi design language</title>
+<link rel="icon" href="brand/kyubi-icon-small.svg">
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 var(--font-ui); color: var(--text); background: var(--background); }
+  main { max-width: 1120px; margin: 0 auto; padding: 0 28px 80px; }
+  a { color: var(--link); }
+  code, kbd { font-family: var(--font-mono); font-size: 0.9em; }
+  h2 { font-size: 22px; margin: 64px 0 6px; }
+  h3 { font-size: 15px; margin: 24px 0 8px; }
+  p { max-width: 68ch; margin: 0 0 12px; }
+  .lede { color: var(--text-muted); }
+
+  .controls { position: sticky; top: 0; z-index: 5; display: flex; gap: 14px; align-items: center; justify-content: flex-end;
+    padding: 6px 28px; font-size: 12px; color: var(--text-muted); background: var(--background); border-bottom: 1px solid var(--divider); }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-control); overflow: hidden; }
+  .seg button { font: inherit; color: var(--text); background: transparent; border: 0; padding: 2px 10px; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--divider); }
+  .seg button[aria-pressed="true"] { background: var(--selection); }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+  /* The hero: the fox and its name, nothing else. */
+  .hero { display: grid; grid-template-columns: minmax(280px, 520px) 1fr; gap: 24px 48px; align-items: center; padding: 48px 0 8px; }
+  .hero img { width: 100%; display: block; }
+  .wordmark { width: min(100%, 420px); color: var(--text); display: block; }
+  .hero p { font-size: 18px; margin-top: 18px; }
+
+  .row { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-end; }
+  .stage { border-radius: 10px; padding: 24px; border: 1px solid var(--divider); background: var(--surface); color: var(--text); }
+  .stage.pair { display: grid; grid-template-columns: 1fr 1fr; padding: 0; overflow: hidden; }
+  .stage.pair > div { padding: 24px; display: flex; flex-wrap: wrap; gap: 20px; align-items: center; background: var(--surface); color: var(--text); }
+  .caption { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
+
+  .lockup { display: flex; align-items: center; gap: 10px; }
+  .lockup img { width: 42px; }
+  .lockup svg { height: 52px; color: var(--text); }
+
+  .brand-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .sw { border: 1px solid var(--divider); border-radius: 8px; overflow: hidden; background: var(--surface); }
+  .sw i { display: block; height: 72px; }
+  .sw div { padding: 8px 10px; font-size: 13px; }
+  .sw small { display: block; color: var(--text-muted); font-family: var(--font-mono); }
+
+  .tokens { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .tokens > div { border: 1px solid var(--divider); border-radius: 10px; padding: 16px; background: var(--background); color: var(--text); }
+  .tokens h3 { margin-top: 0; }
+  .tokens table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .tokens td { padding: 4px 6px; border-top: 1px solid var(--divider); vertical-align: middle; }
+  .tokens td:first-child { width: 30px; }
+  .tokens .chip { display: block; width: 22px; height: 22px; border-radius: 5px; border: 1px solid var(--divider); }
+  .tokens .grp td { color: var(--text-muted); font-weight: 700; padding-top: 14px; border-top: 0; }
+  .tokens .val, .tokens .ratio { font-family: var(--font-mono); color: var(--text-muted); white-space: nowrap; }
+  .tokens .ratio.fail { color: var(--danger); font-weight: 700; }
+
+  .tails { display: grid; grid-template-columns: repeat(9, 1fr); gap: 8px; }
+  .tail { text-align: center; font-size: 12px; color: var(--text-muted); }
+  .tail i { display: block; height: 96px; border-radius: 48px 48px 6px 6px; background: var(--c); position: relative; }
+  .tail i::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 28px; border-radius: 48px 48px 0 0; background: var(--cream); opacity: 0.9; }
+  .tail b { display: block; color: var(--text); margin-top: 4px; }
+
+  .type-sample { display: grid; grid-template-columns: 180px 1fr; gap: 10px 24px; align-items: baseline; }
+  .type-sample > :nth-child(odd) { color: var(--text-muted); font-size: 12px; }
+
+  .rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px 32px; }
+  .rules div { border-top: 2px solid var(--accent); padding-top: 8px; }
+  .rules b { display: block; }
+  .rules p { color: var(--text-muted); font-size: 14px; }
+
+  .frames { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .frame { aspect-ratio: 16 / 10; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; position: relative; }
+  .frame iframe { position: absolute; top: 0; left: 0; width: 1440px; height: 900px; border: 0; transform-origin: 0 0; }
+  .shots { display: flex; gap: 16px; flex-wrap: wrap; }
+
+  @media (max-width: 800px) {
+    .hero, .tokens, .frames, .stage.pair { grid-template-columns: 1fr; }
+    .tails { grid-template-columns: repeat(3, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<div class="controls">
+  <span>Proposed, 2026-11-30. Written up in <a href="../design-language.md">design-language.md</a>.</span>
+  <span class="seg" role="group" aria-label="Appearance">
+    <button data-pick-mode="system">System</button><button data-pick-mode="light">Light</button><button data-pick-mode="dark">Dark</button>
+  </span>
+</div>
+
+<main>
+  <section class="hero">
+    <img src="brand/kyubi-mascot.svg" alt="The kyubi mascot: a red fox seated in front of a fan of nine white-tipped tails">
+    <div>
+      <svg class="wordmark" viewBox="-12 -26 388 182" role="img" aria-label="kyubi">
+        <g fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M 7 0 V 100 M 60 40 L 9 77 M 30 62 L 62 100"/>
+          <path d="M 92 40 V 74 A 26 26 0 0 0 144 74 V 40 M 144 40 V 114 A 26 26 0 0 1 118 140 H 104"/>
+          <path d="M 176 40 V 74 A 26 26 0 0 0 228 74 V 40 V 100"/>
+          <path d="M 260 0 V 100"/><circle cx="290" cy="70" r="30"/><path d="M 352 40 V 100"/>
+        </g>
+        <path d="M 349 22 C 339 18 337 6 345 -2 C 349 -6 351 -11 350 -17 C 359 -10 365 0 361 11 C 359 18 355 22 349 22 Z" fill="var(--fox)"/>
+      </svg>
+      <p>One fox, many tails, many accounts. Kyubi is a keyboard-driven Matrix client in which several accounts are live at once, and its look grows from that idea: a fox in front of a fan of nine tails, rust on iron, and one spark of foxfire.</p>
+      <p class="lede">The identity is spent in one place, the mascot and the mark. The app itself stays quiet: iron surfaces, text that passes its contrast checks, and fox orange kept for focus and for what needs you.</p>
+    </div>
+  </section>
+
+  <h2>The mascot</h2>
+  <p>A red fox sits facing you, its head tilted a little, with nine tails fanned out behind it like the leaves of a folding screen. It is a painterly fur illustration: shaded base forms carry the volume, and thousands of generated hair strokes follow the fur over them. The tails run from rust at the root through orange to dark guard hairs and white tips, as a real red fox's tail does.</p>
+  <p>Exactly nine tips are visible: one rising between the ears and four on each side. Keep that count in every redraw. The drawing is generated by <code>brand/kyubi-mascot.py</code>; change it there.</p>
+  <p class="lede">The mascot is original. It avoids the cream-coloured fox with curled tails and the many-tailed beast that other franchises already use: no forehead mark or crest, no red eyes, no flames on its body.</p>
+
+  <h2>Icon</h2>
+  <p>The app icon is a stylised version of the mascot: a flat, faceted head in front of a fan of nine tails, on an iron tile with a lighter rim so it holds its edge on dark and light desktops. A gap in the tile colour cuts the head out of the tails. At 32 px and below the fan turns to noise, so the small icon is the head alone.</p>
+  <div class="stage pair">
+    <div data-mode="light">
+      <img src="brand/kyubi-icon.svg" width="128" alt="App icon at 128 px">
+      <img src="brand/kyubi-icon.svg" width="64" alt="App icon at 64 px">
+      <img src="brand/kyubi-icon.svg" width="48" alt="App icon at 48 px">
+      <img src="brand/kyubi-icon-small.svg" width="32" alt="Small icon at 32 px">
+      <img src="brand/kyubi-icon-small.svg" width="16" alt="Small icon at 16 px">
+    </div>
+    <div data-mode="dark">
+      <img src="brand/kyubi-icon.svg" width="128" alt="App icon at 128 px">
+      <img src="brand/kyubi-icon.svg" width="64" alt="App icon at 64 px">
+      <img src="brand/kyubi-icon.svg" width="48" alt="App icon at 48 px">
+      <img src="brand/kyubi-icon-small.svg" width="32" alt="Small icon at 32 px">
+      <img src="brand/kyubi-icon-small.svg" width="16" alt="Small icon at 16 px">
+    </div>
+  </div>
+  <p class="caption">kyubi-icon.svg from 48 px up; kyubi-icon-small.svg at 32 px and below.</p>
+
+  <h2>Logotype</h2>
+  <p>The wordmark is lowercase, as the crate and the binary are. It is drawn, not typeset: a monoline stroke on a 100-unit x-height with round ends, the <i>y</i> and the <i>u</i> sharing one bowl. The dot of the <i>i</i> is a flick of foxfire in fox orange, the only colour in the mark. In running prose the name stays "Kyubi".</p>
+  <div class="stage pair">
+    <div data-mode="light"><span class="lockup"><img src="brand/kyubi-icon.svg" alt=""><svg viewBox="-12 -26 388 182" aria-label="kyubi"><use href="#wm"/></svg></span></div>
+    <div data-mode="dark"><span class="lockup"><img src="brand/kyubi-icon.svg" alt=""><svg viewBox="-12 -26 388 182" aria-label="kyubi"><use href="#wm"/></svg></span></div>
+  </div>
+  <p class="caption">The lockup: the icon is as tall as the wordmark from ascender to descender, and the gap is a quarter of the icon. Ink is the <code>text</code> token; the flame is always fox orange.</p>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="wm" viewBox="-12 -26 388 182">
+      <g fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M 7 0 V 100 M 60 40 L 9 77 M 30 62 L 62 100"/>
+        <path d="M 92 40 V 74 A 26 26 0 0 0 144 74 V 40 M 144 40 V 114 A 26 26 0 0 1 118 140 H 104"/>
+        <path d="M 176 40 V 74 A 26 26 0 0 0 228 74 V 40 V 100"/>
+        <path d="M 260 0 V 100"/><circle cx="290" cy="70" r="30"/><path d="M 352 40 V 100"/>
+      </g>
+      <path d="M 349 22 C 339 18 337 6 345 -2 C 349 -6 351 -11 350 -17 C 359 -10 365 0 361 11 C 359 18 355 22 349 22 Z" fill="#F5822F"/>
+    </symbol>
+  </svg>
+
+  <h2>Colour: fox and rust on iron</h2>
+  <p>Rust is iron that has met the weather. The palette takes that literally: the neutrals are iron, a cool blue-grey, and the colour that sits on them is the fox's orange and the rust beneath it. Cream comes from the fox's chest and tail tips, soot from its ears and feet. Foxfire, the pale blue flame of the folk tales, is the one cool colour, and it marks what you can follow: links, and where the keyboard is.</p>
+  <div class="brand-swatches">
+    <div class="sw"><i style="background:var(--fox)"></i><div>Fox<small>#F5822F</small></div></div>
+    <div class="sw"><i style="background:var(--fox-deep)"></i><div>Fox, deep<small>#D9601A</small></div></div>
+    <div class="sw"><i style="background:var(--rust)"></i><div>Rust<small>#9A3A16</small></div></div>
+    <div class="sw"><i style="background:var(--rust-edge)"></i><div>Rust edge<small>#7A2C10</small></div></div>
+    <div class="sw"><i style="background:var(--cream)"></i><div>Cream<small>#FFF1DE</small></div></div>
+    <div class="sw"><i style="background:var(--soot)"></i><div>Soot<small>#2B1D18</small></div></div>
+    <div class="sw"><i style="background:var(--iron)"></i><div>Iron<small>#171C21</small></div></div>
+    <div class="sw"><i style="background:var(--foxfire)"></i><div>Foxfire<small>#72BDF2</small></div></div>
+  </div>
+  <p class="caption">Brand colours draw the mascot, the icon and the logotype. The app draws only with the theme tokens below.</p>
+
+  <h3>Theme tokens</h3>
+  <p>Every token of <a href="../ui-and-keyboard.md#theme-files-and-tokens">the theme token table</a>, plus <code>on_accent</code> for text on fox orange. The ratio column is the lowest WCAG contrast of that token against the surfaces it sits on, computed by this page from the live values over the same pairs as the table in design-language.md; text needs 4.5:1, and <code>border</code>, <code>accent</code>, <code>focus_ring</code> and the account colours need 3:1.</p>
+  <div class="tokens">
+    <div data-mode="dark"><h3>kyubi-dark</h3><table id="tok-dark"></table></div>
+    <div data-mode="light"><h3>kyubi-light</h3><table id="tok-light"></table></div>
+  </div>
+
+  <h3>Eight tails for accounts</h3>
+  <p>The fan has nine tails. The middle one is the fox's own, and it is the accent: focus, highlights, your own name. The other eight are the account colours, <code>account_1</code> to <code>account_8</code>, given out in registry order and spaced around the colour wheel so that neighbours differ most. Colour is never the only signal; the tag or label is always drawn beside it.</p>
+  <div class="tails" id="tails"></div>
+
+  <h2>Type</h2>
+  <p>Proposed: <b>Atkinson Hyperlegible Next</b> for the interface and <b>Atkinson Hyperlegible Mono</b> for keys, code and hint labels, both bundled so kyubi looks the same everywhere. The family was drawn for readers with low vision; its letters are built to be told apart (<i>Il1</i>, <i>O0</i>, <i>rn m</i>), which suits a client that is read in narrow panels for hours. Until it is bundled, these pages fall back to the system's interface font.</p>
+  <div class="stage type-sample">
+    <span>Panel title, 13 px bold</span><b style="font-size:13px">design-review</b>
+    <span>Body and messages, 13 px</span><span style="font-size:13px">Pushed the new tab bar. The focused group gets the 1 px accent frame.</span>
+    <span>Muted and meta, 12 px</span><span style="font-size:12px;color:var(--text-muted)">Ines: can you run the contrast script</span>
+    <span>Keys, mono 11 px</span><span><kbd style="font-size:11px">ctrl-w</kbd> <kbd style="font-size:11px">v</kbd></span>
+    <span>Empty state title, 20 px</span><b style="font-size:20px">No room open</b>
+  </div>
+
+  <h2>Principles</h2>
+  <div class="rules">
+    <div><b>Orange means focus or you.</b><p>The accent frames the focused tab group, underlines its active tab, marks the selected row's edge, fills highlight badges and draws the "New" line. Nothing decorative is orange.</p></div>
+    <div><b>Foxfire means you can go there.</b><p>Links and the keyboard selection are foxfire blue. Warm says "look", cool says "go".</p></div>
+    <div><b>The chrome is iron and stays out of the way.</b><p>Panels, docks and overlays are flat iron surfaces split by 1 px dividers. Overlays get one shadow; nothing else does.</p></div>
+    <div><b>Every account is named in words.</b><p>A marker is a colour stripe plus the tag or label. The composer says who you are sending as, in full, every time.</p></div>
+    <div><b>Small radii, square panels.</b><p>Panels and groups are square, so tiles meet cleanly. Controls take a 4 px radius and overlays 8 px.</p></div>
+    <div><b>Motion only answers a key.</b><p>The which-key timer drains; nothing else moves unless you pressed something. Reduced motion stops the timer's animation.</p></div>
+  </div>
+
+  <h2>Mockups</h2>
+  <p>Two screens from <a href="../ui-and-keyboard.md">ui-and-keyboard.md</a>, built only from these tokens. Each follows the system's mode and has its own switch; the workspace also shows which-key, the palette, the switcher and hint mode.</p>
+  <p><a href="mockups/workspace.html">Workspace: the classic preset, two accounts side by side</a><br>
+     <a href="mockups/accounts.html">A new window: start panel, account manager and Tor status</a></p>
+  <div class="frames">
+    <div class="frame"><iframe src="mockups/workspace.html?mode=light&amp;embed=1" title="Workspace, light" tabindex="-1"></iframe></div>
+    <div class="frame"><iframe src="mockups/workspace.html?mode=dark&amp;embed=1" title="Workspace, dark" tabindex="-1"></iframe></div>
+  </div>
+</main>
+
+<script>
+(function () {
+  const root = document.documentElement;
+  function setMode(m) {
+    if (m === "light" || m === "dark") root.dataset.mode = m; else delete root.dataset.mode;
+    document.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.pickMode === (m || "system"))));
+    // Page sections pinned to one mode keep it; the token tables recompute.
+    render();
+  }
+  document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.pickMode === "system" ? null : b.dataset.pickMode)));
+
+  const groups = {
+    Surfaces: ["background", "surface", "surface_raised", "overlay", "border", "divider"],
+    Text: ["text", "text_muted", "text_disabled", "link", "code_background"],
+    State: ["accent", "on_accent", "focus_ring", "selection", "hover", "danger", "warning", "success"],
+    Matrix: ["mention_highlight", "unread_badge", "highlight_badge", "own_message", "spoiler", "shield_warning", "shield_error"],
+    Accounts: ["account_1", "account_2", "account_3", "account_4", "account_5", "account_6", "account_7", "account_8"],
+    Hints: ["hint_label_background", "hint_label_text"],
+  };
+  const surfaces = ["background", "surface", "surface_raised", "overlay"];
+  const needs = {
+    accent: [3, surfaces], focus_ring: [3, surfaces], border: [3, surfaces],
+    on_accent: [4.5, ["accent", "highlight_badge"]], hint_label_text: [4.5, ["hint_label_background"]],
+    hint_label_background: [3, ["surface"]],
+  };
+  // The same pairs as the check recorded in design-language.md: text tokens on
+  // every surface and every row tint, and text also on the unread badge.
+  const tints = ["hover", "selection", "mention_highlight", "own_message", "code_background"];
+  for (const t of ["text", "text_muted", "link", "danger", "warning", "success"]) needs[t] = [4.5, surfaces.concat(tints)];
+  needs.text[1].push("unread_badge");
+  for (let i = 1; i <= 8; i++) needs["account_" + i] = [3, surfaces];
+
+  function lin(c) { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+  function lum(hex) { const n = parseInt(hex.slice(1), 16); return 0.2126 * lin(n >> 16) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255); }
+  function ratio(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+
+  function table(el) {
+    const cs = getComputedStyle(el.parentElement);
+    const v = (t) => cs.getPropertyValue("--" + t.replace(/_/g, "-")).trim().toUpperCase();
+    let html = "";
+    for (const [g, toks] of Object.entries(groups)) {
+      html += `<tr class="grp"><td colspan="4">${g}</td></tr>`;
+      for (const t of toks) {
+        let r = "";
+        if (needs[t]) {
+          const [need, on] = needs[t];
+          const low = Math.min(...on.map((s) => ratio(v(t), v(s))));
+          r = `<span class="ratio${low < need ? " fail" : ""}">${low.toFixed(2)} / ${need}</span>`;
+        }
+        html += `<tr><td><span class="chip" style="background:${v(t)}"></span></td><td><code>${t}</code></td><td class="val">${v(t)}</td><td>${r}</td></tr>`;
+      }
+    }
+    el.innerHTML = html;
+  }
+
+  function render() {
+    table(document.getElementById("tok-dark"));
+    table(document.getElementById("tok-light"));
+    const names = ["foxfire", "moss", "plum", "gold", "teal", "rose", "indigo", "rust"];
+    let t = "";
+    names.forEach((n, i) => {
+      if (i === 4) t += `<div class="tail"><i style="--c:var(--accent)"></i><b>accent</b>the fox's own</div>`;
+      t += `<div class="tail"><i style="--c:var(--account-${i + 1})"></i><b>account_${i + 1}</b>${n}</div>`;
+    });
+    document.getElementById("tails").innerHTML = t;
+  }
+
+  function fit() {
+    document.querySelectorAll(".frame").forEach((f) => { f.querySelector("iframe").style.transform = `scale(${f.clientWidth / 1440})`; });
+  }
+  addEventListener("resize", fit);
+  fit();
+  setMode(new URLSearchParams(location.search).get("mode"));
+})();
+</script>
+</body>
+</html>

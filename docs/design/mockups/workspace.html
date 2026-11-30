@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<!--
+SPDX-FileCopyrightText: 2026 The Kyubi contributors
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kyubi mockup: workspace</title>
+<link rel="icon" href="../brand/kyubi-icon-small.svg">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body data-state="none">
+
+<div class="mock-bar" aria-label="Mockup controls">
+  <span>Mockup: the <code>classic</code> preset with two accounts side by side. All names are synthetic.</span>
+  <span class="seg" role="group" aria-label="Appearance">
+    <button data-pick-mode="system">System</button><button data-pick-mode="light">Light</button><button data-pick-mode="dark">Dark</button>
+  </span>
+  <span class="seg" role="group" aria-label="Overlay">
+    <button data-pick-state="none">No overlay</button><button data-pick-state="which-key">Which-key</button><button data-pick-state="palette">Palette</button><button data-pick-state="switcher">Switcher</button><button data-pick-state="hints">Hint mode</button>
+  </span>
+  <a href="accounts.html">Accounts and Tor</a>
+  <a href="../index.html">Design language</a>
+</div>
+
+<div class="window">
+  <div class="titlebar">
+    <img src="../brand/kyubi-icon-small.svg" alt="">
+    <span class="title">Kyubi</span><span>profile default</span>
+    <span class="spacer"></span>
+    <span class="caption" aria-hidden="true"><span>&#x2013;</span><span>&#x25A1;</span><span>&#x2715;</span></span>
+  </div>
+
+  <div class="workspace">
+    <!-- Left dock: space list above room list -->
+    <div class="dock left">
+      <section class="group" style="flex: 0 0 auto">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Spaces</h2><span class="context">all accounts</span>
+          </div>
+          <div class="list">
+            <div class="entry compact selected has-hint"><span class="hint">aa</span><span class="av">&#x2217;</span><span class="name">All rooms</span><span class="meta"></span></div>
+            <div class="entry compact has-hint"><span class="hint">as</span><span class="av">S</span><span class="name">Studio</span><span class="meta"><span class="marker a1">WK</span></span></div>
+            <div class="entry compact has-hint"><span class="hint">ad</span><span class="av">R</span><span class="name">Rust community</span><span class="meta"><span class="marker a1">WK</span><span class="marker a2">HM</span></span></div>
+            <div class="entry compact has-hint"><span class="hint">af</span><span class="av">V</span><span class="name">Village</span><span class="meta"><span class="marker a2">HM</span></span></div>
+          </div>
+        </div>
+      </section>
+      <section class="group">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Rooms</h2><span class="context">all accounts</span>
+            <span class="spacer"></span>
+            <span class="chip">filtered by <b>Spaces</b></span><span class="chip">opens in <b>last centre group</b></span>
+          </div>
+          <div class="list">
+            <div class="section">Rooms</div>
+            <div class="entry unread open has-hint"><span class="hint">ag</span>
+              <span class="av">#</span><span class="name">design-review</span><span class="meta"><span class="marker a1">WK</span></span>
+              <span class="last">Ines: can you run the contrast script</span><span class="meta"><span class="badge hl">1</span></span>
+            </div>
+            <div class="entry unread cursor has-hint"><span class="hint">ah</span>
+              <span class="av">#</span><span class="name">release-train</span><span class="meta"><span class="marker a1">WK</span></span>
+              <span class="last">Tomas: rc2 is tagged</span><span class="meta"><span class="badge">7</span></span>
+            </div>
+            <div class="entry unread has-hint"><span class="hint">aj</span>
+              <span class="av">M</span><span class="name">Matrix Rust</span><span class="meta"><span class="marker a1">WK <span class="badge">3</span></span><span class="marker a2">HM <span class="badge">12</span></span></span>
+              <span class="last">Sliding sync notes from Thursday</span><span class="meta"></span>
+            </div>
+            <div class="entry unread open has-hint"><span class="hint">ak</span>
+              <span class="av">A</span><span class="name">Allotment group</span><span class="meta"><span class="marker a2">HM</span></span>
+              <span class="last">Jun: the broad beans are up</span><span class="meta"><span class="badge">3</span></span>
+            </div>
+            <div class="entry read has-hint"><span class="hint">al</span>
+              <span class="av">#</span><span class="name">infra-oncall</span><span class="meta"><span class="marker a1">WK</span></span>
+              <span class="last">Rotation for December posted</span><span class="meta"></span>
+            </div>
+            <div class="entry read has-hint"><span class="hint">sa</span>
+              <span class="av">C</span><span class="name">Climbing Tuesdays</span><span class="meta"><span class="marker a2">HM</span></span>
+              <span class="last">See you at seven</span><span class="meta"></span>
+            </div>
+            <div class="entry unread has-hint"><span class="hint">ss</span>
+              <span class="av">D</span><span class="name">Drop box</span><span class="meta"><span class="marker a3">T</span></span>
+              <span class="last">New file waiting</span><span class="meta"><span class="badge">1</span></span>
+            </div>
+            <div class="section">People</div>
+            <div class="entry unread has-hint"><span class="hint">sd</span>
+              <span class="av person">M</span><span class="name">Mira</span><span class="meta"><span class="marker a1">WK</span></span>
+              <span class="last">Lunch after the review?</span><span class="meta"><span class="badge hl">2</span></span>
+            </div>
+            <div class="entry read has-hint"><span class="hint">sf</span>
+              <span class="av person">J</span><span class="name">Jun</span><span class="meta"><span class="marker a2">HM</span></span>
+              <span class="last">You: thanks for the seedlings</span><span class="meta"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Centre: split, horizontal, 5000 / 5000 -->
+    <div class="centre">
+      <section class="group focused" aria-label="Centre group 1, focused">
+        <div class="tabs">
+          <div class="tab active has-hint"><span class="hint">sg</span><span class="marker a1">WK</span><span class="name">design-review</span></div>
+          <div class="tab preview has-hint"><span class="hint">sh</span><span class="marker a1">WK</span><span class="name">release-train</span><span class="tag">preview</span><span class="badge">7</span></div>
+          <span class="fill"></span>
+        </div>
+        <div class="panel">
+          <div class="panel-header">
+            <h2>design-review</h2><span class="context">in Studio, through</span><span class="marker a1">WK</span><span class="context">Work</span>
+            <span class="spacer"></span>
+            <span class="chip">threads open in <b>group 2</b></span>
+          </div>
+          <div class="timeline">
+            <div class="day">Today</div>
+            <div class="event has-hint"><span class="hint">sj</span>
+              <span class="av person">T</span>
+              <div><div class="head"><span class="who">Tomas</span><span class="when">09:12</span></div>
+              <div class="body"><p>Pushed the new tab bar. The focused group gets the 1 px accent frame; unfocused groups keep a plain active tab.</p>
+                <div class="reactions"><span class="reaction mine">&#x1F44D; 2</span><span class="reaction">&#x1F98A; 1</span></div></div></div>
+            </div>
+            <div class="event has-hint"><span class="hint">sk</span>
+              <span class="av person">M</span>
+              <div><div class="head"><span class="who">Mira</span><span class="when">09:14</span></div>
+              <div class="body"><div class="reply">Tomas: Pushed the new tab bar.</div>
+                <p>Can we check the frame against light mode? A 1 px line can vanish next to a highlighted row.</p>
+                <div class="thread-sum">4 replies, last from Ines</div></div></div>
+            </div>
+            <div class="new-line">New</div>
+            <div class="event mention selected has-hint"><span class="hint">sl</span>
+              <span class="av person">I</span>
+              <div><div class="head"><span class="who">Ines</span><span class="when">09:31</span></div>
+              <div class="body"><p><span class="pill me">river</span> can you run the contrast script before lunch? <code>just check</code> covers the built-in themes now.</p>
+                <pre>accent on background   4.17 : 1   needs 3 : 1
+text_muted on selection 5.48 : 1   needs 4.5 : 1</pre></div></div>
+            </div>
+            <div class="event own has-hint"><span class="hint">da</span>
+              <span class="av person">R</span>
+              <div><div class="head"><span class="who">river</span><span class="when">09:33</span></div>
+              <div class="body"><p>On it. Notes in <a>the theme section</a>; the spoiler colour still needs a look: <span class="spoiler">it is too close to the badge grey</span></p></div></div>
+            </div>
+          </div>
+          <div class="composer has-hint"><span class="hint">ds</span>
+            <div class="as">Sending as <span class="marker a1">WK</span><b>Work</b><span>@river:example.org</span></div>
+            <div class="field">Message design-review</div>
+          </div>
+        </div>
+        <div class="which-key" role="dialog" aria-label="Pending keys">
+          <div class="pending"><kbd>space</kbd><span>waiting for the next key</span><span class="timer"><i></i></span></div>
+          <div class="grid">
+            <span class="k"><kbd>o</kbd><span class="g">Open</span></span>
+            <span class="k"><kbd>d</kbd><span class="g">Docks</span></span>
+            <span class="k"><kbd>m</kbd><span class="g">Move to</span></span>
+            <span class="k"><kbd>l</kbd><span class="g">Links</span></span>
+            <span class="k"><kbd>w</kbd><span class="g">Layouts and windows</span></span>
+            <span class="k"><kbd>space</kbd><span>Quick switcher</span></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="group" aria-label="Centre group 2">
+        <div class="tabs">
+          <div class="tab has-hint"><span class="hint">df</span><span class="marker a1">WK</span><span class="name">Thread: tab bar</span></div>
+          <div class="tab active has-hint"><span class="hint">dg</span><span class="marker a2">HM</span><span class="name">Allotment group</span><span class="badge">3</span></div>
+          <span class="fill"></span>
+          <span class="chip incoming">target of <b>design-review</b> threads</span>
+        </div>
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Allotment group</h2><span class="context">in Village, through</span><span class="marker a2">HM</span><span class="context">Home</span>
+          </div>
+          <div class="timeline">
+            <div class="day">Yesterday</div>
+            <div class="event has-hint"><span class="hint">dh</span>
+              <span class="av person">J</span>
+              <div><div class="head"><span class="who">Jun</span><span class="when">18:40</span></div>
+              <div class="body"><p>Water rota for December is on the shed door. Plot 14 is still free if anyone wants it.</p></div></div>
+            </div>
+            <div class="notice">Kit changed the room topic.</div>
+            <div class="day">Today</div>
+            <div class="event has-hint"><span class="hint">dj</span>
+              <span class="av person">K</span>
+              <div><div class="head"><span class="who">Kit</span><span class="when">08:02</span><span class="shield">Unverified device</span></div>
+              <div class="body"><p>Frost tonight, cover the brassicas.</p></div></div>
+            </div>
+            <div class="new-line">New</div>
+            <div class="event has-hint"><span class="hint">dk</span>
+              <span class="av person">J</span>
+              <div><div class="head"><span class="who">Jun</span><span class="when">10:05</span></div>
+              <div class="body"><p>The broad beans are up! Photos in <a>the shared album</a>.</p>
+                <div class="reactions"><span class="reaction">&#x1F331; 4</span></div></div></div>
+            </div>
+            <div class="event cont">
+              <span class="av person">J</span>
+              <div class="body"><p>Also: who borrowed the long hose?</p></div>
+            </div>
+          </div>
+          <div class="composer has-hint"><span class="hint">dl</span>
+            <div class="as">Sending as <span class="marker a2">HM</span><b>Home</b><span>@riverbank:example.net</span></div>
+            <div class="field">Message Allotment group</div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div class="status">
+    <span class="mode">Timeline</span><span>design-review, event selected</span>
+    <span class="spacer"></span>
+    <span><span class="marker a1">WK</span> <span class="ok">synced</span></span>
+    <span><span class="marker a2">HM</span> <span class="ok">synced</span></span>
+    <span><span class="marker a3">T</span> <span class="warn">Tor bootstrapping 78%</span></span>
+    <span><kbd>ctrl-shift-p</kbd> palette</span>
+  </div>
+
+  <!-- Command palette: query "split", opened from the timeline -->
+  <div class="palette" role="dialog" aria-label="Command palette">
+    <div class="query"><span>split<span class="caret"></span></span><span class="spacer" style="flex:1"></span><span class="mode-tag">commands for Timeline</span></div>
+    <ul>
+      <li class="on"><span class="t"><mark>Split</mark> right</span><span class="grp">Window</span><kbd>ctrl-w</kbd><kbd>v</kbd></li>
+      <li><span class="t"><mark>Split</mark> below</span><span class="grp">Window</span><kbd>ctrl-w</kbd><kbd>s</kbd></li>
+      <li><span class="t"><mark>Split</mark> panel out to the right</span><span class="grp">Window</span><kbd>ctrl-w</kbd><kbd>shift-v</kbd></li>
+      <li><span class="t"><mark>Split</mark> panel out below</span><span class="grp">Window</span><kbd>ctrl-w</kbd><kbd>shift-s</kbd></li>
+      <li><span class="t">Open target in a new <mark>split</mark></span><span class="grp">Hints</span><kbd>shift-f</kbd></li>
+      <li class="off"><span class="t">Equalize <mark>split</mark>s</span><span class="why">only one split in this region</span></li>
+    </ul>
+    <div class="foot"><span><kbd>enter</kbd> run</span><span><kbd>tab</kbd> fill the query</span><span><kbd>alt-enter</kbd> edit the binding</span><span><kbd>escape</kbd> back to the timeline</span></div>
+  </div>
+
+  <!-- Quick switcher: query "al" -->
+  <div class="switcher" role="dialog" aria-label="Quick switcher">
+    <div class="query"><span>al<span class="caret"></span></span><span style="flex:1"></span><span class="mode-tag">rooms, spaces and open panels</span></div>
+    <ul>
+      <li class="on"><span class="av" style="width:22px;height:22px">A</span><span style="flex:1"><mark>Al</mark>lotment group</span><span class="marker a2">HM</span><span class="badge">3</span></li>
+      <li><span class="av" style="width:22px;height:22px">#</span><span style="flex:1">rele<mark>a</mark>se-tra<mark>i</mark>n</span><span class="marker a1">WK</span><span class="badge">7</span></li>
+      <li><span class="av" style="width:22px;height:22px">#</span><span style="flex:1">infr<mark>a</mark>-onc<mark>al</mark>l</span><span class="marker a1">WK</span></li>
+      <li><span class="av person" style="width:22px;height:22px">A</span><span style="flex:1"><mark>Al</mark>ex</span><span class="marker a3">T</span></li>
+    </ul>
+    <div class="foot"><span><kbd>enter</kbd> open</span><span><kbd>ctrl-enter</kbd> new group right</span><span><kbd>shift-enter</kbd> new group below</span><span>matching stays on this machine</span></div>
+  </div>
+</div>
+
+<script src="mockup.js"></script>
+</body>
+</html>

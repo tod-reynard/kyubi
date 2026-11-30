@@ -1,0 +1,154 @@
+/*
+ * SPDX-FileCopyrightText: 2026 The Kyubi contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Kyubi's colour tokens for kyubi-light and kyubi-dark (proposed), named as in
+ * docs/ui-and-keyboard.md#theme-files-and-tokens with dashes for underscores.
+ * docs/design-language.md holds the same values and their contrast ratios.
+ *
+ * A page follows the system's light or dark preference. An element with
+ * data-mode="light" or data-mode="dark" forces that mode for itself and
+ * everything inside it.
+ */
+
+:root {
+  /* Brand colours: the fox, the rust, the iron underneath. Not theme tokens;
+     the mascot, the icon and the logotype draw with these. */
+  --fox: #F5822F;
+  --fox-deep: #D9601A;
+  --rust: #9A3A16;
+  --rust-edge: #7A2C10;
+  --cream: #FFF1DE;
+  --soot: #2B1D18;
+  --foxfire: #72BDF2;
+  --iron: #171C21;
+
+  --font-ui: "Atkinson Hyperlegible Next", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono", "Cascadia Mono", "SF Mono", ui-monospace, monospace;
+  --radius-control: 4px;
+  --radius-overlay: 8px;
+  --shadow-overlay: 0 12px 32px rgb(0 0 0 / 0.28);
+}
+
+:root,
+[data-mode="light"] {
+  color-scheme: light;
+  --background: #E9EDF0;
+  --surface: #F8FAFB;
+  --surface-raised: #FFFFFF;
+  --overlay: #FFFFFF;
+  --border: #7B858F;
+  --divider: #D6DCE1;
+  --text: #1A1F25;
+  --text-muted: #535D68;
+  --text-disabled: #9AA3AD;
+  --link: #1A64A8;
+  --code-background: #EDF0F3;
+  --accent: #BF4D0C;
+  --on-accent: #FFFFFF;
+  --focus-ring: #BF4D0C;
+  --selection: #DCEAF8;
+  --hover: #EEF1F4;
+  --danger: #BF2537;
+  --warning: #855900;
+  --success: #276F3C;
+  --mention-highlight: #FFEEDB;
+  --unread-badge: #DCE1E6;
+  --highlight-badge: #BF4D0C;
+  --own-message: #F6F3EF;
+  --spoiler: #C5CCD3;
+  --shield-warning: #855900;
+  --shield-error: #BF2537;
+  --account-1: #1D6CB3;
+  --account-2: #2C7D41;
+  --account-3: #8746BF;
+  --account-4: #8F6600;
+  --account-5: #0E8077;
+  --account-6: #BE3377;
+  --account-7: #4A58D0;
+  --account-8: #B23F22;
+  --hint-label-background: #2A1C15;
+  --hint-label-text: #FFE6C2;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode="light"]) {
+    color-scheme: dark;
+    --background: #111519;
+    --surface: #171C21;
+    --surface-raised: #1E242A;
+    --overlay: #252C33;
+    --border: #6E7884;
+    --divider: #2A3239;
+    --text: #E8ECEF;
+    --text-muted: #9BA6B1;
+    --text-disabled: #5E6874;
+    --link: #72BDF2;
+    --code-background: #1B2127;
+    --accent: #F5822F;
+    --on-accent: #1C0E05;
+    --focus-ring: #FF9B52;
+    --selection: #22344A;
+    --hover: #222930;
+    --danger: #FF6F7C;
+    --warning: #EDB94A;
+    --success: #62C383;
+    --mention-highlight: #38261A;
+    --unread-badge: #3A434D;
+    --highlight-badge: #F5822F;
+    --own-message: #1D1F22;
+    --spoiler: #3B434C;
+    --shield-warning: #EDB94A;
+    --shield-error: #FF6F7C;
+    --account-1: #68B8F2;
+    --account-2: #6CC07E;
+    --account-3: #C28CF2;
+    --account-4: #E3B341;
+    --account-5: #3FC2B5;
+    --account-6: #F47FB0;
+    --account-7: #949FFF;
+    --account-8: #E8735A;
+    --hint-label-background: #FFE6C2;
+    --hint-label-text: #2A1A10;
+  }
+}
+
+[data-mode="dark"] {
+  color-scheme: dark;
+  --background: #111519;
+  --surface: #171C21;
+  --surface-raised: #1E242A;
+  --overlay: #252C33;
+  --border: #6E7884;
+  --divider: #2A3239;
+  --text: #E8ECEF;
+  --text-muted: #9BA6B1;
+  --text-disabled: #5E6874;
+  --link: #72BDF2;
+  --code-background: #1B2127;
+  --accent: #F5822F;
+  --on-accent: #1C0E05;
+  --focus-ring: #FF9B52;
+  --selection: #22344A;
+  --hover: #222930;
+  --danger: #FF6F7C;
+  --warning: #EDB94A;
+  --success: #62C383;
+  --mention-highlight: #38261A;
+  --unread-badge: #3A434D;
+  --highlight-badge: #F5822F;
+  --own-message: #1D1F22;
+  --spoiler: #3B434C;
+  --shield-warning: #EDB94A;
+  --shield-error: #FF6F7C;
+  --account-1: #68B8F2;
+  --account-2: #6CC07E;
+  --account-3: #C28CF2;
+  --account-4: #E3B341;
+  --account-5: #3FC2B5;
+  --account-6: #F47FB0;
+  --account-7: #949FFF;
+  --account-8: #E8735A;
+  --hint-label-background: #FFE6C2;
+  --hint-label-text: #2A1A10;
+}

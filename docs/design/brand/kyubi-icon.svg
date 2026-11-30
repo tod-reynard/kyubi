@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 The Kyubi contributors
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="t">
+<title id="t">Kyubi app icon: a fox's head in front of a fan of nine tails</title>
+<defs>
+<linearGradient id="tile" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="512">
+  <stop offset="0" stop-color="#232A31"/><stop offset="1" stop-color="#14181C"/>
+</linearGradient>
+<clipPath id="corner"><rect width="512" height="512" rx="116"/></clipPath>
+<path id="tail" d="M -7 0 C -34 -56 -60 -140 -46 -204 C -36 -246 -6 -268 34 -282 C 20 -262 36 -236 42 -206 C 54 -146 28 -58 7 0 Z"/>
+<clipPath id="tip"><rect x="-100" y="-320" width="200" height="104"/></clipPath>
+</defs>
+<g clip-path="url(#corner)">
+<rect width="512" height="512" fill="url(#tile)"/>
+<g transform="translate(256 352) rotate(-88) scale(0.84)"><use href="#tail" fill="#F5822F"/><use href="#tail" fill="#FFF1DE" clip-path="url(#tip)"/></g>
+<g transform="translate(256 352) rotate(88) scale(0.84)"><use href="#tail" fill="#F5822F"/><use href="#tail" fill="#FFF1DE" clip-path="url(#tip)"/></g>
+<g transform="translate(256 352) rotate(-66) scale(0.84)"><use href="#tail" fill="#D9601A"/><use href="#tail" fill="#FFF1DE" clip-path="url(#tip)"/></g>
+<g transform="translate(256 352) rotate(66) scale(0.84)"><use href="#tail" fill="#D9601A"/><use href="#tail" fill="#FFF1DE" clip-path="url(#tip)"/></g>
+<g transform="translate(256 352) rotate(-44) scale(0.84)"><use href="#tail" fill="#F5822F"/><use href="#tail" fill="#FFF1DE" clip-path="url(#tip)"/></g>
+<g transform="translate(256 352) rotate(44) scale(0.84)"><use href="#tail" fill="#F5822F"/><use href="#tail" fill="#FFF1DE" clip-path="url(#tip)"/></g>
+<g transform="translate(256 352) rotate(-22) scale(0.84)"><use href="#tail" fill="#D9601A"/><use href="#tail" fill="#FFF1DE" clip-path="url(#tip)"/></g>
+<g transform="translate(256 352) rotate(22) scale(0.84)"><use href="#tail" fill="#D9601A"/><use href="#tail" fill="#FFF1DE" clip-path="url(#tip)"/></g>
+<g transform="translate(256 352) rotate(0) scale(0.84)"><use href="#tail" fill="#F5822F"/><use href="#tail" fill="#FFF1DE" clip-path="url(#tip)"/></g>
+<g transform="translate(136 180) scale(0.6)">
+<path d="M 40 10 L 150 90 L 70 150 Z" fill="#1C2227" stroke="#1C2227" stroke-width="30" stroke-linejoin="round"/>
+<path d="M 360 10 L 250 90 L 330 150 Z" fill="#1C2227" stroke="#1C2227" stroke-width="30" stroke-linejoin="round"/>
+<path d="M 60 120 L 200 80 L 200 250 L 20 220 Z" fill="#1C2227" stroke="#1C2227" stroke-width="30" stroke-linejoin="round"/>
+<path d="M 340 120 L 200 80 L 200 250 L 380 220 Z" fill="#1C2227" stroke="#1C2227" stroke-width="30" stroke-linejoin="round"/>
+<path d="M 20 220 L 200 250 L 200 370 Z" fill="#1C2227" stroke="#1C2227" stroke-width="30" stroke-linejoin="round"/>
+<path d="M 380 220 L 200 250 L 200 370 Z" fill="#1C2227" stroke="#1C2227" stroke-width="30" stroke-linejoin="round"/>
+<path d="M 40 10 L 150 90 L 70 150 Z" fill="#F5822F"/>
+<path d="M 360 10 L 250 90 L 330 150 Z" fill="#D9601A"/>
+<path d="M 58 44 L 128 96 L 78 128 Z" fill="#2B1D18"/>
+<path d="M 342 44 L 272 96 L 322 128 Z" fill="#2B1D18"/>
+<path d="M 60 120 L 200 80 L 200 250 L 20 220 Z" fill="#F5822F"/>
+<path d="M 340 120 L 200 80 L 200 250 L 380 220 Z" fill="#D9601A"/>
+<path d="M 20 220 L 200 250 L 200 370 Z" fill="#FFF1DE"/>
+<path d="M 380 220 L 200 250 L 200 370 Z" fill="#F6E2CA"/>
+<path d="M 178 344 L 222 344 L 200 374 Z" fill="#2B1D18"/>
+<path d="M 92 186 L 160 196 L 150 212 Z" fill="#2B1D18"/>
+<path d="M 308 186 L 240 196 L 250 212 Z" fill="#2B1D18"/>
+</g>
+</g>
+<rect x="2" y="2" width="508" height="508" rx="114" fill="none" stroke="#3A434D" stroke-width="4"/>
+</svg>

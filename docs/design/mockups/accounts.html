@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<!--
+SPDX-FileCopyrightText: 2026 The Kyubi contributors
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kyubi mockup: start panel, accounts and Tor</title>
+<link rel="icon" href="../brand/kyubi-icon-small.svg">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body data-state="none">
+
+<div class="mock-bar" aria-label="Mockup controls">
+  <span>Mockup: a new window. The start panel fills the centre; the account manager and Tor status sit in the right dock. All names are synthetic.</span>
+  <span class="seg" role="group" aria-label="Appearance">
+    <button data-pick-mode="system">System</button><button data-pick-mode="light">Light</button><button data-pick-mode="dark">Dark</button>
+  </span>
+  <a href="workspace.html">Workspace</a>
+  <a href="../index.html">Design language</a>
+</div>
+
+<div class="window">
+  <div class="titlebar">
+    <img src="../brand/kyubi-icon-small.svg" alt="">
+    <span class="title">Kyubi</span><span>profile default</span>
+    <span class="spacer"></span>
+    <span class="caption" aria-hidden="true"><span>&#x2013;</span><span>&#x25A1;</span><span>&#x2715;</span></span>
+  </div>
+
+  <div class="workspace">
+    <div class="centre">
+      <section class="group" aria-label="Centre group 1">
+        <div class="tabs"><div class="tab active"><span class="name">Start</span></div><span class="fill"></span></div>
+        <div class="start">
+          <div class="inner">
+            <img src="../brand/kyubi-mascot.svg" alt="">
+            <h2>No room open</h2>
+            <p>Open a room from the switcher, or bring back the left dock with the room list.</p>
+            <div class="keys">
+              <span><kbd>ctrl-k</kbd></span><span>Quick switcher: rooms, spaces and open panels</span>
+              <span><kbd>space</kbd> <kbd>d</kbd> <kbd>h</kbd></span><span>Left dock</span>
+              <span><kbd>space</kbd> <kbd>w</kbd> <kbd>o</kbd></span><span>Open a layout</span>
+            </div>
+            <h3>Recent in this window</h3>
+            <div class="list" style="padding:0">
+              <div class="entry compact cursor"><span class="av">#</span><span class="name">design-review</span><span class="meta"><span class="marker a1">WK</span></span></div>
+              <div class="entry compact"><span class="av">A</span><span class="name">Allotment group</span><span class="meta"><span class="marker a2">HM</span></span></div>
+              <div class="entry compact"><span class="av person">M</span><span class="name">Mira</span><span class="meta"><span class="marker a1">WK</span></span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="dock right">
+      <section class="group focused" aria-label="Right dock, upper group, focused">
+        <div class="tabs"><div class="tab active"><span class="name">Accounts</span></div><span class="fill"></span></div>
+        <div class="panel">
+          <div class="panel-header"><h2>Accounts</h2><span class="context">4 on this machine</span><span class="spacer"></span><span class="btn primary">Add account</span></div>
+          <div class="rows">
+            <div class="row cursor">
+              <span><span class="marker a1">WK</span> <b>Work</b> <span class="sub">@river:example.org</span></span><span class="state ok">Verified session</span>
+              <span class="sub">Direct connection. Device name not sent.</span><span class="sub">order 1</span>
+            </div>
+            <div class="row">
+              <span><span class="marker a2">HM</span> <b>Home</b> <span class="sub">@riverbank:example.net</span></span><span class="state warn">Recovery not set up</span>
+              <span class="sub">Through your proxy, not anonymous.</span><span class="sub">order 2</span>
+            </div>
+            <div class="row">
+              <span><span class="marker a3">T</span> <b>Account 3</b> <span class="sub">signing in</span></span><span class="state warn">Connecting through Tor</span>
+              <span class="sub">Embedded Tor. Bootstrapping, 78%.</span><span class="sub">order 3</span>
+              <span class="bar"><i style="width:78%"></i></span>
+            </div>
+            <div class="row">
+              <span><span class="marker a4">AN</span> <b>Account 4</b> <span class="sub">offline</span></span><span class="state bad">Bridge unreachable</span>
+              <span class="sub">Tor with your bridges. Not connected.</span><span class="sub">order 4</span>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="group" aria-label="Right dock, lower group">
+        <div class="tabs"><div class="tab active"><span class="name">Tor status</span></div><span class="fill"></span></div>
+        <div class="panel">
+          <div class="panel-header"><h2>Tor status</h2><span class="context">accounts on Tor</span></div>
+          <div class="rows">
+            <div class="row">
+              <span><span class="marker a3">T</span> <b>Account 3</b></span><span class="state warn">78%</span>
+              <span class="sub">Loading relay descriptors</span><span></span>
+              <span class="bar"><i style="width:78%"></i></span>
+            </div>
+          </div>
+          <div class="callout">
+            <p style="margin:0 0 6px"><span class="marker a4">AN</span> <b>Account 4 cannot reach its bridge.</b></p>
+            <p style="margin:0 0 10px;color:var(--text-muted)">Kyubi does not fall back to another route. The account stays offline until a bridge answers.</p>
+            <span class="btn focus">Retry this bridge</span>
+            <span class="btn">Edit bridges</span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div class="status">
+    <span class="mode">Accounts</span><span>right dock</span>
+    <span class="spacer"></span>
+    <span><span class="marker a1">WK</span> <span class="ok">synced</span></span>
+    <span><span class="marker a2">HM</span> <span class="ok">synced</span></span>
+    <span><span class="marker a3">T</span> <span class="warn">Tor 78%</span></span>
+    <span><span class="marker a4">AN</span> <span class="bad">offline</span></span>
+  </div>
+</div>
+
+<script src="mockup.js"></script>
+</body>
+</html>

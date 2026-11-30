@@ -56,6 +56,31 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       M0 ran them by hand on 2026-11-29 (Q52). Done when `just audit`
       fails on an unexpected answer for each check in that table.
 
+## Design language
+
+- [ ] Draw the workspace with the proposed `kyubi-light` and
+      `kyubi-dark` tokens of
+      [design-language.md](docs/design-language.md#colour) (2026-11-30).
+      `crates/kyubi-ui/src/theme.rs` still holds M1's placeholder
+      blue-accented colours under its own eleven names. Done when its
+      tokens are the theme token names of
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#theme-files-and-tokens),
+      `on_accent` included, with these values; the group splits use
+      `divider` and the focused group's frame uses `accent`; and a test
+      runs the core's contrast check over both built-in themes.
+
+- [ ] Ship the marks with the app: the window and taskbar icon from
+      `docs/design/brand/kyubi-icon.svg` and `kyubi-icon-small.svg`
+      (rasterised per platform: `.ico` on Windows, `.icns` on macOS, PNG
+      sizes for Linux desktop files), and the mascot on the start panel.
+      The mascot uses Gaussian-blur filters and about 10,800 paths and
+      was only checked in Chrome, so render it with GPUI's SVG path
+      (resvg) first and simplify it if that is slow or wrong. Done when
+      a release build shows the icon in the title bar and taskbar on
+      Windows and the start panel draws the mascot as a bundled
+      resource, never fetched
+      ([Where the marks may appear](docs/design-language.md#where-the-marks-may-appear)).
+
 ## Verified core
 
 - [ ] Every other verified component, in
