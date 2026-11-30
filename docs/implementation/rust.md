@@ -544,6 +544,7 @@ crate root:
 | Crate | Root attributes | Why |
 |---|---|---|
 | `kyubi-core`, `kyubi-socks` | `#![forbid(unsafe_code)]`, `#![warn(missing_docs, clippy::missing_errors_doc)]` | No unsafe ever; the core's API is read by every shell crate |
+| `kyubi-core::layout` | `#![expect(clippy::semicolon_if_nothing_returned)]` on the module, and `#[expect(clippy::vec_init_then_push)]` on `util::one` | Unit functions that end in a `proof` block, and `vec!`, which the API-safety check rejects (verus.md, gotcha 9; M1, 2026-11-29) |
 | `kyubi-feature-api` | `#![warn(missing_docs, clippy::missing_errors_doc)]` | The contract every feature module implements |
 | `kyubi-net`, `kyubi-matrix`, `kyubi-settings` | `#![warn(clippy::expect_used, clippy::indexing_slicing)]` | They handle server and file input, where a panic is a remote crash |
 | `kyubi-settings`, `kyubi-feature-api` | `#![warn(clippy::iter_over_hash_type)]` | They generate schemas and registries, whose order must not vary between runs |

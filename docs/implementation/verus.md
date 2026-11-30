@@ -470,6 +470,23 @@ skill's own gotchas cover Verus in general.
 8. **The trusted module of the core is expected to stay empty.** A proof
    that seems to need an assumption there is first restructured; a real
    `std` gap goes in only with the user's review.
+9. **`-V check-api-safety` rejects calls to `vstd` functions that carry
+   a `requires`** in code a public function reaches (found by the M1
+   provers, 2026-11-29, at the pinned release): `vec[i]`, `Vec::set`,
+   `Vec::insert` and `Option::unwrap` fail with "safe API violation:
+   `requires` clause is nontrivial". Read through `as_slice()[i]`, and
+   write with `push`, `clear` and `core::mem::swap`, which pass. The `?`
+   operator and `vec!` fail it too; `kyubi-core::layout`'s `util::one`
+   builds a one-element `Vec` with `push` for that reason.10.
+   **`String == String` in exec code panics Verus** under the API-safety
+   check (`vir/src/safe_api.rs`, line 212, at the pinned release).
+   Compare the bytes and prove equality of the strings from equality of
+   their encodings with `vstd`'s `encode_utf8_decode_utf8`, as
+   `kyubi-core::dirs` does.
+10. **A second run can print no result.** `cargo verus verify` on
+    unchanged sources can be a cargo cache hit that prints no
+    `verification results` line. Touch a source file before reading a
+    result.
 
 ## Worked example: a change to `split`
 

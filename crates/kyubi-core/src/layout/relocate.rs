@@ -1,0 +1,1590 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `move` and `move_group` as whole steps on one arrangement (LT-5, LT-14,
+//! LT-33): a panel, or a tab group's panels as one new group, leaves its
+//! place and arrives at a destination in the same region or another. No
+//! panel is lost on the way, and every panel keeps its ID and facts.
+use super::arena::Arena;
+#[cfg(verus_only)]
+use super::model::*;
+use super::moves::is_start;
+#[cfg(verus_only)]
+use super::moves::*;
+#[cfg(verus_only)]
+use super::ops::*;
+#[cfg(verus_only)]
+use super::pick::*;
+#[cfg(verus_only)]
+use super::repair::*;
+#[cfg(verus_only)]
+use super::reshape::*;
+#[cfg(verus_only)]
+use super::tree::*;
+use super::util::get;
+#[cfg(verus_only)]
+use super::util::*;
+#[cfg(verus_only)]
+use super::*;
+use super::{
+    Axis, ContextKey, Dest, Direction, EditError, MAX_CHILDREN, MAX_DEPTH, MIN_WEIGHT, NodeId,
+    PanelAccounts, PanelFacts, PanelId, PanelRole, Region, Side,
+};
+use vstd::prelude::*;
+
+verus! {
+
+/// The axis and side of a direction: left and right lie along the
+/// horizontal axis, up and down along the vertical one.
+pub open spec fn dir_axis(d: Direction) -> (Axis, Side) {
+    match d {
+        Direction::Left => (Axis::Horizontal, Side::Before),
+        Direction::Right => (Axis::Horizontal, Side::After),
+        Direction::Up => (Axis::Vertical, Side::Before),
+        Direction::Down => (Axis::Vertical, Side::After),
+    }
+}
+
+/// A plan is one the arrangement can carry out for panel `p`.
+pub open spec fn plan_ok(m: LayoutModel, p: PanelId, plan: Plan) -> bool {
+    let g1 = m.info[p].group;
+    match plan {
+        Plan::Noop => true,
+        Plan::Into(g2, idx) => m.is_group(g2) && g2 != g1 && idx <= m.tabs(g2).len(),
+        Plan::Reorder(idx) => m.tabs(g1).len() >= 2 && idx < m.tabs(g1).len(),
+        Plan::Beside(g2, _, _) => m.is_group(g2) && !(g2 == g1 && m.tabs(g1).len() == 1),
+        Plan::NewDock(d) => d !is Centre && !m.roots.contains_key(d),
+    }
+}
+
+/// A plan puts the panel where `dest` says (LT-5).
+pub open spec fn plan_meets(m: LayoutModel, p: PanelId, dest: Dest, plan: Plan) -> bool {
+    let g1 = m.info[p].group;
+    match dest {
+        Dest::Into(g2, idx) => if g2 == g1 {
+            plan is Noop || plan == Plan::Reorder(idx)
+        } else {
+            plan == Plan::Into(g2, idx)
+        },
+        Dest::Beside(g2, dir) => plan is Noop || plan == Plan::Beside(
+            g2,
+            dir_axis(dir).0,
+            dir_axis(dir).1,
+        ),
+        Dest::Region(r) => match plan {
+            Plan::Noop => m.nodes[g1].region == r,
+            Plan::Into(g2, _) => m.nodes[g2].region == r,
+            Plan::Reorder(_) => false,
+            Plan::Beside(g2, _, _) => m.nodes[g2].region == r,
+            Plan::NewDock(d) => d == r,
+        },
+    }
+}
+
+/// The moved panel `p` is where the plan put it (LT-5, LT-14).
+pub open spec fn landed(m: LayoutModel, m2: LayoutModel, p: PanelId, plan: Plan) -> bool {
+    let h = m2.info[p].group;
+    match plan {
+        Plan::Noop => true,
+        Plan::Into(g2, _) => h == g2 && m2.nodes[h].region == m.nodes[g2].region,
+        Plan::Reorder(_) => h == m.info[p].group && m2.nodes[h].region == m.nodes[h].region,
+        Plan::Beside(g2, _, _) => h != g2 && m2.is_group(g2) && m2.tabs(h) == seq![p]
+            && m2.nodes[h].region == m.nodes[g2].region && m2.nodes[h].parent is Some
+            && m2.nodes[h].parent == m2.nodes[g2].parent,
+        Plan::NewDock(d) => m2.tabs(h) == seq![p] && m2.nodes[h].region == d
+            && m2.roots.contains_key(d) && m2.roots[d] == h,
+    }
+}
+
+/// What `move(p, dest)` does when it changes anything (LT-5, LT-14).
+///
+/// `p` keeps its ID and facts, loses its mark, and is in the destination's
+/// group and region, which is focused. Every other panel that remains
+/// keeps its facts and its group. The panel set is unchanged, except that
+/// one fresh start panel joins it when the move emptied the centre, and a
+/// start panel that `p` joined in its group is gone (WF-10).
+pub open spec fn move_post(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+) -> bool {
+    let g1 = m.info[p].group;
+    let h = m2.info[p].group;
+    &&& (start is Some <==> last_centre_panel(m, p))
+    &&& m2.info.contains_key(p)
+    &&& m2.info[p].facts == m.info[p].facts
+    &&& m2.info[p].opened_by is None
+    &&& m2.is_group(h)
+    &&& m2.tabs(h).contains(p)
+    &&& landed(m, m2, p, plan)
+    &&& facts_stay(m, m2)
+    &&& forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && m2.info.contains_key(q) && q != p ==> m2.info[q].group
+            == m.info[q].group
+    &&& forall|q: PanelId| #[trigger]
+        m2.info.contains_key(q) ==> m.info.contains_key(q) || Some(q) == start
+    &&& forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) ==> m2.info.contains_key(q) || (m.info[q].facts.role is Start
+            && m.info[q].group == h)
+    &&& (start matches Some(s) ==> s.spec_raw() == next && !m.info.contains_key(s)
+        && m2.info.contains_key(s) && m2.info[s].facts == start_facts(start_key) && m2.info[s].group
+        == g1)
+    &&& m2.focus == h
+    &&& m2.dock_size == m.dock_size
+}
+
+/// `m1` is `m` with panel `p` taken out of its group (LT-5): by itself
+/// when the group holds other panels, with a fresh start panel in its
+/// place when it was the centre's last panel, and with its group
+/// otherwise. No other panel changes.
+pub open spec fn taken_out(
+    m: LayoutModel,
+    m1: LayoutModel,
+    p: PanelId,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+    removed: Option<NodeId>,
+) -> bool {
+    let g1 = m.info[p].group;
+    &&& (start is Some <==> last_centre_panel(m, p))
+    &&& (start matches Some(s) ==> s.spec_raw() == next && !m.info.contains_key(s)
+        && m1.info.contains_key(s) && m1.info[s].facts == start_facts(start_key) && m1.info[s].group
+        == g1)
+    &&& !m1.info.contains_key(p)
+    &&& forall|x: PanelId| #[trigger]
+        m1.info.contains_key(x) ==> (m.info.contains_key(x) && m1.info[x].facts == m.info[x].facts
+            && m1.info[x].group == m.info[x].group) || Some(x) == start
+    &&& forall|x: PanelId| #[trigger] m.info.contains_key(x) && x != p ==> m1.info.contains_key(x)
+    &&& removed == (if empties_group(m, p) {
+        Some(g1)
+    } else {
+        None
+    })
+    &&& forall|x: NodeId| #[trigger]
+        m.is_group(x) && Some(x) != removed ==> m1.is_group(x) && m1.nodes[x].region
+            == m.nodes[x].region && (x != g1 ==> m1.tabs(x) == m.tabs(x))
+    &&& (removed is None && start is None ==> m1.tabs(g1) == m.tabs(g1).remove(
+        m.tabs(g1).index_of(p),
+    ))
+    &&& forall|d: Region| !m.roots.contains_key(d) ==> !(#[trigger] m1.roots.contains_key(d))
+    &&& m1.dock_size == m.dock_size
+    &&& m1.mru == m.mru
+    &&& m1.links == m.links
+}
+
+/// The plan can be carried out in `m1`, where the panel has already left
+/// its group `g1`.
+pub open spec fn plan_now(m1: LayoutModel, plan: Plan, g1: NodeId) -> bool {
+    match plan {
+        Plan::Noop => false,
+        Plan::Into(g2, idx) => m1.is_group(g2) && idx <= m1.tabs(g2).len(),
+        Plan::Reorder(idx) => m1.is_group(g1) && idx <= m1.tabs(g1).len() && m1.info[m1.tabs(
+            g1,
+        )[0]].facts.role !is Start,
+        Plan::Beside(g2, _, _) => m1.is_group(g2),
+        Plan::NewDock(d) => d !is Centre && !m1.roots.contains_key(d),
+    }
+}
+
+/// `m2` is `m1` with the absent panel `p` put where the plan says, in tab
+/// group `q`. A start panel that `p` joins in its group goes (WF-10); no
+/// other panel changes.
+pub open spec fn put_in_post(
+    m1: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    facts: PanelFacts,
+    plan: Plan,
+    g1: NodeId,
+    q: NodeId,
+) -> bool {
+    &&& m2.info.contains_key(p)
+    &&& m2.info[p] == (PanelInfoModel { facts, opened_by: None, group: q })
+    &&& m2.is_group(q)
+    &&& m2.tabs(q).contains(p)
+    &&& forall|x: PanelId| #[trigger]
+        m2.info.contains_key(x) && x != p ==> m1.info.contains_key(x) && m2.info[x] == m1.info[x]
+    &&& forall|x: PanelId| #[trigger]
+        m1.info.contains_key(x) ==> m2.info.contains_key(x) || (m1.info[x].facts.role is Start
+            && m1.info[x].group == q)
+    &&& match plan {
+        Plan::Noop => true,
+        Plan::Into(g2, _) => q == g2 && m2.nodes[q].region == m1.nodes[q].region,
+        Plan::Reorder(_) => q == g1 && m2.nodes[q].region == m1.nodes[q].region,
+        Plan::Beside(g2, _, _) => !m1.nodes.contains_key(q) && m2.is_group(g2) && m2.tabs(q)
+            == seq![p] && m2.nodes[q].region == m1.nodes[g2].region && m2.nodes[q].parent is Some
+            && m2.nodes[q].parent == m2.nodes[g2].parent,
+        Plan::NewDock(d) => !m1.nodes.contains_key(q) && m2.tabs(q) == seq![p] && m2.nodes[q].region
+            == d && m2.roots.contains_key(d) && m2.roots[d] == q,
+    }
+    &&& m2.dock_size == m1.dock_size
+    &&& m2.mru == m1.mru
+    &&& m2.links == m1.links
+}
+
+/// Where a moved group goes, once the destination is resolved.
+pub open spec fn group_plan_ok(m: LayoutModel, g: NodeId, plan: Plan) -> bool {
+    match plan {
+        Plan::Noop => true,
+        Plan::Beside(t, _, _) => m.is_group(t) && t != g,
+        Plan::NewDock(d) => d !is Centre && !m.roots.contains_key(d),
+        _ => false,
+    }
+}
+
+/// What `move_group(g, dest)` does when it changes anything (LT-33).
+///
+/// `g`'s panels are, in order and with the same active tab, the panels of
+/// one new tab group `h` at the destination, which is focused. Every panel
+/// keeps its ID and facts; the panel set is unchanged, except that one
+/// fresh start panel takes `g`'s place when `g` was the centre's only
+/// group. The target links that named `g` name `h`.
+pub open spec fn move_group_post(
+    m: LayoutModel,
+    m2: LayoutModel,
+    g: NodeId,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+) -> bool {
+    let h = m2.focus;
+    &&& m2.is_group(h)
+    &&& m2.tabs(h) == m.tabs(g)
+    &&& m2.nodes[h].kind->active == m.nodes[g].kind->active
+    &&& match plan {
+        Plan::Beside(t, _, _) => m2.nodes[h].region == m.nodes[t].region
+            && m2.nodes[h].parent is Some && m2.nodes[h].parent == m2.nodes[t].parent,
+        Plan::NewDock(d) => m2.nodes[h].region == d && m2.roots.contains_key(d) && m2.roots[d] == h,
+        _ => true,
+    }
+    &&& forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) ==> m2.info.contains_key(q) && m2.info[q].facts == m.info[q].facts
+            && m2.info[q].group == (if m.info[q].group == g {
+            h
+        } else {
+            m.info[q].group
+        })
+    &&& forall|q: PanelId| #[trigger]
+        m2.info.contains_key(q) ==> m.info.contains_key(q) || Some(q) == start
+    &&& (start is Some <==> m.nodes[g].parent is None && m.nodes[g].region is Centre)
+    &&& (start matches Some(s) ==> s.spec_raw() == next && !m.info.contains_key(s)
+        && m2.info.contains_key(s) && m2.info[s].facts == start_facts(start_key) && m2.info[s].group
+        == g)
+    &&& m2.links == repaired_links(m2, m.links, Some(g), Some(h), false)
+    &&& m2.dock_size == m.dock_size
+}
+
+/// `m1` is `m` with the panels of tab group `g` taken out (LT-33): `g` is
+/// removed, or, when it was the centre's only group, holds a fresh start
+/// panel. No other panel changes.
+pub open spec fn group_taken(
+    m: LayoutModel,
+    m1: LayoutModel,
+    g: NodeId,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+) -> bool {
+    &&& (start is Some <==> m.nodes[g].parent is None && m.nodes[g].region is Centre)
+    &&& (start matches Some(s) ==> s.spec_raw() == next && !m.info.contains_key(s)
+        && m1.info.contains_key(s) && m1.info[s].facts == start_facts(start_key) && m1.info[s].group
+        == g)
+    &&& forall|x: PanelId| #[trigger]
+        m1.info.contains_key(x) ==> (m.info.contains_key(x) && m.info[x].group != g && m1.info[x]
+            == m.info[x]) || Some(x) == start
+    &&& forall|x: PanelId| #[trigger]
+        m.info.contains_key(x) && m.info[x].group != g ==> m1.info.contains_key(x)
+    &&& forall|x: NodeId| #[trigger]
+        m.is_group(x) && x != g ==> m1.is_group(x) && m1.nodes[x].region == m.nodes[x].region
+    &&& forall|d: Region| !m.roots.contains_key(d) ==> !(#[trigger] m1.roots.contains_key(d))
+    &&& m1.dock_size == m.dock_size
+    &&& m1.mru == m.mru
+    &&& m1.links == m.links
+}
+
+/// `m3` is `m1` with the absent panels `tabs`, with their `facts`, put in
+/// as one new tab group `h` where the plan says, with tab `a` active.
+pub open spec fn group_put(
+    m1: LayoutModel,
+    m3: LayoutModel,
+    tabs: Seq<PanelId>,
+    facts: Seq<PanelFacts>,
+    a: nat,
+    plan: Plan,
+    h: NodeId,
+) -> bool {
+    &&& !m1.nodes.contains_key(h)
+    &&& m3.is_group(h)
+    &&& m3.tabs(h) == tabs
+    &&& m3.nodes[h].kind->active == a
+    &&& match plan {
+        Plan::Beside(t, _, _) => m3.nodes[h].region == m1.nodes[t].region
+            && m3.nodes[h].parent is Some && m3.nodes[h].parent == m3.nodes[t].parent,
+        Plan::NewDock(d) => m3.nodes[h].region == d && m3.roots.contains_key(d) && m3.roots[d] == h,
+        _ => true,
+    }
+    &&& m3.info.dom() == m1.info.dom().union(seq_set(tabs))
+    &&& forall|i: int|
+        0 <= i < tabs.len() ==> m3.info[#[trigger] tabs[i]] == (PanelInfoModel {
+            facts: facts[i],
+            opened_by: None,
+            group: h,
+        })
+    &&& forall|x: PanelId| #[trigger] m1.info.contains_key(x) ==> m3.info[x] == m1.info[x]
+    &&& m3.dock_size == m1.dock_size
+    &&& m3.mru == m1.mru
+    &&& m3.links == m1.links
+}
+
+/// One more panel when a start panel was made.
+pub open spec fn one_more(start: Option<PanelId>) -> nat {
+    if start is Some {
+        1
+    } else {
+        0
+    }
+}
+
+/// What a move returns to the public edit: the start panel it made, if
+/// any, and whether anything changed.
+pub(crate) struct MoveOut {
+    pub start: Option<PanelId>,
+    pub changed: bool,
+}
+
+/// What taking a panel out of its group leaves: the start panel made in its
+/// place, the group removed with it, and the group that the removed group's
+/// target links move to.
+type Taken = (Option<PanelId>, Option<NodeId>, Option<NodeId>);
+
+/// Where a moved panel goes, once the destination is resolved.
+#[derive(Clone, Copy)]
+pub enum Plan {
+    /// The destination is where the panel already is.
+    Noop,
+    /// A tab of another group, at this index.
+    Into(NodeId, usize),
+    /// Another tab index in its own group.
+    Reorder(usize),
+    /// A new group beside this one.
+    Beside(NodeId, Axis, Side),
+    /// The single group of this empty dock.
+    NewDock(Region),
+}
+
+/// The axis and side of a direction.
+pub(crate) fn dir_axis_exec(d: Direction) -> (r: (Axis, Side))
+    ensures
+        r == dir_axis(d),
+{
+    match d {
+        Direction::Left => (Axis::Horizontal, Side::Before),
+        Direction::Right => (Axis::Horizontal, Side::After),
+        Direction::Up => (Axis::Vertical, Side::Before),
+        Direction::Down => (Axis::Vertical, Side::After),
+    }
+}
+
+impl Arena {
+    /// Whether a new group can go beside `target` along `axis`: the checks
+    /// `add_group_beside` makes before it changes anything.
+    fn can_beside(&self, target: NodeId, axis: Axis) -> (r: bool)
+        requires
+            self@.core(),
+            self@.is_group(target),
+    {
+        proof {
+            self@.lemma_node(target);
+        }
+        match self.parent(target) {
+            Some(s) => {
+                if self.axis(s).same(axis) && self.child_count(s) < MAX_CHILDREN {
+                    let ch = self.children(s);
+                    let ws = self.weights(s);
+                    proof {
+                        self@.lemma_node(s);
+                    }
+                    match super::util::index_of_node(&ch, target) {
+                        Some(i) => get(&ws, i) / 2 >= MIN_WEIGHT,
+                        None => false,
+                    }
+                } else {
+                    self.depth(target) < MAX_DEPTH
+                }
+            },
+            None => self.depth(target) < MAX_DEPTH,
+        }
+    }
+
+    /// The most recent tab group of region `r` in the focus history, else
+    /// the region's first tab group; `r` has a tree.
+    fn region_group(&self, r: Region, root: NodeId) -> (q: NodeId)
+        requires
+            self@.core(),
+            self@.roots.contains_key(r),
+            self@.roots[r] == root,
+        ensures
+            self@.is_group(q),
+            self@.nodes[q].region == r,
+    {
+        proof {
+            self@.lemma_roots();
+        }
+        match self.mru_pick(Some(r), None, false) {
+            Some(x) => x,
+            None => self.edge_leaf(root, false),
+        }
+    }
+
+    /// Resolves the destination of `move(p, dest)` (LT-5).
+    fn plan_move(&self, p: PanelId, dest: Dest) -> (r: Result<Plan, EditError>)
+        requires
+            self.repr_ok(),
+            self@.wf(),
+            self@.info.contains_key(p),
+        ensures
+            r matches Ok(plan) ==> plan_ok(self@, p, plan) && plan_meets(self@, p, dest, plan),
+    {
+        let ghost m = self@;
+        proof {
+            m.lemma_panel(p);
+        }
+        let g1 = self.panel_group(p);
+        let len = self.tab_count(g1);
+        match dest {
+            Dest::Into(g2, idx) => {
+                match self.check_group(g2) {
+                    Ok(()) => {},
+                    Err(e) => {
+                        return Err(e);
+                    },
+                }
+                if g2.same(g1) {
+                    if idx >= len {
+                        Err(EditError::OutOfRange)
+                    } else if len == 1 {
+                        Ok(Plan::Noop)
+                    } else {
+                        Ok(Plan::Reorder(idx))
+                    }
+                } else if idx > self.tab_count(g2) {
+                    Err(EditError::OutOfRange)
+                } else {
+                    Ok(Plan::Into(g2, idx))
+                }
+            },
+            Dest::Beside(g2, dir) => {
+                match self.check_group(g2) {
+                    Ok(()) => {},
+                    Err(e) => {
+                        return Err(e);
+                    },
+                }
+                if g2.same(g1) && len == 1 {
+                    Ok(Plan::Noop)
+                } else {
+                    let (axis, side) = dir_axis_exec(dir);
+                    Ok(Plan::Beside(g2, axis, side))
+                }
+            },
+            Dest::Region(r) => {
+                let r1 = self.region(g1);
+                proof {
+                    m.lemma_roots();
+                }
+                match self.root(r) {
+                    None => {
+                        match r {
+                            Region::Centre => Ok(Plan::Noop),
+                            _ => Ok(Plan::NewDock(r)),
+                        }
+                    },
+                    Some(root) => {
+                        let target = self.region_group(r, root);
+                        let navigation = matches!(self.panel_facts(p).role, PanelRole::Navigation);
+                        // A navigation panel that comes from a dock goes
+                        // beside the centre group, on the edge nearest that
+                        // dock, so that it does not cover the conversation.
+                        let beside = match (r, r1) {
+                            (Region::Centre, Region::Left) => Some(
+                                (Axis::Horizontal, Side::Before),
+                            ),
+                            (Region::Centre, Region::Right) => Some(
+                                (Axis::Horizontal, Side::After),
+                            ),
+                            (Region::Centre, Region::Bottom) => Some((Axis::Vertical, Side::After)),
+                            _ => None,
+                        };
+                        match beside {
+                            Some((axis, side)) if navigation && self.can_beside(target, axis) => {
+                                return Ok(Plan::Beside(target, axis, side));
+                            },
+                            _ => {},
+                        }
+                        if target.same(g1) {
+                            Ok(Plan::Noop)
+                        } else {
+                            proof {
+                                m.lemma_node(target);
+                            }
+                            let count = self.tab_count(target);
+                            let act = self.active(target);
+                            let at = if act < count {
+                                act + 1
+                            } else {
+                                count
+                            };
+                            Ok(Plan::Into(target, at))
+                        }
+                    },
+                }
+            },
+        }
+    }
+
+    /// Takes panel `p` out of its group (LT-5): alone when the group holds
+    /// other panels, with a fresh start panel in its place when it was the
+    /// centre's last panel, and with its group otherwise. Returns the
+    /// start panel made, the group removed, and the group that the target
+    /// links of the removed group move to.
+    fn take_out(&mut self, p: PanelId, next_panel: u64, start_key: ContextKey) -> (r: Result<
+        Taken,
+        EditError,
+    >)
+        requires
+            old(self).repr_ok(),
+            old(self)@.wf(),
+            old(self)@.info.contains_key(p),
+            old(self)@.info[p].facts.role !is Start,
+            old(self)@.panels_below(next_panel as nat),
+        ensures
+            match r {
+                Ok(out) => {
+                    &&& final(self).repr_ok()
+                    &&& final(self)@.core()
+                    &&& taken_out(
+                        old(self)@,
+                        final(self)@,
+                        p,
+                        next_panel as nat,
+                        start_key,
+                        out.0,
+                        out.1,
+                    )
+                    &&& (out.0 is Some ==> next_panel < u64::MAX)
+                },
+                Err(e) => e is Exhausted,
+            },
+    {
+        let ghost m = self@;
+        proof {
+            m.lemma_panel(p);
+            m.lemma_roots();
+        }
+        let g1 = self.panel_group(p);
+        let single = self.tab_count(g1) == 1;
+        let last_centre = single && self.parent(g1).is_none()
+            && matches!(self.region(g1), Region::Centre);
+        proof {
+            let tabs = m.tabs(g1);
+            let x = choose|x: int| 0 <= x < tabs.len() && tabs[x] == p;
+            assert(tabs.index_of(p) == x);
+        }
+        if !single {
+            let _r = self.remove_panel(p);
+            proof {
+                assert(m.tabs(g1).index_of(p) == _r.1 as int);
+            }
+            Ok((None, None, None))
+        } else if last_centre {
+            if next_panel == u64::MAX {
+                return Err(EditError::Exhausted);
+            }
+            let s = PanelId { raw: next_panel };
+            let sf = PanelFacts {
+                context: start_key,
+                role: PanelRole::Start,
+                accounts: PanelAccounts::NoAccount,
+                per_room: false,
+            };
+            let _r = self.replace_panel(p, s, sf);
+            Ok((Some(s), None, None))
+        } else {
+            let heir = self.remove_group(g1);
+            let mut replacement: Option<NodeId> = None;
+            if let Some((h, before)) = heir {
+                replacement = Some(self.edge_leaf(h, before));
+            }
+            proof {
+                assert(m.tabs(g1) =~= seq![p]);
+                assert forall|x: PanelId| seq_set(m.tabs(g1)).contains(x) <==> x == p by {
+                    if m.tabs(g1).contains(x) {
+                        let k = choose|k: int| 0 <= k < m.tabs(g1).len() && m.tabs(g1)[k] == x;
+                        assert(k == 0);
+                    }
+                    assert(m.tabs(g1)[0] == p);
+                }
+                m.lemma_region_root(g1);
+            }
+            Ok((None, Some(g1), replacement))
+        }
+    }
+
+    /// Puts the absent panel `p` where the plan says (LT-5). `g1` is the
+    /// group it left, for a move within that group.
+    fn put_in(&mut self, p: PanelId, facts: PanelFacts, plan: Plan, g1: NodeId) -> (r: Result<
+        NodeId,
+        EditError,
+    >)
+        requires
+            old(self).repr_ok(),
+            old(self)@.core(),
+            !old(self)@.info.contains_key(p),
+            facts.role !is Start,
+            plan_now(old(self)@, plan, g1),
+        ensures
+            match r {
+                Ok(q) => final(self).repr_ok() && final(self)@.core() && put_in_post(
+                    old(self)@,
+                    final(self)@,
+                    p,
+                    facts,
+                    plan,
+                    g1,
+                    q,
+                ),
+                Err(e) => e is TooSmall || e is DepthLimit || e is Full,
+            },
+    {
+        let ghost m1 = self@;
+        match plan {
+            Plan::Into(g2, idx) => {
+                proof {
+                    m1.lemma_node(g2);
+                    m1.lemma_tab(g2, 0);
+                }
+                let first = get(&self.tabs(g2), 0);
+                if is_start(self.panel_facts(first).role) {
+                    let _r = self.replace_panel(first, p, facts);
+                    proof {
+                        assert(m1.tabs(g2) =~= seq![first]);
+                        assert(self@.tabs(g2)[0] == p);
+                    }
+                } else {
+                    self.add_panel(g2, idx, p, facts, idx);
+                    proof {
+                        lemma_insert_props(m1.tabs(g2), idx as int, p);
+                        assert(self@.tabs(g2)[idx as int] == p);
+                    }
+                }
+                Ok(g2)
+            },
+            Plan::Reorder(idx) => {
+                proof {
+                    m1.lemma_node(g1);
+                }
+                self.add_panel(g1, idx, p, facts, idx);
+                proof {
+                    lemma_insert_props(m1.tabs(g1), idx as int, p);
+                    assert(self@.tabs(g1)[idx as int] == p);
+                }
+                Ok(g1)
+            },
+            Plan::Beside(g2, axis, side) => {
+                match self.add_group_beside(g2, axis, side, p, facts) {
+                    Ok(h) => {
+                        proof {
+                            assert(seq![p][0] == p);
+                            assert(m1.is_group(g2));
+                        }
+                        Ok(h)
+                    },
+                    Err(e) => Err(e),
+                }
+            },
+            Plan::NewDock(d) => {
+                match self.new_dock_root(d, p, facts) {
+                    Ok(h) => {
+                        proof {
+                            assert(seq![p][0] == p);
+                        }
+                        Ok(h)
+                    },
+                    Err(e) => Err(e),
+                }
+            },
+            Plan::Noop => Err(EditError::Full),
+        }
+    }
+
+    /// `move`: takes panel `p` out of its group and puts it at `dest`
+    /// (LT-5, LT-14). The destination is resolved before the removal.
+    pub(crate) fn move_panel_op(
+        &mut self,
+        p: PanelId,
+        dest: Dest,
+        next_panel: u64,
+        start_key: ContextKey,
+    ) -> (r: Result<MoveOut, EditError>)
+        requires
+            old(self).repr_ok(),
+            old(self)@.wf(),
+            old(self)@.panels_below(next_panel as nat),
+        ensures
+            match r {
+                Ok(out) => {
+                    &&& old(self)@.info.contains_key(p)
+                    &&& old(self)@.info[p].facts.role !is Start
+                    &&& if out.changed {
+                        &&& final(self).repr_ok()
+                        &&& final(self)@.wf()
+                        &&& exists|plan: Plan|
+                            #![trigger plan_meets(old(self)@, p, dest, plan)]
+                            plan_meets(old(self)@, p, dest, plan) && !(plan is Noop) && move_post(
+                                old(self)@,
+                                final(self)@,
+                                p,
+                                plan,
+                                next_panel as nat,
+                                start_key,
+                                out.start,
+                            )
+                        &&& (out.start is Some ==> next_panel < u64::MAX)
+                        &&& final(self)@.panels_below(
+                            next_panel as nat + if out.start is Some {
+                                1nat
+                            } else {
+                                0nat
+                            },
+                        )
+                    } else {
+                        out.start is None && plan_meets(old(self)@, p, dest, Plan::Noop)
+                    }
+                },
+                Err(e) => (!old(self)@.info.contains_key(p) ==> e is Stale) && (old(
+                    self,
+                )@.info.contains_key(p) && old(self)@.info[p].facts.role is Start
+                    ==> e is StartPanel),
+            },
+    {
+        let ghost m = self@;
+        if !self.has_panel(p) {
+            return Err(EditError::Stale);
+        }
+        let facts = self.panel_facts(p);
+        if is_start(facts.role) {
+            return Err(EditError::StartPanel);
+        }
+        proof {
+            m.lemma_panel(p);
+        }
+        let g1 = self.panel_group(p);
+        let plan = match self.plan_move(p, dest) {
+            Ok(plan) => plan,
+            Err(e) => {
+                return Err(e);
+            },
+        };
+        if matches!(plan, Plan::Noop) {
+            return Ok(MoveOut { start: None, changed: false });
+        }
+        let (start, removed, replacement) = match self.take_out(p, next_panel, start_key) {
+            Ok(x) => x,
+            Err(e) => {
+                return Err(e);
+            },
+        };
+        let ghost m1 = self@;
+        proof {
+            lemma_plan_now(m, m1, p, plan, next_panel as nat, start_key, start, removed);
+        }
+        let q = match self.put_in(p, facts, plan, g1) {
+            Ok(q) => q,
+            Err(e) => {
+                return Err(e);
+            },
+        };
+        let ghost m2 = self@;
+        self.finish(q, removed, replacement, false);
+        proof {
+            lemma_move_post(
+                m,
+                m1,
+                m2,
+                self@,
+                p,
+                plan,
+                next_panel as nat,
+                start_key,
+                start,
+                removed,
+                q,
+            );
+            assert(plan_meets(m, p, dest, plan));
+        }
+        Ok(MoveOut { start, changed: true })
+    }
+
+    /// Resolves the destination of `move_group(g, dest)` (LT-33).
+    fn plan_group(&self, g: NodeId, dest: Dest) -> (r: Result<Plan, EditError>)
+        requires
+            self.repr_ok(),
+            self@.wf(),
+            self@.is_group(g),
+        ensures
+            r matches Ok(plan) ==> group_plan_ok(self@, g, plan),
+    {
+        match dest {
+            Dest::Into(_, _) => Err(EditError::Incompatible),
+            Dest::Beside(t, dir) => {
+                match self.check_group(t) {
+                    Ok(()) => {},
+                    Err(e) => {
+                        return Err(e);
+                    },
+                }
+                if t.same(g) {
+                    Ok(Plan::Noop)
+                } else {
+                    let (axis, side) = dir_axis_exec(dir);
+                    Ok(Plan::Beside(t, axis, side))
+                }
+            },
+            Dest::Region(r) => {
+                if self.region(g).same(r) {
+                    return Ok(Plan::Noop);
+                }
+                match self.root(r) {
+                    None => match r {
+                        Region::Centre => Ok(Plan::Noop),
+                        _ => Ok(Plan::NewDock(r)),
+                    },
+                    Some(root) => {
+                        let target = self.region_group(r, root);
+                        // A side dock stacks its groups; the centre and the
+                        // bottom dock put them side by side.
+                        let axis = match r {
+                            Region::Left | Region::Right => Axis::Vertical,
+                            _ => Axis::Horizontal,
+                        };
+                        Ok(Plan::Beside(target, axis, Side::After))
+                    },
+                }
+            },
+        }
+    }
+
+    /// Takes the panels of tab group `g` out (LT-33): `g` is removed, or,
+    /// when it is the centre's only group, keeps a fresh start panel.
+    fn take_group_out(
+        &mut self,
+        g: NodeId,
+        tabs: &Vec<PanelId>,
+        next_panel: u64,
+        start_key: ContextKey,
+    ) -> (r: Result<Option<PanelId>, EditError>)
+        requires
+            old(self).repr_ok(),
+            old(self)@.wf(),
+            old(self)@.is_group(g),
+            tabs@ == old(self)@.tabs(g),
+            start_of(old(self)@, g) is None,
+            old(self)@.panels_below(next_panel as nat),
+        ensures
+            match r {
+                Ok(start) => {
+                    &&& final(self).repr_ok()
+                    &&& final(self)@.core()
+                    &&& group_taken(
+                        old(self)@,
+                        final(self)@,
+                        g,
+                        next_panel as nat,
+                        start_key,
+                        start,
+                    )
+                    &&& (start is Some ==> next_panel < u64::MAX)
+                },
+                Err(e) => e is Exhausted,
+            },
+    {
+        let ghost m = self@;
+        proof {
+            m.lemma_node(g);
+            m.lemma_roots();
+            m.lemma_region_root(g);
+        }
+        let last_centre = self.parent(g).is_none() && matches!(self.region(g), Region::Centre);
+        if last_centre {
+            if next_panel == u64::MAX {
+                return Err(EditError::Exhausted);
+            }
+            let s = PanelId { raw: next_panel };
+            let sf = PanelFacts {
+                context: start_key,
+                role: PanelRole::Start,
+                accounts: PanelAccounts::NoAccount,
+                per_room: false,
+            };
+            let mut j: usize = tabs.len();
+            proof {
+                assert(tabs@.take(j as int) =~= tabs@);
+                assert forall|x: int| 0 <= x < tabs@.len() implies m.info.contains_key(
+                    #[trigger] tabs@[x],
+                ) && m.info[tabs@[x]].group == g by {
+                    m.lemma_tab(g, x);
+                }
+            }
+            while j > 1
+                invariant
+                    1 <= j <= tabs@.len(),
+                    self.repr_ok(),
+                    self@.core(),
+                    m.wf(),
+                    m.is_group(g),
+                    tabs@ == m.tabs(g),
+                    tabs@.no_duplicates(),
+                    self@.is_group(g),
+                    self@.tabs(g) == tabs@.take(j as int),
+                    self@.nodes[g].region == m.nodes[g].region,
+                    forall|x: int|
+                        0 <= x < j ==> self@.info.contains_key(#[trigger] tabs@[x])
+                            && self@.info[tabs@[x]].group == g,
+                    forall|x: int|
+                        j <= x < tabs@.len() ==> !self@.info.contains_key(#[trigger] tabs@[x]),
+                    forall|q: PanelId| #[trigger]
+                        self@.info.contains_key(q) ==> m.info.contains_key(q) && self@.info[q]
+                            == m.info[q],
+                    forall|q: PanelId| #[trigger]
+                        m.info.contains_key(q) && m.info[q].group != g ==> self@.info.contains_key(
+                            q,
+                        ),
+                    forall|x: NodeId| #[trigger]
+                        m.is_group(x) ==> self@.is_group(x) && self@.nodes[x].region
+                            == m.nodes[x].region,
+                    self@.roots == m.roots,
+                    self@.dock_size == m.dock_size,
+                    self@.links == m.links,
+                    self@.mru == m.mru,
+                decreases j,
+            {
+                let ghost before = self@;
+                proof {
+                    assert(tabs@.take(j as int)[j - 1] == tabs@[j - 1]);
+                }
+                let _r = self.remove_panel(get(tabs, j - 1));
+                proof {
+                    assert(before.tabs(g)[j - 1] == tabs@[j - 1]);
+                    before.lemma_node(g);
+                    assert(_r.1 == j - 1);
+                    assert(tabs@.take(j as int).remove(j - 1) =~= tabs@.take(j - 1));
+                }
+                j -= 1;
+            }
+            proof {
+                assert(self@.tabs(g) =~= seq![tabs@[0]]);
+            }
+            let _r = self.replace_panel(get(tabs, 0), s, sf);
+            proof {
+                assert forall|x: PanelId| #[trigger] self@.info.contains_key(x) implies (
+                m.info.contains_key(x) && m.info[x].group != g && self@.info[x] == m.info[x])
+                    || Some(x) == Some(s) by {
+                    if x != s {
+                        m.lemma_panel(x);
+                        if m.info[x].group == g {
+                            let k = choose|k: int| 0 <= k < tabs@.len() && tabs@[k] == x;
+                            assert(tabs@[k] == x);
+                        }
+                    }
+                }
+            }
+            Ok(Some(s))
+        } else {
+            let _heir = self.remove_group(g);
+            proof {
+                assert forall|x: PanelId| #[trigger] self@.info.contains_key(x) implies (
+                m.info.contains_key(x) && m.info[x].group != g && self@.info[x] == m.info[x]) by {
+                    m.lemma_panel(x);
+                    if m.info[x].group == g {
+                        assert(seq_set(m.tabs(g)).contains(x));
+                    }
+                }
+                assert forall|x: PanelId| #[trigger]
+                    m.info.contains_key(x) && m.info[x].group != g implies self@.info.contains_key(
+                    x,
+                ) by {
+                    if m.tabs(g).contains(x) {
+                        let k = choose|k: int| 0 <= k < m.tabs(g).len() && m.tabs(g)[k] == x;
+                        m.lemma_tab(g, k);
+                    }
+                }
+            }
+            Ok(None)
+        }
+    }
+
+    /// Puts the absent panels `tabs`, with their `facts`, in as one new tab
+    /// group where the plan says, with tab `a` active (LT-33).
+    fn put_group_in(
+        &mut self,
+        tabs: &Vec<PanelId>,
+        facts: &Vec<PanelFacts>,
+        a: usize,
+        plan: Plan,
+    ) -> (r: Result<NodeId, EditError>)
+        requires
+            old(self).repr_ok(),
+            old(self)@.core(),
+            tabs@.len() >= 1,
+            facts@.len() == tabs@.len(),
+            tabs@.no_duplicates(),
+            a < tabs@.len(),
+            forall|i: int|
+                0 <= i < tabs@.len() ==> !old(self)@.info.contains_key(#[trigger] tabs@[i])
+                    && facts@[i].role !is Start,
+            match plan {
+                Plan::Beside(t, _, _) => old(self)@.is_group(t),
+                Plan::NewDock(d) => d !is Centre && !old(self)@.roots.contains_key(d),
+                _ => false,
+            },
+        ensures
+            match r {
+                Ok(h) => final(self).repr_ok() && final(self)@.core() && group_put(
+                    old(self)@,
+                    final(self)@,
+                    tabs@,
+                    facts@,
+                    a as nat,
+                    plan,
+                    h,
+                ),
+                Err(e) => e is TooSmall || e is DepthLimit || e is Full,
+            },
+    {
+        let ghost m1 = self@;
+        proof {
+            assert forall|i: int| 0 <= i < tabs@.len() implies !m1.info.contains_key(
+                #[trigger] tabs@[i],
+            ) by {}
+            assert forall|i: int| 0 <= i < tabs@.len() implies (
+            #[trigger] facts@[i]).role !is Start by {
+                assert(!m1.info.contains_key(tabs@[i]));
+            }
+        }
+        let p0 = get(tabs, 0);
+        let f0 = get(facts, 0);
+        let h = match plan {
+            Plan::Beside(t, axis, side) => {
+                match self.add_group_beside(t, axis, side, p0, f0) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        return Err(e);
+                    },
+                }
+            },
+            Plan::NewDock(d) => {
+                match self.new_dock_root(d, p0, f0) {
+                    Ok(h) => h,
+                    Err(e) => {
+                        return Err(e);
+                    },
+                }
+            },
+            _ => {
+                return Err(EditError::Full);
+            },
+        };
+        let ghost m2 = self@;
+        proof {
+            assert(m2.tabs(h) =~= tabs@.take(1));
+            assert forall|x: PanelId| seq_set(tabs@.take(1)).contains(x) <==> x == p0 by {
+                if tabs@.take(1).contains(x) {
+                    let y = choose|y: int| 0 <= y < tabs@.take(1).len() && tabs@.take(1)[y] == x;
+                    assert(y == 0);
+                }
+                assert(tabs@.take(1)[0] == p0);
+            }
+            assert(m2.info.dom() =~= m1.info.dom().union(seq_set(tabs@.take(1))));
+            assert(m1 == old(self)@);
+            assert forall|i: int| 0 <= i < tabs@.len() implies !m1.info.contains_key(
+                #[trigger] tabs@[i],
+            ) && facts@[i].role !is Start by {}
+        }
+        let mut j: usize = 1;
+        while j < tabs.len()
+            invariant
+                1 <= j <= tabs@.len(),
+                self.repr_ok(),
+                self@.core(),
+                tabs@.no_duplicates(),
+                facts@.len() == tabs@.len(),
+                forall|i: int|
+                    0 <= i < tabs@.len() ==> !m1.info.contains_key(#[trigger] tabs@[i])
+                        && facts@[i].role !is Start,
+                self@.is_group(h),
+                self@.tabs(h) == tabs@.take(j as int),
+                self@.nodes[h].kind->active == 0,
+                self@.nodes[h].region == m2.nodes[h].region,
+                self@.nodes[h].parent == m2.nodes[h].parent,
+                self@.info.dom() == m1.info.dom().union(seq_set(tabs@.take(j as int))),
+                forall|x: int|
+                    0 <= x < j ==> self@.info[#[trigger] tabs@[x]] == (PanelInfoModel {
+                        facts: facts@[x],
+                        opened_by: None,
+                        group: h,
+                    }),
+                forall|q: PanelId| #[trigger]
+                    m1.info.contains_key(q) ==> self@.info[q] == m1.info[q],
+                forall|x: NodeId| #[trigger]
+                    m2.nodes.contains_key(x) && x != h ==> self@.nodes.contains_key(x)
+                        && self@.nodes[x] == m2.nodes[x],
+                self@.roots == m2.roots,
+                self@.dock_size == m2.dock_size,
+                self@.links == m2.links,
+                self@.mru == m2.mru,
+            decreases tabs@.len() - j,
+        {
+            let ghost before = self@;
+            proof {
+                lemma_push_contains(tabs@.take(j as int), tabs@[j as int]);
+                assert(tabs@.take(j as int + 1) =~= tabs@.take(j as int).push(tabs@[j as int]));
+                before.lemma_node(h);
+                assert(tabs@.take(j as int)[0] == tabs@[0]);
+                if tabs@.take(j as int).contains(tabs@[j as int]) {
+                    let x = choose|x: int|
+                        0 <= x < tabs@.take(j as int).len() && tabs@.take(j as int)[x]
+                            == tabs@[j as int];
+                    assert(tabs@[x] == tabs@[j as int]);
+                }
+                assert(!before.info.contains_key(tabs@[j as int])) by {
+                    assert(!before.info.dom().contains(tabs@[j as int]));
+                }
+                assert(before.info[tabs@[0]].facts == facts@[0]);
+            }
+            self.add_panel(h, j, get(tabs, j), get(facts, j), 0);
+            proof {
+                assert(tabs@.take(j as int).insert(j as int, tabs@[j as int]) =~= tabs@.take(
+                    j as int + 1,
+                ));
+                assert(self@.info.dom() =~= m1.info.dom().union(seq_set(tabs@.take(j as int + 1))));
+                assert forall|x: int| 0 <= x < j + 1 implies self@.info[#[trigger] tabs@[x]] == (
+                PanelInfoModel { facts: facts@[x], opened_by: None, group: h }) by {
+                    if x < j {
+                        assert(tabs@[x] != tabs@[j as int]);
+                    }
+                }
+            }
+            j += 1;
+        }
+        proof {
+            assert(tabs@.take(tabs@.len() as int) =~= tabs@);
+            self@.lemma_node(h);
+        }
+        self.activate(h, a);
+        proof {
+            match plan {
+                Plan::Beside(t, _, _) => {
+                    assert(m1.is_group(t));
+                    assert(m2.is_group(t));
+                    assert(t != h);
+                },
+                _ => {},
+            }
+        }
+        Ok(h)
+    }
+
+    /// `move_group`: moves every panel of `g`, in order and keeping its
+    /// active tab, as one new group at `dest` (LT-33).
+    pub(crate) fn move_group_op(
+        &mut self,
+        g: NodeId,
+        dest: Dest,
+        next_panel: u64,
+        start_key: ContextKey,
+    ) -> (r: Result<MoveOut, EditError>)
+        requires
+            old(self).repr_ok(),
+            old(self)@.wf(),
+            old(self)@.panels_below(next_panel as nat),
+        ensures
+            match r {
+                Ok(out) => {
+                    &&& old(self)@.is_group(g)
+                    &&& if out.changed {
+                        &&& final(self).repr_ok()
+                        &&& final(self)@.wf()
+                        &&& exists|plan: Plan|
+                            #![trigger group_plan_ok(old(self)@, g, plan)]
+                            group_plan_ok(old(self)@, g, plan) && !(plan is Noop)
+                                && move_group_post(
+                                old(self)@,
+                                final(self)@,
+                                g,
+                                plan,
+                                next_panel as nat,
+                                start_key,
+                                out.start,
+                            )
+                        &&& (out.start is Some ==> next_panel < u64::MAX)
+                        &&& final(self)@.panels_below(
+                            next_panel as nat + if out.start is Some {
+                                1nat
+                            } else {
+                                0nat
+                            },
+                        )
+                    } else {
+                        out.start is None
+                    }
+                },
+                Err(e) => (!old(self)@.is_group(g) ==> group_err(old(self)@, g, e)) && (old(
+                    self,
+                )@.is_group(g) && start_of(old(self)@, g) is Some ==> e is StartPanel),
+            },
+    {
+        let ghost m = self@;
+        match self.check_group(g) {
+            Ok(()) => {},
+            Err(e) => {
+                return Err(e);
+            },
+        }
+        proof {
+            m.lemma_node(g);
+            m.lemma_tab(g, 0);
+        }
+        let tabs = self.tabs(g);
+        if is_start(self.panel_facts(get(&tabs, 0)).role) {
+            return Err(EditError::StartPanel);
+        }
+        let plan = match self.plan_group(g, dest) {
+            Ok(plan) => plan,
+            Err(e) => {
+                return Err(e);
+            },
+        };
+        if matches!(plan, Plan::Noop) {
+            return Ok(MoveOut { start: None, changed: false });
+        }
+        let a = self.active(g);
+        // The facts of `g`'s panels, read before they leave.
+        let mut facts: Vec<PanelFacts> = Vec::new();
+        let mut k: usize = 0;
+        while k < tabs.len()
+            invariant
+                k <= tabs@.len(),
+                self@ == m,
+                self.repr_ok(),
+                m.core(),
+                m.is_group(g),
+                tabs@ == m.tabs(g),
+                facts@.len() == k,
+                forall|j: int|
+                    0 <= j < k ==> m.info.contains_key(#[trigger] tabs@[j]) && facts@[j]
+                        == m.info[tabs@[j]].facts && m.info[tabs@[j]].group == g,
+            decreases tabs@.len() - k,
+        {
+            proof {
+                m.lemma_tab(g, k as int);
+            }
+            facts.push(self.panel_facts(get(&tabs, k)));
+            k += 1;
+        }
+        let start = match self.take_group_out(g, &tabs, next_panel, start_key) {
+            Ok(start) => start,
+            Err(e) => {
+                return Err(e);
+            },
+        };
+        let ghost m1 = self@;
+        proof {
+            assert forall|i: int| 0 <= i < tabs@.len() implies !m1.info.contains_key(
+                #[trigger] tabs@[i],
+            ) && facts@[i].role !is Start by {
+                m.lemma_tab(g, i);
+                if m.info[tabs@[i]].facts.role is Start {
+                    assert(m.tabs(g).len() == 1);
+                }
+                if m1.info.contains_key(tabs@[i]) {
+                    assert(Some(tabs@[i]) == start);
+                }
+            }
+            match plan {
+                Plan::Beside(t, _, _) => {
+                    assert(m1.is_group(t));
+                },
+                Plan::NewDock(d) => {
+                    assert(!m1.roots.contains_key(d));
+                },
+                _ => {},
+            }
+        }
+        let h = match self.put_group_in(&tabs, &facts, a, plan) {
+            Ok(h) => h,
+            Err(e) => {
+                return Err(e);
+            },
+        };
+        let ghost m3 = self@;
+        self.finish(h, Some(g), Some(h), false);
+        proof {
+            lemma_move_group_post(
+                m,
+                m1,
+                m3,
+                self@,
+                g,
+                tabs@,
+                facts@,
+                plan,
+                next_panel as nat,
+                start_key,
+                start,
+                h,
+            );
+        }
+        Ok(MoveOut { start, changed: true })
+    }
+}
+
+/// A plan that was sound before panel `p` left its group can still be
+/// carried out afterwards.
+proof fn lemma_plan_now(
+    m: LayoutModel,
+    m1: LayoutModel,
+    p: PanelId,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+    removed: Option<NodeId>,
+)
+    requires
+        m.wf(),
+        m1.core(),
+        m.info.contains_key(p),
+        m.info[p].facts.role !is Start,
+        plan_ok(m, p, plan),
+        !(plan is Noop),
+        taken_out(m, m1, p, next, start_key, start, removed),
+    ensures
+        plan_now(m1, plan, m.info[p].group),
+{
+    let g1 = m.info[p].group;
+    m.lemma_panel(p);
+    match plan {
+        Plan::Into(g2, idx) => {
+            assert(m.is_group(g2));
+        },
+        Plan::Reorder(idx) => {
+            assert(m.is_group(g1));
+            assert(m1.is_group(g1));
+            let i = m.tabs(g1).index_of(p);
+            let x = choose|x: int| 0 <= x < m.tabs(g1).len() && m.tabs(g1)[x] == p;
+            assert(i == x);
+            lemma_remove_props(m.tabs(g1), i);
+            m1.lemma_tab(g1, 0);
+            let y = m1.tabs(g1)[0];
+            assert(m.tabs(g1).contains(y));
+            let k = choose|k: int| 0 <= k < m.tabs(g1).len() && m.tabs(g1)[k] == y;
+            m.lemma_tab(g1, k);
+        },
+        Plan::Beside(g2, _, _) => {
+            assert(m.is_group(g2));
+        },
+        Plan::NewDock(d) => {
+            assert(!m1.roots.contains_key(d));
+        },
+        Plan::Noop => {},
+    }
+}
+
+/// The account of `move` from its steps: `m1` after `p` left its group,
+/// `m2` after it arrived in `q`, `m3` after repair.
+proof fn lemma_move_post(
+    m: LayoutModel,
+    m1: LayoutModel,
+    m2: LayoutModel,
+    m3: LayoutModel,
+    p: PanelId,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+    removed: Option<NodeId>,
+    q: NodeId,
+)
+    requires
+        m.wf(),
+        m.panels_below(next),
+        m.info.contains_key(p),
+        m.info[p].facts.role !is Start,
+        plan_ok(m, p, plan),
+        !(plan is Noop),
+        taken_out(m, m1, p, next, start_key, start, removed),
+        put_in_post(m1, m2, p, m.info[p].facts, plan, m.info[p].group, q),
+        m3.nodes == m2.nodes,
+        m3.roots == m2.roots,
+        m3.dock_size == m2.dock_size,
+        info_kept(m2, m3),
+        m3.focus == q,
+    ensures
+        move_post(m, m3, p, plan, next, start_key, start),
+        m3.panels_below(next + one_more(start)),
+{
+    let g1 = m.info[p].group;
+    m.lemma_panel(p);
+    assert(m3.info.dom() =~= m2.info.dom());
+    assert(m3.info.contains_key(p));
+    assert forall|x: PanelId| #[trigger] m3.info.contains_key(x) implies m.info.contains_key(x)
+        || Some(x) == start by {
+        assert(m2.info.dom().contains(x));
+        if x != p {
+            assert(m1.info.contains_key(x));
+        }
+    }
+    assert forall|x: PanelId| #[trigger] m.info.contains_key(x) implies m3.info.contains_key(x) || (
+    m.info[x].facts.role is Start && m.info[x].group == m3.info[p].group) by {
+        if x != p {
+            assert(m1.info.contains_key(x));
+            if m2.info.contains_key(x) {
+                assert(m3.info.dom().contains(x));
+            }
+        }
+    }
+    assert(facts_stay(m, m3)) by {
+        assert forall|x: PanelId| #[trigger]
+            m.info.contains_key(x) && m3.info.contains_key(x) implies m3.info[x].facts
+            == m.info[x].facts by {
+            assert(m2.info.dom().contains(x));
+            if x != p {
+                assert(m1.info.contains_key(x));
+            }
+        }
+    }
+    assert forall|x: PanelId| #[trigger]
+        m.info.contains_key(x) && m3.info.contains_key(x) && x != p implies m3.info[x].group
+        == m.info[x].group by {
+        assert(m2.info.dom().contains(x));
+        assert(m1.info.contains_key(x));
+    }
+    if start is Some {
+        let s = start.unwrap();
+        assert(m1.info.contains_key(s));
+        assert(m.is_group(g1));
+        assert(m1.is_group(g1));
+        assert(m1.nodes.contains_key(g1));
+        assert(m2.info.contains_key(s));
+        assert(m3.info.dom().contains(s));
+    }
+    match plan {
+        Plan::Beside(g2, _, _) => {
+            assert(m.is_group(g2));
+        },
+        _ => {},
+    }
+    assert forall|x: PanelId| #[trigger] m3.info.contains_key(x) implies (x.spec_raw() as nat)
+        < next + one_more(start) by {
+        if m.info.contains_key(x) {
+        } else {
+            assert(Some(x) == start);
+        }
+    }
+}
+
+/// The account of `move_group` from its steps: `m1` after `g`'s panels
+/// left, `m3` after they arrived as the new group `h`, `m4` after repair.
+proof fn lemma_move_group_post(
+    m: LayoutModel,
+    m1: LayoutModel,
+    m3: LayoutModel,
+    m4: LayoutModel,
+    g: NodeId,
+    tabs: Seq<PanelId>,
+    facts: Seq<PanelFacts>,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+    h: NodeId,
+)
+    requires
+        m.wf(),
+        m.panels_below(next),
+        m.is_group(g),
+        tabs == m.tabs(g),
+        facts.len() == tabs.len(),
+        forall|i: int|
+            0 <= i < tabs.len() ==> m.info.contains_key(#[trigger] tabs[i]) && facts[i]
+                == m.info[tabs[i]].facts && m.info[tabs[i]].group == g,
+        group_plan_ok(m, g, plan),
+        !(plan is Noop),
+        group_taken(m, m1, g, next, start_key, start),
+        group_put(m1, m3, tabs, facts, m.nodes[g].kind->active, plan, h),
+        m4.nodes == m3.nodes,
+        m4.roots == m3.roots,
+        m4.dock_size == m3.dock_size,
+        info_kept(m3, m4),
+        m4.links == repaired_links(m4, m3.links, Some(g), Some(h), false),
+        m4.focus == h,
+    ensures
+        move_group_post(m, m4, g, plan, next, start_key, start),
+        m4.panels_below(next + one_more(start)),
+{
+    assert(m4.info.dom() =~= m3.info.dom());
+    assert forall|q: PanelId| #[trigger] m.info.contains_key(q) implies m4.info.contains_key(q)
+        && m4.info[q].facts == m.info[q].facts && m4.info[q].group == (if m.info[q].group == g {
+        h
+    } else {
+        m.info[q].group
+    }) by {
+        m.lemma_panel(q);
+        if m.info[q].group == g {
+            let i = choose|i: int| 0 <= i < tabs.len() && tabs[i] == q;
+            assert(tabs[i] == q);
+            assert(seq_set(tabs).contains(q));
+            assert(m3.info.dom().contains(q));
+        } else {
+            assert(m1.info.contains_key(q));
+            assert(m3.info.dom().contains(q));
+        }
+        assert(m4.info.dom().contains(q));
+    }
+    assert forall|q: PanelId| #[trigger] m4.info.contains_key(q) implies m.info.contains_key(q)
+        || Some(q) == start by {
+        assert(m3.info.dom().contains(q));
+        if seq_set(tabs).contains(q) {
+            let i = choose|i: int| 0 <= i < tabs.len() && tabs[i] == q;
+        } else {
+            assert(m1.info.contains_key(q));
+        }
+    }
+    if start is Some {
+        let s = start.unwrap();
+        assert(m1.info.contains_key(s));
+        assert(m3.info.dom().contains(s));
+        assert(m4.info.dom().contains(s));
+        assert(m3.info[s] == m1.info[s]);
+    }
+    match plan {
+        Plan::Beside(t, _, _) => {
+            assert(m.is_group(t));
+        },
+        _ => {},
+    }
+    assert forall|x: PanelId| #[trigger] m4.info.contains_key(x) implies (x.spec_raw() as nat)
+        < next + one_more(start) by {
+        if m.info.contains_key(x) {
+        } else {
+            assert(Some(x) == start);
+        }
+    }
+}
+
+} // verus!

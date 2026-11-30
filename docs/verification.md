@@ -80,7 +80,7 @@ are listed there. Every attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-37 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-42 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-share policy | `kyubi-core::key_share` | KS-0 to KS-16 (KS-6 retired) | Keys move only between registered, joined, opted-in accounts, only `shared_history` sessions of the permit's room; the opt-in and memberships are rechecked before the import, and the import is checked against the export ([D12](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-11 | Accepted exactly when the spec grammar holds; round-trip |
@@ -1670,6 +1670,36 @@ The properties:
   except that when `m`'s focused panel has `per_room` and its key is not
   in the result, the panel is in the result's first centre group in
   `reading_order`, replacing a start panel there.
+
+**Keyboard edits** (added 2026-11-29 for M1). The default keymap's
+`TabGroup` table names five edits that the list above implies but does
+not state. Each is a core edit rather than view code (D15), with these
+properties:
+
+- LT-38. Previous group. `previous_group(g)` returns the first group of
+  `g`'s region in `mru` other than `g`, else the group before `g` in
+  `reading_order`, else the one after it, and fails with `Alone` when
+  `g` is its region's only group. `merge_previous(g)` (`ctrl-w m`) is
+  `merge(g, previous_group(g))` and `focus_previous()` (`ctrl-w p`) is
+  `focus(previous_group(focus))`.
+- LT-39. Cycling. `focus_cycle(forward)` (`ctrl-w w`, `ctrl-w shift-w`)
+  focuses the group after (or before) the focused one in its region's
+  `reading_order`, wrapping at the ends, and leaves the layout unchanged
+  when the region has one group. It never selects a group in another
+  region (LT-15).
+- LT-40. Tabs. `activate_relative(g, forward)` (`ctrl-tab`, `g t`) makes
+  the tab after (or before) the active one active, wrapping, and changes
+  nothing else.
+- LT-41. Directional resize. `resize_toward(g, dir, step)` (`ctrl-w <`,
+  `>`, `-`, `+`) resizes the nearest ancestor split of `g` on `dir`'s
+  axis by `step`, toward `dir`, as LT-7 does. In a side dock with no
+  such split, a horizontal step resizes the dock by 2 em instead, and in
+  the bottom dock a vertical step by one line, as LT-23 does; otherwise
+  it fails with `NoSplit`.
+- LT-42. Dock toggles. `toggle_dock(d)` sets `d`'s visibility to `Shown`
+  when it is `Hidden` and to `Hidden` otherwise, and
+  `toggle_dock_auto_hide(d)` sets `AutoHide` when it is not `AutoHide`
+  and `Shown` when it is; both behave as `set_dock_visibility` (LT-23).
 
 *Unchecked sketch* of one edit's contract:
 

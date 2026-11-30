@@ -1,0 +1,1310 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The public edits of the workspace (LT-1 to LT-8, LT-14, LT-15, LT-21 to
+//! LT-23, LT-26, LT-33). Each runs on a copy of the current arrangement
+//! and installs the result, so an edit that fails leaves the workspace as
+//! it was (LT-2), and an edit that changes a tree, the panel set, a dock's
+//! visibility or the links pushes the arrangement it replaced onto the
+//! undo stack (LT-36).
+#[cfg(verus_only)]
+use super::focus::*;
+#[cfg(verus_only)]
+use super::geometry::*;
+#[cfg(verus_only)]
+use super::local::*;
+#[cfg(verus_only)]
+use super::model::*;
+#[cfg(verus_only)]
+use super::moves::*;
+#[cfg(verus_only)]
+use super::ops::*;
+#[cfg(verus_only)]
+use super::relocate::*;
+#[cfg(verus_only)]
+use super::repair::*;
+#[cfg(verus_only)]
+use super::reshape::*;
+#[cfg(verus_only)]
+use super::*;
+use super::{
+    Axis, ClosedPanel, Dest, Direction, EditError, Layout, NodeId, PanelFacts, PanelId, Region,
+    Side, Visibility,
+};
+use vstd::prelude::*;
+
+verus! {
+
+/// The workspace after an edit that changed a tree, the panel set, a dock's
+/// visibility or the links installed the arrangement `now` (LT-36): the
+/// arrangement it replaced is pushed onto the undo stack, the redo stack is
+/// emptied, the panel counter moves past the `new_panels` it allocated
+/// (WF-9), and the panels it closed are recorded (LT-4).
+pub open spec fn pushed(
+    w: WorkspaceModel,
+    now: LayoutModel,
+    new_panels: nat,
+    closed: Seq<ClosedPanel>,
+) -> WorkspaceModel {
+    WorkspaceModel {
+        now,
+        undo: push_bounded(w.undo, w.now),
+        redo: Seq::empty(),
+        next_panel: w.next_panel + new_panels,
+        closed: closed_all(w.closed, closed),
+        resize_run: None,
+        ..w
+    }
+}
+
+/// The workspace after an edit that pushes nothing (a focus move,
+/// `activate`, `toggle_zoom`, a dock resize) installed the arrangement
+/// `now` (LT-36).
+pub open spec fn replaced(w: WorkspaceModel, now: LayoutModel) -> WorkspaceModel {
+    WorkspaceModel { now, resize_run: None, ..w }
+}
+
+/// The workspace after `resize` of `split` installed the arrangement `now`
+/// (LT-36): consecutive resizes of one split share one undo entry, the
+/// arrangement before the first of them.
+pub open spec fn resized(w: WorkspaceModel, now: LayoutModel, split: NodeId) -> WorkspaceModel {
+    WorkspaceModel {
+        now,
+        undo: if w.resize_run == Some(split) {
+            w.undo
+        } else {
+            push_bounded(w.undo, w.now)
+        },
+        redo: Seq::empty(),
+        resize_run: Some(split),
+        ..w
+    }
+}
+
+/// The histories after an edit that closed several panels (LT-36): as
+/// [`pushed`], with the panel counter at `next` and the closed panels
+/// `closed` recorded.
+pub open spec fn pushed_many(
+    w: WorkspaceModel,
+    now: LayoutModel,
+    next: nat,
+    closed: Seq<ClosedPanel>,
+) -> WorkspaceModel {
+    WorkspaceModel {
+        now,
+        undo: push_bounded(w.undo, w.now),
+        redo: Seq::empty(),
+        next_panel: next,
+        closed: closed_all(w.closed, closed),
+        resize_run: None,
+        ..w
+    }
+}
+
+/// An optional closed-list entry as a sequence.
+pub open spec fn entry_seq(e: Option<ClosedPanel>) -> Seq<ClosedPanel> {
+    match e {
+        Some(x) => seq![x],
+        None => Seq::empty(),
+    }
+}
+
+/// One new panel when a start panel was made, none otherwise.
+pub open spec fn one_if(start: Option<PanelId>) -> nat {
+    if start is Some {
+        1
+    } else {
+        0
+    }
+}
+
+impl Layout {
+    /// Puts a new tab group holding a new panel with `facts` before or
+    /// after `group` along `axis`, in `group`'s region, and focuses it
+    /// (LT-3). Returns the new panel.
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when `group` is not a live tab group
+    /// (LT-10), `StartPanel` when `facts` are a start panel's, `Exhausted`
+    /// when the panel counter is spent, `TooSmall` when half of `group`'s
+    /// weight is below the minimum, `DepthLimit` when the new split would
+    /// be too deep, and `Full` when the arena cannot hold another node.
+    /// The workspace is unchanged (LT-2).
+    pub fn split(&mut self, group: NodeId, axis: Axis, side: Side, facts: PanelFacts) -> (r: Result<
+        PanelId,
+        EditError,
+    >)
+        ensures
+            match r {
+                Ok(p) => old(self)@.now.is_group(group) && split_post(
+                    old(self)@.now,
+                    final(self)@.now,
+                    group,
+                    p,
+                    facts,
+                    old(self)@.next_panel,
+                ) && final(self)@ == pushed(old(self)@, final(self)@.now, 1, Seq::empty()),
+                Err(e) => final(self)@ == old(self)@ && split_err(
+                    old(self)@.now,
+                    group,
+                    facts,
+                    old(self)@.next_panel,
+                    e,
+                ),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut a = self.arena.dup();
+        let np = self.next_panel;
+        match a.split_op(group, axis, side, facts, np) {
+            Err(e) => Err(e),
+            Ok(p) => {
+                let closed: Vec<ClosedPanel> = Vec::new();
+                self.commit(a, np + 1, true, true, None, &closed);
+                Ok(p)
+            },
+        }
+    }
+
+    /// Moves panel `p` out of its group into a new group beside it, and
+    /// focuses that group (LT-26). Returns the new group.
+    ///
+    /// # Errors
+    ///
+    /// `Stale` when `p` is not a panel of the workspace (LT-10),
+    /// `StartPanel` when `p` is a start panel, `Alone` when `p` is its
+    /// group's only panel, and `TooSmall`, `DepthLimit` or `Full` as for
+    /// [`Layout::split`]. The workspace is unchanged (LT-2).
+    pub fn split_out(&mut self, p: PanelId, axis: Axis, side: Side) -> (r: Result<
+        NodeId,
+        EditError,
+    >)
+        ensures
+            match r {
+                Ok(h) => old(self)@.now.info.contains_key(p) && split_out_post(
+                    old(self)@.now,
+                    final(self)@.now,
+                    p,
+                    h,
+                ) && final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty()),
+                Err(e) => final(self)@ == old(self)@ && split_out_err(old(self)@.now, p, e),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut a = self.arena.dup();
+        match a.split_out_op(p, axis, side) {
+            Err(e) => Err(e),
+            Ok(h) => {
+                let closed: Vec<ClosedPanel> = Vec::new();
+                self.commit(a, self.next_panel, true, true, None, &closed);
+                Ok(h)
+            },
+        }
+    }
+
+    /// Opens a new panel with `facts` as tab `index` of `group` and makes
+    /// it the active tab (LT-3). When `group` holds the start panel, the
+    /// new panel takes its place (WF-10). Returns the new panel.
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when `group` is not a live tab group
+    /// (LT-10), `StartPanel` when `facts` are a start panel's, `OutOfRange`
+    /// when `index` is past the end of the group, and `Exhausted` when the
+    /// panel counter is spent. The workspace is unchanged (LT-2).
+    pub fn insert(&mut self, facts: PanelFacts, group: NodeId, index: usize) -> (r: Result<
+        PanelId,
+        EditError,
+    >)
+        ensures
+            match r {
+                Ok(p) => old(self)@.now.is_group(group) && insert_post(
+                    old(self)@.now,
+                    final(self)@.now,
+                    group,
+                    index as int,
+                    p,
+                    facts,
+                    old(self)@.next_panel,
+                ) && final(self)@ == pushed(old(self)@, final(self)@.now, 1, Seq::empty()),
+                Err(e) => final(self)@ == old(self)@ && insert_err(
+                    old(self)@.now,
+                    group,
+                    index as int,
+                    facts,
+                    old(self)@.next_panel,
+                    e,
+                ),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut a = self.arena.dup();
+        let np = self.next_panel;
+        match a.insert_op(facts, group, index, np) {
+            Err(e) => Err(e),
+            Ok(p) => {
+                let closed: Vec<ClosedPanel> = Vec::new();
+                self.commit(a, np + 1, true, true, None, &closed);
+                Ok(p)
+            },
+        }
+    }
+
+    /// Closes panel `p` (LT-4).
+    ///
+    /// Exactly `p` leaves the panel set; when `p` was the centre's last
+    /// panel, a fresh start panel takes its place and is returned. A group
+    /// left empty is removed, a dock left empty is hidden, links are
+    /// repaired (LT-18), and focus moves as LT-4 says. `p`'s facts go to
+    /// the front of the closed list, and the arrangement before the edit
+    /// goes onto the undo stack (LT-36).
+    ///
+    /// # Errors
+    ///
+    /// `Stale` when `p` is not a panel of the workspace (LT-10), `LastPanel`
+    /// when `p` is the start panel and the centre's only panel, and
+    /// `Exhausted` when a start panel is needed and the panel counter is
+    /// spent. The workspace is unchanged (LT-2).
+    pub fn close(&mut self, p: PanelId) -> (r: Result<Option<PanelId>, EditError>)
+        ensures
+            match r {
+                Ok(start) => {
+                    &&& old(self)@.now.info.contains_key(p)
+                    &&& close_post(
+                        old(self)@.now,
+                        final(self)@.now,
+                        p,
+                        old(self)@.next_panel,
+                        old(self)@.start,
+                        start,
+                    )
+                    &&& final(self)@ == pushed(
+                        old(self)@,
+                        final(self)@.now,
+                        one_if(start),
+                        entry_seq(close_entry(old(self)@.now, p)),
+                    )
+                },
+                Err(e) => final(self)@ == old(self)@ && close_err(
+                    old(self)@.now,
+                    p,
+                    old(self)@.next_panel,
+                    e,
+                ),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut a = self.arena.dup();
+        let np = self.next_panel;
+        match a.close_op(p, np, self.start) {
+            Err(e) => Err(e),
+            Ok(out) => {
+                let mut closed: Vec<ClosedPanel> = Vec::new();
+                if let Some(e) = out.entry {
+                    closed.push(e);
+                }
+                proof {
+                    assert(closed@ =~= entry_seq(close_entry(old(self)@.now, p)));
+                }
+                let np2 = match out.start {
+                    Some(_) => np + 1,
+                    None => np,
+                };
+                self.commit(a, np2, true, true, None, &closed);
+                Ok(out.start)
+            },
+        }
+    }
+
+    /// Moves panel `p` to `dest`: into a tab group at a tab index, into a
+    /// new group beside a tab group, or into a region (LT-5, LT-14). The
+    /// panel keeps its ID and facts and loses its mark, and its new group
+    /// is focused. Returns the fresh start panel when the move emptied the
+    /// centre. When `p` is already where `dest` says, nothing changes.
+    ///
+    /// # Errors
+    ///
+    /// `Stale` when `p` or the destination group is not live (LT-10),
+    /// `NotTabGroup` when the destination node is a split, `StartPanel`
+    /// when `p` is a start panel, `OutOfRange` when the tab index is past
+    /// the end, `Exhausted` when a start panel is needed and the panel
+    /// counter is spent, and `TooSmall`, `DepthLimit` or `Full` as for
+    /// [`Layout::split`]. The workspace is unchanged (LT-2).
+    pub fn move_panel(&mut self, p: PanelId, dest: Dest) -> (r: Result<Option<PanelId>, EditError>)
+        ensures
+            match r {
+                Ok(start) => {
+                    &&& old(self)@.now.info.contains_key(p)
+                    &&& final(self)@ == old(self)@ && start is None && plan_meets(
+                        old(self)@.now,
+                        p,
+                        dest,
+                        Plan::Noop,
+                    ) || (final(self)@ == pushed(
+                        old(self)@,
+                        final(self)@.now,
+                        one_if(start),
+                        Seq::empty(),
+                    ) && exists|plan: Plan|
+                        #![trigger plan_meets(old(self)@.now, p, dest, plan)]
+                        plan_meets(old(self)@.now, p, dest, plan) && !(plan is Noop) && move_post(
+                            old(self)@.now,
+                            final(self)@.now,
+                            p,
+                            plan,
+                            old(self)@.next_panel,
+                            old(self)@.start,
+                            start,
+                        ))
+                },
+                Err(e) => final(self)@ == old(self)@,
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut a = self.arena.dup();
+        let np = self.next_panel;
+        match a.move_panel_op(p, dest, np, self.start) {
+            Err(e) => Err(e),
+            Ok(out) => {
+                if out.changed {
+                    let closed: Vec<ClosedPanel> = Vec::new();
+                    let np2 = match out.start {
+                        Some(_) => np + 1,
+                        None => np,
+                    };
+                    self.commit(a, np2, true, true, None, &closed);
+                }
+                Ok(out.start)
+            },
+        }
+    }
+
+    /// Exchanges the positions of tab groups `a` and `b` of one region
+    /// (LT-6). The panel set is unchanged; the weights and the collapsed
+    /// flags stay with the positions.
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when either is not a live tab group
+    /// (LT-10), `Alone` when they are the same group, and `OtherRegion`
+    /// when they are in different regions. The workspace is unchanged
+    /// (LT-2).
+    pub fn swap(&mut self, a: NodeId, b: NodeId) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => {
+                    let m = old(self)@.now;
+                    &&& m.is_group(a) && m.is_group(b) && a != b
+                    &&& m.nodes[a].region == m.nodes[b].region
+                    &&& final(self)@.now == (LayoutModel { nodes: swap_nodes(m, a, b), ..m })
+                    &&& final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty())
+                },
+                Err(e) => final(self)@ == old(self)@,
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.swap_op(a, b) {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            self.commit(arena, self.next_panel, true, true, None, &closed);
+            Ok(())
+        }
+    }
+
+    /// Exchanges tab group `g` with the group after it in its region's
+    /// reading order, or the one before it when `g` is last (LT-6).
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when `g` is not a live tab group (LT-10),
+    /// and `Alone` when `g` is its region's only group. The workspace is
+    /// unchanged (LT-2).
+    pub fn swap_next(&mut self, g: NodeId) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => {
+                    let m = old(self)@.now;
+                    &&& m.is_group(g)
+                    &&& exists|s: Seq<NodeId>| #[trigger]
+                        is_reading_order(m, m.nodes[g].region, s) && s.len() >= 2
+                            && final(self)@.now == (LayoutModel {
+                            nodes: swap_nodes(m, g, swap_partner(s, g)),
+                            ..m
+                        })
+                    &&& final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty())
+                },
+                Err(e) => final(self)@ == old(self)@ && if old(self)@.now.is_group(g) {
+                    e is Alone
+                } else {
+                    group_err(old(self)@.now, g, e)
+                },
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.swap_next_op(g) {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            self.commit(arena, self.next_panel, true, true, None, &closed);
+            Ok(())
+        }
+    }
+
+    /// Moves `delta` weight from child `child + 1` of `split` to child
+    /// `child` (a negative `delta` moves it the other way), clamped so that
+    /// both keep the minimum weight (LT-7). Only that split's weights
+    /// change, and their sum does not. Consecutive resizes of one split
+    /// share one undo entry (LT-36).
+    ///
+    /// # Errors
+    ///
+    /// `Stale` when `split` is not a live node (LT-10), `NotSplit` when it
+    /// is a tab group, and `OutOfRange` when `child + 1` is not a child of
+    /// it. The workspace is unchanged (LT-2).
+    pub fn resize(&mut self, split: NodeId, child: usize, delta: i64) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => {
+                    let m = old(self)@.now;
+                    let ws = m.weights(split);
+                    let d = clamp_delta(
+                        delta as int,
+                        ws[child as int] as int,
+                        ws[child + 1] as int,
+                    );
+                    &&& m.is_split(split)
+                    &&& child + 1 < ws.len()
+                    &&& final(self)@.now == (LayoutModel {
+                        nodes: with_kind(
+                            m,
+                            split,
+                            with_weights(
+                                m,
+                                split,
+                                ws.update(child as int, (ws[child as int] + d) as u32).update(
+                                    child + 1,
+                                    (ws[child + 1] - d) as u32,
+                                ),
+                            ),
+                        ),
+                        ..m
+                    })
+                    &&& final(self)@ == resized(old(self)@, final(self)@.now, split)
+                },
+                Err(e) => final(self)@ == old(self)@ && if !old(self)@.now.nodes.contains_key(
+                    split,
+                ) {
+                    e is Stale
+                } else if !old(self)@.now.is_split(split) {
+                    e is NotSplit
+                } else {
+                    e is OutOfRange
+                },
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.resize_op(split, child, delta) {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            let again = match self.resize_run {
+                Some(s) => s.same(split),
+                None => false,
+            };
+            self.commit(arena, self.next_panel, !again, true, Some(split), &closed);
+            Ok(())
+        }
+    }
+
+    /// Moves focus to the neighbouring tab group in direction `dir` and
+    /// returns it, or returns nothing and changes nothing when no group
+    /// qualifies (LT-8). With `enters_docks`, a move off its region's edge
+    /// steps into the adjacent region.
+    pub fn focus_move(&mut self, dir: Direction, enters_docks: bool) -> (r: Option<NodeId>)
+        ensures
+            focus_move_answer(old(self)@.now, dir, enters_docks, r),
+            match r {
+                None => final(self)@ == old(self)@,
+                Some(q) => focused_post(old(self)@.now, final(self)@.now, q) && final(self)@
+                    == replaced(old(self)@, final(self)@.now),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        match arena.focus_move_op(dir, enters_docks) {
+            None => None,
+            Some(q) => {
+                let closed: Vec<ClosedPanel> = Vec::new();
+                self.commit(arena, self.next_panel, false, false, None, &closed);
+                Some(q)
+            },
+        }
+    }
+
+    /// Makes tab `index` of `group` the active tab. When `group` is
+    /// focused, a preview on the newly active panel ends; when another
+    /// group is zoomed, the zoom is cleared.
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when `group` is not a live tab group
+    /// (LT-10), and `OutOfRange` when `index` is not a tab of it. The
+    /// workspace is unchanged (LT-2).
+    pub fn activate(&mut self, group: NodeId, index: usize) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => {
+                    let m = old(self)@.now;
+                    let m2 = final(self)@.now;
+                    &&& m.is_group(group)
+                    &&& index < m.tabs(group).len()
+                    &&& m2.nodes == with_kind(m, group, with_active(m, group, index as nat))
+                    &&& m2.info == (if m.focus == group {
+                        m.info.insert(
+                            m.tabs(group)[index as int],
+                            unpreviewed(m.info[m.tabs(group)[index as int]]),
+                        )
+                    } else {
+                        m.info
+                    })
+                    &&& m2.zoomed == (if m.zoomed == Some(group) {
+                        m.zoomed
+                    } else {
+                        None
+                    })
+                    &&& m2 == (LayoutModel {
+                        nodes: m2.nodes,
+                        info: m2.info,
+                        zoomed: m2.zoomed,
+                        ..m
+                    })
+                    &&& final(self)@ == replaced(old(self)@, m2)
+                },
+                Err(e) => final(self)@ == old(self)@ && if old(self)@.now.is_group(group) {
+                    e is OutOfRange
+                } else {
+                    group_err(old(self)@.now, group, e)
+                },
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.activate_op(group, index) {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            self.commit(arena, self.next_panel, false, false, None, &closed);
+            Ok(())
+        }
+    }
+
+    /// Focuses tab group `group`, in any region (LT-21). A hidden dock that
+    /// holds it is shown, and a zoom on another group is cleared.
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when `group` is not a live tab group
+    /// (LT-10). The workspace is unchanged (LT-2).
+    pub fn focus_group(&mut self, group: NodeId) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => old(self)@.now.is_group(group) && focused_post(
+                    old(self)@.now,
+                    final(self)@.now,
+                    group,
+                ) && final(self)@ == replaced(old(self)@, final(self)@.now),
+                Err(e) => final(self)@ == old(self)@ && group_err(old(self)@.now, group, e),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.focus_group_op(group) {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            self.commit(arena, self.next_panel, false, false, None, &closed);
+            Ok(())
+        }
+    }
+
+    /// Clears the zoom when `group` is zoomed, and otherwise focuses and
+    /// zooms `group` (LT-15). Nothing but the zoom and focus changes, so
+    /// the docks reappear unchanged on unzoom.
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when `group` is not a live tab group
+    /// (LT-10). The workspace is unchanged (LT-2).
+    pub fn toggle_zoom(&mut self, group: NodeId) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => {
+                    let m = old(self)@.now;
+                    let m2 = final(self)@.now;
+                    &&& m.is_group(group)
+                    &&& if m.zoomed == Some(group) {
+                        m2 == (LayoutModel { zoomed: None, ..m })
+                    } else {
+                        &&& m2.zoomed == Some(group)
+                        &&& focused_post(
+                            m,
+                            LayoutModel { zoomed: zoom_after(m, group), ..m2 },
+                            group,
+                        )
+                    }
+                    &&& final(self)@ == replaced(old(self)@, m2)
+                },
+                Err(e) => final(self)@ == old(self)@ && group_err(old(self)@.now, group, e),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.toggle_zoom_op(group) {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            self.commit(arena, self.next_panel, false, false, None, &closed);
+            Ok(())
+        }
+    }
+
+    /// Moves all of `group`'s panels, in order, after `into`'s active tab,
+    /// removes `group` and focuses `into` (LT-26). The target links that
+    /// named `group` name `into`. A start panel is closed, not moved.
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when either is not a live tab group
+    /// (LT-10), `Alone` when they are the same group, and `OtherRegion`
+    /// when they are in different regions. The workspace is unchanged
+    /// (LT-2).
+    pub fn merge(&mut self, group: NodeId, into: NodeId) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => old(self)@.now.is_group(group) && old(self)@.now.is_group(into) && group
+                    != into && merge_post(old(self)@.now, final(self)@.now, group, into)
+                    && final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty()),
+                Err(e) => final(self)@ == old(self)@ && merge_err(old(self)@.now, group, into, e),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.merge_op(group, into) {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            self.commit(arena, self.next_panel, true, true, None, &closed);
+            Ok(())
+        }
+    }
+
+    /// Collapses tab group `group` to a strip (LT-22). Only its collapsed
+    /// flag changes in the trees; when it was focused, focus moves to
+    /// another expanded group of its region.
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when `group` is not a live tab group
+    /// (LT-10), and `LastExpanded` when it is its region's only group or
+    /// its parent split would keep no child that is not a collapsed group.
+    /// The workspace is unchanged (LT-2).
+    pub fn collapse(&mut self, group: NodeId) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => old(self)@.now.is_group(group) && collapse_post(
+                    old(self)@.now,
+                    final(self)@.now,
+                    group,
+                ) && final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty()),
+                Err(e) => final(self)@ == old(self)@ && if old(self)@.now.is_group(group) {
+                    e is LastExpanded
+                } else {
+                    group_err(old(self)@.now, group, e)
+                },
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.collapse_op(group) {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            self.commit(arena, self.next_panel, true, true, None, &closed);
+            Ok(())
+        }
+    }
+
+    /// Expands tab group `group` (LT-22). Only its collapsed flag changes.
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when `group` is not a live tab group
+    /// (LT-10). The workspace is unchanged (LT-2).
+    pub fn restore(&mut self, group: NodeId) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => old(self)@.now.is_group(group) && final(self)@.now == (LayoutModel {
+                    nodes: with_kind(
+                        old(self)@.now,
+                        group,
+                        with_collapsed(old(self)@.now, group, false),
+                    ),
+                    ..old(self)@.now
+                }) && final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty()),
+                Err(e) => final(self)@ == old(self)@ && group_err(old(self)@.now, group, e),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.restore_op(group) {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            self.commit(arena, self.next_panel, true, true, None, &closed);
+            Ok(())
+        }
+    }
+
+    /// Gives every split of region `r` equal weights (LT-15). Nothing
+    /// outside the region changes.
+    ///
+    /// # Errors
+    ///
+    /// `EmptyDock` when the region has no tree. The workspace is unchanged
+    /// (LT-2).
+    pub fn equalize(&mut self, r: Region) -> (res: Result<(), EditError>)
+        ensures
+            match res {
+                Ok(()) => old(self)@.now.roots.contains_key(r) && equalize_post(
+                    old(self)@.now,
+                    final(self)@.now,
+                    r,
+                ) && final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty()),
+                Err(e) => final(self)@ == old(self)@ && e is EmptyDock && !old(
+                    self,
+                )@.now.roots.contains_key(r),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.equalize_op(r) {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            self.commit(arena, self.next_panel, true, true, None, &closed);
+            Ok(())
+        }
+    }
+
+    /// Rotates the children of `group`'s parent split by one position; the
+    /// weights stay with the positions (LT-15).
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when `group` is not a live tab group
+    /// (LT-10), and `NoSplit` when it is its region's root. The workspace
+    /// is unchanged (LT-2).
+    pub fn rotate(&mut self, group: NodeId, forward: bool) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => {
+                    let m = old(self)@.now;
+                    let s = m.nodes[group].parent.unwrap();
+                    &&& m.is_group(group)
+                    &&& m.nodes[group].parent is Some
+                    &&& final(self)@.now == (LayoutModel {
+                        nodes: with_kind(
+                            m,
+                            s,
+                            KindModel::Split {
+                                axis: m.nodes[s].kind->axis,
+                                children: rotated(m.children(s), forward),
+                                weights: m.weights(s),
+                            },
+                        ),
+                        ..m
+                    })
+                    &&& final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty())
+                },
+                Err(e) => final(self)@ == old(self)@ && if old(self)@.now.is_group(group) {
+                    e is NoSplit
+                } else {
+                    group_err(old(self)@.now, group, e)
+                },
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.rotate_op(group, forward) {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            self.commit(arena, self.next_panel, true, true, None, &closed);
+            Ok(())
+        }
+    }
+
+    /// Changes the axis of `group`'s parent split, keeping its children
+    /// and weights (LT-33).
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when `group` is not a live tab group
+    /// (LT-10), and `NoSplit` when it is its region's root. The workspace
+    /// is unchanged (LT-2).
+    pub fn flip_axis(&mut self, group: NodeId) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => {
+                    let m = old(self)@.now;
+                    let s = m.nodes[group].parent.unwrap();
+                    &&& m.is_group(group)
+                    &&& m.nodes[group].parent is Some
+                    &&& final(self)@.now == (LayoutModel {
+                        nodes: with_kind(
+                            m,
+                            s,
+                            KindModel::Split {
+                                axis: match m.nodes[s].kind->axis {
+                                    Axis::Horizontal => Axis::Vertical,
+                                    Axis::Vertical => Axis::Horizontal,
+                                },
+                                children: m.children(s),
+                                weights: m.weights(s),
+                            },
+                        ),
+                        ..m
+                    })
+                    &&& final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty())
+                },
+                Err(e) => final(self)@ == old(self)@ && if old(self)@.now.is_group(group) {
+                    e is NoSplit
+                } else {
+                    group_err(old(self)@.now, group, e)
+                },
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.flip_op(group) {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            self.commit(arena, self.next_panel, true, true, None, &closed);
+            Ok(())
+        }
+    }
+
+    /// Closes every panel of `group`, by [`Layout::close`]'s rules
+    /// (LT-33). Returns the fresh start panel when the centre was emptied.
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when `group` is not a live tab group
+    /// (LT-10), `LastPanel` when `group` holds the start panel and is the
+    /// centre's only group, and `Exhausted` when a start panel is needed
+    /// and the panel counter is spent. The workspace is unchanged (LT-2).
+    pub fn close_group(&mut self, group: NodeId) -> (r: Result<Option<PanelId>, EditError>)
+        ensures
+            match r {
+                Ok(start) => {
+                    let m = old(self)@.now;
+                    &&& m.is_group(group)
+                    &&& exists|closed: Seq<ClosedPanel>|
+                        #![trigger closed_all(old(self)@.closed, closed)]
+                        final(self)@ == pushed_many(
+                            old(self)@,
+                            final(self)@.now,
+                            final(self)@.next_panel,
+                            closed,
+                        )
+                    &&& close_all_post(
+                        m,
+                        final(self)@.now,
+                        m.tabs(group),
+                        m.nodes[group].region,
+                        old(self)@.next_panel,
+                        final(self)@.next_panel,
+                        old(self)@.start,
+                        start,
+                    )
+                },
+                Err(e) => final(self)@ == old(self)@ && (!old(self)@.now.is_group(group)
+                    ==> group_err(old(self)@.now, group, e)),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        match arena.close_group_op(group, self.next_panel, self.start) {
+            Err(e) => Err(e),
+            Ok(out) => {
+                self.commit(arena, out.next_panel, true, true, None, &out.entries);
+                Ok(out.start)
+            },
+        }
+    }
+
+    /// Closes every panel of `group` but its active one, by
+    /// [`Layout::close`]'s rules (LT-33).
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when `group` is not a live tab group
+    /// (LT-10). The workspace is unchanged (LT-2).
+    pub fn close_other_tabs(&mut self, group: NodeId) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => {
+                    let m = old(self)@.now;
+                    &&& m.is_group(group)
+                    &&& exists|closed: Seq<ClosedPanel>|
+                        #![trigger closed_all(old(self)@.closed, closed)]
+                        final(self)@ == pushed_many(
+                            old(self)@,
+                            final(self)@.now,
+                            final(self)@.next_panel,
+                            closed,
+                        )
+                    &&& closed_set_post(
+                        m,
+                        final(self)@.now,
+                        m.tabs(group).remove(m.nodes[group].kind->active as int),
+                        m.nodes[group].region,
+                        old(self)@.next_panel,
+                        final(self)@.next_panel,
+                        old(self)@.start,
+                    )
+                },
+                Err(e) => final(self)@ == old(self)@ && (!old(self)@.now.is_group(group)
+                    ==> group_err(old(self)@.now, group, e)),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        match arena.close_other_tabs_op(group, self.next_panel, self.start) {
+            Err(e) => Err(e),
+            Ok(out) => {
+                let ghost st = out.start;
+                let ghost np2 = out.next_panel as nat;
+                self.commit(arena, out.next_panel, true, true, None, &out.entries);
+                proof {
+                    let m = old(self)@.now;
+                    assert(closed_set_post(
+                        m,
+                        self@.now,
+                        m.tabs(group).remove(m.nodes[group].kind->active as int),
+                        m.nodes[group].region,
+                        old(self)@.next_panel,
+                        np2,
+                        old(self)@.start,
+                    ));
+                }
+                Ok(())
+            },
+        }
+    }
+
+    /// Closes every panel of `group`'s region that is not in `group`, by
+    /// [`Layout::close`]'s rules (LT-15). Other regions are unchanged.
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when `group` is not a live tab group
+    /// (LT-10). The workspace is unchanged (LT-2).
+    pub fn close_others(&mut self, group: NodeId) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => {
+                    let m = old(self)@.now;
+                    let m2 = final(self)@.now;
+                    let reg = m.nodes[group].region;
+                    &&& m.is_group(group)
+                    &&& exists|closed: Seq<ClosedPanel>|
+                        #![trigger closed_all(old(self)@.closed, closed)]
+                        final(self)@ == pushed_many(old(self)@, m2, final(self)@.next_panel, closed)
+                    &&& forall|q: PanelId| #[trigger]
+                        m.info.contains_key(q) ==> (m2.info.contains_key(q) <==> (m.panel_region(q)
+                            != reg || m.info[q].group == group))
+                    &&& forall|q: PanelId| #[trigger]
+                        m2.info.contains_key(q) && !m.info.contains_key(q) ==> old(self)@.next_panel
+                            <= q.spec_raw() < final(self)@.next_panel
+                    &&& survivors_stay(m, m2)
+                    &&& same_outside(m, m2, reg)
+                    &&& m2.dock_size == m.dock_size
+                },
+                Err(e) => final(self)@ == old(self)@ && (!old(self)@.now.is_group(group)
+                    ==> group_err(old(self)@.now, group, e)),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        match arena.close_others_op(group, self.next_panel, self.start) {
+            Err(e) => Err(e),
+            Ok(out) => {
+                self.commit(arena, out.next_panel, true, true, None, &out.entries);
+                Ok(())
+            },
+        }
+    }
+
+    /// Moves every panel of `group`, in order and keeping its active tab,
+    /// as one new group beside a tab group or into a region (LT-33). The
+    /// panel set is unchanged, and the links that named the group follow
+    /// it. Returns the fresh start panel when the move emptied the centre.
+    /// When the group is already where `dest` says, nothing changes.
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when `group` or the destination group is
+    /// not a live tab group (LT-10), `StartPanel` when `group` holds the
+    /// start panel, `Incompatible` for a destination inside a tab group,
+    /// `Exhausted` when a start panel is needed and the panel counter is
+    /// spent, and `TooSmall`, `DepthLimit` or `Full` as for
+    /// [`Layout::split`]. The workspace is unchanged (LT-2).
+    pub fn move_group(&mut self, group: NodeId, dest: Dest) -> (r: Result<
+        Option<PanelId>,
+        EditError,
+    >)
+        ensures
+            match r {
+                Ok(start) => {
+                    &&& old(self)@.now.is_group(group)
+                    &&& final(self)@ == old(self)@ && start is None || (final(self)@ == pushed(
+                        old(self)@,
+                        final(self)@.now,
+                        one_if(start),
+                        Seq::empty(),
+                    ) && exists|plan: Plan|
+                        #![trigger group_plan_ok(old(self)@.now, group, plan)]
+                        group_plan_ok(old(self)@.now, group, plan) && !(plan is Noop)
+                            && move_group_post(
+                            old(self)@.now,
+                            final(self)@.now,
+                            group,
+                            plan,
+                            old(self)@.next_panel,
+                            old(self)@.start,
+                            start,
+                        ))
+                },
+                Err(e) => final(self)@ == old(self)@ && (!old(self)@.now.is_group(group)
+                    ==> group_err(old(self)@.now, group, e)),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        let np = self.next_panel;
+        match arena.move_group_op(group, dest, np, self.start) {
+            Err(e) => Err(e),
+            Ok(out) => {
+                if out.changed {
+                    let closed: Vec<ClosedPanel> = Vec::new();
+                    let np2 = match out.start {
+                        Some(_) => np + 1,
+                        None => np,
+                    };
+                    self.commit(arena, np2, true, true, None, &closed);
+                }
+                Ok(out.start)
+            },
+        }
+    }
+
+    /// Focuses region `d`'s most recent tab group in the focus history,
+    /// else its first group in reading order, showing the dock if it is
+    /// hidden and clearing a zoom on another group (LT-21).
+    ///
+    /// # Errors
+    ///
+    /// `EmptyDock` when the region has no tree. The workspace is unchanged
+    /// (LT-2).
+    pub fn focus_dock(&mut self, d: Region) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => old(self)@.now.roots.contains_key(d) && region_target(
+                    old(self)@.now,
+                    d,
+                    final(self)@.now.focus,
+                ) && focused_post(old(self)@.now, final(self)@.now, final(self)@.now.focus)
+                    && final(self)@ == replaced(old(self)@, final(self)@.now),
+                Err(e) => final(self)@ == old(self)@ && e is EmptyDock && !old(
+                    self,
+                )@.now.roots.contains_key(d),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.focus_dock_op(d) {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            self.commit(arena, self.next_panel, false, false, None, &closed);
+            Ok(())
+        }
+    }
+
+    /// Moves focus between the centre and the docks (LT-21): from the
+    /// centre to the dock whose group comes first in the focus history,
+    /// else the first dock with a tree in the order left, right, bottom;
+    /// from a dock to the centre's most recent group, else its first in
+    /// reading order.
+    ///
+    /// # Errors
+    ///
+    /// `NoDock` when focus is in the centre and no dock has a tree. The
+    /// workspace is unchanged (LT-2).
+    pub fn toggle_dock_focus(&mut self) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => toggle_target(old(self)@.now, final(self)@.now.focus) && focused_post(
+                    old(self)@.now,
+                    final(self)@.now,
+                    final(self)@.now.focus,
+                ) && final(self)@ == replaced(old(self)@, final(self)@.now),
+                Err(e) => final(self)@ == old(self)@ && e is NoDock,
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.toggle_dock_focus_op() {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            self.commit(arena, self.next_panel, false, false, None, &closed);
+            Ok(())
+        }
+    }
+
+    /// Sets dock `d`'s visibility (LT-23). Nothing else changes, except
+    /// that hiding the dock that holds focus moves focus to the centre's
+    /// most recent group in the focus history, else its first in reading
+    /// order.
+    ///
+    /// # Errors
+    ///
+    /// `NoDock` when `d` is the centre. The workspace is unchanged (LT-2).
+    pub fn set_dock_visibility(&mut self, d: Region, v: Visibility) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => {
+                    let m = old(self)@.now;
+                    let m1 = LayoutModel { dock_visibility: m.dock_visibility.insert(d, v), ..m };
+                    &&& d !is Centre
+                    &&& if v is Hidden && m.nodes[m.focus].region == d {
+                        region_target(m, Region::Centre, final(self)@.now.focus) && focused_post(
+                            m1,
+                            final(self)@.now,
+                            final(self)@.now.focus,
+                        )
+                    } else {
+                        final(self)@.now == m1
+                    }
+                    &&& final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty())
+                },
+                Err(e) => final(self)@ == old(self)@ && e is NoDock && d is Centre,
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.dock_visibility_op(d, v) {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            self.commit(arena, self.next_panel, true, true, None, &closed);
+            Ok(())
+        }
+    }
+
+    /// Changes dock `d`'s size by `delta`, clamped between the dock's
+    /// minimum and its maximum (LT-23). Nothing else changes.
+    ///
+    /// # Errors
+    ///
+    /// `NoDock` when `d` is the centre. The workspace is unchanged (LT-2).
+    pub fn resize_dock(&mut self, d: Region, delta: i64) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => {
+                    let m = old(self)@.now;
+                    &&& d !is Centre
+                    &&& final(self)@.now == (LayoutModel {
+                        dock_size: m.dock_size.insert(
+                            d,
+                            clamp_dock(d, m.dock_size[d] as int, delta as int),
+                        ),
+                        ..m
+                    })
+                    &&& final(self)@ == replaced(old(self)@, final(self)@.now)
+                },
+                Err(e) => final(self)@ == old(self)@ && e is NoDock && d is Centre,
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        if let Err(e) = arena.resize_dock_op(d, delta) {
+            Err(e)
+        } else {
+            let closed: Vec<ClosedPanel> = Vec::new();
+            self.commit(arena, self.next_panel, false, false, None, &closed);
+            Ok(())
+        }
+    }
+}
+
+} // verus!

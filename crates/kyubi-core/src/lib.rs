@@ -5,12 +5,16 @@
 //! [verification.md](../../docs/verification.md) (D15, D18). It depends on
 //! `vstd` alone and does no I/O.
 //!
-//! No component is written yet. The first is the workspace layout, the first
-//! item of TODO.md, *Verified core*.
+//! The first component is the workspace layout, [`layout`]. The `fmt` module
+//! holds the `Debug` and `Display` impls of the core's types, outside
+//! `verus!` (D30).
 #![forbid(unsafe_code)]
 #![warn(missing_docs, clippy::missing_errors_doc)]
 
 use vstd::prelude::*;
+
+mod fmt;
+pub mod layout;
 
 verus! {
 
@@ -18,5 +22,11 @@ verus! {
 // (docs/verification.md, One trusted module per verified crate).
 #[verus::trusted]
 mod trusted;
+
+pub mod appearance;
+
+pub mod dirs;
+
+pub mod keys;
 
 } // verus!
