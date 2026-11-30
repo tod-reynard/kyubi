@@ -2833,3 +2833,145 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `rg`. `fmt.rs` loses the `Debug` impl of `Preselection`, gains one for
   `OsFetch`, writes `Destination` by hand now that a variant has a
   payload, and prints `Denial`'s two new flags.
+
+### 2026-11-30, Log filter source, verified
+
+- **Component and properties**: *Log filter source*, the choice
+  [D34](architecture.md#decision-records) makes, in the new module
+  `kyubi-core::logs`. verification.md had no section for it when this
+  was written. The parent task adds the subsection, with LF-1 to LF-4 as
+  this task reported them, in the same commit, so this entry links none.
+  Attempted and proved: LF-1 to LF-4. Not proved: none.
+
+  `choose_filter(build, flag, env)` states LF-1 to LF-3 clause by clause
+  in its `ensures`, beside `r == spec_choose_filter(build, flag, env)`.
+  The clauses fix the answer for each of the eight inputs. Over the spec
+  model:
+  - LF-1: `lemma_lf1_flag_first`.
+  - LF-2: `lemma_lf2_environment_only_in_development`, and
+    `lemma_lf2_release_ignores_environment`, which proves that a release
+    build never answers `Environment` and that two release-build calls
+    that differ only in the environment value give the same answer.
+  - LF-3: `lemma_lf3_setting_otherwise`.
+  - LF-4 (totality) has no clause of its own: `choose_filter` is a
+    public exec function with no `requires`, and Verus checks the rest.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as the verus-prover
+  in a T3 Code child task (Claude Code harness) in a git worktree. No
+  switch of model. The harness's advisor tool, a reviewer model whose ID
+  the session does not show, was called after the reading and before any
+  code, and again at the end. The first call accepted the plan, which
+  was the shape of `choose_root`, and added to it: a baseline gate run
+  before the module was declared, formatting before the plants and the
+  gate, `--multiple-errors` for the planted run, no invented section
+  number or anchor, a property text that says what the lemmas say, and
+  three gaps to report (under *Spec review*). All of it was followed.
+  The last call asked for no change to the sources. It had this entry's
+  times corrected, and it listed what the report to the parent must
+  carry: the result line of each run, and the places in verification.md
+  and verus.md that the parent has to add `logs` and LF to.
+
+- **Size**: 23 exec lines and 42 proof lines (9 spec, 33 proof), ratio
+  1.8, all in `logs.rs`. Counted by the definition the first entry of
+  2026-11-29 gives. The script was written again, and before it was used
+  it reproduced the figures of five earlier modules exactly
+  (`appearance.rs`, `dirs.rs`, `keys.rs`, `egress.rs` and `network.rs`).
+  The line of `lib.rs` that declares the module and the five lines added
+  to `fmt.rs`, outside `verus!`, are not counted.
+
+- **Effort**: one agent task, from about 17:50 to 18:45 UTC. The start
+  is an estimate: the first timestamp, 17:56, was taken after the
+  reading. Under 10 minutes were writing. The rest was builds, on a
+  machine other provers were using at the same time: the baseline gate
+  run on an empty `target` took 16.5 minutes for the two crates. The
+  proof went through on the first focused run. No hint was ever added,
+  so there was nothing to trim: the four lemma bodies are empty. The
+  crate went from 1,056 to 1,062 verified obligations. Verification of
+  the module: 683 ms, of which 6 ms in the solver, 4,319 rlimit units
+  (`--time` on a focused run). No function has a raised rlimit. The gate
+  run of `kyubi-core` took 4 minutes 50 seconds by cargo's clock.
+  `just verify` does not pass `--time`, so there is no solver total for
+  it, and with the machine shared the wall-clock cannot be compared with
+  earlier entries.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma.
+
+- **Unsupported features met**: none. One thing that works and that the
+  earlier entries do not record: with `--multiple-errors 8` a focused
+  run reports every failing assertion of one function. The planted run
+  used it for the four exits of `choose_filter`. What the default
+  reports was not tried.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. It calls no
+  `vstd` exec function.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared the spec function and each `ensures` with LF-1 to LF-4 as
+    the brief states them, and with D34's text;
+  - planted `assert(false)` at the end of each of the four lemmas and
+    before each of the four exits of `choose_filter`, on the formatted
+    final source: Verus rejected all eight, at the eight planted lines.
+    The source was then restored from a copy, compared byte for byte and
+    by SHA-256, and the gate ran on it;
+  - ran a scratch program outside the repository, not committed, against
+    the erased build: all eight inputs against a table written by hand
+    from D34's sentences, comparing the value and its `Debug` output.
+    The eight rows agree.
+
+  Readings and gaps, for the parent to record:
+  - **LF-2 says more than the brief did.** The brief's LF-2 is the
+    equivalence alone. The `ensures` and
+    `lemma_lf2_release_ignores_environment` add that a release build
+    never answers `Environment` and that `env` never changes its result,
+    as DR-2 says of the data root. Both follow from LF-1 to LF-3, and
+    the property text reported to the parent carries the sentence.
+  - **"Set" is the shell's word.** `env` is one boolean. Whether an
+    empty `RUST_LOG` counts as set is decided where the shell reads it.
+    The core never sees the value.
+  - **Directives that do not parse.** `choose_filter` names a source and
+    never sees the directives. If the chosen source's directives do not
+    parse, nothing here says whether kyubi reports an error or uses the
+    next source. A fallback would be a second decision with an input
+    this one does not have.
+  - **The redactor.** D34's last rule, that no source of the filter
+    turns the redactor off, is not among LF-1 to LF-4, and nothing here
+    proves it. It belongs to the logging layer and the redactor
+    (component 6).
+  - **One build kind.** `choose_filter` takes `dirs::BuildKind`, the
+    type `choose_root` and the automation gate take. `logs` defines no
+    second one and does not re-export it.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: reading `--log-filter` and `RUST_LOG`, telling
+  the build kind from `debug_assertions`, parsing the directives and
+  building the filter from the source the core names, in the shell; the
+  `Debug` impl in `fmt.rs`. They decide nothing, so they fall under no
+  exception class. Nothing in a shell crate calls `choose_filter` yet,
+  and no test checks that the shell obeys its answer.
+
+- **Notes**:
+  - `FilterSource` derives `Clone`, `Copy`, `PartialEq` and `Eq`, and
+    its `Debug` impl is in `fmt.rs` (D30).
+  - A shell that reads `RUST_LOG` in a release build and passes `env`
+    truthfully still gets `Setting`, so D34's rule holds whichever side
+    looks at the build kind.
+  - `choose_filter` has the control flow of `choose_root`. That the two
+    rank the flag and the environment alike is not stated as a lemma:
+    `dirs::spec_source` is `closed`, so `logs` could say it only through
+    the DR lemmas.
+  - The brief asked for no tests in `kyubi-core`, and none were added
+    elsewhere: verification.md's table of property tests in the shell
+    has no row for LF-1 to LF-4.
+  - In this worktree the pinned cargo kept each dependency's library in
+    a directory of its own, `target/debug/build/<crate>/<hash>/out`, and
+    made no `target/debug/deps`. The scratch program was compiled with
+    `rustc` directly against `target/debug/libkyubi_core.rlib`, with one
+    `-L dependency=` for each of those directories.

@@ -434,6 +434,12 @@ impl fmt::Debug for crate::storage::SecretStoreChoice {
     }
 }
 
+debug_variants!(crate::logs::FilterSource {
+    Flag,
+    Environment,
+    Setting
+});
+
 impl fmt::Debug for crate::keys::EntryLabel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

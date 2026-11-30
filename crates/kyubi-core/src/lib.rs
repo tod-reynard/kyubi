@@ -36,6 +36,8 @@ pub mod ids;
 
 pub mod keys;
 
+pub mod logs;
+
 pub mod network;
 
 pub mod redact;

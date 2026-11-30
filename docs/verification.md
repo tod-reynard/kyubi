@@ -100,8 +100,9 @@ are listed there. Every attempt, successful or not, is recorded in
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-3 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so |
 | 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-4 | An override always shows the portable indicator, the environment never redirects a release build, and the automation endpoint never starts outside an isolated harness root |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-10 | ACLs are accepted only when owner-only; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry |
+| 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
 
-Components 8 to 20 are decisions that
+Components 8 to 21 are decisions that
 [D15](architecture.md#decision-records) moves into the core
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
@@ -347,6 +348,7 @@ existing one:
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
 | Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
 | The `UnknownToken` transition to a signed-out state | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
+| Where a run's log filter comes from | [21. Log filter source](#21-log-filter-source) | [architecture.md, D34](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -4033,6 +4035,40 @@ the shell does with `next_order`'s `None`. A development build with a
 harness file but an empty allowlist keeps secrets in the fixture file
 while NP-1 accepts real homeservers; ST-3 follows D26's conditions as
 written (TODO.md).
+
+### 21. Log filter source
+
+**Purpose.** One decision of [D34](architecture.md#decision-records)
+(accepted 2026-11-30): where a run's log filter comes from. It is a
+function over plain data, so it is a core decision under D15, in
+`kyubi-core::logs`; verified 2026-11-30 (ledger entry "Log filter
+source").
+
+*Sketch (as verified):*
+
+```rust
+pub enum FilterSource { Flag, Environment, Setting }
+pub fn choose_filter(build: BuildKind, flag: bool, env: bool) -> (r: FilterSource);
+```
+
+`flag` says whether `--log-filter` was given and `env` whether
+`RUST_LOG` is set; the shell keeps the directives and builds the filter
+from the source the core names. `BuildKind` is component 19's.
+
+- LF-1. Flag first. With `flag`, the source is `Flag` in every build.
+- LF-2. Environment only in development builds. Without `flag`, the
+  source is `Environment` exactly when `env` holds and the build is
+  `Development`; a `Release` build never answers `Environment`, and
+  `env` never changes its result.
+- LF-3. Setting. Otherwise the source is `Setting`.
+- LF-4. Totality. `choose_filter` has no precondition and never panics.
+
+**Not proved.** That the shell passes the flag and the environment
+truthfully and builds the filter from the source named; what counts as
+`RUST_LOG` being set (the shell decides whether an empty value counts);
+what happens when the chosen source's directives do not parse; and that
+no source of the filter turns the redactor off (D22, D34), which belongs
+to the logging layer and the redactor.
 
 ## Order of work
 
