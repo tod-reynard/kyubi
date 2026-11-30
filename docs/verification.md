@@ -2610,21 +2610,27 @@ split, as the [crate map](architecture.md#crate-map) says: the core
 finds the spans and substitutes them, and the logging layer computes
 each span's tag as a keyed hash under a key generated at startup.
 
-**Exec data structure.** `pub fn find(input: Vec<u8>) -> Found`, a
-single left-to-right scan that at each position takes the leftmost,
-longest match and continues after it. `Found` keeps the input and its
-spans in private fields and exposes the spans' text and kinds read-only,
-so the logging layer can hash them.
+**Exec data structure.**
+`pub fn find(input: Vec<u8>, known: &KnownServers) -> Found`, a single
+left-to-right scan that at each position takes the leftmost, longest
+match and continues after it. `Found` keeps the input and its spans in
+private fields and exposes the spans' text and kinds read-only, so the
+logging layer can hash them.
 `pub fn apply(found: Found, tags: &[Tag]) -> Vec<u8>` replaces each span
 with `<kind:tag>`. Because `apply` takes a `Found`, it cannot be handed
 spans that `find` did not compute for that input. `Tag::new` accepts 4
 to 16 characters of `[0-9a-f]`. The patterns are the identifier grammars
 from component 4 (broad forms, including historical user IDs and the
 percent-encoded forms of request paths) and secret patterns such as
-`Authorization` header values and `access_token=` query values. The
-categories, the placeholder form and the secret patterns are owned by
-[privacy-and-security.md](privacy-and-security.md); which of them are
-required is [Q25](open-questions.md#for-the-user).
+`Authorization` header values and `access_token=` query values, and the
+known server names. `KnownServers::new(names)` keeps the admissible
+names of those the logging layer passes (each account's homeserver host
+and the server part of each account's own user ID): a valid hostname of
+component 4's grammar that contains a `.`, or a bracketed IPv6 literal.
+The categories, the placeholder form and the secret patterns are owned
+by [privacy-and-security.md](privacy-and-security.md) and decided by
+[D33](architecture.md#decision-records) (from
+[Q25](open-questions.md#for-the-user)).
 
 **Spec model.**
 `spec fn next_match(s: Seq<u8>, i: nat) -> Option<(nat, nat, Kind)>`
@@ -2643,11 +2649,12 @@ recursion on the scan position, and
   and none of the input.
 - LR-3. Preservation. Bytes outside spans are copied unchanged and in
   order, so redacted logs stay readable.
-- LR-4. No residue (required or a stretch goal, per
-  [Q25](open-questions.md#for-the-user)). No substring of `apply`'s
-  output is accepted by component 4's parsers or matched by a secret
-  pattern. This holds only if the placeholder and its neighbours cannot
-  combine into a new match, so it constrains the placeholder design.
+- LR-4. No residue (required by D33). No substring of `apply`'s output
+  is accepted by component 4's parsers, matched by a secret pattern, or
+  equal, ASCII case-insensitively and at hostname boundaries, to an
+  admissible known server name. This holds only if the placeholder and
+  its neighbours cannot combine into a new match, so it constrains the
+  placeholder design.
 - LR-5. Tags. `Tag::new` returns `Ok` exactly for 4 to 16 bytes of
   `[0-9a-f]`, so no tag can itself form an identifier.
 - LR-6. Bounded output. The output for one value is at most
@@ -2659,6 +2666,15 @@ recursion on the scan position, and
   not proved.
 - LR-7. Totality. `find` and `apply` never panic on any bytes, including
   invalid UTF-8.
+- LR-8. Known server names. `KnownServers::new` keeps exactly the
+  admissible names (a hostname with a `.`, or a bracketed IPv6 literal),
+  lowercased. A span of kind `server` starts at `i` and ends at `j`
+  exactly when `input[i..j]` equals a kept name ASCII
+  case-insensitively, `i` is 0 or `input[i-1]` is not a hostname byte
+  (`A-Z a-z 0-9 - .`), and `j` is the input's length or `input[j]` is
+  not a hostname byte; among the matches at `i` the leftmost, longest
+  rule of LR-1 applies across every kind. With no kept name, `find`'s
+  spans are those of the other kinds alone.
 
 **Not proved.** That the pattern list catches every kind of PII: display
 names, room names and message bodies have no pattern and must never be
@@ -4225,9 +4241,8 @@ The questions this design depends on, all held in
   two accounts joined; RL-2), [Q19](open-questions.md#for-the-user)
   (calls on proxy accounts; EG-6), [Q21](open-questions.md#for-the-user)
   (the shape of a key-share opt-in; KS-4, KS-5, KS-14),
-  [Q25](open-questions.md#for-the-user) (what the redactor redacts;
-  LR-4), [Q31](open-questions.md#for-the-user) (the space order behind
-  SR-6), [Q68](open-questions.md#for-the-user) (the `m.tz` write gate).
+  [Q31](open-questions.md#for-the-user) (the space order behind SR-6),
+  [Q68](open-questions.md#for-the-user) (the `m.tz` write gate).
 - Answered by the user: [Q67](open-questions.md#for-the-user) (how far
   D15 reaches), answered on 2026-11-29: as far as Verus can express,
   recorded as R8 and D18

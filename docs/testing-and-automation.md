@@ -578,7 +578,7 @@ directory that is a third Cargo workspace on a pinned, dated nightly.
 | Keymap parser | arbitrary bytes as a keymap file | User-supplied, and a crash at startup locks the user out |
 | `kyubi-socks` `feed` | arbitrary handshake bytes | The parser is a verified component (SX-1 to SX-8, [verification.md](verification.md#7-kyubi-socks)) once its ledger entry says so; fuzzing checks the exec code, the trusted base the proof rests on, and the boundary ([verification.md](verification.md#property-tests-in-the-shell)). `kyubi-socks` depends on `vstd` only, so `fuzz/` can depend on it by path |
 | Helper stdout protocol | arbitrary lines from `kyubi-tor` | `kyubi-net` reads it; a confused supervisor could misreport Tor as up |
-| Saved layouts and `session/windows.json` | arbitrary bytes | Read at startup |
+| Saved layouts and `session/windows.enc` | arbitrary bytes | Read at startup |
 
 The SOCKS bridge glue around `feed` in `kyubi-tor` is not a `fuzz/`
 target. `kyubi-tor` is a binary that depends on arti, and a fuzz
@@ -1604,12 +1604,12 @@ mechanics below are proposed.
   and its `unsafe`, with the code that already sets the directories'
   ACL:
   [implementation/rust.md, Unsafe and platform calls](implementation/rust.md#unsafe-and-platform-calls)
-  lists it under `kyubi`, and which crate carries it in the end is
-  [Q28](open-questions.md#for-the-user). The default isolated root lives
-  under `%LOCALAPPDATA%`, not in the repository. The app writes the file
-  under a temporary name in that directory and renames it into place, so
-  a reader never sees a partial file. Every `kyubi-ctl` subcommand reads
-  the file in the data root it is given
+  puts it in `kyubi-platform` ([D35](architecture.md#decision-records),
+  from [Q28](open-questions.md#for-the-user)). The default isolated root
+  lives under `%LOCALAPPDATA%`, not in the repository. The app writes
+  the file under a temporary name in that directory and renames it into
+  place, so a reader never sees a partial file. Every `kyubi-ctl`
+  subcommand reads the file in the data root it is given
   ([How `kyubi-ctl` finds an instance](#shape)), and `launch` polls for
   it rather than reading the app's output.
 - **Token:** 256 random bits, required in the first message even on a
@@ -2088,7 +2088,7 @@ path, and it is reviewed under
   become automation aliases; free text passes through the log redactor's
   span finder (a `kyubi-core` component to be verified)
   ([verification.md](verification.md#6-log-redactor); categories are
-  [Q25](open-questions.md#for-the-user)).
+  [D33](architecture.md#decision-records)).
 - **Logs by outline** ([D22](architecture.md#decision-records)). The
   `kyubi-ctl logs` subcommand prints event names and field names and
   types, not values, and prints a named field's values only as its

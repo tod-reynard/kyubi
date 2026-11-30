@@ -82,6 +82,11 @@ document in brackets at the end of an entry is the one that raised it.
   names contexts. Encrypt them, key them by opaque IDs, or accept plain
   text, perhaps only outside the built-in "private" profile?
   [privacy-and-security.md, configuration.md, ui-and-keyboard.md]
+  *Answered by the user, 2026-11-30:* encrypt the state kyubi writes.
+  The registry and the session layouts become `accounts.enc` and
+  `session/windows.enc`, sealed under an installation key in the
+  keyring; the files the user edits stay plain text with owner-only
+  permissions. Recorded as D32.
 - **Q23. Account-wide settings across windows with different profiles.**
   Settings whose effect is per account (presence, notification delivery,
   notification content) skip the profile layer, so one account has one
@@ -98,7 +103,11 @@ document in brackets at the end of an entry is the one that raised it.
   room IDs, aliases, event IDs, `mxc` URIs, server names, bearer tokens,
   `access_token` query values, others), which placeholders, and is the
   no-residue property (redacted output contains no further match)
-  required? [verification.md]
+  required? [verification.md] *Answered by the user, 2026-11-30:* every
+  proposed category with the `<kind:tag>` placeholder, LR-4 required,
+  and also the server names kyubi knows (its accounts' homeservers),
+  matched exactly, instead of every hostname-shaped token. Recorded as
+  D33.
 - **Q26. Formatting for core types.** The orphan rule stops a shell
   crate implementing `Display` or `Debug` for a `kyubi-core` type. May
   `kyubi-core` hold a small formatting module outside `verus!`, or must
@@ -108,12 +117,19 @@ document in brackets at the end of an entry is the one that raised it.
   with `Debug` and `Display` impls only. Recorded as D30.
 - **Q27. Where the tracing filter comes from.** A setting, `RUST_LOG`,
   or both, given that no filter may disable the redactor? [rust skill]
+  *Answered by the user, 2026-11-30:* the `log.filter` setting, a
+  `--log-filter` launch flag over it in every build, and `RUST_LOG` only
+  in development builds; launch flags that override settings in general
+  follow with the settings work. Recorded as D34.
 - **Q28. Windows platform calls.** Which binding crate (`windows` or
   `windows-sys`) wraps `WerAddExcludedApplication`,
   `SetWindowDisplayAffinity`, owner-only directory ACLs and clipboard
   formats for secrets, and which kyubi crate creates the data
   directories and carries the ACL code? [rust skill,
-  privacy-and-security.md]
+  privacy-and-security.md] *Answered by the user, 2026-11-30:* the
+  `windows` crate if it gives more safety or correctness and costs
+  little to compile, which the registry source showed it does, in a new
+  `kyubi-platform` crate that holds the platform calls. Recorded as D35.
 - **Q29. NASM for `aws-lc-sys` on Windows.** Install NASM (needs
   approval) or build with upstream's checked-in prebuilt NASM objects,
   which puts upstream-built binaries in the build? [dependencies.md]

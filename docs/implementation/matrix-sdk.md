@@ -499,7 +499,7 @@ rows:
 | User's proxy | `proxy` | the URL the user entered: `http`, `https` or `socks5h` |
 | Direct | `direct` | `.no_proxy()` |
 
-The policy lives in `accounts.json` (`network.policy`,
+The policy lives in `accounts.enc` (`network.policy`,
 `network.tor.external_socks`, `network.proxy.url`, provisional names),
 not in a settings scope; `network.default_policy` only preselects
 onboarding.

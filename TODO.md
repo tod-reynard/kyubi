@@ -128,9 +128,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       fixed 150 ms), `type`, `find`, `logs`, `a11y`, `fixture`, `peer`,
       `replay`, session recording, the stale-build sidecar, `--panel`
       and the snapshot's `--format aria`, the owner-only ACL on the
-      Windows `automation` directory (Q28), Unix peer-credential checks,
-      the release-artifact check, the skill, and the launch defect
-      below.
+      Windows `automation` directory (in `kyubi-platform`, D35), Unix
+      peer-credential checks, the release-artifact check, the skill, and
+      the launch defect below.
 - [ ] `kyubi-ctl launch` hangs a capturing pipe on Windows:
       `$(kyubi-ctl launch)` or `kyubi-ctl launch | jq` returns only when
       kyubi exits. The app starts with null stdio, but Windows hands it
@@ -138,8 +138,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       included (found 2026-11-30; with the output redirected to a file,
       `launch` returns at once). The fix is a `CreateProcess` with an
       explicit `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, or clearing the
-      inherit flag, both `unsafe` and waiting on Q28 and an unsafe
-      exception for `kyubi-ctl`
+      inherit flag, both `unsafe`; D35 puts it in `kyubi-platform`
       ([implementation/rust.md](docs/implementation/rust.md#unsafe-and-platform-calls)).
       Done when the test that `$(kyubi-ctl launch)` returns within a few
       seconds of `hello` passes from Git Bash and pwsh.
@@ -157,6 +156,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] The `kyubi-tor` helper with per-account SOCKS credentials, and a
       matrix-sdk client logging in through it, including an onion
       homeserver (Q14).
+- [ ] A `--set <key>=<value>` launch flag that overrides any setting for
+      one run, which the owner asked for with Q27
+      ([D34](docs/architecture.md#decision-records)); `--log-filter`
+      becomes its shorthand. Belongs with the settings work (M3). Done
+      when a flag-set value wins over every file scope for that run, is
+      never written back, and the settings editor shows where it came
+      from.
 - [ ] Lossless edit adapters for JSONC, TOML and YAML with the property
       test from [configuration.md](docs/configuration.md). Settles Q8.
 - [ ] Key sharing between two local accounts by file export and import,

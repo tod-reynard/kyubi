@@ -970,12 +970,12 @@ nested, not an arena, so files are readable:
     diagnostic in the log viewer.
 - **A rejected file is kept.** Before the first save after a load whose
   report is not "as written", `kyubi-ui` renames the file to
-  `windows.json.rejected-N`, with the next free `N`, and the log viewer
+  `windows.enc.rejected-N`, with the next free `N`, and the log viewer
   names it, so the next debounced save does not overwrite the only copy
   of the session. At most three such files are kept, the oldest deleted
-  first. They name contexts as the session file does, so
-  [Q22](open-questions.md#for-the-user) covers them too. A named layout
-  that fails `from_nested` is refused with a diagnostic, and the current
+  first. They name contexts as the session file does and are sealed like
+  it ([D32](architecture.md#decision-records)). A named layout that
+  fails `from_nested` is refused with a diagnostic, and the current
   workspace is kept
   ([Layout presets and saved layouts](#layout-presets-and-saved-layouts)).
 - **Unknown views and missing contexts.** A panel spec whose view kind
@@ -995,13 +995,13 @@ nested, not an arena, so files are readable:
   are saved, debounced, after every edit and at exit. At startup each
   window reopens with its last layout
   ([architecture.md](architecture.md#data-flow)), in
-  `<data>/session/windows.json`
+  `<data>/session/windows.enc`
   ([architecture.md](architecture.md#on-disk-layout)). The file names
   `acct-id`s and room IDs, and D14's keys are per account while a window
-  spans accounts. How it is protected at rest is
-  [Q22](open-questions.md#for-the-user). A window opened with
-  `workspace::NewWindow` gets the opener's profile and the `classic`
-  preset, so it is usable on its own.
+  spans accounts. It is sealed under the installation's state key, which
+  spans accounts ([D32](architecture.md#decision-records)). A window
+  opened with `workspace::NewWindow` gets the opener's profile and the
+  `classic` preset, so it is usable on its own.
 - **Named layouts.** `workspace::SaveLayout` saves the current window's
   workspace (regions, trees, dock sizes and visibility, links) under a
   name, and `workspace::OpenLayout` replaces the current window's
@@ -1022,8 +1022,9 @@ nested, not an arena, so files are readable:
     machine.
   - *With contexts* keeps every context, and the dialog warns that the
     file will hold room IDs in plain text
-    ([privacy-and-security.md](privacy-and-security.md);
-    [Q22](open-questions.md#for-the-user)).
+    ([privacy-and-security.md](privacy-and-security.md); named layouts
+    are files the user edits, which
+    [D32](architecture.md#decision-records) keeps plain).
 - **Drafts and scroll positions** are not part of the layout. Drafts are
   stored with the account's encrypted data, one per context
   ([The composer](#the-composer);
@@ -2629,10 +2630,10 @@ the test boundary in
   rather than a tab over the timeline; and in the composer, `ctrl-w`
   followed by typing "quick" deletes a word and types "quick", closing
   nothing. A session file with one bad weight loads every other region,
-  and is renamed to `windows.json.rejected-1` before the next save. The
-  1 s timeout is tested by advancing the deterministic clock past it
-  with `BackgroundExecutor::advance_clock`. All of these exist in
-  `gpui-pre` 0.3.14 (`src/app/test_context.rs`, `src/executor.rs`).
+  and is renamed to `windows.enc.rejected-1` before the next save. The 1
+  s timeout is tested by advancing the deterministic clock past it with
+  `BackgroundExecutor::advance_clock`. All of these exist in `gpui-pre`
+  0.3.14 (`src/app/test_context.rs`, `src/executor.rs`).
 - **The AccountHandle fake.** GPUI's test dispatcher does not run tokio
   tasks, so views never see a real `matrix_sdk::Client`. A `FakeAccount`
   implements `AccountHandle` with scripted streams: room-list diffs,
@@ -2703,8 +2704,6 @@ Questions this document depends on, all held in
   context.
 - [Q18](open-questions.md#for-the-user): the namespace for kyubi's own
   Matrix identifiers, which settings sync writes.
-- [Q22](open-questions.md#for-the-user): protecting
-  `session/windows.json` and named layouts saved with contexts.
 - [Q43](open-questions.md#settled-by-a-test-or-prototype):
   `ctrl-letter` and `key_char` on macOS and Linux, and `escape` during a
   pending sequence.

@@ -103,7 +103,7 @@ has shipped this model for live multi-account since v26.10.0
 
 ### The account registry and acct-ids
 
-`<data>/accounts.json` is the registry
+`<data>/accounts.enc` is the registry
 ([architecture.md](architecture.md#on-disk-layout)). It maps each
 `acct-id` (`acct-` followed by a random UUID) to the fields below:
 identity (the label), homeserver, network policy, order and `enabled`,
@@ -123,8 +123,8 @@ user typed lives on the homeserver and is read from it.
 
 | Field | Meaning | Status |
 |---|---|---|
-| `label` | Display label shown in every account marker. It defaults to a neutral "Account N", with N the next free number, so the user ID never reaches this plain-text file unless the user types it. The marker shows the user ID from the session beside the label where the account must be identified, as in the composer header ([privacy-and-security.md](privacy-and-security.md#at-rest), [Q22](open-questions.md#for-the-user)). | decided (spine); the default is proposed |
-| `homeserver` | The homeserver URL resolved at login. It names the server in plain text ([Q22](open-questions.md#for-the-user)). | decided (spine) |
+| `label` | Display label shown in every account marker. It defaults to a neutral "Account N", with N the next free number, so the user ID never reaches the registry unless the user types it, though the registry is sealed (D32) in any case. The marker shows the user ID from the session beside the label where the account must be identified, as in the composer header ([privacy-and-security.md](privacy-and-security.md#at-rest), [Q22](open-questions.md#for-the-user)). | decided (spine); the default is proposed |
+| `homeserver` | The homeserver URL resolved at login. It names the server, so the registry is sealed at rest ([D32](architecture.md#decision-records)). | decided (spine) |
 | `network.*` | The account's network policy (`network.policy`: `tor`, `tor-external`, `proxy` or `direct`, [D6][dr]) and its fields `network.tor.external_socks` (for `tor-external`) and `network.proxy.url` (for `proxy`). A `proxy` account always uses the URL the user entered. kyubi never takes a proxy from the OS or the environment ([D20][dr]): there is no field or setting for a system proxy, and `kyubi-net` gives every client either one explicit `Proxy::all` or `no_proxy()` ([privacy-and-security.md](privacy-and-security.md#network-policies)). These are registry fields, not settings. | decided (spine, [D6][dr], [D20][dr]); the field names are provisional |
 | `order` | Position in account lists and filters. | proposed; in the spine's layout |
 | `enabled` | `false` pauses the account: its actor is not started and nothing is sent. | proposed; in the spine's layout |
@@ -545,7 +545,7 @@ those views follow.
 The colour is the account-scope setting `accounts.marker_color`
 ([configuration.md](configuration.md#account)). The tag is a 1–3
 character text, the account-scope setting `accounts.marker_tag`. Neither
-is stored in `accounts.json`. The avatar is fetched through that
+is stored in `accounts.enc`. The avatar is fetched through that
 account's own HTTP client, by the media fetcher of
 [Q73](open-questions.md#settled-by-a-test-or-prototype). Colour is never
 the only signal: wherever a marker appears, its tag or label appears as
@@ -1781,8 +1781,6 @@ document:
     sync, and the host of the OAuth `client_uri`.
   - [Q21](open-questions.md#for-the-user): the shape of a key-share
     opt-in: direction, the Tor rule, space bindings.
-  - [Q22](open-questions.md#for-the-user): identifiers at rest in
-    `accounts.json` and settings files.
   - [Q70](open-questions.md#for-the-user): what kyubi offers when a
     failed MSC4268 share aborts an invite.
 - Settled by a test or prototype:

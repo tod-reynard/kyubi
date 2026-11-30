@@ -217,7 +217,7 @@ its condition hold ([the initial set](#the-initial-set)).
 - **Stored.** The top level of `<config>/accounts/<acct-id>/settings.*`.
   The directory carries the random `acct-id`, never the MXID.
 
-- **Not settings.** `<data>/accounts.json`, the account registry, holds
+- **Not settings.** `<data>/accounts.enc`, the account registry, holds
   only each account's identity (its `label`), its homeserver, its
   [network policy](architecture.md#glossary) and that policy's fields,
   its `order`, and whether it is `enabled`. These must be known before
@@ -274,8 +274,10 @@ its condition hold ([the initial set](#the-initial-set)).
   room IDs, never aliases. A table for a room the account has not joined
   is kept and shown as "not joined"; it is never deleted automatically.
   Room and space IDs therefore sit in plain text under `<config>`, and
-  pre-v12 room IDs contain server names. Whether to encrypt these tables
-  or key them by opaque IDs is [Q22](open-questions.md#for-the-user).
+  pre-v12 room IDs contain server names. They stay plain so the file
+  stays editable by hand; the state kyubi writes is sealed instead
+  ([D32](architecture.md#decision-records), from
+  [Q22](open-questions.md#for-the-user)).
 
 - **Example (YAML).**
 
@@ -343,7 +345,7 @@ form the third policy source (proposed). Its rules are compiled in, and
   lists and passes what it found as plain data. Which findings count as
   Tails or Whonix is decided in `kyubi-core` (D15).
 - **Registry facts**: the network policy of the context's account, read
-  from `<data>/accounts.json`.
+  from `<data>/accounts.enc`.
 
 | Rule | Fact | Value | Applies to |
 |---|---|---|---|
@@ -1039,7 +1041,7 @@ security-ordered, with the safe end first.
 | `privacy.profile.publish_timezone` | **`false`**, `true` | account | replace | ordered; effect account, since one publish acts on the account whatever window asks. Opts in to publishing the `m.tz` profile field, filled only from a value the user enters; kyubi never reads the OS timezone. `replace`, like `privacy.presence.publish`, so one account can opt in under an application-wide `false`. With max scope `account` no space or condition block can reach it, and the safety order would clamp an untrusted layer anyway. Whether to drop the setting and never publish `m.tz` is [Q68](open-questions.md#for-the-user); the merge kind holds until it is answered |
 | `privacy.identity_server.url` | URL, default none | account | replace | |
 | `privacy.at_rest.key_storage` | **`keyring`**, `passphrase` | application | replace | `keyring` falls back to a passphrase where no keyring exists (D14) |
-| `privacy.logs.to_file` | **`false`**, `true` | application | replace | [D22](architecture.md#decision-records): with `false`, logs stay in the in-memory ring buffer; with `true`, they are also written to `<cache>/logs/`, one file per `acct-id` plus one for the application ([privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)). D22 fixes the file format as JSON Lines, which `kyubi logs` reads, so there is no format setting. No document designs log retention yet, so no retention key is registered. No setting turns the redactor off, because D22 passes every value through it; the earlier `privacy.logs.redact` is dropped (proposed). Where the level filter comes from is [Q27](open-questions.md#for-the-user), so no filter key is registered |
+| `log.filter` | `EnvFilter` directives; default `info` for kyubi's crates and `warn` for `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*` | application | replace | [D34](architecture.md#decision-records): the level filter. `kyubi --log-filter` overrides it for one run in every build, and `RUST_LOG` overrides it in development builds only. No filter disables the redactor |
 | `privacy.screen_capture.exclude` | **`false`**, `true` | profile | replace | `true` in the built-in `private` profile |
 | `privacy.clipboard.mark_messages` | **`false`**, `true` | room | replace | ordered `true` ⊑ `false`; secrets are always marked |
 | `privacy.clipboard.secret_clear_secs` | seconds, bounded, default 45 | application | replace | |
@@ -1087,9 +1089,9 @@ security-ordered, with the safe end first.
 | `settings.new_file_format` | **`jsonc`**, `yaml`, `toml` | application | replace | format of files kyubi creates |
 
 The per-account network fields (`network.policy`, `network.proxy.url`,
-`network.tor.external_socks`) are registry fields in `accounts.json`,
-not settings. The settings UI shows them in the account's section with
-their own editor, and no scope file can set them
+`network.tor.external_socks`) are registry fields in `accounts.enc`, not
+settings. The settings UI shows them in the account's section with their
+own editor, and no scope file can set them
 ([privacy-and-security.md](privacy-and-security.md#network-policies)).
 
 There is no setting for the User-Agent, the OAuth client metadata or the
@@ -1998,12 +2000,8 @@ For the user:
 - [Q18](open-questions.md#for-the-user): the namespace for kyubi's own
   account-data type and secret name.
 - [Q19](open-questions.md#for-the-user): calls on `proxy` accounts.
-- [Q22](open-questions.md#for-the-user): room and space IDs in plain
-  text in account settings files.
 - [Q23](open-questions.md#for-the-user): whether a profile may tighten
   account-effect settings across windows.
-- [Q27](open-questions.md#for-the-user): where the tracing filter comes
-  from, and so whether a log-filter setting exists.
 - [Q31](open-questions.md#for-the-user): the space order behind the
   primary-parent tie-break.
 - [Q68](open-questions.md#for-the-user): whether

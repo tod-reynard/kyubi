@@ -13,18 +13,17 @@ tables below give it, with `use dep as _;` lines so
 `cargo::unused_dependencies` sees them used. The two `Cargo.lock` files
 are now the source of truth for versions
 ([The first lockfiles](#the-first-lockfiles)). Candidates that wait on a
-question are not declared: the EXIF re-parser (Q112), `windows` or
-`windows-sys` (Q28), `xcap`, `fast-socks5`, `mockall` and the test-only
-crates no test uses yet (`proptest`, `insta`, `rstest`). Every version
-below was read from the crates.io API, the Rust channel manifests or the
-upstream repository on **2026-11-28**, unless the row says it comes from
-a research record made the same day or gives a later date. The rows for
-`kyubi-media`, the dev-only crates, `mockall`, `matrix-sdk-base` as a
-direct dependency, tracing-subscriber's feature table, `rstest` and the
-cargo-deny licence and ban additions were read on **2026-11-29**. A row
-is a plan, not a lock: the first `Cargo.lock` replaces the "version"
-column as the source of truth, and this document then records the
-reasons for each pin.
+question are not declared: the EXIF re-parser (Q112), `xcap`,
+`fast-socks5`, `mockall` and the test-only crates no test uses yet
+(`proptest`, `insta`, `rstest`). Every version below was read from the
+crates.io API, the Rust channel manifests or the upstream repository on
+**2026-11-28**, unless the row says it comes from a research record made
+the same day or gives a later date. The rows for `kyubi-media`, the
+dev-only crates, `mockall`, `matrix-sdk-base` as a direct dependency,
+tracing-subscriber's feature table, `rstest` and the cargo-deny licence
+and ban additions were read on **2026-11-29**. A row is a plan, not a
+lock: the first `Cargo.lock` replaces the "version" column as the source
+of truth, and this document then records the reasons for each pin.
 
 Evidence labels in the tables:
 
@@ -666,7 +665,7 @@ others, so their "used by" column is **proposed**.
 | `directories` | `6.0.0` | 2025-01-12 | MIT OR Apache-2.0 | not declared | `kyubi` (resolves `ProjectDirs` once as the platform defaults that `kyubi-core`'s directory decision takes, with `--data-root` and, in development builds, `KYUBI_DATA_ROOT` ([D26](architecture.md#decision-records)), and passes the chosen paths down) | none | API. Last release about 22 months ago; it has no known defect that matters here |
 | `tracing` | `0.1.44` | 2025-12-18 | MIT | 1.65 | every non-verified crate | defaults `std`, `attributes` | API |
 | `tracing-subscriber` | `0.3.23` | 2026-03-13 | MIT | 1.65 | `kyubi` (installs kyubi's own JSON Lines layer, which redacts before it serializes, [privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)); `kyubi-tor` has its own row in [tor/](#tor-kyubi-tor-and-kyubi-socks) | defaults (`smallvec`, `fmt`, `ansi`, `tracing-log`, `std`); `fmt` brings `registry`, which kyubi's layer sits on. **Not `json`** (below). `env-filter` if the log view needs runtime filters | API (feature table read 2026-11-29; `fmt` = `registry`, `std`) |
-| `windows` or `windows-sys` (one of them) | `0.62.2` or `0.61.2` | both 2025-10-06 | MIT OR Apache-2.0 | 1.82 or 1.71 | `cfg(windows)` only. Which kyubi crates call it, including the one that carries the directory ACL code, is part of [Q28](open-questions.md#for-the-user) | the API features for `WerAddExcludedApplication`, `SetWindowDisplayAffinity`, directory ACLs and clipboard formats, chosen with the crate | API. The choice between the two crates is [Q28](open-questions.md#for-the-user) |
+| `windows` | `0.62.2` | 2025-10-06 | MIT OR Apache-2.0 | 1.82 | `kyubi-platform`, `cfg(windows)` only ([D35](architecture.md#decision-records), from Q28); `kyubi-ui` for `SetWindowDisplayAffinity` and clipboard formats | the API features for directory ACLs, `WerAddExcludedApplication` and process creation with a handle list, beside the 129 that gpui-pre already enables | API |
 
 **D22's JSON Lines layer is kyubi's own** (**proposed**, with
 [D22](architecture.md#decision-records)).

@@ -685,16 +685,16 @@ commit with its reason:
 
 | Crate | Unsafe allowed for | Design |
 |---|---|---|
-| `kyubi` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on its directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits | [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions) |
+| `kyubi-platform` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on kyubi's directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits; starting a child process with an explicit inherited-handle list (`kyubi-ctl launch`) | [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions) |
 | `kyubi-tor` | `prctl(PR_SET_DUMPABLE, 0)` on Linux | [crash dumps](../privacy-and-security.md#crash-dumps) |
 | `kyubi-ui` | `SetWindowDisplayAffinity` on Windows, if the screen-capture setting ships; platform clipboard calls that mark secret copies | [screen capture](../privacy-and-security.md#screen-capture), [clipboard](../privacy-and-security.md#clipboard) |
 
-- **Binding crate.** `windows` or `windows-sys` is
-  [Q28](../open-questions.md#for-the-user), which also decides which
-  crate carries the ACL code. Either adds no crate: gpui-pre 0.3.14
-  already depends on `windows` ^0.62 and tokio 1.54.1 on `windows-sys`
-  ^0.61. Match those majors; a feature added to `windows` unifies with
-  GPUI's. Record the choice in
+- **Binding crate.** `windows` ^0.62, the major gpui-pre 0.3.14 uses, in
+  `kyubi-platform` ([D35](../architecture.md#decision-records), from
+  [Q28](../open-questions.md#for-the-user)). It adds no crate, and a
+  feature added to it unifies with GPUI's. `kyubi-platform` is the crate
+  the exception table names; every other crate reaches the calls through
+  its safe functions. The choice is recorded in
   [dependencies.md](../dependencies.md#shared-crates-without-an-owner-in-the-crate-map).
 - **Native window handle.** Whether `gpui-pre` 0.3.14 exposes
   `HasWindowHandle` for `SetWindowDisplayAffinity` is
@@ -1028,11 +1028,11 @@ implementer needs:
   bootstrap at 100%); `trace` for loop internals (each `VectorDiff`
   batch's size).
 - **Default filter** (**proposed**): `info` for kyubi's crates; `warn`
-  for `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*`. Whether
-  the filter comes from a setting or `RUST_LOG` is
-  [Q27](../open-questions.md#for-the-user); either way no filter
-  disables the redactor. `env-filter` is the tracing-subscriber feature
-  it needs.
+  for `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*`. It comes
+  from the `log.filter` setting, the `--log-filter` flag over it, and
+  `RUST_LOG` in development builds only
+  ([D34](../architecture.md#decision-records)); no filter disables the
+  redactor. `env-filter` is the tracing-subscriber feature it needs.
 - **The helper.** arti in `kyubi-tor` already uses `safelog`; kyubi
   redacts the helper's stderr anyway.
 - **Panics** go through the hook to the local, redacted crash report

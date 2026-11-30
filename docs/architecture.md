@@ -130,12 +130,13 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-media` | lib | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-share policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
+| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` on Linux, and starting a child process with an explicit inherited-handle list | `windows` (Windows), `libc` (Unix) |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit the pinned `gpui-pre` names | `gpui`, `gpui_util` (`gpui-pre-util`), tokio, `anyhow` |
 | `kyubi-tor` | bin, separate workspace `tor/` | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
 | `kyubi-socks` | lib, Verus, in `tor/` | The SOCKS5 subset parser and the credential-to-slot map (a slot is an account's isolated client, or a throwaway or per-destination one) | `vstd` only |
-| `kyubi-automation` | lib, dev-only (optional dependency of `kyubi` behind feature `automation`; `compile_error!` without `debug_assertions`) | The automation endpoint (D25): local-socket server, token and discovery file, request routing onto the GPUI main thread, action listing and dispatch, keystrokes, layout and focus readout from `kyubi-core`, the semantic snapshot and idle signal, screenshots, the redacted log ring buffer, fixture-session checks | `kyubi-core`, `kyubi-ui`, `kyubi-matrix`, `kyubi-feature-api`, `gpui` with `test-support`, tokio, `interprocess`, `serde_json`, `schemars` |
+| `kyubi-automation` | lib, dev-only (optional dependency of `kyubi` behind feature `automation`; `compile_error!` without `debug_assertions`) | The automation endpoint (D25): local-socket server, token and discovery file, request routing onto the GPUI main thread, action listing and dispatch, keystrokes, layout and focus readout from `kyubi-core`, the semantic snapshot and idle signal, screenshots, the redacted log ring buffer, fixture-session checks | `kyubi-core`, `kyubi-ui`, `kyubi-matrix`, `kyubi-feature-api`, `kyubi-platform`, `gpui` with `test-support`, tokio, `interprocess`, `serde_json`, `schemars` |
 | `kyubi-automation-proto` | lib, dev-only | The automation protocol's request and response types and version, shared by both sides | `serde`, `schemars` |
-| `kyubi-ctl` | bin, dev tool | The shell command agents drive kyubi with (D25): launch a dev build on an isolated data root, list and dispatch actions, send keys, snapshot, wait, screenshot, read the log outline, run scripted peers, drive the OS accessibility tree; JSON output | `kyubi-automation-proto`, `kyubi-e2e-peer`, `xa11y`, tokio |
+| `kyubi-ctl` | bin, dev tool | The shell command agents drive kyubi with (D25): launch a dev build on an isolated data root, list and dispatch actions, send keys, snapshot, wait, screenshot, read the log outline, run scripted peers, drive the OS accessibility tree; JSON output | `kyubi-automation-proto`, `kyubi-e2e-peer`, `kyubi-platform`, `xa11y`, tokio |
 | `kyubi-e2e-peer` | lib, dev-only, `publish = false` | Scripted Matrix peers, homeserver seeding, the fake SOCKS recorder | `matrix-sdk`, `fast-socks5`, tokio |
 | `kyubi-e2e` | tests and the `kyubi-e2e-seed` bin, dev-only | End-to-end tests against a throwaway local homeserver | `kyubi-e2e-peer`, `kyubi` |
 
@@ -224,16 +225,16 @@ MXID, a room ID or a homeserver name.
                                  keymap, theme
   policy.{jsonc|yaml|toml}       optional user lock file (machine policy lives elsewhere)
 <data>/
-  accounts.json                  registry: acct-id to label, homeserver, network
-                                 policy, order, enabled
+  accounts.enc                   registry: acct-id to label, homeserver, network
+                                 policy, order, enabled; sealed (D32)
   accounts/<acct-id>/sdk/        matrix-sdk state and crypto stores, encrypted
   accounts/<acct-id>/media/      kyubi's own encrypted caches
   accounts/<acct-id>/keyshare/   encrypted ledger of imported sessions; tmp/ for
                                  the export file while a share runs
   accounts/<acct-id>/session.enc session, when it does not fit the keyring
   keys.enc                       passphrase-wrapped keys, where no keyring exists
-  session/windows.json           per-window layouts restored at start
-  session/windows.json.rejected-N  a layout file that failed to load, kept for inspection
+  session/windows.enc            per-window layouts restored at start; sealed (D32)
+  session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
   tor/state/                     arti state (guard selection)
 <cache>/
   tor/                           arti directory cache
@@ -250,11 +251,11 @@ serialized OAuth session may exceed Windows Credential Manager's
 2,560-byte limit. It is then written encrypted to `session.enc`, with
 only the key in the keyring.
 
-Some of these files name rooms or accounts in plain text: account
-settings files key rooms by room ID, `accounts.json` names homeservers,
-and `session/windows.json` names contexts. Whether to encrypt them or
-key them by opaque IDs is Q22 in
-[open-questions.md](open-questions.md).
+The files kyubi writes that name accounts, homeservers or contexts
+(`accounts.enc`, `session/windows.enc`) are sealed under the
+installation's state key in the keyring (D32). The files the user edits
+stay plain text: account settings files key rooms by room ID, and a
+named layout saved with contexts names them.
 
 ## Glossary
 
@@ -1116,3 +1117,112 @@ and a departure is a defect.
 
 Reason: they are what the skill found to keep proofs stable and
 reviewable, and the termination rules protect the totality properties.
+
+### D32. Kyubi encrypts the state it writes; files the user edits stay plain (accepted)
+
+The owner chose it on 2026-11-30 (Q22). A file that only kyubi writes
+and that names accounts, homeservers, rooms or contexts is encrypted at
+rest: the account registry `<data>/accounts.enc`, the session layouts
+`<data>/session/windows.enc`, and any later file of the same kind. Each
+holds one JSON document sealed with XChaCha20-Poly1305 under the
+installation's state key, a random 32-byte key kept in the OS keyring as
+`kyubi` / `app/state-key` (or wrapped in `keys.enc` under the passphrase
+fallback of D14), with a fresh random 24-byte nonce on every write.
+Files the user edits under `<config>` (settings, keymaps, named layouts,
+themes) stay plain text with owner-only permissions. The room IDs that
+key an account's room tables, and the contexts in a named layout saved
+with contexts, therefore stay readable on disk and in copies of it, as
+the egress inventory's row 28 records
+([privacy-and-security.md](privacy-and-security.md#what-value-level-encryption-leaves-visible)).
+
+Reason: nothing but kyubi reads its own state, so it loses nothing by
+being sealed, and sealing it keeps homeserver names and open contexts
+out of disk copies and backups. Settings stay editable by hand, which D9
+depends on.
+
+### D33. The log redactor's categories, known server names and no residue (accepted)
+
+The owner chose it on 2026-11-30 (Q25). `kyubi-core`'s redactor finds
+and replaces:
+
+- user IDs, compliant and historical;
+- room IDs with or without a server part;
+- room aliases and event IDs;
+- `mxc://` URIs;
+- the percent-encoded forms of each, as request paths carry them;
+- `Authorization` header values and `access_token=` values;
+- known server names.
+
+Each match becomes `<kind:tag>`, the tag 4 to 16 bytes of `[0-9a-f]`,
+and LR-4 (no residue) is a required property, not a stretch goal.
+
+Known server names are the owner's addition, in place of matching every
+hostname-shaped token, which would redact crate names and file names.
+The logging layer passes `find` the server names it knows: each
+account's homeserver host and the server part of each account's own user
+ID. `find` matches a known name ASCII case-insensitively, and only where
+neither the byte before it nor the byte after it is a hostname byte
+(`A-Z`, `a-z`, `0-9`, `-`, `.`). A known name is used only when it
+contains a `.` or is a bracketed IPv6 literal. A single-label name such
+as `localhost`, a kind word or an all-hex label could otherwise match
+inside a placeholder and break LR-4, so such names are not redacted.
+Server names outside the known set are not redacted either.
+
+Reason: the owner wanted homeserver names out of logs without false
+positives, and an exact list of the names kyubi itself uses gives that.
+The admissibility rule keeps LR-4 provable.
+
+### D34. The log filter comes from a setting and a flag; `RUST_LOG` in development builds only (accepted)
+
+The owner chose it on 2026-11-30 (Q27). The setting `log.filter`
+(application scope, in `EnvFilter` directive syntax) gives the filter.
+Its default is `info` for kyubi's crates and `warn` for `matrix_sdk*`,
+`ruma*`, `reqwest`, `hyper*` and `gpui*`. The launch flag
+`kyubi --log-filter <directives>` overrides it for one run, in every
+build. `RUST_LOG` is read only in development builds
+(`debug_assertions`), where it overrides the setting but not the flag.
+No source of the filter can turn the redactor off: a filter removes
+records, never the redaction of the ones it keeps (D22).
+
+The owner also asked for launch flags that override settings in general.
+A `--set <key>=<value>` flag is planned with the settings work
+([TODO.md](../TODO.md)), and `--log-filter` then becomes its shorthand.
+
+Reason: the environment never changes a release build (D20, D26), while
+a flag is an explicit choice by whoever starts kyubi.
+
+### D35. Platform calls go through the `windows` crate, in `kyubi-platform` (accepted)
+
+The owner set the criterion on 2026-11-30 (Q28): take the `windows`
+crate if it gives more safety or correctness and costs little to
+compile, otherwise `windows-sys`. Both were read in the registry on
+2026-11-30:
+
+- `windows` 0.62.2's wrappers return `windows_core::Result`, with the
+  last error captured inside the wrapper. They take `Option` for
+  nullable pointers, typed newtypes for flags and enumerations (for
+  example `HANDLE_FLAGS`, `SE_OBJECT_TYPE`), and convert string
+  parameters to wide strings.
+- `windows-sys` 0.61.2 gives the raw declarations, returning `BOOL`, so
+  every error check is written by hand.
+- Both are `unsafe` to call.
+- gpui-pre 0.3.14 already builds `windows` 0.62.2 with 129 features. The
+  few namespaces kyubi adds cost one rebuild of it and its dependents
+  when first enabled, and nothing afterwards.
+
+So kyubi uses `windows` at GPUI's major, 0.62, in a new library crate,
+`kyubi-platform`. That crate holds every `unsafe` operating-system call
+outside `kyubi-ui`'s window-handle and clipboard calls:
+
+- owner-only directory ACLs on Windows, and their check;
+- `WerAddExcludedApplication`;
+- `prctl(PR_SET_DUMPABLE, 0)` on Linux;
+- starting a child process with an explicit list of inherited handles,
+  which `kyubi-ctl launch` needs so the child does not hold the caller's
+  pipes.
+
+`kyubi`, `kyubi-ctl` and `kyubi-automation` depend on it, and it depends
+on no other kyubi crate.
+
+Reason: one small crate is where all such code is audited, and typed
+wrappers remove the error-checking mistakes that raw bindings allow.
