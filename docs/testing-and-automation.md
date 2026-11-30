@@ -1008,7 +1008,9 @@ Windows. If none is found it writes
 tests reach a plain-HTTP loopback homeserver without weakening the
 production rule; D19's "harness homeservers only" rule records design 1
 below as the answer, and D26 limits it to development builds under a
-data-root override that carries a harness file. Q74 is still open. kyubi
+data-root override that carries a harness file. Q74 was answered on
+2026-11-30 (M2): design 1 is built, and T0 tests through kyubi's own
+constructor show it admits only listed harness homeservers. kyubi
 accepts an `http://` homeserver only when its host ends in `.onion`;
 every other homeserver must use `https://`. One `kyubi-core` function
 decides whether an account may start, and it applies that rule
@@ -1092,8 +1094,11 @@ built through `make_http_client` and `build_client` therefore cannot
 take part. The T0 E2EE scenarios use `MockClientBuilder` clients, and
 the same scenarios run through kyubi's own constructor in T1a. Restoring
 the session token that `client_builder_for_crypto_end_to_end` registered
-into kyubi's client might close the gap; that is untested
-([Q99](open-questions.md#settled-by-a-test-or-prototype)).
+into kyubi's client closes the gap: a test shows a client built by
+`build_client` with the restored `TOKEN_<n>` takes part in the mocks
+([Q99](open-questions.md#settled-by-a-test-or-prototype), answered
+2026-11-30). The T0 E2EE scenarios can therefore move to kyubi's own
+constructor; they are not written yet.
 
 What T0 covers:
 
@@ -2533,10 +2538,10 @@ raised here.
   synthesized keys).
 - Settled by a test or prototype:
   [Q74](open-questions.md#settled-by-a-test-or-prototype) (loopback
-  homeservers; D19 proposes the harness allowlist, which D26 keeps
-  dev-only), [Q75](open-questions.md#settled-by-a-test-or-prototype)
-  (gpui-base test support),
-  [Q86](open-questions.md#settled-by-a-test-or-prototype)
+  homeservers; answered 2026-11-30 by the harness allowlist, which D26
+  keeps dev-only),
+  [Q75](open-questions.md#settled-by-a-test-or-prototype) (gpui-base
+  test support), [Q86](open-questions.md#settled-by-a-test-or-prototype)
   (`render_to_image` on live windows),
   [Q87](open-questions.md#settled-by-a-test-or-prototype) (activating
   AccessKit), [Q88](open-questions.md#settled-by-a-test-or-prototype)
@@ -2560,7 +2565,7 @@ raised here.
   login page), [Q98](open-questions.md#settled-by-a-test-or-prototype)
   (real IME composition),
   [Q99](open-questions.md#settled-by-a-test-or-prototype) (E2EE mocks
-  through kyubi's constructor),
+  through kyubi's constructor; answered yes, 2026-11-30),
   [Q100](open-questions.md#settled-by-a-test-or-prototype) (a live
   window under Xvfb),
   [Q101](open-questions.md#settled-by-a-test-or-prototype) (peer

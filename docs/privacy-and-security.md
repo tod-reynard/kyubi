@@ -2802,9 +2802,12 @@ a guarantee above.
       test against the pinned SDK source decide, not memory.
 - [ ] Timeouts: `HttpSettings::apply_timeouts` runs only for clients the
       SDK builds itself. Set connect and read timeouts on the reqwest
-      builder, long enough for circuit building. Whether `RequestConfig`
-      timeouts still apply per request is untested
-      ([Q41](open-questions.md#settled-by-a-test-or-prototype)).
+      builder, long enough for circuit building. `RequestConfig`
+      timeouts still apply per request to kyubi's client (tested
+      2026-11-30;
+      [Q41](open-questions.md#settled-by-a-test-or-prototype)), so
+      `make_http_client` sets no client-wide timeout; the Tor values are
+      still to be chosen.
 - [ ] A Tor client has exactly one `Proxy::all(socks5h://…)`. No
       `Proxy::custom`: in reqwest 0.13.5 its `None` and error paths
       connect directly.

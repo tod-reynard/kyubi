@@ -838,8 +838,10 @@ integration tests add a second account to a running client and assert
 that the first account's cross-signing status and backup version are
 unchanged. Like every test in this document that runs against a mock or
 local homeserver, they need a plain-HTTP loopback URL that the
-production homeserver-URL rule refuses. How tests pass without weakening
-that rule is [Q74](open-questions.md#settled-by-a-test-or-prototype).
+production homeserver-URL rule refuses. They pass through the core's
+harness allowlist, which leaves the rule unchanged for real accounts
+([Q74](open-questions.md#settled-by-a-test-or-prototype), answered
+2026-11-30).
 
 ### Recovery and key backup
 
@@ -1822,7 +1824,7 @@ document:
   - [Q73](open-questions.md#settled-by-a-test-or-prototype): an
     authenticated-only media fetcher with per-account caches.
   - [Q74](open-questions.md#settled-by-a-test-or-prototype): loopback
-    homeservers in tests.
+    homeservers in tests (answered 2026-11-30: the harness allowlist).
 - Waiting on upstream:
   - [Q15](open-questions.md#waiting-on-upstream): an in-memory export
     and import API.

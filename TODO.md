@@ -197,24 +197,41 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 - [ ] The account actor against Synapse and continuwuity (Q7). M2 ran it
       against tuwunel only (Done, below).
-- [ ] The account actor's next steps, each needing a `kyubi-core` decision
-  written and proved first (D15), whose specs M2's report lists:
-      - the account state after `SessionChange::UnknownToken`
-      (`after_unknown_token`); the actor reports `TokenRejected` with
-      the server's `soft_logout` unread; - the send-as check and its
-      `SendPermit`, which the composer's send must take (SA-4 to
-      SA-7); - the redirect hop rule (`https` to `http`, slot hosts,
-      10 hops); `make_http_client` keeps reqwest's default policy, as
-      the SDK's own client does; - the timeline's
-      `VectorDiff`-to-`ListState` mapping, selection and
-      back-pagination trigger; the timeline panel draws its last 50
-      rows in a plain column and paginates once, 30 events, on open; -
-      the merged room-list order across accounts; the room list shows
-      each account's entries in its actor's order; - the reveal
-      decision for `snapshot --unredacted` and `logs --show`. Also
-      left: receipts (none are sent; tracking is off), the composer as
-      a `TextareaState` with no completions, the start delay (D11),
-      and the media fetcher (Q73).
+
+- [ ] The account actor's next steps. Each needs a `kyubi-core` decision
+  written and proved first (D15); M2's report gives their specs:
+  - the account state after `SessionChange::UnknownToken`
+    (`after_unknown_token`); the actor reports `TokenRejected` with the
+    server's `soft_logout` unread;
+  - the send-as check and its `SendPermit`, which the composer's send
+    must take (SA-4 to SA-7);
+  - the redirect hop rule (`https` to `http`, slot hosts, 10 hops);
+    `make_http_client` keeps reqwest's default policy, as the SDK's own
+    client does;
+  - the timeline's `VectorDiff`-to-`ListState` mapping, selection and
+    back-pagination trigger; the timeline panel draws its last 50 rows
+    in a plain column and paginates once, 30 events, on open;
+  - the merged room-list order across accounts, and the room list's
+    selection move (a clamp in `kyubi-ui` for now); the room list shows
+    each account's entries in its actor's order;
+  - the reveal decision for `snapshot --unredacted` and `logs --show`.
+
+  Also left: receipts (none are sent; tracking is off), the composer as
+  a `TextareaState` with no completions, the start delay (D11), and the
+  media fetcher (Q73). `build_client` departs from the
+  [companion's table](docs/implementation/matrix-sdk.md#building-a-client)
+  in three ways, each to be closed:
+  - no `with_encryption_settings`, so cross-signing and backups stay at
+    the SDK's defaults (off). With `IdentityBasedStrategy`, a room-key
+    share then fails with `CrossSigningNotSetup` (matrix-sdk-crypto
+    0.20.0, `share_strategy.rs`, read 2026-11-30), so sending in an
+    encrypted room fails until cross-signing is bootstrapped; M2's room
+    is unencrypted (M5);
+  - `homeserver_url`, not `server_name_or_homeserver_url`, so a typed
+    server name is not discovered through `.well-known` yet;
+  - no `connect_timeout` or `read_timeout` on the reqwest builder, as on
+    the SDK's own direct client; Tor needs both (M4, Q41).
+
 - [ ] Kyubi's state at rest wired into the app (D14, D32). Built (M2,
       2026-11-30): `kyubi_matrix::storage` with the `SecretStore` trait,
       the OS keyring and the fixture store, the per-account store key,
@@ -232,9 +249,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       and the size of an `OAuthSession` (Q37). Done when an account
       added through the app restores after a restart with its stores
       opened under its key.
+
 - [ ] The `kyubi-tor` helper with per-account SOCKS credentials, and a
       matrix-sdk client logging in through it, including an onion
       homeserver (Q14).
+
 - [ ] A `--set <key>=<value>` launch flag that overrides any setting for
       one run, which the owner asked for with Q27
       ([D34](docs/architecture.md#decision-records)); `--log-filter`
@@ -242,8 +261,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       when a flag-set value wins over every file scope for that run, is
       never written back, and the settings editor shows where it came
       from.
+
 - [ ] Lossless edit adapters for JSONC, TOML and YAML with the property
       test from [configuration.md](docs/configuration.md). Settles Q8.
+
 - [ ] Key sharing between two local accounts by file export and import,
       testing trust labelling, strict-mode decryption and backup upload.
       Settles Q9 and Q10.

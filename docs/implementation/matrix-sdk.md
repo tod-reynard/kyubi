@@ -535,11 +535,12 @@ onboarding.
   7 of
   [Fail-closed rules](../privacy-and-security.md#fail-closed-rules),
   proposed).
-- **Timeouts** ([Q41][qt], open). Set `connect_timeout` and
-  `read_timeout` on the reqwest builder, long enough for circuit
-  building; do not set a client-wide `.timeout(..)`, because the SDK
-  sets per-request totals and media downloads use `Duration::MAX`
-  (proposed). The Tor values are not chosen.
+- **Timeouts** ([Q41][qt]: per-request timeouts answered 2026-11-30, the
+  Tor values open). Set `connect_timeout` and `read_timeout` on the
+  reqwest builder, long enough for circuit building; do not set a
+  client-wide `.timeout(..)`, because the SDK sets per-request totals
+  and media downloads use `Duration::MAX` (proposed). The Tor values are
+  not chosen.
 - **Outside the SDK.** The OAuth or SSO browser hop, calls and any
   webview bypass the proxy; they are disabled or replaced for Tor
   accounts. Each is a path in the
@@ -572,8 +573,9 @@ OAuth against tuwunel's built-in OAuth server and then Synapse with MAS.
   that `client_builder_for_crypto_end_to_end` registered. Passing
   kyubi's settings through `on_builder` still skips `build_client`, so
   it never stands in for an actor test. The same E2EE scenarios run
-  through `build_client` in T1a; whether restoring the registered token
-  closes the gap is [Q99][qt]
+  through `build_client` in T1a. Restoring the registered token into a
+  `build_client` client closes the gap ([Q99][qt], answered 2026-11-30),
+  so the T0 scenarios can move to kyubi's constructor
   ([E2EE scenarios](../testing-and-automation.md#e2ee-scenarios)).
 - **Fixtures** use synthetic identifiers on reserved domains, never a
   real account. In automation sessions (a development build that
