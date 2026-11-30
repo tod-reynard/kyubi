@@ -2297,7 +2297,28 @@ fit the keyring, as an OAuth session may not under Windows' 2,560-byte
 limit, only the key stays in the keyring and the session is written
 encrypted under it to `<data>/accounts/<acct-id>/session.enc`
 ([architecture.md](architecture.md#on-disk-layout)). Whether it fits is
-[Q37](open-questions.md#settled-by-a-test-or-prototype).
+[Q37](open-questions.md#settled-by-a-test-or-prototype): a password
+login's session does (141 bytes against tuwunel, 2026-11-30); an OAuth
+session is unmeasured.
+
+*Built, 2026-11-30 (M2), in `kyubi_matrix::storage`:*
+
+- **Entries.** The `SecretStore` trait holds the entries above, named by
+  `SecretName`.
+- **Stores.** Its implementations are `OsKeyring`, which writes with
+  `set_secret` and, on Windows, `Local` persistence, read back in a
+  test, and `FileStore`, the fixture credential store, in development
+  builds only.
+- **Keys.** `StoreKey` and `StateKey` are 32 random bytes from the OS
+  generator (`chacha20poly1305`'s `try_generate`), zeroed on drop.
+- **The session.** `session::persist` tries the keyring and, when the
+  store refuses the value as too large, writes `session.enc` sealed
+  under the account's store key and deletes the keyring copy. On the way
+  back it deletes the file. `session::load` reads the keyring first,
+  then the file.
+- **Not wired yet:** which store a run uses, the keys reaching
+  `SqliteStoreConfig::key` (that waits for `build_client`), and the
+  passphrase fallback.
 
 **What the keyring protects.** It protects against other local users and
 against theft of a powered-off disk, to the extent the login password
@@ -2368,6 +2389,24 @@ that name accounts, homeservers, rooms or contexts are sealed.
 - Files the user edits stay plain text with owner-only permissions:
   settings (whose room tables are keyed by room ID), keymaps, named
   layouts and themes.
+
+*Built, 2026-11-30 (M2), in `kyubi_matrix::storage::sealed`; the format
+is proposed:*
+
+- **Layout.** A sealed file is `KYS1` (the format's version), the
+  24-byte nonce, then the ciphertext with its tag.
+- **Associated data.** It is the file's purpose label
+  (`kyubi accounts.enc v1`, `kyubi session/windows.enc v1`,
+  `kyubi session.enc v1`), so a sealed file put in another one's place
+  does not open.
+- **Writing.** The file is written to a temporary name beside the
+  target, flushed with `sync_all`, then renamed over it.
+- **The registry.** `Registry::load` reports a file that does not open
+  or parse as `Unreadable`, never as empty, so the caller can keep it
+  aside.
+- **Tests** check that a second save writes a fresh nonce, and that
+  neither the homeserver, the label nor the `acct-` prefix appears in
+  `accounts.enc`.
 
 ### What value-level encryption leaves visible
 

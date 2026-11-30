@@ -1,0 +1,324 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Keyring entries and the stores that hold them
+//! ([privacy-and-security.md](../../../docs/privacy-and-security.md#store-encryption-and-the-keyring)).
+//!
+//! Every entry is named by service [`KEYRING_SERVICE`] and a user string
+//! that names an `acct-id` or the application, never an MXID, a homeserver
+//! or a label (D23).
+
+use std::fmt;
+#[cfg(debug_assertions)]
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use keyring_core::{CredentialStore, Entry};
+use zeroize::Zeroizing;
+
+/// The keyring service every kyubi entry uses (D23: local names may say
+/// `kyubi`).
+pub const KEYRING_SERVICE: &str = "kyubi";
+
+/// A local account's identifier: `acct-` and a random v4 UUID
+/// ([accounts-and-crypto.md](../../../docs/accounts-and-crypto.md#the-account-registry-and-acct-ids)).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AcctId(uuid::Uuid);
+
+impl AcctId {
+    /// A fresh, random `acct-id`.
+    #[must_use]
+    pub fn new_random() -> Self {
+        Self(uuid::Uuid::new_v4())
+    }
+
+    /// Parses `acct-<uuid>`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::BadName`] when the text is not `acct-` and a UUID.
+    pub fn parse(text: &str) -> Result<Self, StoreError> {
+        text.strip_prefix("acct-")
+            .and_then(|rest| uuid::Uuid::try_parse(rest).ok())
+            .map(Self)
+            .ok_or(StoreError::BadName)
+    }
+}
+
+impl fmt::Display for AcctId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "acct-{}", self.0.hyphenated())
+    }
+}
+
+impl fmt::Debug for AcctId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "AcctId({self})")
+    }
+}
+
+impl serde::Serialize for AcctId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for AcctId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse(&text).map_err(serde::de::Error::custom)
+    }
+}
+
+/// The name of one keyring entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecretName {
+    /// An account's 32-byte store key (D14).
+    StoreKey(AcctId),
+    /// An account's serialized session.
+    Session(AcctId),
+    /// The installation's state key, which seals kyubi's state files (D32).
+    StateKey,
+}
+
+impl SecretName {
+    /// The entry's user string: `acct-<uuid>/store-key`,
+    /// `acct-<uuid>/session` or `app/state-key`.
+    #[must_use]
+    pub fn user(&self) -> String {
+        match self {
+            Self::StoreKey(acct) => format!("{acct}/store-key"),
+            Self::Session(acct) => format!("{acct}/session"),
+            Self::StateKey => "app/state-key".to_owned(),
+        }
+    }
+}
+
+/// A keyring operation failed. Messages name the operation, never an
+/// entry's contents.
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    /// The value is larger than this store accepts; Windows Credential
+    /// Manager takes at most 2,560 bytes.
+    #[error("the value is larger than the keyring accepts")]
+    TooLarge,
+    /// The keyring is locked, absent or refused access.
+    #[error("the keyring is not available")]
+    Unavailable(#[source] keyring_core::Error),
+    /// The keyring failed in another way.
+    #[error("the keyring operation failed")]
+    Keyring(#[source] keyring_core::Error),
+    /// The file-backed store failed.
+    #[error("the fixture credential store could not be {0}")]
+    File(&'static str, #[source] std::io::Error),
+    /// A name or a stored value is malformed.
+    #[error("a keyring name or value is malformed")]
+    BadName,
+    /// The OS random number generator failed while making a key.
+    #[error("no randomness for a new key")]
+    Random,
+}
+
+/// Where kyubi keeps its secrets: the OS keyring, or, in development builds
+/// under a harness root, the file-backed fixture store
+/// ([testing-and-automation.md](../../../docs/testing-and-automation.md#gating-dev-builds-only)).
+/// Which one is used is not this crate's choice; the caller passes it in.
+pub trait SecretStore: Send + Sync {
+    /// The entry's value, or `None` when there is no such entry.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be read.
+    fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError>;
+
+    /// Creates or replaces the entry.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::TooLarge`] when the store does not take a value this
+    /// large; another error when it cannot be written.
+    fn set(&self, name: SecretName, value: &[u8]) -> Result<(), StoreError>;
+
+    /// Deletes the entry; deleting a missing entry succeeds.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be written.
+    fn delete(&self, name: SecretName) -> Result<(), StoreError>;
+}
+
+/// The OS keyring through `keyring-core`: Windows Credential Manager with
+/// `Local` persistence (the store's default, `Enterprise`, would roam the
+/// credential to the user's other machines), the macOS Keychain, or the
+/// Secret Service on Linux and the BSDs.
+pub struct OsKeyring {
+    store: Arc<CredentialStore>,
+    service: String,
+}
+
+impl fmt::Debug for OsKeyring {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OsKeyring")
+            .field("service", &self.service)
+            .finish_non_exhaustive()
+    }
+}
+
+impl OsKeyring {
+    /// Opens the platform's keyring with entries under `service`, which is
+    /// [`KEYRING_SERVICE`] for kyubi itself. A test that must touch the real
+    /// keyring passes a service name of its own, so it never reads or
+    /// overwrites kyubi's entries.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`] when the platform store cannot be opened.
+    pub fn open(service: &str) -> Result<Self, StoreError> {
+        Ok(Self {
+            store: platform_store()?,
+            service: service.to_owned(),
+        })
+    }
+
+    fn entry(&self, name: SecretName) -> Result<Entry, StoreError> {
+        let user = name.user();
+        #[cfg(windows)]
+        {
+            let modifiers = std::collections::HashMap::from([("persistence", "Local")]);
+            Entry::new_in_store_with_modifiers(&self.store, &self.service, &user, &modifiers)
+                .map_err(map_keyring)
+        }
+        #[cfg(not(windows))]
+        {
+            Entry::new_in_store(&self.store, &self.service, &user).map_err(map_keyring)
+        }
+    }
+
+    /// The entry's stored attributes, so a test can check how it was
+    /// written (on Windows, `persistence` must read back as `Local`).
+    ///
+    /// # Errors
+    ///
+    /// When the entry cannot be read.
+    pub fn attributes(
+        &self,
+        name: SecretName,
+    ) -> Result<std::collections::HashMap<String, String>, StoreError> {
+        self.entry(name)?.get_attributes().map_err(map_keyring)
+    }
+}
+
+impl SecretStore for OsKeyring {
+    fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
+        match self.entry(name)?.get_secret() {
+            Ok(secret) => Ok(Some(Zeroizing::new(secret))),
+            Err(keyring_core::Error::NoEntry) => Ok(None),
+            Err(e) => Err(map_keyring(e)),
+        }
+    }
+
+    fn set(&self, name: SecretName, value: &[u8]) -> Result<(), StoreError> {
+        self.entry(name)?.set_secret(value).map_err(map_keyring)
+    }
+
+    fn delete(&self, name: SecretName) -> Result<(), StoreError> {
+        match self.entry(name)?.delete_credential() {
+            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+            Err(e) => Err(map_keyring(e)),
+        }
+    }
+}
+
+fn map_keyring(e: keyring_core::Error) -> StoreError {
+    match e {
+        keyring_core::Error::TooLong(..) => StoreError::TooLarge,
+        keyring_core::Error::NoStorageAccess(_) | keyring_core::Error::NoDefaultStore => {
+            StoreError::Unavailable(e)
+        }
+        other => StoreError::Keyring(other),
+    }
+}
+
+#[cfg(windows)]
+fn platform_store() -> Result<Arc<CredentialStore>, StoreError> {
+    let store: Arc<CredentialStore> =
+        windows_native_keyring_store::Store::new().map_err(StoreError::Unavailable)?;
+    Ok(store)
+}
+
+#[cfg(target_os = "macos")]
+fn platform_store() -> Result<Arc<CredentialStore>, StoreError> {
+    let store: Arc<CredentialStore> =
+        apple_native_keyring_store::keychain::Store::new().map_err(StoreError::Unavailable)?;
+    Ok(store)
+}
+
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+fn platform_store() -> Result<Arc<CredentialStore>, StoreError> {
+    let store: Arc<CredentialStore> =
+        zbus_secret_service_keyring_store::Store::new().map_err(StoreError::Unavailable)?;
+    Ok(store)
+}
+
+/// The fixture credential store: one file per entry in a directory inside a
+/// harness data root, for synthetic accounts on the harness homeserver,
+/// never the OS keyring
+/// ([testing-and-automation.md](../../../docs/testing-and-automation.md#gating-dev-builds-only)).
+/// It exists only in development builds; whether a run uses it is the
+/// core's decision, which requires a data-root override and a harness file.
+#[cfg(debug_assertions)]
+#[derive(Debug)]
+pub struct FileStore {
+    dir: PathBuf,
+}
+
+#[cfg(debug_assertions)]
+impl FileStore {
+    /// A store whose entries live in `dir`, created if needed.
+    ///
+    /// # Errors
+    ///
+    /// When the directory cannot be created.
+    pub fn new(dir: &Path) -> Result<Self, StoreError> {
+        std::fs::create_dir_all(dir).map_err(|e| StoreError::File("created", e))?;
+        Ok(Self {
+            dir: dir.to_owned(),
+        })
+    }
+
+    fn path(&self, name: SecretName) -> PathBuf {
+        // `acct-<uuid>/store-key` becomes `acct-<uuid>.store-key`: one flat
+        // directory, named from acct-ids and fixed words only.
+        self.dir.join(name.user().replace('/', "."))
+    }
+}
+
+#[cfg(debug_assertions)]
+impl SecretStore for FileStore {
+    fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
+        match std::fs::read(self.path(name)) {
+            Ok(bytes) => Ok(Some(Zeroizing::new(bytes))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(StoreError::File("read", e)),
+        }
+    }
+
+    fn set(&self, name: SecretName, value: &[u8]) -> Result<(), StoreError> {
+        super::sealed::write_atomically(&self.path(name), value)
+            .map_err(|e| StoreError::File("written", e))
+    }
+
+    fn delete(&self, name: SecretName) -> Result<(), StoreError> {
+        match std::fs::remove_file(self.path(name)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(StoreError::File("written", e)),
+        }
+    }
+}

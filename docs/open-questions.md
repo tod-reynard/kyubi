@@ -320,7 +320,31 @@ document in brackets at the end of an entry is the one that raised it.
   `MatrixSession` or `OAuthSession` fit the 2,560-byte credential blob,
   and does `windows-native-keyring-store` 1.1.0 handle larger secrets?
   The design falls back to `session.enc` if not.
-  [privacy-and-security.md]
+  [privacy-and-security.md] *Partly answered by tests, 2026-11-30:* a
+  password login's `MatrixSession` fits. Against tuwunel v2.1.0 it
+  serializes to 141 bytes in the form kyubi stores (`StoredSession` in
+  `kyubi-matrix`, JSON with a kind tag), measured by the T1a test
+  `session_from_a_password_login_fits_the_credential_blob` in
+  `crates/kyubi-e2e/tests/keyring.rs`. The session held a 26-byte user
+  ID, a 10-character device ID and tuwunel's access token, and no
+  refresh token, because the peer client that logged in asks for none. A
+  user ID is at most 255 bytes and tuwunel's and Synapse's tokens are
+  tens of bytes, so every password session should fit even with a
+  refresh token (inferred). windows-native-keyring-store 1.1.0 does not
+  handle larger secrets: `set_secret` refuses more than
+  `CRED_MAX_CREDENTIAL_BLOB_SIZE` (2,560) bytes with `Error::TooLong`,
+  and `set_password` encodes UTF-16, which halves the room
+  (`src/utils.rs`, `validate_secret` and `validate_password`, read
+  2026-11-30), so kyubi uses `set_secret`. The real Credential Manager
+  agrees: the opt-in test `real_keyring_q37_round_trip`, under a service
+  of its own (`kyubi-test-q37`, never `kyubi`), round-tripped the
+  141-byte session, read its `persistence` back as `Local`, accepted a
+  2,560-byte value and refused a 2,561-byte one as `TooLarge`, then
+  deleted its entries; `cmdkey /list` showed none afterwards. The
+  `session.enc` fallback is built and tested against a store with the
+  same limit (`crates/kyubi-matrix/tests/storage.rs`). Left open: the
+  size of an `OAuthSession`, since the harness has no OAuth login yet
+  (T2).
 - **Q38. Crash dumps on Windows.** Does
   `WerAddExcludedApplication(exe, FALSE)` also suppress WER LocalDumps
   an administrator configured? [privacy-and-security.md]

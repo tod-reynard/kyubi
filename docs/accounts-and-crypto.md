@@ -136,6 +136,17 @@ The registry is written atomically (write to a temporary file, then
 rename). A registry entry without a keyring entry is a **locked**
 account ([States](#states)).
 
+*Built, 2026-11-30 (M2):* `kyubi_matrix::storage::Registry`, sealed as
+[privacy-and-security.md](privacy-and-security.md#kyubis-state-files)
+describes. The document is JSON:
+`{"version": 1, "accounts": [{"acct", "label", "homeserver", "network": {"policy": ...}, "order", "enabled"}]}`.
+`network` holds the policy as `direct`, `proxy` with `url`, `tor`, or
+`tor-external` with `external_socks`. `AcctId` (in
+`kyubi_matrix::storage`) displays as `acct-` and a hyphenated v4 UUID.
+The module reads and writes the registry and decides nothing: allocating
+labels and order, and what to do with an unreadable file, are left to
+the caller.
+
 ### What each account owns
 
 **Status: decided ([D4][dr], [D6][dr], [D14][dr])** except where marked.

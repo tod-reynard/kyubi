@@ -81,9 +81,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - `direct` accounts may use UDP to any destination;
   - a harness entry admits whatever scheme it names;
   - `policy_check` lacks `default_policy` and
-    `network.tor.detect_environment` inputs, and onboarding asks for
-    the policy before the server name, which `policy_check` needs
-    together.
+    `network.tor.detect_environment` inputs, and onboarding asks for the
+    policy before the server name, which `policy_check` needs together.
 
   Done when each rule is tightened in the spec text and re-proved by a
   verus-prover task, with a ledger entry, or recorded as intended with a
@@ -175,6 +174,20 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       sliding sync, a room list and a timeline streamed into GPUI
       through `gpui_tokio`. Run against Synapse and against continuwuity
       or tuwunel (Q7).
+- [ ] Kyubi's state at rest wired into the app (D14, D32). Built (M2,
+      2026-11-30): `kyubi_matrix::storage` with the `SecretStore` trait,
+      the OS keyring and the fixture store, the per-account store key,
+      the state key, the sealed `accounts.enc` and the session in the
+      keyring or `session.enc`, all tested
+      (`crates/kyubi-matrix/tests/storage.rs`). Left: the core decisions
+      on which store a run uses, the next "Account N" label and order,
+      and whether a missing key is created or the account is locked;
+      passing the store key to `SqliteStoreConfig::key` in
+      `build_client`; persisting the session on every `TokensRefreshed`;
+      `session/windows.enc`; the passphrase fallback with `keys.enc`;
+      and the size of an `OAuthSession` (Q37). Done when an account
+      added through the app restores after a restart with its stores
+      opened under its key.
 - [ ] The `kyubi-tor` helper with per-account SOCKS credentials, and a
       matrix-sdk client logging in through it, including an onion
       homeserver (Q14).

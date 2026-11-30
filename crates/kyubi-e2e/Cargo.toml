@@ -22,5 +22,6 @@ kyubi-e2e-peer.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 
 [dev-dependencies]
+kyubi-matrix.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
 matrix-sdk = { workspace = true, features = ["testing"] }

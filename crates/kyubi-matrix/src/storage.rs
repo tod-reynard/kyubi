@@ -1,0 +1,35 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Kyubi's state at rest (D14, D32;
+//! [privacy-and-security.md](../../docs/privacy-and-security.md#at-rest)):
+//!
+//! - [`secrets`]: the keyring entries (`kyubi` / `acct-<uuid>/store-key`,
+//!   `acct-<uuid>/session` and `app/state-key`) behind the [`SecretStore`]
+//!   trait, with the OS keyring and, in development builds, the file-backed
+//!   fixture store as its two implementations;
+//! - [`keys`]: the random 32-byte store key per account and the
+//!   installation's state key;
+//! - [`sealed`]: the XChaCha20-Poly1305 seal of kyubi's own state files;
+//! - [`registry`]: the sealed account registry, `<data>/accounts.enc`;
+//! - [`session`]: the serialized session, in the keyring or, when it does
+//!   not fit, in `<data>/accounts/<acct-id>/session.enc`.
+//!
+//! Nothing here chooses which store to use, whether to create a key that is
+//! missing, or what an account's label is: the caller passes those in, and
+//! the choices are `kyubi-core` decisions (D15). Keyring calls block; an
+//! account actor makes them through `spawn_blocking`.
+
+pub mod keys;
+pub mod registry;
+pub mod sealed;
+pub mod secrets;
+pub mod session;
+
+pub use keys::{StateKey, StoreKey};
+pub use registry::{NetworkPolicy, Registry, RegistryEntry, RegistryError};
+pub use sealed::{Purpose, SealError};
+#[cfg(debug_assertions)]
+pub use secrets::FileStore;
+pub use secrets::{AcctId, KEYRING_SERVICE, OsKeyring, SecretName, SecretStore, StoreError};
+pub use session::{SessionError, SessionPlace, StoredSession};

@@ -217,7 +217,9 @@ tier_real() {
     build_seed
     port=$("$SEED" free-port)
     if start_and_seed "$run_dir" "$port" "$run_id" "$SCENARIO" "$fixture"; then
-        KYUBI_E2E_FIXTURE=$fixture run_nextest real -p kyubi-e2e --run-ignored only
+        # real_keyring_q37 writes to the OS keyring; it runs only on purpose.
+        KYUBI_E2E_FIXTURE=$fixture run_nextest real -p kyubi-e2e --run-ignored only \
+            -E 'not test(real_keyring_q37)'
     else
         record real failed reason harness-did-not-start
     fi

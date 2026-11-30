@@ -1605,6 +1605,15 @@ mechanics below are this document's and proposed.
   or without `--data-root`. That lets leak run 1 use it without the
   automation feature. The endpoint requires the same conditions and more
   (above), so it never runs beside the OS keyring.
+  *Built, 2026-11-30 (M2):* the trait is
+  `kyubi_matrix::storage::SecretStore`, and the fixture store is
+  `FileStore`, compiled only with `debug_assertions`. It keeps one file
+  per entry in a directory the caller names (`acct-<uuid>.store-key`,
+  `acct-<uuid>.session`, `app.state-key`), each written atomically.
+  Selecting it is not wired: that waits for the core's decision. No test
+  or harness run writes to the OS keyring under `kyubi`; the one opt-in
+  real-keyring test uses its own service, `kyubi-test-q37`, and deletes
+  its entries.
 - **Side effects of `test-support`.** Enabling
   `gpui-pre-platform/test-support` pulls in proptest, postage,
   futures-concurrency and web-time. The executor still picks the
