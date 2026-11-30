@@ -73,12 +73,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `docs/design/brand/kyubi-icon.svg` and `kyubi-icon-small.svg`
       (rasterised per platform: `.ico` on Windows, `.icns` on macOS, PNG
       sizes for Linux desktop files), and the mascot on the start panel.
-      The mascot uses Gaussian-blur filters and about 10,800 paths and
-      was only checked in Chrome, so render it with GPUI's SVG path
-      (resvg) first and simplify it if that is slow or wrong. Done when
-      a release build shows the icon in the title bar and taskbar on
-      Windows and the start panel draws the mascot as a bundled
-      resource, never fetched
+      The mascot has about 10,800 paths and Gaussian-blur filters; resvg
+      (through resvg-py 0.5.0) draws it correctly but takes about 9 s at
+      800 px, so rasterise it once per size and scale and keep the
+      bitmap, or ship a pre-rendered PNG. Done when a release build
+      shows the icon in the title bar and taskbar on Windows and the
+      start panel draws the mascot as a bundled resource, never fetched
       ([Where the marks may appear](docs/design-language.md#where-the-marks-may-appear)).
 
 ## Verified core
