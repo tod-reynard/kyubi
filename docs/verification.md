@@ -3411,9 +3411,10 @@ preselection, and every reason for a refusal. The rules are
   names or its scheme's default (proposed). D26 and
   [testing-and-automation.md](testing-and-automation.md#harness-homeservers-and-the-https-rule)
   propose the list as the answer to
-  [Q74](open-questions.md#settled-by-a-test-or-prototype), which stays
-  open until the harness runs; whether onion homeservers work end to end
-  is [Q14](open-questions.md#settled-by-a-test-or-prototype). Added
+  [Q74](open-questions.md#settled-by-a-test-or-prototype), answered by
+  the M2 harness on 2026-11-30 (`kyubi-matrix`'s account tests and the
+  T1a tier); whether onion homeservers work end to end is
+  [Q14](open-questions.md#settled-by-a-test-or-prototype). Added
   2026-11-30: a host is read without its trailing dots for every rule,
   so `name.onion.` is an onion host, and a harness entry admits a
   homeserver only when the entry's scheme is `http` or `https`.
@@ -4455,8 +4456,6 @@ The questions this design depends on, all held in
   verifying through the whole graph was answered 2026-11-29),
   [Q58](open-questions.md#settled-by-a-test-or-prototype) (testing the
   appearance glue),
-  [Q74](open-questions.md#settled-by-a-test-or-prototype) (loopback
-  homeservers in tests against NP-1),
   [Q76](open-questions.md#settled-by-a-test-or-prototype),
   [Q77](open-questions.md#settled-by-a-test-or-prototype) and
   [Q78](open-questions.md#settled-by-a-test-or-prototype) (egress the

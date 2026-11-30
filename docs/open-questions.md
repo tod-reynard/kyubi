@@ -237,6 +237,16 @@ document in brackets at the end of an entry is the one that raised it.
   control byte, which keeps LR-4 and keeps logs readable but redacts
   less of a malformed ID, or stay as the grammar reads?
   [verification.md, D36]
+- **Q115. Device IDs and keys in logs.** matrix-sdk's `warn` events
+  carry `device_id`, `curve25519_key` and `ed25519_key` fields. The
+  redactor has no category for them
+  ([D33](architecture.md#decision-records),
+  [D36](architecture.md#decision-records)), so they are stored in the
+  ring buffer in clear (seen in M2's live runs, 2026-11-30). A device ID
+  and its keys identify a device to anyone who can query keys for the
+  account. Add a redactor category (device IDs have no sigil, so it
+  would match by field name or by key shape), drop those fields in the
+  logging layer, or accept them? [verification.md, D22, D33]
 
 ## Settled by a test or prototype
 
