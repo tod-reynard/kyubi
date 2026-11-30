@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: 2026 The Kyubi contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Kyubi built-in dark theme ("Kitsune & Iron" — dark mode).
+# Candidate values for Kyubi's built-in dark theme ("Kitsune & Iron" — dark mode).
+# From the Kitsune & Iron proposal (docs/design/proposals/kitsune-iron); none is chosen yet.
 # Tokens follow docs/ui-and-keyboard.md#theme-files-and-tokens.
-# Verified against WCAG 2.2 SC 1.4.3 (>= 4.5:1 text) and SC 1.4.11 (>= 3.0:1 UI).
+# Checked against WCAG 2.2 SC 1.4.3 (>= 4.5:1 text) and SC 1.4.11 (>= 3.0:1 UI).
 
 name = "kyubi-dark"
 display_name = "Kyubi Dark"

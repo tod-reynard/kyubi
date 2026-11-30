@@ -4,7 +4,7 @@
 
 Writes one self-contained SVG. From the repository root:
 
-    uv run --no-project python docs/design/brand/kyubi-mascot.py docs/design/brand/kyubi-mascot.svg
+    uv run --no-project python docs/design/proposals/foxfire/brand/kyubi-mascot.py docs/design/proposals/foxfire/brand/kyubi-mascot.svg
 
 --flat draws only the base shapes; --debug numbers the tail tips. The output
 is deterministic (seeded), so a rerun reproduces the committed SVG.

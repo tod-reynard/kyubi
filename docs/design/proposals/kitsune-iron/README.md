@@ -1,14 +1,20 @@
-# Design language
+# Proposal: Kitsune & Iron
 
-This document specifies Kyubi's visual identity: the nine-tailed fox
-mascot, the icon and logotype derived from it, the Fox and Rust
-colourscheme ("Kitsune & Iron") for all four built-in themes, and the
+One of the competing design-language proposals listed in
+[design-language.md](../../../design-language.md); none has been chosen
+([Q117](../../../open-questions.md#for-the-user)). This proposal
+specifies a visual identity for Kyubi: the nine-tailed fox mascot, the
+icon and logotype derived from it, the Fox and Rust colourscheme
+("Kitsune & Iron") with values for all four built-in themes, and the
 visual rules for tiling panels, account markers and keyboard overlays.
-It complements [ui-and-keyboard.md](ui-and-keyboard.md), which owns the
-workspace layout, keymap, token names and accessibility rules.
+It complements [ui-and-keyboard.md](../../../ui-and-keyboard.md), which
+owns the workspace layout, keymap, token names and accessibility rules.
 
-Status: **proposed**, 2026-11-30. No crate embeds these assets yet; the
-TOML themes and vector marks live under `assets/` ready for `kyubi-ui`.
+Status: **proposed**, 2026-11-30. No crate embeds these assets. The TOML
+themes, marks and mockups live in this folder. It was written in a
+separate session on branch `t3/kyubi-design-language` (commit `9e70b5f`)
+and moved here unchanged except for its links, this header and the
+[Provenance and open issues](#provenance-and-open-issues) section.
 
 ## Contents
 
@@ -20,6 +26,8 @@ TOML themes and vector marks live under `assets/` ready for `kyubi-ui`.
 - [Typography and spacing](#typography-and-spacing)
 - [Chrome, focus and account identity](#chrome-focus-and-account-identity)
 - [Asset inventory](#asset-inventory)
+- [Provenance and open issues](#provenance-and-open-issues)
+- [Who made what](#who-made-what)
 
 ## Visual thesis
 
@@ -53,12 +61,12 @@ Four rules govern every visual choice:
 
 ## Local-only identity (D23)
 
-**Decided ([D23](architecture.md#decision-records)).** Nothing that
-leaves the machine names Kyubi. The mascot, icon, logotype and theme
-colours exist strictly locally: in the OS application bundle, taskbar
-and window title bar, the empty centre's start panel, documentation and
-the repository. They are never sent as an OAuth `logo_uri`, device
-display name, User-Agent or custom Matrix event type.
+**Decided ([D23](../../../architecture.md#decision-records)).** Nothing
+that leaves the machine names Kyubi. The mascot, icon, logotype and
+theme colours exist strictly locally: in the OS application bundle,
+taskbar and window title bar, the empty centre's start panel,
+documentation and the repository. They are never sent as an OAuth
+`logo_uri`, device display name, User-Agent or custom Matrix event type.
 
 ## The Kyūbi mascot
 
@@ -81,20 +89,19 @@ printmaking.
   tips, and cast-iron soot (`#14100E` / `#1C1613`) on the ear tips,
   paws, nose and structural contours.
 - **Two grounds.** Full editorial illustrations on both dark
-  ([kyubi-mascot-dark.png](../assets/brand/kyubi-mascot-dark.png)) and
-  light
-  ([kyubi-mascot-light.png](../assets/brand/kyubi-mascot-light.png))
-  grounds are used in documentation, release notes, the empty centre's
-  start panel and showcase banners.
+  ([kyubi-mascot-dark.png](brand/kyubi-mascot-dark.png)) and light
+  ([kyubi-mascot-light.png](brand/kyubi-mascot-light.png)) grounds are
+  used in documentation, release notes, the empty centre's start panel
+  and showcase banners.
 
 ## Icon and logotype
 
 ### App icon
 
-[kyubi-icon.png](../assets/brand/kyubi-icon.png) distils the nine-tailed
-mascot into a single bold silhouette inside a forged cast-iron rounded
-squircle (`1024 × 1024`, dark charcoal gradient with a top-lit bronze
-chamfered rim).
+[kyubi-icon.png](brand/kyubi-icon.png) distils the nine-tailed mascot
+into a single bold silhouette inside a forged cast-iron rounded squircle
+(`1024 × 1024`, dark charcoal gradient with a top-lit bronze chamfered
+rim).
 
 - **Coiled nine-tail *kamon* spiral.** Rather than radiating thin
   separate spikes that break down at small taskbar sizes, the nine tails
@@ -109,21 +116,21 @@ chamfered rim).
 
 ### Monochrome mark
 
-[kyubi-icon-mono.svg](../assets/brand/kyubi-icon-mono.svg) reduces the
-coiled spiral crest to a single `currentColor` geometric silhouette
-(`64 × 64` native, tested down to `16 × 16` px): three sweeping outer
-swirl arcs enclosing a simplified fox head with `evenodd` eye cutouts.
-Use it where colour is disallowed, such as monochrome system trays or
-high-contrast badges.
+[kyubi-icon-mono.svg](brand/kyubi-icon-mono.svg) reduces the coiled
+spiral crest to a single `currentColor` geometric silhouette (`64 × 64`
+native, tested down to `16 × 16` px): three sweeping outer swirl arcs
+enclosing a simplified fox head with `evenodd` eye cutouts. Use it where
+colour is disallowed, such as monochrome system trays or high-contrast
+badges.
 
 ### Logotype
 
-[kyubi-logotype-dark.png](../assets/brand/kyubi-logotype-dark.png) and
-[kyubi-logotype-light.png](../assets/brand/kyubi-logotype-light.png)
+[kyubi-logotype-dark.png](brand/kyubi-logotype-dark.png) and
+[kyubi-logotype-light.png](brand/kyubi-logotype-light.png)
 pair the circular coiled nine-tail spiral mark (without the squircle
 container) with a geometric lowercase wordmark **`kyubi`** (matching
-[AGENTS.md](../AGENTS.md): lowercase in marks and code, sentence case
-"Kyubi" in prose).
+[AGENTS.md](../../../../AGENTS.md): lowercase in marks and code,
+sentence case "Kyubi" in prose).
 
 - **Wordmark cues.** Bold geometric-humanist lowercase sans-serif in
   Washi Bone (`#F2ECE4` on dark) or Sumi Iron (`#1C1613` on light), with
@@ -140,8 +147,8 @@ container) with a geometric lowercase wordmark **`kyubi`** (matching
 ## Colourscheme: Kitsune & Iron
 
 The palette implements every semantic token group defined in
-[ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens) across
-all four built-in themes: `kyubi-dark`, `kyubi-light`,
+[ui-and-keyboard.md](../../../ui-and-keyboard.md#theme-files-and-tokens)
+across all four built-in themes: `kyubi-dark`, `kyubi-light`,
 `kyubi-high-contrast-dark` and `kyubi-high-contrast-light`.
 
 ### Core brand anchors
@@ -228,9 +235,9 @@ ink, 18.98:1 text contrast, 6.88:1 `border`, 11.09:1 `focus_ring`) and
 ink, 19.74:1 text contrast, 8.22:1 `border`, 8.58:1 `focus_ring`) exceed
 WCAG 2.2 AAA (7.0:1) on all text tokens and 4.5:1 on every border, focus
 ring, state and account marker colour. Their full token sets live in
-[kyubi-high-contrast-dark.toml](../assets/themes/kyubi-high-contrast-dark.toml)
+[kyubi-high-contrast-dark.toml](themes/kyubi-high-contrast-dark.toml)
 and
-[kyubi-high-contrast-light.toml](../assets/themes/kyubi-high-contrast-light.toml).
+[kyubi-high-contrast-light.toml](themes/kyubi-high-contrast-light.toml).
 
 ## Typography and spacing
 
@@ -265,7 +272,7 @@ All sizes scale uniformly with Kyubi's UI scale (`secondary-=` /
 - **Base grid:** `4 px` rhythm (`4`, `8`, `12`, `16`, `24`).
 - **Dock widths:** Measured in `em` of the UI font (`28 em` left dock,
   `32 em` right dock, `12 lines` bottom dock), per
-  [ui-and-keyboard.md](ui-and-keyboard.md#regions).
+  [ui-and-keyboard.md](../../../ui-and-keyboard.md#regions).
 - **Corner radii:** Deliberately tight so tiling seams stay
   architectural:
   - `0 px`: region edges, split dividers, panel frames, tab bars;
@@ -281,8 +288,8 @@ All sizes scale uniformly with Kyubi's UI scale (`secondary-=` /
 ### Focus frame and keyboard ring
 
 Focus determines which account sends read receipts and typing notices
-([D11](architecture.md#decision-records)), so focus visibility is a
-privacy control, not a stylistic flourish:
+([D11](../../../architecture.md#decision-records)), so focus visibility
+is a privacy control, not a stylistic flourish:
 
 - **Focused tab group (always visible, mouse or keyboard):** a `1 px`
   frame in `accent` (`#EC642B` dark / `#C74315` light) plus a `2 px` top
@@ -332,17 +339,60 @@ identity marker combining colour and text (WCAG 2.2 SC 1.4.1):
 
 | Path | Description |
 |---|---|
-| [assets/brand/kyubi-mascot-dark.png](../assets/brand/kyubi-mascot-dark.png) | Full nine-tailed fox mascot illustration on `#120F0D` cast-iron ground (`1024 × 1024`) |
-| [assets/brand/kyubi-mascot-light.png](../assets/brand/kyubi-mascot-light.png) | Full nine-tailed fox mascot illustration on `#FAF8F5` mineral washi ground (`1024 × 1024`) |
-| [assets/brand/kyubi-icon.png](../assets/brand/kyubi-icon.png) | Flagship desktop app icon (`1024 × 1024` squircle, coiled nine-tail spiral crest) |
-| [assets/brand/kyubi-icon-mono.svg](../assets/brand/kyubi-icon-mono.svg) | Single-colour monochrome coiled mark for `16 px`–`64 px` tray and badge use |
-| [assets/brand/kyubi-logotype-dark.png](../assets/brand/kyubi-logotype-dark.png) | Coiled nine-tail crest + geometric `kyubi` wordmark on `#120F0D` dark ground |
-| [assets/brand/kyubi-logotype-light.png](../assets/brand/kyubi-logotype-light.png) | Coiled nine-tail crest + geometric `kyubi` wordmark on `#FAF8F5` light ground |
-| [assets/themes/kyubi-dark.toml](../assets/themes/kyubi-dark.toml) | Built-in `kyubi-dark` semantic theme tokens |
-| [assets/themes/kyubi-light.toml](../assets/themes/kyubi-light.toml) | Built-in `kyubi-light` semantic theme tokens |
-| [assets/themes/kyubi-high-contrast-dark.toml](../assets/themes/kyubi-high-contrast-dark.toml) | Built-in `kyubi-high-contrast-dark` AAA theme tokens |
-| [assets/themes/kyubi-high-contrast-light.toml](../assets/themes/kyubi-high-contrast-light.toml) | Built-in `kyubi-high-contrast-light` AAA theme tokens |
-| [assets/mockups/kyubi-app-dark.png](../assets/mockups/kyubi-app-dark.png) | Desktop workspace mockup render in `kyubi-dark` (`1440 × 900`) |
-| [assets/mockups/kyubi-app-light.png](../assets/mockups/kyubi-app-light.png) | Desktop workspace mockup render in `kyubi-light` (`1440 × 900`) |
-| [assets/mockups/kyubi-app-dark.html](../assets/mockups/kyubi-app-dark.html) | Self-contained HTML source for the dark mode desktop mockup |
-| [assets/mockups/kyubi-app-light.html](../assets/mockups/kyubi-app-light.html) | Self-contained HTML source for the light mode desktop mockup |
+| [brand/kyubi-mascot-dark.png](brand/kyubi-mascot-dark.png) | Full nine-tailed fox mascot illustration on `#120F0D` cast-iron ground (`1024 × 1024`) |
+| [brand/kyubi-mascot-light.png](brand/kyubi-mascot-light.png) | Full nine-tailed fox mascot illustration on `#FAF8F5` mineral washi ground (`1024 × 1024`) |
+| [brand/kyubi-icon.png](brand/kyubi-icon.png) | Flagship desktop app icon (`1024 × 1024` squircle, coiled nine-tail spiral crest) |
+| [brand/kyubi-icon-mono.svg](brand/kyubi-icon-mono.svg) | Single-colour monochrome coiled mark for `16 px`–`64 px` tray and badge use |
+| [brand/kyubi-logotype-dark.png](brand/kyubi-logotype-dark.png) | Coiled nine-tail crest + geometric `kyubi` wordmark on `#120F0D` dark ground |
+| [brand/kyubi-logotype-light.png](brand/kyubi-logotype-light.png) | Coiled nine-tail crest + geometric `kyubi` wordmark on `#FAF8F5` light ground |
+| [themes/kyubi-dark.toml](themes/kyubi-dark.toml) | Candidate `kyubi-dark` semantic theme tokens |
+| [themes/kyubi-light.toml](themes/kyubi-light.toml) | Candidate `kyubi-light` semantic theme tokens |
+| [themes/kyubi-high-contrast-dark.toml](themes/kyubi-high-contrast-dark.toml) | Candidate `kyubi-high-contrast-dark` AAA theme tokens |
+| [themes/kyubi-high-contrast-light.toml](themes/kyubi-high-contrast-light.toml) | Candidate `kyubi-high-contrast-light` AAA theme tokens |
+| [mockups/kyubi-app-dark.png](mockups/kyubi-app-dark.png) | Desktop workspace mockup render in `kyubi-dark` (`1440 × 900`) |
+| [mockups/kyubi-app-light.png](mockups/kyubi-app-light.png) | Desktop workspace mockup render in `kyubi-light` (`1440 × 900`) |
+| [mockups/kyubi-app-dark.html](mockups/kyubi-app-dark.html) | Self-contained HTML source for the dark mode desktop mockup |
+| [mockups/kyubi-app-light.html](mockups/kyubi-app-light.html) | Self-contained HTML source for the light mode desktop mockup |
+
+## Provenance and open issues
+
+Added when the proposals were merged, 2026-11-30.
+
+- **The marks are raster images.** The mascots, the app icon and the
+  logotypes are PNG files converted from JPEG output of image-generation
+  subagents ([Who made what](#who-made-what)); no prompt, vector source
+  or generator is in the repository. Only the monochrome mark
+  (`brand/kyubi-icon-mono.svg`) is vector. Shipping the icon at every
+  platform size, or editing the marks, would need them redrawn as
+  vectors.
+- **The mockups fetch fonts.** Both mockup pages `@import` IBM Plex Sans
+  and Mono from `fonts.googleapis.com`, so opening them contacts Google.
+  Without the network they fall back to the system fonts listed in their
+  CSS.
+- **Contrast is computed, not verified.** The theme files said they were
+  "verified against WCAG". In this repository *verified* is reserved for
+  Verus proofs, so their comments now say "checked". The ratios were
+  computed by the authoring session's script, which is not in the
+  repository.
+- **IBM Plex** is OFL-1.1 with the Reserved Font Name "Plex" (IBM/plex
+  `LICENSE.txt`, read 2026-11-30); bundling it is part of
+  [Q116](../../../open-questions.md#for-the-user).
+
+## Who made what
+
+Made on 2026-11-30 in one session of the T3 Code thread "Ninetails
+Mascot Design Language", through the Antigravity provider, on branch
+`t3/kyubi-design-language`. This record was reconstructed from that
+thread's activity log during the merge, by Claude Opus 5.5; the
+authoring session did not write one. Model names are as the thread
+records them.
+
+| Part | Made by | How |
+|---|---|---|
+| This README, the palette and the four TOML themes | Gemini 4 Neon (`gemini-4-neon`, run as `gemini-4-neon-high`), the session's lead | Hand-written; contrast computed by a Python script that is not in the repository |
+| The mascots (`brand/kyubi-mascot-dark.png`, `-light.png`) | Two image-generation subagents the lead started, "Mascot Illustrator" and "Light Mascot Illustrator" | Generated JPEGs, converted to PNG with ffmpeg. The thread does not name the image model |
+| The app icon (`brand/kyubi-icon.png`) | An image-generation subagent, "App Icon Designer" | As above. It replaced the lead's first icon, an SVG of radiating spikes drawn by a script, which the user called horrible |
+| The logotypes (`brand/kyubi-logotype-dark.png`, `-light.png`) | Image-generation subagents, "Logotype Designer", "Dark Logotype Designer" and "Light Logotype Designer" | As above |
+| The monochrome mark (`brand/kyubi-icon-mono.svg`) | Gemini 4 Neon | Hand-written SVG |
+| The mockups (`mockups/*.html`, `*.png`) | Gemini 4 Neon | HTML generated by a Python script that is not in the repository, with the icon embedded as base64; PNGs captured from T3 Code's HTML preview |
+| The move into this folder, the header and the [Provenance and open issues](#provenance-and-open-issues) section | Claude Opus 5.5 (`claude-opus-5-5`), in the session that merged the proposals | Links and framing only; the design is unchanged |

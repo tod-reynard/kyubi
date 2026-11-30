@@ -2393,22 +2393,24 @@ kyubi's themes follow R7's three formats.
 |---|---|
 | Surfaces | `background`, `surface`, `surface_raised`, `overlay`, `border`, `divider` |
 | Text | `text`, `text_muted`, `text_disabled`, `link`, `code_background` |
-| State | `accent`, `on_accent` (text on `accent` and `highlight_badge`), `focus_ring`, `selection`, `hover`, `danger`, `warning`, `success` |
+| State | `accent`, `focus_ring`, `selection`, `hover`, `danger`, `warning`, `success` |
 | Matrix | `mention_highlight`, `unread_badge`, `highlight_badge`, `own_message`, `spoiler`, `shield_warning`, `shield_error` |
 | Accounts | `account_1` … `account_8`: accent colours for identity markers |
 | Hints | `hint_label_background`, `hint_label_text` |
 
 Built-in themes: `kyubi-light`, `kyubi-dark`,
-`kyubi-high-contrast-light` and `kyubi-high-contrast-dark`. The values
-of `kyubi-light` and `kyubi-dark`, and the rules for using each token,
-are proposed in [design-language.md](design-language.md#colour). A theme
-validator, run on load and in CI for the built-ins, checks text tokens
-against their surfaces, and `on_accent` against `accent`, for 4.5:1
-contrast, and `focus_ring`, `border`, `accent` and the account colours
-for 3:1 (WCAG 2.2 SC 1.4.3 and 1.4.11). Failures are diagnostics; the
-theme still loads. The contrast check is a `kyubi-core` function over
-8-bit colour channels (D15). It uses an integer table for sRGB
-linearization, so it needs no floating point.
+`kyubi-high-contrast-light` and `kyubi-high-contrast-dark`. Their values
+are open: competing proposals for them, each with its own mascot, marks
+and mockups, are compared in [design-language.md](design-language.md),
+and choosing is [Q117](open-questions.md#for-the-user). A proposal may
+add tokens to this table; one is added only when that proposal is
+chosen. A theme validator, run on load and in CI for the built-ins,
+checks text tokens against their surfaces for 4.5:1 contrast and
+`focus_ring`, `border`, `accent` and the account colours for 3:1 (WCAG
+2.2 SC 1.4.3 and 1.4.11). Failures are diagnostics; the theme still
+loads. The contrast check is a `kyubi-core` function over 8-bit colour
+channels (D15). It uses an integer table for sRGB linearization, so it
+needs no floating point.
 
 ### High contrast
 

@@ -58,28 +58,38 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Design language
 
-- [ ] Draw the workspace with the proposed `kyubi-light` and
-      `kyubi-dark` tokens of
-      [design-language.md](docs/design-language.md#colour) (2026-11-30).
+- [ ] Choose a design language among the competing proposals in
+      [design-language.md](docs/design-language.md) (Foxfire and Kitsune
+      & Iron, 2026-11-30), or a mix of them:
+      [Q117](docs/open-questions.md#for-the-user), with the typeface
+      [Q116](docs/open-questions.md#for-the-user). Done when Q117 has a
+      recorded answer and a D-record, and any tokens the choice adds are
+      in the token table of
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#theme-files-and-tokens).
+
+- [ ] Draw the workspace with the chosen theme values.
       `crates/kyubi-ui/src/theme.rs` still holds M1's placeholder
       blue-accented colours under its own eleven names. Done when its
       tokens are the theme token names of
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#theme-files-and-tokens),
-      `on_accent` included, with these values; the group splits use
-      `divider` and the focused group's frame uses `accent`; and a test
-      runs the core's contrast check over both built-in themes.
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#theme-files-and-tokens)
+      with the chosen values; the group splits use `divider` and the
+      focused group's frame uses `accent`; and a test runs the core's
+      contrast check over the built-in themes. Waits on Q117.
 
-- [ ] Ship the marks with the app: the window and taskbar icon from
-      `docs/design/brand/kyubi-icon.svg` and `kyubi-icon-small.svg`
+- [ ] Ship the chosen marks with the app: the window and taskbar icon
       (rasterised per platform: `.ico` on Windows, `.icns` on macOS, PNG
       sizes for Linux desktop files), and the mascot on the start panel.
-      The mascot has about 10,800 paths and Gaussian-blur filters; resvg
+      Waits on Q117. What each proposal needs first: Foxfire's mascot
+      has about 10,800 paths and Gaussian-blur filters, and resvg
       (through resvg-py 0.5.0) draws it correctly but takes about 9 s at
       800 px, so rasterise it once per size and scale and keep the
-      bitmap, or ship a pre-rendered PNG. Done when a release build
-      shows the icon in the title bar and taskbar on Windows and the
-      start panel draws the mascot as a bundled resource, never fetched
-      ([Where the marks may appear](docs/design-language.md#where-the-marks-may-appear)).
+      bitmap, or ship a pre-rendered PNG; Kitsune & Iron's icon, mascots
+      and logotypes are raster images with no vector source, so they
+      need redrawing as vectors for the larger icon sizes and for
+      editing. Done when a release build shows the icon in the title bar
+      and taskbar on Windows and the start panel draws the mascot as a
+      bundled resource, never fetched
+      ([D23](docs/architecture.md#decision-records)).
 
 ## Verified core
 

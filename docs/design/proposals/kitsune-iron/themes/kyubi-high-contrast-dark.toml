@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 The Kyubi contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Kyubi built-in high-contrast dark theme.
+# Candidate values for Kyubi's built-in high-contrast dark theme.
+# From the Kitsune & Iron proposal (docs/design/proposals/kitsune-iron); none is chosen yet.
 # Meets WCAG 2.2 AAA (>= 7.0:1 text) and >= 4.5:1 on borders, focus rings and markers.
 
 name = "kyubi-high-contrast-dark"

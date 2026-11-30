@@ -247,11 +247,18 @@ document in brackets at the end of an entry is the one that raised it.
   account. Add a redactor category (device IDs have no sigil, so it
   would match by field name or by key shape), drop those fields in the
   logging layer, or accept them? [verification.md, D22, D33]
-- **Q116. The interface typeface.** Bundle Atkinson Hyperlegible Next
-  (OFL-1.1) for the interface and Atkinson Hyperlegible Mono for keys,
-  code and hint labels, or use each platform's system font? Bundling
-  makes kyubi look the same everywhere and adds a font dependency; the
-  Mono's licence has not been read yet. [design-language.md]
+- **Q116. The interface typeface.** Bundle a sans and a monospace face,
+  or use each platform's system font? The design-language proposals name
+  Atkinson Hyperlegible Next and Mono (Foxfire; Next is OFL-1.1, the
+  Mono's licence not yet read) and IBM Plex Sans and Mono (Kitsune &
+  Iron; OFL-1.1 with the Reserved Font Name "Plex"), both read
+  2026-11-30. Bundling makes kyubi look the same everywhere and adds a
+  font dependency. Part of Q117. [design-language.md]
+- **Q117. The design language.** Which proposal in
+  [design-language.md](design-language.md), or which mix of their parts:
+  Foxfire, Kitsune & Iron, or another yet to be written? The answer
+  fixes the mascot, the marks, the values of the four built-in themes
+  and any tokens they add, and becomes a D-record. [design-language.md]
 
 ## Settled by a test or prototype
 
