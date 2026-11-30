@@ -161,13 +161,14 @@ SKIPPED=""
 FAILED=""
 
 record() {
-    # record <tier> <status> <detail-key> <detail-value>
-    entry="{\"tier\":\"$1\",\"status\":\"$2\",\"$3\":\"$4\"}"
+    # record <tier> <status> <detail-key> <detail-value> [<passed test names>]
+    names=${5:-}
+    entry="{\"tier\":\"$1\",\"status\":\"$2\",\"$3\":\"$4\"${names:+,\"passed\":\"$names\"}}"
     SUMMARY_ENTRIES="${SUMMARY_ENTRIES:+$SUMMARY_ENTRIES,}$entry"
     case "$2" in
     ran)
         RAN="${RAN:+$RAN,}$1"
-        echo "RAN tier=$1 tests=$4"
+        echo "RAN tier=$1 tests=$4${names:+ passed=$names}"
         ;;
     skipped)
         SKIPPED="${SKIPPED:+$SKIPPED,}$1"
@@ -202,7 +203,11 @@ run_nextest() {
     elif [ "$count" -eq 0 ]; then
         record "$tier" failed reason no-tests
     else
-        record "$tier" ran tests "$count"
+        # The names of the tests that passed, from nextest's PASS lines
+        # ("PASS [ 0.1s] (1/5) <crate>::<binary> <test>"), so the output says
+        # which tests ran, not only how many.
+        names=$(grep -E '^ *PASS \[' "$log" | awk '{ print $NF }' | sort | paste -sd, -)
+        record "$tier" ran tests "$count" "$names"
     fi
 }
 

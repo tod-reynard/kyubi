@@ -4,7 +4,8 @@
 //! T1a, the real-server tier
 //! ([testing-and-automation.md](../../../docs/testing-and-automation.md#tiers)):
 //! scripted peers against the throwaway tuwunel that `just e2e` starts and
-//! seeds. kyubi's own account actor joins these tests once it exists.
+//! seeds, and kyubi's own account: logged in through kyubi's constructors
+//! and driven through its actor's `AccountHandle`, with no window.
 //!
 //! Every test here is `#[ignore]`d, so `just test` lists it as skipped
 //! instead of running it without a server. `just e2e` runs them with
@@ -12,9 +13,22 @@
 //! Without that variable a test fails; it never passes vacuously.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
+use eyeball_im::Vector;
+use kyubi_core::egress::Stage;
+use kyubi_core::network::Environment;
 use kyubi_e2e_peer::{Fixture, Peer};
+use kyubi_matrix::account::actor::{
+    self, AccountEvent, AccountHandle as _, ActorHandle, Command, SessionWriter,
+};
+use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RowContent, SendState, TimelineRow};
+use kyubi_matrix::account::{AccountDirs, ClientSpec, login_password, url_parts};
+use kyubi_matrix::storage::{
+    AcctId, FileStore, NetworkPolicy, SecretStore, SessionPlace, StoreKey,
+};
+use tokio::sync::{mpsc, oneshot};
 
 fn fixture() -> Fixture {
     let path = std::env::var_os("KYUBI_E2E_FIXTURE")
@@ -114,4 +128,208 @@ async fn simplified_sliding_sync_lists_a_new_room() {
         rooms.contains(&room),
         "the sliding-sync response should carry the new room"
     );
+}
+
+/// kyubi's own account, as the T1a tests drive it: kyubi's constructors
+/// (`login_password`, `build_client`, `make_http_client`) and its actor,
+/// reached only through `AccountHandle`, with the session persisted in a
+/// fixture credential store in a temporary root.
+struct Kyubi {
+    _root: TempRoot,
+    handle: ActorHandle,
+    events: mpsc::UnboundedReceiver<AccountEvent>,
+    rooms: Vector<RoomEntry>,
+    rows: Vector<TimelineRow>,
+}
+
+/// A temporary data root, removed on drop.
+struct TempRoot(PathBuf);
+
+impl Drop for TempRoot {
+    fn drop(&mut self) {
+        let _removed = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Kyubi {
+    /// Logs the fixture's `kyubi-a` in through kyubi's constructors with
+    /// the harness allowlist naming the fixture's homeserver, persists the
+    /// session, and starts the actor.
+    async fn login(fixture: &Fixture, name: &str) -> Self {
+        let user = fixture
+            .user("kyubi-a")
+            .expect("the default scenario seeds kyubi-a");
+        let root =
+            TempRoot(std::env::temp_dir().join(format!("kyubi-t1a-{name}-{}", fixture.run_id)));
+        let acct = AcctId::new_random();
+        let store: Arc<dyn SecretStore> =
+            Arc::new(FileStore::new(&root.0.join("secrets")).expect("fixture store"));
+        let key = Arc::new(StoreKey::create(store.as_ref(), acct).expect("store key"));
+        let dirs = AccountDirs::new(&root.0.join("data"), &root.0.join("cache"), acct);
+        let harness = vec![url_parts(&fixture.homeserver, "harness").expect("harness URL")];
+        let spec = ClientSpec {
+            homeserver: &fixture.homeserver,
+            network: &NetworkPolicy::Direct,
+            stage: Stage::Account,
+            env: Environment::Plain,
+            harness: &harness,
+            dirs: &dirs,
+            store_key: &key,
+        };
+        let (client, session) = login_password(&spec, &user.localpart, &user.password)
+            .await
+            .expect("kyubi logs in to the harness through its own constructors");
+        let place = kyubi_matrix::storage::session::persist(
+            store.as_ref(),
+            &dirs.data,
+            acct,
+            &key,
+            &session,
+        )
+        .expect("the session is persisted");
+        assert_eq!(
+            place,
+            SessionPlace::Keyring,
+            "a password session fits the entry"
+        );
+        let writer = SessionWriter {
+            store,
+            data: dirs.data.clone(),
+            acct,
+            key,
+        };
+        let (handle, events) = actor::start(acct, client, writer)
+            .await
+            .expect("the actor starts");
+        Self {
+            _root: root,
+            handle,
+            events,
+            rooms: Vector::new(),
+            rows: Vector::new(),
+        }
+    }
+
+    /// Applies events until `done` holds or 30 s pass.
+    #[expect(
+        clippy::panic,
+        reason = "a test helper that fails the test with what it waited for"
+    )]
+    async fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        while !done(self) {
+            let event = tokio::time::timeout_at(deadline, self.events.recv())
+                .await
+                .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
+                .expect("the actor is running");
+            match event {
+                AccountEvent::Rooms(diffs) => {
+                    for diff in diffs {
+                        diff.apply(&mut self.rooms);
+                    }
+                }
+                AccountEvent::Timeline { diffs, .. } => {
+                    for diff in diffs {
+                        diff.apply(&mut self.rows);
+                    }
+                }
+                AccountEvent::State(_) => {}
+            }
+        }
+    }
+
+    /// Waits for the room list to show `name` and opens its timeline.
+    async fn open(&mut self, name: &str) -> RoomKey {
+        self.until("the room in the room list", |k| {
+            k.rooms.iter().any(|e| e.name == name)
+        })
+        .await;
+        let room = self
+            .rooms
+            .iter()
+            .find(|e| e.name == name)
+            .map(|e| e.room)
+            .expect("the room is listed");
+        self.handle
+            .command(Command::OpenTimeline { room })
+            .expect("the actor takes commands");
+        room
+    }
+
+    fn shows(&self, body: &str) -> bool {
+        self.rows
+            .iter()
+            .any(|r| matches!(&r.content, RowContent::Message { body: b } if b == body))
+    }
+}
+
+/// T1a, kyubi's own account: the fixture account `kyubi-a` logs in through
+/// kyubi's constructors, its actor opens the seeded `general` room from the
+/// room list and sends through the send queue, and the scripted peer
+/// `peer-a` reads the message.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn kyubi_actor_logs_in_sends_and_a_peer_reads_it() {
+    let fixture = fixture();
+    let mut kyubi = Kyubi::login(&fixture, "send").await;
+    let room = kyubi.open("general").await;
+    let body = format!("from kyubi's actor {}", fixture.run_id);
+    let (done, sent) = oneshot::channel();
+    kyubi
+        .handle
+        .command(Command::SendText {
+            room,
+            body: body.clone(),
+            done,
+        })
+        .expect("the actor takes commands");
+    sent.await
+        .expect("the actor answers")
+        .expect("the message is queued");
+    kyubi.until("the local echo", |k| k.shows(&body)).await;
+
+    let general = fixture.room("general").expect("the general room");
+    let peer = fixture.user("peer-a").expect("peer-a");
+    let peer = Peer::login(&fixture.homeserver, &peer.localpart, &peer.password, None)
+        .await
+        .expect("peer-a logs in");
+    let (_, sender) = peer
+        .wait_for_text(&general.room_id, &body, Duration::from_secs(30))
+        .await
+        .expect("peer-a reads kyubi's message");
+    let kyubi_user = fixture.user("kyubi-a").expect("kyubi-a");
+    assert_eq!(sender, kyubi_user.user_id, "sent by kyubi's account");
+}
+
+/// T1a, kyubi's own account: a message the scripted peer `peer-b` sends to
+/// `general` arrives in kyubi's timeline rows through sync.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_peer_message_reaches_kyubis_timeline_rows() {
+    let fixture = fixture();
+    let mut kyubi = Kyubi::login(&fixture, "read").await;
+    kyubi.open("general").await;
+    kyubi
+        .until("the timeline to open", |k| !k.rows.is_empty())
+        .await;
+    let general = fixture.room("general").expect("the general room");
+    let peer = fixture.user("peer-b").expect("peer-b");
+    let peer = Peer::login(&fixture.homeserver, &peer.localpart, &peer.password, None)
+        .await
+        .expect("peer-b logs in");
+    peer.sync_once().await.expect("peer-b syncs");
+    let body = format!("from peer-b to kyubi {}", fixture.run_id);
+    peer.send_text(&general.room_id, &body)
+        .await
+        .expect("peer-b sends");
+    kyubi
+        .until("peer-b's message in kyubi's rows", |k| k.shows(&body))
+        .await;
+    let row = kyubi
+        .rows
+        .iter()
+        .find(|r| matches!(&r.content, RowContent::Message { body: b } if *b == body))
+        .expect("the row");
+    assert!(!row.own, "the row is not kyubi's own");
+    assert_eq!(row.send_state, SendState::Remote);
 }
