@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The end-to-end harness's tuwunel configuration (docs/testing-and-automation.md,
+# "A throwaway local homeserver"). Keys were read from tuwunel v2.1.0's
+# tuwunel-example.toml. e2e/harness/hs.sh fills in @DATABASE@, @PORT@ and
+# @TOKEN@ before each start.
+
+[global]
+server_name = "hs.test"
+database_path = "@DATABASE@"
+
+[global.configuration]
+# A misspelled key fails the start instead of being ignored.
+error_on_unknown_opts = true
+
+[global.http.listen]
+# Loopback only: registration is open behind a fixed token, so the server
+# must never be reachable from the network.
+address = ["127.0.0.1"]
+port = @PORT@
+
+[global.federation]
+enable = false
+
+[global.registration]
+enable = true
+token = "@TOKEN@"
+displayname_suffix = ""
+
+[global.logging]
+filter = "warn"
+to_stderr = true
+journald = false
+colors = false
+
+# Tests log in far more often than people do.
+[global.rate_limiting.login.account]
+per_second = 1000.0
+burst_count = 1000
+
+[global.rate_limiting.login.address]
+per_second = 1000.0
+burst_count = 1000
+
+[global.rate_limiting.login.failed]
+per_second = 1000.0
+burst_count = 1000

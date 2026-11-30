@@ -1,14 +1,378 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Dev-only scripted Matrix peers and homeserver seeding for end-to-end tests
-//! ([testing-and-automation.md](../../docs/testing-and-automation.md#scripted-peers)).
+//! Dev-only scripted Matrix peers and the harness fixture for end-to-end
+//! tests ([testing-and-automation.md](../../docs/testing-and-automation.md#scripted-peers)).
 //!
-//! The crate is empty until its milestone ([milestones.md](../../docs/milestones.md)).
-//! The `use ... as _` lines link its planned dependencies, so the whole graph
-//! builds, lints and passes `cargo deny` from the first workspace commit.
+//! A [`Peer`] is another Matrix user driven by matrix-sdk itself, as
+//! matrix-rust-sdk's own integration tests drive theirs. Peers talk only to
+//! the throwaway harness homeserver on loopback; [`Fixture`] is the file the
+//! seeder writes for the tests and `kyubi-ctl` to read.
+//!
+//! Peers are not kyubi: they build their `matrix_sdk::Client` with the SDK's
+//! own constructor ([`Peer::build_client`]), which is the one sanctioned
+//! `matrix_sdk::Client::builder` call outside
+//! `kyubi_matrix::account::build_client`. That also makes a peer's requests
+//! the reference for what a plain matrix-rust-sdk client sends (D23).
 
 #![forbid(unsafe_code)]
 
-use matrix_sdk as _;
-use tokio as _;
+use std::path::Path;
+use std::time::Duration;
+
+use matrix_sdk::config::SyncSettings;
+use matrix_sdk::room::MessagesOptions;
+use matrix_sdk::ruma::api::client::account::register::v3::Request as RegisterRequest;
+use matrix_sdk::ruma::api::client::room::create_room::v3::{
+    Request as CreateRoomRequest, RoomPreset,
+};
+use matrix_sdk::ruma::api::client::uiaa::{AuthData, AuthType, RegistrationToken};
+use matrix_sdk::ruma::events::room::message::{MessageType, RoomMessageEventContent};
+use matrix_sdk::ruma::events::{
+    AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
+};
+use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UInt, UserId};
+use matrix_sdk::sliding_sync::{SlidingSyncList, SlidingSyncMode, VersionBuilder};
+use matrix_sdk::{Client, Room};
+
+mod fixture;
+
+pub use fixture::{Fixture, FixtureError, FixtureRoom, FixtureUser, live_port, worktree_hash};
+
+/// What a peer operation failed at. Messages name the step, never an
+/// identifier or a server name.
+#[derive(Debug, thiserror::Error)]
+pub enum PeerError {
+    /// The SDK refused to build the client, for example because the server
+    /// does not advertise simplified sliding sync.
+    #[error("matrix-sdk could not build the peer's client")]
+    Build(#[source] matrix_sdk::ClientBuildError),
+    /// Registration did not offer the registration-token stage.
+    #[error("the homeserver's registration flows do not include m.login.registration_token")]
+    NoTokenFlow,
+    /// A request failed.
+    #[error("the {step} request failed")]
+    Request {
+        /// The step that failed, a static name.
+        step: &'static str,
+        /// The SDK's error.
+        #[source]
+        source: Box<matrix_sdk::Error>,
+    },
+    /// A wait ran out of time.
+    #[error("timed out waiting for {0}")]
+    Timeout(&'static str),
+    /// The room is not known to this peer's client.
+    #[error("the room is not known to this peer")]
+    UnknownRoom,
+}
+
+impl PeerError {
+    fn at(step: &'static str) -> impl FnOnce(matrix_sdk::Error) -> Self {
+        move |source| Self::Request {
+            step,
+            source: Box::new(source),
+        }
+    }
+
+    fn http(step: &'static str) -> impl FnOnce(matrix_sdk::HttpError) -> Self {
+        move |source| Self::Request {
+            step,
+            source: Box::new(source.into()),
+        }
+    }
+}
+
+/// One scripted Matrix user with its own `Client`.
+#[derive(Debug, Clone)]
+pub struct Peer {
+    client: Client,
+}
+
+impl Peer {
+    /// The one place a peer's `matrix_sdk::Client` is built: the SDK's own
+    /// builder, so its own reqwest client and its own default User-Agent,
+    /// with simplified sliding sync discovered from `/versions` as kyubi does
+    /// (D13). With `store`, the peer keeps its session and crypto state in a
+    /// SQLite store there; without, in memory.
+    ///
+    /// # Errors
+    ///
+    /// [`PeerError::Build`] when the SDK refuses, including when the server
+    /// does not advertise simplified sliding sync.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the sanctioned scripted-peer constructor (testing-and-automation.md, Test crates): \
+                  peers use the SDK's own client, against the loopback harness only"
+    )]
+    pub async fn build_client(homeserver: &str, store: Option<&Path>) -> Result<Client, PeerError> {
+        let mut builder = Client::builder()
+            .homeserver_url(homeserver)
+            .sliding_sync_version_builder(VersionBuilder::Discover);
+        if let Some(dir) = store {
+            builder = builder.sqlite_store(dir, None);
+        }
+        builder.build().await.map_err(PeerError::Build)
+    }
+
+    /// Registers `username` through the registration-token stage of
+    /// user-interactive authentication, as the harness's tuwunel requires,
+    /// and returns the peer logged in. It sends no device display name.
+    ///
+    /// The flow is the spec's: a first request without `auth` returns the
+    /// server's flows and a session, and the second carries
+    /// `m.login.registration_token` with that session (Q91).
+    ///
+    /// # Errors
+    ///
+    /// [`PeerError::NoTokenFlow`] when the server offers no token stage; a
+    /// request error otherwise.
+    pub async fn register(
+        homeserver: &str,
+        username: &str,
+        password: &str,
+        token: &str,
+        store: Option<&Path>,
+    ) -> Result<Self, PeerError> {
+        let client = Self::build_client(homeserver, store).await?;
+        let request = || {
+            let mut request = RegisterRequest::new();
+            request.username = Some(username.to_owned());
+            request.password = Some(password.to_owned());
+            request
+        };
+        let session = match client.matrix_auth().register(request()).await {
+            // A server that registers without authentication; the harness
+            // never runs one, but the peer is then logged in all the same.
+            Ok(_) => return Ok(Self { client }),
+            Err(err) => {
+                let Some(info) = err.as_uiaa_response() else {
+                    return Err(PeerError::at("register")(err));
+                };
+                let offers_token = info
+                    .flows
+                    .iter()
+                    .any(|flow| flow.stages == [AuthType::RegistrationToken]);
+                if !offers_token {
+                    return Err(PeerError::NoTokenFlow);
+                }
+                info.session.clone()
+            }
+        };
+        let mut stage = RegistrationToken::new(token.to_owned());
+        stage.session = session;
+        let mut request = request();
+        request.auth = Some(AuthData::RegistrationToken(stage));
+        client
+            .matrix_auth()
+            .register(request)
+            .await
+            .map_err(PeerError::at("register"))?;
+        Ok(Self { client })
+    }
+
+    /// Logs in with a password, sending no device display name.
+    ///
+    /// # Errors
+    ///
+    /// When the client cannot be built or the login fails.
+    pub async fn login(
+        homeserver: &str,
+        username: &str,
+        password: &str,
+        store: Option<&Path>,
+    ) -> Result<Self, PeerError> {
+        let client = Self::build_client(homeserver, store).await?;
+        client
+            .matrix_auth()
+            .login_username(username, password)
+            .send()
+            .await
+            .map_err(PeerError::at("login"))?;
+        Ok(Self { client })
+    }
+
+    /// Logs out, which deletes this peer's device on the server. The seeder
+    /// uses it so an account kyubi later logs in to holds no stray device.
+    ///
+    /// # Errors
+    ///
+    /// When the request fails.
+    pub async fn logout(&self) -> Result<(), PeerError> {
+        self.client
+            .matrix_auth()
+            .logout()
+            .await
+            .map_err(PeerError::http("logout"))?;
+        Ok(())
+    }
+
+    /// The SDK client, for steps this crate does not wrap.
+    #[must_use]
+    pub fn client(&self) -> &Client {
+        &self.client
+    }
+
+    /// This peer's user ID; `None` only if its session was removed.
+    #[must_use]
+    pub fn user_id(&self) -> Option<OwnedUserId> {
+        self.client.user_id().map(ToOwned::to_owned)
+    }
+
+    /// Creates an unencrypted private room, inviting `invite`.
+    ///
+    /// # Errors
+    ///
+    /// When the request fails.
+    pub async fn create_room(
+        &self,
+        name: &str,
+        invite: &[OwnedUserId],
+    ) -> Result<OwnedRoomId, PeerError> {
+        let mut request = CreateRoomRequest::new();
+        request.name = Some(name.to_owned());
+        request.preset = Some(RoomPreset::PrivateChat);
+        request.invite = invite.to_vec();
+        let room = self
+            .client
+            .create_room(request)
+            .await
+            .map_err(PeerError::at("create-room"))?;
+        Ok(room.room_id().to_owned())
+    }
+
+    /// Invites `user` to a room this peer is in.
+    ///
+    /// # Errors
+    ///
+    /// When the room is unknown or the request fails.
+    pub async fn invite(&self, room: &RoomId, user: &UserId) -> Result<(), PeerError> {
+        self.room(room)?
+            .invite_user_by_id(user)
+            .await
+            .map_err(PeerError::at("invite"))
+    }
+
+    /// Joins a room this peer was invited to.
+    ///
+    /// # Errors
+    ///
+    /// When the request fails.
+    pub async fn join(&self, room: &RoomId) -> Result<(), PeerError> {
+        self.client
+            .join_room_by_id(room)
+            .await
+            .map_err(PeerError::at("join"))?;
+        Ok(())
+    }
+
+    /// Sends a plain-text message and returns its event ID.
+    ///
+    /// # Errors
+    ///
+    /// When the room is unknown or the request fails.
+    pub async fn send_text(&self, room: &RoomId, body: &str) -> Result<OwnedEventId, PeerError> {
+        let response = self
+            .room(room)?
+            .send(RoomMessageEventContent::text_plain(body))
+            .await
+            .map_err(PeerError::at("send"))?;
+        Ok(response.response.event_id)
+    }
+
+    /// Waits until a text message with exactly `body` is in the room's
+    /// recent history, syncing as it goes, and returns its event ID and
+    /// sender.
+    ///
+    /// # Errors
+    ///
+    /// [`PeerError::Timeout`] when it does not arrive within `within`.
+    pub async fn wait_for_text(
+        &self,
+        room: &RoomId,
+        body: &str,
+        within: Duration,
+    ) -> Result<(OwnedEventId, OwnedUserId), PeerError> {
+        tokio::time::timeout(within, async {
+            loop {
+                self.sync_once().await?;
+                if let Some(room) = self.client.get_room(room)
+                    && let Some(found) = find_text(&room, body).await?
+                {
+                    return Ok(found);
+                }
+            }
+        })
+        .await
+        .map_err(|_elapsed| PeerError::Timeout("a text message"))?
+    }
+
+    /// One `/v3/sync` round with a short server-side timeout.
+    ///
+    /// # Errors
+    ///
+    /// When the request fails.
+    pub async fn sync_once(&self) -> Result<(), PeerError> {
+        self.client
+            .sync_once(SyncSettings::default().timeout(Duration::from_millis(500)))
+            .await
+            .map_err(PeerError::at("sync"))?;
+        Ok(())
+    }
+
+    /// One request of simplified sliding sync (MSC4186) with a list of the
+    /// first rooms, returning the room IDs its response updated (Q7).
+    ///
+    /// # Errors
+    ///
+    /// When the sliding-sync request fails.
+    pub async fn sliding_sync_rooms(&self) -> Result<Vec<OwnedRoomId>, PeerError> {
+        let sliding = self
+            .client
+            .sliding_sync("probe")
+            .map_err(PeerError::at("sliding-sync"))?
+            .add_list(
+                SlidingSyncList::builder("all")
+                    .sync_mode(SlidingSyncMode::new_selective().add_range(0..=20)),
+            )
+            .build()
+            .await
+            .map_err(PeerError::at("sliding-sync"))?;
+        let summary = sliding
+            .sync_once()
+            .await
+            .map_err(PeerError::at("sliding-sync"))?;
+        Ok(summary.rooms)
+    }
+
+    fn room(&self, room: &RoomId) -> Result<Room, PeerError> {
+        self.client.get_room(room).ok_or(PeerError::UnknownRoom)
+    }
+}
+
+/// The newest text message in the last 50 events whose body is `body`.
+async fn find_text(
+    room: &Room,
+    body: &str,
+) -> Result<Option<(OwnedEventId, OwnedUserId)>, PeerError> {
+    let mut options = MessagesOptions::backward();
+    options.limit = UInt::from(50u32);
+    let messages = room
+        .messages(options)
+        .await
+        .map_err(PeerError::at("messages"))?;
+    for event in messages.chunk {
+        let Ok(event) = event.raw().deserialize() else {
+            continue;
+        };
+        if let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+            SyncMessageLikeEvent::Original(message),
+        )) = event
+            && let MessageType::Text(text) = &message.content.msgtype
+            && text.body == body
+        {
+            return Ok(Some((message.event_id, message.sender)));
+        }
+    }
+    Ok(None)
+}

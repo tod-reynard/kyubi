@@ -1,0 +1,150 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The fixture file `kyubi-e2e-seed` writes and the tests and `kyubi-ctl`
+//! read ([testing-and-automation.md](../../docs/testing-and-automation.md#test-account-control)),
+//! and the per-worktree loopback port of the live harness.
+//!
+//! Every user, password and room in it is synthetic, made for one run of a
+//! throwaway homeserver on loopback.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::Path;
+
+use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId};
+use serde::{Deserialize, Serialize};
+
+/// The workspace this crate was built from. The worktree hash and the live
+/// port derive from it, never from the current directory, so every binary
+/// that links this crate agrees on them.
+const WORKSPACE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+
+/// A short, stable hash (FNV-1a, 48 bits) of the workspace root this crate
+/// was built from, naming this worktree's harness state.
+#[must_use]
+pub fn worktree_hash() -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in WORKSPACE.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{:012x}", hash & 0xffff_ffff_ffff)
+}
+
+/// The loopback port of this worktree's live homeserver (`just e2e-up`),
+/// 20000 to 29999, derived from [`worktree_hash`] so that a stack started
+/// again keeps the URL its stored accounts point at.
+#[must_use]
+pub fn live_port() -> u16 {
+    let hash = u64::from_str_radix(&worktree_hash(), 16).unwrap_or(0);
+    // hash % 10_000 < 10_000, so the conversion cannot fail.
+    20_000 + u16::try_from(hash % 10_000).unwrap_or(0)
+}
+
+/// One seeded run of the harness homeserver.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Fixture {
+    /// The run ID, which every synthetic localpart ends with.
+    pub run_id: String,
+    /// The scenario that was seeded.
+    pub scenario: String,
+    /// The homeserver URL, `http://127.0.0.1:<port>`.
+    pub homeserver: String,
+    /// The registration token, so tests can register users of their own.
+    pub registration_token: String,
+    /// The seeded users by role, such as `peer-a`.
+    pub users: BTreeMap<String, FixtureUser>,
+    /// The seeded rooms by name, such as `general`.
+    pub rooms: BTreeMap<String, FixtureRoom>,
+}
+
+/// A seeded user.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct FixtureUser {
+    /// The localpart, `<role>-<run-id>`.
+    pub localpart: String,
+    /// The full user ID.
+    pub user_id: OwnedUserId,
+    /// The password.
+    pub password: String,
+}
+
+/// A seeded room.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FixtureRoom {
+    /// The room ID.
+    pub room_id: OwnedRoomId,
+    /// Whether the room is encrypted.
+    pub encrypted: bool,
+    /// The roles joined to it.
+    pub joined: Vec<String>,
+}
+
+impl fmt::Debug for Fixture {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Fixture")
+            .field("run_id", &self.run_id)
+            .field("scenario", &self.scenario)
+            .field("users", &self.users.keys().collect::<Vec<_>>())
+            .field("rooms", &self.rooms.keys().collect::<Vec<_>>())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for FixtureUser {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FixtureUser").finish_non_exhaustive()
+    }
+}
+
+/// Reading or writing the fixture file failed.
+#[derive(Debug, thiserror::Error)]
+pub enum FixtureError {
+    /// The file could not be read or written.
+    #[error("the fixture file could not be {0}")]
+    Io(&'static str, #[source] std::io::Error),
+    /// The file is not a fixture.
+    #[error("the fixture file is malformed")]
+    Malformed(#[source] serde_json::Error),
+}
+
+impl Fixture {
+    /// Reads a fixture file.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be read or is not a fixture.
+    pub fn load(path: &Path) -> Result<Self, FixtureError> {
+        let text = std::fs::read_to_string(path).map_err(|e| FixtureError::Io("read", e))?;
+        serde_json::from_str(&text).map_err(FixtureError::Malformed)
+    }
+
+    /// Writes the fixture file through a temporary file and a rename, so a
+    /// reader never sees a partial file.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be written.
+    pub fn write(&self, path: &Path) -> Result<(), FixtureError> {
+        let text = serde_json::to_string_pretty(self).map_err(FixtureError::Malformed)?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| FixtureError::Io("written", e))?;
+        }
+        let temp = path.with_extension("json.tmp");
+        std::fs::write(&temp, text).map_err(|e| FixtureError::Io("written", e))?;
+        std::fs::rename(&temp, path).map_err(|e| FixtureError::Io("written", e))
+    }
+
+    /// The seeded user with `role`.
+    #[must_use]
+    pub fn user(&self, role: &str) -> Option<&FixtureUser> {
+        self.users.get(role)
+    }
+
+    /// The seeded room called `name`.
+    #[must_use]
+    pub fn room(&self, name: &str) -> Option<&FixtureRoom> {
+        self.rooms.get(name)
+    }
+}

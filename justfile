@@ -123,6 +123,26 @@ erasure:
     cargo build -p kyubi-core --locked
     cargo build -p kyubi-socks --locked --manifest-path tor/Cargo.toml
 
+# Install the pinned tuwunel for the end-to-end harness: into the dedicated
+# WSL2 distribution `kyubi-harness` on Windows (Q81), natively on Linux.
+e2e-setup:
+    sh e2e/harness/e2e.sh setup
+
+# The end-to-end tiers (docs/testing-and-automation.md, Tiers). With no
+# --tier it runs mock (T0) and real (T1a); each tier prints RAN, SKIPPED or
+# FAILED, and target/e2e/summary.json records the same.
+e2e *args:
+    sh e2e/harness/e2e.sh run {{ args }}
+
+# Start this worktree's live homeserver on its fixed loopback port, seeded,
+# with the fixture at target/e2e/fixture.json; for kyubi-ctl sessions.
+e2e-up *args:
+    sh e2e/harness/e2e.sh up {{ args }}
+
+# Stop the live homeserver and remove its fixture file.
+e2e-down:
+    sh e2e/harness/e2e.sh down
+
 # Build the automation binary (`kyubi --features automation` under the
 # automation-dev profile, or the one given) and `kyubi-ctl`, which
 # `kyubi-ctl launch` starts from <target>/<profile>/ (D25).

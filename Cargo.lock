@@ -5172,7 +5172,12 @@ dependencies = [
 name = "kyubi-e2e"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
+ "clap",
+ "getrandom 0.4.3",
  "kyubi-e2e-peer",
+ "matrix-sdk",
+ "tokio",
 ]
 
 [[package]]
@@ -5180,6 +5185,9 @@ name = "kyubi-e2e-peer"
 version = "0.0.0"
 dependencies = [
  "matrix-sdk",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
  "tokio",
 ]
 

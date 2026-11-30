@@ -98,10 +98,24 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       (D22). Done when each layer runs from one command and AGENTS.md
       lists the pre-commit gate.
 - [ ] The end-to-end harness: a throwaway local homeserver seeded with
+- [ ] The end-to-end harness: a throwaway local homeserver seeded with
       fixture accounts and rooms, scripted peers, and the E2EE scenarios
       ([testing-and-automation.md](docs/testing-and-automation.md#end-to-end-matrix-tests)).
       Depends on Q74, Q81 and Q91. Done when `just e2e` runs on Windows
-      and in Linux CI.
+      and in Linux CI. Progress (M2, 2026-11-30): `just e2e-setup`,
+      `just e2e`, `just e2e-up` and `just e2e-down` run on Windows
+      against tuwunel v2.1.0 in the `kyubi-harness` distribution, and
+      `just e2e` gave `RAN tier=mock tests=3` and `RAN tier=real
+      tests=3`. The `kyubi-e2e-peer` peers register through the token
+      stage (Q91, answered for tuwunel), log in, create rooms, invite,
+      join, send and wait for a message, and `kyubi-e2e-seed` writes the
+      fixture. The CI job `e2e` is written but has not run, as there is
+      no remote. Left: Linux CI; continuwuity (Q7, Q91); the E2EE
+      scenarios, the other scenario rooms (DMs, encrypted rooms, a
+      space, the 500-message room, a pending invite) and
+      `e2e/scenarios/*.toml`; kyubi's own account actor in T1a; JUnit
+      output and the T1b, T2 and T3 tiers; peer state between
+      `kyubi-ctl peer` calls.
 - [ ] The network-leak harness for D16 and D20: all outbound traffic
       blocked except the SOCKS port, a recording fake SOCKS server, and
       assertions that nothing goes direct and no DNS leaves. Done when

@@ -1,19 +1,204 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Seeds the throwaway local homeserver for kyubi's end-to-end tests
-//! ([testing-and-automation.md](../../docs/testing-and-automation.md#end-to-end-matrix-tests)).
+//! Seeds the throwaway local homeserver for kyubi's end-to-end tests and
+//! writes the fixture file
+//! ([testing-and-automation.md](../../docs/testing-and-automation.md#a-throwaway-local-homeserver)).
 //!
-//! The crate is empty until its milestone ([milestones.md](../../docs/milestones.md)).
-//! The `use ... as _` lines link its planned dependencies, so the whole graph
-//! builds, lints and passes `cargo deny` from the first workspace commit.
+//! `just e2e` and `just e2e-up` run it; it also answers the two port
+//! questions the recipes ask, so the live port has one definition
+//! ([`kyubi_e2e_peer::live_port`]).
 
 #![forbid(unsafe_code)]
 #![warn(dead_code_pub_in_binary)]
 
-use kyubi_e2e_peer as _;
+use std::collections::BTreeMap;
+use std::io::Write as _;
+use std::path::PathBuf;
+use std::process::ExitCode;
 
-/// Exits with failure: there is nothing to run until the crate's milestone.
-fn main() -> std::process::ExitCode {
-    std::process::ExitCode::FAILURE
+use anyhow::Context as _;
+use clap::{Parser, Subcommand};
+use kyubi_e2e_peer::{Fixture, FixtureRoom, FixtureUser, Peer};
+
+#[derive(Parser)]
+#[command(
+    name = "kyubi-e2e-seed",
+    about = "Seed the end-to-end harness homeserver"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Register the scenario's users, create its rooms and write the fixture.
+    Seed {
+        /// The homeserver, `http://127.0.0.1:<port>`.
+        #[arg(long)]
+        homeserver: String,
+        /// The server's registration token.
+        #[arg(long)]
+        token: String,
+        /// The run ID every localpart ends with: lower-case letters and digits.
+        #[arg(long)]
+        run_id: String,
+        /// The scenario; only `default` exists.
+        #[arg(long, default_value = "default")]
+        scenario: String,
+        /// Where to write the fixture file.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Print this worktree's fixed loopback port for live sessions.
+    LivePort,
+    /// Print a loopback port that is free now, for one test run.
+    FreePort,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let result = match cli.command {
+        Command::LivePort => Ok(kyubi_e2e_peer::live_port().to_string()),
+        Command::FreePort => free_port(),
+        Command::Seed {
+            homeserver,
+            token,
+            run_id,
+            scenario,
+            out,
+        } => seed(&homeserver, &token, &run_id, &scenario, &out),
+    };
+    match result {
+        Ok(line) => {
+            let _ignored = writeln!(std::io::stdout().lock(), "{line}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            let _ignored = writeln!(std::io::stderr().lock(), "kyubi-e2e-seed: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn free_port() -> anyhow::Result<String> {
+    let listener =
+        std::net::TcpListener::bind(("127.0.0.1", 0)).context("could not bind a loopback port")?;
+    Ok(listener.local_addr()?.port().to_string())
+}
+
+fn seed(
+    homeserver: &str,
+    token: &str,
+    run_id: &str,
+    scenario: &str,
+    out: &std::path::Path,
+) -> anyhow::Result<String> {
+    anyhow::ensure!(
+        !run_id.is_empty()
+            && run_id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()),
+        "the run ID must be lower-case letters and digits"
+    );
+    anyhow::ensure!(scenario == "default", "only the `default` scenario exists");
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("could not start the tokio runtime")?;
+    let fixture = runtime.block_on(seed_default(homeserver, token, run_id))?;
+    fixture.write(out).context("could not write the fixture")?;
+    Ok(format!(
+        "{{\"seeded\":true,\"run_id\":\"{run_id}\",\"scenario\":\"{scenario}\",\"users\":{},\"rooms\":{}}}",
+        fixture.users.len(),
+        fixture.rooms.len()
+    ))
+}
+
+/// The roles of the default scenario, in registration order: tuwunel makes
+/// the first user registered a server admin, so a peer goes first and
+/// `kyubi-a`, the account kyubi's own actor logs in to, stays an ordinary
+/// user. The peers are scripted users.
+const ROLES: [&str; 3] = ["peer-a", "peer-b", "kyubi-a"];
+
+/// The default scenario: three users and one unencrypted room, `general`,
+/// that all three have joined. Every seeding session logs out afterwards,
+/// so no user is left with a device.
+async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Result<Fixture> {
+    let mut users = BTreeMap::new();
+    let mut peers = BTreeMap::new();
+    for role in ROLES {
+        let localpart = format!("{role}-{run_id}");
+        let password = random_hex(16)?;
+        let peer = Peer::register(homeserver, &localpart, &password, token, None)
+            .await
+            .with_context(|| format!("could not register the {role} user"))?;
+        let user_id = peer.user_id().context("a registered peer has a user ID")?;
+        users.insert(
+            role.to_owned(),
+            FixtureUser {
+                localpart,
+                user_id,
+                password,
+            },
+        );
+        peers.insert(role, peer);
+    }
+    let get = |role: &str| {
+        peers
+            .get(role)
+            .with_context(|| format!("no {role} peer was registered"))
+    };
+    let user_id = |role: &str| {
+        users
+            .get(role)
+            .map(|u: &FixtureUser| u.user_id.clone())
+            .with_context(|| format!("no {role} user was registered"))
+    };
+
+    let invite = [user_id("peer-b")?, user_id("kyubi-a")?];
+    let general = get("peer-a")?
+        .create_room("general", &invite)
+        .await
+        .context("could not create the general room")?;
+    for role in ["peer-b", "kyubi-a"] {
+        get(role)?
+            .join(&general)
+            .await
+            .with_context(|| format!("the {role} user could not join"))?;
+    }
+    for (role, peer) in &peers {
+        peer.logout()
+            .await
+            .with_context(|| format!("the {role} user could not log out"))?;
+    }
+
+    let rooms = BTreeMap::from([(
+        "general".to_owned(),
+        FixtureRoom {
+            room_id: general,
+            encrypted: false,
+            joined: ROLES.iter().map(|r| (*r).to_owned()).collect(),
+        },
+    )]);
+    Ok(Fixture {
+        run_id: run_id.to_owned(),
+        scenario: "default".to_owned(),
+        homeserver: homeserver.to_owned(),
+        registration_token: token.to_owned(),
+        users,
+        rooms,
+    })
+}
+
+/// `bytes` random bytes as lower-case hex.
+fn random_hex(bytes: usize) -> anyhow::Result<String> {
+    let mut raw = vec![0u8; bytes];
+    getrandom::fill(&mut raw).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
+    Ok(raw.iter().fold(String::new(), |mut s, b| {
+        use std::fmt::Write as _;
+        let _infallible = write!(s, "{b:02x}");
+        s
+    }))
 }

@@ -1180,6 +1180,28 @@ continuwuity without custom code is untested
 as the default server, Q91 decides whether the default harness can be
 seeded at all without custom code.
 
+*Built, 2026-11-30 (M2).* Q91 is answered for tuwunel: the SDK's
+`register` with ruma's `RegistrationToken` stage works, in the spec's
+two requests. The seeder registers users, creates rooms and writes the
+fixture as above, with three differences from the plan:
+
+- **The scenario is in code.** The only scenario so far, `default`, is
+  written in the seeder rather than in `e2e/scenarios/default.toml`. It
+  has the users `peer-a`, `peer-b` and `kyubi-a` and one unencrypted
+  room, `general`, that all three have joined. The users are registered
+  in that order, because tuwunel makes the first user a server admin and
+  kyubi's account should be an ordinary user.
+- **No fixture user has a device.** Every seeding session logs out
+  afterwards.
+- **The fixture carries the registration token,** so tests can register
+  users of their own.
+
+The tuwunel config template is `e2e/compose/tuwunel.toml`.
+`e2e/harness/hs.sh` fills in the database path, the port and a random
+registration token for each start. The harness's other scripts are
+`e2e/harness/install-tuwunel.sh` and `e2e/harness/e2e.sh`, which the
+recipes below call.
+
 **One command.**
 `just e2e [--tier mock|real|gui|oauth|leak|all] [--server tuwunel|continuwuity|synapse] [--scenario default] [--keep]`
 defaults to `--server tuwunel` and maps `mock` to T0, `real` to T1a,
@@ -1192,6 +1214,47 @@ binary's path (`<target>/automation-dev/kyubi`) in `KYUBI_E2E_BIN`,
 copies the server logs to `target/e2e/artifacts/`, and tears the stack
 down unless `--keep` is given. `just e2e-up` and `just e2e-down` start
 and stop the stack alone, for live automation sessions.
+
+*Built, 2026-11-30 (M2), in part.* `just e2e` runs `e2e/harness/e2e.sh`:
+
+- **Tiers.** Without `--tier` it runs `mock` and `real`. `--tier all`
+  selects all five. `gui`, `oauth` and `leak` do not exist yet, and
+  `--server` accepts only `tuwunel`. A selected tier that does not exist
+  is reported as `FAILED tier=<tier> reason=not-implemented` and makes
+  the run exit non-zero. It is never skipped quietly.
+- **Mock (T0).** `cargo nextest run -p kyubi-e2e -p kyubi-e2e-peer`. For
+  now these are the scripted-peer constructor's tests against
+  `MatrixMockServer`, in `crates/kyubi-e2e/tests/mock.rs`.
+- **Real (T1a).** The tests are in `crates/kyubi-e2e/tests/real.rs`, and
+  every one carries `#[ignore]`. `just test` therefore lists them as
+  skipped. The recipe runs them with `--run-ignored only` and the
+  fixture's path in `KYUBI_E2E_FIXTURE`. A T1a test run without that
+  variable fails; it never passes vacuously.
+- **Each run's fixture** is `target/e2e/runs/<run-id>/fixture.json`, so
+  a test run never overwrites the fixture of a live `just e2e-up`
+  session, which stays `target/e2e/fixture.json`.
+- **The server** listens on a free loopback port that
+  `kyubi-e2e-seed free-port` picks. It runs in `/tmp/kyubi-e2e-<run-id>`
+  inside the runtime, and its log is copied to
+  `target/e2e/artifacts/tuwunel-<run-id>.log` before teardown.
+- **Results.** Each tier prints one line: `RAN tier=<tier> tests=<n>`,
+  `SKIPPED tier=<tier> reason=<reason>` or
+  `FAILED tier=<tier> reason=<reason>`. `target/e2e/summary.json`
+  records the same, with the lists `ran`, `skipped` and `failed`. A tier
+  that ran no test is `FAILED reason=no-tests`, so an empty run cannot
+  look like a pass.
+- **No runtime.** Without the runtime (the `kyubi-harness` distribution
+  with the pinned binary on Windows, the binary on Linux), `real` is
+  `SKIPPED reason=no-homeserver-runtime` and the run exits 0.
+- **Setup.** `just e2e-setup` installs the pinned tuwunel: as root
+  inside `kyubi-harness` on Windows, or with `sudo` on Linux. Every
+  `wsl.exe` call names that distribution, never the default one.
+- **Not built yet:** JUnit output, `KYUBI_E2E_BIN`, continuwuity, the
+  E2EE scenarios, the scenario files and kyubi's own account actor in
+  T1a.
+
+On 2026-11-30 the run on Windows passed: `RAN tier=mock tests=3` and
+`RAN tier=real tests=3`.
 
 ### Scripted peers
 
@@ -2014,7 +2077,13 @@ with different readers:
   message when that port is taken. Test runs (`just e2e`) keep random
   ports. Whether `just e2e-up` can restart a stack with its state,
   rather than always reseeding, is settled with the recipe; when it
-  reseeds, the run-ID check above applies.
+  reseeds, the run-ID check above applies. *Built, 2026-11-30:*
+  `kyubi_e2e_peer::live_port` is the one definition of the port, 20000
+  to 29999, from an FNV-1a hash of the workspace path. `kyubi-ctl` and
+  `kyubi-e2e-seed live-port` both call it. `just e2e-up` always reseeds
+  with a new run ID, so the run-ID check applies. It fails if the port
+  already answers, including when this worktree's own stack is still up.
+  `just e2e-down` stops the stack and deletes the fixture file.
 
 **Peer state between calls.** No `kyubi-ctl` process stays up to keep a
 peer's client alive, so each `peer` subcommand opens the peer's session
@@ -2291,11 +2360,14 @@ and automation. Where the two differ, ui-and-keyboard.md wins:
 
 ### Planned just recipes
 
-**Proposed.** None of these exists yet. Per
+**Proposed.** This list is the plan. Per
 [AGENTS.md](../AGENTS.md#committing), a recipe is documented there only
-once it runs; this list is the plan. Rust 1.100.0, Verus, cargo-deny,
-cargo-nextest, cargo-vet and verusfmt are installed on the development
-machine
+once it runs. These exist: `fmt`, `lint`, `test`, `verify`, `check` and
+`automation-build` since M0 and M1, and `e2e-setup`, `e2e`, `e2e-up` and
+`e2e-down` since 2026-11-30, in part
+([One command](#a-throwaway-local-homeserver)). Rust 1.100.0, Verus,
+cargo-deny, cargo-nextest, cargo-vet and verusfmt are installed on the
+development machine
 ([Q3](open-questions.md#for-the-user),
 [dependencies.md](dependencies.md#installed-on-the-development-machine)).
 Nightly, cargo-insta and cargo-fuzz are not; installing them, and

@@ -25,7 +25,6 @@ use kyubi_automation_proto::{DISCOVERY_DIR, Discovery, PROTOCOL_VERSION, Request
 use serde_json::{Value, json};
 
 // Linked for later subcommands (peer, a11y); M1 does not use them yet.
-use kyubi_e2e_peer as _;
 use tokio as _;
 use xa11y as _;
 
@@ -33,8 +32,9 @@ use xa11y as _;
 /// `launch` also looks for in the binary (testing-and-automation.md, Gating).
 const SENTINEL: &[u8] = kyubi_automation_proto::SENTINEL.as_bytes();
 
-/// The workspace this binary was built from; `<target>` and the worktree hash
-/// derive from it, never from the current directory.
+/// The workspace this binary was built from; `<target>` derives from it, never
+/// from the current directory. The worktree hash and the live harness port
+/// come from `kyubi_e2e_peer`, so every harness tool agrees on them.
 const WORKSPACE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 #[derive(Parser)]
@@ -216,26 +216,8 @@ fn instance_root(fixture: &str, instance: &str) -> Result<PathBuf, Failure> {
         .data_local_dir()
         .join("kyubi-ctl")
         .join("fixtures")
-        .join(worktree_hash())
+        .join(kyubi_e2e_peer::worktree_hash())
         .join(format!("{fixture}-{instance}")))
-}
-
-/// A short, stable hash (FNV-1a) of the workspace root this binary was built from.
-fn worktree_hash() -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in WORKSPACE.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    format!("{:012x}", hash & 0xffff_ffff_ffff)
-}
-
-/// The loopback port of this worktree's live homeserver, derived from the
-/// worktree hash so that it is stable (testing-and-automation.md).
-fn harness_port() -> u16 {
-    let hash = u64::from_str_radix(&worktree_hash(), 16).unwrap_or(0);
-    // 20000 to 29999; the modulo keeps it in range.
-    20_000 + u16::try_from(hash % 10_000).unwrap_or(0)
 }
 
 fn target_dir() -> PathBuf {
@@ -293,7 +275,7 @@ fn launch(
     clear_discovery(root);
     let harness = json!({
         "run_id": "empty",
-        "homeservers": [format!("http://127.0.0.1:{}", harness_port())],
+        "homeservers": [format!("http://127.0.0.1:{}", kyubi_e2e_peer::live_port())],
     });
     std::fs::write(root.join("harness.json"), harness.to_string()).map_err(|e| {
         Failure::new(

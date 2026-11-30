@@ -238,6 +238,20 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q7. Servers without simplified sliding sync.** Which servers kyubi
   users run lack MSC4186? Check continuwuity, tuwunel, Dendrite and
   Conduit. Is a `/v3/sync` fallback worth its cost? Until then, D13.
+  *Partly answered by a test, 2026-11-30, for tuwunel v2.1.0:* it
+  supports simplified sliding sync. Its `/versions` advertises
+  `org.matrix.simplified_msc3575` (checked with `curl`), and the T1a
+  test `simplified_sliding_sync_lists_a_new_room` in
+  `crates/kyubi-e2e/tests/real.rs` passes under `just e2e` on Windows
+  against tuwunel in the harness's WSL2 distribution: a matrix-sdk
+  0.20.0 client built with `VersionBuilder::Discover`, as D13 has kyubi
+  build its own, sends one `SlidingSync::sync_once` request with a
+  selective list of rooms 0 to 20, and the response's updated rooms
+  include a room the user created just before. The T0 test
+  `peer_refuses_a_server_without_simplified_sliding_sync` shows the
+  other side against a mocked `/versions`: without the flag, `build()`
+  fails. Left open: continuwuity v26.9.4, Dendrite and Conduit, and
+  whether a `/v3/sync` fallback is worth its cost.
 - **Q8. Lossless YAML editing.** Does `yaml-edit` 0.3.x round-trip
   comments under set and remove on nested mappings, flow style and
   anchors? Do `serde-saphyr` (the reader) and `yaml-edit` (the editor)
@@ -617,6 +631,18 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q91.** Can matrix-sdk 0.20 register through the registration-token
   UIAA stage against tuwunel v2.1.0 and continuwuity v26.9.4 without
   custom code? [testing-and-automation.md]
+  *Partly answered by a test, 2026-11-30, for tuwunel v2.1.0:* yes, with
+  the SDK's own API and ruma types, and no request of kyubi's own. A
+  `POST /v3/register` without `auth` returns HTTP 401 with one flow,
+  `{"stages": ["m.login.registration_token"]}`, and a session (checked
+  with `curl` against the harness server). `Peer::register` in
+  `crates/kyubi-e2e-peer` sends `matrix_auth().register(..)`, reads the
+  flows and session from `Error::as_uiaa_response()`, and sends the
+  request again with
+  `AuthData::RegistrationToken(RegistrationToken { token, session })`,
+  the spec's two-step flow. `just e2e` seeds the default scenario that
+  way and the T1a tests register further users the same way, all passing
+  on Windows. Left open: continuwuity v26.9.4.
 - **Q92.** Is Synapse v1.166.0 with matrix-sdk 0.20 stable enough to be
   the default T1a server, given upstream tests v1.117 and v1.151?
   [testing-and-automation.md]

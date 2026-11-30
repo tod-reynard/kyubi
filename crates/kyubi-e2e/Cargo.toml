@@ -15,4 +15,12 @@ name = "kyubi-e2e-seed"
 path = "src/bin/kyubi-e2e-seed.rs"
 
 [dependencies]
+anyhow.workspace = true
+clap.workspace = true
+getrandom.workspace = true
 kyubi-e2e-peer.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+matrix-sdk = { workspace = true, features = ["testing"] }
