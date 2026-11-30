@@ -1,0 +1,1388 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Property lemmas of the edits that complete component 1
+//! (docs/verification.md): opening, the link graph, the histories, the
+//! loaders and the geometry. Each lemma carries its property's ID in its
+//! name, and states the property over the spec model, from what the edit's
+//! `ensures` says. The lemmas of the earlier edits are in `lemmas`.
+#[cfg(verus_only)]
+use super::account::*;
+#[cfg(verus_only)]
+use super::desc::*;
+#[cfg(verus_only)]
+use super::edit::*;
+#[cfg(verus_only)]
+use super::extents::*;
+#[cfg(verus_only)]
+use super::geometry::*;
+#[cfg(verus_only)]
+use super::history::*;
+#[cfg(verus_only)]
+use super::links::*;
+#[cfg(verus_only)]
+use super::load::*;
+#[cfg(verus_only)]
+use super::local::*;
+#[cfg(verus_only)]
+use super::model::*;
+#[cfg(verus_only)]
+use super::moves::*;
+#[cfg(verus_only)]
+use super::open::*;
+#[cfg(verus_only)]
+use super::ops::*;
+#[cfg(verus_only)]
+use super::read::*;
+#[cfg(verus_only)]
+use super::rename::*;
+#[cfg(verus_only)]
+use super::repair::*;
+#[cfg(verus_only)]
+use super::restore::*;
+#[cfg(verus_only)]
+use super::shape::*;
+#[cfg(verus_only)]
+use super::tiling::*;
+#[cfg(verus_only)]
+use super::transfer::*;
+#[cfg(verus_only)]
+use super::util::*;
+#[cfg(verus_only)]
+use super::weights::*;
+#[cfg(verus_only)]
+use super::*;
+use vstd::prelude::*;
+
+verus! {
+
+/// LT-19: opening a context that is open makes nothing. The panel that
+/// shows it is returned, the panel set, every panel's facts and group and
+/// the links are as they were, and unless the open is a preview that
+/// panel's group is focused with the panel as its active tab, in a region
+/// that is shown.
+pub proof fn lemma_lt19_open_existing_makes_nothing(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    kind: OpenKind,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        found(m, facts.context) is Some,
+        open_post(m, m2, from, facts, kind, p, next),
+    ensures
+        p == found(m, facts.context).unwrap(),
+        m.info.contains_key(p),
+        m.info[p].facts.context == facts.context,
+        m2.info.dom() == m.info.dom(),
+        m2.links == m.links,
+        forall|q: PanelId| #[trigger]
+            m2.info.contains_key(q) ==> m2.info[q].facts == m.info[q].facts && m2.info[q].group
+                == m.info[q].group,
+        kind !is Preview ==> m2.focus == m.info[p].group && m2.focused_panel() == p && (
+        m2.nodes[m2.focus].region !is Centre
+            ==> m2.dock_visibility[m2.nodes[m2.focus].region] !is Hidden),
+        kind is Preview ==> m2.focus == m.focus,
+{
+    let g = m.info[p].group;
+    m.lemma_panel(p);
+    let tabs = m.tabs(g);
+    let x = choose|x: int| 0 <= x < tabs.len() && tabs[x] == p;
+    assert(tabs.index_of(p) == x);
+    assert(m2.info.dom() =~= m.info.dom());
+    assert forall|q: PanelId| #[trigger] m2.info.contains_key(q) implies m2.info[q].facts
+        == m.info[q].facts && m2.info[q].group == m.info[q].group by {
+        assert(m.info.dom().contains(q));
+    }
+}
+
+/// LT-19: no `open` makes a second panel of a context that is open: when
+/// some panel shows the key, the panel set does not change.
+pub proof fn lemma_lt19_open_never_duplicates(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    kind: OpenKind,
+    p: PanelId,
+    next: nat,
+    q: PanelId,
+)
+    requires
+        open_post(m, m2, from, facts, kind, p, next),
+        m.info.contains_key(q),
+        m.info[q].facts.context == facts.context,
+    ensures
+        !creates(open_plan(m, from, facts, kind)),
+        m2.info.dom() == m.info.dom(),
+{
+    assert(m2.info.dom() =~= m.info.dom());
+}
+
+/// LT-3: an `open` that makes a panel adds exactly one, a fresh one with
+/// the given facts; the only panel that can leave is the one the plan
+/// replaces.
+pub proof fn lemma_lt3_open_adds_one_panel(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    kind: OpenKind,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        open_post(m, m2, from, facts, kind, p, next),
+        creates(open_plan(m, from, facts, kind)),
+    ensures
+        !m.info.contains_key(p),
+        p.spec_raw() == next,
+        m2.info[p].facts == facts,
+        m2.info.dom() == (match open_plan(m, from, facts, kind) {
+            OpenPlan::Replace(u) => m.info.dom().remove(u).insert(p),
+            _ => m.info.dom().insert(p),
+        }),
+{
+}
+
+/// LT-16: opened content stays out of docks without an explicit link. A
+/// panel that `open` makes is in the centre, or in the dock that holds the
+/// group the opening panel's target link names.
+pub proof fn lemma_lt16_open_stays_out_of_docks(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    kind: OpenKind,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        open_post(m, m2, from, facts, kind, p, next),
+        creates(open_plan(m, from, facts, kind)),
+    ensures
+        m2.panel_region(p) is Centre || (link_target(m, from) is Some && m.nodes[link_target(
+            m,
+            from,
+        ).unwrap()].region == m2.panel_region(p)),
+        link_target(m, from) is None ==> m2.panel_region(p) is Centre,
+{
+}
+
+/// LT-20: a preview open leaves focus and the focus history as they were,
+/// marks the new panel as the opener's preview unless it landed in the
+/// focused group, leaves no other panel with that mark, and clears a zoom
+/// on any group but the one the panel landed in.
+pub proof fn lemma_lt20_preview_open_keeps_focus(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        open_post(m, m2, from, facts, OpenKind::Preview, p, next),
+        creates(open_plan(m, from, facts, OpenKind::Preview)),
+    ensures
+        m2.focus == m.focus,
+        m2.mru == m.mru,
+        m2.info[p].group != m.focus ==> m2.info[p].opened_by == Some((from, OpenedAs::Preview)),
+        forall|q: PanelId| #[trigger]
+            m2.info.contains_key(q) && q != p ==> m2.info[q].opened_by != Some(
+                (from, OpenedAs::Preview),
+            ),
+        m.zoomed != Some(m2.info[p].group) ==> m2.zoomed is None,
+{
+}
+
+/// LT-20: the next open from a navigation panel that makes a panel takes
+/// its preview's place. When `u` is `from`'s preview, in a region the
+/// opening rules allow, the plan of any open but a thread open is to
+/// replace `u`.
+pub proof fn lemma_lt20_next_open_replaces_preview(
+    m: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    kind: OpenKind,
+    u: PanelId,
+)
+    requires
+        m.core(),
+        found(m, facts.context) is None,
+        kind !is Thread,
+        is_marked(m, u, from, OpenedAs::Preview),
+        u != from,
+        allowed_region(m, from, m.panel_region(u)),
+    ensures
+        open_plan(m, from, facts, kind) == OpenPlan::Replace(u),
+{
+    let c = choose|x: PanelId| is_marked(m, x, from, OpenedAs::Preview);
+    assert(is_marked(m, c, from, OpenedAs::Preview));
+    assert(c == u) by {
+        reveal(LayoutModel::marks_unique);
+        assert(m.info[c].opened_by == m.info[u].opened_by);
+    }
+}
+
+/// LT-20, LT-30: an open that replaces panel `u` puts the new panel in
+/// `u`'s group at `u`'s tab index, as the active tab, and removes `u` and
+/// no other panel.
+pub proof fn lemma_lt20_replaced_panel_is_the_only_one_removed(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    kind: OpenKind,
+    p: PanelId,
+    next: nat,
+    u: PanelId,
+)
+    requires
+        open_post(m, m2, from, facts, kind, p, next),
+        open_plan(m, from, facts, kind) == OpenPlan::Replace(u),
+    ensures
+        m2.info.dom() == m.info.dom().remove(u).insert(p),
+        m2.info[p].group == m.info[u].group,
+        m2.tabs(m.info[u].group) == m.tabs(m.info[u].group).update(
+            m.tabs(m.info[u].group).index_of(u),
+            p,
+        ),
+        m2.nodes[m.info[u].group].kind->active == m.tabs(m.info[u].group).index_of(u),
+        forall|q: PanelId| #[trigger] m.info.contains_key(q) && q != u ==> m2.info.contains_key(q),
+{
+    assert forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && q != u implies m2.info.contains_key(q) by {
+        assert(m.info.dom().remove(u).insert(p).contains(q));
+    }
+}
+
+/// LT-29: a preview open of a context that panel `q` shows changes only
+/// the active index of `q`'s group, the visibility of `q`'s dock when it
+/// was hidden, and the zoom, which it clears when `q` is outside it. Focus,
+/// the panel records with their marks, and the links are as they were.
+pub proof fn lemma_lt29_reveal_changes_tab_dock_and_zoom_only(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        found(m, facts.context) is Some,
+        open_post(m, m2, from, facts, OpenKind::Preview, p, next),
+    ensures
+        m2.focus == m.focus,
+        m2.mru == m.mru,
+        m2.info == m.info,
+        m2.links == m.links,
+        m2.roots == m.roots,
+        m2.dock_size == m.dock_size,
+        m2.nodes.dom() == m.nodes.dom(),
+        forall|n: NodeId| #[trigger]
+            m.nodes.contains_key(n) && n != m.info[p].group ==> m2.nodes[n] == m.nodes[n],
+        m2.tabs(m.info[p].group) == m.tabs(m.info[p].group),
+        m2.tabs(m.info[p].group)[m2.nodes[m.info[p].group].kind->active as int] == p,
+        m2.zoomed == (if m.zoomed == Some(m.info[p].group) {
+            m.zoomed
+        } else {
+            None
+        }),
+        forall|d: Region| #[trigger]
+            m.dock_visibility.contains_key(d) && d != m.panel_region(p) ==> m2.dock_visibility[d]
+                == m.dock_visibility[d],
+        m.dock_visibility[m.panel_region(p)] !is Hidden ==> m2.dock_visibility == m.dock_visibility,
+{
+    let g = m.info[p].group;
+    m.lemma_panel(p);
+    let tabs = m.tabs(g);
+    let x = choose|x: int| 0 <= x < tabs.len() && tabs[x] == p;
+    assert(tabs.index_of(p) == x);
+    assert(m2.nodes.dom() =~= m.nodes.dom());
+}
+
+/// LT-30: a thread open from a timeline whose marked thread panel `u` is
+/// in the group its thread place names replaces `u`.
+pub proof fn lemma_lt30_thread_open_replaces_marked_panel(
+    m: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    u: PanelId,
+)
+    requires
+        m.core(),
+        found(m, facts.context) is None,
+        link_target(m, from) is Some,
+        is_marked(m, u, from, OpenedAs::Thread),
+        u != from,
+        m.info[u].group == link_target(m, from).unwrap(),
+    ensures
+        open_plan(m, from, facts, OpenKind::Thread) == OpenPlan::Replace(u),
+{
+    let c = choose|x: PanelId| is_marked(m, x, from, OpenedAs::Thread);
+    assert(is_marked(m, c, from, OpenedAs::Thread));
+    assert(c == u) by {
+        reveal(LayoutModel::marks_unique);
+        assert(m.info[c].opened_by == m.info[u].opened_by);
+    }
+}
+
+/// LT-30: a thread open that makes a panel marks it as the timeline's
+/// thread panel, makes it the active tab of its group and focuses that
+/// group; no other panel then carries the mark.
+pub proof fn lemma_lt30_thread_panel_is_marked_and_focused(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        open_post(m, m2, from, facts, OpenKind::Thread, p, next),
+        creates(open_plan(m, from, facts, OpenKind::Thread)),
+    ensures
+        m2.info[p].opened_by == Some((from, OpenedAs::Thread)),
+        m2.focus == m2.info[p].group,
+        m2.focused_panel() == p,
+        forall|q: PanelId| #[trigger]
+            m2.info.contains_key(q) && q != p ==> m2.info[q].opened_by != Some(
+                (from, OpenedAs::Thread),
+            ),
+{
+}
+
+/// LT-17: filter links have no cycles. A link that `link` accepts leaves
+/// the filter links without a cycle.
+pub proof fn lemma_lt17_link_closes_no_cycle(
+    m: LayoutModel,
+    m2: LayoutModel,
+    l: Link,
+    pair: FilterPair,
+)
+    requires
+        m.wf(),
+        link_allowed(m, l, pair),
+        link_post(m, m2, l),
+    ensures
+        filter_acyclic(m2.links),
+{
+    match l {
+        Link::Target { from, to } => {
+            lemma_retarget_fits(m, from, to);
+        },
+        Link::Filter { .. } => {},
+    }
+}
+
+/// LT-17: `link` returns `Cycle` when the new filter edge would close a
+/// cycle, and only then.
+pub proof fn lemma_lt17_cycle_is_refused(
+    m: LayoutModel,
+    from: PanelId,
+    to: PanelId,
+    pair: FilterPair,
+    e: EditError,
+)
+    requires
+        m.info.contains_key(from),
+        m.info.contains_key(to),
+        m.info[from].facts.role is Navigation,
+        link_err(m, Link::Filter { from, to }, pair, e),
+    ensures
+        e is Cycle <==> !filter_acyclic(m.links.insert(Link::Filter { from, to })),
+{
+}
+
+/// LT-24: `link` changes only the link set, and for a target link the
+/// mark of the source's preview. The trees, the docks, focus, zoom and the
+/// focus history are as they were, and every panel keeps its facts and its
+/// group.
+pub proof fn lemma_lt24_link_changes_only_links(m: LayoutModel, m2: LayoutModel, l: Link)
+    requires
+        link_post(m, m2, l),
+    ensures
+        m2.nodes == m.nodes,
+        m2.roots == m.roots,
+        m2.dock_size == m.dock_size,
+        m2.dock_visibility == m.dock_visibility,
+        m2.focus == m.focus,
+        m2.zoomed == m.zoomed,
+        m2.mru == m.mru,
+        info_kept(m, m2),
+        l is Filter ==> m2.info == m.info,
+{
+    assert(m2.info.dom() =~= m.info.dom());
+}
+
+/// LT-24: a target link replaces its source's previous one: afterwards
+/// the source has exactly the new target link, and every link of another
+/// source or kind is as it was.
+pub proof fn lemma_lt24_target_link_replaces_previous(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    to: NodeId,
+)
+    requires
+        link_post(m, m2, Link::Target { from, to }),
+    ensures
+        m2.links.contains(Link::Target { from, to }),
+        forall|t: NodeId| #[trigger] m2.links.contains(Link::Target { from, to: t }) ==> t == to,
+        forall|l: Link|
+            !targets_from(l, from) ==> (#[trigger] m2.links.contains(l) <==> m.links.contains(l)),
+{
+}
+
+/// LT-24: an account-list driver never filters a panel bound to one
+/// account, and a pair the views do not support is never linked.
+pub proof fn lemma_lt24_incompatible_filter_is_refused(
+    m: LayoutModel,
+    from: PanelId,
+    to: PanelId,
+    pair: FilterPair,
+)
+    requires
+        pair is Unsupported || (pair is ByAccount && m.info[to].facts.accounts is One),
+    ensures
+        !link_allowed(m, Link::Filter { from, to }, pair),
+{
+}
+
+/// LT-24: `unlink` changes only the link set (and the mark of a target
+/// link's source's preview): exactly the named link leaves.
+pub proof fn lemma_lt24_unlink_removes_one_link(m: LayoutModel, m2: LayoutModel, l: Link, x: Link)
+    requires
+        unlink_post(m, m2, l),
+    ensures
+        m2.links.contains(x) <==> m.links.contains(x) && x != l,
+        m2.nodes == m.nodes,
+        m2.focus == m.focus,
+{
+}
+
+/// LT-24: `clear_links(p)` removes `p`'s links and no other.
+pub proof fn lemma_lt24_clear_links_removes_own_links_only(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    x: Link,
+)
+    requires
+        clear_links_post(m, m2, p),
+    ensures
+        m2.links.contains(x) <==> m.links.contains(x) && !touches(x, p),
+        m2.nodes == m.nodes,
+        m2.focus == m.focus,
+{
+}
+
+/// LT-24: `clear_incoming(g)` removes exactly the target links whose
+/// target is `g`.
+pub proof fn lemma_lt24_clear_incoming_removes_incoming_only(
+    m: LayoutModel,
+    m2: LayoutModel,
+    g: NodeId,
+    x: Link,
+)
+    requires
+        clear_incoming_post(m, m2, g),
+    ensures
+        m2.links.contains(x) <==> m.links.contains(x) && !(x is Target && x->Target_to == g),
+        m2.nodes == m.nodes,
+        m2.focus == m.focus,
+{
+}
+
+/// LT-10: a stale `NodeId` never resolves again. An ID that an edit of
+/// this workspace retired names no node.
+pub proof fn lemma_lt10_retired_id_never_resolves(w: WorkspaceModel, n: NodeId)
+    requires
+        w.wf(),
+        w.retired.contains(n),
+    ensures
+        !w.now.nodes.contains_key(n),
+{
+}
+
+/// LT-10: every edit retires each node it removes, and keeps every ID
+/// that was retired. Each public edit's result is one of these workspaces,
+/// so with [`lemma_lt10_retired_id_never_resolves`] an ID that has stopped
+/// naming a node never names one again, whatever edits follow.
+pub proof fn lemma_lt10_removed_node_is_retired(
+    w: WorkspaceModel,
+    now: LayoutModel,
+    n: NodeId,
+    new_panels: nat,
+    closed: Seq<ClosedPanel>,
+    split: NodeId,
+)
+    requires
+        w.retired.contains(n) || (w.now.nodes.contains_key(n) && !now.nodes.contains_key(n)),
+    ensures
+        pushed(w, now, new_panels, closed).retired.contains(n),
+        pushed_many(w, now, new_panels, closed).retired.contains(n),
+        replaced(w, now).retired.contains(n),
+        resized(w, now, split).retired.contains(n),
+        undone(w, now).retired.contains(n),
+        redone(w, now).retired.contains(n),
+{
+}
+
+/// LT-36: `undo` makes the arrangement equal to the top entry of the undo
+/// stack up to a renaming of its nodes. The restored arrangement is well
+/// formed, it has the entry's panels with their facts and marks, none of
+/// its node IDs was live or retired before, every node of the arrangement
+/// it replaced is retired, that arrangement is on top of the redo stack,
+/// and the panel counter has not moved, so no `PanelId` is reused (WF-9).
+pub proof fn lemma_lt36_undo_restores_top_entry(w: WorkspaceModel, now: LayoutModel, n: NodeId)
+    requires
+        w.wf(),
+        w.undo.len() > 0,
+        restored(w, w.undo.last(), now),
+    ensures
+        now.wf(),
+        now.info.dom() == w.undo.last().info.dom(),
+        forall|p: PanelId| #[trigger]
+            now.info.contains_key(p) ==> now.info[p].facts == w.undo.last().info[p].facts
+                && now.info[p].opened_by == w.undo.last().info[p].opened_by,
+        now.nodes.contains_key(n) ==> !w.now.nodes.contains_key(n) && !w.retired.contains(n),
+        w.now.nodes.contains_key(n) ==> undone(w, now).retired.contains(n),
+        undone(w, now).undo == w.undo.drop_last(),
+        undone(w, now).redo.len() >= 1,
+        undone(w, now).redo.last() == w.now,
+        undone(w, now).next_panel == w.next_panel,
+{
+    let entry = w.undo.last();
+    let (f, inv) = choose|f: spec_fn(NodeId) -> NodeId, inv: spec_fn(NodeId) -> NodeId| #[trigger]
+        renames(entry, f, inv) && now == rename(entry, f, inv);
+    lemma_rename_wf(entry, f, inv);
+    assert(now.info.dom() =~= entry.info.dom());
+}
+
+/// LT-36: `redo` is the mirror image of `undo`: it restores the top entry
+/// of the redo stack up to a renaming of its nodes and puts the
+/// arrangement it replaced back on top of the undo stack.
+pub proof fn lemma_lt36_redo_restores_top_entry(w: WorkspaceModel, now: LayoutModel, n: NodeId)
+    requires
+        w.wf(),
+        w.redo.len() > 0,
+        restored(w, w.redo.last(), now),
+    ensures
+        now.wf(),
+        now.info.dom() == w.redo.last().info.dom(),
+        now.nodes.contains_key(n) ==> !w.now.nodes.contains_key(n) && !w.retired.contains(n),
+        w.now.nodes.contains_key(n) ==> redone(w, now).retired.contains(n),
+        redone(w, now).redo == w.redo.drop_last(),
+        redone(w, now).undo.len() >= 1,
+        redone(w, now).undo.last() == w.now,
+        redone(w, now).next_panel == w.next_panel,
+{
+    let entry = w.redo.last();
+    let (f, inv) = choose|f: spec_fn(NodeId) -> NodeId, inv: spec_fn(NodeId) -> NodeId| #[trigger]
+        renames(entry, f, inv) && now == rename(entry, f, inv);
+    lemma_rename_wf(entry, f, inv);
+    assert(now.info.dom() =~= entry.info.dom());
+}
+
+/// LT-35: an edit records the panel that has focus afterwards in the jump
+/// list exactly when it shows a room, thread or space whose key differs
+/// from the entry before the position. Its facts are then written at the
+/// position, the entries after it are dropped, the list keeps its bound,
+/// and the position is past the new entry.
+pub proof fn lemma_lt35_focus_is_recorded(jumps: Seq<PanelFacts>, at: nat, now: LayoutModel)
+    requires
+        at <= jumps.len(),
+        jumps.len() <= JUMPS_MAX,
+    ensures
+        ({
+            let facts = now.info[now.focused_panel()].facts;
+            let j2 = jumps_after(jumps, at, now);
+            let at2 = jump_at_after(jumps, at, now);
+            &&& at2 <= j2.len() <= JUMPS_MAX
+            &&& if jump_records(jumps, at, facts) {
+                &&& at2 == j2.len()
+                &&& at2 >= 1
+                &&& j2[at2 - 1] == facts
+                &&& (at < JUMPS_MAX ==> j2 == jumps.take(at as int).push(facts))
+            } else {
+                j2 == jumps && at2 == at
+            }
+        }),
+{
+}
+
+/// LT-23: a dock that `dock_extents` does not draw hides its tab groups,
+/// and one it draws does not hide them: the two reads agree.
+pub proof fn lemma_lt23_dock_extents_agree_with_draw_state(
+    m: LayoutModel,
+    g: NodeId,
+    win_em: nat,
+    win_lines: nat,
+)
+    requires
+        m.wf(),
+        m.is_group(g),
+        m.nodes[g].region !is Centre,
+        m.zoomed is None,
+    ensures
+        dock_extent(m, m.nodes[g].region, win_em, win_lines).size == 0 <==> draw_state(
+            m,
+            g,
+            win_em,
+            win_lines,
+        ) is Hidden,
+{
+}
+
+/// LT-23: an auto-hide dock, and a shown dock that yields, is drawn exactly
+/// when the model's focus is in it, and then as an overlay. A shown dock
+/// that does not yield is drawn beside the centre at its stored size.
+pub proof fn lemma_lt23_overlay_dock_is_drawn_with_focus(
+    m: LayoutModel,
+    d: Region,
+    win_em: nat,
+    win_lines: nat,
+)
+    requires
+        m.wf(),
+        d !is Centre,
+    ensures
+        m.dock_visibility[d] is AutoHide || yields(m, d, win_em, win_lines) ==> (dock_extent(
+            m,
+            d,
+            win_em,
+            win_lines,
+        ).size > 0 <==> m.nodes[m.focus].region == d) && (dock_extent(m, d, win_em, win_lines).size
+            > 0 ==> dock_extent(m, d, win_em, win_lines).overlay),
+        m.dock_visibility[d] is Shown && !yields(m, d, win_em, win_lines) ==> dock_extent(
+            m,
+            d,
+            win_em,
+            win_lines,
+        ) == (DockExtent { size: m.dock_size[d] as u32, overlay: false }),
+        m.dock_visibility[d] is Hidden ==> dock_extent(m, d, win_em, win_lines).size == 0,
+{
+}
+
+/// LT-23: docks yield only when the centre would otherwise get less than
+/// `CENTRE_MIN`, the right dock first, and no more of them than needed.
+/// With the docks that are drawn beside it, the centre keeps its minimum
+/// width and height whenever the window itself has them. The left dock
+/// yields only when it alone leaves the centre too narrow, and then the
+/// right dock, if shown, has yielded too. A dock that yields would not
+/// have fitted.
+pub proof fn lemma_lt23_docks_yield_only_when_needed(m: LayoutModel, win_em: nat, win_lines: nat)
+    requires
+        m.wf(),
+    ensures
+        win_em >= CENTRE_MIN_EM ==> win_em - dock_takes(m, Region::Left, win_em, win_lines)
+            - dock_takes(m, Region::Right, win_em, win_lines) >= CENTRE_MIN_EM,
+        win_lines >= CENTRE_MIN_LINES ==> win_lines - dock_takes(
+            m,
+            Region::Bottom,
+            win_em,
+            win_lines,
+        ) >= CENTRE_MIN_LINES,
+        yields(m, Region::Left, win_em, win_lines) && m.dock_visibility[Region::Right] is Shown
+            ==> yields(m, Region::Right, win_em, win_lines),
+        yields(m, Region::Right, win_em, win_lines) ==> win_em < shown_size(m, Region::Left)
+            + shown_size(m, Region::Right) + CENTRE_MIN_EM,
+        yields(m, Region::Left, win_em, win_lines) ==> win_em < m.dock_size[Region::Left]
+            + CENTRE_MIN_EM,
+        yields(m, Region::Bottom, win_em, win_lines) ==> win_lines < m.dock_size[Region::Bottom]
+            + CENTRE_MIN_LINES,
+{
+}
+
+/// LT-32: after `close_account(a)` no live panel names account `a` alone,
+/// exactly the panels that did are gone, and the panels that span all
+/// accounts or name none are where they were with their facts.
+pub proof fn lemma_lt32_no_panel_of_the_account_remains(
+    m: LayoutModel,
+    m2: LayoutModel,
+    a: AcctRef,
+    next: nat,
+    next2: nat,
+    start_key: ContextKey,
+    q: PanelId,
+)
+    requires
+        close_account_post(m, m2, a, next, next2, start_key),
+    ensures
+        m2.info.contains_key(q) ==> !bound_to(m2.info[q].facts, a),
+        m.info.contains_key(q) && bound_to(m.info[q].facts, a) ==> !m2.info.contains_key(q),
+        m.info.contains_key(q) && !bound_to(m.info[q].facts, a) ==> m2.info.contains_key(q)
+            && m2.info[q].facts == m.info[q].facts && m2.info[q].group == m.info[q].group,
+{
+}
+
+/// LT-32: after `close_account(a)` neither the closed list nor the jump
+/// list has an entry of account `a`, and the undo and redo stacks are
+/// empty, so no undo brings back a panel of the removed account.
+pub proof fn lemma_lt32_histories_forget_the_account(
+    w: WorkspaceModel,
+    now: LayoutModel,
+    a: AcctRef,
+    next: nat,
+    i: int,
+)
+    ensures
+        account_closed(w, now, a, next).undo.len() == 0,
+        account_closed(w, now, a, next).redo.len() == 0,
+        0 <= i < account_closed(w, now, a, next).closed.len() ==> !bound_to(
+            account_closed(w, now, a, next).closed[i].facts,
+            a,
+        ),
+        0 <= i < keep(w.jumps, facts_not_of(a)).len() ==> !bound_to(
+            keep(w.jumps, facts_not_of(a))[i],
+            a,
+        ),
+{
+    let c = keep(w.closed, entry_not_of(a));
+    if 0 <= i < c.len() {
+        assert(c.contains(c[i]));
+        super::util::lemma_keep_contains(w.closed, entry_not_of(a), c[i]);
+    }
+    let j = keep(w.jumps, facts_not_of(a));
+    if 0 <= i < j.len() {
+        assert(j.contains(j[i]));
+        super::util::lemma_keep_contains(w.jumps, facts_not_of(a), j[i]);
+    }
+}
+
+/// LT-34: `reopen_closed` removes the front of the closed list, and then
+/// behaves as an open of its key: it focuses a panel that already shows
+/// the context, and otherwise makes one in its recorded group at its
+/// recorded index when that group is still a live tab group (in place of
+/// a start panel there), and else in the centre's most recent group.
+pub proof fn lemma_lt34_reopen_lands_in_recorded_place(
+    w: WorkspaceModel,
+    now: LayoutModel,
+    created: bool,
+    entries: Seq<ClosedPanel>,
+)
+    requires
+        w.now.wf(),
+        w.closed.len() > 0,
+    ensures
+        reopened(w, now, created, entries).closed == (if created {
+            closed_all(w.closed.drop_first(), entries)
+        } else {
+            w.closed.drop_first()
+        }),
+        ({
+            let e = w.closed[0];
+            let plan = summon_plan(w.now, e.facts, Some((e.group, e.index)));
+            &&& found(w.now, e.facts.context) is Some ==> plan is Focus
+            &&& found(w.now, e.facts.context) is None && w.now.is_group(e.group) ==> (
+            plan matches OpenPlan::TabAt(g, idx) && g == e.group && (e.index <= w.now.tabs(
+                e.group,
+            ).len() ==> idx == e.index)) || (plan matches OpenPlan::Replace(s)
+                && w.now.info[s].group == e.group)
+            &&& found(w.now, e.facts.context) is None && !w.now.is_group(e.group) ==> plan
+                == land_in(w.now, default_group(w.now), OpenKind::Target)
+        }),
+{
+    let e = w.closed[0];
+    if w.now.is_group(e.group) {
+        w.now.lemma_node(e.group);
+        w.now.lemma_tab(e.group, 0);
+    }
+}
+
+/// LT-35: `jump` moves the position by one within bounds, and at either
+/// end changes nothing: back needs an entry before the current one,
+/// forward an entry after it.
+pub proof fn lemma_lt35_jump_moves_one_step(w: WorkspaceModel, back: bool)
+    requires
+        w.jump_at <= w.jumps.len(),
+    ensures
+        match jump_to(w, back) {
+            Some(at) => 1 <= at <= w.jumps.len() && (if back {
+                at + 1 == w.jump_at
+            } else {
+                at == w.jump_at + 1
+            }),
+            None => if back {
+                w.jump_at <= 1
+            } else {
+                w.jump_at == w.jumps.len()
+            },
+        },
+{
+}
+
+/// LT-31: `replace_context` gives the panel set `old - p + n` for the
+/// fresh panel `n`, which has the new facts and sits in `p`'s group at
+/// `p`'s tab index. Every other panel keeps its facts and its group, and
+/// focus stays where it was.
+pub proof fn lemma_lt31_replace_swaps_one_panel(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    n: PanelId,
+    facts: PanelFacts,
+    next: nat,
+    q: PanelId,
+)
+    requires
+        m.wf(),
+        m.info.contains_key(p),
+        replaced_post(m, m2, p, n, facts, next),
+    ensures
+        !m.info.contains_key(n),
+        n.spec_raw() == next,
+        m2.info.dom() == m.info.dom().remove(p).insert(n),
+        m2.info[n].facts == facts,
+        m2.info[n].group == m.info[p].group,
+        m2.tabs(m.info[p].group) == m.tabs(m.info[p].group).update(
+            m.tabs(m.info[p].group).index_of(p),
+            n,
+        ),
+        m2.nodes[m.info[p].group].kind->active == m.nodes[m.info[p].group].kind->active,
+        m.info.contains_key(q) && q != p ==> m2.info.contains_key(q) && m2.info[q].facts
+            == m.info[q].facts && m2.info[q].group == m.info[q].group,
+        m2.focus == m.focus,
+{
+    let s = swapped(m, p, n, facts);
+    assert(m2.info.dom() =~= s.info.dom());
+    assert(s.info.dom() =~= m.info.dom().remove(p).insert(n));
+    assert(s.info.contains_key(n));
+    if m.info.contains_key(q) && q != p {
+        assert(s.info.contains_key(q));
+        assert(m2.info.dom().contains(q));
+    }
+}
+
+/// LT-31: after `replace_context` every link is a link of the old
+/// arrangement with its ends that were `p` rewritten to name `n`, and
+/// every mark is a mark of the old arrangement rewritten the same way, or
+/// was dropped. No link and no mark names `p`.
+pub proof fn lemma_lt31_links_and_marks_name_the_successor(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    n: PanelId,
+    facts: PanelFacts,
+    next: nat,
+    l: Link,
+    q: PanelId,
+)
+    requires
+        m.wf(),
+        m.info.contains_key(p),
+        replaced_post(m, m2, p, n, facts, next),
+    ensures
+        m2.links.contains(l) ==> exists|l0: Link|
+            m.links.contains(l0) && #[trigger] swap_link(l0, p, n) == l,
+        m2.info.contains_key(q) && q != n ==> m2.info[q].opened_by is None || m2.info[q].opened_by
+            == swap_opener(m.info[q].opened_by, p, n),
+        m2.info[n].opened_by is None || m2.info[n].opened_by == swap_opener(
+            m.info[p].opened_by,
+            p,
+            n,
+        ),
+{
+    let s = swapped(m, p, n, facts);
+    assert(m2.info.dom() =~= s.info.dom());
+    assert(s.info.contains_key(n));
+    assert(m2.info.dom().contains(n));
+    if m2.links.contains(l) {
+        let l1 = choose|l1: Link|
+            s.links.contains(l1) && #[trigger] repaired_link(m2, l1, None, None, false) == Some(l);
+        assert(l1 == l);
+    }
+    if m2.info.contains_key(q) && q != n {
+        assert(s.info.contains_key(q));
+    }
+}
+
+/// LT-25: a transfer removes exactly the moved panels from the source,
+/// with LT-4's start-panel rule, and every panel that stays keeps its
+/// facts and its group.
+pub proof fn lemma_lt25_transfer_removes_exactly_the_item(
+    m: LayoutModel,
+    m2: LayoutModel,
+    olds: Seq<PanelId>,
+    r: Region,
+    next: nat,
+    next2: nat,
+    start_key: ContextKey,
+    q: PanelId,
+)
+    requires
+        closed_set_post(m, m2, olds, r, next, next2, start_key),
+    ensures
+        m.info.contains_key(q) && olds.contains(q) ==> !m2.info.contains_key(q),
+        m.info.contains_key(q) && !olds.contains(q) ==> m2.info.contains_key(q) && m2.info[q].facts
+            == m.info[q].facts && m2.info[q].group == m.info[q].group,
+        m2.info.contains_key(q) && !m.info.contains_key(q) ==> m2.info[q].facts == start_facts(
+            start_key,
+        ) && next <= q.spec_raw() < next2,
+{
+}
+
+/// LT-25: a transfer adds exactly one panel to the destination for each
+/// moved panel: a fresh `PanelId` from the destination's counter, in tab
+/// order, with the moved panel's facts, all in one tab group, which is
+/// focused. No panel of the destination leaves but a start panel whose
+/// place an arriving panel took, and the others keep their facts and
+/// groups.
+pub proof fn lemma_lt25_transfer_adds_one_panel_each(
+    m: LayoutModel,
+    m2: LayoutModel,
+    facts: Seq<PanelFacts>,
+    news: Seq<PanelId>,
+    h: NodeId,
+    next: nat,
+    i: int,
+    q: PanelId,
+)
+    requires
+        arrived(m, m2, facts, news, h, next),
+        0 <= i < news.len(),
+    ensures
+        news[i].spec_raw() == next + i,
+        !m.info.contains_key(news[i]),
+        m2.info.contains_key(news[i]),
+        m2.info[news[i]].facts == facts[i],
+        m2.info[news[i]].group == h,
+        m2.focus == h,
+        m2.info.contains_key(q) ==> m.info.contains_key(q) || news.contains(q),
+        m.info.contains_key(q) && m.info[q].facts.role !is Start ==> m2.info.contains_key(q)
+            && m2.info[q].facts == m.info[q].facts && m2.info[q].group == m.info[q].group,
+{
+}
+
+/// LT-25: a transfer empties the undo and redo stacks, because an entry
+/// could bring back a panel that now lives in the other window, and the
+/// link it carries for two moved panels joins their new IDs.
+pub proof fn lemma_lt25_transfer_empties_histories_and_carries_links(
+    w: WorkspaceModel,
+    now: LayoutModel,
+    next: nat,
+    src: ISet<Link>,
+    olds: Seq<PanelId>,
+    news: Seq<PanelId>,
+    i: int,
+    j: int,
+)
+    requires
+        0 <= i < olds.len(),
+        0 <= j < olds.len(),
+        src.contains(Link::Filter { from: olds[i], to: olds[j] }),
+    ensures
+        transferred(w, now, next).undo.len() == 0,
+        transferred(w, now, next).redo.len() == 0,
+        transferred(w, now, next).closed == w.closed,
+        carried(src, olds, news).contains(Link::Filter { from: news[i], to: news[j] }),
+{
+    assert(carries(src, olds, news, i, j, Link::Filter { from: news[i], to: news[j] }));
+}
+
+/// The arrangement loaded from a description has the description's nodes,
+/// roots, docks, panels, links and focus, and no zoom.
+proof fn lemma_loaded_parts(m: LayoutModel, d: LayoutSpec)
+    requires
+        loaded_now(m, d),
+    ensures
+        m == (LayoutModel { mru: m.mru, ..described(d) }),
+{
+}
+
+/// LT-12: a restored workspace starts with no zoom, no panel marked
+/// `Preview` and empty histories, and its panel counter is past every
+/// panel: one more than the largest `PanelId` present.
+pub proof fn lemma_lt12_restored_workspace_starts_clean(
+    w: WorkspaceModel,
+    d: LayoutSpec,
+    start: ContextKey,
+    p: PanelId,
+)
+    requires
+        loaded(w, d, start),
+        w.now.info.contains_key(p),
+    ensures
+        w.now.zoomed is None,
+        !(w.now.info[p].opened_by matches Some((_, OpenedAs::Preview))),
+        w.undo.len() == 0,
+        w.redo.len() == 0,
+        w.closed.len() == 0,
+        w.jumps.len() == 0,
+        w.next_panel == panel_count(d),
+        p.spec_raw() < w.next_panel,
+        w.start == start,
+{
+    lemma_loaded_parts(w.now, d);
+}
+
+/// LT-12: `Thread` marks are kept as given: a panel is marked exactly when
+/// its description names a timeline, and then with that timeline.
+pub proof fn lemma_lt12_thread_marks_are_kept(m: LayoutModel, d: LayoutSpec, r: Region, i: int)
+    requires
+        refs_ok(d),
+        loaded_now(m, d),
+        0 <= i < region_desc(d, r).panels.len(),
+    ensures
+        ({
+            let p = panel_id(panel_base(d, r) + i);
+            let x = region_desc(d, r).panels[i];
+            &&& m.info.contains_key(p)
+            &&& m.info[p].facts == x.facts
+            &&& m.info[p].opened_by == (match x.thread_of {
+                Some(t) => Some((panel_of(d, t), OpenedAs::Thread)),
+                None => None,
+            })
+        }),
+{
+    lemma_loaded_parts(m, d);
+    let k = panel_base(d, r) + i;
+    assert(panel_region_of(d, k) == r);
+    assert(panel_id(k).spec_raw() == k);
+}
+
+/// LT-12: the arrangement loaded from a description is determined. When
+/// the description gives no focus history, the default one is the same
+/// whichever reading orders are read, since each region has one (LT-21).
+pub proof fn lemma_lt12_loaded_arrangement_is_determined(
+    m1: LayoutModel,
+    m2: LayoutModel,
+    d: LayoutSpec,
+)
+    requires
+        described(d).core(),
+        loaded_now(m1, d),
+        loaded_now(m2, d),
+    ensures
+        m1 == m2,
+{
+    if d.mru is None {
+        let e = described(d);
+        let (c1, l1, r1, b1) = choose|
+            c: Seq<NodeId>,
+            l: Seq<NodeId>,
+            r: Seq<NodeId>,
+            b: Seq<NodeId>,
+        |
+            #![trigger default_mru(e.focus, c, l, r, b)]
+            {
+                &&& is_reading_order(e, Region::Centre, c)
+                &&& is_reading_order(e, Region::Left, l)
+                &&& is_reading_order(e, Region::Right, r)
+                &&& is_reading_order(e, Region::Bottom, b)
+                &&& m1 == (LayoutModel { mru: default_mru(e.focus, c, l, r, b), ..e })
+            };
+        let (c2, l2, r2, b2) = choose|
+            c: Seq<NodeId>,
+            l: Seq<NodeId>,
+            r: Seq<NodeId>,
+            b: Seq<NodeId>,
+        |
+            #![trigger default_mru(e.focus, c, l, r, b)]
+            {
+                &&& is_reading_order(e, Region::Centre, c)
+                &&& is_reading_order(e, Region::Left, l)
+                &&& is_reading_order(e, Region::Right, r)
+                &&& is_reading_order(e, Region::Bottom, b)
+                &&& m2 == (LayoutModel { mru: default_mru(e.focus, c, l, r, b), ..e })
+            };
+        lemma_lt21_reading_order_is_unique(e, Region::Centre, c1, c2);
+        lemma_lt21_reading_order_is_unique(e, Region::Left, l1, l2);
+        lemma_lt21_reading_order_is_unique(e, Region::Right, r1, r2);
+        lemma_lt21_reading_order_is_unique(e, Region::Bottom, b1, b2);
+    }
+}
+
+/// LT-37: normalized weights are one per weight, sum to `WEIGHT_TOTAL`, and
+/// are each within one unit of the weight's exact share.
+pub proof fn lemma_lt37_normalized_weights_are_near_exact_shares(ws: Seq<u32>, r: Seq<u32>, i: int)
+    requires
+        normalized(ws, r),
+        wsum(ws) > 0,
+        0 <= i < ws.len(),
+    ensures
+        r.len() == ws.len(),
+        wsum(r) == WEIGHT_TOTAL,
+        ({
+            let s = wsum(ws);
+            let exact = ws[i] as int * WEIGHT_TOTAL as int;
+            exact - s < r[i] as int * s <= exact + s
+        }),
+{
+    let s = wsum(ws);
+    let exact = ws[i] as int * WEIGHT_TOTAL as int;
+    let q = exact / s;
+    vstd::arithmetic::div_mod::lemma_fundamental_div_mod(exact, s);
+    vstd::arithmetic::div_mod::lemma_mod_bound(exact, s);
+    assert(r[i] == share_floor(ws[i], s) || r[i] == share_floor(ws[i], s) + 1);
+    assert(s * q == q * s) by (nonlinear_arith);
+    assert((q + 1) * s == q * s + s) by (nonlinear_arith);
+}
+
+/// LT-37: `shape_only` keeps every panel that shows no room, thread or
+/// space, with its facts and its group, and removes every panel that
+/// shows one.
+pub proof fn lemma_lt37_shape_only_removes_exactly_the_rooms(
+    m: LayoutModel,
+    m2: LayoutModel,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+    q: PanelId,
+)
+    requires
+        shape_post(m, m2, next, next2, key),
+        m.info.contains_key(q),
+    ensures
+        m2.info.contains_key(q) <==> !(m.info[q].facts.per_room && m.info[q].facts.role !is Start),
+        m2.info.contains_key(q) ==> m2.info[q].facts == m.info[q].facts && m2.info[q].group
+            == m.info[q].group,
+{
+}
+
+/// LT-37: `shape_only` gives a centre group left empty one start panel.
+pub proof fn lemma_lt37_shape_only_blanks_an_emptied_centre_group(
+    m: LayoutModel,
+    m2: LayoutModel,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+    g: NodeId,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        shape_post(m, m2, next, next2, key),
+        m.is_group(g),
+        m.nodes[g].region is Centre,
+        forall|i: int|
+            0 <= i < m.tabs(g).len() ==> shaped_out(m.info[#[trigger] m.tabs(g)[i]].facts),
+    ensures
+        m2.is_group(g),
+        m2.tabs(g).len() == 1,
+        m2.info[m2.tabs(g)[0]].facts == start_facts(key),
+{
+    m2.lemma_node(g);
+    m2.lemma_tab(g, 0);
+    let q = m2.tabs(g)[0];
+    if m.info.contains_key(q) {
+        m.lemma_panel(q);
+        let i = choose|i: int| 0 <= i < m.tabs(g).len() && m.tabs(g)[i] == q;
+        assert(shaped_out(m.info[m.tabs(g)[i]].facts));
+    }
+    m2.lemma_panel(q);
+}
+
+/// LT-37: `shape_only` removes a dock group left empty.
+pub proof fn lemma_lt37_shape_only_removes_an_emptied_dock_group(
+    m: LayoutModel,
+    m2: LayoutModel,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+    g: NodeId,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        shape_post(m, m2, next, next2, key),
+        m.is_group(g),
+        m.nodes[g].region !is Centre,
+        forall|i: int|
+            0 <= i < m.tabs(g).len() ==> shaped_out(m.info[#[trigger] m.tabs(g)[i]].facts),
+    ensures
+        !m2.nodes.contains_key(g),
+{
+    if m2.nodes.contains_key(g) {
+        m2.lemma_node(g);
+        m2.lemma_tab(g, 0);
+        let q = m2.tabs(g)[0];
+        if m.info.contains_key(q) {
+            m.lemma_panel(q);
+            let i = choose|i: int| 0 <= i < m.tabs(g).len() && m.tabs(g)[i] == q;
+            assert(shaped_out(m.info[m.tabs(g)[i]].facts));
+        }
+        m2.lemma_panel(q);
+    }
+}
+
+/// LT-37: `prune` removes each panel the list names, and keeps every panel
+/// it does not name with its facts and its group.
+pub proof fn lemma_lt37_prune_removes_exactly_the_named_panels(
+    base: LayoutModel,
+    m2: LayoutModel,
+    d: LayoutSpec,
+    unavailable: Seq<PanelRef>,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+    q: PanelId,
+)
+    requires
+        prune_post(base, m2, d, unavailable, next, next2, key),
+        base.info.contains_key(q),
+    ensures
+        forall|i: int|
+            0 <= i < unavailable.len() && panel_ref_ok(d, #[trigger] unavailable[i]) && panel_of(
+                d,
+                unavailable[i],
+            ) == q && base.info[q].facts.role !is Start ==> !m2.info.contains_key(q),
+        m2.info.contains_key(q) ==> m2.info[q].facts == base.info[q].facts && m2.info[q].group
+            == base.info[q].group,
+        !m2.info.contains_key(q) ==> exists|i: int|
+            0 <= i < unavailable.len() && panel_ref_ok(d, #[trigger] unavailable[i]) && panel_of(
+                d,
+                unavailable[i],
+            ) == q,
+{
+    assert forall|i: int|
+        0 <= i < unavailable.len() && panel_ref_ok(d, #[trigger] unavailable[i]) && panel_of(
+            d,
+            unavailable[i],
+        ) == q && base.info[q].facts.role !is Start implies !m2.info.contains_key(q) by {
+        assert(pruned_upto(d, base, unavailable, unavailable.len() as int, q));
+    }
+}
+
+/// LT-37: `apply_layout` carries the focused panel into the new layout's
+/// first centre group: a panel with its facts is made there and focused,
+/// and the only panel it can replace is a start panel.
+pub proof fn lemma_lt37_apply_layout_carries_the_focused_panel(
+    m: LayoutModel,
+    m2: LayoutModel,
+    facts: PanelFacts,
+    first: NodeId,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        m.is_group(first),
+        found(m, facts.context) is None,
+        summon_post(m, m2, facts, Some((first, usize::MAX)), p, next),
+    ensures
+        m2.info.contains_key(p),
+        m2.info[p].facts == facts,
+        m2.info[p].group == first,
+        m2.focus == first,
+        m2.focused_panel() == p,
+        forall|q: PanelId| #[trigger]
+            m.info.contains_key(q) && !m2.info.contains_key(q) ==> m.info[q].facts.role is Start,
+        forall|q: PanelId| #[trigger]
+            m.info.contains_key(q) && m2.info.contains_key(q) ==> m2.info[q].facts
+                == m.info[q].facts && m2.info[q].group == m.info[q].group,
+{
+    m.lemma_node(first);
+    m.lemma_tab(first, 0);
+}
+
+/// LT-37: `restore_session` loads a session that is well formed as it is
+/// written, and rejects nothing.
+pub proof fn lemma_lt37_restore_session_keeps_a_sound_session(
+    l: WorkspaceModel,
+    rejected: Seq<(Region, LoadError)>,
+    d: LayoutSpec,
+    f: LayoutSpec,
+    start: ContextKey,
+)
+    requires
+        session_restored(l, rejected, d, f, start),
+        desc_wf(d),
+    ensures
+        loaded(l, d, start),
+        rejected.len() == 0,
+{
+}
+
+/// LT-37: when `restore_session` keeps some of the session, the rejection
+/// list names exactly the regions that failed their own check, and each
+/// region it does not name is the session's region as written, without
+/// the thread marks that pointed into a replaced region.
+pub proof fn lemma_lt37_restore_session_rejects_exactly_the_failing_regions(
+    l: WorkspaceModel,
+    rejected: Seq<(Region, LoadError)>,
+    d: LayoutSpec,
+    f: LayoutSpec,
+    start: ContextKey,
+    r: Region,
+)
+    requires
+        session_restored(l, rejected, d, f, start),
+        !desc_wf(d),
+        desc_wf(merged(d, f, passing(d, f), false)) || desc_wf(merged(d, f, passing(d, f), true)),
+    ensures
+        rejects(rejected, r) <==> !passes(d, f, r),
+        !rejects(rejected, r) ==> region_desc(merged(d, f, passing(d, f), false), r)
+            == strip_region(region_desc(d, r), r, passing(d, f)),
+{
+}
+
+/// LT-22: collapsing the focused group always moves focus, to another
+/// expanded tab group of its region.
+pub proof fn lemma_lt22_collapse_moves_focus(m: LayoutModel, m2: LayoutModel, g: NodeId)
+    requires
+        collapse_post(m, m2, g),
+        m.focus == g,
+    ensures
+        m2.focus != g,
+        m2.is_group(m2.focus),
+        !m2.is_collapsed(m2.focus),
+        m2.nodes[m2.focus].region == m.nodes[g].region,
+{
+}
+
+/// LT-18: after an edit that closes several panels, a filter link between
+/// two panels that stay is kept, and no filter link joins.
+pub proof fn lemma_lt18_multi_close_keeps_other_filter_links(
+    m: LayoutModel,
+    m2: LayoutModel,
+    victims: Seq<PanelId>,
+    r: Region,
+    next: nat,
+    next2: nat,
+    start_key: ContextKey,
+    from: PanelId,
+    to: PanelId,
+)
+    requires
+        closed_set_post(m, m2, victims, r, next, next2, start_key),
+    ensures
+        m.links.contains(Link::Filter { from, to }) && m2.info.contains_key(from)
+            && m2.info.contains_key(to) ==> m2.links.contains(Link::Filter { from, to }),
+        m2.links.contains(Link::Filter { from, to }) ==> m.links.contains(
+            Link::Filter { from, to },
+        ),
+{
+}
+
+/// LT-18: after an edit that closes several panels, a target link from a
+/// panel that stays to a group that stays is kept, and a panel has a
+/// target link only if it had one.
+pub proof fn lemma_lt18_multi_close_keeps_other_target_links(
+    m: LayoutModel,
+    m2: LayoutModel,
+    victims: Seq<PanelId>,
+    r: Region,
+    next: nat,
+    next2: nat,
+    start_key: ContextKey,
+    from: PanelId,
+    to: NodeId,
+)
+    requires
+        closed_set_post(m, m2, victims, r, next, next2, start_key),
+    ensures
+        m.links.contains(Link::Target { from, to }) && m2.info.contains_key(from)
+            && m2.nodes.contains_key(to) ==> m2.links.contains(Link::Target { from, to }),
+        m2.links.contains(Link::Target { from, to }) ==> exists|t0: NodeId|
+            m.links.contains(Link::Target { from, to: t0 }),
+{
+}
+
+} // verus!

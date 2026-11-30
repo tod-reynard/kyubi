@@ -52,6 +52,9 @@ pub open spec fn pushed(
         next_panel: w.next_panel + new_panels,
         closed: closed_all(w.closed, closed),
         resize_run: None,
+        jumps: jumps_after(w.jumps, w.jump_at, now),
+        jump_at: jump_at_after(w.jumps, w.jump_at, now),
+        retired: retired_after(w, now),
         ..w
     }
 }
@@ -60,7 +63,14 @@ pub open spec fn pushed(
 /// `activate`, `toggle_zoom`, a dock resize) installed the arrangement
 /// `now` (LT-36).
 pub open spec fn replaced(w: WorkspaceModel, now: LayoutModel) -> WorkspaceModel {
-    WorkspaceModel { now, resize_run: None, ..w }
+    WorkspaceModel {
+        now,
+        resize_run: None,
+        jumps: jumps_after(w.jumps, w.jump_at, now),
+        jump_at: jump_at_after(w.jumps, w.jump_at, now),
+        retired: retired_after(w, now),
+        ..w
+    }
 }
 
 /// The workspace after `resize` of `split` installed the arrangement `now`
@@ -76,6 +86,9 @@ pub open spec fn resized(w: WorkspaceModel, now: LayoutModel, split: NodeId) -> 
         },
         redo: Seq::empty(),
         resize_run: Some(split),
+        jumps: jumps_after(w.jumps, w.jump_at, now),
+        jump_at: jump_at_after(w.jumps, w.jump_at, now),
+        retired: retired_after(w, now),
         ..w
     }
 }
@@ -96,6 +109,9 @@ pub open spec fn pushed_many(
         next_panel: next,
         closed: closed_all(w.closed, closed),
         resize_run: None,
+        jumps: jumps_after(w.jumps, w.jump_at, now),
+        jump_at: jump_at_after(w.jumps, w.jump_at, now),
+        retired: retired_after(w, now),
         ..w
     }
 }

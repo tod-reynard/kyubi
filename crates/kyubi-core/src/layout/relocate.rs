@@ -423,7 +423,7 @@ impl Arena {
 
     /// The most recent tab group of region `r` in the focus history, else
     /// the region's first tab group; `r` has a tree.
-    fn region_group(&self, r: Region, root: NodeId) -> (q: NodeId)
+    pub(crate) fn region_group(&self, r: Region, root: NodeId) -> (q: NodeId)
         requires
             self@.core(),
             self@.roots.contains_key(r),
@@ -563,6 +563,7 @@ impl Arena {
             old(self)@.info[p].facts.role !is Start,
             old(self)@.panels_below(next_panel as nat),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(out) => {
                     &&& final(self).repr_ok()
@@ -648,6 +649,7 @@ impl Arena {
             facts.role !is Start,
             plan_now(old(self)@, plan, g1),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(q) => final(self).repr_ok() && final(self)@.core() && put_in_post(
                     old(self)@,
@@ -736,6 +738,7 @@ impl Arena {
             old(self)@.wf(),
             old(self)@.panels_below(next_panel as nat),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(out) => {
                     &&& old(self)@.info.contains_key(p)
@@ -896,6 +899,7 @@ impl Arena {
             start_of(old(self)@, g) is None,
             old(self)@.panels_below(next_panel as nat),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(start) => {
                     &&& final(self).repr_ok()
@@ -940,8 +944,10 @@ impl Arena {
                     m.lemma_tab(g, x);
                 }
             }
+            let ghost aged_from_947 = *self;
             while j > 1
                 invariant
+                    self.aged(aged_from_947),
                     1 <= j <= tabs@.len(),
                     self.repr_ok(),
                     self@.core(),
@@ -1053,6 +1059,7 @@ impl Arena {
                 _ => false,
             },
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(h) => final(self).repr_ok() && final(self)@.core() && group_put(
                     old(self)@,
@@ -1116,8 +1123,10 @@ impl Arena {
             ) && facts@[i].role !is Start by {}
         }
         let mut j: usize = 1;
+        let ghost aged_from_1124 = *self;
         while j < tabs.len()
             invariant
+                self.aged(aged_from_1124),
                 1 <= j <= tabs@.len(),
                 self.repr_ok(),
                 self@.core(),
@@ -1213,6 +1222,7 @@ impl Arena {
             old(self)@.wf(),
             old(self)@.panels_below(next_panel as nat),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(out) => {
                     &&& old(self)@.is_group(g)

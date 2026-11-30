@@ -19,6 +19,8 @@ use super::repair::*;
 #[cfg(verus_only)]
 use super::reshape::*;
 #[cfg(verus_only)]
+use super::shape::{lemma_links_survive_step, links_survive};
+#[cfg(verus_only)]
 use super::tree::*;
 use super::util::get;
 #[cfg(verus_only)]
@@ -186,8 +188,9 @@ pub open spec fn close_all_post(
     &&& (start matches Some(s) ==> m2.info.contains_key(s) && !m.info.contains_key(s))
 }
 
-/// What closing each of `victims` does to the panel set and the trees:
-/// [`close_all_post`] without the account of a start panel.
+/// What closing each of `victims` does to the panel set, the trees and
+/// the links: [`close_all_post`] without the account of a start panel.
+/// The links are those of the panels and groups that stay (LT-18).
 pub open spec fn closed_set_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -206,6 +209,7 @@ pub open spec fn closed_set_post(
     &&& next <= next2
     &&& same_outside(m, m2, r)
     &&& m2.dock_size == m.dock_size
+    &&& links_survive(m, m2)
 }
 
 /// Every panel that is in both arrangements has the same facts and is in
@@ -246,6 +250,7 @@ impl Arena {
             old(self)@.wf(),
             old(self)@.panels_below(next_panel as nat),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(out) => {
                     &&& final(self).repr_ok()
@@ -416,6 +421,7 @@ impl Arena {
                 0 <= i < victims@.len() ==> old(self)@.info.contains_key(#[trigger] victims@[i])
                     && old(self)@.panel_region(victims@[i]) == r,
         ensures
+            final(self).aged(*old(self)),
             match res {
                 Ok(out) => {
                     &&& final(self).repr_ok()
@@ -443,8 +449,22 @@ impl Arena {
         let mut start: Option<PanelId> = None;
         let mut entries: Vec<ClosedPanel> = Vec::new();
         let mut k: usize = 0;
+        let ghost aged_from_448 = *self;
+        proof {
+            reveal(LayoutModel::links_wf);
+            assert(links_survive(m, m)) by {
+                assert forall|from: PanelId, to: NodeId| #[trigger]
+                    m.links.contains(Link::Target { from, to }) implies m.is_group(to) by {
+                    assert(m.link_ok(Link::Target { from, to }));
+                }
+            }
+        }
         while k < victims.len()
             invariant
+                self.aged(aged_from_448),
+                self.aged(*old(self)),
+                m == old(self)@,
+                links_survive(m, self@),
                 k <= victims@.len(),
                 self.repr_ok(),
                 self@.wf(),
@@ -474,6 +494,7 @@ impl Arena {
         {
             let p = get(victims, k);
             let ghost c = self@;
+            let ghost before = *self;
             proof {
                 lemma_push_contains(victims@.take(k as int), p);
                 assert(victims@.take(k as int + 1) =~= victims@.take(k as int).push(p));
@@ -509,6 +530,24 @@ impl Arena {
                         assert(c.is_group(gq));
                     }
                 }
+                before.lemma_dead_not_live();
+                self.lemma_dead_not_live();
+                assert forall|n: NodeId| #[trigger]
+                    c2.nodes.contains_key(n) && m.nodes.contains_key(
+                        n,
+                    ) implies c.nodes.contains_key(n) by {
+                    if !c.nodes.contains_key(n) {
+                        assert(before.dead().contains(n));
+                        assert(self.dead().contains(n));
+                    }
+                }
+                assert forall|x: NodeId| #[trigger]
+                    c.is_group(x) && c2.nodes.contains_key(x) implies c2.is_group(x) by {}
+                if empties_group(c, p) {
+                    lemma_links_survive_step(m, c, c2, Some(g), repair_target(c, c2, g));
+                } else {
+                    lemma_links_survive_step(m, c, c2, None, None);
+                }
             }
             if let Some(e) = out.entry {
                 entries.push(e);
@@ -537,6 +576,7 @@ impl Arena {
             old(self)@.wf(),
             old(self)@.panels_below(next_panel as nat),
         ensures
+            final(self).aged(*old(self)),
             match res {
                 Ok(out) => {
                     &&& final(self).repr_ok()
@@ -596,6 +636,7 @@ impl Arena {
             old(self)@.wf(),
             old(self)@.panels_below(next_panel as nat),
         ensures
+            final(self).aged(*old(self)),
             match res {
                 Ok(out) => {
                     let m = old(self)@;
@@ -668,6 +709,7 @@ impl Arena {
             old(self)@.wf(),
             old(self)@.panels_below(next_panel as nat),
         ensures
+            final(self).aged(*old(self)),
             match res {
                 Ok(out) => {
                     let m = old(self)@;

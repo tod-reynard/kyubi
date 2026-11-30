@@ -856,3 +856,330 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - `previous_group` and `focus_cycle` compute the region's reading
     order, which is quadratic in its groups, and every edit copies the
     arena, as the earlier edits do.
+
+### 2026-11-30, Workspace and layout tree, partly verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  in `kyubi-core::layout`. This entry continues the two earlier layout
+  entries,
+  [2026-11-29](#2026-11-29-workspace-and-layout-tree-partly-verified)
+  and
+  [2026-11-30, keyboard edits](#2026-11-30-workspace-and-layout-tree-keyboard-edits-partly-verified).
+  Its task was to finish the component: build the operations of the
+  section that were not built, and close the gaps those entries list.
+  Every operation the section names now exists, and each one's `ensures`
+  is proved. No existing public signature changed. Attempted: LT-12,
+  LT-16, LT-17, LT-19, LT-20, LT-24, LT-25, LT-29 to LT-32, LT-34 to
+  LT-37 for the new operations, and the open parts of LT-3, LT-4, LT-5,
+  LT-6, LT-8, LT-9, LT-10, LT-18, LT-21, LT-22, LT-23, LT-38 and LT-39.
+
+  Proved in full, as the section states them:
+  - LT-1 for every new operation: the type invariant, WF-1 to WF-17,
+    which Verus checks on each edit and on each workspace a loader
+    returns.
+  - LT-2 for the thirteen new edits (`open`, `link`, `unlink`,
+    `clear_links`, `clear_incoming`, `pin_preview`, `replace_context`,
+    `close_account`, `transfer`, `reopen_closed`, `jump`, `undo`,
+    `redo`): every error branch ensures `final(self)@ == old(self)@`,
+    and `transfer` ensures it for both workspaces. The loaders take
+    `&self` or no workspace and change none.
+  - The push rule of LT-36 for the new edits: each one's `ensures` gives
+    the whole workspace model afterwards through `pushed`, `replaced`,
+    `undone`, `redone`, `reopened`, `jumped`, `transferred` or
+    `account_closed`.
+  - The uniqueness of the reading order, which the earlier entries'
+    LT-6, LT-21, LT-38 and LT-39 lacked: two groups of a region never
+    tie, so a region has exactly one reading order and one first group
+    (`lemma_lt21_reading_order_has_no_tie`,
+    `lemma_lt21_reading_order_is_unique`,
+    `lemma_lt21_first_in_reading_is_unique`,
+    `lemma_lt38_reading_neighbour_is_determined`,
+    `lemma_lt39_cycle_partner_is_determined`). The earlier `ensures`
+    still say "of some sequence that satisfies `is_reading_order`";
+    these lemmas say there is one.
+  - LT-8's pick is unique (`lemma_lt8_pick_is_unique`): two candidates
+    that tie on overlap and start would share a corner.
+  - LT-10 across edits. The arena has a set of dead IDs that only grows,
+    every arena-level edit ensures `aged`, and the workspace model has a
+    `retired` set that every edit extends by the nodes it removed. The
+    invariant says no retired ID is live
+    (`lemma_lt10_retired_id_never_resolves`,
+    `lemma_lt10_removed_node_is_retired`).
+  - LT-22's focus move. `collapse_post` now says that a collapse of the
+    focused group always moves focus: to the first other expanded group
+    of the region in `mru`, else to the first one in reading order. That
+    such a group exists follows from WF-14 (`lemma_expanded_below`,
+    `lemma_lt22_collapse_moves_focus`).
+  - LT-23's `dock_extents`
+    (`lemma_lt23_dock_extents_agree_with_draw_state`,
+    `lemma_lt23_overlay_dock_is_drawn_with_focus`,
+    `lemma_lt23_docks_yield_only_when_needed`).
+  - LT-12: `Layout::from_nested` returns `Ok` exactly when the
+    description's indices are in range and the arrangement it means is
+    well formed (`desc_wf`). It rests on a verified checker,
+    `Arena::check_wf`, whose `ensures` is `r == self@.wf()`. The result
+    has no zoom, no preview, empty histories and the counter past every
+    panel (`lemma_lt12_restored_workspace_starts_clean`,
+    `lemma_lt12_thread_marks_are_kept`,
+    `lemma_lt12_loaded_arrangement_is_determined`).
+  - LT-16, LT-19, LT-20, LT-29, LT-30: `open`, `find` and
+    `default_target`. The decision is the spec function `open_plan`, and
+    `open_post` says what each plan does
+    (`lemma_lt19_open_existing_makes_nothing`,
+    `lemma_lt19_open_never_duplicates`, `lemma_lt3_open_adds_one_panel`,
+    `lemma_lt16_open_stays_out_of_docks`, the three `lemma_lt20_*`,
+    `lemma_lt29_reveal_changes_tab_dock_and_zoom_only`, the two
+    `lemma_lt30_*`).
+  - LT-17, LT-24: `link`, `unlink`, `clear_links`, `clear_incoming`,
+    `filters_for` and `pin_preview`. `link` returns `Cycle` exactly when
+    the new filter edge would close a cycle
+    (`lemma_lt17_cycle_is_refused`, `lemma_lt17_link_closes_no_cycle`,
+    the five `lemma_lt24_*`).
+  - LT-31: `replace_context` (`lemma_lt31_replace_swaps_one_panel`,
+    `lemma_lt31_links_and_marks_name_the_successor`).
+  - LT-32: `close_account`
+    (`lemma_lt32_no_panel_of_the_account_remains`,
+    `lemma_lt32_histories_forget_the_account`).
+  - LT-34 and LT-35: `reopen_closed`, `jump` and the record rule
+    (`lemma_lt34_reopen_lands_in_recorded_place`,
+    `lemma_lt35_jump_moves_one_step`, `lemma_lt35_focus_is_recorded`).
+  - LT-36: `undo` and `redo`. The restored arrangement is the entry
+    under a renaming of its nodes: each keeps its slot and takes a
+    generation greater than any the slot had
+    (`lemma_lt36_undo_restores_top_entry`,
+    `lemma_lt36_redo_restores_top_entry`, `lemma_rename_wf`).
+
+  Proved with a stated difference from the section:
+  - LT-9. The section speaks of `rects(r, area)` for any area of at
+    least the minimum size. There is still no public `rects`: the
+    geometry is the fixed square of side `EXTENT`, and LT-9 is proved
+    for it. Every node's rectangle lies in its region's square and
+    inside its parent's, is at least `min_extent` of its depth wide and
+    high (42 units at the depth limit), and the rectangles of two
+    different tab groups of a region do not overlap:
+    `lemma_lt9_rect_bounds`, `lemma_lt9_min_extent_is_positive`,
+    `lemma_lt9_group_rects_are_not_empty`,
+    `lemma_lt9_groups_are_disjoint`.
+  - LT-3. Unchanged: `insert`, and now `open`, replace the start panel
+    of the group they land in, where LT-3 and WF-10 conflict.
+  - LT-18 for the edits that close several panels. `closed_set_post` now
+    carries `links_survive`: a filter link between two panels that stay
+    is kept, a target link from a panel that stays to a group that stays
+    is kept, and no link joins
+    (`lemma_lt18_multi_close_keeps_other_filter_links`,
+    `lemma_lt18_multi_close_keeps_other_target_links`). It does not name
+    the group a retargeted link points to after several steps.
+  - LT-25: `transfer`. The source loses exactly the item and the
+    destination gains one fresh panel for each, with the carried links
+    between them (the three `lemma_lt25_*`). For the destination the
+    `ensures` says its links are among its old ones and the carried
+    ones, and that every carried one is there; that no other old link is
+    dropped is not stated. The error cases are stated loosely: any
+    refusal leaves both workspaces unchanged.
+  - LT-37. `normalize_weights` is proved as stated, except that it
+    returns `None` for weights that sum to zero
+    (`lemma_lt37_normalized_weights_are_near_exact_shares`).
+    `apply_layout` is proved as stated; the carried panel is also
+    focused (`lemma_lt37_apply_layout_carries_the_focused_panel`).
+    `shape_only` returns a workspace, not a description, and its
+    `ensures` states the panels, the centre groups, the dock groups and
+    the links (`lemma_lt37_shape_only_removes_exactly_the_rooms`,
+    `lemma_lt37_shape_only_blanks_an_emptied_centre_group`,
+    `lemma_lt37_shape_only_removes_an_emptied_dock_group`). `prune`
+    loads the description and closes the named panels by `close`'s
+    rules, so a removed group's weight goes to its sibling: the weights
+    are not re-normalized by largest remainder
+    (`lemma_lt37_prune_removes_exactly_the_named_panels`).
+    `restore_session` always returns a well-formed workspace; a session
+    that is well formed is loaded as written; otherwise the workspace is
+    the first well-formed one of a stated cascade, and the rejection
+    list names exactly the regions that failed their own check
+    (`lemma_lt37_restore_session_keeps_a_sound_session`,
+    `lemma_lt37_restore_session_rejects_exactly_the_failing_regions`).
+    "Passes its own check" is defined as: the fallback with that one
+    region swapped in, without links, is well formed.
+
+  Not proved:
+  - LT-37, `restore_session`: that the merge of the regions that pass is
+    itself well formed when the fallback is. The check of each region is
+    made against the fallback's other regions, and joining several
+    passing regions shifts the table bases, so it needs a renaming
+    argument that was not attempted. The cascade's later cases (drop the
+    links, then the fallback alone, then a start panel) are therefore
+    not shown unreachable for a sound fallback.
+  - LT-4 for the edits that close several panels: which entries the
+    closed list gains, in what order, and where focus lands. Unchanged
+    from the first entry.
+  - LT-5 for `Region(r)` and the rule for a navigation panel moved into
+    the centre from a dock, and LT-18's exact link set for `move_panel`.
+    Unchanged from the first entry; not attempted.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as the verus-prover
+  in a T3 Code child task (Claude Code harness) in a git worktree. No
+  switch of model. The harness's advisor tool, a reviewer model whose ID
+  the session does not show, was consulted four times. Its advice set
+  the order (jump list, `open`, links, generations, undo), chose the
+  dead-set formulation of LT-10 and the generation rule of `undo`, moved
+  the loaders' description to one table per region, and proposed "load,
+  then close" for `prune` and the cascade for `restore_session`. The
+  session's context was summarized once, after `transfer`.
+
+- **Size**: this task added 3,524 exec lines and 9,865 proof lines
+  (2,016 spec, 7,849 proof), ratio 2.8. The layout as a whole is now
+  7,694 exec lines and 21,023 proof lines (4,336 spec, 16,687 proof),
+  ratio 2.7, over `layout.rs` and the 32 files under `layout/`; it was
+  4,170 and 11,158. Fifteen files are new: `account.rs`, `check.rs`,
+  `desc.rs`, `extents.rs`, `history.rs`, `links.rs`, `load.rs`,
+  `open.rs`, `props.rs`, `rename.rs`, `restore.rs`, `shape.rs`,
+  `tiling.rs`, `transfer.rs` and `weights.rs`. Counted by the definition
+  the first entry of 2026-11-29 gives, with a script that first
+  reproduced the figures of the earlier entries exactly. `fmt.rs` (611
+  lines, 202 of them new, outside `verus!`) is not counted.
+
+- **Effort**: one agent task, about 01:55 to 06:10 UTC, some 4 hours 15
+  minutes of wall clock, a small part of it reading the design and the
+  existing code. The crate went from 512 to 854 verified obligations.
+  Most new modules verified within three runs. The parts that took more
+  were `open` (one function split in six after it exceeded the resource
+  limit, and one flaky postcondition moved into a lemma), the
+  filter-cycle proofs (four resource-limit failures from a
+  self-triggering path predicate, cured by a walk predicate with its own
+  trigger), and the rollout of `aged` over 80 arena functions (10
+  failures, all loops or allocation-failure exits). The geometry of LT-9
+  verified on its first run except for a trigger in the uniqueness
+  lemma. The number of verifier runs was not counted exactly; it is of
+  the order of 150 module or whole-crate runs, about 25 of them vacuity
+  runs with planted assertions. The gate run of the whole crate takes 58
+  s, with 185 s of solver time over 7 threads and 226 million rlimit
+  units; before this task it took 38 s, 93 s and 109 million. No
+  function has a raised rlimit. The costliest function is
+  `Layout::transfer`, at 18 million units.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma. The section expected the invariant, LT-18's
+  repair and LT-36's renaming to need human-written skeletons; none was
+  given.
+
+- **Unsupported features met**:
+  - **A copied `Vec` is not equal to its original.** Spec equality on
+    `Vec` is not extensional, so a function that copies a description
+    cannot ensure `out == *d`. The descriptions got ghost view types
+    (`LayoutSpec`, `RegionSpec`, `NodeSpec`) and every spec reads the
+    view.
+  - **`hide` must open the function body.** Inside a `proof` block it is
+    refused ("this Verus builtin header should go at the beginning of
+    the function body").
+  - **A type invariant is checked after every field assignment** and at
+    the end of each `core::mem::swap` on a field, so the histories are
+    swapped out, changed and swapped back with hints between.
+  - **Facts and reveals from before a loop are not in its body.** The
+    equality `aged_from == *old(self)` was lost in one loop; the
+    invariant now names `old(self)`.
+  - **Two closures with the same text are different terms.** Every
+    predicate passed to `keep` or `first_such` is a named spec function
+    that returns the closure.
+  - **A proof can be flaky across an unrelated change.** Adding one
+    conjunct to `closed_set_post` made `arrive_first` in `transfer.rs`
+    fail with every sub-assertion passing; it needed its main conjunct
+    asserted in each arm.
+  - **The API-safety check rejects `?`, `vec![]` and `Vec` indexing**,
+    as the earlier entries found. `Option::filter` with a closure and
+    `RangeInclusive::contains` were not tried under Verus; the code
+    keeps a `match` and plain comparisons instead; the new code carries
+    22 `#[expect]`s for the clippy lints that ask for them.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. New `vstd` exec
+  specifications relied on: `Option::is_none`, `Result::is_ok`,
+  `Result::err`, `Option::unwrap_or`, `u32::try_from` and `u128::from`
+  on integers.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each new `ensures` with its property's text, and recorded
+    each reading the section leaves open (below);
+  - planted `assert(false)` in every new lemma and at the reachable
+    exits of every new function, more than 250 plants in all: each
+    failed, so no proof is vacuous;
+  - checked that no existing `ensures` was weakened. Four existing spec
+    functions were strengthened: `panel_core` (a start panel names no
+    account), `collapse_post` (LT-22), `closed_set_post` (LT-18), and
+    `pushed`, `replaced`, `resized` and `pushed_many`, which now also
+    give the jump list and the retired set. `WorkspaceModel` gained the
+    field `retired`. Two crate-private items gained a `requires`
+    (`replace_panel` and `lemma_lt0_single_wf`, for the start panel's
+    account), and `reach_op`'s was relaxed.
+
+  Readings the section leaves open, for the parent to record:
+  - `open`: the checks run in the order stale opener, open-existing,
+    thread, preview, target link, default target. Among several panels
+    of one context, the one in the most recent group wins, else the
+    least `PanelId`. A preview is replaced in place only if its region
+    is allowed; a preview that lands in the focused group gets no mark;
+    a thread without a place lands by LT-16 and is marked. `open` pushes
+    an undo entry only when it makes a panel, and a replaced preview or
+    thread panel is recorded in `closed`.
+  - `link` takes a `FilterPair` argument, since the core cannot see view
+    kinds; `Cycle` is checked before `Incompatible`; `unlink` of an
+    absent link is `Stale`; `clear_links` and `clear_incoming` with
+    nothing to remove succeed and push nothing; `pin_preview` pushes
+    nothing.
+  - LT-35's record rule is a function of the arrangement after the edit;
+    `jump(back)` needs two entries before the position; `jump` and
+    `reopen_closed` open into the centre's most recent group.
+  - LT-36: `undo` can fail with `Full` only if a slot's generation is
+    exhausted.
+  - LT-32: `close_account` returns `Result<(), EditError>`; the panels
+    it closes are not recorded in `closed`.
+  - LT-31: `replace_context` records the old panel in `closed` and drops
+    the marks and links the new role cannot carry.
+  - LT-25: a group cannot be transferred `Into` a group; the destination
+    focuses the arrived group; the source records nothing in `closed`.
+  - The loaders take a `LayoutDesc`: one table of nodes and one of
+    panels per region, with indices local to the region. Nodes and
+    panels are numbered in table order, centre first. A new error type,
+    `LoadError`, has `BadIndex`, `NotWellFormed` and `Exhausted`.
+    `apply_layout` never carries a start panel and leaves the jump list
+    empty. `restore_session` clears a thread mark that would cross
+    between the session's tables and the fallback's, keeps only the
+    session's links, and falls back to the first tab group of the
+    centre's table, not of its reading order.
+  - `restore_session` can repair without a diagnostic, which
+    ui-and-keyboard.md rules out. When every region passes its own check
+    but the whole does not load (a link with a wrong end, focus in a
+    hidden dock), the second case of the cascade drops every link and
+    the focus history while the rejection list is empty. The caller
+    cannot tell the cases of the cascade apart, and in the last two a
+    region that had passed is listed with the placeholder reason
+    `NotWellFormed`. A third result that names the case would fix this;
+    it was not added.
+  - `from_nested` refuses, as `BadIndex`, a description with more than
+    `u32::MAX` nodes or `u64::MAX - 1` panels. A description must give
+    each node's parent and depth and each panel's group; the core checks
+    them and trusts none. Because WF-10 is now stronger, a description
+    whose start panel names an account is refused.
+  - `apply_layout` puts the carried panel in as the group's last tab
+    unless it replaces a start panel. `prune` never removes a start
+    panel and skips an entry that names no panel. `shape_only` never
+    drops a start panel, whatever its `per_room` says.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: the three items under *Not proved*. The shell is
+  not verified, so that it builds a `LayoutDesc` that says what the file
+  says, and that it drops every `NodeId` and `PanelId` of a workspace a
+  loader replaced, are the shell's.
+
+- **Notes**: a loader's result is a new workspace whose IDs start again
+  from the tables, so nothing held from the old one names anything in
+  it. `Layout::transfer` and `commit_at` are the functions nearest the
+  resource limit, at 18 and 12 million units; a further conjunct in the
+  workspace invariant may need them split. The uniqueness lemmas make
+  the reading-order existentials in the earlier `ensures` determinate
+  without rewriting them; rewriting them over a reading-order function
+  would be a strengthening for a later task.

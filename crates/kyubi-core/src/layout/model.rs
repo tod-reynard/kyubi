@@ -115,10 +115,11 @@ pub ghost struct WorkspaceModel {
     pub now: LayoutModel,
     /// Recently closed panels, most recent first.
     pub closed: Seq<ClosedPanel>,
-    /// The jump list, oldest first. No edit of this component writes it
-    /// yet (LT-35), so it is empty.
+    /// The jump list, oldest first: the facts of each room, thread or space
+    /// panel that received focus (LT-35).
     pub jumps: Seq<PanelFacts>,
-    /// The position in the jump list.
+    /// The position in the jump list: the entry before it, if any, is the
+    /// one focus last arrived at or `jump` last went to.
     pub jump_at: nat,
     /// Earlier arrangements, most recent last.
     pub undo: Seq<LayoutModel>,
@@ -132,6 +133,9 @@ pub ghost struct WorkspaceModel {
     /// The context key of the start panel, which takes the place of the
     /// centre's last panel when it goes (D29).
     pub start: super::ContextKey,
+    /// LT-10: every node ID that an edit of this workspace removed. None
+    /// of them names a node again.
+    pub retired: ISet<NodeId>,
 }
 
 /// The least stored size of dock `d` (WF-13).
@@ -298,14 +302,14 @@ impl LayoutModel {
 
     /// WF-7 and WF-10 for one panel record: its group is a live tab group
     /// that lists it, and a start panel is the single panel of a centre
-    /// group.
+    /// group and names no account (LT-32).
     pub open spec fn panel_core(self, p: PanelId) -> bool {
         let i = self.info[p];
         &&& self.is_group(i.group)
         &&& self.tabs(i.group).contains(p)
         &&& (i.facts.role is Start ==> self.nodes[i.group].region is Centre && self.tabs(
             i.group,
-        ).len() == 1)
+        ).len() == 1 && i.facts.accounts is NoAccount)
     }
 
     /// WF-7 and WF-10 for every panel record.
@@ -446,6 +450,8 @@ impl WorkspaceModel {
         &&& self.jumps.len() <= JUMPS_MAX
         &&& self.jump_at <= self.jumps.len()
         &&& forall|i: int| 0 <= i < self.jumps.len() ==> (#[trigger] self.jumps[i]).role !is Start
+        &&& forall|n: NodeId| #[trigger]
+            self.retired.contains(n) ==> !self.now.nodes.contains_key(n)
     }
 }
 
@@ -522,6 +528,60 @@ pub open spec fn closed_all(closed: Seq<ClosedPanel>, entries: Seq<ClosedPanel>)
     }
 }
 
+/// LT-10: the retired node IDs after an edit that left the arrangement
+/// `now`: those that were retired, and every node the edit removed. So an
+/// ID that stops naming a node is retired from then on, and by the
+/// workspace's invariant a retired ID never names a node again.
+pub open spec fn retired_after(w: WorkspaceModel, now: LayoutModel) -> ISet<NodeId> {
+    ISet::new(
+        |n: NodeId|
+            w.retired.contains(n) || (w.now.nodes.contains_key(n) && !now.nodes.contains_key(n)),
+    )
+}
+
+/// LT-35: focus arriving at a panel with `facts` is recorded in the jump
+/// list: the panel shows a room, thread or space, and its key differs from
+/// the entry before the position.
+pub open spec fn jump_records(jumps: Seq<PanelFacts>, at: nat, facts: PanelFacts) -> bool {
+    facts.per_room && facts.role !is Start && (at == 0 || jumps[at - 1].context != facts.context)
+}
+
+/// LT-35: the jump list after `facts` is written at position `at`: the
+/// entries after the position are dropped, and the oldest entry goes when
+/// the list is full (WF-17).
+pub open spec fn jumps_push(jumps: Seq<PanelFacts>, at: nat, facts: PanelFacts) -> Seq<PanelFacts> {
+    let kept = jumps.take(at as int);
+    if kept.len() >= JUMPS_MAX {
+        kept.remove(0).push(facts)
+    } else {
+        kept.push(facts)
+    }
+}
+
+/// LT-35: the jump list after an edit that left the arrangement `now`,
+/// when the position before it was `at`. Whenever the focused panel then
+/// shows a room, thread or space whose key differs from the entry before
+/// the position, its facts are written at the position.
+pub open spec fn jumps_after(jumps: Seq<PanelFacts>, at: nat, now: LayoutModel) -> Seq<PanelFacts> {
+    let facts = now.info[now.focused_panel()].facts;
+    if jump_records(jumps, at, facts) {
+        jumps_push(jumps, at, facts)
+    } else {
+        jumps
+    }
+}
+
+/// LT-35: the position in the jump list after such an edit: past the entry
+/// it wrote, or where it was.
+pub open spec fn jump_at_after(jumps: Seq<PanelFacts>, at: nat, now: LayoutModel) -> nat {
+    let facts = now.info[now.focused_panel()].facts;
+    if jump_records(jumps, at, facts) {
+        jumps_push(jumps, at, facts).len()
+    } else {
+        at
+    }
+}
+
 /// The facts of a start panel (D29).
 pub open spec fn start_facts(context: super::ContextKey) -> PanelFacts {
     PanelFacts {
@@ -572,6 +632,7 @@ pub open spec fn is_single(w: WorkspaceModel, start: super::ContextKey) -> bool 
     &&& w.resize_run is None
     &&& w.start == start
     &&& w.next_panel == p.spec_raw() + 1
+    &&& w.retired == ISet::<NodeId>::empty()
 }
 
 impl LayoutModel {
@@ -730,6 +791,7 @@ pub(crate) proof fn lemma_node_kept(m: LayoutModel, m2: LayoutModel, n: NodeId)
 /// LT-0: the arrangement `Layout::single` builds is well formed.
 pub(crate) proof fn lemma_lt0_single_wf(m: LayoutModel, g: NodeId, p: PanelId, facts: PanelFacts)
     requires
+        facts.role is Start ==> facts.accounts is NoAccount,
         m.nodes == IMap::<NodeId, NodeModel>::empty().insert(
             g,
             NodeModel {

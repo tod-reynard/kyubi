@@ -485,6 +485,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.wf(),
             focus_move_answer(old(self)@, dir, enters_docks, r),

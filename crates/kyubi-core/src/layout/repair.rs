@@ -144,7 +144,7 @@ pub open spec fn group_err(m: LayoutModel, g: NodeId, e: EditError) -> bool {
 impl Arena {
     /// Whether link `l` is sound: its ends are live and of the right role,
     /// and it does not target its own source's group (WF-11, WF-16).
-    fn link_ok_exec(&self, l: Link) -> (r: bool)
+    pub(crate) fn link_ok_exec(&self, l: Link) -> (r: bool)
         requires
             self.repr_ok(),
         ensures
@@ -176,6 +176,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.core(),
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.core(),
             final(self)@.marks_wf(),
@@ -188,8 +189,10 @@ impl Arena {
         let ghost m = self@;
         let ids = self.panel_ids();
         let mut k: usize = 0;
+        let ghost aged_from_192 = *self;
         while k < ids.len()
             invariant
+                self.aged(aged_from_192),
                 k <= ids@.len(),
                 self.repr_ok(),
                 ids@.no_duplicates(),
@@ -275,6 +278,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.core(),
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.core(),
             final(self)@.links_wf(),
@@ -471,6 +475,7 @@ impl Arena {
             old(self)@.is_group(q),
             old(self)@.mru.no_duplicates(),
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.wf(),
             final(self)@ == (LayoutModel {
@@ -569,6 +574,7 @@ impl Arena {
             old(self)@.is_group(q),
             old(self)@.mru.no_duplicates(),
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.wf(),
             final(self)@.nodes == old(self)@.nodes,
@@ -640,6 +646,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.wf(),
             final(self)@ == (LayoutModel { zoomed: None, ..old(self)@ }),
@@ -656,6 +663,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.wf(),
             final(self)@ == (LayoutModel { zoomed: Some(old(self)@.focus), ..old(self)@ }),

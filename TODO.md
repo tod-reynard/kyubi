@@ -59,23 +59,31 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 ## Verified core
 
 - [ ] The workspace layout (regions, layout trees and links, D17) in
-      `kyubi-core::layout`, with the properties in
-      [verification.md](docs/verification.md). It is the first verified
-      component and the first entry in
-      [verification-ledger.md](docs/verification-ledger.md) (R8, D18).
-      Done when every operation verifies under `--no-cheating`, a
-      property test in `kyubi-ui` drives it with random edit sequences,
-      and its ledger entry is written. Progress (M1, 2026-11-30): the 26
-      edits the shell drives and the keyboard edits LT-38 to LT-42
-      verify (510 obligations), the `kyubi-ui` property test runs, and
-      two ledger entries are written (partly verified). Left: LT-9's
-      disjointness, LT-10 across edits, the properties proved only with
-      a difference, and the operations not written yet (`open`, links,
-      previews, `replace_context`, `close_account`, `transfer`,
-      `reopen_closed`, `jump`, `undo` and `redo`, the queries
-      `default_target`, `dock_extents`, `filters_for`, `find`, and the
-      loaders of LT-12 and LT-37). The `workspace::Open*` actions wait
-      on `open`.
+  `kyubi-core::layout`, with the properties in
+  [verification.md](docs/verification.md). It is the first verified
+  component and the first entry in
+  [verification-ledger.md](docs/verification-ledger.md) (R8, D18). Done
+  when every operation verifies under `--no-cheating`, a property test
+  in `kyubi-ui` drives it with random edit sequences, and its ledger
+  entry is written. Progress (M1, 2026-11-30): every operation §1 names
+  is written and verifies (854 obligations), including LT-9 and LT-10
+  and the uniqueness of the reading order; the `kyubi-ui` property test
+  runs; three ledger entries are written (partly verified). Left, from
+  the latest entry's *Not proved*:
+
+  - LT-4 for `close_group`, `close_other_tabs` and `close_others`: which
+    `closed` entries, in what order, and where focus lands;
+  - LT-5's `Region(r)` destination and navigation-panel rule;
+  - LT-18's exact link set for `move_panel`;
+  - LT-37: that `restore_session`'s merge of passing regions is well
+    formed when the fallback is.
+
+  Two readings depart from the design and need fixing rather than
+  recording: `restore_session` can repair without a diagnostic
+  (ui-and-keyboard.md rules that out), and `prune` gives a removed
+  group's weight to its sibling instead of LT-37's largest-remainder
+  re-normalization. The `workspace::Open*` actions wait on wiring to
+  `open`.
 
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order:

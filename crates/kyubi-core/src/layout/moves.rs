@@ -324,6 +324,7 @@ impl Arena {
             old(self)@.wf(),
             old(self)@.panels_below(next_panel as nat),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(p) => {
                     &&& final(self).repr_ok()
@@ -382,6 +383,7 @@ impl Arena {
             old(self)@.wf(),
             old(self)@.panels_below(next_panel as nat),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(p) => {
                     &&& final(self).repr_ok()
@@ -472,6 +474,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(h) => final(self).repr_ok() && final(self)@.wf() && old(self)@.info.contains_key(
                     p,
@@ -535,6 +538,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => final(self).repr_ok() && final(self)@.wf() && old(self)@.is_group(g)
                     && old(self)@.is_group(into) && g != into && merge_post(
@@ -578,8 +582,10 @@ impl Arena {
         // The facts of `g`'s panels, read before the group goes.
         let mut facts: Vec<PanelFacts> = Vec::new();
         let mut k: usize = 0;
+        let ghost aged_from_585 = *self;
         while k < tabs.len()
             invariant
+                self.aged(aged_from_585),
                 k <= tabs@.len(),
                 self@ == m,
                 self.repr_ok(),
@@ -666,8 +672,10 @@ impl Arena {
             } else {
                 a + 1
             };
+            let ghost aged_from_673 = *self;
             while j < tabs.len()
                 invariant
+                    self.aged(aged_from_673),
                     j <= tabs@.len(),
                     self.repr_ok(),
                     self@.core(),

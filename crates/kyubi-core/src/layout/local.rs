@@ -154,9 +154,10 @@ pub open spec fn focused_post(m: LayoutModel, m2: LayoutModel, q: NodeId) -> boo
 
 /// What `collapse(g)` does (LT-22): only `g`'s collapsed flag changes in
 /// the trees, and when `g` was focused, focus moves to the most recent
-/// other expanded group of `g`'s region in the focus history, else to
-/// another expanded group of that region, with `g` staying behind it in
-/// the history.
+/// other expanded group of `g`'s region in the focus history, else to the
+/// first other expanded group of that region in reading order, with `g`
+/// staying behind it in the history. Focus always moves: the region has
+/// such a group (WF-14).
 pub open spec fn collapse_post(m: LayoutModel, m2: LayoutModel, g: NodeId) -> bool {
     let m1 = LayoutModel { nodes: with_kind(m, g, with_collapsed(m, g, true)), ..m };
     let pred = pick_pred(m1.nodes, Some(m.nodes[g].region), Some(g), true);
@@ -165,11 +166,15 @@ pub open spec fn collapse_post(m: LayoutModel, m2: LayoutModel, g: NodeId) -> bo
     &&& m2.dock_size == m.dock_size
     &&& info_kept(m, m2)
     &&& m2.links == m.links
-    &&& if m.focus != g || m2.focus == g {
+    &&& if m.focus != g {
         m2 == m1
     } else {
         &&& pred(m2.focus)
-        &&& (first_such(m.mru, pred) matches Some(x) ==> m2.focus == x)
+        &&& match first_such(m.mru, pred) {
+            Some(x) => m2.focus == x,
+            None => exists|s: Seq<NodeId>| #[trigger]
+                is_reading_order(m1, m.nodes[g].region, s) && first_such(s, pred) == Some(m2.focus),
+        }
         &&& m2.zoomed == zoom_after(m1, m2.focus)
         &&& m2.mru == mru_after(m1, m2.focus)
         &&& m2.dock_visibility == m.dock_visibility
@@ -210,6 +215,7 @@ impl Arena {
             old(self)@.wf(),
             old(self)@.info.contains_key(p),
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.wf(),
             final(self)@ == (LayoutModel {
@@ -238,6 +244,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => {
                     let m = old(self)@;
@@ -312,6 +319,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => final(self).repr_ok() && final(self)@.wf() && old(self)@.is_group(group)
                     && focused_post(old(self)@, final(self)@, group),
@@ -339,6 +347,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => {
                     let m = old(self)@;
@@ -391,6 +400,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => final(self).repr_ok() && final(self)@.wf() && old(self)@.is_group(g)
                     && collapse_post(old(self)@, final(self)@, g),
@@ -440,9 +450,34 @@ impl Arena {
         }
         self.collapse_flag(g, true);
         let ghost m1 = self@;
+        let ghost pred = pick_pred(m1.nodes, Some(region), Some(g), true);
+        let ghost other: NodeId;
         proof {
             lemma_wf_local(m, m1);
             assert(info_kept(m, m1));
+            // WF-14: the region holds another expanded group.
+            let s = m.nodes[g].parent.unwrap();
+            m.lemma_node(s);
+            assert(exists|i: int|
+                0 <= i < m.children(s).len() && #[trigger] m.children(s)[i] != g && !m.is_collapsed(
+                    m.children(s)[i],
+                )) by {
+                if m.is_collapsed(g) {
+                    let i = choose|i: int|
+                        0 <= i < m.children(s).len() && !m.is_collapsed(
+                            #[trigger] m.children(s)[i],
+                        );
+                    assert(m.children(s)[i] != g);
+                }
+            }
+            let i = choose|i: int|
+                0 <= i < m.children(s).len() && #[trigger] m.children(s)[i] != g && !m.is_collapsed(
+                    m.children(s)[i],
+                );
+            let c = m.children(s)[i];
+            m.lemma_child(s, i);
+            other = lemma_expanded_below(m, c);
+            assert(pred(other));
         }
         if self.focus().same(g) {
             let q = if let Some(x) = self.mru_pick(Some(region), Some(g), true) {
@@ -451,12 +486,18 @@ impl Arena {
                 let order = self.reading_order(region);
                 let mut pick = g;
                 let mut k: usize = 0;
+                let ghost mut at: int = 0;
                 while k < order.len()
                     invariant
                         k <= order@.len(),
                         self@ == m1,
                         is_reading_order(m1, region, order@),
-                        pick == g || pick_pred(m1.nodes, Some(region), Some(g), true)(pick),
+                        pred == pick_pred(m1.nodes, Some(region), Some(g), true),
+                        pick == g ==> forall|j: int| 0 <= j < k ==> !pred(#[trigger] order@[j]),
+                        pick != g ==> 0 <= at < k && order@[at] == pick && pred(pick) && forall|
+                            j: int,
+                        |
+                            0 <= j < at ==> !pred(#[trigger] order@[j]),
                     decreases order@.len() - k,
                 {
                     let x = get(&order, k);
@@ -465,8 +506,38 @@ impl Arena {
                     }
                     if pick.same(g) && !x.same(g) && !self.is_collapsed(x) {
                         pick = x;
+                        proof {
+                            at = k as int;
+                        }
                     }
                     k += 1;
+                }
+                proof {
+                    assert(order@.contains(other));
+                    let ke = choose|i: int| 0 <= i < order@.len() && order@[i] == other;
+                    assert(pred(order@[ke]));
+                    assert(pick != g);
+                    lemma_first_such(order@, pred);
+                    assert(first_such(order@, pred) == Some(pick)) by {
+                        match first_such(order@, pred) {
+                            Some(x) => {
+                                let i2 = choose|i: int|
+                                    0 <= i < order@.len() && order@[i] == x && pred(x) && forall|
+                                        j: int,
+                                    |
+                                        0 <= j < i ==> !pred(#[trigger] order@[j]);
+                                if i2 < at {
+                                    assert(!pred(order@[i2]));
+                                }
+                                if at < i2 {
+                                    assert(!pred(order@[at]));
+                                }
+                            },
+                            None => {
+                                assert(!pred(order@[at]));
+                            },
+                        }
+                    }
                 }
                 pick
             };
@@ -488,6 +559,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => final(self).repr_ok() && final(self)@.wf() && old(self)@.is_group(g)
                     && final(self)@ == (LayoutModel {
@@ -521,6 +593,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => {
                     let m = old(self)@;
@@ -617,6 +690,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match res {
                 Ok(()) => final(self).repr_ok() && final(self)@.wf() && old(
                     self,
@@ -630,8 +704,10 @@ impl Arena {
         }
         let all = self.node_ids();
         let mut k: usize = 0;
+        let ghost aged_from_641 = *self;
         while k < all.len()
             invariant
+                self.aged(aged_from_641),
                 k <= all@.len(),
                 self.repr_ok(),
                 self@.core(),
@@ -720,6 +796,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => {
                     let m = old(self)@;
@@ -778,6 +855,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => {
                     let m = old(self)@;
@@ -837,6 +915,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => {
                     let m = old(self)@;
@@ -907,6 +986,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => {
                     let m = old(self)@;
@@ -996,6 +1076,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => final(self).repr_ok() && final(self)@.wf() && old(
                     self,
@@ -1039,6 +1120,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => final(self).repr_ok() && final(self)@.wf() && toggle_target(
                     old(self)@,
@@ -1144,6 +1226,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => {
                     let m = old(self)@;
@@ -1207,6 +1290,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => {
                     let m = old(self)@;
@@ -1319,6 +1403,33 @@ pub(crate) proof fn lemma_links_kept(m: LayoutModel, m2: LayoutModel, drop_threa
 
 /// The weights `equalize` gives are at least `MIN_WEIGHT` each and sum to
 /// `WEIGHT_TOTAL` (WF-5).
+/// WF-14: under a node that is not a collapsed group there is an expanded
+/// tab group, in the node's region. It is the node itself or deeper.
+pub(crate) proof fn lemma_expanded_below(m: LayoutModel, n: NodeId) -> (e: NodeId)
+    requires
+        m.core(),
+        m.nodes.contains_key(n),
+        !m.is_collapsed(n),
+    ensures
+        m.is_group(e),
+        !m.is_collapsed(e),
+        m.nodes[e].region == m.nodes[n].region,
+        m.nodes[e].depth >= m.nodes[n].depth,
+        m.nodes[e].depth == m.nodes[n].depth ==> e == n,
+    decreases MAX_DEPTH - m.nodes[n].depth,
+{
+    m.lemma_node(n);
+    if m.nodes[n].kind is TabGroup {
+        n
+    } else {
+        let i = choose|i: int|
+            0 <= i < m.children(n).len() && !m.is_collapsed(#[trigger] m.children(n)[i]);
+        let c = m.children(n)[i];
+        m.lemma_child(n, i);
+        lemma_expanded_below(m, c)
+    }
+}
+
 pub(crate) proof fn lemma_equal_weights(n: nat)
     requires
         2 <= n <= 20,

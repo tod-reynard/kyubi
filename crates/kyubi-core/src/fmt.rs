@@ -407,3 +407,205 @@ impl fmt::Debug for crate::keys::WhichKeyEntry {
             .finish()
     }
 }
+
+impl fmt::Debug for crate::layout::OpenKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Target => f.write_str("Target"),
+            Self::Preview => f.write_str("Preview"),
+            Self::Beside(axis, side) => f.debug_tuple("Beside").field(axis).field(side).finish(),
+            Self::Thread => f.write_str("Thread"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::layout::OpenTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Group(group) => f.debug_tuple("Group").field(group).finish(),
+            Self::RightOf(group) => f.debug_tuple("RightOf").field(group).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::layout::OpenPlan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Focus(panel) => f.debug_tuple("Focus").field(panel).finish(),
+            Self::Reveal(panel) => f.debug_tuple("Reveal").field(panel).finish(),
+            Self::Replace(panel) => f.debug_tuple("Replace").field(panel).finish(),
+            Self::Tab(group) => f.debug_tuple("Tab").field(group).finish(),
+            Self::TabAt(group, index) => f.debug_tuple("TabAt").field(group).field(index).finish(),
+            Self::Beside(group, axis, side) => f
+                .debug_tuple("Beside")
+                .field(group)
+                .field(axis)
+                .field(side)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::layout::FilterPair {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unsupported => "Unsupported",
+            Self::ByAccount => "ByAccount",
+            Self::Supported => "Supported",
+        })
+    }
+}
+
+impl fmt::Debug for crate::layout::DockExtent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DockExtent")
+            .field("size", &self.size)
+            .field("overlay", &self.overlay)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::layout::DockExtents {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DockExtents")
+            .field("left", &self.left)
+            .field("right", &self.right)
+            .field("bottom", &self.bottom)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::layout::TransferItem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Panel(panel) => f.debug_tuple("Panel").field(panel).finish(),
+            Self::Group(group) => f.debug_tuple("Group").field(group).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::layout::Transferred {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Transferred")
+            .field("panels", &self.panels)
+            .field("group", &self.group)
+            .field("lost_thread_place", &self.lost_thread_place)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::layout::LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::BadIndex => "BadIndex",
+            Self::NotWellFormed => "NotWellFormed",
+            Self::Exhausted => "Exhausted",
+        })
+    }
+}
+
+impl fmt::Debug for crate::layout::PanelRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PanelRef")
+            .field("region", &self.region)
+            .field("index", &self.index)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::layout::NodeRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NodeRef")
+            .field("region", &self.region)
+            .field("index", &self.index)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::layout::NodeDesc {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Split {
+                parent,
+                depth,
+                axis,
+                children,
+                weights,
+            } => f
+                .debug_struct("Split")
+                .field("parent", parent)
+                .field("depth", depth)
+                .field("axis", axis)
+                .field("children", children)
+                .field("weights", weights)
+                .finish(),
+            Self::Tabs {
+                parent,
+                depth,
+                panels,
+                active,
+                collapsed,
+            } => f
+                .debug_struct("Tabs")
+                .field("parent", parent)
+                .field("depth", depth)
+                .field("panels", panels)
+                .field("active", active)
+                .field("collapsed", collapsed)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::layout::PanelDesc {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PanelDesc")
+            .field("facts", &self.facts)
+            .field("group", &self.group)
+            .field("thread_of", &self.thread_of)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::layout::RegionDesc {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RegionDesc")
+            .field("nodes", &self.nodes)
+            .field("root", &self.root)
+            .field("panels", &self.panels)
+            .field("size", &self.size)
+            .field("visibility", &self.visibility)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::layout::LinkDesc {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Target { from, to } => f
+                .debug_struct("Target")
+                .field("from", from)
+                .field("to", to)
+                .finish(),
+            Self::Filter { from, to } => f
+                .debug_struct("Filter")
+                .field("from", from)
+                .field("to", to)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::layout::LayoutDesc {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LayoutDesc")
+            .field("centre", &self.centre)
+            .field("left", &self.left)
+            .field("right", &self.right)
+            .field("bottom", &self.bottom)
+            .field("links", &self.links)
+            .field("focus", &self.focus)
+            .field("mru", &self.mru)
+            .finish()
+    }
+}

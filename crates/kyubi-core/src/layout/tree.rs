@@ -117,6 +117,7 @@ impl Arena {
             forall|i: int| 0 <= i < weights@.len() ==> #[trigger] weights@[i] >= MIN_WEIGHT,
             wsum(weights@) == WEIGHT_TOTAL,
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.core(),
             final(self)@ == (LayoutModel {
@@ -149,6 +150,7 @@ impl Arena {
             old(self)@.core(),
             old(self)@.is_split(s),
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.core(),
             final(self)@ == (LayoutModel {
@@ -190,6 +192,7 @@ impl Arena {
             old(self)@.is_group(g),
             active < old(self)@.tabs(g).len(),
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.core(),
             final(self)@ == (LayoutModel {
@@ -234,6 +237,7 @@ impl Arena {
                     old(self)@.children(old(self)@.nodes[g].parent.unwrap())[i],
                 ),
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.core(),
             final(self)@ == (LayoutModel {
@@ -280,6 +284,7 @@ impl Arena {
             facts.role !is Start,
             old(self)@.info[old(self)@.tabs(g)[0]].facts.role !is Start,
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.core(),
             final(self)@ == (LayoutModel {
@@ -319,6 +324,7 @@ impl Arena {
             old(self)@.info.contains_key(p),
             old(self)@.tabs(old(self)@.info[p].group).len() >= 2,
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.core(),
             r.0 == old(self)@.info[p].group,
@@ -384,8 +390,10 @@ impl Arena {
             old(self)@.info.contains_key(p),
             !old(self)@.info.contains_key(p2),
             facts.role is Start ==> old(self)@.nodes[old(self)@.info[p].group].region is Centre
-                && old(self)@.tabs(old(self)@.info[p].group).len() == 1,
+                && old(self)@.tabs(old(self)@.info[p].group).len() == 1
+                && facts.accounts is NoAccount,
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.core(),
             r.0 == old(self)@.info[p].group,
@@ -462,6 +470,7 @@ impl Arena {
             !old(self)@.info.contains_key(p),
             facts.role !is Start,
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(h) => {
                     &&& final(self).repr_ok()
@@ -618,6 +627,7 @@ impl Arena {
             !old(self)@.info.contains_key(p),
             facts.role !is Start,
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(h) => {
                     &&& final(self).repr_ok()
@@ -918,7 +928,7 @@ proof fn lemma_replace_panel(
         m.tabs(m.info[p].group)[i] == p,
         facts.role is Start ==> m.nodes[m.info[p].group].region is Centre && m.tabs(
             m.info[p].group,
-        ).len() == 1,
+        ).len() == 1 && facts.accounts is NoAccount,
         m2 == (LayoutModel {
             nodes: m.nodes.insert(
                 m.info[p].group,

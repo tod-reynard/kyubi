@@ -1,0 +1,466 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The histories of the workspace: layout undo and redo (LT-36), the
+//! closed-panel list (LT-34) and the jump list (LT-35).
+//!
+//! `undo` restores the arrangement on top of the undo stack under new node
+//! IDs: every restored node takes a generation greater than any its slot
+//! has had, so no `NodeId` that was live or stale before the call names a
+//! node afterwards (LT-10). Panels keep their IDs, and the panel counter
+//! does not move back, so no `PanelId` is ever reused (WF-9).
+#[cfg(verus_only)]
+use super::edit::*;
+#[cfg(verus_only)]
+use super::model::*;
+#[cfg(verus_only)]
+use super::open::*;
+#[cfg(verus_only)]
+use super::rename::*;
+use super::util::{get, vec_remove};
+#[cfg(verus_only)]
+use super::*;
+use super::{ClosedPanel, EditError, Layout, PanelId, UNDO_MAX, arena, drop_oldest};
+use vstd::prelude::*;
+
+verus! {
+
+/// LT-36: `now` is the arrangement `entry` up to a renaming of its nodes,
+/// and none of its node IDs was live or retired in workspace `w`. So every
+/// `NodeId` held before the restore fails to resolve afterwards (LT-10).
+pub open spec fn restored(w: WorkspaceModel, entry: LayoutModel, now: LayoutModel) -> bool {
+    &&& exists|f: spec_fn(NodeId) -> NodeId, inv: spec_fn(NodeId) -> NodeId| #[trigger]
+        renames(entry, f, inv) && now == rename(entry, f, inv)
+    &&& forall|n: NodeId| #[trigger]
+        now.nodes.contains_key(n) ==> !w.now.nodes.contains_key(n) && !w.retired.contains(n)
+}
+
+/// The workspace after `undo` installed the restored arrangement `now`
+/// (LT-36): the top entry leaves the undo stack, the arrangement it
+/// replaced goes onto the redo stack, and the panel counter stays.
+pub open spec fn undone(w: WorkspaceModel, now: LayoutModel) -> WorkspaceModel {
+    WorkspaceModel {
+        now,
+        undo: w.undo.drop_last(),
+        redo: push_bounded(w.redo, w.now),
+        resize_run: None,
+        jumps: jumps_after(w.jumps, w.jump_at, now),
+        jump_at: jump_at_after(w.jumps, w.jump_at, now),
+        retired: retired_after(w, now),
+        ..w
+    }
+}
+
+/// The workspace after `redo` installed the restored arrangement `now`
+/// (LT-36): the mirror image of [`undone`].
+pub open spec fn redone(w: WorkspaceModel, now: LayoutModel) -> WorkspaceModel {
+    WorkspaceModel {
+        now,
+        undo: push_bounded(w.undo, w.now),
+        redo: w.redo.drop_last(),
+        resize_run: None,
+        jumps: jumps_after(w.jumps, w.jump_at, now),
+        jump_at: jump_at_after(w.jumps, w.jump_at, now),
+        retired: retired_after(w, now),
+        ..w
+    }
+}
+
+/// The workspace after `reopen_closed` installed the arrangement `now`
+/// (LT-34): the front entry has left the closed list, and the rest is as
+/// after an `open`: an undo entry when a panel was made, none when the
+/// panel that already showed the context was focused.
+pub open spec fn reopened(
+    w: WorkspaceModel,
+    now: LayoutModel,
+    created: bool,
+    entries: Seq<ClosedPanel>,
+) -> WorkspaceModel {
+    let w1 = WorkspaceModel { closed: w.closed.drop_first(), ..w };
+    if created {
+        pushed(w1, now, 1, entries)
+    } else {
+        replaced(w1, now)
+    }
+}
+
+/// LT-35: the position `jump` moves to, when it is within bounds: one
+/// back while an entry lies before the current one, or one forward while
+/// an entry lies after it.
+pub open spec fn jump_to(w: WorkspaceModel, back: bool) -> Option<nat> {
+    if back {
+        if w.jump_at >= 2 {
+            Some((w.jump_at - 1) as nat)
+        } else {
+            None
+        }
+    } else if w.jump_at < w.jumps.len() {
+        Some(w.jump_at + 1)
+    } else {
+        None
+    }
+}
+
+/// The workspace after `jump` moved the position to `at` and installed the
+/// arrangement `now` (LT-35): as after an `open` from that position.
+pub open spec fn jumped(
+    w: WorkspaceModel,
+    now: LayoutModel,
+    at: nat,
+    created: bool,
+    entries: Seq<ClosedPanel>,
+) -> WorkspaceModel {
+    let w1 = WorkspaceModel { jump_at: at, ..w };
+    if created {
+        pushed(w1, now, 1, entries)
+    } else {
+        replaced(w1, now)
+    }
+}
+
+/// Pushes `x` onto an undo or redo stack, dropping its oldest entry when it
+/// is full (WF-17).
+fn push_stack(v: &mut Vec<arena::Arena>, x: arena::Arena)
+    requires
+        old(v)@.len() <= UNDO_MAX,
+    ensures
+        final(v)@ == (if old(v)@.len() >= UNDO_MAX {
+            old(v)@.remove(0).push(x)
+        } else {
+            old(v)@.push(x)
+        }),
+{
+    if v.len() >= UNDO_MAX {
+        drop_oldest(v);
+    }
+    v.push(x);
+}
+
+impl Layout {
+    /// Restores the arrangement on top of the undo stack (LT-36). The
+    /// current arrangement goes onto the redo stack. Every node of the
+    /// restored arrangement has a new ID, and every node of the arrangement
+    /// it replaces is retired, so no `NodeId` held before the call resolves
+    /// afterwards (LT-10). Panels keep their IDs; the panel counter stays.
+    ///
+    /// # Errors
+    ///
+    /// `NothingToUndo` when the undo stack is empty, and `Full` when a slot
+    /// of the arena has no generation left. The workspace is unchanged
+    /// (LT-2).
+    pub fn undo(&mut self) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => {
+                    &&& old(self)@.undo.len() > 0
+                    &&& restored(old(self)@, old(self)@.undo.last(), final(self)@.now)
+                    &&& final(self)@ == undone(old(self)@, final(self)@.now)
+                },
+                Err(e) => final(self)@ == old(self)@ && (e is NothingToUndo <==> old(
+                    self,
+                )@.undo.len() == 0) && (e is NothingToUndo || e is Full),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let ghost w0 = self@;
+        let n = self.undo.len();
+        if n == 0 {
+            return Err(EditError::NothingToUndo);
+        }
+        let a = match self.arena.restore(&self.undo.as_slice()[n - 1]) {
+            Ok(a) => a,
+            Err(e) => {
+                return Err(e);
+            },
+        };
+        let old_now = self.arena.dup();
+        proof {
+            let entry = w0.undo[n as int - 1];
+            assert(entry == w0.undo.last());
+            let (f, inv) = choose|f: spec_fn(NodeId) -> NodeId, inv: spec_fn(NodeId) -> NodeId|
+             #[trigger]
+                renames(entry, f, inv) && a@ == rename(entry, f, inv);
+            lemma_rename_panels_below(entry, f, inv, w0.next_panel);
+            assert(restored(w0, entry, a@));
+        }
+        let mut undo: Vec<arena::Arena> = Vec::new();
+        core::mem::swap(&mut self.undo, &mut undo);
+        let ghost u0 = undo@;
+        let _entry = undo.pop();
+        proof {
+            let v = Seq::new(undo@.len(), |i: int| undo@[i]@);
+            assert(v =~= w0.undo.drop_last());
+            assert forall|i: int| 0 <= i < undo@.len() implies (#[trigger] undo@[i]).repr_ok() by {
+                assert(undo@[i] == u0[i]);
+            }
+            assert forall|i: int| 0 <= i < v.len() implies (#[trigger] v[i]).wf()
+                && v[i].panels_below(w0.next_panel) by {
+                assert(v[i] == w0.undo[i]);
+            }
+        }
+        core::mem::swap(&mut self.undo, &mut undo);
+        let mut redo: Vec<arena::Arena> = Vec::new();
+        core::mem::swap(&mut self.redo, &mut redo);
+        push_stack(&mut redo, old_now);
+        proof {
+            let v = Seq::new(redo@.len(), |i: int| redo@[i]@);
+            assert(v =~= push_bounded(w0.redo, w0.now));
+        }
+        core::mem::swap(&mut self.redo, &mut redo);
+        let ghost w1 = self@;
+        proof {
+            assert(w1.undo =~= w0.undo.drop_last());
+            assert(w1.redo =~= push_bounded(w0.redo, w0.now));
+        }
+        let closed: Vec<ClosedPanel> = Vec::new();
+        self.commit(a, self.next_panel, false, false, None, &closed);
+        proof {
+            assert(retired_after(w1, self@.now) =~= retired_after(w0, self@.now));
+        }
+        Ok(())
+    }
+
+    /// Restores the arrangement on top of the redo stack (LT-36): the
+    /// mirror image of [`Layout::undo`]. The current arrangement goes back
+    /// onto the undo stack.
+    ///
+    /// # Errors
+    ///
+    /// `NothingToUndo` when the redo stack is empty, and `Full` when a slot
+    /// of the arena has no generation left. The workspace is unchanged
+    /// (LT-2).
+    pub fn redo(&mut self) -> (r: Result<(), EditError>)
+        ensures
+            match r {
+                Ok(()) => {
+                    &&& old(self)@.redo.len() > 0
+                    &&& restored(old(self)@, old(self)@.redo.last(), final(self)@.now)
+                    &&& final(self)@ == redone(old(self)@, final(self)@.now)
+                },
+                Err(e) => final(self)@ == old(self)@ && (e is NothingToUndo <==> old(
+                    self,
+                )@.redo.len() == 0) && (e is NothingToUndo || e is Full),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let ghost w0 = self@;
+        let n = self.redo.len();
+        if n == 0 {
+            return Err(EditError::NothingToUndo);
+        }
+        let a = match self.arena.restore(&self.redo.as_slice()[n - 1]) {
+            Ok(a) => a,
+            Err(e) => {
+                return Err(e);
+            },
+        };
+        let old_now = self.arena.dup();
+        proof {
+            let entry = w0.redo[n as int - 1];
+            assert(entry == w0.redo.last());
+            let (f, inv) = choose|f: spec_fn(NodeId) -> NodeId, inv: spec_fn(NodeId) -> NodeId|
+             #[trigger]
+                renames(entry, f, inv) && a@ == rename(entry, f, inv);
+            lemma_rename_panels_below(entry, f, inv, w0.next_panel);
+            assert(restored(w0, entry, a@));
+        }
+        let mut redo: Vec<arena::Arena> = Vec::new();
+        core::mem::swap(&mut self.redo, &mut redo);
+        let ghost r0 = redo@;
+        let _entry = redo.pop();
+        proof {
+            let v = Seq::new(redo@.len(), |i: int| redo@[i]@);
+            assert(v =~= w0.redo.drop_last());
+            assert forall|i: int| 0 <= i < redo@.len() implies (#[trigger] redo@[i]).repr_ok() by {
+                assert(redo@[i] == r0[i]);
+            }
+            assert forall|i: int| 0 <= i < v.len() implies (#[trigger] v[i]).wf()
+                && v[i].panels_below(w0.next_panel) by {
+                assert(v[i] == w0.redo[i]);
+            }
+        }
+        core::mem::swap(&mut self.redo, &mut redo);
+        let mut undo: Vec<arena::Arena> = Vec::new();
+        core::mem::swap(&mut self.undo, &mut undo);
+        push_stack(&mut undo, old_now);
+        proof {
+            let v = Seq::new(undo@.len(), |i: int| undo@[i]@);
+            assert(v =~= push_bounded(w0.undo, w0.now));
+        }
+        core::mem::swap(&mut self.undo, &mut undo);
+        let ghost w1 = self@;
+        proof {
+            assert(w1.redo =~= w0.redo.drop_last());
+            assert(w1.undo =~= push_bounded(w0.undo, w0.now));
+        }
+        let closed: Vec<ClosedPanel> = Vec::new();
+        self.commit(a, self.next_panel, false, false, None, &closed);
+        proof {
+            assert(retired_after(w1, self@.now) =~= retired_after(w0, self@.now));
+        }
+        Ok(())
+    }
+
+    /// Opens the most recently closed panel again (LT-34). The front entry
+    /// leaves the closed list. If a panel already shows its context, that
+    /// panel is focused (LT-19). Otherwise a panel with the entry's facts
+    /// is made: at its old tab index in its old group when that group is
+    /// still a live tab group, and else in the centre's most recent group.
+    /// Returns the panel that was focused or made.
+    ///
+    /// # Errors
+    ///
+    /// `NothingClosed` when the closed list is empty, and `Exhausted` when
+    /// a panel is needed and the panel counter is spent. The workspace is
+    /// unchanged (LT-2).
+    pub fn reopen_closed(&mut self) -> (r: Result<PanelId, EditError>)
+        ensures
+            match r {
+                Ok(p) => {
+                    let w = old(self)@;
+                    let e = w.closed[0];
+                    let place = Some((e.group, e.index));
+                    let plan = summon_plan(w.now, e.facts, place);
+                    &&& w.closed.len() > 0
+                    &&& summon_post(w.now, final(self)@.now, e.facts, place, p, w.next_panel)
+                    &&& final(self)@ == reopened(
+                        w,
+                        final(self)@.now,
+                        creates(plan),
+                        entry_seq(open_closes(w.now, plan)),
+                    )
+                },
+                Err(err) => final(self)@ == old(self)@ && (if old(self)@.closed.len() == 0 {
+                    err is NothingClosed
+                } else {
+                    err is Exhausted && old(self)@.next_panel == u64::MAX
+                }),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let ghost w0 = self@;
+        if self.closed.is_empty() {
+            return Err(EditError::NothingClosed);
+        }
+        let e = get(&self.closed, 0);
+        let mut a = self.arena.dup();
+        let np = self.next_panel;
+        match a.summon_op(e.facts, Some((e.group, e.index)), np) {
+            Err(err) => Err(err),
+            Ok(out) => {
+                let mut list: Vec<ClosedPanel> = Vec::new();
+                core::mem::swap(&mut self.closed, &mut list);
+                let _front = vec_remove(&mut list, 0);
+                proof {
+                    assert(list@ =~= w0.closed.drop_first());
+                    assert forall|i: int| 0 <= i < list@.len() implies (
+                    #[trigger] list@[i]).facts.role !is Start by {
+                        assert(list@[i] == w0.closed[i + 1]);
+                    }
+                }
+                core::mem::swap(&mut self.closed, &mut list);
+                let mut closed: Vec<ClosedPanel> = Vec::new();
+                if let Some(c) = out.entry {
+                    closed.push(c);
+                }
+                proof {
+                    let plan = summon_plan(w0.now, e.facts, Some((e.group, e.index)));
+                    assert(closed@ =~= entry_seq(open_closes(w0.now, plan)));
+                }
+                if out.created {
+                    self.commit(a, np + 1, true, true, None, &closed);
+                } else {
+                    self.commit(a, np, false, false, None, &closed);
+                }
+                Ok(out.panel)
+            },
+        }
+    }
+
+    /// Walks the jump list one step back or forward (LT-35) and focuses the
+    /// entry's panel, or makes it in the centre's most recent group when it
+    /// is closed. At either end of the list nothing changes. The step
+    /// records nothing: the list is as it was, and the position is at the
+    /// entry. Returns the panel that was focused or made.
+    ///
+    /// # Errors
+    ///
+    /// `Exhausted` when a panel is needed and the panel counter is spent.
+    /// The workspace is unchanged (LT-2).
+    pub fn jump(&mut self, back: bool) -> (r: Result<Option<PanelId>, EditError>)
+        ensures
+            match r {
+                Ok(None) => final(self)@ == old(self)@ && jump_to(old(self)@, back) is None,
+                Ok(Some(p)) => {
+                    let w = old(self)@;
+                    let at = jump_to(w, back).unwrap();
+                    let e = w.jumps[at - 1];
+                    let plan = summon_plan(w.now, e, None);
+                    &&& jump_to(w, back) is Some
+                    &&& summon_post(w.now, final(self)@.now, e, None, p, w.next_panel)
+                    &&& final(self)@ == jumped(
+                        w,
+                        final(self)@.now,
+                        at,
+                        creates(plan),
+                        entry_seq(open_closes(w.now, plan)),
+                    )
+                    &&& final(self)@.jumps == w.jumps
+                    &&& final(self)@.jump_at == at
+                },
+                Err(err) => final(self)@ == old(self)@ && jump_to(old(self)@, back) is Some
+                    && err is Exhausted && old(self)@.next_panel == u64::MAX,
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let ghost w0 = self@;
+        let at = if back {
+            if self.jump_at < 2 {
+                return Ok(None);
+            }
+            self.jump_at - 1
+        } else {
+            if self.jump_at >= self.jumps.len() {
+                return Ok(None);
+            }
+            self.jump_at + 1
+        };
+        let e = get(&self.jumps, at - 1);
+        let mut a = self.arena.dup();
+        let np = self.next_panel;
+        match a.summon_op(e, None, np) {
+            Err(err) => Err(err),
+            Ok(out) => {
+                let mut closed: Vec<ClosedPanel> = Vec::new();
+                if let Some(c) = out.entry {
+                    closed.push(c);
+                }
+                proof {
+                    let plan = summon_plan(w0.now, e, None);
+                    assert(closed@ =~= entry_seq(open_closes(w0.now, plan)));
+                    let now = a@;
+                    assert(!jump_records(w0.jumps, at as nat, now.info[now.focused_panel()].facts));
+                }
+                if out.created {
+                    self.commit_at(a, np + 1, true, true, None, &closed, at);
+                } else {
+                    self.commit_at(a, np, false, false, None, &closed, at);
+                }
+                proof {
+                    let w1 = WorkspaceModel { jump_at: at as nat, ..w0 };
+                    assert(retired_after(w1, self@.now) =~= retired_after(w0, self@.now));
+                }
+                Ok(Some(out.panel))
+            },
+        }
+    }
+}
+
+} // verus!

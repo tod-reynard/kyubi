@@ -1706,6 +1706,67 @@ properties:
   `toggle_dock_auto_hide(d)` sets `AutoHide` when it is not `AutoHide`
   and `Shown` when it is; both behave as `set_dock_visibility` (LT-23).
 
+Readings fixed by proof (2026-11-29 and 2026-11-30, the three layout
+entries of the [ledger](verification-ledger.md)). Where the properties
+above leave a choice or contradict each other, the proved code reads
+them so:
+
+- LT-3 and LT-14 against WF-10: `insert`, `open`, `move_panel` and
+  `merge` into a group holding the start panel replace it; the panel set
+  is the old set plus the arriving panels minus the start panel. WF-10
+  is stronger than written: a start panel names no account.
+- LT-36: a run of `resize` steps on one split pushes one undo entry, on
+  its first step, so one undo returns to before the run. `undo` fails
+  with `Full` only when a slot's generation is exhausted.
+- LT-18: "the heir's tab group nearest the removed one" is the heir's
+  first or last group along the side that faced the removed group. When
+  a removal leaves a split whose remaining children are all collapsed,
+  the heir is expanded (WF-14).
+- LT-23: the right dock yields first when both side docks and
+  `CENTRE_MIN` do not fit the width, then the left; the bottom dock
+  yields when it and `CENTRE_MIN` do not fit the height.
+- `move_group` clears its panels' `opened_by` marks, refuses
+  `Dest::Into` (that is `merge`), and stacks vertically into a side dock
+  that has a tree. `swap` carries collapsed flags with positions. Every
+  edit that sets focus ends the preview mark of the focused group's
+  active panel.
+- `open` (LT-16, LT-19, LT-20, LT-29, LT-30) checks, in order: stale
+  opener, open-existing, thread, preview, target link, default target.
+  Among panels of one context the one in the most recent group wins,
+  else the least `PanelId`. A preview is replaced in place only in an
+  allowed region; one landing in the focused group gets no mark; a
+  thread with no place lands by LT-16 and is marked. `open` pushes undo
+  only when it makes a panel; a replaced preview or thread panel goes to
+  `closed`.
+- Links (LT-17, LT-24): `link` takes a `FilterPair`, as the core cannot
+  see view kinds; `Cycle` is checked before `Incompatible`; `unlink` of
+  an absent link is `Stale`; `clear_links`, `clear_incoming` and
+  `pin_preview` with nothing to change succeed and push nothing.
+- LT-35: whether an edit records a jump is a function of the arrangement
+  after it; `jump(back)` needs two entries before the position; `jump`
+  and `reopen_closed` open into the centre's most recent group.
+- LT-31 and LT-32: `replace_context` records the old panel in `closed`
+  and drops the marks and links the new role cannot carry;
+  `close_account` returns `Result<(), EditError>` and records nothing in
+  `closed`.
+- LT-25: a group cannot be transferred `Into` a group; the destination
+  focuses the arrived group; the source records nothing in `closed`.
+- Loaders (LT-12, LT-37) take a `LayoutDesc`: per region, one node table
+  and one panel table with region-local indices, each node giving parent
+  and depth and each panel its group, all checked. IDs are assigned in
+  table order, centre first, so a loaded workspace shares no ID with the
+  one it replaces. `LoadError` is `BadIndex` (also past `u32::MAX` nodes
+  or `u64::MAX - 1` panels), `NotWellFormed` or `Exhausted`.
+  `normalize_weights` returns `None` for weights summing to zero.
+  `apply_layout` never carries a start panel, adds the carried panel as
+  the group's last tab unless it replaces a start panel, focuses it and
+  leaves the jump list empty. `shape_only` returns a workspace, never
+  drops a start panel, turns a centre group's sole tab into a start
+  panel in place, and removes an emptied dock group by `close`'s rules.
+  `restore_session` keeps only the session's links, clears thread marks
+  that would cross tables, and falls back to the first tab group of the
+  centre's node table.
+
 *Unchecked sketch* of one edit's contract:
 
 ```rust

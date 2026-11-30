@@ -423,6 +423,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => {
                     let m = old(self)@;
@@ -454,6 +455,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => {
                     let m = old(self)@;
@@ -487,6 +489,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.wf(),
             if moved {
@@ -549,6 +552,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => {
                     let m = old(self)@;
@@ -623,6 +627,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(out) => {
                     let m = old(self)@;
@@ -725,6 +730,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.wf(),
         ensures
+            final(self).aged(*old(self)),
             match r {
                 Ok(()) => {
                     let m = old(self)@;

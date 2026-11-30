@@ -21,26 +21,51 @@
 
 use vstd::prelude::*;
 
+mod account;
 mod arena;
+mod check;
+mod desc;
 mod edit;
+mod extents;
 mod focus;
 mod geometry;
+mod history;
 mod keyboard;
 mod lemmas;
+mod links;
+mod load;
 mod local;
 mod model;
 mod moves;
+mod open;
 mod ops;
 mod pick;
+mod props;
 mod read;
 mod relocate;
+mod rename;
 mod repair;
 mod reshape;
+mod restore;
+mod shape;
+mod tiling;
+mod transfer;
 mod tree;
 mod util;
+mod weights;
 
+pub use desc::{
+    LayoutDesc, LayoutSpec, LinkDesc, NodeDesc, NodeRef, NodeSpec, PanelDesc, PanelRef, RegionDesc,
+    RegionSpec,
+};
+pub use extents::{DockExtent, DockExtents};
+pub use links::FilterPair;
+pub use load::LoadError;
 pub use model::{KindModel, LayoutModel, NodeModel, PanelInfoModel, Rect, WorkspaceModel};
+pub use open::{OpenKind, OpenPlan, OpenTarget};
 pub use relocate::Plan;
+pub use transfer::{TransferItem, Transferred};
+pub use weights::normalize_weights;
 
 verus! {
 
@@ -100,6 +125,12 @@ impl NodeId {
         self.index
     }
 
+    /// The ID a loaded workspace gives the node at index `k` of its node
+    /// tables: slot `k`, at generation zero (LT-12).
+    pub closed spec fn spec_loaded(k: int) -> NodeId {
+        NodeId { index: k as u32, generation: 0 }
+    }
+
     /// The generation, as a spec value.
     pub closed spec fn spec_generation(&self) -> u32 {
         self.generation
@@ -150,6 +181,12 @@ impl PanelId {
         self.raw
     }
 
+    /// The ID a loaded workspace gives the panel at index `k` of its panel
+    /// tables (LT-12).
+    pub closed spec fn spec_loaded(k: int) -> PanelId {
+        PanelId { raw: k as u64 }
+    }
+
     /// The counter value this panel was allocated with.
     #[expect(
         clippy::trivially_copy_pass_by_ref,
@@ -192,6 +229,15 @@ impl ContextKey {
         ContextKey { raw }
     }
 
+    /// Whether two keys are the same: the panels show the same thing
+    /// (LT-19).
+    pub(crate) fn same(self, other: ContextKey) -> (r: bool)
+        ensures
+            r == (self == other),
+    {
+        self.raw == other.raw
+    }
+
     /// The interned value.
     #[expect(
         clippy::trivially_copy_pass_by_ref,
@@ -223,6 +269,14 @@ impl AcctRef {
             r.spec_raw() == raw,
     {
         AcctRef { raw }
+    }
+
+    /// Whether two accounts are the same.
+    pub(crate) fn same(self, other: AcctRef) -> (r: bool)
+        ensures
+            r == (self == other),
+    {
+        self.raw == other.raw
     }
 
     /// The interned value.
@@ -497,11 +551,14 @@ pub struct ClosedPanel {
 pub struct Layout {
     arena: arena::Arena,
     closed: Vec<ClosedPanel>,
+    jumps: Vec<PanelFacts>,
+    jump_at: usize,
     undo: Vec<arena::Arena>,
     redo: Vec<arena::Arena>,
     next_panel: u64,
     resize_run: Option<NodeId>,
     start: ContextKey,
+    _retired: Ghost<ISet<NodeId>>,
 }
 
 impl View for Layout {
@@ -511,13 +568,14 @@ impl View for Layout {
         WorkspaceModel {
             now: self.arena@,
             closed: self.closed@,
-            jumps: Seq::empty(),
-            jump_at: 0,
+            jumps: self.jumps@,
+            jump_at: self.jump_at as nat,
             undo: Seq::new(self.undo@.len(), |i: int| self.undo@[i]@),
             redo: Seq::new(self.redo@.len(), |i: int| self.redo@[i]@),
             next_panel: self.next_panel as nat,
             resize_run: self.resize_run,
             start: self.start,
+            retired: self._retired@,
         }
     }
 }
@@ -528,6 +586,8 @@ impl Layout {
         &&& self.arena.repr_ok()
         &&& forall|i: int| 0 <= i < self.undo@.len() ==> (#[trigger] self.undo@[i]).repr_ok()
         &&& forall|i: int| 0 <= i < self.redo@.len() ==> (#[trigger] self.redo@[i]).repr_ok()
+        &&& forall|n: NodeId| #[trigger]
+            self._retired@.contains(n) ==> self.arena.dead().contains(n)
     }
 
     /// WF-1 to WF-17: the model is well formed and every arena represents its
@@ -562,18 +622,22 @@ impl Layout {
         Layout {
             arena,
             closed: Vec::new(),
+            jumps: Vec::new(),
+            jump_at: 0,
             undo: Vec::new(),
             redo: Vec::new(),
             next_panel: 1,
             resize_run: None,
             start,
+            _retired: Ghost(ISet::empty()),
         }
     }
 
     /// Installs `arena` as the current arrangement (LT-36): with `push`,
     /// the arrangement it replaces goes onto the undo stack; with
     /// `clear_redo`, the redo stack is emptied. `closed` are the panels the
-    /// edit closed, in the order it closed them (LT-4).
+    /// edit closed, in the order it closed them (LT-4). The panel that then
+    /// has focus is recorded in the jump list (LT-35).
     fn commit(
         &mut self,
         arena: arena::Arena,
@@ -589,6 +653,7 @@ impl Layout {
             arena@.panels_below(next_panel as nat),
             old(self)@.next_panel <= next_panel,
             forall|i: int| 0 <= i < closed@.len() ==> (#[trigger] closed@[i]).facts.role !is Start,
+            arena.aged(old(self).arena),
         ensures
             final(self)@ == (WorkspaceModel {
                 now: arena@,
@@ -605,6 +670,68 @@ impl Layout {
                 },
                 closed: model::closed_all(old(self)@.closed, closed@),
                 resize_run,
+                jumps: model::jumps_after(old(self)@.jumps, old(self)@.jump_at, arena@),
+                jump_at: model::jump_at_after(old(self)@.jumps, old(self)@.jump_at, arena@),
+                retired: model::retired_after(old(self)@, arena@),
+                ..old(self)@
+            }),
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let at = self.jump_at;
+        self.commit_at(arena, next_panel, push, clear_redo, resize_run, closed, at);
+    }
+
+    /// [`Self::commit`] with the position in the jump list set to `at`
+    /// first: `jump` moves the position and then installs the arrangement
+    /// in which the entry's panel has focus, which records nothing (LT-35).
+    /// Every node the new arrangement lacks is retired (LT-10).
+    #[expect(
+        clippy::used_underscore_binding,
+        reason = "the retired set is ghost: exec code never reads it, so rustc wants the underscore"
+    )]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "`commit` with the jump position, which only `jump` sets"
+    )]
+    fn commit_at(
+        &mut self,
+        arena: arena::Arena,
+        next_panel: u64,
+        push: bool,
+        clear_redo: bool,
+        resize_run: Option<NodeId>,
+        closed: &Vec<ClosedPanel>,
+        at: usize,
+    )
+        requires
+            arena.repr_ok(),
+            arena@.wf(),
+            arena@.panels_below(next_panel as nat),
+            old(self)@.next_panel <= next_panel,
+            forall|i: int| 0 <= i < closed@.len() ==> (#[trigger] closed@[i]).facts.role !is Start,
+            at <= old(self)@.jumps.len(),
+            arena.aged(old(self).arena),
+        ensures
+            final(self)@ == (WorkspaceModel {
+                now: arena@,
+                next_panel: next_panel as nat,
+                undo: if push {
+                    model::push_bounded(old(self)@.undo, old(self)@.now)
+                } else {
+                    old(self)@.undo
+                },
+                redo: if clear_redo {
+                    Seq::empty()
+                } else {
+                    old(self)@.redo
+                },
+                closed: model::closed_all(old(self)@.closed, closed@),
+                resize_run,
+                jumps: model::jumps_after(old(self)@.jumps, at as nat, arena@),
+                jump_at: model::jump_at_after(old(self)@.jumps, at as nat, arena@),
+                retired: model::retired_after(old(self)@, arena@),
                 ..old(self)@
             }),
     {
@@ -612,9 +739,34 @@ impl Layout {
             use_type_invariant(&*self);
         }
         let ghost w0 = self@;
+        let ghost now = arena@;
+        let ghost a_new = arena;
+        proof {
+            a_new.lemma_dead_not_live();
+        }
+        // The panel that has focus in the new arrangement (LT-35).
+        let fg = arena.focus();
+        proof {
+            now.lemma_node(fg);
+        }
+        let fa = arena.active(fg);
+        let fp = util::get(&arena.tabs(fg), fa);
+        proof {
+            now.lemma_tab(fg, fa as int);
+        }
+        let facts = arena.panel_facts(fp);
+        let js = util::vec_copy(&self.jumps);
+        let record = facts.per_room && !moves::is_start(facts.role) && (at == 0 || !util::get(
+            &js,
+            at - 1,
+        ).context.same(facts.context));
+        proof {
+            assert(record == model::jump_records(w0.jumps, at as nat, facts));
+        }
         self.next_panel = next_panel;
         let mut a = arena;
         core::mem::swap(&mut self.arena, &mut a);
+        self._retired = Ghost(model::retired_after(w0, now));
         if push {
             let mut undo: Vec<arena::Arena> = Vec::new();
             core::mem::swap(&mut self.undo, &mut undo);
@@ -659,6 +811,34 @@ impl Layout {
             assert(closed@.take(closed@.len() as int) =~= closed@);
         }
         core::mem::swap(&mut self.closed, &mut list);
+        if record {
+            let mut nj: Vec<PanelFacts> = Vec::new();
+            let mut k: usize = 0;
+            while k < at
+                invariant
+                    k <= at <= js@.len(),
+                    nj@ == js@.take(k as int),
+                decreases at - k,
+            {
+                nj.push(util::get(&js, k));
+                k += 1;
+                proof {
+                    assert(js@.take(k as int) =~= js@.take(k as int - 1).push(js@[k as int - 1]));
+                }
+            }
+            if nj.len() >= JUMPS_MAX {
+                let _oldest = util::vec_remove(&mut nj, 0);
+            }
+            nj.push(facts);
+            proof {
+                assert(nj@ =~= model::jumps_push(w0.jumps, at as nat, facts));
+            }
+            self.jump_at = 0;
+            core::mem::swap(&mut self.jumps, &mut nj);
+            self.jump_at = self.jumps.len();
+        } else {
+            self.jump_at = at;
+        }
         proof {
             assert(self@.undo =~= if push {
                 model::push_bounded(w0.undo, w0.now)

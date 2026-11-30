@@ -416,6 +416,7 @@ impl Arena {
             old(self)@.nodes[g].parent is None ==> old(self)@.nodes[g].region !is Centre,
         ensures
             final(self).repr_ok(),
+            final(self).aged(*old(self)),
             final(self)@.core(),
             removed_post(
                 old(self)@,
@@ -431,6 +432,7 @@ impl Arena {
             ).index_of(g) > 0),
     {
         let ghost m = self@;
+        let ghost a0 = *self;
         let region = self.region(g);
         let par = self.parent(g);
         // The nodes at or below the sibling that a promotion would move up,
@@ -471,6 +473,7 @@ impl Arena {
             invariant
                 tab_at <= tabs@.len(),
                 self.repr_ok(),
+                self.dead() == a0.dead(),
                 m.core(),
                 m.is_group(g),
                 tabs@ == m.tabs(g),
@@ -603,6 +606,7 @@ impl Arena {
                         invariant
                             under_at <= unders@.len(),
                             self.repr_ok(),
+                            self.dead() == a0.dead(),
                             m.core(),
                             m.nodes.contains_key(moved),
                             unders@.no_duplicates(),
@@ -702,6 +706,7 @@ impl Arena {
             old(self)@.nodes[a].parent is Some,
             old(self)@.nodes[b].parent is Some,
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.core(),
             final(self)@ == (LayoutModel { nodes: swap_nodes(old(self)@, a, b), ..old(self)@ }),
@@ -780,6 +785,7 @@ impl Arena {
             old(self)@.core(),
             old(self)@.is_split(s),
         ensures
+            final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.core(),
             final(self)@ == (LayoutModel {

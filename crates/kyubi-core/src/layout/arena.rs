@@ -9,12 +9,17 @@
 //! the model, [`LayoutModel`], through `View`. A mutator changes one part of
 //! the model and says which; well-formedness is the business of the modules
 //! that combine them.
+#[cfg(verus_only)]
+use super::desc::*;
+use super::desc::{LayoutDesc, LinkDesc, NodeDesc, NodeRef, PanelRef, RegionDesc};
 use super::model::LayoutModel;
 #[cfg(verus_only)]
 use super::model::{KindModel, NodeModel, PanelInfoModel};
 #[cfg(verus_only)]
+use super::rename::{lemma_rename_wf, rename, rename_link, rename_node, renames};
+#[cfg(verus_only)]
 use super::util::seq_set;
-use super::util::{one, vec_copy, vec_remove};
+use super::util::{get, one, vec_copy, vec_remove};
 #[cfg(verus_only)]
 use super::*;
 use super::{
@@ -134,6 +139,20 @@ spec fn ids_distinct(panels: Seq<PanelEntry>) -> bool {
         #[trigger] panels[j]).id
 }
 
+/// LT-10: `id` will never resolve again: its slot has moved on to a later
+/// generation, or it was retired at this one (a freed slot whose generation
+/// cannot be bumped is never reused).
+spec fn slot_dead(slots: Seq<Slot>, free: Seq<u32>, id: NodeId) -> bool {
+    &&& (id.index as int) < slots.len()
+    &&& (id.generation < slots[id.index as int].generation || (id.generation
+        == slots[id.index as int].generation && slots[id.index as int].node is None
+        && !free.contains(id.index)))
+}
+
+spec fn dead_of(slots: Seq<Slot>, free: Seq<u32>) -> ISet<NodeId> {
+    ISet::new(|id: NodeId| slot_dead(slots, free, id))
+}
+
 /// What a node is.
 enum Kind {
     Split { axis: Axis, children: Vec<NodeId>, weights: Vec<u32> },
@@ -219,6 +238,28 @@ impl Arena {
             0 <= k < self.free@.len() ==> (#[trigger] self.free@[k] as int) < self.slots@.len()
                 && self.slots@[self.free@[k] as int].node is None
         &&& ids_distinct(self.panels@)
+    }
+
+    /// LT-10: the IDs that will never resolve again in this arena or in any
+    /// arena an edit makes from it. An ID is dead once its slot was freed.
+    pub(crate) closed spec fn dead(self) -> ISet<NodeId> {
+        dead_of(self.slots@, self.free@)
+    }
+
+    /// LT-10: this arena comes after `old`: every ID that was dead still
+    /// is, and every node that is gone is dead. So a stale ID never
+    /// resolves again, and no later node is given an ID that was used.
+    pub(crate) open spec fn aged(self, old: Arena) -> bool {
+        &&& forall|n: NodeId| #[trigger] old.dead().contains(n) ==> self.dead().contains(n)
+        &&& forall|n: NodeId| #[trigger]
+            old@.nodes.contains_key(n) ==> self@.nodes.contains_key(n) || self.dead().contains(n)
+    }
+
+    /// LT-10: a dead ID names no live node.
+    pub(crate) proof fn lemma_dead_not_live(self)
+        ensures
+            forall|n: NodeId| #[trigger] self.dead().contains(n) ==> !self@.nodes.contains_key(n),
+    {
     }
 
     /// Every field but the slots and the free list is the same.
@@ -584,6 +625,7 @@ impl Arena {
             old(self).rest_eq(before),
         ensures
             final(self).repr_ok(),
+            final(self).dead() == before.dead(),
             final(self)@ == (LayoutModel {
                 nodes: before@.nodes.insert(id, node_view(n)),
                 ..before@
@@ -596,6 +638,7 @@ impl Arena {
                 Slot { generation: id.generation, node: Some(n) },
             ));
             lemma_slots_set(before.slots@, id, n);
+            assert(dead_of(self.slots@, self.free@) =~= dead_of(before.slots@, before.free@));
         }
     }
 
@@ -605,6 +648,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.nodes.contains_key(id),
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel {
                 nodes: old(self)@.nodes.insert(id, NodeModel { parent: p, ..old(self)@.nodes[id] }),
@@ -623,6 +667,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.nodes.contains_key(id),
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel {
                 nodes: old(self)@.nodes.insert(
@@ -644,6 +689,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.nodes.contains_key(id),
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel {
                 nodes: old(self)@.nodes.insert(
@@ -666,6 +712,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.is_split(id),
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel {
                 nodes: old(self)@.nodes.insert(
@@ -698,6 +745,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.is_split(id),
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel {
                 nodes: old(self)@.nodes.insert(
@@ -731,6 +779,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.is_group(id),
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel {
                 nodes: old(self)@.nodes.insert(
@@ -763,6 +812,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.is_group(id),
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel {
                 nodes: old(self)@.nodes.insert(
@@ -796,6 +846,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.is_group(id),
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel {
                 nodes: old(self)@.nodes.insert(
@@ -827,6 +878,7 @@ impl Arena {
         requires
             old(self).repr_ok(),
         ensures
+            final(self).dead() == old(self).dead(),
             match r {
                 Ok(id) => {
                     &&& final(self).repr_ok()
@@ -836,7 +888,7 @@ impl Arena {
                         ..old(self)@
                     })
                 },
-                Err(e) => e == EditError::Full,
+                Err(e) => e == EditError::Full && final(self)@ == old(self)@,
             },
     {
         if !self.free.is_empty() {
@@ -859,6 +911,19 @@ impl Arena {
                     assert(self.free@[k] == before.free@[k]);
                     assert(before.free@[k] != before.free@[last]);
                 }
+                assert(before.free@.contains(i));
+                assert forall|j: u32| j != i implies (self.free@.contains(j)
+                    <==> before.free@.contains(j)) by {
+                    if before.free@.contains(j) {
+                        let k = choose|k: int| 0 <= k < before.free@.len() && before.free@[k] == j;
+                        assert(self.free@[k] == j);
+                    }
+                    if self.free@.contains(j) {
+                        let k = choose|k: int| 0 <= k < self.free@.len() && self.free@[k] == j;
+                        assert(before.free@[k] == j);
+                    }
+                }
+                assert(dead_of(self.slots@, self.free@) =~= dead_of(before.slots@, before.free@));
             }
             Ok(id)
         } else if self.slots.len() >= u32::MAX as usize {
@@ -869,6 +934,7 @@ impl Arena {
             self.slots.push(Slot { generation: 0, node: Some(n) });
             proof {
                 lemma_slots_push(before.slots@, id, n);
+                assert(dead_of(self.slots@, self.free@) =~= dead_of(before.slots@, before.free@));
             }
             Ok(id)
         } else {
@@ -888,6 +954,7 @@ impl Arena {
         requires
             old(self).repr_ok(),
         ensures
+            final(self).dead() == old(self).dead(),
             match r {
                 Ok(id) => {
                     &&& final(self).repr_ok()
@@ -909,7 +976,7 @@ impl Arena {
                         ..old(self)@
                     })
                 },
-                Err(e) => e == EditError::Full,
+                Err(e) => e == EditError::Full && final(self)@ == old(self)@,
             },
     {
         self.alloc(
@@ -935,6 +1002,7 @@ impl Arena {
         requires
             old(self).repr_ok(),
         ensures
+            final(self).dead() == old(self).dead(),
             match r {
                 Ok(id) => {
                     &&& final(self).repr_ok()
@@ -956,7 +1024,7 @@ impl Arena {
                         ..old(self)@
                     })
                 },
-                Err(e) => e == EditError::Full,
+                Err(e) => e == EditError::Full && final(self)@ == old(self)@,
             },
     {
         self.alloc(Node { parent, region, depth, kind: Kind::Split { axis, children, weights } })
@@ -971,6 +1039,7 @@ impl Arena {
             old(self)@.nodes.contains_key(id),
         ensures
             final(self).repr_ok(),
+            final(self).dead() == old(self).dead().insert(id),
             final(self)@ == (LayoutModel { nodes: old(self)@.nodes.remove(id), ..old(self)@ }),
     {
         let ghost before = *self;
@@ -997,6 +1066,45 @@ impl Arena {
                         assert(self.free@[k] == before.free@[k]);
                     }
                 }
+                assert forall|j: u32|
+                    self.free@.contains(j) <==> (before.free@.contains(j) || j == id.index) by {
+                    if before.free@.contains(j) {
+                        let k = choose|k: int| 0 <= k < before.free@.len() && before.free@[k] == j;
+                        assert(self.free@[k] == j);
+                    }
+                    if j == id.index {
+                        assert(self.free@[before.free@.len() as int] == j);
+                    }
+                    if self.free@.contains(j) {
+                        let k = choose|k: int| 0 <= k < self.free@.len() && self.free@[k] == j;
+                        if k < before.free@.len() {
+                            assert(before.free@[k] == j);
+                        }
+                    }
+                }
+                assert(self.slots@ =~= before.slots@.update(
+                    id.index as int,
+                    Slot { generation: (id.generation + 1) as u32, node: None },
+                ));
+                assert forall|x: NodeId|
+                    slot_dead(self.slots@, self.free@, x) <==> (slot_dead(
+                        before.slots@,
+                        before.free@,
+                        x,
+                    ) || x == id) by {
+                    if x.index == id.index {
+                        assert(self.free@[before.free@.len() as int] == id.index);
+                        assert(self.free@.contains(id.index));
+                        assert(before.slots@[x.index as int].node is Some);
+                    } else if (x.index as int) < before.slots@.len() {
+                        assert(self.slots@[x.index as int] == before.slots@[x.index as int]);
+                        assert(self.free@.contains(x.index) <==> before.free@.contains(x.index));
+                    }
+                }
+                assert(dead_of(self.slots@, self.free@) =~= dead_of(
+                    before.slots@,
+                    before.free@,
+                ).insert(id));
             }
         } else {
             self.slots.as_mut_slice()[i] = Slot { generation: id.generation, node: None };
@@ -1007,6 +1115,17 @@ impl Arena {
                     && self.slots@[self.free@[k] as int].node is None by {
                     assert(self.free@[k] == before.free@[k]);
                 }
+                assert(!before.free@.contains(id.index)) by {
+                    if before.free@.contains(id.index) {
+                        let k = choose|k: int|
+                            0 <= k < before.free@.len() && before.free@[k] == id.index;
+                        assert(before.slots@[before.free@[k] as int].node is None);
+                    }
+                }
+                assert(dead_of(self.slots@, self.free@) =~= dead_of(
+                    before.slots@,
+                    before.free@,
+                ).insert(id));
             }
         }
     }
@@ -1031,6 +1150,7 @@ impl Arena {
             old(self).repr_ok(),
             r is Centre ==> root is Some,
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel {
                 roots: match root {
@@ -1086,6 +1206,7 @@ impl Arena {
             old(self).repr_ok(),
             d !is Centre,
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel {
                 dock_size: old(self)@.dock_size.insert(d, size as nat),
@@ -1130,6 +1251,7 @@ impl Arena {
             old(self).repr_ok(),
             d !is Centre,
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel {
                 dock_visibility: old(self)@.dock_visibility.insert(d, v),
@@ -1263,6 +1385,7 @@ impl Arena {
             old(self).repr_ok(),
             !old(self)@.info.contains_key(p),
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel {
                 info: old(self)@.info.insert(p, PanelInfoModel { facts, opened_by, group }),
@@ -1282,6 +1405,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.info.contains_key(p),
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel { info: old(self)@.info.remove(p), ..old(self)@ }),
     {
@@ -1299,6 +1423,7 @@ impl Arena {
             old(self).repr_ok(),
             old(self)@.info.contains_key(p),
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel {
                 info: old(self)@.info.insert(p, PanelInfoModel { opened_by, ..old(self)@.info[p] }),
@@ -1436,6 +1561,7 @@ impl Arena {
         requires
             old(self).repr_ok(),
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel { links: seq_set(links@), ..old(self)@ }),
     {
@@ -1455,6 +1581,7 @@ impl Arena {
         requires
             old(self).repr_ok(),
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel { focus: n, ..old(self)@ }),
     {
@@ -1474,6 +1601,7 @@ impl Arena {
         requires
             old(self).repr_ok(),
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel { zoomed: z, ..old(self)@ }),
     {
@@ -1493,6 +1621,7 @@ impl Arena {
         requires
             old(self).repr_ok(),
         ensures
+            final(self).dead() == old(self).dead(),
             final(self).repr_ok(),
             final(self)@ == (LayoutModel { mru: mru@, ..old(self)@ }),
     {
@@ -1527,6 +1656,7 @@ impl Arena {
         ensures
             r.repr_ok(),
             r@ == self@,
+            r.dead() == self.dead(),
     {
         let mut slots: Vec<Slot> = Vec::new();
         let mut i: usize = 0;
@@ -1569,6 +1699,7 @@ impl Arena {
                 < r.slots@.len() && r.slots@[r.free@[k] as int].node is None by {
                 assert(r.free@[k] == self.free@[k]);
             }
+            assert(dead_of(r.slots@, r.free@) =~= dead_of(self.slots@, self.free@));
         }
         r
     }
@@ -1781,6 +1912,1450 @@ proof fn lemma_info_update(panels: Seq<PanelEntry>, i: int, e: PanelEntry)
         }
     }
     assert(info_view(q) =~= info_view(panels).insert(e.id, entry_view(e)));
+}
+
+/// LT-36: the ID a node takes when its arrangement is restored: the same
+/// slot, at the slot's new generation.
+spec fn regen(gens: Seq<u32>, n: NodeId) -> NodeId {
+    if (n.index as int) < gens.len() {
+        NodeId { index: n.index, generation: gens[n.index as int] }
+    } else {
+        n
+    }
+}
+
+spec fn regen_fn(gens: Seq<u32>) -> spec_fn(NodeId) -> NodeId {
+    |n: NodeId| regen(gens, n)
+}
+
+/// The way back from a restored node's ID to the node it was in the entry:
+/// the same slot, at the generation the entry holds.
+spec fn ungen(slots: Seq<Slot>, k: NodeId) -> NodeId {
+    if (k.index as int) < slots.len() {
+        NodeId { index: k.index, generation: slots[k.index as int].generation }
+    } else {
+        k
+    }
+}
+
+spec fn ungen_fn(slots: Seq<Slot>) -> spec_fn(NodeId) -> NodeId {
+    |k: NodeId| ungen(slots, k)
+}
+
+/// LT-36: generation `g` and free-list flag `fr` are right for slot `i` when
+/// `entry` is restored over `now`. A slot that will hold a restored node
+/// takes a generation greater than any it had in `now` or in `entry`. A
+/// slot that held a node of `now` and holds none afterwards is bumped, or
+/// retired when it cannot be. Any other slot is as it is in `now`.
+spec fn gen_ok(now: Arena, entry: Arena, i: int, g: u32, fr: bool) -> bool {
+    let e_in = i < entry.slots@.len();
+    let n_in = i < now.slots@.len();
+    if e_in && entry.slots@[i].node is Some {
+        &&& !fr
+        &&& g > entry.slots@[i].generation
+        &&& (n_in ==> g > now.slots@[i].generation)
+    } else if n_in {
+        let s = now.slots@[i];
+        if s.node is Some {
+            if s.generation < u32::MAX {
+                g == s.generation + 1 && fr
+            } else {
+                g == s.generation && !fr
+            }
+        } else {
+            g == s.generation && (fr <==> now.free@.contains(i as u32))
+        }
+    } else {
+        e_in && g == entry.slots@[i].generation && !fr
+    }
+}
+
+fn regen_id(gens: &Vec<u32>, n: NodeId) -> (r: NodeId)
+    ensures
+        r == regen(gens@, n),
+{
+    let i = n.index as usize;
+    if i < gens.len() {
+        NodeId { index: n.index, generation: get(gens, i) }
+    } else {
+        n
+    }
+}
+
+#[expect(
+    clippy::manual_map,
+    reason = "Verus has no specification for `Option::map` with a closure"
+)]
+fn regen_opt(gens: &Vec<u32>, n: Option<NodeId>) -> (r: Option<NodeId>)
+    ensures
+        r == (match n {
+            Some(x) => Some(regen(gens@, x)),
+            None => None,
+        }),
+{
+    match n {
+        Some(x) => Some(regen_id(gens, x)),
+        None => None,
+    }
+}
+
+fn regen_ids(gens: &Vec<u32>, v: &Vec<NodeId>) -> (r: Vec<NodeId>)
+    ensures
+        r@.len() == v@.len(),
+        forall|i: int| 0 <= i < v@.len() ==> #[trigger] r@[i] == regen(gens@, v@[i]),
+{
+    let mut out: Vec<NodeId> = Vec::new();
+    let mut i: usize = 0;
+    while i < v.len()
+        invariant
+            i <= v@.len(),
+            out@.len() == i,
+            forall|j: int| 0 <= j < i ==> #[trigger] out@[j] == regen(gens@, v@[j]),
+        decreases v@.len() - i,
+    {
+        out.push(regen_id(gens, get(v, i)));
+        i += 1;
+    }
+    out
+}
+
+fn regen_node(gens: &Vec<u32>, n: &Node) -> (r: Node)
+    ensures
+        node_view(r) == rename_node(node_view(*n), regen_fn(gens@)),
+{
+    let kind = match &n.kind {
+        Kind::Split { axis, children, weights } => Kind::Split {
+            axis: *axis,
+            children: regen_ids(gens, children),
+            weights: vec_copy(weights),
+        },
+        Kind::TabGroup { panels, active, collapsed } => Kind::TabGroup {
+            panels: vec_copy(panels),
+            active: *active,
+            collapsed: *collapsed,
+        },
+    };
+    let r = Node { parent: regen_opt(gens, n.parent), region: n.region, depth: n.depth, kind };
+    proof {
+        let want = rename_node(node_view(*n), regen_fn(gens@));
+        if n.kind is Split {
+            assert(node_view(r).kind->children =~= want.kind->children);
+        }
+    }
+    r
+}
+
+impl Arena {
+    /// For each slot, whether it is on the free list.
+    fn free_flags(&self) -> (r: Vec<bool>)
+        requires
+            self.repr_ok(),
+        ensures
+            r@.len() == self.slots@.len(),
+            forall|i: int|
+                0 <= i < r@.len() ==> (#[trigger] r@[i] <==> self.free@.contains(i as u32)),
+    {
+        let mut out: Vec<bool> = Vec::new();
+        let mut i: usize = 0;
+        while i < self.slots.len()
+            invariant
+                i <= self.slots@.len(),
+                out@.len() == i,
+                forall|j: int| 0 <= j < i ==> !(#[trigger] out@[j]),
+            decreases self.slots@.len() - i,
+        {
+            out.push(false);
+            i += 1;
+        }
+        let mut k: usize = 0;
+        while k < self.free.len()
+            invariant
+                k <= self.free@.len(),
+                self.repr_ok(),
+                out@.len() == self.slots@.len(),
+                forall|i: int|
+                    0 <= i < out@.len() ==> (#[trigger] out@[i] <==> exists|j: int|
+                        0 <= j < k && self.free@[j] == i as u32),
+            decreases self.free@.len() - k,
+        {
+            let idx = self.free.as_slice()[k] as usize;
+            let ghost prev = out@;
+            super::util::vec_set(&mut out, idx, true);
+            proof {
+                assert forall|i: int| 0 <= i < out@.len() implies (#[trigger] out@[i] <==> exists|
+                    j: int,
+                |
+                    0 <= j < k + 1 && self.free@[j] == i as u32) by {
+                    if i == idx as int {
+                        assert(self.free@[k as int] == i as u32);
+                    } else {
+                        assert(out@[i] == prev[i]);
+                        if prev[i] {
+                            let j = choose|j: int| 0 <= j < k && self.free@[j] == i as u32;
+                            assert(0 <= j < k + 1);
+                        }
+                        if exists|j: int| 0 <= j < k + 1 && self.free@[j] == i as u32 {
+                            let j = choose|j: int| 0 <= j < k + 1 && self.free@[j] == i as u32;
+                            assert(j < k);
+                        }
+                    }
+                }
+            }
+            k += 1;
+        }
+        proof {
+            assert forall|i: int| 0 <= i < out@.len() implies (#[trigger] out@[i]
+                <==> self.free@.contains(i as u32)) by {
+                if out@[i] {
+                    let j = choose|j: int| 0 <= j < self.free@.len() && self.free@[j] == i as u32;
+                    assert(self.free@[j] == i as u32);
+                }
+                if self.free@.contains(i as u32) {
+                    let j = choose|j: int| 0 <= j < self.free@.len() && self.free@[j] == i as u32;
+                    assert(self.free@[j] == i as u32);
+                }
+            }
+        }
+        out
+    }
+
+    /// The generation and the free-list flag of every slot after `entry` is
+    /// restored over this arena (LT-36). It fails with `Full` when a slot
+    /// that must hold a restored node has no generation left.
+    fn restore_gens(&self, entry: &Arena) -> (r: Result<(Vec<u32>, Vec<bool>), EditError>)
+        requires
+            self.repr_ok(),
+            entry.repr_ok(),
+        ensures
+            match r {
+                Ok((gens, frees)) => {
+                    &&& gens@.len() == frees@.len()
+                    &&& gens@.len() >= self.slots@.len()
+                    &&& gens@.len() >= entry.slots@.len()
+                    &&& gens@.len() <= u32::MAX
+                    &&& forall|i: int|
+                        0 <= i < gens@.len() ==> gen_ok(
+                            *self,
+                            *entry,
+                            i,
+                            #[trigger] gens@[i],
+                            frees@[i],
+                        )
+                },
+                Err(e) => e is Full,
+            },
+    {
+        let nfree = self.free_flags();
+        let nl = self.slots.len();
+        let el = entry.slots.len();
+        let len = if nl > el {
+            nl
+        } else {
+            el
+        };
+        let mut gens: Vec<u32> = Vec::new();
+        let mut frees: Vec<bool> = Vec::new();
+        let mut i: usize = 0;
+        while i < len
+            invariant
+                i <= len,
+                len == (if nl > el {
+                    nl
+                } else {
+                    el
+                }),
+                nl == self.slots@.len(),
+                el == entry.slots@.len(),
+                gens@.len() == i,
+                frees@.len() == i,
+                nfree@.len() == nl,
+                forall|j: int|
+                    0 <= j < nfree@.len() ==> (#[trigger] nfree@[j] <==> self.free@.contains(
+                        j as u32,
+                    )),
+                forall|j: int|
+                    0 <= j < i ==> gen_ok(*self, *entry, j, #[trigger] gens@[j], frees@[j]),
+            decreases len - i,
+        {
+            let e_live = i < el && entry.slots.as_slice()[i].node.is_some();
+            if e_live {
+                let ge = entry.slots.as_slice()[i].generation;
+                let base = if i < nl {
+                    let gn = self.slots.as_slice()[i].generation;
+                    if gn > ge {
+                        gn
+                    } else {
+                        ge
+                    }
+                } else {
+                    ge
+                };
+                if base == u32::MAX {
+                    return Err(EditError::Full);
+                }
+                gens.push(base + 1);
+                frees.push(false);
+            } else if i < nl {
+                let s = &self.slots.as_slice()[i];
+                if s.node.is_some() {
+                    if s.generation < u32::MAX {
+                        gens.push(s.generation + 1);
+                        frees.push(true);
+                    } else {
+                        gens.push(s.generation);
+                        frees.push(false);
+                    }
+                } else {
+                    gens.push(s.generation);
+                    frees.push(get(&nfree, i));
+                }
+            } else {
+                gens.push(entry.slots.as_slice()[i].generation);
+                frees.push(false);
+            }
+            i += 1;
+        }
+        Ok((gens, frees))
+    }
+
+    /// The slots and the free list of the restored arena: each node of
+    /// `entry` in its slot under its new ID, and every other slot empty.
+    #[expect(
+        clippy::collapsible_if,
+        reason = "Verus does not support the let chain clippy asks for"
+    )]
+    fn restore_slots(entry: &Arena, gens: &Vec<u32>, frees: &Vec<bool>) -> (r: (
+        Vec<Slot>,
+        Vec<u32>,
+    ))
+        requires
+            gens@.len() == frees@.len(),
+            entry.slots@.len() <= gens@.len() <= u32::MAX,
+        ensures
+            r.0@.len() == gens@.len(),
+            forall|i: int|
+                0 <= i < gens@.len() ==> {
+                    let s = #[trigger] r.0@[i];
+                    let e_live = i < entry.slots@.len() && entry.slots@[i].node is Some;
+                    &&& s.generation == gens@[i]
+                    &&& (s.node is Some <==> e_live)
+                    &&& (e_live ==> node_view(s.node.unwrap()) == rename_node(
+                        node_view(entry.slots@[i].node.unwrap()),
+                        regen_fn(gens@),
+                    ))
+                },
+            r.1@.no_duplicates(),
+            forall|j: u32| r.1@.contains(j) <==> (j as int) < gens@.len() && frees@[j as int],
+    {
+        let len = gens.len();
+        let mut slots: Vec<Slot> = Vec::new();
+        let mut free: Vec<u32> = Vec::new();
+        let mut i: usize = 0;
+        while i < len
+            invariant
+                i <= len,
+                len == gens@.len(),
+                gens@.len() == frees@.len(),
+                entry.slots@.len() <= gens@.len() <= u32::MAX,
+                slots@.len() == i,
+                forall|j: int|
+                    0 <= j < i ==> {
+                        let s = #[trigger] slots@[j];
+                        let e_live = j < entry.slots@.len() && entry.slots@[j].node is Some;
+                        &&& s.generation == gens@[j]
+                        &&& (s.node is Some <==> e_live)
+                        &&& (e_live ==> node_view(s.node.unwrap()) == rename_node(
+                            node_view(entry.slots@[j].node.unwrap()),
+                            regen_fn(gens@),
+                        ))
+                    },
+                forall|a: int, b: int|
+                    0 <= a < b < free@.len() ==> (#[trigger] free@[a]) < (#[trigger] free@[b]),
+                forall|j: u32| free@.contains(j) <==> (j as int) < i && frees@[j as int],
+            decreases len - i,
+        {
+            let mut node: Option<Node> = None;
+            if i < entry.slots.len() {
+                if let Some(n) = &entry.slots.as_slice()[i].node {
+                    node = Some(regen_node(gens, n));
+                }
+            }
+            slots.push(Slot { generation: get(gens, i), node });
+            let ghost prev = free@;
+            match u32::try_from(i) {
+                Ok(index) if get(frees, i) => {
+                    free.push(index);
+                    proof {
+                        assert forall|j: u32|
+                            free@.contains(j) <==> (j as int) < i + 1 && frees@[j as int] by {
+                            if free@.contains(j) {
+                                let k = choose|k: int| 0 <= k < free@.len() && free@[k] == j;
+                                if k < prev.len() {
+                                    assert(prev[k] == j);
+                                    assert(prev.contains(j));
+                                }
+                            }
+                            if (j as int) < i + 1 && frees@[j as int] {
+                                if (j as int) < i {
+                                    assert(prev.contains(j));
+                                    let k = choose|k: int| 0 <= k < prev.len() && prev[k] == j;
+                                    assert(free@[k] == j);
+                                } else {
+                                    assert(free@[prev.len() as int] == j);
+                                }
+                            }
+                        }
+                        assert forall|a: int, b: int| 0 <= a < b < free@.len() implies (
+                        #[trigger] free@[a]) < (#[trigger] free@[b]) by {
+                            if b == prev.len() {
+                                assert(prev.contains(prev[a]));
+                            }
+                        }
+                    }
+                },
+                _ => {},
+            }
+            i += 1;
+        }
+        proof {
+            assert forall|a: int, b: int|
+                0 <= a < free@.len() && 0 <= b < free@.len() && a != b implies free@[a]
+                != free@[b] by {
+                if a < b {
+                    assert(free@[a] < free@[b]);
+                } else {
+                    assert(free@[b] < free@[a]);
+                }
+            }
+        }
+        (slots, free)
+    }
+
+    /// LT-36: the arrangement of `entry`, restored over this arena under
+    /// new IDs. Every restored node keeps its slot and takes a generation
+    /// greater than any its slot had here or in `entry`, so no ID that was
+    /// live or dead here names a restored node (LT-10), and every node of
+    /// this arena is dead in the result. It fails with `Full` when a slot
+    /// has no generation left.
+    pub(crate) fn restore(&self, entry: &Arena) -> (r: Result<Arena, EditError>)
+        requires
+            self.repr_ok(),
+            entry.repr_ok(),
+            entry@.wf(),
+        ensures
+            match r {
+                Ok(a) => {
+                    &&& a.repr_ok()
+                    &&& a@.wf()
+                    &&& a.aged(*self)
+                    &&& exists|f: spec_fn(NodeId) -> NodeId, inv: spec_fn(NodeId) -> NodeId|
+                     #[trigger]
+                        renames(entry@, f, inv) && a@ == rename(entry@, f, inv)
+                    &&& forall|n: NodeId| #[trigger]
+                        a@.nodes.contains_key(n) ==> !self@.nodes.contains_key(n)
+                            && !self.dead().contains(n)
+                    &&& forall|n: NodeId| #[trigger]
+                        self@.nodes.contains_key(n) ==> a.dead().contains(n)
+                },
+                Err(e) => e is Full,
+            },
+    {
+        let (gens, frees) = match self.restore_gens(entry) {
+            Ok(x) => x,
+            Err(e) => {
+                return Err(e);
+            },
+        };
+        let (slots, free) = Self::restore_slots(entry, &gens, &frees);
+        let mut panels: Vec<PanelEntry> = Vec::new();
+        let mut i: usize = 0;
+        while i < entry.panels.len()
+            invariant
+                i <= entry.panels@.len(),
+                panels@.len() == i,
+                forall|j: int|
+                    0 <= j < i ==> #[trigger] panels@[j] == (PanelEntry {
+                        group: regen(gens@, entry.panels@[j].group),
+                        ..entry.panels@[j]
+                    }),
+            decreases entry.panels@.len() - i,
+        {
+            let e = entry.panels.as_slice()[i];
+            panels.push(
+                PanelEntry {
+                    id: e.id,
+                    facts: e.facts,
+                    opened_by: e.opened_by,
+                    group: regen_id(&gens, e.group),
+                },
+            );
+            i += 1;
+        }
+        let mut links: Vec<Link> = Vec::new();
+        let mut k: usize = 0;
+        while k < entry.links.len()
+            invariant
+                k <= entry.links@.len(),
+                links@.len() == k,
+                forall|j: int|
+                    0 <= j < k ==> #[trigger] links@[j] == rename_link(
+                        entry.links@[j],
+                        regen_fn(gens@),
+                    ),
+            decreases entry.links@.len() - k,
+        {
+            let l = match entry.links.as_slice()[k] {
+                Link::Target { from, to } => Link::Target { from, to: regen_id(&gens, to) },
+                Link::Filter { from, to } => Link::Filter { from, to },
+            };
+            links.push(l);
+            k += 1;
+        }
+        let a = Arena {
+            slots,
+            free,
+            centre: regen_id(&gens, entry.centre),
+            left: Dock {
+                root: regen_opt(&gens, entry.left.root),
+                size: entry.left.size,
+                visibility: entry.left.visibility,
+            },
+            right: Dock {
+                root: regen_opt(&gens, entry.right.root),
+                size: entry.right.size,
+                visibility: entry.right.visibility,
+            },
+            bottom: Dock {
+                root: regen_opt(&gens, entry.bottom.root),
+                size: entry.bottom.size,
+                visibility: entry.bottom.visibility,
+            },
+            panels,
+            links,
+            focus: regen_id(&gens, entry.focus),
+            zoomed: regen_opt(&gens, entry.zoomed),
+            mru: regen_ids(&gens, &entry.mru),
+        };
+        proof {
+            assert(restored_from(*entry, a, gens@));
+            assert forall|k: int| 0 <= k < a.free@.len() implies (#[trigger] a.free@[k] as int)
+                < a.slots@.len() && a.slots@[a.free@[k] as int].node is None by {
+                let j = a.free@[k];
+                assert(a.free@.contains(j));
+                assert(gen_ok(*self, *entry, j as int, gens@[j as int], frees@[j as int]));
+                let s = a.slots@[j as int];
+            }
+            lemma_restore_model(*entry, a, gens@);
+            lemma_restore_aged(*self, *entry, a, gens@, frees@);
+            let f = regen_fn(gens@);
+            let inv = ungen_fn(entry.slots@);
+            lemma_rename_wf(entry@, f, inv);
+            assert(renames(entry@, f, inv) && a@ == rename(entry@, f, inv));
+        }
+        Ok(a)
+    }
+}
+
+/// The restored arena's fields are the entry's under the new IDs.
+spec fn restored_from(entry: Arena, a: Arena, gens: Seq<u32>) -> bool {
+    &&& entry.slots@.len() <= gens.len()
+    &&& a.slots@.len() == gens.len()
+    &&& forall|i: int|
+        0 <= i < gens.len() ==> {
+            let s = #[trigger] a.slots@[i];
+            let e_live = i < entry.slots@.len() && entry.slots@[i].node is Some;
+            &&& s.generation == gens[i]
+            &&& (s.node is Some <==> e_live)
+            &&& (e_live ==> node_view(s.node.unwrap()) == rename_node(
+                node_view(entry.slots@[i].node.unwrap()),
+                regen_fn(gens),
+            ))
+        }
+    &&& a.centre == regen(gens, entry.centre)
+    &&& a.left == (Dock {
+        root: match entry.left.root {
+            Some(x) => Some(regen(gens, x)),
+            None => None,
+        },
+        ..entry.left
+    })
+    &&& a.right == (Dock {
+        root: match entry.right.root {
+            Some(x) => Some(regen(gens, x)),
+            None => None,
+        },
+        ..entry.right
+    })
+    &&& a.bottom == (Dock {
+        root: match entry.bottom.root {
+            Some(x) => Some(regen(gens, x)),
+            None => None,
+        },
+        ..entry.bottom
+    })
+    &&& a.panels@.len() == entry.panels@.len()
+    &&& forall|j: int|
+        0 <= j < a.panels@.len() ==> #[trigger] a.panels@[j] == (PanelEntry {
+            group: regen(gens, entry.panels@[j].group),
+            ..entry.panels@[j]
+        })
+    &&& a.links@.len() == entry.links@.len()
+    &&& forall|j: int|
+        0 <= j < a.links@.len() ==> #[trigger] a.links@[j] == rename_link(
+            entry.links@[j],
+            regen_fn(gens),
+        )
+    &&& a.focus == regen(gens, entry.focus)
+    &&& a.zoomed == (match entry.zoomed {
+        Some(x) => Some(regen(gens, x)),
+        None => None,
+    })
+    &&& a.mru@.len() == entry.mru@.len()
+    &&& forall|j: int| 0 <= j < a.mru@.len() ==> #[trigger] a.mru@[j] == regen(gens, entry.mru@[j])
+}
+
+/// LT-36: the restored arena represents the entry's arrangement, renamed.
+proof fn lemma_restore_model(entry: Arena, a: Arena, gens: Seq<u32>)
+    requires
+        entry.repr_ok(),
+        entry@.wf(),
+        restored_from(entry, a, gens),
+    ensures
+        ids_distinct(a.panels@),
+        renames(entry@, regen_fn(gens), ungen_fn(entry.slots@)),
+        a@ == rename(entry@, regen_fn(gens), ungen_fn(entry.slots@)),
+{
+    let e = entry@;
+    let f = regen_fn(gens);
+    let inv = ungen_fn(entry.slots@);
+    let want = rename(e, f, inv);
+    assert forall|n: NodeId| #[trigger] e.nodes.contains_key(n) implies inv(f(n)) == n by {}
+    // The trees.
+    assert forall|k: NodeId| a@.nodes.contains_key(k) <==> want.nodes.contains_key(k) by {
+        if a@.nodes.contains_key(k) {
+            let s = a.slots@[k.index as int];
+        }
+    }
+    assert forall|k: NodeId| a@.nodes.contains_key(k) implies a@.nodes[k] == want.nodes[k] by {
+        let s = a.slots@[k.index as int];
+    }
+    assert(a@.nodes =~= want.nodes);
+    assert(a@.roots =~= want.roots);
+    assert(a@.dock_size =~= want.dock_size);
+    assert(a@.dock_visibility =~= want.dock_visibility);
+    // The panel records.
+    assert forall|x: int, y: int|
+        0 <= x < a.panels@.len() && 0 <= y < a.panels@.len() && x != y implies (
+    #[trigger] a.panels@[x]).id != (#[trigger] a.panels@[y]).id by {
+        assert(entry.panels@[x].id != entry.panels@[y].id);
+    }
+    assert forall|p: PanelId| has_entry(a.panels@, p) <==> has_entry(entry.panels@, p) by {
+        if has_entry(a.panels@, p) {
+            let j = choose|j: int| 0 <= j < a.panels@.len() && (#[trigger] a.panels@[j]).id == p;
+            assert(entry.panels@[j].id == p);
+        }
+        if has_entry(entry.panels@, p) {
+            let j = choose|j: int|
+                0 <= j < entry.panels@.len() && (#[trigger] entry.panels@[j]).id == p;
+            assert(a.panels@[j].id == p);
+        }
+    }
+    assert forall|p: PanelId| has_entry(a.panels@, p) implies info_view(a.panels@)[p]
+        == want.info[p] by {
+        let j = choose|j: int| 0 <= j < a.panels@.len() && (#[trigger] a.panels@[j]).id == p;
+        lemma_entry_index(a.panels@, j);
+        assert(entry.panels@[j].id == p);
+        lemma_entry_index(entry.panels@, j);
+    }
+    assert(a@.info =~= want.info);
+    // The links.
+    super::repair::lemma_links_ok(e);
+    assert forall|l: Link| a@.links.contains(l) <==> want.links.contains(l) by {
+        if a.links@.contains(l) {
+            let j = choose|j: int| 0 <= j < a.links@.len() && a.links@[j] == l;
+            let l0 = entry.links@[j];
+            assert(entry.links@.contains(l0));
+            assert(e.links.contains(l0));
+            assert(e.link_ok(l0));
+            assert(a.links@[j] == rename_link(l0, f));
+            match l0 {
+                Link::Target { from, to } => {
+                    assert(e.nodes.contains_key(to));
+                    assert(inv(f(to)) == to);
+                },
+                Link::Filter { .. } => {},
+            }
+            assert(rename_link(l, inv) == l0);
+        }
+        if want.links.contains(l) {
+            let l0 = rename_link(l, inv);
+            assert(entry.links@.contains(l0));
+            let j = choose|j: int| 0 <= j < entry.links@.len() && entry.links@[j] == l0;
+            assert(a.links@[j] == rename_link(entry.links@[j], f));
+            assert(a.links@[j] == l);
+        }
+    }
+    assert(a@.links =~= want.links);
+    assert(a@.mru =~= want.mru);
+}
+
+/// LT-10, LT-36: the restored arena comes after `now`: every ID that was
+/// dead in `now` is dead in it, every node of `now` is dead in it, and no
+/// restored node has an ID that was live or dead in `now`.
+proof fn lemma_restore_aged(now: Arena, entry: Arena, a: Arena, gens: Seq<u32>, frees: Seq<bool>)
+    requires
+        now.repr_ok(),
+        gens.len() == frees.len(),
+        gens.len() >= now.slots@.len(),
+        gens.len() >= entry.slots@.len(),
+        forall|i: int| 0 <= i < gens.len() ==> gen_ok(now, entry, i, #[trigger] gens[i], frees[i]),
+        restored_from(entry, a, gens),
+        forall|j: u32| a.free@.contains(j) <==> (j as int) < gens.len() && frees[j as int],
+    ensures
+        a.aged(now),
+        forall|n: NodeId| #[trigger]
+            a@.nodes.contains_key(n) ==> !now@.nodes.contains_key(n) && !now.dead().contains(n),
+        forall|n: NodeId| #[trigger] now@.nodes.contains_key(n) ==> a.dead().contains(n),
+{
+    assert forall|x: NodeId| #[trigger] now.dead().contains(x) implies a.dead().contains(x) by {
+        let i = x.index as int;
+        assert(gen_ok(now, entry, i, gens[i], frees[i]));
+        let s = a.slots@[i];
+        assert(a.free@.contains(x.index) <==> frees[i]);
+    }
+    assert forall|x: NodeId| #[trigger] now@.nodes.contains_key(x) implies a.dead().contains(x) by {
+        let i = x.index as int;
+        assert(gen_ok(now, entry, i, gens[i], frees[i]));
+        let s = a.slots@[i];
+        assert(a.free@.contains(x.index) <==> frees[i]);
+        assert(!now.free@.contains(x.index)) by {
+            if now.free@.contains(x.index) {
+                let k = choose|k: int| 0 <= k < now.free@.len() && now.free@[k] == x.index;
+                assert(now.slots@[now.free@[k] as int].node is None);
+            }
+        }
+    }
+    assert forall|k: NodeId| #[trigger] a@.nodes.contains_key(k) implies !now@.nodes.contains_key(k)
+        && !now.dead().contains(k) by {
+        let i = k.index as int;
+        let s = a.slots@[i];
+        assert(gen_ok(now, entry, i, gens[i], frees[i]));
+    }
+}
+
+} // verus!
+verus! {
+
+/// LT-12: the slot at arena index `k` holds what description `d` says of
+/// the node there.
+spec fn slot_ok(s: Slot, d: LayoutSpec, k: int) -> bool {
+    s.generation == 0 && s.node is Some && node_view(s.node.unwrap()) == desc_node(d, k)
+}
+
+/// LT-12: every slot so far holds what the description says.
+spec fn slots_ok(slots: Seq<Slot>, d: LayoutSpec) -> bool {
+    forall|k: int| 0 <= k < slots.len() ==> slot_ok(#[trigger] slots[k], d, k)
+}
+
+/// LT-12: the entry at index `k` of the panel table is what description `d`
+/// says of the panel there.
+spec fn entry_ok(e: PanelEntry, d: LayoutSpec, k: int) -> bool {
+    e.id == panel_id(k) && entry_view(e) == desc_panel(d, k)
+}
+
+/// LT-12: every entry so far is what the description says.
+spec fn entries_ok(panels: Seq<PanelEntry>, d: LayoutSpec) -> bool {
+    forall|k: int| 0 <= k < panels.len() ==> entry_ok(#[trigger] panels[k], d, k)
+}
+
+/// The description of region `r`.
+fn region_ref(d: &LayoutDesc, r: Region) -> (x: &RegionDesc)
+    ensures
+        x@ == region_desc(d@, r),
+{
+    match r {
+        Region::Centre => &d.centre,
+        Region::Left => &d.left,
+        Region::Right => &d.right,
+        Region::Bottom => &d.bottom,
+    }
+}
+
+/// Whether the tables are small enough to number.
+fn sizes_fit(d: &LayoutDesc) -> (r: bool)
+    ensures
+        r == sizes_ok(d@),
+{
+    let nodes = d.centre.nodes.len() as u128 + d.left.nodes.len() as u128
+        + d.right.nodes.len() as u128 + d.bottom.nodes.len() as u128;
+    let panels = d.centre.panels.len() as u128 + d.left.panels.len() as u128
+        + d.right.panels.len() as u128 + d.bottom.panels.len() as u128;
+    nodes <= 0xFFFF_FFFF && panels < 0xFFFF_FFFF_FFFF_FFFF
+}
+
+/// The arena index of the first node of region `r`.
+fn node_base_of(d: &LayoutDesc, r: Region) -> (b: usize)
+    requires
+        sizes_ok(d@),
+    ensures
+        b == node_base(d@, r),
+{
+    match r {
+        Region::Centre => 0,
+        Region::Left => d.centre.nodes.len(),
+        Region::Right => d.centre.nodes.len() + d.left.nodes.len(),
+        Region::Bottom => d.centre.nodes.len() + d.left.nodes.len() + d.right.nodes.len(),
+    }
+}
+
+/// The index, among all panels, of the first panel of region `r`.
+fn panel_base_of(d: &LayoutDesc, r: Region) -> (b: u64)
+    requires
+        sizes_ok(d@),
+    ensures
+        b == panel_base(d@, r),
+{
+    match r {
+        Region::Centre => 0,
+        Region::Left => d.centre.panels.len() as u64,
+        Region::Right => d.centre.panels.len() as u64 + d.left.panels.len() as u64,
+        Region::Bottom => d.centre.panels.len() as u64 + d.left.panels.len() as u64
+            + d.right.panels.len() as u64,
+    }
+}
+
+/// The ID of the node at arena index `k` of a loaded workspace.
+fn node_at(k: usize) -> (r: NodeId)
+    requires
+        k <= u32::MAX,
+    ensures
+        r == node_id(k as int),
+{
+    match u32::try_from(k) {
+        Ok(index) => NodeId { index, generation: 0 },
+        Err(_) => NodeId { index: 0, generation: 0 },
+    }
+}
+
+/// The ID of the panel at index `k` of a loaded workspace.
+fn panel_at(k: u64) -> (r: PanelId)
+    ensures
+        r == panel_id(k as int),
+{
+    PanelId { raw: k }
+}
+
+/// The ID a node reference means, when it is in range.
+fn node_ref(d: &LayoutDesc, n: NodeRef) -> (r: Option<NodeId>)
+    requires
+        sizes_ok(d@),
+    ensures
+        r is Some <==> node_ref_ok(d@, n),
+        r matches Some(id) ==> id == node_of(d@, n),
+{
+    if n.index < region_ref(d, n.region).nodes.len() {
+        Some(node_at(node_base_of(d, n.region) + n.index))
+    } else {
+        None
+    }
+}
+
+/// The ID a panel reference means, when it is in range.
+pub(crate) fn panel_ref(d: &LayoutDesc, p: PanelRef) -> (r: Option<PanelId>)
+    requires
+        sizes_ok(d@),
+    ensures
+        r is Some <==> panel_ref_ok(d@, p),
+        r matches Some(id) ==> id == panel_of(d@, p),
+{
+    if p.index < region_ref(d, p.region).panels.len() {
+        Some(panel_at(panel_base_of(d, p.region) + p.index as u64))
+    } else {
+        None
+    }
+}
+
+/// The parent a node's description names, when it is in range.
+#[expect(
+    clippy::option_option,
+    reason = "the outer option says whether the index is in range, the inner whether one is given"
+)]
+fn parent_from(parent: Option<usize>, nb: usize, nodes: usize) -> (r: Option<Option<NodeId>>)
+    requires
+        nb + nodes <= u32::MAX,
+    ensures
+        r is Some <==> (parent is Some ==> parent.unwrap() < nodes),
+        r matches Some(up) ==> up == parent_of(parent, nb as int),
+{
+    match parent {
+        Some(p) => if p < nodes {
+            Some(Some(node_at(nb + p)))
+        } else {
+            None
+        },
+        None => Some(None),
+    }
+}
+
+/// The children a split's description names, when they are in range.
+fn children_from(children: &Vec<usize>, nb: usize, nodes: usize) -> (r: Option<Vec<NodeId>>)
+    requires
+        nb + nodes <= u32::MAX,
+    ensures
+        r is Some <==> forall|j: int| 0 <= j < children@.len() ==> #[trigger] children@[j] < nodes,
+        r matches Some(v) ==> v@ == Seq::new(children@.len(), |j: int| node_id(nb + children@[j])),
+{
+    let mut ids: Vec<NodeId> = Vec::new();
+    let mut j: usize = 0;
+    while j < children.len()
+        invariant
+            j <= children@.len(),
+            nb + nodes <= u32::MAX,
+            ids@.len() == j,
+            forall|x: int| 0 <= x < j ==> #[trigger] children@[x] < nodes,
+            forall|x: int| 0 <= x < j ==> #[trigger] ids@[x] == node_id(nb + children@[x]),
+        decreases children@.len() - j,
+    {
+        let c = get(children, j);
+        if c >= nodes {
+            proof {
+                assert(!(children@[j as int] < nodes));
+            }
+            return None;
+        }
+        ids.push(node_at(nb + c));
+        j += 1;
+    }
+    proof {
+        assert(ids@ =~= Seq::new(children@.len(), |j: int| node_id(nb + children@[j])));
+    }
+    Some(ids)
+}
+
+/// The tabs a group's description names, when they are in range.
+fn tabs_from(tabs: &Vec<usize>, pb: u64, panels: usize) -> (r: Option<Vec<PanelId>>)
+    requires
+        pb + panels < u64::MAX,
+    ensures
+        r is Some <==> forall|j: int| 0 <= j < tabs@.len() ==> #[trigger] tabs@[j] < panels,
+        r matches Some(v) ==> v@ == Seq::new(tabs@.len(), |j: int| panel_id(pb + tabs@[j])),
+{
+    let mut ids: Vec<PanelId> = Vec::new();
+    let mut j: usize = 0;
+    while j < tabs.len()
+        invariant
+            j <= tabs@.len(),
+            pb + panels < u64::MAX,
+            ids@.len() == j,
+            forall|x: int| 0 <= x < j ==> #[trigger] tabs@[x] < panels,
+            forall|x: int| 0 <= x < j ==> #[trigger] ids@[x] == panel_id(pb + tabs@[x]),
+        decreases tabs@.len() - j,
+    {
+        let c = get(tabs, j);
+        if c >= panels {
+            proof {
+                assert(!(tabs@[j as int] < panels));
+            }
+            return None;
+        }
+        ids.push(panel_at(pb + c as u64));
+        j += 1;
+    }
+    proof {
+        assert(ids@ =~= Seq::new(tabs@.len(), |j: int| panel_id(pb + tabs@[j])));
+    }
+    Some(ids)
+}
+
+/// The node a description's node means, when its indices are in range.
+#[expect(clippy::question_mark, reason = "Verus's API-safety check rejects the `?` operator")]
+fn node_from(n: &NodeDesc, r: Region, nb: usize, pb: u64, nodes: usize, panels: usize) -> (out:
+    Option<Node>)
+    requires
+        nb + nodes <= u32::MAX,
+        pb + panels < u64::MAX,
+    ensures
+        out is Some <==> node_refs_ok(n@, nodes as int, panels as int),
+        out matches Some(x) ==> node_view(x) == node_model(n@, r, nb as int, pb as int),
+{
+    match n {
+        NodeDesc::Split { parent, depth, axis, children, weights } => {
+            let Some(up) = parent_from(*parent, nb, nodes) else {
+                return None;
+            };
+            let Some(ids) = children_from(children, nb, nodes) else {
+                return None;
+            };
+            Some(
+                Node {
+                    parent: up,
+                    region: r,
+                    depth: *depth,
+                    kind: Kind::Split { axis: *axis, children: ids, weights: vec_copy(weights) },
+                },
+            )
+        },
+        NodeDesc::Tabs { parent, depth, panels: tabs, active, collapsed } => {
+            let Some(up) = parent_from(*parent, nb, nodes) else {
+                return None;
+            };
+            let Some(ids) = tabs_from(tabs, pb, panels) else {
+                return None;
+            };
+            Some(
+                Node {
+                    parent: up,
+                    region: r,
+                    depth: *depth,
+                    kind: Kind::TabGroup { panels: ids, active: *active, collapsed: *collapsed },
+                },
+            )
+        },
+    }
+}
+
+/// Appends the nodes of region `r` to the slots, when their indices are in
+/// range.
+fn push_nodes(slots: &mut Vec<Slot>, d: &LayoutDesc, r: Region) -> (ok: bool)
+    requires
+        sizes_ok(d@),
+        old(slots)@.len() == node_base(d@, r),
+        slots_ok(old(slots)@, d@),
+    ensures
+        ok == nodes_refs_ok(d@, r),
+        ok ==> final(slots)@.len() == node_base(d@, r) + region_desc(d@, r).nodes.len() && slots_ok(
+            final(slots)@,
+            d@,
+        ),
+{
+    let reg = region_ref(d, r);
+    let nb = node_base_of(d, r);
+    let pb = panel_base_of(d, r);
+    let nodes = reg.nodes.len();
+    let panels = reg.panels.len();
+    let mut i: usize = 0;
+    while i < nodes
+        invariant
+            i <= nodes,
+            sizes_ok(d@),
+            reg@ == region_desc(d@, r),
+            nb == node_base(d@, r),
+            pb == panel_base(d@, r),
+            nodes == reg.nodes@.len(),
+            panels == reg.panels@.len(),
+            slots@.len() == nb + i,
+            slots_ok(slots@, d@),
+            forall|j: int|
+                0 <= j < i ==> node_refs_ok(#[trigger] reg@.nodes[j], nodes as int, panels as int),
+        decreases nodes - i,
+    {
+        let Some(node) = node_from(&reg.nodes.as_slice()[i], r, nb, pb, nodes, panels) else {
+            proof {
+                assert(!node_refs_ok(reg@.nodes[i as int], nodes as int, panels as int));
+            }
+            return false;
+        };
+        let ghost before = slots@;
+        slots.push(Slot { generation: 0, node: Some(node) });
+        proof {
+            assert(node_region(d@, nb + i) == r);
+            assert forall|k: int| 0 <= k < slots@.len() implies slot_ok(
+                #[trigger] slots@[k],
+                d@,
+                k,
+            ) by {
+                if k < before.len() {
+                    assert(slots@[k] == before[k]);
+                }
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Appends the panels of region `r` to the panel table, when their indices
+/// are in range.
+fn push_panels(table: &mut Vec<PanelEntry>, d: &LayoutDesc, r: Region) -> (ok: bool)
+    requires
+        sizes_ok(d@),
+        old(table)@.len() == panel_base(d@, r),
+        entries_ok(old(table)@, d@),
+    ensures
+        ok == panels_refs_ok(d@, r),
+        ok ==> final(table)@.len() == panel_base(d@, r) + region_desc(d@, r).panels.len()
+            && entries_ok(final(table)@, d@),
+{
+    let reg = region_ref(d, r);
+    let nb = node_base_of(d, r);
+    let pb = panel_base_of(d, r);
+    let nodes = reg.nodes.len();
+    let panels = reg.panels.len();
+    let mut i: usize = 0;
+    while i < panels
+        invariant
+            i <= panels,
+            sizes_ok(d@),
+            reg@ == region_desc(d@, r),
+            nb == node_base(d@, r),
+            pb == panel_base(d@, r),
+            nodes == reg.nodes@.len(),
+            panels == reg.panels@.len(),
+            table@.len() == pb + i,
+            entries_ok(table@, d@),
+            forall|j: int|
+                0 <= j < i ==> panel_refs_ok(d@, #[trigger] reg@.panels[j], nodes as int),
+        decreases panels - i,
+    {
+        let desc = &reg.panels.as_slice()[i];
+        if desc.group >= nodes {
+            proof {
+                assert(!panel_refs_ok(d@, reg@.panels[i as int], nodes as int));
+            }
+            return false;
+        }
+        let opened_by = match desc.thread_of {
+            Some(t) => {
+                let Some(of) = panel_ref(d, t) else {
+                    proof {
+                        assert(!panel_refs_ok(d@, reg@.panels[i as int], nodes as int));
+                    }
+                    return false;
+                };
+                Some((of, OpenedAs::Thread))
+            },
+            None => None,
+        };
+        let entry = PanelEntry {
+            id: panel_at(pb + i as u64),
+            facts: desc.facts,
+            opened_by,
+            group: node_at(nb + desc.group),
+        };
+        let ghost before = table@;
+        table.push(entry);
+        proof {
+            assert(panel_region_of(d@, pb + i) == r);
+            assert forall|k: int| 0 <= k < table@.len() implies entry_ok(
+                #[trigger] table@[k],
+                d@,
+                k,
+            ) by {
+                if k < before.len() {
+                    assert(table@[k] == before[k]);
+                }
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The links a description gives, when their indices are in range.
+fn links_from(d: &LayoutDesc) -> (r: Option<Vec<Link>>)
+    requires
+        sizes_ok(d@),
+    ensures
+        r is Some <==> links_refs_ok(d@),
+        r matches Some(v) ==> v@.len() == d@.links.len() && forall|i: int|
+            0 <= i < v@.len() ==> #[trigger] v@[i] == link_of(d@, d@.links[i]),
+{
+    let mut out: Vec<Link> = Vec::new();
+    let mut i: usize = 0;
+    while i < d.links.len()
+        invariant
+            i <= d@.links.len(),
+            sizes_ok(d@),
+            out@.len() == i,
+            forall|j: int| 0 <= j < i ==> link_refs_ok(d@, #[trigger] d@.links[j]),
+            forall|j: int| 0 <= j < i ==> #[trigger] out@[j] == link_of(d@, d@.links[j]),
+        decreases d@.links.len() - i,
+    {
+        let link = match get(&d.links, i) {
+            LinkDesc::Target { from, to } => {
+                let Some(f) = panel_ref(d, from) else {
+                    proof {
+                        assert(!link_refs_ok(d@, d@.links[i as int]));
+                    }
+                    return None;
+                };
+                let Some(t) = node_ref(d, to) else {
+                    proof {
+                        assert(!link_refs_ok(d@, d@.links[i as int]));
+                    }
+                    return None;
+                };
+                Link::Target { from: f, to: t }
+            },
+            LinkDesc::Filter { from, to } => {
+                let Some(f) = panel_ref(d, from) else {
+                    proof {
+                        assert(!link_refs_ok(d@, d@.links[i as int]));
+                    }
+                    return None;
+                };
+                let Some(t) = panel_ref(d, to) else {
+                    proof {
+                        assert(!link_refs_ok(d@, d@.links[i as int]));
+                    }
+                    return None;
+                };
+                Link::Filter { from: f, to: t }
+            },
+        };
+        out.push(link);
+        i += 1;
+    }
+    Some(out)
+}
+
+/// The focus history a description gives, when its indices are in range:
+/// its own, or the focused group alone.
+fn mru_from(d: &LayoutDesc, focus: NodeId) -> (r: Option<Vec<NodeId>>)
+    requires
+        sizes_ok(d@),
+        focus == node_of(d@, d.focus),
+    ensures
+        r is Some <==> mru_refs_ok(d@),
+        r matches Some(v) ==> v@ == mru_of(d@),
+{
+    match &d.mru {
+        None => {
+            let v = one(focus);
+            proof {
+                assert(v@ =~= seq![focus]);
+            }
+            Some(v)
+        },
+        Some(given) => {
+            let mut out: Vec<NodeId> = Vec::new();
+            let mut i: usize = 0;
+            while i < given.len()
+                invariant
+                    i <= given@.len(),
+                    sizes_ok(d@),
+                    d.mru == Some(*given),
+                    out@.len() == i,
+                    forall|j: int| 0 <= j < i ==> node_ref_ok(d@, #[trigger] given@[j]),
+                    forall|j: int| 0 <= j < i ==> #[trigger] out@[j] == node_of(d@, given@[j]),
+                decreases given@.len() - i,
+            {
+                let Some(n) = node_ref(d, get(given, i)) else {
+                    proof {
+                        assert(d@.mru.unwrap()[i as int] == given@[i as int]);
+                        assert(!node_ref_ok(d@, d@.mru.unwrap()[i as int]));
+                    }
+                    return None;
+                };
+                out.push(n);
+                i += 1;
+            }
+            proof {
+                assert(out@ =~= Seq::new(given@.len(), |i: int| node_of(d@, given@[i])));
+            }
+            Some(out)
+        },
+    }
+}
+
+/// The root a description gives region `r`: nothing when it gives none,
+/// and no answer when its index is out of range.
+#[expect(
+    clippy::option_option,
+    reason = "the outer option says whether the index is in range, the inner whether one is given"
+)]
+fn root_from(d: &LayoutDesc, r: Region) -> (res: Option<Option<NodeId>>)
+    requires
+        sizes_ok(d@),
+    ensures
+        res is Some <==> root_ref_ok(d@, r),
+        res matches Some(root) ==> root == match region_desc(d@, r).root {
+            Some(_) => Some(desc_root(d@, r)),
+            None => None,
+        },
+{
+    let x = region_ref(d, r);
+    match x.root {
+        Some(i) => if i < x.nodes.len() {
+            Some(Some(node_at(node_base_of(d, r) + i)))
+        } else {
+            None
+        },
+        None => Some(None),
+    }
+}
+
+impl Arena {
+    /// LT-12: the arena of the arrangement a description means, when every
+    /// index of the description is in range. Whether that arrangement is
+    /// well formed is `check_wf`'s to say.
+    #[expect(clippy::question_mark, reason = "Verus's API-safety check rejects the `?` operator")]
+    pub(crate) fn from_desc(d: &LayoutDesc) -> (r: Option<Arena>)
+        ensures
+            r is Some <==> refs_ok(d@),
+            r matches Some(a) ==> a.repr_ok() && a@ == described(d@),
+    {
+        if !sizes_fit(d) {
+            return None;
+        }
+        let mut slots: Vec<Slot> = Vec::new();
+        if !push_nodes(&mut slots, d, Region::Centre) {
+            return None;
+        }
+        if !push_nodes(&mut slots, d, Region::Left) {
+            return None;
+        }
+        if !push_nodes(&mut slots, d, Region::Right) {
+            return None;
+        }
+        if !push_nodes(&mut slots, d, Region::Bottom) {
+            return None;
+        }
+        let mut panels: Vec<PanelEntry> = Vec::new();
+        if !push_panels(&mut panels, d, Region::Centre) {
+            return None;
+        }
+        if !push_panels(&mut panels, d, Region::Left) {
+            return None;
+        }
+        if !push_panels(&mut panels, d, Region::Right) {
+            return None;
+        }
+        if !push_panels(&mut panels, d, Region::Bottom) {
+            return None;
+        }
+        let Some(Some(centre)) = root_from(d, Region::Centre) else {
+            return None;
+        };
+        let Some(left) = root_from(d, Region::Left) else {
+            return None;
+        };
+        let Some(right) = root_from(d, Region::Right) else {
+            return None;
+        };
+        let Some(bottom) = root_from(d, Region::Bottom) else {
+            return None;
+        };
+        let Some(links) = links_from(d) else {
+            return None;
+        };
+        let Some(focus) = node_ref(d, d.focus) else {
+            return None;
+        };
+        let Some(mru) = mru_from(d, focus) else {
+            return None;
+        };
+        let a = Arena {
+            slots,
+            free: Vec::new(),
+            centre,
+            left: Dock { root: left, size: d.left.size, visibility: d.left.visibility },
+            right: Dock { root: right, size: d.right.size, visibility: d.right.visibility },
+            bottom: Dock { root: bottom, size: d.bottom.size, visibility: d.bottom.visibility },
+            panels,
+            links,
+            focus,
+            zoomed: None,
+            mru,
+        };
+        proof {
+            lemma_from_desc(a, d@);
+        }
+        Some(a)
+    }
+}
+
+/// LT-12: an arena whose parts are what a description says is the arena of
+/// the arrangement the description means.
+proof fn lemma_from_desc(a: Arena, d: LayoutSpec)
+    requires
+        refs_ok(d),
+        a.slots@.len() == node_count(d),
+        slots_ok(a.slots@, d),
+        a.free@.len() == 0,
+        a.panels@.len() == panel_count(d),
+        entries_ok(a.panels@, d),
+        a.centre == desc_root(d, Region::Centre),
+        a.left.root == (match d.left.root {
+            Some(_) => Some(desc_root(d, Region::Left)),
+            None => None,
+        }),
+        a.right.root == (match d.right.root {
+            Some(_) => Some(desc_root(d, Region::Right)),
+            None => None,
+        }),
+        a.bottom.root == (match d.bottom.root {
+            Some(_) => Some(desc_root(d, Region::Bottom)),
+            None => None,
+        }),
+        a.left.size == d.left.size,
+        a.right.size == d.right.size,
+        a.bottom.size == d.bottom.size,
+        a.left.visibility == d.left.visibility,
+        a.right.visibility == d.right.visibility,
+        a.bottom.visibility == d.bottom.visibility,
+        a.links@.len() == d.links.len(),
+        forall|i: int| 0 <= i < a.links@.len() ==> #[trigger] a.links@[i] == link_of(d, d.links[i]),
+        a.focus == node_of(d, d.focus),
+        a.zoomed is None,
+        a.mru@ == mru_of(d),
+    ensures
+        a.repr_ok(),
+        a@ == described(d),
+{
+    let m = described(d);
+    assert(ids_distinct(a.panels@)) by {
+        assert forall|i: int, j: int|
+            0 <= i < a.panels@.len() && 0 <= j < a.panels@.len() && i != j implies (
+        #[trigger] a.panels@[i]).id != (#[trigger] a.panels@[j]).id by {
+            assert(entry_ok(a.panels@[i], d, i));
+            assert(entry_ok(a.panels@[j], d, j));
+        }
+    }
+    assert(a@.nodes =~= m.nodes) by {
+        assert forall|id: NodeId| a@.nodes.contains_key(id) <==> m.nodes.contains_key(id) by {
+            if (id.index as int) < a.slots@.len() {
+                assert(slot_ok(a.slots@[id.index as int], d, id.index as int));
+            }
+        }
+        assert forall|id: NodeId| a@.nodes.contains_key(id) implies a@.nodes[id] == m.nodes[id] by {
+            assert(slot_ok(a.slots@[id.index as int], d, id.index as int));
+        }
+    }
+    assert(a@.roots =~= m.roots);
+    assert(a@.dock_size =~= m.dock_size);
+    assert(a@.dock_visibility =~= m.dock_visibility);
+    assert(a@.info =~= m.info) by {
+        assert forall|p: PanelId| a@.info.contains_key(p) <==> m.info.contains_key(p) by {
+            if has_entry(a.panels@, p) {
+                let i = choose|i: int|
+                    0 <= i < a.panels@.len() && (#[trigger] a.panels@[i]).id == p;
+                assert(entry_ok(a.panels@[i], d, i));
+            }
+            if (p.raw as int) < panel_count(d) {
+                assert(entry_ok(a.panels@[p.raw as int], d, p.raw as int));
+                assert(a.panels@[p.raw as int].id == p);
+            }
+        }
+        assert forall|p: PanelId| a@.info.contains_key(p) implies a@.info[p] == m.info[p] by {
+            let k = p.raw as int;
+            assert(entry_ok(a.panels@[k], d, k));
+            lemma_entry_index(a.panels@, k);
+        }
+    }
+    assert(a@.links =~= m.links) by {
+        assert forall|l: Link| a@.links.contains(l) <==> m.links.contains(l) by {
+            if a.links@.contains(l) {
+                let i = choose|i: int| 0 <= i < a.links@.len() && a.links@[i] == l;
+                assert(link_of(d, d.links[i]) == l);
+            }
+            if desc_has_link(d, l) {
+                let i = choose|i: int|
+                    0 <= i < d.links.len() && link_of(d, #[trigger] d.links[i]) == l;
+                assert(a.links@[i] == l);
+            }
+        }
+    }
 }
 
 } // verus!
