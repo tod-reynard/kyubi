@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Context, IntoElement, KeyBinding, ParentElement, Render, Role, SharedString, Styled,
-    Subscription, Task, Window, div, prelude::*, px,
+    Subscription, Task, Window, div, prelude::*, px, relative,
 };
 use kyubi_core::keys::{EntryLabel, KeyGroup, PendingBinding, WhichKeyEntry};
 
@@ -194,11 +194,16 @@ impl Render for WhichKey {
             .aria_label("Pending keys")
             .absolute()
             .bottom(px(28.))
+            .left(px(12.))
             .right(px(12.))
+            .max_h(relative(0.6))
             .flex()
             .flex_col()
+            .flex_wrap()
+            .content_start()
             .p_2()
-            .gap_0p5()
+            .gap_x_6()
+            .gap_y_0p5()
             .bg(t.overlay)
             .border_1()
             .border_color(t.border)

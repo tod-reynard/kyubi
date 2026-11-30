@@ -280,8 +280,11 @@ fn launch(
     // Relaunch: stop the instance already running on this root.
     let replaced = discover(root).ok().map(|d| {
         let pid = d.pid;
-        let _ignored = request(&d, &Request::Shutdown);
-        wait_gone(root, pid, Duration::from_secs(10));
+        // A stale file (its endpoint refuses the connection) has nothing to
+        // wait for; a live instance is asked to quit and given time to go.
+        if request_within(&d, &Request::Shutdown, Duration::from_secs(10)).is_ok() {
+            wait_gone(root, pid, Duration::from_secs(10));
+        }
         pid
     });
 
@@ -314,8 +317,21 @@ fn launch(
         "kyubi-{fixture}-{instance}{}",
         std::env::consts::EXE_SUFFIX
     ));
-    std::fs::copy(&exe, &shadow)
-        .map_err(|e| Failure::new(1, "Failed", format!("could not copy the binary: {e}")))?;
+    // Windows keeps a just-exited process's executable locked for a moment, so
+    // the copy over the replaced instance's shadow is retried for a few seconds.
+    let mut copied = std::fs::copy(&exe, &shadow);
+    for _ in 0..25 {
+        if copied.is_ok() {
+            break;
+        }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "kyubi-ctl is a blocking CLI process with no executor"
+        )]
+        std::thread::sleep(Duration::from_millis(200));
+        copied = std::fs::copy(&exe, &shadow);
+    }
+    copied.map_err(|e| Failure::new(1, "Failed", format!("could not copy the binary: {e}")))?;
 
     let stderr_path = root.join(DISCOVERY_DIR).join("launch-stderr.log");
     let stderr = std::fs::File::create(&stderr_path)
@@ -346,7 +362,8 @@ fn launch(
         }
         if let Ok(d) = discover(root)
             && d.pid == child.id()
-            && let Ok(Response::Hello { build_id, .. }) = request(&d, &hello(&d))
+            && let Ok(Response::Hello { build_id, .. }) =
+                request_within(&d, &hello(&d), Duration::from_secs(10))
         {
             return Ok(json!({
                 "pid": d.pid,
@@ -449,6 +466,28 @@ fn hello(d: &Discovery) -> Request {
     }
 }
 
+/// How long a request may take before `kyubi-ctl` gives up with `Timeout`,
+/// below the two-minute limit common in agent harnesses.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// [`request`] on a worker thread, so a silent endpoint ends in a JSON
+/// `Timeout` instead of a hung process. The thread is left behind on a
+/// timeout and dies with the process.
+fn request_within(d: &Discovery, req: &Request, within: Duration) -> Result<Response, Failure> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (d, req) = (d.clone(), req.clone());
+    std::thread::spawn(move || {
+        let _ignored = tx.send(request(&d, &req));
+    });
+    rx.recv_timeout(within).unwrap_or_else(|_| {
+        Err(Failure::new(
+            1,
+            "Timeout",
+            "the endpoint did not answer in time",
+        ))
+    })
+}
+
 /// One connection: `hello`, then the request, then its response.
 fn request(d: &Discovery, req: &Request) -> Result<Response, Failure> {
     let stream = connect(&d.endpoint)?;
@@ -521,7 +560,15 @@ fn connect(endpoint: &str) -> Result<Stream, Failure> {
 
 fn call(root: &Path, req: &Request) -> Result<Response, Failure> {
     let d = discover(root)?;
-    match request(&d, req)? {
+    let answer = request_within(&d, req, REQUEST_TIMEOUT).inspect_err(|f| {
+        if f.kind == "NoInstance" {
+            // The endpoint is gone but its file stayed (a crash skips the
+            // app's own clean-up): remove the stale file.
+            let _ignored =
+                std::fs::remove_file(root.join(DISCOVERY_DIR).join(format!("{}.json", d.pid)));
+        }
+    })?;
+    match answer {
         Response::Error { code, message } => Err(app_error(code, &message)),
         other => Ok(other),
     }

@@ -27,6 +27,10 @@ use crate::theme::Tokens;
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 
+/// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
+/// Weights and integer geometry).
+const RESIZE_STEP: u32 = 500;
+
 /// One window's workspace.
 pub struct Workspace {
     layout: Layout,
@@ -174,6 +178,12 @@ impl Workspace {
         self.edit(window, cx, |l| l.split(group, axis, Side::After, facts));
     }
 
+    /// One `RESIZE_STEP` (5 % of the parent) toward `dir` (LT-41).
+    fn resize_toward(&mut self, dir: Direction, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let g = self.layout.focus();
+        self.edit(window, cx, |l| l.resize_toward(g, dir, RESIZE_STEP));
+    }
+
     fn split_out(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         self.edit(window, cx, |l| l.split_out(panel, axis, Side::After));
@@ -202,7 +212,8 @@ impl Workspace {
             return;
         }
         let workspace = cx.entity().downgrade();
-        let palette = cx.new(|cx| Palette::new(workspace, window, cx));
+        let mode = self.mode;
+        let palette = cx.new(|cx| Palette::new(workspace, mode, window, cx));
         palette.update(cx, |p, cx| p.focus(window, cx));
         self.palette = Some(palette);
         cx.notify();
@@ -623,19 +634,48 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, a: &actions::ToggleDock, w, cx| {
                 let d = Self::dock(a.side);
-                let v = match this.layout.dock_visibility(d) {
-                    Visibility::Hidden => Visibility::Shown,
-                    Visibility::Shown | Visibility::AutoHide => Visibility::Hidden,
-                };
-                this.edit(w, cx, |l| l.set_dock_visibility(d, v));
+                this.edit(w, cx, |l| l.toggle_dock(d));
             }))
             .on_action(cx.listener(|this, a: &actions::ToggleDockAutoHide, w, cx| {
                 let d = Self::dock(a.side);
-                let v = match this.layout.dock_visibility(d) {
-                    Visibility::AutoHide => Visibility::Shown,
-                    Visibility::Shown | Visibility::Hidden => Visibility::AutoHide,
-                };
-                this.edit(w, cx, |l| l.set_dock_visibility(d, v));
+                this.edit(w, cx, |l| l.toggle_dock_auto_hide(d));
+            }))
+            .on_action(cx.listener(|this, _: &actions::Merge, w, cx| {
+                let g = this.layout.focus();
+                this.edit(w, cx, |l| l.merge_previous(g));
+            }))
+            .on_action(cx.listener(|this, _: &actions::FocusPreviousGroup, w, cx| {
+                this.edit(w, cx, Layout::focus_previous);
+            }))
+            .on_action(cx.listener(|this, _: &actions::FocusNext, w, cx| {
+                this.edit(w, cx, |l| l.focus_cycle(true));
+            }))
+            .on_action(cx.listener(|this, _: &actions::FocusPrev, w, cx| {
+                this.edit(w, cx, |l| l.focus_cycle(false));
+            }))
+            .on_action(cx.listener(|this, _: &actions::NextTab, w, cx| {
+                let g = this.layout.focus();
+                this.edit(w, cx, |l| l.activate_relative(g, true));
+            }))
+            .on_action(cx.listener(|this, _: &actions::PrevTab, w, cx| {
+                let g = this.layout.focus();
+                this.edit(w, cx, |l| l.activate_relative(g, false));
+            }))
+            .on_action(cx.listener(|this, _: &actions::Restore, w, cx| {
+                let g = this.layout.focus();
+                this.edit(w, cx, |l| l.restore(g));
+            }))
+            .on_action(cx.listener(|this, _: &actions::Narrower, w, cx| {
+                this.resize_toward(Direction::Left, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::Wider, w, cx| {
+                this.resize_toward(Direction::Right, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::Shorter, w, cx| {
+                this.resize_toward(Direction::Up, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::Taller, w, cx| {
+                this.resize_toward(Direction::Down, w, cx);
             }))
             .on_action(cx.listener(|this, a: &actions::ResizeDock, w, cx| {
                 let (d, delta) = (Self::dock(a.side), a.delta);

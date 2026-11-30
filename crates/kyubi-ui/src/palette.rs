@@ -49,9 +49,12 @@ fn fold(text: &str) -> Vec<u32> {
 }
 
 impl Palette {
-    /// Opens the palette over `workspace`.
+    /// Opens the palette over `workspace`, drawn in `mode`. The mode is passed
+    /// in because the workspace opens the palette from its own action handler,
+    /// while GPUI holds it for update.
     pub fn new(
         workspace: WeakEntity<Workspace>,
+        mode: ThemeMode,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
@@ -76,10 +79,7 @@ impl Palette {
                 this.refilter(cx);
             }
         });
-        let tokens = workspace.upgrade().map_or_else(
-            || Tokens::for_mode(ThemeMode::Light),
-            |w| Tokens::for_mode(w.read(cx).theme_mode()),
-        );
+        let tokens = Tokens::for_mode(mode);
         let mut this = Self {
             workspace,
             input,
@@ -206,7 +206,7 @@ impl Render for Palette {
                 cx.listener(|this, _: &actions::palette::Confirm, w, cx| this.confirm(w, cx)),
             )
             .on_action(cx.listener(|this, _: &actions::palette::Close, w, cx| this.close(w, cx)))
-            .child(Input::new(&self.input))
+            .child(div().h(px(32.)).child(Input::new(&self.input)))
             .child(div().flex().flex_col().children(rows))
     }
 }

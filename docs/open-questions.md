@@ -490,6 +490,13 @@ document in brackets at the end of an entry is the one that raised it.
   into `kyubi-core` and tests the workspace method directly, which
   leaves one line of glue to an upstream change or a manual check per
   OS. Is there a better seam? [gpui skill]
+  *Partly answered by a test, 2026-11-30 (M1):* the decision is
+  `kyubi_core::appearance::resolve` (AP-1, verified) and the glue is the
+  `WindowAppearance` match in `kyubi-ui`, run from
+  `observe_window_appearance`. A manual check on Windows 11 in dark
+  mode: `kyubi-ctl snapshot` reported `"appearance":"dark"` and the
+  screenshot showed the dark theme. No better seam was found; the change
+  callback stays checked by hand per OS.
 - **Q59. Lifetime of decrypted images in GPUI.** Images handed over as
   `ImageSource::Image` go into the app's asset cache keyed by a hash of
   their bytes, with no eviction tied to view release. Does
@@ -501,7 +508,10 @@ document in brackets at the end of an entry is the one that raised it.
   own default bindings restored when their init functions are
   crate-private? The proposal (snapshot the bindings right after
   `gpui_component::init` and re-add them first on every keymap rebuild)
-  is untried. [gpui skill]
+  is untried. [gpui skill] *Not settled by M1 (2026-11-30):* M1 binds
+  its keymap once, after `gpui_component::init`, and never rebuilds it,
+  so the restore was not exercised. It is settled with the keymap
+  loader.
 - **Q71. Restoring an account offline.** `ClientBuilder::build()` with
   sliding-sync discovery needs the network. How does an account restore
   and show its cached rooms while offline? [matrix-sdk skill]
@@ -521,6 +531,12 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q75. gpui-base's test support.** Is gpui-base's `test_support`
   module (and gpui-kit's query helpers) suitable for kyubi's
   accessibility assertions under `gpui-pre`? [gpui skill]
+  *Partly answered from source, 2026-11-30 (M1):* gpui-base 0.11.0's
+  `test_support` is "opt-in headless observation built exclusively on
+  public GPUI APIs": elements registered with `.test_support()` expose
+  their role, label, value, states, bounds and visibility to a test. It
+  needs no test-only state in the app, so it suits kyubi's assertions.
+  Not yet used by a kyubi test.
 - **Q76. Revocation checks outside the proxy.** On Windows, and possibly
   macOS, the platform certificate verifier can fetch CRLs or OCSP
   responses itself, outside the account's proxy and outside Tor. Does
@@ -558,6 +574,14 @@ document in brackets at the end of an entry is the one that raised it.
   need an external client, or an upstream test-support switch (a
   `[patch]` is awkward under gpui-component's exact pin,
   [Q4](#settled-by-a-test-or-prototype))? [testing-and-automation.md]
+  *Partly answered from source, 2026-11-30 (M1):* `gpui-pre` 0.3.14 has
+  no public switch. The window builds its tree only after the platform's
+  `a11y_init` activation callback fires, which happens when an assistive
+  client connects (`window.rs`, the `A11yCallbacks` set up in
+  `Window::new`); `is_a11y_active` and `debug_a11y_tree_json` only read
+  the state. So the in-app endpoint needs an external client such as
+  xa11y over UI Automation (or an in-process `WM_GETOBJECT`, which is
+  `unsafe`, Q28), or an upstream switch. Untested.
 - **Q88.** On Windows 11, does a fresh kyubi window expose a populated
   UIA tree with the expected AutomationIds to xa11y without switching
   windows, and do Invoke and `ValuePattern.SetValue` reach `on_click`

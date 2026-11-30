@@ -31,6 +31,8 @@ actions!(
         FocusPrev,
         /// Focus the most recent dock, or from a dock the centre.
         ToggleDockFocus,
+        /// Focus the region's previous group (its most recent other group).
+        FocusPreviousGroup,
         /// Split right; the new group shows a copy of the active panel.
         SplitRight,
         /// Split below; the new group shows a copy of the active panel.

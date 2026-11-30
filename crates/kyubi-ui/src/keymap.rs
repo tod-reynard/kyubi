@@ -126,6 +126,7 @@ pub fn bind_defaults(cx: &mut App) {
         KeyBinding::new("ctrl-w w", actions::FocusNext, TG),
         KeyBinding::new("ctrl-w shift-w", actions::FocusPrev, TG),
         KeyBinding::new("ctrl-w d", actions::ToggleDockFocus, TG),
+        KeyBinding::new("ctrl-w p", actions::FocusPreviousGroup, TG),
         KeyBinding::new("ctrl-w v", actions::SplitRight, TG),
         KeyBinding::new("ctrl-w s", actions::SplitDown, TG),
         KeyBinding::new("ctrl-w shift-v", actions::SplitOutRight, TG),

@@ -65,7 +65,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       [verification-ledger.md](docs/verification-ledger.md) (R8, D18).
       Done when every operation verifies under `--no-cheating`, a
       property test in `kyubi-ui` drives it with random edit sequences,
-      and its ledger entry is written.
+      and its ledger entry is written. Progress (M1, 2026-11-30): the 26
+      edits the shell drives and the keyboard edits LT-38 to LT-42
+      verify (510 obligations), the `kyubi-ui` property test runs, and
+      two ledger entries are written (partly verified). Left: LT-9's
+      disjointness, LT-10 across edits, the properties proved only with
+      a difference, and the operations not written yet (`open`, links,
+      previews, `replace_context`, `close_account`, `transfer`,
+      `reopen_closed`, `jump`, `undo` and `redo`, the queries
+      `default_target`, `dock_extents`, `filters_for`, `find`, and the
+      loaders of LT-12 and LT-37). The `workspace::Open*` actions wait
+      on `open`.
 
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order:
@@ -124,7 +134,29 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       use them. Done when an agent can launch a dev build against the
       harness, open a room, send a message and read it back with
       `kyubi-ctl` alone, and the release-artifact check proves the
-      endpoint is absent from release builds.
+      endpoint is absent from release builds. Progress (M1, 2026-11-30):
+      `kyubi-automation` serves `hello`, `actions`, `do`, `keys`,
+      `snapshot`, `screenshot` and `shutdown` on an owner-only named
+      pipe behind the core's gate (AG-1 to AG-4), and `kyubi-ctl` has
+      those subcommands plus `launch` for the `empty` fixture. Left:
+      `wait` and the idle engine (`do` and `keys` settle on a fixed 150
+      ms), `type`, `find`, `logs`, `a11y`, `fixture`, `peer`, `replay`,
+      session recording, the stale-build sidecar, `--panel` and the
+      snapshot's `--format aria`, the owner-only ACL on the Windows
+      `automation` directory (Q28), Unix peer-credential checks, the
+      release-artifact check, the skill, and the launch defect below.
+- [ ] `kyubi-ctl launch` hangs a capturing pipe on Windows:
+      `197609kyubi-ctl launch)` or `kyubi-ctl launch | jq` returns only
+      when kyubi exits. The app starts with null stdio, but Windows
+      hands it every inheritable handle of `kyubi-ctl`, the caller's
+      stdout pipe included (found 2026-11-30; with the output redirected
+      to a file, `launch` returns at once). The fix is a `CreateProcess`
+      with an explicit `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, or clearing
+      the inherit flag, both `unsafe` and waiting on Q28 and an unsafe
+      exception for `kyubi-ctl`
+      ([implementation/rust.md](docs/implementation/rust.md#unsafe-and-platform-calls)).
+      Done when the test that `197609kyubi-ctl launch)` returns within a
+      few seconds of `hello` passes from Git Bash and pwsh.
 - [ ] `kyubi logs`, the log outline (D22): event names, field names and
       types, no values; `--show FIELD` only with permission. Done when
       it works on a log file and on the running app's ring buffer, and a
@@ -132,10 +164,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Spikes that settle open questions
 
-- [ ] A GPUI shell: one window, the workspace regions reconciled into
-      panels, the command palette, appearance following the system on
-      Windows. Settles the GPUI part of Q3 in practice and gives Q4 a
-      working baseline.
 - [ ] An account actor against a local homeserver: login, simplified
       sliding sync, a room list and a timeline streamed into GPUI
       through `gpui_tokio`. Run against Synapse and against continuwuity
@@ -151,6 +179,18 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] A GPUI shell (M1, 2026-11-30): one window with the workspace's
+      regions reconciled from the core's layout into docks, splits, tab
+      groups and panels, the command palette ranked by
+      `kyubi_core::keys::rank`, the which-key overlay from
+      `kyubi_core::keys::which_key`, the vim-like default keymap (D28)
+      and the theme following the OS through
+      `kyubi_core::appearance::resolve`. Evidence: `kyubi-ctl`
+      screenshots of the live window on Windows 11 (the classic layout,
+      a split, a move into the left dock and a tab merge, the palette
+      filtering "spl", the which-key overlay after `ctrl-w`), the
+      snapshot reporting `"appearance":"dark"` from the OS, and
+      `just check`.
 - [x] Create the Cargo workspace from the crate map (milestone M0,
       2026-11-29). Shipped: the root workspace under `crates/` with
       every crate as an empty library declaring its planned

@@ -27,7 +27,7 @@ pub const DISCOVERY_DIR: &str = "automation";
 pub const SENTINEL: &str = "kyubi-automation-endpoint-sentinel-v1";
 
 /// What the app writes to `<data root>/automation/<pid>.json`, owner-only.
-#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Discovery {
     /// The app's process ID.
     pub pid: u32,
@@ -44,7 +44,7 @@ pub struct Discovery {
 }
 
 /// One request from `kyubi-ctl`.
-#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
     /// The first message: the token and the client's protocol version.
