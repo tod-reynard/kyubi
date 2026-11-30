@@ -71,6 +71,24 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
   Each one gets its ledger entry.
 
+- [ ] Network decisions: readings that fail open. The proof of
+  `kyubi-core::egress` and `kyubi-core::network` (2026-11-30) records
+  readings that let something through which the design means to stop
+  ([verification.md](docs/verification.md#account-policy-and-accepted-urls),
+  after NP-7):
+  - `name.onion.` with a trailing dot is not treated as an onion host;
+  - `OperatingSystem` destinations pass under `proxy` (inventory row 8);
+  - `direct` accounts may use UDP to any destination;
+  - a harness entry admits whatever scheme it names;
+  - `policy_check` lacks `default_policy` and
+    `network.tor.detect_environment` inputs, and onboarding asks for
+    the policy before the server name, which `policy_check` needs
+    together.
+
+  Done when each rule is tightened in the spec text and re-proved by a
+  verus-prover task, with a ledger entry, or recorded as intended with a
+  D-record.
+
 - [ ] Write property sections for the decisions listed in
   [verification.md](docs/verification.md#decisions-without-a-section-yet),
   roughly 30 of them. Each needs its owning design document read first,

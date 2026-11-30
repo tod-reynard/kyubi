@@ -1,0 +1,911 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The egress route: whether a request may leave the machine, and by which
+//! route (D16).
+//!
+//! Component 13 of [verification.md](../../../docs/verification.md), "The
+//! egress route", properties EG-1 to EG-13. The shell converts a request into
+//! plain data: the account's [`NetworkPolicy`], the [`Destination`] class, the
+//! [`Transport`], the [`Stage`], whether the request follows an explicit user
+//! action, and the [`EgressSettings`] in force. It calls [`route`] and carries
+//! out the answer. `kyubi-net` takes the [`EgressPermit`] by value and reads
+//! the route from [`EgressPermit::facts`], never from a second argument.
+//!
+//! EG-8 is a fact about [`route`]'s signature: the policy is a required
+//! argument, so no request can be put to the decision before the account has
+//! one.
+use vstd::prelude::*;
+
+verus! {
+
+/// Whether `policy` sends the account's traffic through Tor: `tor` or
+/// `tor-external`.
+pub closed spec fn tor_policy(policy: NetworkPolicy) -> bool {
+    policy is Tor || policy is TorExternal
+}
+
+/// EG-2, EG-3, EG-6, EG-7, EG-9, EG-11, EG-12. Every rule a request can fail,
+/// one flag for each, set exactly when its rule fails. The rules are
+/// independent: a request that fails several has several flags set (EG-10).
+pub closed spec fn spec_denial(
+    policy: NetworkPolicy,
+    dest: Destination,
+    transport: Transport,
+    stage: Stage,
+    user_action: bool,
+    settings: EgressSettings,
+) -> Denial {
+    Denial {
+        tor_udp: tor_policy(policy) && transport is Udp,
+        third_party_off: dest is ThirdParty && !settings.third_party_on,
+        no_user_action: dest is ThirdParty && !user_action,
+        proxy_udp: policy is Proxy && transport is Udp && !(dest is ThirdParty),
+        require_tor: settings.require_tor && !tor_policy(policy),
+        tor_operating_system: tor_policy(policy) && dest is OperatingSystem,
+        onboarding_destination: stage is Onboarding && (dest is OtherHomeserver
+            || dest is ThirdParty),
+        onboarding_udp: stage is Onboarding && transport is Udp,
+    }
+}
+
+/// Whether `denial` names at least one failed rule.
+pub closed spec fn denies(denial: Denial) -> bool {
+    denial.tor_udp || denial.third_party_off || denial.no_user_action || denial.proxy_udp
+        || denial.require_tor || denial.tor_operating_system || denial.onboarding_destination
+        || denial.onboarding_udp
+}
+
+/// EG-10. A request is allowed exactly when it fails no rule of
+/// [`spec_denial`]. verification.md states only the denials; that nothing else
+/// is denied is this function's reading.
+pub closed spec fn spec_allowed(
+    policy: NetworkPolicy,
+    dest: Destination,
+    transport: Transport,
+    stage: Stage,
+    user_action: bool,
+    settings: EgressSettings,
+) -> bool {
+    !denies(spec_denial(policy, dest, transport, stage, user_action, settings))
+}
+
+/// EG-4, EG-5, EG-12. The Tor slot of a destination at a stage: a third party
+/// gets a slot of its own; anything else gets the throwaway slot during
+/// onboarding and the account's slot afterwards. Another homeserver is reached
+/// through the account's own, so it shares the account's slot (inventory row
+/// 29).
+pub closed spec fn spec_slot(dest: Destination, stage: Stage) -> Slot {
+    if dest is ThirdParty {
+        Slot::PerDestination
+    } else if stage is Onboarding {
+        Slot::Throwaway
+    } else {
+        Slot::Account
+    }
+}
+
+/// EG-1, EG-6. The route of a policy: Tor for `tor` and `tor-external`, the
+/// user's proxy for `proxy`, direct for `direct`. A `proxy` permit never says
+/// `Direct`, whatever the transport and destination.
+pub closed spec fn spec_route(policy: NetworkPolicy, dest: Destination, stage: Stage) -> Route {
+    match policy {
+        NetworkPolicy::Tor | NetworkPolicy::TorExternal => Route::Tor(spec_slot(dest, stage)),
+        NetworkPolicy::Proxy => Route::UserProxy,
+        NetworkPolicy::Direct => Route::Direct,
+    }
+}
+
+/// EG-6. Whether the traffic a permit allows misses the user's proxy: under
+/// `proxy`, a `Udp` request and a request the operating system carries out
+/// (inventory rows 5, 9, 15 and 17).
+pub closed spec fn spec_bypasses_proxy(
+    policy: NetworkPolicy,
+    dest: Destination,
+    transport: Transport,
+) -> bool {
+    policy is Proxy && (transport is Udp || dest is OperatingSystem)
+}
+
+/// The facts of the permit an allowed request gets: the request as asked, its
+/// route and whether it bypasses the proxy. The settings and the user action
+/// decide whether a permit is issued, never what it says.
+pub closed spec fn spec_permit(
+    policy: NetworkPolicy,
+    dest: Destination,
+    transport: Transport,
+    stage: Stage,
+) -> PermitFacts {
+    PermitFacts {
+        policy,
+        dest,
+        transport,
+        stage,
+        route: spec_route(policy, dest, stage),
+        bypasses_proxy: spec_bypasses_proxy(policy, dest, transport),
+    }
+}
+
+/// EG-13. What every [`EgressPermit`] satisfies: the request it records fails
+/// none of the rules that depend only on the policy, destination, transport
+/// and stage (EG-2, EG-6, EG-9, EG-12), and its route and proxy flag are the
+/// ones those facts give (EG-1, EG-4, EG-5, EG-6, EG-12).
+pub closed spec fn permit_safe(facts: PermitFacts) -> bool {
+    &&& !(tor_policy(facts.policy) && facts.transport is Udp)
+    &&& !(tor_policy(facts.policy) && facts.dest is OperatingSystem)
+    &&& !(facts.policy is Proxy && facts.transport is Udp && !(facts.dest is ThirdParty))
+    &&& !(facts.stage is Onboarding && (facts.dest is OtherHomeserver || facts.dest is ThirdParty))
+    &&& !(facts.stage is Onboarding && facts.transport is Udp)
+    &&& facts.route == spec_route(facts.policy, facts.dest, facts.stage)
+    &&& facts.bypasses_proxy == spec_bypasses_proxy(facts.policy, facts.dest, facts.transport)
+}
+
+/// An account's network policy (glossary). Every account has exactly one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NetworkPolicy {
+    /// `tor`: through the embedded `kyubi-tor` helper.
+    Tor,
+    /// `tor-external`: through the user's own Tor, at a SOCKS endpoint.
+    TorExternal,
+    /// `proxy`: through the proxy the user entered. Not anonymous.
+    Proxy,
+    /// `direct`: no proxy.
+    Direct,
+}
+
+/// The class of host a request goes to (D16).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Destination {
+    /// The account's own homeserver, and the hosts it names during discovery
+    /// and login.
+    Homeserver,
+    /// Another homeserver, reached through the account's own.
+    OtherHomeserver,
+    /// A third party that kyubi contacts itself for a feature. The class
+    /// carries no feature: [`EgressSettings::third_party_on`] is the setting of
+    /// whichever feature asks.
+    ThirdParty,
+    /// The operating system, asked to fetch from the network: a link handed to
+    /// the browser, a revocation fetch.
+    OperatingSystem,
+}
+
+/// The transport of a request.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Transport {
+    /// TCP.
+    Tcp,
+    /// UDP.
+    Udp,
+}
+
+/// When a request is made.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    /// During onboarding, before the account exists: discovery and login.
+    Onboarding,
+    /// By a running account.
+    Account,
+}
+
+/// Which Tor credentials a route uses, and so which circuits it shares.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    /// The account's own slot.
+    Account,
+    /// A slot used for one onboarding attempt and then discarded.
+    Throwaway,
+    /// A slot of its own for one destination host.
+    PerDestination,
+}
+
+/// The route a permitted request takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    /// No proxy.
+    Direct,
+    /// The proxy the user entered.
+    UserProxy,
+    /// Tor, on the given slot.
+    Tor(Slot),
+}
+
+/// The settings in force for the context of a request.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct EgressSettings {
+    /// The resolved setting of the feature that asks, for the context: whether
+    /// it may contact its third party. Read only for a
+    /// [`Destination::ThirdParty`].
+    pub third_party_on: bool,
+    /// The resolved `network.require_tor`.
+    pub require_tor: bool,
+}
+
+/// Why a request may not leave: one flag for each rule, set exactly when the
+/// request fails that rule (EG-10). At least one is set in every denial.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Denial {
+    /// EG-2. The policy is `tor` or `tor-external` and the transport is UDP.
+    pub tor_udp: bool,
+    /// EG-3. The destination is a third party and its setting is off.
+    pub third_party_off: bool,
+    /// EG-11. The destination is a third party and the request follows no
+    /// explicit user action.
+    pub no_user_action: bool,
+    /// EG-6. The policy is `proxy`, the transport is UDP and the destination
+    /// is not a third party.
+    pub proxy_udp: bool,
+    /// EG-7. `network.require_tor` is on and the policy is `direct` or
+    /// `proxy`.
+    pub require_tor: bool,
+    /// EG-9. The policy is `tor` or `tor-external` and the operating system
+    /// would do the fetching.
+    pub tor_operating_system: bool,
+    /// EG-12. The request is made during onboarding to another homeserver or
+    /// a third party.
+    pub onboarding_destination: bool,
+    /// EG-12. The request is made during onboarding over UDP.
+    pub onboarding_udp: bool,
+}
+
+/// What an [`EgressPermit`] records: the request it was issued for, the route
+/// that request takes, and whether its traffic misses the user's proxy.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PermitFacts {
+    /// The account's network policy.
+    pub policy: NetworkPolicy,
+    /// The destination class.
+    pub dest: Destination,
+    /// The transport.
+    pub transport: Transport,
+    /// The stage.
+    pub stage: Stage,
+    /// The route `kyubi-net` must use for every connection it makes under the
+    /// permit.
+    pub route: Route,
+    /// Whether the traffic the permit allows misses the user's proxy, so that
+    /// the UI can warn: set exactly for a `proxy` account's UDP request and
+    /// for one the operating system carries out.
+    pub bypasses_proxy: bool,
+}
+
+/// The permission to let one request leave by one route. Only [`route`]
+/// issues one, it cannot be copied, and `kyubi-net`'s client constructor and
+/// request functions take it by value (EG-13).
+pub struct EgressPermit {
+    /// The request the permit was issued for and its route.
+    facts: PermitFacts,
+}
+
+impl View for EgressPermit {
+    type V = PermitFacts;
+
+    closed spec fn view(&self) -> PermitFacts {
+        self.facts
+    }
+}
+
+impl EgressPermit {
+    /// EG-13. The route agrees with the facts the permit records.
+    #[verifier::type_invariant]
+    spec fn route_agrees_with_facts(self) -> bool {
+        permit_safe(self.facts)
+    }
+
+    /// The request this permit was issued for, its route and its proxy flag.
+    ///
+    /// EG-13: the facts are the ones [`route`] recorded, and they satisfy the
+    /// permit's invariant.
+    pub fn facts(&self) -> (facts: PermitFacts)
+        ensures
+            facts == self@,
+            permit_safe(facts),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.facts
+    }
+}
+
+/// Whether the policy is `tor` or `tor-external`.
+fn over_tor(policy: NetworkPolicy) -> (r: bool)
+    ensures
+        r == tor_policy(policy),
+{
+    matches!(policy, NetworkPolicy::Tor | NetworkPolicy::TorExternal)
+}
+
+/// The Tor slot of a destination at a stage.
+fn slot_for(dest: Destination, stage: Stage) -> (r: Slot)
+    ensures
+        r == spec_slot(dest, stage),
+{
+    match dest {
+        Destination::ThirdParty => Slot::PerDestination,
+        Destination::Homeserver | Destination::OtherHomeserver | Destination::OperatingSystem => {
+            match stage {
+                Stage::Onboarding => Slot::Throwaway,
+                Stage::Account => Slot::Account,
+            }
+        },
+    }
+}
+
+/// Decides whether a request may leave the machine, and by which route.
+/// `user_action` says whether the request follows an explicit action of the
+/// user's, and `settings` holds the settings in force for the context.
+///
+/// A request is allowed exactly when it fails none of the rules below, and the
+/// permit then records the request, its route and its proxy flag.
+///
+/// - EG-1: under `tor` and `tor-external` every permit's route is `Tor`.
+/// - EG-2: those policies never get a permit for UDP.
+/// - EG-3 and EG-11: a third party needs its setting on and a user action.
+/// - EG-4: over Tor a third party gets `Tor(PerDestination)`.
+/// - EG-5: over Tor the homeserver gets `Tor(Account)`, and every onboarding
+///   request `Tor(Throwaway)`. Another homeserver shares the account's slot.
+/// - EG-6: under `proxy` every permit's route is `UserProxy`; UDP is allowed
+///   only for a third party, and the permit of a UDP request, or of one the
+///   operating system carries out, has `bypasses_proxy` set.
+/// - EG-7: with `require_tor`, `direct` and `proxy` get no permit.
+/// - EG-8: the policy is a required argument.
+/// - EG-9: `tor` and `tor-external` get no permit for the operating system.
+/// - EG-10: the function has no precondition, never panics, and its answer
+///   depends only on its arguments.
+/// - EG-12: onboarding reaches only the homeserver and the operating system,
+///   over TCP; a running account never gets `Tor(Throwaway)`.
+/// - EG-13: the permit satisfies its invariant.
+///
+/// # Errors
+///
+/// EG-10: a [`Denial`] with one flag set for every rule the request fails, and
+/// at least one set.
+pub fn route(
+    policy: NetworkPolicy,
+    dest: Destination,
+    transport: Transport,
+    stage: Stage,
+    user_action: bool,
+    settings: EgressSettings,
+) -> (r: Result<EgressPermit, Denial>)
+    ensures
+        r is Ok <==> spec_allowed(policy, dest, transport, stage, user_action, settings),
+        ({
+            let tor = policy is Tor || policy is TorExternal;
+            let udp = transport is Udp;
+            let third_party = dest is ThirdParty;
+            let onboarding = stage is Onboarding;
+            // EG-10. Exactly these rules deny, each written over the arguments.
+            &&& r is Ok <==> !(tor && udp) && !(third_party && !settings.third_party_on) && !(
+            third_party && !user_action) && !(policy is Proxy && udp && !third_party) && !(
+            settings.require_tor && (policy is Direct || policy is Proxy)) && !(tor
+                && dest is OperatingSystem) && !(onboarding && (dest is OtherHomeserver
+                || third_party)) && !(onboarding && udp)
+            &&& match r {
+                Ok(permit) => {
+                    let facts = permit@;
+                    &&& facts == spec_permit(
+                        policy,
+                        dest,
+                        transport,
+                        stage,
+                    )
+                    // EG-13. The permit records the request and satisfies its
+                    // invariant.
+                    &&& permit_safe(facts)
+                    &&& facts.policy == policy
+                    &&& facts.dest == dest
+                    &&& facts.transport == transport
+                    &&& facts.stage == stage
+                    // EG-1. Tor is never direct.
+                    &&& tor
+                        ==> facts.route is Tor
+                    // EG-4. A third party is isolated over Tor.
+                    &&& tor && third_party ==> facts.route == Route::Tor(
+                        Slot::PerDestination,
+                    )
+                    // EG-5. The account's slot for its homeserver, and for
+                    // another homeserver reached through it.
+                    &&& tor && !onboarding && (dest is Homeserver || dest is OtherHomeserver)
+                        ==> facts.route == Route::Tor(
+                        Slot::Account,
+                    )
+                    // EG-5, EG-12. The throwaway slot for onboarding, and only
+                    // then.
+                    &&& tor && onboarding ==> facts.route == Route::Tor(Slot::Throwaway)
+                    &&& !onboarding ==> facts.route != Route::Tor(
+                        Slot::Throwaway,
+                    )
+                    // EG-6. A proxy account's route is the proxy, and the flag
+                    // says when the traffic misses it.
+                    &&& policy is Proxy ==> facts.route == Route::UserProxy
+                    &&& facts.bypasses_proxy <==> policy is Proxy && (udp
+                        || dest is OperatingSystem)
+                    &&& policy is Direct ==> facts.route == Route::Direct
+                },
+                Err(denial) => {
+                    &&& denial == spec_denial(
+                        policy,
+                        dest,
+                        transport,
+                        stage,
+                        user_action,
+                        settings,
+                    )
+                    // EG-10. Every rule that failed is listed, and at least
+                    // one is.
+                    &&& denies(denial)
+                    &&& denial.tor_udp || denial.third_party_off || denial.no_user_action
+                        || denial.proxy_udp || denial.require_tor || denial.tor_operating_system
+                        || denial.onboarding_destination
+                        || denial.onboarding_udp
+                    // EG-2.
+                    &&& denial.tor_udp <==> tor && udp
+                    // EG-3.
+                    &&& denial.third_party_off <==> third_party
+                        && !settings.third_party_on
+                    // EG-11.
+                    &&& denial.no_user_action <==> third_party
+                        && !user_action
+                    // EG-6.
+                    &&& denial.proxy_udp <==> policy is Proxy && udp
+                        && !third_party
+                    // EG-7.
+                    &&& denial.require_tor <==> settings.require_tor && (policy is Direct
+                        || policy is Proxy)
+                    // EG-9.
+                    &&& denial.tor_operating_system <==> tor
+                        && dest is OperatingSystem
+                    // EG-12.
+                    &&& denial.onboarding_destination <==> onboarding && (dest is OtherHomeserver
+                        || third_party)
+                    &&& denial.onboarding_udp <==> onboarding && udp
+                },
+            }
+        }),
+{
+    let tor = over_tor(policy);
+    let udp = matches!(transport, Transport::Udp);
+    let third_party = matches!(dest, Destination::ThirdParty);
+    let other_homeserver = matches!(dest, Destination::OtherHomeserver);
+    let operating_system = matches!(dest, Destination::OperatingSystem);
+    let onboarding = matches!(stage, Stage::Onboarding);
+    let proxy = matches!(policy, NetworkPolicy::Proxy);
+    let denial = Denial {
+        tor_udp: tor && udp,
+        third_party_off: third_party && !settings.third_party_on,
+        no_user_action: third_party && !user_action,
+        proxy_udp: proxy && udp && !third_party,
+        require_tor: settings.require_tor && !tor,
+        tor_operating_system: tor && operating_system,
+        onboarding_destination: onboarding && (other_homeserver || third_party),
+        onboarding_udp: onboarding && udp,
+    };
+    if denial.tor_udp || denial.third_party_off || denial.no_user_action || denial.proxy_udp
+        || denial.require_tor || denial.tor_operating_system || denial.onboarding_destination
+        || denial.onboarding_udp {
+        return Err(denial);
+    }
+    let route = match policy {
+        NetworkPolicy::Tor | NetworkPolicy::TorExternal => Route::Tor(slot_for(dest, stage)),
+        NetworkPolicy::Proxy => Route::UserProxy,
+        NetworkPolicy::Direct => Route::Direct,
+    };
+    Ok(
+        EgressPermit {
+            facts: PermitFacts {
+                policy,
+                dest,
+                transport,
+                stage,
+                route,
+                bypasses_proxy: proxy && (udp || operating_system),
+            },
+        },
+    )
+}
+
+/// EG-1. Tor is never direct: under `tor` and `tor-external` every permit's
+/// route is `Tor`, never `Direct` and never `UserProxy`.
+pub proof fn lemma_eg1_tor_never_direct(facts: PermitFacts)
+    requires
+        permit_safe(facts),
+        facts.policy is Tor || facts.policy is TorExternal,
+    ensures
+        facts.route is Tor,
+        !(facts.route is Direct),
+        !(facts.route is UserProxy),
+{
+}
+
+/// EG-2. No UDP over Tor: under `tor` and `tor-external` a UDP request is
+/// denied whatever the destination, the stage, the user action and the
+/// settings, and the denial says so.
+pub proof fn lemma_eg2_no_udp_over_tor(
+    policy: NetworkPolicy,
+    dest: Destination,
+    stage: Stage,
+    user_action: bool,
+    settings: EgressSettings,
+)
+    requires
+        policy is Tor || policy is TorExternal,
+    ensures
+        !spec_allowed(policy, dest, Transport::Udp, stage, user_action, settings),
+        spec_denial(policy, dest, Transport::Udp, stage, user_action, settings).tor_udp,
+{
+}
+
+/// EG-2. No permit of a `tor` or `tor-external` account is for UDP.
+pub proof fn lemma_eg2_tor_permit_is_tcp(facts: PermitFacts)
+    requires
+        permit_safe(facts),
+        facts.policy is Tor || facts.policy is TorExternal,
+    ensures
+        facts.transport is Tcp,
+{
+}
+
+/// EG-3. Third parties only when their setting is on: with the setting off a
+/// third-party request is denied under every policy, and the denial says so.
+pub proof fn lemma_eg3_third_party_needs_its_setting(
+    policy: NetworkPolicy,
+    transport: Transport,
+    stage: Stage,
+    user_action: bool,
+    settings: EgressSettings,
+)
+    requires
+        !settings.third_party_on,
+    ensures
+        !spec_allowed(policy, Destination::ThirdParty, transport, stage, user_action, settings),
+        spec_denial(
+            policy,
+            Destination::ThirdParty,
+            transport,
+            stage,
+            user_action,
+            settings,
+        ).third_party_off,
+{
+}
+
+/// EG-4. Isolation per destination over Tor: under `tor` and `tor-external` a
+/// permit for a third party has route `Tor(PerDestination)`, never the
+/// account's slot.
+pub proof fn lemma_eg4_third_party_isolated_over_tor(facts: PermitFacts)
+    requires
+        permit_safe(facts),
+        facts.policy is Tor || facts.policy is TorExternal,
+        facts.dest is ThirdParty,
+    ensures
+        facts.route == Route::Tor(Slot::PerDestination),
+{
+}
+
+/// EG-5. Over Tor the homeserver's traffic uses the account's slot, another
+/// homeserver reached through it shares that slot, and every onboarding
+/// request uses the throwaway slot and goes to the homeserver.
+pub proof fn lemma_eg5_homeserver_slot_over_tor(facts: PermitFacts)
+    requires
+        permit_safe(facts),
+        facts.policy is Tor || facts.policy is TorExternal,
+    ensures
+        facts.stage is Account && (facts.dest is Homeserver || facts.dest is OtherHomeserver)
+            ==> facts.route == Route::Tor(Slot::Account),
+        facts.stage is Onboarding ==> facts.route == Route::Tor(Slot::Throwaway)
+            && facts.dest is Homeserver,
+{
+}
+
+/// EG-6. Proxy accounts: every permit of a `proxy` account has route
+/// `UserProxy`, never `Direct`; a UDP permit is for a third party; and
+/// `bypasses_proxy` is set exactly for a UDP permit and for one the operating
+/// system carries out.
+pub proof fn lemma_eg6_proxy_never_direct(facts: PermitFacts)
+    requires
+        permit_safe(facts),
+        facts.policy is Proxy,
+    ensures
+        facts.route == Route::UserProxy,
+        facts.transport is Udp ==> facts.dest is ThirdParty && facts.bypasses_proxy,
+        facts.bypasses_proxy <==> facts.transport is Udp || facts.dest is OperatingSystem,
+{
+}
+
+/// EG-6. Under `proxy` a UDP request is allowed only for a third party whose
+/// setting is on. No other policy's permit has `bypasses_proxy` set.
+pub proof fn lemma_eg6_proxy_udp_only_for_enabled_third_party(
+    dest: Destination,
+    stage: Stage,
+    user_action: bool,
+    settings: EgressSettings,
+)
+    ensures
+        spec_allowed(NetworkPolicy::Proxy, dest, Transport::Udp, stage, user_action, settings)
+            ==> dest is ThirdParty && settings.third_party_on,
+        forall|facts: PermitFacts|
+            #![trigger permit_safe(facts)]
+            permit_safe(facts) && facts.bypasses_proxy ==> facts.policy is Proxy,
+{
+}
+
+/// EG-7. Require Tor: with `network.require_tor` on, every request of a
+/// `direct` or `proxy` account is denied, and the denial says so.
+pub proof fn lemma_eg7_require_tor_denies_direct_and_proxy(
+    policy: NetworkPolicy,
+    dest: Destination,
+    transport: Transport,
+    stage: Stage,
+    user_action: bool,
+    settings: EgressSettings,
+)
+    requires
+        settings.require_tor,
+        policy is Direct || policy is Proxy,
+    ensures
+        !spec_allowed(policy, dest, transport, stage, user_action, settings),
+        spec_denial(policy, dest, transport, stage, user_action, settings).require_tor,
+{
+}
+
+/// EG-9. The operating system: under `tor` and `tor-external` a request that
+/// makes the operating system fetch is denied, and the denial says so.
+pub proof fn lemma_eg9_tor_never_asks_the_operating_system(
+    policy: NetworkPolicy,
+    transport: Transport,
+    stage: Stage,
+    user_action: bool,
+    settings: EgressSettings,
+)
+    requires
+        policy is Tor || policy is TorExternal,
+    ensures
+        !spec_allowed(
+            policy,
+            Destination::OperatingSystem,
+            transport,
+            stage,
+            user_action,
+            settings,
+        ),
+        spec_denial(
+            policy,
+            Destination::OperatingSystem,
+            transport,
+            stage,
+            user_action,
+            settings,
+        ).tor_operating_system,
+{
+}
+
+/// EG-10. A denial lists every rule that failed: each flag is set exactly
+/// when its own rule fails, whatever the other rules say, and a request is
+/// allowed exactly when no flag is set.
+pub proof fn lemma_eg10_denial_lists_every_failed_rule(
+    policy: NetworkPolicy,
+    dest: Destination,
+    transport: Transport,
+    stage: Stage,
+    user_action: bool,
+    settings: EgressSettings,
+)
+    ensures
+        ({
+            let denial = spec_denial(policy, dest, transport, stage, user_action, settings);
+            let tor = policy is Tor || policy is TorExternal;
+            &&& denial.tor_udp <==> tor && transport is Udp
+            &&& denial.third_party_off <==> dest is ThirdParty && !settings.third_party_on
+            &&& denial.no_user_action <==> dest is ThirdParty && !user_action
+            &&& denial.proxy_udp <==> policy is Proxy && transport is Udp && !(dest is ThirdParty)
+            &&& denial.require_tor <==> settings.require_tor && (policy is Direct
+                || policy is Proxy)
+            &&& denial.tor_operating_system <==> tor && dest is OperatingSystem
+            &&& denial.onboarding_destination <==> stage is Onboarding && (dest is OtherHomeserver
+                || dest is ThirdParty)
+            &&& denial.onboarding_udp <==> stage is Onboarding && transport is Udp
+            &&& spec_allowed(policy, dest, transport, stage, user_action, settings) <==> !(
+            denial.tor_udp || denial.third_party_off || denial.no_user_action || denial.proxy_udp
+                || denial.require_tor || denial.tor_operating_system
+                || denial.onboarding_destination || denial.onboarding_udp)
+            &&& denies(denial) <==> !spec_allowed(
+                policy,
+                dest,
+                transport,
+                stage,
+                user_action,
+                settings,
+            )
+        }),
+{
+}
+
+/// EG-10. The decision denies nothing else: a TCP request to the account's
+/// homeserver is allowed at both stages unless `network.require_tor` is on for
+/// a `direct` or `proxy` account, and so is one to another homeserver from a
+/// running account.
+pub proof fn lemma_eg10_homeserver_tcp_is_allowed(
+    policy: NetworkPolicy,
+    stage: Stage,
+    user_action: bool,
+    settings: EgressSettings,
+)
+    ensures
+        spec_allowed(policy, Destination::Homeserver, Transport::Tcp, stage, user_action, settings)
+            <==> !(settings.require_tor && (policy is Direct || policy is Proxy)),
+        spec_allowed(
+            policy,
+            Destination::OtherHomeserver,
+            Transport::Tcp,
+            Stage::Account,
+            user_action,
+            settings,
+        ) <==> !(settings.require_tor && (policy is Direct || policy is Proxy)),
+{
+}
+
+/// EG-11. Third parties only on a user action: without one a third-party
+/// request is denied under every policy and whatever its setting says. With
+/// EG-3, an allowed third-party request has its setting on and follows a user
+/// action.
+pub proof fn lemma_eg11_third_party_needs_a_user_action(
+    policy: NetworkPolicy,
+    transport: Transport,
+    stage: Stage,
+    user_action: bool,
+    settings: EgressSettings,
+)
+    ensures
+        !user_action ==> !spec_allowed(
+            policy,
+            Destination::ThirdParty,
+            transport,
+            stage,
+            user_action,
+            settings,
+        ) && spec_denial(
+            policy,
+            Destination::ThirdParty,
+            transport,
+            stage,
+            user_action,
+            settings,
+        ).no_user_action,
+        spec_allowed(policy, Destination::ThirdParty, transport, stage, user_action, settings)
+            ==> user_action && settings.third_party_on,
+{
+}
+
+/// EG-12. The stage: during onboarding, a request to another homeserver or a
+/// third party and every UDP request is denied, and a TCP request to the
+/// homeserver is decided as at any other stage.
+pub proof fn lemma_eg12_onboarding_reaches_only_the_homeserver(
+    policy: NetworkPolicy,
+    dest: Destination,
+    transport: Transport,
+    user_action: bool,
+    settings: EgressSettings,
+)
+    ensures
+        dest is OtherHomeserver || dest is ThirdParty || transport is Udp ==> !spec_allowed(
+            policy,
+            dest,
+            transport,
+            Stage::Onboarding,
+            user_action,
+            settings,
+        ),
+        dest is OtherHomeserver || dest is ThirdParty ==> spec_denial(
+            policy,
+            dest,
+            transport,
+            Stage::Onboarding,
+            user_action,
+            settings,
+        ).onboarding_destination,
+        transport is Udp ==> spec_denial(
+            policy,
+            dest,
+            transport,
+            Stage::Onboarding,
+            user_action,
+            settings,
+        ).onboarding_udp,
+        spec_allowed(
+            policy,
+            Destination::Homeserver,
+            Transport::Tcp,
+            Stage::Onboarding,
+            user_action,
+            settings,
+        ) <==> spec_allowed(
+            policy,
+            Destination::Homeserver,
+            Transport::Tcp,
+            Stage::Account,
+            user_action,
+            settings,
+        ),
+        // The operating system is decided by EG-9 as at any other stage.
+        spec_allowed(
+            policy,
+            Destination::OperatingSystem,
+            Transport::Tcp,
+            Stage::Onboarding,
+            user_action,
+            settings,
+        ) <==> spec_allowed(
+            policy,
+            Destination::OperatingSystem,
+            Transport::Tcp,
+            Stage::Account,
+            user_action,
+            settings,
+        ),
+{
+}
+
+/// EG-12. An onboarding permit is for TCP, to the homeserver or the operating
+/// system, and under `tor` and `tor-external` its route is `Tor(Throwaway)`;
+/// a running account's permit never has that route.
+pub proof fn lemma_eg12_throwaway_slot_only_for_onboarding(facts: PermitFacts)
+    requires
+        permit_safe(facts),
+    ensures
+        facts.stage is Onboarding ==> facts.transport is Tcp && (facts.dest is Homeserver
+            || facts.dest is OperatingSystem),
+        facts.stage is Onboarding && (facts.policy is Tor || facts.policy is TorExternal)
+            ==> facts.route == Route::Tor(Slot::Throwaway),
+        facts.stage is Account ==> facts.route != Route::Tor(Slot::Throwaway),
+        facts.route == Route::Tor(Slot::Throwaway) <==> facts.stage is Onboarding && (
+        facts.policy is Tor || facts.policy is TorExternal),
+{
+}
+
+/// EG-13. The permit is the only route: the permit of an allowed request
+/// records that request and satisfies the invariant every [`EgressPermit`]
+/// carries.
+pub proof fn lemma_eg13_issued_permit_is_safe(
+    policy: NetworkPolicy,
+    dest: Destination,
+    transport: Transport,
+    stage: Stage,
+    user_action: bool,
+    settings: EgressSettings,
+)
+    requires
+        spec_allowed(policy, dest, transport, stage, user_action, settings),
+    ensures
+        permit_safe(spec_permit(policy, dest, transport, stage)),
+        spec_permit(policy, dest, transport, stage).policy == policy,
+        spec_permit(policy, dest, transport, stage).dest == dest,
+        spec_permit(policy, dest, transport, stage).transport == transport,
+        spec_permit(policy, dest, transport, stage).stage == stage,
+{
+}
+
+/// EG-13. The invariant is no wider than the decision: facts that satisfy it
+/// are the permit of the request they record, and that request is allowed
+/// when its setting is on, it follows a user action and `network.require_tor`
+/// is off. Its route is a function of the policy, destination and stage.
+pub proof fn lemma_eg13_safe_permit_is_issuable(facts: PermitFacts)
+    requires
+        permit_safe(facts),
+    ensures
+        facts == spec_permit(facts.policy, facts.dest, facts.transport, facts.stage),
+        spec_allowed(
+            facts.policy,
+            facts.dest,
+            facts.transport,
+            facts.stage,
+            true,
+            EgressSettings { third_party_on: true, require_tor: false },
+        ),
+        facts.policy is Direct <==> facts.route is Direct,
+        facts.policy is Proxy <==> facts.route is UserProxy,
+        facts.policy is Tor || facts.policy is TorExternal <==> facts.route is Tor,
+{
+}
+
+} // verus!

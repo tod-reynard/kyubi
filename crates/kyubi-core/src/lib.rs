@@ -27,6 +27,10 @@ pub mod appearance;
 
 pub mod dirs;
 
+pub mod egress;
+
 pub mod keys;
+
+pub mod network;
 
 } // verus!

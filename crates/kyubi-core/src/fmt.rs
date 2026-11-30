@@ -654,3 +654,151 @@ impl fmt::Debug for crate::layout::SessionReport {
             .finish()
     }
 }
+
+debug_variants!(crate::egress::NetworkPolicy {
+    Tor,
+    TorExternal,
+    Proxy,
+    Direct
+});
+debug_variants!(crate::egress::Destination {
+    Homeserver,
+    OtherHomeserver,
+    ThirdParty,
+    OperatingSystem,
+});
+debug_variants!(crate::egress::Transport { Tcp, Udp });
+debug_variants!(crate::egress::Stage {
+    Onboarding,
+    Account
+});
+debug_variants!(crate::egress::Slot {
+    Account,
+    Throwaway,
+    PerDestination
+});
+
+impl fmt::Debug for crate::egress::Route {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Direct => f.write_str("Direct"),
+            Self::UserProxy => f.write_str("UserProxy"),
+            Self::Tor(slot) => f.debug_tuple("Tor").field(slot).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::egress::EgressSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EgressSettings")
+            .field("third_party_on", &self.third_party_on)
+            .field("require_tor", &self.require_tor)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::egress::Denial {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Denial")
+            .field("tor_udp", &self.tor_udp)
+            .field("third_party_off", &self.third_party_off)
+            .field("no_user_action", &self.no_user_action)
+            .field("proxy_udp", &self.proxy_udp)
+            .field("require_tor", &self.require_tor)
+            .field("tor_operating_system", &self.tor_operating_system)
+            .field("onboarding_destination", &self.onboarding_destination)
+            .field("onboarding_udp", &self.onboarding_udp)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::egress::PermitFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PermitFacts")
+            .field("policy", &self.policy)
+            .field("dest", &self.dest)
+            .field("transport", &self.transport)
+            .field("stage", &self.stage)
+            .field("route", &self.route)
+            .field("bypasses_proxy", &self.bypasses_proxy)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::egress::EgressPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("EgressPermit").field(&self.facts()).finish()
+    }
+}
+
+// A URL's scheme and host are a homeserver's or a proxy's, so neither is
+// written: these two impls name the type and nothing else (D30).
+impl fmt::Debug for crate::network::UrlParts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UrlParts").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::network::UrlModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UrlModel").finish_non_exhaustive()
+    }
+}
+
+debug_variants!(crate::network::Environment {
+    Plain,
+    Tails,
+    Whonix
+});
+debug_variants!(crate::network::Preselection {
+    DefaultPolicy,
+    TorExternal
+});
+
+impl fmt::Debug for crate::network::EnvFindings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EnvFindings")
+            .field("whonix_workstation_file", &self.whonix_workstation_file)
+            .field("whonix_marker_file", &self.whonix_marker_file)
+            .field("tails_version_file", &self.tails_version_file)
+            .field("tor_socks_vars", &self.tor_socks_vars)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::network::PolicySet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PolicySet")
+            .field("tor", &self.tor)
+            .field("tor_external", &self.tor_external)
+            .field("proxy", &self.proxy)
+            .field("direct", &self.direct)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::network::PolicyRefusals {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PolicyRefusals")
+            .field("homeserver_scheme", &self.homeserver_scheme)
+            .field("not_on_harness", &self.not_on_harness)
+            .field("onion_needs_tor", &self.onion_needs_tor)
+            .field("proxy_missing", &self.proxy_missing)
+            .field("proxy_scheme", &self.proxy_scheme)
+            .field("require_tor", &self.require_tor)
+            .field("tor_over_tor", &self.tor_over_tor)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::network::PolicyAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PolicyAnswer")
+            .field("homeserver_accepted", &self.homeserver_accepted)
+            .field("allowed", &self.allowed)
+            .field("may_start", &self.may_start)
+            .field("preselection", &self.preselection)
+            .field("refusals", &self.refusals)
+            .finish()
+    }
+}

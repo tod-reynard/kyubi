@@ -3380,6 +3380,42 @@ preselection, and every reason for a refusal. The rules are
 - NP-7. Determinism and totality. Both functions never panic, and a
   refusal lists every rule that failed.
 
+Readings fixed by proof (2026-11-30, the ledger entry "Network decisions
+(egress route and account policy)"). EG-1 to EG-13 and NP-1 to NP-7 are
+proved in `kyubi-core::egress` and `kyubi-core::network` under these
+readings:
+
+- Refusals and denials are sets of flags, each set exactly when its own
+  rule fails; "may start" is "no refusal flag set". The policies an
+  account may have depend on its host, `require_tor` and the
+  environment, not on its own policy or proxy.
+- Comparison folds `A` to `Z` over UTF-8 bytes, as
+  `str::eq_ignore_ascii_case` does, for schemes, hosts, the `.onion`
+  suffix and proxy schemes. A URL's port is `Option<u16>`; the core
+  supplies 443 for `https` and 80 for `http`.
+- `tor-external` and `proxy` need a proxy URL, and its absence is a
+  refusal of its own; `tor` and `direct` read none. Only the proxy's
+  scheme is read.
+- Every `proxy` permit has route `UserProxy`, its UDP one included.
+  `bypasses_proxy` is set for a `proxy` account's UDP request and for
+  one the operating system carries out. A third party gets
+  `Tor(PerDestination)`; anything else gets `Tor(Throwaway)` during
+  onboarding and `Tor(Account)` afterwards, so `OtherHomeserver` shares
+  the account's slot (row 29).
+- `Destination::ThirdParty` carries no feature ID, and one `UrlParts`
+  type serves homeservers, proxies and harness entries.
+
+Readings that fail open, to be closed (TODO.md, "Network decisions:
+readings that fail open"): a host ending in `.onion.` (trailing dot) is
+not an onion host, so NP-2 does not bind it; `route` allows
+`OperatingSystem` over TCP under `proxy`, though inventory row 8 says
+revocation fetches are prevented there; `direct` accounts may send UDP
+to any destination; a harness entry of any scheme admits that scheme;
+and `policy_check` has no `default_policy` or
+`network.tor.detect_environment` input, so its preselection can name a
+policy `require_tor` rules out and Tails or Whonix does not turn
+`require_tor` on.
+
 #### Tor helper restart
 
 *Unchecked sketch:*

@@ -1748,3 +1748,309 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `remove_group` are the functions to split first if a later change adds
   to their module. `rects` computes each group's rectangle from the
   root, so its work grows with the depth times the number of groups.
+
+### 2026-11-30, Network decisions (egress route and account policy), verified
+
+- **Component and properties**:
+  [13. Network decisions](verification.md#13-network-decisions), two of
+  its four subsections: *The egress route*, in the new module
+  `kyubi-core::egress`, and *Account policy and accepted URLs*, in the
+  new module `kyubi-core::network`. Attempted and proved: EG-1 to EG-13
+  and NP-1 to NP-7. Not attempted: LA-1 to LA-7 (link actions) and RS-1
+  to RS-6 (the Tor helper's restart rule), the section's other two
+  subsections; `link_action` and `restart_step` are not written. The
+  headline says "verified" for the two subsections it names, not for
+  component 13.
+
+  The brief asked for EG-1 to EG-11. EG-12 and EG-13 were added: `route`
+  takes the stage, EG-5's throwaway slot rests on EG-12's rules, and the
+  type invariant the brief asks for is EG-13.
+
+  What carries each property of the egress route. `route` states each
+  one over its arguments in its `ensures`, and the lemmas state it over
+  the spec model:
+  - EG-1: `lemma_eg1_tor_never_direct`.
+  - EG-2: `lemma_eg2_no_udp_over_tor`, `lemma_eg2_tor_permit_is_tcp`.
+  - EG-3: `lemma_eg3_third_party_needs_its_setting`.
+  - EG-4: `lemma_eg4_third_party_isolated_over_tor`.
+  - EG-5: `lemma_eg5_homeserver_slot_over_tor`.
+  - EG-6: `lemma_eg6_proxy_never_direct`,
+    `lemma_eg6_proxy_udp_only_for_enabled_third_party`.
+  - EG-7: `lemma_eg7_require_tor_denies_direct_and_proxy`.
+  - EG-8: no proof, as the section says. The policy is a required
+    argument of `route`.
+  - EG-9: `lemma_eg9_tor_never_asks_the_operating_system`.
+  - EG-10: `route` is a public function with no `requires`; its
+    `ensures` fixes `Ok` or `Err` and the whole content of either as a
+    function of the arguments.
+    `lemma_eg10_denial_lists_every_failed_rule` says each of the eight
+    flags is set exactly when its own rule fails and that a request is
+    allowed exactly when none is; `lemma_eg10_homeserver_tcp_is_allowed`
+    says the decision denies nothing else on the homeserver's path.
+  - EG-11: `lemma_eg11_third_party_needs_a_user_action`.
+  - EG-12: `lemma_eg12_onboarding_reaches_only_the_homeserver`,
+    `lemma_eg12_throwaway_slot_only_for_onboarding`.
+  - EG-13: the type invariant of `EgressPermit` is `permit_safe`;
+    `EgressPermit::facts` ensures it for every permit;
+    `lemma_eg13_issued_permit_is_safe` and
+    `lemma_eg13_safe_permit_is_issuable` say the invariant holds of
+    every permit `route` issues and admits nothing `route` could not
+    issue.
+
+  What carries each property of the account policy. `policy_check` and
+  `classify_environment` state each one in their `ensures`:
+  - NP-1: `lemma_np1_empty_harness_accepts_https_or_onion_http`,
+    `lemma_np1_harness_accepts_exactly_its_entries`,
+    `lemma_np1_same_server_compares_scheme_host_and_port`,
+    `lemma_np1_plain_http_needs_the_harness`, and four lemmas that pin
+    down the comparison itself:
+    `lemma_np1_comparison_is_ascii_case_insensitive`,
+    `lemma_np1_comparison_is_an_equivalence`,
+    `lemma_np1_words_are_their_ascii_bytes` and
+    `lemma_np1_onion_host_ends_in_dot_onion`.
+  - NP-2: `lemma_np2_onion_homeserver_only_over_tor`.
+  - NP-3: `lemma_np3_proxy_url_schemes`,
+    `lemma_np3_socks5_and_socks4_never_accepted`.
+  - NP-4: `lemma_np4_require_tor_refuses_direct_and_proxy`, and
+    `lemma_np4_matches_eg7`, which proves the agreement with EG-7 that
+    EG-7 claims.
+  - NP-5: `lemma_np5_tails_and_whonix_refuse_tor`.
+  - NP-6: `lemma_np6_classification`,
+    `lemma_np6_tor_socks_vars_never_change_classification`.
+  - NP-7: both functions are public with no `requires`.
+    `lemma_np7_refusal_lists_every_failed_rule` says each of the seven
+    flags is set exactly when its own rule fails and that the account
+    may start exactly when none is; `lemma_np7_direct_account_starts`
+    says the decision refuses nothing else on a `direct` account's path.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as the verus-prover
+  in a T3 Code child task (Claude Code harness) in a git worktree. No
+  switch of model. The advisor tool of the harness, a reviewer model
+  whose ID the session does not show, was called twice: once after the
+  reading and before any code, and once at the end. The first call
+  proposed an order: a baseline gate run, a small probe module through
+  the gate's flags before the bulk, and `egress` through every check
+  before `network` was started. Only the baseline was done as advised.
+  No probe module was written, and `network` was written and verified in
+  a focused run before `egress` had seen the gate, the erasure build,
+  clippy or rustdoc. It cost nothing here: the first gate run passed
+  with both modules, and clippy's findings, all in `network`, came up
+  once. The call also said to treat refusals as sets and not as AG-3's
+  first failure, to pin `Ok` as "no listed rule fires" and report that
+  as a reading, to keep the signature of `policy_check` and report the
+  missing default policy and the onboarding order as gaps, to specify
+  the comparison over UTF-8 bytes, to keep the host out of `Debug`, to
+  prove EG-12 and EG-13, and to check the result with a scratch program
+  written from the property text; those were followed. The last call
+  asked for no change to the sources. It had this entry corrected on how
+  the first call's order was followed, and on the end time.
+
+- **Size**: 365 exec lines and 1,066 proof lines (267 spec, 799 proof),
+  ratio 2.9. `egress.rs` has 141 exec, 92 spec and 422 proof;
+  `network.rs` has 224, 175 and 377. Counted by the definition the first
+  entry of 2026-11-29 gives. The script was written again and first
+  reproduced the figures of four earlier counts exactly (30, 10, 25 for
+  `appearance.rs`; 136, 82, 168 for `dirs.rs`; 281, 292, 772 for
+  `keys.rs`; 8,107, 5,407, 20,364 for the layout). For that it needed
+  one more rule: an attribute line directly above a spec or proof item
+  counts with that item. `fmt.rs` (148 new lines, outside `verus!`) is
+  not counted.
+
+- **Effort**: one agent task, 13:44 to 15:10 UTC, of which 11 minutes
+  were reading. The crate went from 985 to 1,056 verified obligations.
+  - `egress` verified on its first focused run (30 obligations).
+  - `network` failed once: an index sum in a loop could overflow,
+    because the invariant did not restate that a slice is no longer than
+    `usize::MAX`. The second run passed (37 obligations).
+  - The first gate run with both modules passed. Clippy then refused
+    three things in the erased code (below), and the gate passed again
+    after the changes.
+  - A scripted trim removed 20 of 22 single-line hints, re-verifying
+    after each, and what it left of three proof bodies was then removed
+    by hand. Of the 36 lemmas, 34 have an empty body: one calls the
+    egress lemma it needs, and one names the witness of an `exists`.
+  - The contract of `route` was then rewritten for reading, with the
+    same clauses, and three lemmas on the comparison were added; both
+    modules verified on the first run after that (71 obligations).
+
+  Verification of `egress`: 1.3 s, of which 0.3 s in the solver, 0.25
+  million rlimit units. Of `network`: 2.4 s, 1.5 s and 1.45 million
+  (`--time` on focused runs). No function has a raised rlimit. The gate
+  run of the whole crate used 252 million rlimit units, against 250
+  million in the previous entry. Its wall-clock here, 138 s with 553 s
+  of solver time over 7 threads, cannot be compared with that entry's 51
+  s: another prover was verifying the same crate on the machine during
+  this task, which is the likely cause and was not measured.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma.
+
+- **Unsupported features met**: nothing stopped the work. What a later
+  prover may want to know:
+  - **Clippy reaches the erased code.** It refused an `if` whose two
+    arms return the same value (`if_same_then_else`), a two-arm `match`
+    on an `Option` (`single_match_else`) and
+    `String::as_str().as_bytes()` (`redundant_as_str`). `vstd` specifies
+    `str::as_bytes` and not `String::as_bytes`, so the conversion goes
+    through a private helper that takes `&str`.
+  - **No string comparison.** Schemes and hosts are compared as bytes,
+    since `String == String` panics Verus under the API-safety check.
+    `UrlParts` derives nothing for the same reason: a derived
+    `PartialEq` would compare its strings. That it would fail was not
+    tried.
+  - **Things that work and were not recorded before**: an array literal
+    passed as `array.as_slice()` passes the API-safety check, and Verus
+    knows the literal's elements without a hint; a `u8` range pattern in
+    a `match` verifies.
+  - **A fact about a slice's length is lost in a loop.**
+    `a@.len() <= usize::MAX` had to be an invariant, though it holds of
+    every slice.
+  - **A focused run that differs from the last one only in its Verus
+    arguments is a cache hit** and prints nothing, as verus.md says of
+    the gate.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. The proofs lean
+  on `vstd`'s own specifications of `String::as_str`, `str::as_bytes`,
+  slice `len` and indexing, and array `as_slice`.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each `ensures` and each spec function with the text of EG-1
+    to EG-13 and NP-1 to NP-7, and with the inventory rows the section
+    cites;
+  - planted `assert(false)` at the end of each of the 36 lemmas and
+    before each of the 35 exits of the 17 exec functions, 71 plants in
+    all, on the final sources: Verus rejected all 71, at the 71 planted
+    lines. The sources were then restored from a copy, compared byte for
+    byte and by SHA-256, and the gate ran again;
+  - ran a scratch program outside the repository, not committed, against
+    the built crate. It runs all 512 inputs of `route` against a second
+    statement of the rules, written from the EG text as who may leave
+    where the spec says who is denied (108 allowed, 404 denied), and
+    checks each property on every answer. It checks 28 routes against
+    inventory rows 1, 2, 5, 9, 11, 15 and 29, 37 fixed URL cases, 20,000
+    pseudo-random pairs of schemes, hosts and ports against
+    `str::eq_ignore_ascii_case` and a byte suffix test, 432 combinations
+    of policy, environment, `require_tor`, host and proxy scheme, all 16
+    marker findings, and the path milestone M2 takes: a `direct` account
+    on an `http://127.0.0.1` harness homeserver may start and is routed
+    `Direct` at both stages, a real server is refused while the harness
+    list is in force, and the loopback server is refused without it.
+    Every check passed.
+
+  Readings the section leaves open or states two ways, for the parent to
+  record. On the egress route:
+  - **The positive rule.** The section states only denials. `route`
+    allows exactly the requests that fail none of eight rules: UDP under
+    a Tor policy (EG-2); a third party with its setting off (EG-3); a
+    third party without a user action (EG-11); UDP under `proxy` to
+    anything but a third party (EG-6); `require_tor` with `direct` or
+    `proxy` (EG-7); the operating system under a Tor policy (EG-9);
+    another homeserver or a third party during onboarding, and UDP
+    during onboarding (EG-12). So UDP under `direct` is allowed to every
+    destination from a running account, and the operating system over
+    TCP is allowed under `proxy` and `direct` at both stages.
+  - **A denial is eight flags**, one for each rule, in a struct
+    `Denial`. Each is set exactly when its own rule fails, and at least
+    one is set.
+  - **EG-6, the route.** Every permit of a `proxy` account has route
+    `UserProxy`, the UDP one too, where EG-6 says so only of TCP. No
+    `proxy` permit says `Direct`. `bypasses_proxy` is set exactly for a
+    `proxy` account's UDP request and for one the operating system
+    carries out; EG-6 names only UDP, and inventory rows 5 and 9 and
+    LA-5 say the browser bypasses the proxy.
+  - **EG-6, the cause.** The proxy-UDP flag is set when the destination
+    is not a third party. "Whose setting is on" is EG-3's flag.
+  - **EG-9 against inventory row 8.** Row 8 says revocation fetches are
+    prevented under `proxy` too. `route` cannot tell row 8 from row 9,
+    which have the same inputs, and LA-6 needs the operating system over
+    TCP allowed under `proxy`; `route` follows EG-9 and denies it only
+    under a Tor policy.
+  - **Slots.** A third party gets `PerDestination`; anything else gets
+    `Throwaway` during onboarding and `Account` afterwards. Another
+    homeserver therefore shares the account's slot, as inventory row 29
+    says and no property does.
+  - **EG-12.** The operating system over TCP during onboarding is
+    allowed under `proxy` and `direct`, as EG-9 decides it; over UDP it
+    is denied.
+  - **Types.** `Destination::ThirdParty` carries no `FeatureId`, since
+    the core has no such type yet. `EgressSettings` has public fields
+    and is passed by value. `EgressPermit` holds one private field, a
+    `PermitFacts` with the sketch's six fields, which `permit@` and
+    `EgressPermit::facts` return; the settings and the user action are
+    not recorded in it.
+
+  On the account policy:
+  - **Bytes.** Schemes and hosts are compared as their UTF-8 bytes with
+    `A` to `Z` folded to `a` to `z`, which is what
+    `str::eq_ignore_ascii_case` computes. The same comparison is used
+    for the `.onion` suffix and for proxy schemes, where NP-1's sentence
+    names only scheme and host.
+  - **One URL type.** `UrlParts` serves for the homeserver, the proxy
+    and each harness entry; there is no `HarnessServer`.
+  - **The port.** `UrlParts::port` is the port the URL names, or `None`.
+    The core supplies the default: 443 for `https`, 80 for `http`, none
+    for another scheme. Two URLs without a port are equal in port.
+  - **A harness entry of any scheme** admits a homeserver of that
+    scheme, since NP-1 says "exactly the listed scheme".
+  - **`.onion`.** A host ends in `.onion` when its last six bytes are
+    `.onion`, case-insensitively. The host `.onion` itself counts.
+    `name.onion.`, with a trailing dot, does not, so NP-2 does not bind
+    it and NP-1 refuses it over `http`. Whether a URL library can hand
+    over such a host, and whether NP-2 should cover it, is for the
+    parent.
+  - **NP-3.** `tor-external` and `proxy` need a proxy URL, and its
+    absence is a refusal of its own. `tor` and `direct` read none, so a
+    stale one is ignored. Only the scheme is read.
+  - **The policies an account may have** are `tor` exactly off Tails and
+    Whonix, `tor-external` always, and `proxy` and `direct` exactly when
+    the host is not an onion address and `require_tor` is off. The set
+    does not depend on the account's own policy, its proxy URL or
+    whether its homeserver is accepted.
+  - **May start.** Exactly when none of seven rules refuses: the
+    homeserver URL without a harness list (NP-1); a homeserver off a
+    harness list (NP-1); an onion host with `proxy` or `direct` (NP-2);
+    a missing proxy URL, or one whose scheme the policy does not accept
+    (NP-3); `require_tor` with `direct` or `proxy` (NP-4); `tor` on
+    Tails or Whonix (NP-5).
+  - **The preselection** is `TorExternal` on Tails and Whonix and
+    otherwise `DefaultPolicy`, which stands for the resolved
+    `network.default_policy`. `policy_check` has no such input, so it
+    cannot say what happens when that default is not among the allowed
+    policies, as with `direct` under `require_tor`.
+  - **Onboarding order.** privacy-and-security.md has onboarding ask for
+    the policy before the server name, but `policy_check` requires both
+    a homeserver and a policy. The lemmas say which parts of the answer
+    depend on which inputs; a call before the homeserver is known has no
+    honest argument to pass.
+  - **The environment.** `EnvFindings` has one flag for each marker
+    file, two of them for Whonix, and `classify_environment` counts
+    either. It also has `tor_socks_vars`, which the function ignores, so
+    that NP-6's last sentence is a proved statement.
+    `network.tor.detect_environment` is not an input, and Tails or
+    Whonix does not turn `require_tor` on inside `policy_check`; the
+    settings resolver derives that.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: splitting a URL into scheme, host and port
+  (EX-5); reading the marker files and the environment, and reading the
+  harness file and passing an empty list outside a development build
+  under a data-root override; that `kyubi-net` builds the client a
+  permit names and that every egress path asks for one; the `Debug`
+  impls in `fmt.rs`. Nothing in a shell crate calls the two modules yet.
+
+- **Notes**: `fmt.rs` says in its header that no core type holds a
+  Matrix identifier. `UrlParts` now holds a homeserver's or a proxy's
+  host, so its `Debug` writes the type's name and nothing else, and so
+  does `UrlModel`'s; the header was left for the parent to reword.
+  `UrlParts` has no `Clone`, `PartialEq` or `Eq`. `Denial`,
+  `PolicyRefusals` and `PolicySet` are structs of flags and not lists,
+  which keeps the decisions free of allocation. `EgressPermit` has no
+  ghost state: unlike `AutomationPermit`, the facts it was issued on are
+  ordinary fields the shell reads.
