@@ -15,6 +15,7 @@
 
 use std::ffi::OsStr;
 use std::io::Read as _;
+use std::os::windows::process::CommandExt as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -22,11 +23,18 @@ use std::time::{Duration, Instant};
 /// The helper's mode, set by the test that starts it.
 const HELPER: &str = "KYUBI_PLATFORM_SPAWN_HELPER";
 /// How long the grandchild lives: `ping` waits about a second per echo.
-const GRANDCHILD_ARGS: [&str; 5] = ["/c", "ping", "-n", "9", "127.0.0.1"];
+/// The grandchild is `ping.exe` itself, not `cmd.exe /c ping`: a detached
+/// `cmd.exe` has no console, so the console program it starts would get a
+/// new, visible console window on every test run.
+const GRANDCHILD_ARGS: [&str; 3] = ["-n", "9", "127.0.0.1"];
 
-fn cmd_exe() -> std::path::PathBuf {
+/// `CREATE_NO_WINDOW`: the control case's grandchild opens no console
+/// window either. It does not change which handles are inherited.
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+fn ping_exe() -> std::path::PathBuf {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-    Path::new(&root).join("System32").join("cmd.exe")
+    Path::new(&root).join("System32").join("PING.EXE")
 }
 
 /// Runs the helper in `mode` with its stdout on a pipe, waits for it to
@@ -83,11 +91,12 @@ fn spawn_helper() {
     };
     let args: Vec<&OsStr> = GRANDCHILD_ARGS.iter().map(OsStr::new).collect();
     if mode == "detached" {
-        kyubi_platform::spawn_detached(&cmd_exe(), &args, &[], None)
+        kyubi_platform::spawn_detached(&ping_exe(), &args, &[], None)
             .expect("the detached spawn should succeed");
     } else {
-        Command::new(cmd_exe())
+        Command::new(ping_exe())
             .args(&args)
+            .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
