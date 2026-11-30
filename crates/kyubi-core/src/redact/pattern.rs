@@ -1,0 +1,1329 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What the redactor looks for: the kinds, the grammar of each, the known
+//! server names, and for each kind the longest match at a position.
+#![expect(
+    clippy::manual_range_contains,
+    reason = "the comparisons are the grammar's ranges, written as its spec functions write them"
+)]
+
+#[cfg(verus_only)]
+use crate::ids::{
+    delimited_ok, dns_name_ok, event_id_ok, ipv6_literal_ok, is_dns_char, is_ipv6_char,
+    is_server_byte, lemma_delimited_is_opaque, lemma_localpart_end_unique, lemma_server_name_bytes,
+    localpart_ends, mxc_uri_ok, opaque_ok, room_alias_ok, room_id_ok, server_name_ok,
+    user_id_acceptable,
+};
+use crate::ids::{digit, dns_char, mxc_longest, server_name_split};
+use vstd::prelude::*;
+#[cfg(verus_only)]
+use vstd::utf8::encode_utf8;
+
+verus! {
+
+/// A byte of a percent-encoded identifier after its escaped sigil: a visible
+/// ASCII byte that does not end a path segment or a query value.
+pub open spec fn is_segment_byte(b: u8) -> bool {
+    0x21 <= b <= 0x7e && b != b'/' && b != b'?' && b != b'&' && b != b'#' && b != b'<' && b != b'>'
+        && b != b'"' && b != b'\''
+}
+
+/// The percent-encoded form of an identifier, as request paths carry it: the
+/// escape `%` `hi` `lo` of its sigil, and one or more segment bytes.
+pub open spec fn encoded_ok(s: Seq<u8>, hi: u8, lo: u8) -> bool {
+    &&& s.len() >= 4
+    &&& s[0] == b'%'
+    &&& s[1] == hi
+    &&& s[2] == lo
+    &&& forall|k: int| 3 <= k < s.len() ==> is_segment_byte(#[trigger] s[k])
+}
+
+/// A byte of an `access_token=` value: a visible ASCII byte that does not end
+/// a query value.
+pub open spec fn is_token_byte(b: u8) -> bool {
+    0x21 <= b <= 0x7e && b != b'&' && b != b'#' && b != b'<' && b != b'>' && b != b'"' && b != b'\''
+}
+
+/// `s` starts with `access_token=`.
+pub open spec fn token_key_at(s: Seq<u8>) -> bool {
+    &&& s.len() >= 13
+    &&& s[0] == b'a'
+    &&& s[1] == b'c'
+    &&& s[2] == b'c'
+    &&& s[3] == b'e'
+    &&& s[4] == b's'
+    &&& s[5] == b's'
+    &&& s[6] == b'_'
+    &&& s[7] == b't'
+    &&& s[8] == b'o'
+    &&& s[9] == b'k'
+    &&& s[10] == b'e'
+    &&& s[11] == b'n'
+    &&& s[12] == b'='
+}
+
+/// The secret pattern for an access token in a query: `access_token=` and one
+/// or more token bytes.
+pub open spec fn token_ok(s: Seq<u8>) -> bool {
+    &&& token_key_at(s)
+    &&& s.len() >= 14
+    &&& forall|k: int| 13 <= k < s.len() ==> is_token_byte(#[trigger] s[k])
+}
+
+/// `b` in lower case, if it is an ASCII capital; otherwise `b`.
+pub open spec fn ascii_lower(b: u8) -> u8 {
+    if b'A' <= b <= b'Z' {
+        (b + 32) as u8
+    } else {
+        b
+    }
+}
+
+/// `s` starts with `authorization:`, the name in any ASCII case.
+pub open spec fn auth_key_at(s: Seq<u8>) -> bool {
+    &&& s.len() >= 14
+    &&& ascii_lower(s[0]) == b'a'
+    &&& ascii_lower(s[1]) == b'u'
+    &&& ascii_lower(s[2]) == b't'
+    &&& ascii_lower(s[3]) == b'h'
+    &&& ascii_lower(s[4]) == b'o'
+    &&& ascii_lower(s[5]) == b'r'
+    &&& ascii_lower(s[6]) == b'i'
+    &&& ascii_lower(s[7]) == b'z'
+    &&& ascii_lower(s[8]) == b'a'
+    &&& ascii_lower(s[9]) == b't'
+    &&& ascii_lower(s[10]) == b'i'
+    &&& ascii_lower(s[11]) == b'o'
+    &&& ascii_lower(s[12]) == b'n'
+    &&& s[13] == b':'
+}
+
+/// A byte of an `Authorization` header's value: printable ASCII other than
+/// `<` and `>`.
+pub open spec fn is_auth_byte(b: u8) -> bool {
+    0x20 <= b <= 0x7e && b != b'<' && b != b'>'
+}
+
+/// The value of the header in `s` starts at `v`: only spaces come between the
+/// `:` and `v`, the byte at `v` is not a space, and the value runs to the end
+/// of `s`.
+pub open spec fn auth_value_at(s: Seq<u8>, v: int) -> bool {
+    &&& 14 <= v < s.len()
+    &&& forall|k: int| 14 <= k < v ==> #[trigger] s[k] == b' '
+    &&& s[v] != b' '
+    &&& forall|k: int| v <= k < s.len() ==> is_auth_byte(#[trigger] s[k])
+}
+
+/// The secret pattern for an `Authorization` header: the name in any ASCII
+/// case, `:`, any spaces, and a value of one or more header bytes that does
+/// not start with a space.
+pub open spec fn auth_ok(s: Seq<u8>) -> bool {
+    &&& auth_key_at(s)
+    &&& exists|v: int| auth_value_at(s, v)
+}
+
+/// LR-4. What a secret pattern matches: an `access_token=` value with its
+/// name, or an `Authorization` header with its name.
+pub open spec fn secret_ok(s: Seq<u8>) -> bool {
+    token_ok(s) || auth_ok(s)
+}
+
+/// LR-8. A hostname byte: `A-Z a-z 0-9 - .`.
+pub open spec fn is_host_byte(b: u8) -> bool {
+    is_dns_char(b)
+}
+
+/// LR-8. An admissible known server name: a `dns-name` that contains a `.`,
+/// or a bracketed IPv6 literal.
+pub open spec fn admissible(n: Seq<u8>) -> bool {
+    (dns_name_ok(n) && exists|k: int| 0 <= k < n.len() && #[trigger] n[k] == b'.')
+        || ipv6_literal_ok(n)
+}
+
+/// Every name of `known` is admissible.
+pub open spec fn all_admissible(known: Seq<Seq<u8>>) -> bool {
+    forall|n: int| 0 <= n < known.len() ==> admissible(#[trigger] known[n])
+}
+
+/// `n` with its ASCII capitals in lower case.
+pub open spec fn lowered(n: Seq<u8>) -> Seq<u8> {
+    Seq::new(n.len(), |k: int| ascii_lower(n[k]))
+}
+
+/// LR-8. The names [`KnownServers::new`] keeps of `names`: the admissible
+/// ones, in order, in lower case.
+pub open spec fn kept_of(names: Seq<Seq<u8>>) -> Seq<Seq<u8>>
+    decreases names.len(),
+{
+    if names.len() == 0 {
+        Seq::empty()
+    } else if admissible(names.last()) {
+        kept_of(names.drop_last()).push(lowered(names.last()))
+    } else {
+        kept_of(names.drop_last())
+    }
+}
+
+/// The bytes of each of `names`.
+pub open spec fn name_bytes(names: Seq<String>) -> Seq<Seq<u8>> {
+    Seq::new(names.len(), |k: int| encode_utf8(names[k]@))
+}
+
+/// LR-8. `w` equals the lower-case name `n` when ASCII case is ignored.
+pub open spec fn same_folded(w: Seq<u8>, n: Seq<u8>) -> bool {
+    &&& w.len() == n.len()
+    &&& forall|k: int| 0 <= k < w.len() ==> ascii_lower(#[trigger] w[k]) == n[k]
+}
+
+/// LR-8. `s[i..e]` equals one of the names of `known` when ASCII case is
+/// ignored.
+pub open spec fn name_at(s: Seq<u8>, known: Seq<Seq<u8>>, i: int, e: int) -> bool {
+    exists|n: int| 0 <= n < known.len() && same_folded(s.subrange(i, e), #[trigger] known[n])
+}
+
+/// What a kind other than `Server` matches: the kind's grammar of
+/// [`crate::ids`], or its percent-encoded form, or a secret pattern.
+pub open spec fn free_ok(kind: Kind, s: Seq<u8>) -> bool {
+    match kind {
+        Kind::User => user_id_acceptable(s) || encoded_ok(s, b'4', b'0'),
+        Kind::Room => room_id_ok(s) || encoded_ok(s, b'2', b'1'),
+        Kind::Alias => room_alias_ok(s) || encoded_ok(s, b'2', b'3'),
+        Kind::Event => event_id_ok(s) || encoded_ok(s, b'2', b'4'),
+        Kind::Mxc => mxc_uri_ok(s),
+        Kind::Secret => secret_ok(s),
+        Kind::Server => false,
+    }
+}
+
+/// `s[i..e]` is a match of `kind`, a kind other than `Server`.
+pub open spec fn free_at(s: Seq<u8>, i: int, e: int, kind: Kind) -> bool {
+    0 <= i < e <= s.len() && free_ok(kind, s.subrange(i, e))
+}
+
+/// A match of a kind other than `Server` starts at `j`.
+pub open spec fn starts_free(s: Seq<u8>, j: int) -> bool {
+    exists|e: int, kind: Kind| free_at(s, j, e, kind)
+}
+
+/// A name of `known` occurs at `j`, at a boundary or not.
+pub open spec fn starts_name(s: Seq<u8>, known: Seq<Seq<u8>>, j: int) -> bool {
+    exists|e: int| j < e <= s.len() && #[trigger] name_at(s, known, j, e)
+}
+
+/// LR-8. The boundary before a known server name at `i`: the start of the
+/// input, a byte that is no hostname byte, or the end of the span before it
+/// (`fresh`).
+pub open spec fn left_ok(s: Seq<u8>, i: int, fresh: bool) -> bool {
+    i == 0 || fresh || !is_host_byte(s[i - 1])
+}
+
+/// LR-8. The boundary after a known server name that ends at `e`: the end of
+/// the input, a byte that is no hostname byte, or the start of another match
+/// or known name.
+pub open spec fn right_ok(s: Seq<u8>, known: Seq<Seq<u8>>, e: int) -> bool {
+    e == s.len() || !is_host_byte(s[e]) || starts_free(s, e) || starts_name(s, known, e)
+}
+
+/// LR-8. `s[i..e]` is a match of kind `Server`: a known name, ASCII case
+/// ignored, between two boundaries.
+pub open spec fn server_at(s: Seq<u8>, known: Seq<Seq<u8>>, i: int, e: int, fresh: bool) -> bool {
+    &&& 0 <= i < e <= s.len()
+    &&& name_at(s, known, i, e)
+    &&& left_ok(s, i, fresh)
+    &&& right_ok(s, known, e)
+}
+
+/// `s[i..e]` is a match of `kind`. `fresh` says that a span ends at `i`.
+pub open spec fn match_at(
+    s: Seq<u8>,
+    known: Seq<Seq<u8>>,
+    i: int,
+    e: int,
+    kind: Kind,
+    fresh: bool,
+) -> bool {
+    if kind is Server {
+        server_at(s, known, i, e, fresh)
+    } else {
+        free_at(s, i, e, kind)
+    }
+}
+
+/// `r` is the end of the longest match of `kind` at `i`, or `None` when
+/// `kind` has no match there.
+pub open spec fn kind_longest(
+    s: Seq<u8>,
+    known: Seq<Seq<u8>>,
+    i: int,
+    kind: Kind,
+    fresh: bool,
+    r: Option<usize>,
+) -> bool {
+    match r {
+        Some(m) => match_at(s, known, i, m as int, kind, fresh) && forall|e: int|
+            e > m ==> !#[trigger] match_at(s, known, i, e, kind, fresh),
+        None => forall|e: int| !#[trigger] match_at(s, known, i, e, kind, fresh),
+    }
+}
+
+/// The views of a list of byte vectors.
+pub open spec fn views(v: Seq<Vec<u8>>) -> Seq<Seq<u8>> {
+    Seq::new(v.len(), |k: int| v[k]@)
+}
+
+/// What a span holds. The word in a placeholder is the kind's name in lower
+/// case: `user`, `room`, `alias`, `event`, `mxc`, `secret`, `server`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// A user ID, compliant or historical, or its percent-encoded form.
+    User,
+    /// A room ID, with or without a domain, or its percent-encoded form.
+    Room,
+    /// A room alias, or its percent-encoded form.
+    Alias,
+    /// An event ID, or its percent-encoded form.
+    Event,
+    /// An `mxc://` URI.
+    Mxc,
+    /// An `Authorization` header or an `access_token=` value, with its name.
+    Secret,
+    /// A known server name.
+    Server,
+}
+
+/// The server names the redactor looks for: each account's homeserver host
+/// and the server part of each account's own user ID, as the logging layer
+/// passes them. Only admissible names are kept, in lower case (LR-8).
+pub struct KnownServers {
+    names: Vec<Vec<u8>>,
+}
+
+impl KnownServers {
+    /// The kept names, in order.
+    pub closed spec fn kept(self) -> Seq<Seq<u8>> {
+        views(self.names@)
+    }
+
+    /// Every kept name is admissible.
+    #[verifier::type_invariant]
+    spec fn well_formed(self) -> bool {
+        all_admissible(views(self.names@))
+    }
+
+    /// Keeps the admissible names of `names`, in lower case.
+    ///
+    /// LR-8: the kept names are exactly the names of `names` that are a
+    /// `dns-name` with a `.` or a bracketed IPv6 literal, in the same order,
+    /// with ASCII capitals in lower case. A name with a port, a name without
+    /// a `.` and any other text are dropped. LR-7: no precondition and no
+    /// panic.
+    pub fn new(names: &[String]) -> (r: KnownServers)
+        ensures
+            r.kept() == kept_of(name_bytes(names@)),
+    {
+        let mut kept: Vec<Vec<u8>> = Vec::new();
+        let ghost all = name_bytes(names@);
+        let mut k: usize = 0;
+        while k < names.len()
+            invariant
+                k <= names@.len(),
+                all == name_bytes(names@),
+                views(kept@) == kept_of(all.take(k as int)),
+                all_admissible(views(kept@)),
+            decreases names@.len() - k,
+        {
+            let name = names[k].as_str();
+            let bytes = name.as_bytes();
+            proof {
+                assert(all.take(k + 1).drop_last() =~= all.take(k as int));
+                assert(all.take(k + 1).last() == bytes@);
+            }
+            if is_admissible(bytes) {
+                let mut low: Vec<u8> = Vec::new();
+                let mut t: usize = 0;
+                while t < bytes.len()
+                    invariant
+                        t <= bytes@.len(),
+                        low@ == lowered(bytes@).take(t as int),
+                    decreases bytes@.len() - t,
+                {
+                    low.push(lower(bytes[t]));
+                    proof {
+                        assert(low@ =~= lowered(bytes@).take(t + 1));
+                    }
+                    t += 1;
+                }
+                proof {
+                    assert(lowered(bytes@).take(t as int) =~= lowered(bytes@));
+                    lemma_lowered_admissible(bytes@);
+                    assert(views(kept@.push(low)) =~= views(kept@).push(low@));
+                }
+                kept.push(low);
+            }
+            k += 1;
+        }
+        proof {
+            assert(all.take(k as int) =~= all);
+        }
+        KnownServers { names: kept }
+    }
+
+    /// How many names are kept.
+    pub(crate) fn count(&self) -> (n: usize)
+        ensures
+            n == self.kept().len(),
+            all_admissible(self.kept()),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.names.len()
+    }
+
+    /// The `n`-th kept name.
+    pub(crate) fn name(&self, n: usize) -> (r: &[u8])
+        requires
+            n < self.kept().len(),
+        ensures
+            r@ == self.kept()[n as int],
+    {
+        self.names.as_slice()[n].as_slice()
+    }
+}
+
+/// `b` in lower case.
+pub(crate) fn lower(b: u8) -> (r: u8)
+    ensures
+        r == ascii_lower(b),
+{
+    if b'A' <= b && b <= b'Z' {
+        b + 32
+    } else {
+        b
+    }
+}
+
+/// Whether `b` is the bytes of an admissible known server name.
+fn is_admissible(b: &[u8]) -> (r: bool)
+    ensures
+        r == admissible(b@),
+{
+    let len = b.len();
+    if len == 0 {
+        return false;
+    }
+    if b[0] == b'[' {
+        if len < 4 || len > 47 || b[len - 1] != b']' {
+            return false;
+        }
+        let mut k: usize = 1;
+        while k < len - 1
+            invariant
+                1 <= k <= len - 1,
+                4 <= len == b@.len() <= 47,
+                b@[0] == b'[',
+                b@[len - 1] == b']',
+                forall|t: int| 1 <= t < k ==> is_ipv6_char(#[trigger] b@[t]),
+            decreases len - k,
+        {
+            if !ipv6_byte(b[k]) {
+                return false;
+            }
+            k += 1;
+        }
+        true
+    } else {
+        if len > 255 {
+            return false;
+        }
+        let mut dot = false;
+        let mut k: usize = 0;
+        while k < len
+            invariant
+                k <= len == b@.len(),
+                1 <= len <= 255,
+                b@[0] != b'[',
+                forall|t: int| 0 <= t < k ==> is_dns_char(#[trigger] b@[t]),
+                dot <==> exists|t: int| 0 <= t < k && #[trigger] b@[t] == b'.',
+            decreases len - k,
+        {
+            if !dns_char(b[k]) {
+                return false;
+            }
+            let ghost before = dot;
+            if b[k] == b'.' {
+                dot = true;
+            }
+            proof {
+                if dot {
+                    if before {
+                        let t = choose|t: int| 0 <= t < k && #[trigger] b@[t] == b'.';
+                        assert(0 <= t < k + 1 && b@[t] == b'.');
+                    } else {
+                        assert(0 <= k < k + 1 && b@[k as int] == b'.');
+                    }
+                } else {
+                    assert forall|t: int| 0 <= t < k + 1 implies #[trigger] b@[t] != b'.' by {
+                        if t < k {
+                        }
+                    }
+                }
+            }
+            k += 1;
+        }
+        dot
+    }
+}
+
+/// Whether `b` is an `IPv6char`.
+fn ipv6_byte(b: u8) -> (r: bool)
+    ensures
+        r == is_ipv6_char(b),
+{
+    digit(b) || (b'A' <= b && b <= b'F') || (b'a' <= b && b <= b'f') || b == b':' || b == b'.'
+}
+
+/// Whether `b` can occur in a server name.
+fn server_byte(b: u8) -> (r: bool)
+    ensures
+        r == is_server_byte(b),
+{
+    dns_char(b) || ipv6_byte(b) || b == b'[' || b == b']'
+}
+
+/// Whether `b` is a segment byte.
+fn segment_byte(b: u8) -> (r: bool)
+    ensures
+        r == is_segment_byte(b),
+{
+    0x21 <= b && b <= 0x7e && b != b'/' && b != b'?' && b != b'&' && b != b'#' && b != b'<' && b
+        != b'>' && b != b'"' && b != b'\''
+}
+
+/// Whether `b` is a token byte.
+fn token_byte(b: u8) -> (r: bool)
+    ensures
+        r == is_token_byte(b),
+{
+    0x21 <= b && b <= 0x7e && b != b'&' && b != b'#' && b != b'<' && b != b'>' && b != b'"' && b
+        != b'\''
+}
+
+/// Whether `b` is a byte of a header value.
+fn auth_byte(b: u8) -> (r: bool)
+    ensures
+        r == is_auth_byte(b),
+{
+    0x20 <= b && b <= 0x7e && b != b'<' && b != b'>'
+}
+
+/// The end of the longest text at `i` that is `sigil`, a localpart, `:` and a
+/// server name in at most 255 bytes.
+fn longest_delimited(b: &[u8], i: usize, Ghost(sigil): Ghost<u8>) -> (r: Option<usize>)
+    requires
+        i < b@.len(),
+        b@[i as int] == sigil,
+    ensures
+        r is None ==> forall|e: int|
+            i < e <= b@.len() ==> !delimited_ok(#[trigger] b@.subrange(i as int, e), sigil),
+        r matches Some(m) ==> i < m <= b@.len() && delimited_ok(
+            b@.subrange(i as int, m as int),
+            sigil,
+        ) && forall|e: int|
+            m < e <= b@.len() ==> !delimited_ok(#[trigger] b@.subrange(i as int, e), sigil),
+{
+    let len = b.len();
+    let limit = if len - i > 255 {
+        i + 255
+    } else {
+        len
+    };
+    let mut k = i + 1;
+    while k < limit && b[k] != b':' && b[k] != 0
+        invariant
+            i < k <= limit <= len == b@.len(),
+            limit - i <= 255,
+            forall|t: int| #![trigger b@[t]] i < t < k ==> b@[t] != b':' && b@[t] != 0,
+        decreases limit - k,
+    {
+        k += 1;
+    }
+    if k >= limit || b[k] != b':' {
+        proof {
+            assert forall|e: int| i < e <= b@.len() implies !delimited_ok(
+                #[trigger] b@.subrange(i as int, e),
+                sigil,
+            ) by {
+                let x = b@.subrange(i as int, e);
+                if delimited_ok(x, sigil) {
+                    let c = choose|c: int| #[trigger]
+                        localpart_ends(x, c) && server_name_ok(x.subrange(c + 1, x.len() as int));
+                    assert(x[c] == b@[i + c]);
+                    if k < i + c {
+                        assert(x[k - i] == b@[k as int]);
+                    }
+                }
+            }
+        }
+        return None;
+    }
+    // The server name stops where its bytes stop.
+
+    let mut top = k + 1;
+    while top < limit && server_byte(b[top])
+        invariant
+            k < top <= limit <= len == b@.len(),
+            forall|t: int| k < t < top ==> is_server_byte(#[trigger] b@[t]),
+        decreases limit - top,
+    {
+        top += 1;
+    }
+    proof {
+        assert forall|e: int| top < e <= b@.len() implies !server_name_ok(
+            #[trigger] b@.subrange(k + 1, e),
+        ) || e > limit by {
+            let name = b@.subrange(k + 1, e);
+            if server_name_ok(name) && e <= limit {
+                lemma_server_name_bytes(name);
+                assert(name[top - k - 1] == b@[top as int]);
+            }
+        }
+        assert forall|e: int| k + 1 < e <= b@.len() implies (delimited_ok(
+            #[trigger] b@.subrange(i as int, e),
+            sigil,
+        ) <==> e <= limit && server_name_ok(b@.subrange(k + 1, e))) by {
+            lemma_delimited_at(b@, i as int, e, k as int, sigil);
+        }
+        assert forall|e: int| i < e <= k + 1 implies !delimited_ok(
+            #[trigger] b@.subrange(i as int, e),
+            sigil,
+        ) by {
+            let x = b@.subrange(i as int, e);
+            if delimited_ok(x, sigil) {
+                let c = choose|c: int| #[trigger]
+                    localpart_ends(x, c) && server_name_ok(x.subrange(c + 1, x.len() as int));
+                assert(x[c] == b@[i + c]);
+                lemma_server_name_bytes(x.subrange(c + 1, x.len() as int));
+            }
+        }
+    }
+    longest_server_name(b, k + 1, top)
+}
+
+/// The end of the longest server name that starts at `start` and ends by
+/// `top`.
+fn longest_server_name(b: &[u8], start: usize, top: usize) -> (r: Option<usize>)
+    requires
+        start <= top <= b@.len(),
+    ensures
+        r is None ==> forall|e: int|
+            start < e <= top ==> !server_name_ok(#[trigger] b@.subrange(start as int, e)),
+        r matches Some(m) ==> start < m <= top && server_name_ok(
+            b@.subrange(start as int, m as int),
+        ) && forall|e: int|
+            m < e <= top ==> !server_name_ok(#[trigger] b@.subrange(start as int, e)),
+{
+    let mut e = top;
+    while e > start
+        invariant
+            start <= e <= top <= b@.len(),
+            forall|e2: int|
+                e < e2 <= top ==> !server_name_ok(#[trigger] b@.subrange(start as int, e2)),
+        decreases e,
+    {
+        if server_name_split(b, start, e).is_some() {
+            return Some(e);
+        }
+        e -= 1;
+    }
+    None
+}
+
+/// The end of the longest text at `i` that is `sigil` and an opaque part in
+/// at most 255 bytes.
+fn longest_opaque(b: &[u8], i: usize, Ghost(sigil): Ghost<u8>) -> (r: Option<usize>)
+    requires
+        i < b@.len(),
+        b@[i as int] == sigil,
+    ensures
+        r is None ==> forall|e: int|
+            i < e <= b@.len() ==> !opaque_ok(#[trigger] b@.subrange(i as int, e), sigil),
+        r matches Some(m) ==> i < m <= b@.len() && opaque_ok(b@.subrange(i as int, m as int), sigil)
+            && forall|e: int|
+            m < e <= b@.len() ==> !opaque_ok(#[trigger] b@.subrange(i as int, e), sigil),
+{
+    let len = b.len();
+    let limit = if len - i > 255 {
+        i + 255
+    } else {
+        len
+    };
+    let mut k = i + 1;
+    while k < limit && b[k] != 0
+        invariant
+            i < k <= limit <= len == b@.len(),
+            limit - i <= 255,
+            forall|t: int| i < t < k ==> #[trigger] b@[t] != 0,
+        decreases limit - k,
+    {
+        k += 1;
+    }
+    proof {
+        assert forall|e: int| k < e <= b@.len() implies !opaque_ok(
+            #[trigger] b@.subrange(i as int, e),
+            sigil,
+        ) by {
+            let x = b@.subrange(i as int, e);
+            if opaque_ok(x, sigil) {
+                assert(x[k - i] == b@[k as int]);
+            }
+        }
+    }
+    if k - i < 2 {
+        return None;
+    }
+    proof {
+        let x = b@.subrange(i as int, k as int);
+        assert forall|t: int| 1 <= t < x.len() implies #[trigger] x[t] != 0 by {
+            assert(x[t] == b@[i + t]);
+        }
+    }
+    Some(k)
+}
+
+/// The end of the longest text at `i` that is `%` `hi` `lo` and segment
+/// bytes.
+fn longest_encoded(b: &[u8], i: usize, hi: u8, lo: u8) -> (r: Option<usize>)
+    requires
+        i < b@.len(),
+    ensures
+        r is None ==> forall|e: int|
+            i < e <= b@.len() ==> !encoded_ok(#[trigger] b@.subrange(i as int, e), hi, lo),
+        r matches Some(m) ==> i < m <= b@.len() && encoded_ok(
+            b@.subrange(i as int, m as int),
+            hi,
+            lo,
+        ) && forall|e: int|
+            m < e <= b@.len() ==> !encoded_ok(#[trigger] b@.subrange(i as int, e), hi, lo),
+{
+    let len = b.len();
+    if len - i < 4 || b[i] != b'%' || b[i + 1] != hi || b[i + 2] != lo {
+        proof {
+            assert forall|e: int| i < e <= b@.len() implies !encoded_ok(
+                #[trigger] b@.subrange(i as int, e),
+                hi,
+                lo,
+            ) by {
+                let x = b@.subrange(i as int, e);
+                if encoded_ok(x, hi, lo) {
+                    assert(x[0] == b@[i + 0]);
+                    assert(x[1] == b@[i + 1]);
+                    assert(x[2] == b@[i + 2]);
+                }
+            }
+        }
+        return None;
+    }
+    let mut k = i + 3;
+    while k < len && segment_byte(b[k])
+        invariant
+            i + 3 <= k <= len == b@.len(),
+            forall|t: int| i + 3 <= t < k ==> is_segment_byte(#[trigger] b@[t]),
+        decreases len - k,
+    {
+        k += 1;
+    }
+    proof {
+        assert forall|e: int| k < e <= b@.len() implies !encoded_ok(
+            #[trigger] b@.subrange(i as int, e),
+            hi,
+            lo,
+        ) by {
+            let x = b@.subrange(i as int, e);
+            if encoded_ok(x, hi, lo) {
+                assert(x[k - i] == b@[k as int]);
+            }
+        }
+        assert forall|e: int| i < e <= i + 3 implies !encoded_ok(
+            #[trigger] b@.subrange(i as int, e),
+            hi,
+            lo,
+        ) by {}
+    }
+    if k == i + 3 {
+        return None;
+    }
+    proof {
+        let x = b@.subrange(i as int, k as int);
+        assert forall|t: int| 3 <= t < x.len() implies is_segment_byte(#[trigger] x[t]) by {
+            assert(x[t] == b@[i + t]);
+        }
+    }
+    Some(k)
+}
+
+/// The end of the longest `access_token=` value with its name at `i`.
+fn longest_token(b: &[u8], i: usize) -> (r: Option<usize>)
+    requires
+        i < b@.len(),
+    ensures
+        r is None ==> forall|e: int|
+            i < e <= b@.len() ==> !token_ok(#[trigger] b@.subrange(i as int, e)),
+        r matches Some(m) ==> i < m <= b@.len() && token_ok(b@.subrange(i as int, m as int))
+            && forall|e: int| m < e <= b@.len() ==> !token_ok(#[trigger] b@.subrange(i as int, e)),
+{
+    let len = b.len();
+    if len - i < 14 || b[i] != b'a' || b[i + 1] != b'c' || b[i + 2] != b'c' || b[i + 3] != b'e'
+        || b[i + 4] != b's' || b[i + 5] != b's' || b[i + 6] != b'_' || b[i + 7] != b't' || b[i + 8]
+        != b'o' || b[i + 9] != b'k' || b[i + 10] != b'e' || b[i + 11] != b'n' || b[i + 12] != b'=' {
+        proof {
+            assert forall|e: int| i < e <= b@.len() implies !token_ok(
+                #[trigger] b@.subrange(i as int, e),
+            ) by {
+                let x = b@.subrange(i as int, e);
+                if token_ok(x) {
+                    lemma_key_bytes(b@, i as int, e);
+                }
+            }
+        }
+        return None;
+    }
+    let mut k = i + 13;
+    while k < len && token_byte(b[k])
+        invariant
+            i + 13 <= k <= len == b@.len(),
+            forall|t: int| i + 13 <= t < k ==> is_token_byte(#[trigger] b@[t]),
+        decreases len - k,
+    {
+        k += 1;
+    }
+    proof {
+        assert forall|e: int| k < e <= b@.len() implies !token_ok(
+            #[trigger] b@.subrange(i as int, e),
+        ) by {
+            let x = b@.subrange(i as int, e);
+            if token_ok(x) {
+                assert(x[k - i] == b@[k as int]);
+            }
+        }
+    }
+    if k == i + 13 {
+        proof {
+            assert forall|e: int| i < e <= b@.len() implies !token_ok(
+                #[trigger] b@.subrange(i as int, e),
+            ) by {}
+        }
+        return None;
+    }
+    proof {
+        let x = b@.subrange(i as int, k as int);
+        lemma_key_bytes(b@, i as int, k as int);
+        assert forall|t: int| 13 <= t < x.len() implies is_token_byte(#[trigger] x[t]) by {
+            assert(x[t] == b@[i + t]);
+        }
+    }
+    Some(k)
+}
+
+/// The end of the longest `Authorization` header at `i`.
+fn longest_auth(b: &[u8], i: usize) -> (r: Option<usize>)
+    requires
+        i < b@.len(),
+    ensures
+        r is None ==> forall|e: int|
+            i < e <= b@.len() ==> !auth_ok(#[trigger] b@.subrange(i as int, e)),
+        r matches Some(m) ==> i < m <= b@.len() && auth_ok(b@.subrange(i as int, m as int))
+            && forall|e: int| m < e <= b@.len() ==> !auth_ok(#[trigger] b@.subrange(i as int, e)),
+{
+    let len = b.len();
+    if len - i < 15 || lower(b[i]) != b'a' || lower(b[i + 1]) != b'u' || lower(b[i + 2]) != b't'
+        || lower(b[i + 3]) != b'h' || lower(b[i + 4]) != b'o' || lower(b[i + 5]) != b'r' || lower(
+        b[i + 6],
+    ) != b'i' || lower(b[i + 7]) != b'z' || lower(b[i + 8]) != b'a' || lower(b[i + 9]) != b't'
+        || lower(b[i + 10]) != b'i' || lower(b[i + 11]) != b'o' || lower(b[i + 12]) != b'n' || b[i
+        + 13] != b':' {
+        proof {
+            assert forall|e: int| i < e <= b@.len() implies !auth_ok(
+                #[trigger] b@.subrange(i as int, e),
+            ) by {
+                let x = b@.subrange(i as int, e);
+                if auth_ok(x) {
+                    lemma_key_bytes(b@, i as int, e);
+                    let v = choose|v: int| auth_value_at(x, v);
+                }
+            }
+        }
+        return None;
+    }
+    let mut v = i + 14;
+    while v < len && b[v] == b' '
+        invariant
+            i + 14 <= v <= len == b@.len(),
+            forall|t: int| i + 14 <= t < v ==> #[trigger] b@[t] == b' ',
+        decreases len - v,
+    {
+        v += 1;
+    }
+    let mut k = v;
+    while k < len && auth_byte(b[k])
+        invariant
+            v <= k <= len == b@.len(),
+            forall|t: int| v <= t < k ==> is_auth_byte(#[trigger] b@[t]),
+        decreases len - k,
+    {
+        k += 1;
+    }
+    proof {
+        // Every header at `i` has its value at `v` and ends by `k`.
+        assert forall|e: int|
+            i < e <= b@.len() && auth_ok(#[trigger] b@.subrange(i as int, e)) implies v < k && v < e
+            <= k by {
+            let x = b@.subrange(i as int, e);
+            let v2 = choose|v2: int| auth_value_at(x, v2);
+            assert(x[v2] == b@[i + v2]);
+            if v < i + v2 {
+                assert(x[v - i] == b@[v as int]);
+            }
+            if k < e {
+                assert(x[k - i] == b@[k as int]);
+            }
+        }
+    }
+    if k == v {
+        return None;
+    }
+    proof {
+        let x = b@.subrange(i as int, k as int);
+        lemma_key_bytes(b@, i as int, k as int);
+        assert forall|t: int| 14 <= t < v - i implies #[trigger] x[t] == b' ' by {
+            assert(x[t] == b@[i + t]);
+        }
+        assert forall|t: int| v - i <= t < x.len() implies is_auth_byte(#[trigger] x[t]) by {
+            assert(x[t] == b@[i + t]);
+        }
+        assert(x[v - i] == b@[v as int]);
+        assert(auth_value_at(x, v - i));
+    }
+    Some(k)
+}
+
+/// The end of the longest match of `kind` at `i`, for a kind other than
+/// `Server`.
+#[expect(
+    clippy::manual_map,
+    reason = "Verus follows a `match` directly; `Option::map` needs the closure's contract"
+)]
+pub(crate) fn longest_free(b: &[u8], i: usize, kind: Kind) -> (r: Option<usize>)
+    requires
+        i < b@.len(),
+    ensures
+        r is None ==> forall|e: int| !#[trigger] free_at(b@, i as int, e, kind),
+        r matches Some(m) ==> free_at(b@, i as int, m as int, kind) && forall|e: int|
+            e > m ==> !#[trigger] free_at(b@, i as int, e, kind),
+{
+    let first = b[i];
+    proof {
+        assert forall|e: int| i < e <= b@.len() implies (#[trigger] b@.subrange(i as int, e))[0]
+            == first by {}
+        assert forall|e: int|
+            i < e <= b@.len() && delimited_ok(
+                #[trigger] b@.subrange(i as int, e),
+                b'!',
+            ) implies opaque_ok(b@.subrange(i as int, e), b'!') by {
+            lemma_delimited_is_opaque(b@.subrange(i as int, e), b'!');
+        }
+    }
+    match kind {
+        Kind::User => {
+            if first == b'@' {
+                longest_delimited(b, i, Ghost(b'@'))
+            } else {
+                longest_encoded(b, i, b'4', b'0')
+            }
+        },
+        Kind::Room => {
+            if first == b'!' {
+                longest_opaque(b, i, Ghost(b'!'))
+            } else {
+                longest_encoded(b, i, b'2', b'1')
+            }
+        },
+        Kind::Alias => {
+            if first == b'#' {
+                longest_delimited(b, i, Ghost(b'#'))
+            } else {
+                longest_encoded(b, i, b'2', b'3')
+            }
+        },
+        Kind::Event => {
+            if first == b'$' {
+                longest_opaque(b, i, Ghost(b'$'))
+            } else {
+                longest_encoded(b, i, b'2', b'4')
+            }
+        },
+        Kind::Mxc => {
+            match mxc_longest(b, i) {
+                Some((_, end)) => Some(end),
+                None => None,
+            }
+        },
+        Kind::Secret => {
+            match longest_token(b, i) {
+                Some(end) => {
+                    proof {
+                        assert forall|e: int| i < e <= b@.len() implies !auth_ok(
+                            #[trigger] b@.subrange(i as int, e),
+                        ) by {
+                            let x = b@.subrange(i as int, e);
+                            let y = b@.subrange(i as int, end as int);
+                            if auth_ok(x) {
+                                assert(x[1] == b@[i + 1]);
+                                assert(y[1] == b@[i + 1]);
+                            }
+                        }
+                    }
+                    Some(end)
+                },
+                None => longest_auth(b, i),
+            }
+        },
+        Kind::Server => None,
+    }
+}
+
+/// Whether a match of a kind other than `Server` starts at `j`.
+fn free_starts(b: &[u8], j: usize) -> (r: bool)
+    requires
+        j < b@.len(),
+    ensures
+        r == starts_free(b@, j as int),
+{
+    let found = longest_free(b, j, Kind::User).is_some() || longest_free(b, j, Kind::Room).is_some()
+        || longest_free(b, j, Kind::Alias).is_some() || longest_free(b, j, Kind::Event).is_some()
+        || longest_free(b, j, Kind::Mxc).is_some() || longest_free(b, j, Kind::Secret).is_some();
+    proof {
+        if !found {
+            assert forall|e: int, kind: Kind| !free_at(b@, j as int, e, kind) by {
+                if kind is Server {
+                } else {
+                    assert(!free_at(b@, j as int, e, kind));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Whether `name` occurs at `i`, ASCII case ignored.
+fn name_here(b: &[u8], i: usize, name: &[u8]) -> (r: bool)
+    requires
+        i <= b@.len(),
+    ensures
+        r <==> i + name@.len() <= b@.len() && same_folded(
+            b@.subrange(i as int, i + name@.len()),
+            name@,
+        ),
+{
+    let n = name.len();
+    if b.len() - i < n {
+        return false;
+    }
+    let mut t: usize = 0;
+    while t < n
+        invariant
+            t <= n == name@.len(),
+            i + n <= b.len() == b@.len(),
+            forall|u: int| 0 <= u < t ==> ascii_lower(#[trigger] b@[i + u]) == name@[u],
+        decreases n - t,
+    {
+        if lower(b[i + t]) != name[t] {
+            proof {
+                let w = b@.subrange(i as int, i + n);
+                assert(w[t as int] == b@[i + t]);
+            }
+            return false;
+        }
+        t += 1;
+    }
+    proof {
+        let w = b@.subrange(i as int, i + n);
+        assert forall|u: int| 0 <= u < w.len() implies ascii_lower(#[trigger] w[u]) == name@[u] by {
+            assert(w[u] == b@[i + u]);
+        }
+    }
+    true
+}
+
+/// Whether a known name occurs at `j`.
+fn name_starts(b: &[u8], j: usize, known: &KnownServers) -> (r: bool)
+    requires
+        j < b@.len(),
+    ensures
+        r == starts_name(b@, known.kept(), j as int),
+{
+    let count = known.count();
+    let mut n: usize = 0;
+    while n < count
+        invariant
+            n <= count == known.kept().len(),
+            j < b@.len(),
+            all_admissible(known.kept()),
+            forall|m: int, e: int|
+                0 <= m < n && j < e <= b@.len() ==> !#[trigger] same_folded(
+                    b@.subrange(j as int, e),
+                    known.kept()[m],
+                ),
+        decreases count - n,
+    {
+        let name = known.name(n);
+        if name_here(b, j, name) {
+            proof {
+                let e = j + name@.len();
+                assert(admissible(known.kept()[n as int]));
+                assert(name_at(b@, known.kept(), j as int, e));
+            }
+            return true;
+        }
+        proof {
+            assert forall|e: int| j < e <= b@.len() implies !#[trigger] same_folded(
+                b@.subrange(j as int, e),
+                known.kept()[n as int],
+            ) by {
+                if same_folded(b@.subrange(j as int, e), known.kept()[n as int]) {
+                    assert(e == j + name@.len());
+                }
+            }
+        }
+        n += 1;
+    }
+    proof {
+        assert forall|e: int| j < e <= b@.len() implies !#[trigger] name_at(
+            b@,
+            known.kept(),
+            j as int,
+            e,
+        ) by {}
+    }
+    false
+}
+
+/// Whether a known server name may end at `e`.
+fn right_boundary(b: &[u8], e: usize, known: &KnownServers) -> (r: bool)
+    requires
+        e <= b@.len(),
+    ensures
+        r == right_ok(b@, known.kept(), e as int),
+{
+    e == b.len() || !dns_char(b[e]) || free_starts(b, e) || name_starts(b, e, known)
+}
+
+/// The end of the longest known server name at `i`.
+pub(crate) fn longest_server(b: &[u8], i: usize, fresh: bool, known: &KnownServers) -> (r: Option<
+    usize,
+>)
+    requires
+        i < b@.len(),
+    ensures
+        r is None ==> forall|e: int| !#[trigger] server_at(b@, known.kept(), i as int, e, fresh),
+        r matches Some(m) ==> server_at(b@, known.kept(), i as int, m as int, fresh) && forall|
+            e: int,
+        |
+            e > m ==> !#[trigger] server_at(b@, known.kept(), i as int, e, fresh),
+{
+    if !(i == 0 || fresh || !dns_char(b[i - 1])) {
+        return None;
+    }
+    let count = known.count();
+    let mut best: Option<usize> = None;
+    let mut n: usize = 0;
+    while n < count
+        invariant
+            n <= count == known.kept().len(),
+            i < b.len() == b@.len(),
+            left_ok(b@, i as int, fresh),
+            all_admissible(known.kept()),
+            best matches Some(m) ==> server_at(b@, known.kept(), i as int, m as int, fresh),
+            forall|m: int, e: int|
+                0 <= m < n && i < e <= b@.len() && #[trigger] same_folded(
+                    b@.subrange(i as int, e),
+                    known.kept()[m],
+                ) && right_ok(b@, known.kept(), e) ==> best is Some && e <= best->0,
+        decreases count - n,
+    {
+        let name = known.name(n);
+        proof {
+            assert(admissible(known.kept()[n as int]));
+            assert forall|e: int|
+                i < e <= b@.len() && #[trigger] same_folded(
+                    b@.subrange(i as int, e),
+                    known.kept()[n as int],
+                ) implies e == i + name@.len() by {}
+        }
+        if name_here(b, i, name) {
+            let end = i + name.len();
+            if right_boundary(b, end, known) {
+                proof {
+                    assert(name_at(b@, known.kept(), i as int, end as int));
+                }
+                best =
+                match best {
+                    Some(m) => if end > m {
+                        Some(end)
+                    } else {
+                        Some(m)
+                    },
+                    None => Some(end),
+                };
+            }
+        }
+        n += 1;
+    }
+    proof {
+        assert forall|e: int| #[trigger]
+            server_at(b@, known.kept(), i as int, e, fresh) implies best is Some && e
+            <= best->0 by {
+            let m = choose|m: int|
+                0 <= m < known.kept().len() && same_folded(
+                    b@.subrange(i as int, e),
+                    #[trigger] known.kept()[m],
+                );
+            assert(same_folded(b@.subrange(i as int, e), known.kept()[m]));
+        }
+    }
+    best
+}
+
+/// The key bytes of a text that starts at `i` are the bytes of `s` from `i`.
+proof fn lemma_key_bytes(s: Seq<u8>, i: int, e: int)
+    requires
+        0 <= i,
+        i + 14 <= e <= s.len(),
+    ensures
+        forall|t: int| 0 <= t < 14 ==> (#[trigger] s.subrange(i, e)[t]) == s[i + t],
+{
+}
+
+/// With the localpart of `s[i..]` ending at `k`, the text `s[i..e]` is a
+/// sigil, a localpart, `:` and a server name exactly when it is at most 255
+/// bytes and `s[k + 1..e]` is a server name.
+proof fn lemma_delimited_at(s: Seq<u8>, i: int, e: int, k: int, sigil: u8)
+    requires
+        0 <= i < k,
+        k + 1 < e <= s.len(),
+        s[i] == sigil,
+        s[k] == b':',
+        forall|t: int| #![trigger s[t]] i < t < k ==> s[t] != b':' && s[t] != 0,
+    ensures
+        delimited_ok(s.subrange(i, e), sigil) <==> e - i <= 255 && server_name_ok(
+            s.subrange(k + 1, e),
+        ),
+{
+    let x = s.subrange(i, e);
+    assert forall|t: int| #![trigger x[t]] 1 <= t < k - i implies x[t] != b':' && x[t] != 0 by {
+        assert(x[t] == s[i + t]);
+    }
+    assert(x[k - i] == s[k]);
+    assert(localpart_ends(x, k - i));
+    assert(x.subrange(k - i + 1, x.len() as int) =~= s.subrange(k + 1, e));
+    if delimited_ok(x, sigil) {
+        let c = choose|c: int| #[trigger]
+            localpart_ends(x, c) && server_name_ok(x.subrange(c + 1, x.len() as int));
+        lemma_localpart_end_unique(x, c, k - i);
+    }
+}
+
+/// The lower-case form of an admissible name is admissible.
+proof fn lemma_lowered_admissible(n: Seq<u8>)
+    requires
+        admissible(n),
+    ensures
+        admissible(lowered(n)),
+{
+    let low = lowered(n);
+    if ipv6_literal_ok(n) {
+        assert forall|k: int| 1 <= k < low.len() - 1 implies is_ipv6_char(#[trigger] low[k]) by {
+            assert(is_ipv6_char(n[k]));
+        }
+    } else {
+        let dot = choose|k: int| 0 <= k < n.len() && #[trigger] n[k] == b'.';
+        assert(low[dot] == b'.');
+        assert forall|k: int| 0 <= k < low.len() implies is_dns_char(#[trigger] low[k]) by {
+            assert(is_dns_char(n[k]));
+        }
+    }
+}
+
+/// LR-8. The kept names are exactly the lower-case forms of the admissible
+/// names, and each is admissible itself.
+pub proof fn lemma_lr8_kept_names_are_the_admissible_ones(names: Seq<Seq<u8>>)
+    ensures
+        forall|x: Seq<u8>|
+            #![trigger kept_of(names).contains(x)]
+            kept_of(names).contains(x) <==> exists|k: int|
+                0 <= k < names.len() && admissible(#[trigger] names[k]) && x == lowered(names[k]),
+        all_admissible(kept_of(names)),
+    decreases names.len(),
+{
+    if names.len() > 0 {
+        let rest = names.drop_last();
+        let last = names.last();
+        lemma_lr8_kept_names_are_the_admissible_ones(rest);
+        if admissible(last) {
+            lemma_lowered_admissible(last);
+        }
+        assert forall|x: Seq<u8>|
+            #![trigger kept_of(names).contains(x)]
+            kept_of(names).contains(x) <==> exists|k: int|
+                0 <= k < names.len() && admissible(#[trigger] names[k]) && x == lowered(
+                    names[k],
+                ) by {
+            if kept_of(names).contains(x) {
+                if kept_of(rest).contains(x) {
+                    let k = choose|k: int|
+                        0 <= k < rest.len() && admissible(#[trigger] rest[k]) && x == lowered(
+                            rest[k],
+                        );
+                    assert(names[k] == rest[k]);
+                } else {
+                    assert(admissible(names[names.len() - 1]));
+                }
+            }
+            if exists|k: int|
+                0 <= k < names.len() && admissible(#[trigger] names[k]) && x == lowered(names[k]) {
+                let k = choose|k: int|
+                    0 <= k < names.len() && admissible(#[trigger] names[k]) && x == lowered(
+                        names[k],
+                    );
+                if k < rest.len() {
+                    assert(rest[k] == names[k]);
+                    assert(kept_of(rest).contains(x));
+                    if admissible(last) {
+                        let at = choose|at: int|
+                            0 <= at < kept_of(rest).len() && kept_of(rest)[at] == x;
+                        assert(kept_of(names)[at] == x);
+                    }
+                } else {
+                    assert(kept_of(names).last() == x);
+                }
+            }
+        }
+        assert forall|n: int| 0 <= n < kept_of(names).len() implies admissible(
+            #[trigger] kept_of(names)[n],
+        ) by {
+            if n < kept_of(rest).len() {
+                assert(kept_of(names)[n] == kept_of(rest)[n]);
+            }
+        }
+    }
+}
+
+/// LR-8. With no kept name, no text is a match of kind `Server`.
+pub proof fn lemma_lr8_no_names_no_server_match(s: Seq<u8>, i: int, e: int, fresh: bool)
+    ensures
+        !server_at(s, Seq::<Seq<u8>>::empty(), i, e, fresh),
+        !match_at(s, Seq::<Seq<u8>>::empty(), i, e, Kind::Server, fresh),
+{
+}
+
+} // verus!

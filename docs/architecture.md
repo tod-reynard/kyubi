@@ -1140,7 +1140,7 @@ being sealed, and sealing it keeps homeserver names and open contexts
 out of disk copies and backups. Settings stay editable by hand, which D9
 depends on.
 
-### D33. The log redactor's categories, known server names and no residue (accepted)
+### D33. The log redactor's categories, known server names and no residue (accepted; placeholder and boundaries superseded by D36 on 2026-11-30)
 
 The owner chose it on 2026-11-30 (Q25). `kyubi-core`'s redactor finds
 and replaces:
@@ -1226,3 +1226,31 @@ on no other kyubi crate.
 
 Reason: one small crate is where all such code is audited, and typed
 wrappers remove the error-checking mistakes that raw bindings allow.
+
+### D36. The redactor's placeholder is `<kind::tag>`, and known names end at span edges (accepted)
+
+Supersedes D33's placeholder and LR-8's boundary rule, 2026-11-30. D33
+made no residue (LR-4) a required property. When it was proved, LR-4
+turned out to be false for the design D33 wrote (ledger entry "Log
+redactor"). Each change below is needed: reverting any one of them makes
+a proof fail.
+
+- **Placeholder `<kind::tag>`.** With `<kind:tag>`, the text `@a !b`
+  became `@a <room:TAG>`, and `@a <room:TAG` is a historical user ID
+  (localpart `a <room`, server `TAG`). The double colon ends any
+  historical localpart before the tag.
+- **A known name may start where a span ends.** With known `matrix.org`,
+  `@a:b:65535matrix.org` became `<user::TAG>matrix.org`.
+- **A known name may end where another match or another known name
+  starts.** Otherwise `matrix.orgaccess_token=x` left `matrix.org`
+  beside `<secret::TAG>`.
+- **A truncation cut moves back** past trailing hostname bytes, `]`, `$`
+  and `!`, so a cut never leaves `$<truncated>` or half of a known name.
+
+The categories, the admissibility rule for known names, and LR-4 being
+required are unchanged from D33.
+
+Reason: the owner required LR-4; these are the smallest changes under
+which it holds. A simpler alternative for the first counterexample,
+making every `@` and `#` a span, was not taken because it redacts more
+ordinary text.

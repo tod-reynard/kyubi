@@ -2054,3 +2054,390 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   which keeps the decisions free of allocation. `EgressPermit` has no
   ghost state: unlike `AutomationPermit`, the facts it was issued on are
   ordinary fields the shell reads.
+
+### 2026-11-30, Matrix identifier parsers, partly verified
+
+- **Component and properties**:
+  [4. Matrix identifier and URI parsers](verification.md#4-matrix-identifier-and-uri-parsers),
+  in `kyubi-core::ids`. Attempted and proved: ID-1 to ID-8 and ID-10,
+  for server names, user IDs (compliant and historical), room IDs, room
+  aliases, event IDs and `mxc://` URIs. Not attempted: ID-9 and ID-11,
+  the `matrix:` URI parser, which is not written.
+
+  What carries each property:
+  - ID-1 and ID-2 are one equivalence in the `ensures` of each `parse`:
+    `r is Ok <==> <grammar>(encode_utf8(s@))`. The grammars are the open
+    spec functions `server_name_ok`, `user_id_acceptable`, `room_id_ok`,
+    `room_alias_ok`, `event_id_ok` and `mxc_uri_ok` over `Seq<u8>`,
+    written with an `exists` for each split point, as the grammar of the
+    specification's appendix writes them.
+  - ID-3 (totality) has no clause of its own: no public function has a
+    `requires`, and Verus checks the rest.
+  - ID-4 is the `<= 255` conjunct of `delimited_ok` and `opaque_ok`, and
+    `lemma_id4_length_limits`.
+  - ID-5 is `localpart_ends`, the `ensures` of the `colon` accessors,
+    and `lemma_id5_exact_decomposition` (the text is the sigil, the
+    localpart, `:` and the server name; the split is at the first `:`;
+    there is no other split).
+  - ID-6 is the `ensures` of `UserId::compliant` and
+    `lemma_id6_compliant_localpart`.
+  - ID-7 is `port_ok` (at most 65535), the `ensures` of
+    `ServerName::port`, and `lemma_id7_ipv4_octets_and_port`.
+  - ID-8 is `mxc_split`, the `ensures` of `MxcUri::slash`, and
+    `lemma_id8_mxc_shape`.
+  - ID-10 is the clause `id.text() == s@` of each `parse`, the `ensures`
+    of each `as_str`, and six lemmas `lemma_id10_*_round_trip`: the text
+    of every value satisfies its grammar, so `parse` accepts it again,
+    and the split and the flags are functions of the text.
+  - The reasons, which are no numbered property: each `parse` also
+    ensures that the `IdError` it returns names a defect the text has
+    (`delimited_refusal`, `opaque_refusal`, `mxc_refusal`; a refused
+    server name always gets `IdError::ServerName`).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as the verus-prover
+  in a T3 Code child task (Claude Code harness) in a git worktree. No
+  switch of model. The harness's advisor tool, a reviewer model whose ID
+  the session does not show, was called twice. The first call, before
+  any code was written, timed out without an answer; the plan it was to
+  review is the one carried out. The second, at the end, found that
+  `MxcUri::parse` returned `IdError::ServerName` for an empty media ID
+  and for a missing `/`, against the enum's own documentation, and that
+  the documentation claimed an order of reasons nothing proved. The
+  mapping was corrected and the reasons were given an `ensures` (above).
+  It also asked for the scratch program and the `--rlimit 4` runs to be
+  repeated on the final sources, which they were, for a `Debug` impl for
+  `SpanModel`, and for corrections to these two entries.
+
+- **Size**: 400 exec lines and 1,042 proof lines (267 spec, 775 proof),
+  ratio 2.6, in `ids.rs` (1,829 lines with comments). Counted by a
+  script written again to the definition the first entry of 2026-11-29
+  gives; it was not checked against that entry's figures. The 116 new
+  lines of `fmt.rs`, outside `verus!`, are not counted.
+
+- **Effort**: about 55 minutes of one agent task that ran from 13:44 to
+  about 17:20 UTC for components 4 and 6 together, after about 25
+  minutes of reading shared by the two. The module's first run stopped
+  on a visibility rule (below). The second reached the solver with 61 of
+  62 obligations proved; one hint fixed the last. Later the whole-crate
+  gate found `mxc_longest` over its rlimit, though it had passed three
+  focused runs: its proof was moved into three lemmas
+  (`lemma_mxc_prefix`, `lemma_mxc_slash`, `lemma_mxc_ends`), after which
+  one more hint was needed in `ServerName::port`. After the advisor's
+  review the reasons were specified and `MxcUri::parse` corrected; that
+  verified on its first run. The module is 67 obligations. Its
+  verification takes 30.7 million rlimit units, 5 to 7 s of solver time
+  on one thread depending on what else the machine was doing; every
+  function also verifies with `--rlimit 4`, checked on the final
+  sources. The costliest is `server_name_split` at 7.2 million units. No
+  function has a raised rlimit.
+
+- **Human help**: none.
+
+- **Unsupported features met**:
+  - **A public lemma may not name a private field.**
+    `ensures h == name.host_len` in a `pub proof fn` is refused ("field
+    expression for an opaque datatype"). Each type has a closed spec
+    accessor (`spec_host_len`, `spec_colon`, `spec_compliant`,
+    `spec_slash`) for the lemmas to name.
+  - **`vstd` gives `str` range indexing no postcondition, and
+    `str::split_at` has a `requires`**, which the API-safety check
+    rejects. The accessors return byte offsets (`colon`, `host_len`,
+    `slash`), and the shell slices. The offsets are ASCII positions;
+    that they are character boundaries is not proved.
+  - **A proof near its limit fails when unrelated code changes.**
+    `mxc_longest` passed alone and failed in the gate after edits
+    elsewhere in the module. Splitting it into lemmas fixed it; the
+    rlimit was not raised.
+  - **Clippy reaches the erased code**, as earlier entries found. The
+    module expects `manual_range_contains` (the comparisons are the
+    grammar's ranges) and `semicolon_if_nothing_returned`,
+    `ServerName::port` expects `cast_possible_truncation`, and
+    `MxcUri::parse` expects `collapsible_if`, since Verus has no
+    `if let` chains. `u32::from(u8)` and `Result::ok` verify and pass
+    the API-safety check.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched. The
+  proofs lean on `vstd`'s own specifications of `str::as_bytes`,
+  `str::to_owned`, `String::as_str`, slice `len` and indexing,
+  `Option::is_some`, `Result::ok` and `u32::from`.
+
+- **Spec review**: not reviewed by a person. The agent read the grammar
+  in the specification's appendix at v1.19 on 2026-11-30
+  (*Identifier Grammar*: server names, user IDs, historical user IDs,
+  room IDs, room aliases, event IDs) and compared each spec function
+  with it; the media ID's alphabet is taken from verification.md's
+  table, and the room-versions pages were not read. It planted
+  `assert(false)` at every exit of every exec function and at the end of
+  every lemma of the module, on the final sources: Verus rejected all of
+  them (see the next entry for the count over both modules). It ran a
+  scratch program outside the repository, not committed, on 14 server
+  names, 9 user IDs, 7 room IDs and aliases, 4 event IDs and 9 `mxc`
+  URIs, with the reason each refusal gets, and on user IDs of 255 and
+  256 bytes. It ran again on the final sources.
+
+  Readings the section leaves open, for the parent to record:
+  - An IPv4 literal (four numbers from 0 to 255) is also a `dns-name`,
+    so it adds no accepted text, and `999.999.999.999` is accepted as a
+    `dns-name`. No accessor says whether a hostname is an IPv4 literal;
+    ID-7's sentence on octets is `lemma_id7_ipv4_octets_and_port` over
+    the grammar.
+  - A port is one to five digits that write at most 65535; leading zeros
+    are accepted. A server name has no length limit of its own beyond
+    the hostname's 255 bytes, so it is at most 261 bytes.
+  - The localpart of a historical user ID and of a room alias may be
+    empty (`@:example.org`, `#:x`), and the split is at the first `:`,
+    so `@a:b:c` is refused and `@a:b:1` has port 1.
+  - A room ID is `!` and one to 254 bytes that are not NUL; the form
+    with a domain is within that. A room ID has a domain exactly when
+    its first `:` has no NUL before it and a server name after it, and
+    `RoomId::colon` then gives the split.
+  - `mxc` URIs have no length limit beyond the server name's.
+  - An `IdError` names a defect the text has, not the first defect in an
+    order: a text without its sigil that is also too long gets `Sigil`,
+    and nothing says so. `MediaId` is left for an `mxc` text whose
+    scheme, server name and `/` are right.
+  - ID-10's `parse(x.as_str()) == Ok(x)` is proved as: the text is
+    accepted again, and the value's split and flags are functions of the
+    text. Equality of the two `String`s is not a statement Verus can
+    make.
+  - Rejecting NUL in event IDs and room IDs without a domain is kept as
+    the design proposes.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the `matrix:` URI parser (ID-9, ID-11), not
+  written. Slicing the text at the offsets the accessors give, in the
+  shell. Agreement with ruma's parsers, which a differential property
+  test in the shell is to check.
+
+- **Notes**: the types are `ServerName`, `UserId`, `RoomAlias`,
+  `RoomId`, `EventId` and `MxcUri`, each with private fields and a type
+  invariant that says its text satisfies its grammar. Their `Debug`
+  writes a length, never the text. `server_name_split`,
+  `delimited_split`, `opaque_check` and `mxc_longest` work on a range of
+  a byte slice and are shared with the redactor.
+
+### 2026-11-30, Log redactor, verified
+
+- **Component and properties**:
+  [6. Log redactor](verification.md#6-log-redactor), in
+  `kyubi-core::redact`. Attempted and proved: LR-1 to LR-8. LR-4 (no
+  residue, required by D33) is false for the design as written, so it is
+  proved for a design with four small changes, listed below; LR-8 is
+  proved with the two changes to the boundary rule among them. Not
+  proved: none.
+
+  LR-4 as written fails on these inputs:
+  - `@a !b` gives `@a <room:TAG>`, and `@a <room:TAG` is a historical
+    user ID: localpart `a <room`, server name `TAG`. **Change 1**: the
+    placeholder is `<kind::tag>`. The byte after a placeholder's first
+    `:` is then `:`, which no server name starts with. Mutation test:
+    with one `:` the proof fails.
+  - With the known name `matrix.org`, `@a:b:65535matrix.org` gives
+    `<user:TAG>matrix.org`: the name follows a hostname byte in the
+    input and `>` in the output. **Change 2**: the end of a span counts
+    as a boundary before a known name.
+  - `matrix.orgaccess_token=x` gives `matrix.org<secret:TAG>`, and
+    `[::1]a.b` gives `[::1]<server:TAG>`. **Change 3**: the start of a
+    match of another kind, or of a kept name, counts as a boundary after
+    a known name.
+  - A value cut after `$` gives `$<truncated>`, which holds the event ID
+    `$<`; a value cut after `matrix.org` inside `matrix.organics` leaves
+    the name at a boundary. **Change 4**: the cut moves back past every
+    trailing hostname byte, `]`, `$` and `!`.
+
+  What carries each property:
+  - LR-1 is `find`'s clause
+    `found.spans() == spec_find(input@, known.kept())`, where
+    `spec_find` is a recursion on the scan position over `next_match`
+    (the longest match over every kind, ties to the first kind), and
+    `lemma_lr1_spans_are_leftmost_longest`.
+  - LR-2 is `apply`'s two clauses (the substituted text for one tag per
+    span, `<mismatch>` otherwise) and, with LR-3,
+    `lemma_lr2_lr3_exactly_the_bytes_outside_spans_are_copied`: each
+    byte of the substituted text is a placeholder's or the faithful copy
+    of an input byte outside every span, the copies keep the input's
+    order, and every byte outside the spans is copied.
+    `lemma_lr2_placeholder_in_place_of_each_span` and
+    `lemma_lr3_bytes_outside_spans_are_copied` unfold the definition.
+  - LR-4 is `apply`'s clause `residue_free(out@, found.known())`,
+    `lemma_lr4_no_residue` and `lemma_lr4_marker_no_residue`.
+  - LR-5 is the equivalence in `Tag::new` and
+    `lemma_lr5_no_part_of_a_tag_is_an_identifier`.
+  - LR-6 is `apply`'s clause `out@.len() <= MAX_VALUE_BYTES` and
+    `lemma_lr6_bounded`.
+  - LR-7 (totality) has no clause of its own.
+  - LR-8 is the clause of `KnownServers::new`,
+    `lemma_lr8_kept_names_are_the_admissible_ones`,
+    `lemma_lr8_server_spans`, `lemma_lr8_no_names_no_server_match` and
+    `lemma_lr8_other_kinds_ignore_names`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as in the entry
+  above, in the same task. No switch of model.
+
+- **Size**: 783 exec lines and 3,049 proof lines (558 spec, 2,491
+  proof), ratio 3.9, over `redact.rs` and the four files under
+  `redact/`: `pattern.rs` (369 exec, 178 spec, 608 proof), `scan.rs`
+  (190, 165, 473), `render.rs` (206, 117, 191) and `residue.rs`, the
+  proof of LR-4 (11, 98, 1,219). By the script the entry above
+  describes.
+
+- **Effort**: about 1 hour 50 minutes of the task. `pattern.rs` reached
+  the solver on its fourth run (a syntax rule, a visibility rule and
+  four small failures before it) and `scan.rs` on its fifth: two runs
+  ended over the rlimit in the lemma about the scan, which the opaque
+  predicates below cured. `render.rs` and `residue.rs` each verified on
+  their second run, with one failure each. The proof of LR-4 was planned
+  on paper before any of it was written, as a layout of the output with
+  an origin for each byte; it then needed two corrections. The lemma for
+  LR-2 and LR-3 was added afterwards: its first form ended over the
+  rlimit and was split into three (`lemma_exact_apply_origin`,
+  `lemma_exact_copies` and the public lemma), which verified. The
+  component is 129 obligations. Verification of the four modules takes
+  33.3 million rlimit units, 8 to 14 s of solver time on one thread
+  depending on what else the machine was doing; every function also
+  verifies with `--rlimit 4`, checked on the final sources. With both
+  components the crate's gate run is 1,181 obligations; a run before the
+  last change to `ids` measured 309 million rlimit units, up from 250
+  million. The two components add 64 million units, 13 s or more of
+  solver time on one thread, which is over the 10 seconds rule 8 asks to
+  explain: they are two components and 196 obligations, and no one
+  function costs more than 7.2 million units. The wall time of that gate
+  run, 170 s, was measured while another prover used the machine and
+  says little.
+
+- **Human help**: none. The layout invariant of the LR-4 proof is the
+  agent's own; no person wrote or corrected a skeleton, an invariant or
+  a lemma.
+
+- **Unsupported features met**:
+  - **A predicate with an `exists` chains through its own witnesses.**
+    `ends_at(spans, p)` unfolds to "some span ends at `p`"; the scan's
+    invariant then asks about the span the witness names, and so on. Two
+    runs ended over the rlimit. `covered`, `starts_at`, `ends_at` and
+    `next_match` are `#[verifier::opaque]` and revealed where a witness
+    is needed.
+  - **A trigger with arithmetic is not available**, so the layout's
+    facts about neighbouring bytes are written over two variables with
+    `y == x + 1` and the triggers `gap_at(g, x), gap_at(g, y)`. Each use
+    names both terms.
+  - **`impl View` for a crate-private type is refused** ("field
+    expression for a non-visible datatype"): the trait's `view` is
+    public. `Span` has an inherent `model` instead.
+  - **`matches` followed by `&&`** on the right of `==>`, as earlier
+    entries found.
+  - **A ghost-only argument warns in the erased build.** The sigil of
+    two private matchers is a `Ghost<u8>` argument.
+  - **Clippy reaches the erased code**: `manual_map`,
+    `vec_init_then_push`, `needless_pass_by_value` (for `apply`, which
+    takes the `Found` by value as the design has it) and
+    `redundant_as_str` (`vstd` specifies `str::as_bytes`, not
+    `String::as_bytes`; the two calls are two statements).
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. The proofs lean
+  on `vstd`'s own specifications of `Vec::new`, `push`, `len`,
+  `truncate` and `as_slice`, slice `len`, indexing and
+  `split_at_checked`, `str::as_bytes`, `String::as_str` and
+  `Option::is_some`.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each `ensures` with LR-1 to LR-8 and with D33;
+  - planted `assert(false)` before every `return` and at the end of
+    every exec function, and at the end of every lemma, of both new
+    modules, on the final sources: 195 plants, 194 by a script and one
+    by hand in a lemma the script skipped. Verus rejected 191 as failed
+    assertions at the default rlimit. The other four are in
+    `RoomAlias::parse`, `RoomAlias::colon` and `MxcUri::parse`, where it
+    ran out of rlimit without proving them; with `--rlimit 80`, used for
+    this diagnosis only, it rejected those too as failed assertions. The
+    sources were restored from a copy and compared before the gate ran
+    again. Six lemmas of `residue.rs` conclude `false` from a supposed
+    residue and take no plant;
+  - ran four mutation tests on the specs: the placeholder with one `:`,
+    the cut without its move back, the left boundary without the span
+    end, and the right boundary without the match start. Each makes a
+    proof fail;
+  - ran the scratch program of the entry above on 17 values, among them
+    the counterexamples, a value with 5,000 words, 24,000 bytes of hex
+    and a value of exactly 16,384 bytes, and again on the final sources.
+
+  Readings and choices, for the parent to record:
+  - The kinds and their words are `user`, `room`, `alias`, `event`,
+    `mxc`, `secret` and `server`. A tie between kinds of the same length
+    goes to the first in that order.
+  - "Component 4's parsers" in LR-4 are those of user IDs (historical
+    form), room IDs, room aliases, event IDs and `mxc` URIs.
+    `ServerName::parse` is not among them: every letter is a server
+    name. `matrix:` URIs are not among D33's categories, so
+    `matrix:u/alice:example.org` is not redacted.
+  - The percent-encoded form of a kind is `%40`, `%21`, `%23` or `%24`
+    and one or more bytes of a path segment or query value (visible
+    ASCII but `/ ? & # < > " '`). It needs no `:` and no server name,
+    and has no length limit. `mxc` URIs have no encoded form. LR-4 does
+    not speak of encoded forms, and none is proved for them.
+  - The secret patterns are `access_token=` (exact case) with one or
+    more visible ASCII bytes but `& # < > " '`, and `authorization` in
+    any ASCII case, `:`, any spaces, and printable ASCII but `<` and `>`
+    to the end of the line. The span holds the name with the value.
+    Other spellings, such as a JSON member `"access_token": "..."`, are
+    not matched.
+  - `KnownServers::new` takes `&[String]`. A name with a port is no
+    hostname and is dropped, so the logging layer must pass hosts. Kept
+    names keep their order; a name given twice is kept twice.
+  - LR-8's boundary rule with changes 2 and 3: before a name, the start
+    of the input, a byte that is no hostname byte, or the end of a span;
+    after it, the end of the input, a byte that is no hostname byte, the
+    start of a match of another kind, or a kept name. The last is wider
+    than needed: a kept name that occurs there counts even where it is
+    not itself a match.
+  - `MAX_VALUE_BYTES` is 16,384. A longer substituted text is cut at
+    16,373, moved back by change 4, and ends with `<truncated>`. The
+    wrong number of tags gives `<mismatch>`.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: computing each tag as a keyed hash, in the
+  logging layer (EX-3, work delegated to a library). That every value of
+  every record passes through `find` and `apply`, and that names are
+  constants, as the section's *Not proved* paragraph says. Running time,
+  below.
+
+- **Notes**:
+  - **The patterns are the grammars, and the grammars are broad.** An
+    event ID or a room ID is its sigil and any bytes but NUL, so the
+    longest match at a `!` or a `$` runs to the next NUL, the end of the
+    value or 255 bytes: `failed! retrying in 5s` becomes
+    `failed<room::TAG>`, and
+    `sync for @alice:example.org in !room:example.org done` loses
+    `done`. A historical user ID admits spaces, so `x@y <z:w>` holds
+    one. This is LR-1 and §6 as written, and LR-4 needs every `!x` and
+    `$x` to start a span. It does not need the span to be that long:
+    ending the span of an opaque ID at the first space or control byte
+    would keep LR-4 and the readability LR-3 asks for. That is a change
+    to §6 for the owner.
+  - Change 4 can cut much: a value whose first 16,373 bytes end in a
+    long run of hostname bytes, such as hex, loses the run. 24,000 bytes
+    of hex become `<truncated>` alone.
+  - The simpler alternatives to the changes, not taken: for change 1,
+    making every `@` and `#` a span; for changes 2 and 3, matching a
+    kept name anywhere, without boundaries.
+  - `apply` builds the whole substituted text before it cuts, so its
+    memory grows with the value. The longest server name after `@...:`
+    or `#...:` is found by trying each end from the longest, at most 255
+    tries of at most 255 bytes. Neither is measured; the section leaves
+    running time to a benchmark.
+  - `Found` keeps the kept names as ghost state, and its type invariant
+    says its spans are `spec_find` of its value for them, so `apply`
+    needs no names. The `Debug` of `Found` and `KnownServers` writes a
+    count, never text, and that of `SpanModel`, a ghost type, its kind.

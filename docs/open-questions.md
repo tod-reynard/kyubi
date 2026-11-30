@@ -228,6 +228,15 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q112. The EXIF parser.** Which crate re-parses encoded images to
   confirm metadata was stripped: `kamadak-exif` or `nom-exif` (already
   in the graph for video)? [dependencies.md]
+- **Q114. How far a room or event ID span reaches in logs.** The
+  redactor reads a room or event ID as its sigil plus any non-NUL bytes,
+  as the spec's opaque IDs allow, up to 255 bytes. So every `!` or `$`
+  in a log value swallows the text after it: `failed! retrying in 5s`
+  becomes `failed<room::TAG>`. LR-4 needs only that each `!x` and `$x`
+  starts a span. Should a span of an opaque ID end at the first space or
+  control byte, which keeps LR-4 and keeps logs readable but redacts
+  less of a malformed ID, or stay as the grammar reads?
+  [verification.md, D36]
 
 ## Settled by a test or prototype
 

@@ -3,8 +3,10 @@
 //! `Debug` and `Display` for the core's types, outside `verus!` (D30).
 //!
 //! Impls only: each writes fields or names variants and decides nothing.
-//! The types hold interned keys and counters, never a Matrix identifier, so
-//! the output carries none either.
+//! Most types hold interned keys and counters. The identifier types of
+//! `ids`, `redact::Found`, `redact::KnownServers` and `network::UrlParts`
+//! hold text that may name a user, room or server, so their impls print a
+//! length or a count, never the text.
 use crate::layout::{
     AcctRef, Axis, ClosedPanel, ContextKey, Dest, Direction, Drawn, EditError, Layout, Link,
     NodeId, NodeView, OpenedAs, PanelAccounts, PanelFacts, PanelId, PanelRole, Plan, Region, Side,
@@ -800,5 +802,121 @@ impl fmt::Debug for crate::network::PolicyAnswer {
             .field("preselection", &self.preselection)
             .field("refusals", &self.refusals)
             .finish()
+    }
+}
+
+// The identifier types of `ids` and the redactor's `Found` and `KnownServers`
+// hold Matrix identifiers and server names. Their `Debug` writes a length or
+// a count, never the text.
+debug_variants!(crate::ids::IdError {
+    Sigil,
+    TooLong,
+    Empty,
+    Nul,
+    NoServerName,
+    ServerName,
+    MediaId,
+});
+
+impl fmt::Display for crate::ids::IdError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Sigil => "the text does not start as this kind of identifier does",
+            Self::TooLong => "the identifier is longer than 255 bytes",
+            Self::Empty => "nothing follows the sigil",
+            Self::Nul => "the identifier holds a NUL",
+            Self::NoServerName => "the identifier has no server name",
+            Self::ServerName => "the server name is not valid",
+            Self::MediaId => "the media ID is empty or has a byte it may not have",
+        })
+    }
+}
+
+/// Writes an identifier's type and its length in bytes, never its text.
+macro_rules! debug_length {
+    ($ty:ty, $name:literal) => {
+        impl fmt::Debug for $ty {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.debug_struct($name)
+                    .field("len", &self.as_str().len())
+                    .finish_non_exhaustive()
+            }
+        }
+    };
+}
+
+debug_length!(crate::ids::ServerName, "ServerName");
+debug_length!(crate::ids::UserId, "UserId");
+debug_length!(crate::ids::RoomAlias, "RoomAlias");
+debug_length!(crate::ids::RoomId, "RoomId");
+debug_length!(crate::ids::EventId, "EventId");
+debug_length!(crate::ids::MxcUri, "MxcUri");
+
+debug_variants!(crate::redact::Kind {
+    User,
+    Room,
+    Alias,
+    Event,
+    Mxc,
+    Secret,
+    Server,
+});
+
+impl fmt::Display for crate::redact::Kind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::User => "user",
+            Self::Room => "room",
+            Self::Alias => "alias",
+            Self::Event => "event",
+            Self::Mxc => "mxc",
+            Self::Secret => "secret",
+            Self::Server => "server",
+        })
+    }
+}
+
+impl fmt::Debug for crate::redact::SpanModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // A span of the specification: its offsets are ghost integers.
+        f.debug_struct("SpanModel")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+debug_variants!(crate::redact::TagError { Length, Byte });
+
+impl fmt::Display for crate::redact::TagError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Length => "a tag is 4 to 16 bytes long",
+            Self::Byte => "a tag holds only the bytes 0-9 and a-f",
+        })
+    }
+}
+
+impl fmt::Debug for crate::redact::Tag {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // A tag is a keyed hash in `0-9 a-f`, not an identifier.
+        f.debug_tuple("Tag")
+            .field(&core::str::from_utf8(self.as_bytes()).unwrap_or_default())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::redact::KnownServers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KnownServers")
+            .field("names", &self.count())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::redact::Found {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Found")
+            .field("spans", &self.span_count())
+            .finish_non_exhaustive()
     }
 }

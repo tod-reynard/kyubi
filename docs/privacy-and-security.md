@@ -2584,7 +2584,7 @@ redactor is therefore split in two:
 1. `kyubi-core::redact::find` is a pure function from a string to the
    list of identifier spans in it, each with its kind.
 2. `kyubi-core::redact::apply` takes the string, the spans and one tag
-   per span. It replaces each span with `<kind:tag>`. A tag is a
+   per span. It replaces each span with `<kind::tag>` (D36). A tag is a
    validated type holding 4 to 16 characters of `[0-9a-f]`, so no tag
    can itself form an identifier.
 
@@ -2612,7 +2612,7 @@ the no-residue property are decided by
   bracketed IPv6 literal) is not used, so no known name can match inside
   a placeholder (D33). Other server names are not redacted.
 
-A user ID then appears as, for example, `<user:3f9a>`. Lines stay
+A user ID then appears as, for example, `<user::3f9a>`. Lines stay
 correlatable within one run and not across runs. The properties to
 prove: no substring of `apply`'s output is accepted by `kyubi-core`'s
 own identifier parsers, and text outside the spans is unchanged.

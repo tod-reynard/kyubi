@@ -2489,6 +2489,24 @@ non-emptiness and length. kyubi additionally rejects NUL in them (a
 proposed kyubi choice, to be checked against the room-versions
 specification before implementation).
 
+Readings fixed by proof (2026-11-30, ledger entry "Matrix identifier
+parsers", which proves ID-1 to ID-8 and ID-10; the `matrix:` URI parser,
+ID-9 and ID-11, was not attempted):
+
+- An IPv4 literal lies within the DNS-name grammar, so `999.999.999.999`
+  is accepted as a name, and no accessor classifies a host as IPv4. A
+  port is 1 to 5 digits of value at most 65535, leading zeros accepted.
+  A server name is at most 261 bytes.
+- Historical and alias localparts may be empty, and the split is at the
+  first `:`, so `:b:c` is refused and `:b:1` has port 1. A room ID is
+  `!` and 1 to 254 non-NUL bytes, with a domain exactly when its first
+  `:` is followed by a server name. `mxc` URIs have no length limit
+  beyond the server name's.
+- Accessors return byte offsets, not `&str` slices, because vstd gives
+  `str` slicing no postcondition. ID-10 is proved as "the text is
+  accepted again, and the split and flags are functions of the text". An
+  `IdError` names a defect the text has, not the first in an order.
+
 **Not proved.** Room-version-specific formats such as the encoding of
 hash-based event IDs; that a server agrees an identifier exists; RFC
 3513 validity of IPv6 literals beyond the grammar's character set;
@@ -2617,18 +2635,19 @@ match and continues after it. `Found` keeps the input and its spans in
 private fields and exposes the spans' text and kinds read-only, so the
 logging layer can hash them.
 `pub fn apply(found: Found, tags: &[Tag]) -> Vec<u8>` replaces each span
-with `<kind:tag>`. Because `apply` takes a `Found`, it cannot be handed
-spans that `find` did not compute for that input. `Tag::new` accepts 4
-to 16 characters of `[0-9a-f]`. The patterns are the identifier grammars
-from component 4 (broad forms, including historical user IDs and the
-percent-encoded forms of request paths) and secret patterns such as
-`Authorization` header values and `access_token=` query values, and the
-known server names. `KnownServers::new(names)` keeps the admissible
-names of those the logging layer passes (each account's homeserver host
-and the server part of each account's own user ID): a valid hostname of
-component 4's grammar that contains a `.`, or a bracketed IPv6 literal.
-The categories, the placeholder form and the secret patterns are owned
-by [privacy-and-security.md](privacy-and-security.md) and decided by
+with `<kind::tag>` (D36). Because `apply` takes a `Found`, it cannot be
+handed spans that `find` did not compute for that input. `Tag::new`
+accepts 4 to 16 characters of `[0-9a-f]`. The patterns are the
+identifier grammars from component 4 (broad forms, including historical
+user IDs and the percent-encoded forms of request paths) and secret
+patterns such as `Authorization` header values and `access_token=` query
+values, and the known server names. `KnownServers::new(names)` keeps the
+admissible names of those the logging layer passes (each account's
+homeserver host and the server part of each account's own user ID): a
+valid hostname of component 4's grammar that contains a `.`, or a
+bracketed IPv6 literal. The categories, the placeholder form and the
+secret patterns are owned by
+[privacy-and-security.md](privacy-and-security.md) and decided by
 [D33](architecture.md#decision-records) (from
 [Q25](open-questions.md#for-the-user)).
 
@@ -2643,7 +2662,7 @@ recursion on the scan position, and
 - LR-1. Span finding. The spans of `find(input)` equal
   `spec_find(input@)`: they are in order, do not overlap, and are
   exactly the leftmost, longest matches.
-- LR-2. Coverage. With one tag per span, the output holds `<kind:tag>`
+- LR-2. Coverage. With one tag per span, the output holds `<kind::tag>`
   in place of each span, and no byte of a matched span is copied to the
   output. With the wrong number of tags, `apply` returns a fixed marker
   and none of the input.
@@ -2670,11 +2689,38 @@ recursion on the scan position, and
   admissible names (a hostname with a `.`, or a bracketed IPv6 literal),
   lowercased. A span of kind `server` starts at `i` and ends at `j`
   exactly when `input[i..j]` equals a kept name ASCII
-  case-insensitively, `i` is 0 or `input[i-1]` is not a hostname byte
-  (`A-Z a-z 0-9 - .`), and `j` is the input's length or `input[j]` is
-  not a hostname byte; among the matches at `i` the leftmost, longest
-  rule of LR-1 applies across every kind. With no kept name, `find`'s
-  spans are those of the other kinds alone.
+  case-insensitively; `i` is 0, `input[i-1]` is not a hostname byte
+  (`A-Z a-z 0-9 - .`), or a span of another kind ends at `i`; and `j` is
+  the input's length, `input[j]` is not a hostname byte, or a match of
+  another kind or another kept name starts at `j` (D36); among the
+  matches at `i` the leftmost, longest rule of LR-1 applies across every
+  kind. With no kept name, `find`'s spans are those of the other kinds
+  alone.
+
+Readings fixed by proof (2026-11-30, ledger entry "Log redactor"):
+
+- Kind words are `user`, `room`, `alias`, `event`, `mxc`, `secret` and
+  `server`; ties between kinds of equal length go in that order.
+  "Component 4's parsers" in LR-4 means the user ID, room ID, alias,
+  event ID and `mxc` parsers. `ServerName::parse` is left out, since
+  every word is a server name.
+- A percent-encoded form is `%40`, `%21`, `%23` or `%24` followed by one
+  or more path-segment bytes (visible ASCII except `/ ? & # < > " '`).
+  No server name is required, `mxc` has no encoded form, and LR-4 does
+  not cover the encoded forms.
+- The secret patterns are `access_token=` (exact case) followed by
+  visible ASCII except `& # < > " '`, and `authorization` (any case),
+  `:`, spaces, then printable ASCII except `<` and `>` to the end of the
+  line. The span includes the name. JSON or `Debug` spellings are not
+  matched.
+- `KnownServers::new` drops a name with a port, so the logging layer
+  passes hosts. `matrix:` URIs are not a D33 category and are not
+  redacted.
+- The markers are `<mismatch>` and `<truncated>`; the cut is at 16,373
+  bytes before it moves back (D36).
+- A room or event ID span reaches to the next NUL or 255 bytes, so a `!`
+  or `$` in ordinary text swallows what follows it
+  ([Q114](open-questions.md#for-the-user)).
 
 **Not proved.** That the pattern list catches every kind of PII: display
 names, room names and message bodies have no pattern and must never be

@@ -60,16 +60,19 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order:
-  - network decisions;
+  - network decisions: the egress route and account policy are verified
+    (2026-11-30); link actions (LA-1 to LA-7) and the Tor helper restart
+    rule (RS-1 to RS-6) are left;
   - the settings resolver;
-  - identifier parsers;
+  - identifier parsers: every kind but `matrix:` URIs is verified
+    (2026-11-30); ID-9 and ID-11 are left;
   - the key-share policy;
   - device names;
-  - the log redactor;
   - `kyubi-socks`;
   - the smaller decisions.
 
-  Each one gets its ledger entry.
+  Each one gets its ledger entry. The log redactor was verified on
+  2026-11-30 (LR-1 to LR-8, under D36).
 
 - [ ] Network decisions: readings that fail open. The proof of
   `kyubi-core::egress` and `kyubi-core::network` (2026-11-30) records

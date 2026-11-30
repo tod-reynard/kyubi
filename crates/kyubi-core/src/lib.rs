@@ -5,7 +5,10 @@
 //! [verification.md](../../docs/verification.md) (D15, D18). It depends on
 //! `vstd` alone and does no I/O.
 //!
-//! The first component is the workspace layout, [`layout`]. The `fmt` module
+//! The components so far: the workspace layout ([`layout`]), the appearance,
+//! data-root and keyboard decisions, the egress route ([`egress`]) and
+//! account policy ([`network`]), the identifier parsers ([`ids`]) and the log
+//! redactor ([`redact`]). The `fmt` module
 //! holds the `Debug` and `Display` impls of the core's types, outside
 //! `verus!` (D30).
 #![forbid(unsafe_code)]
@@ -29,8 +32,12 @@ pub mod dirs;
 
 pub mod egress;
 
+pub mod ids;
+
 pub mod keys;
 
 pub mod network;
+
+pub mod redact;
 
 } // verus!
