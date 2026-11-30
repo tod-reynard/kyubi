@@ -382,6 +382,7 @@ releases, never git `main`.
 | `tokio` | `1.54.1` (latest 1.54.x) | 2026-10-21 | MIT | 1.85 | `kyubi` (creates the runtime), `kyubi-matrix`, `kyubi-net`, `gpui_tokio` | `rt-multi-thread`, `sync`, `time`, `macros`; `fs` and `io-util` where used | API; matrix-sdk requires `^1.54.1` |
 | `eyeball` | `0.8.8` | 2024-06-22 | MPL-2.0 | 1.70 | `kyubi-matrix` (observable values to the UI) | none | API; matrix-sdk requires `^0.8.8` |
 | `eyeball-im` | `0.9.1` | 2026-09-14 | MPL-2.0 | 1.64 | `kyubi-matrix`, `kyubi-ui` (`VectorDiff` application) | default (empty) | API; matrix-sdk requires `^0.9.1` |
+| `futures-util` | `0.3.34` | 2026-08-11 | MIT OR Apache-2.0 | 1.71 | `kyubi-matrix` (`StreamExt::next` on the SDK's room-list, timeline and state streams, which matrix-sdk and matrix-sdk-ui return as `impl Stream` and do not re-export a trait for) | `default-features = false`: the stream combinators need none | API (crates.io, read 2026-11-30); already in the lockfile through matrix-sdk, so adding it changed no version |
 
 Notes:
 

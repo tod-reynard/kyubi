@@ -1,0 +1,239 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! T0 tests of the account path through kyubi's own constructors
+//! (testing-and-automation.md, Mock homeserver through kyubi's own
+//! constructor): `build_client` against matrix-sdk's `MatrixMockServer`,
+//! admitted by the harness allowlist (Q74), never through
+//! `MockClientBuilder`.
+
+use std::time::Duration;
+
+use kyubi_core::egress::Stage;
+use kyubi_core::network::{Environment, UrlParts};
+use kyubi_matrix::account::{AccountDirs, BuildError, ClientSpec, build_client, url_parts};
+use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, StoreKey};
+use matrix_sdk::authentication::matrix::MatrixSession;
+use matrix_sdk::config::RequestConfig;
+use matrix_sdk::ruma::api::client::account::whoami;
+use matrix_sdk::ruma::{device_id, owned_device_id, user_id};
+use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk::{SessionMeta, SessionTokens};
+
+/// A temporary directory for one test, removed on drop.
+struct Temp(std::path::PathBuf);
+
+impl Temp {
+    fn new(name: &str) -> Self {
+        let mut raw = [0u8; 8];
+        getrandom::fill(&mut raw).expect("randomness");
+        let suffix = format!("{:016x}", u64::from_le_bytes(raw));
+        let dir = std::env::temp_dir().join(format!("kyubi-t0-{name}-{suffix}"));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        Self(dir)
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _removed = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Everything `build_client` borrows, owned by the test.
+struct Account {
+    _temp: Temp,
+    dirs: AccountDirs,
+    key: StoreKey,
+    homeserver: String,
+    harness: Vec<UrlParts>,
+}
+
+impl Account {
+    fn new(name: &str, homeserver: &str, harness: &[&str]) -> Self {
+        let temp = Temp::new(name);
+        let acct = AcctId::new_random();
+        let store = FileStore::new(&temp.0.join("secrets")).expect("fixture store");
+        let key = StoreKey::create(&store, acct).expect("store key");
+        Self {
+            dirs: AccountDirs::new(&temp.0.join("data"), &temp.0.join("cache"), acct),
+            _temp: temp,
+            key,
+            homeserver: homeserver.to_owned(),
+            harness: harness
+                .iter()
+                .map(|url| url_parts(url, "harness").expect("harness URL"))
+                .collect(),
+        }
+    }
+
+    fn spec(&self) -> ClientSpec<'_> {
+        ClientSpec {
+            homeserver: &self.homeserver,
+            network: &NetworkPolicy::Direct,
+            stage: Stage::Account,
+            env: Environment::Plain,
+            harness: &self.harness,
+            dirs: &self.dirs,
+            store_key: &self.key,
+        }
+    }
+}
+
+async fn server() -> MatrixMockServer {
+    let server = MatrixMockServer::new().await;
+    server
+        .mock_versions()
+        .with_simplified_sliding_sync()
+        .ok()
+        .mount()
+        .await;
+    server
+}
+
+/// Q74: with the mock server on the harness allowlist, kyubi's own
+/// constructor builds a client for its plain-HTTP loopback URL.
+#[tokio::test]
+async fn build_client_admits_a_harness_homeserver() {
+    let server = server().await;
+    let account = Account::new("admit", &server.uri(), &[&server.uri()]);
+    build_client(&account.spec())
+        .await
+        .expect("a listed harness homeserver is admitted");
+}
+
+/// Q74: without the allowlist the same URL is refused by NP-1, before any
+/// request leaves, and with a list that does not name it, by not-on-harness.
+#[tokio::test]
+async fn build_client_refuses_plain_http_outside_the_harness() {
+    let server = server().await;
+    let account = Account::new("refuse", &server.uri(), &[]);
+    let refused = build_client(&account.spec()).await;
+    assert!(
+        matches!(&refused, Err(BuildError::Refused(r)) if r.homeserver_scheme),
+        "plain http is refused with no harness list"
+    );
+    let other = Account::new("other", &server.uri(), &["http://127.0.0.1:1"]);
+    let refused = build_client(&other.spec()).await;
+    assert!(
+        matches!(&refused, Err(BuildError::Refused(r)) if r.not_on_harness),
+        "a homeserver off the harness list is refused"
+    );
+    let requests = server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default();
+    assert!(requests.is_empty(), "nothing reached the server");
+}
+
+/// D13: a server without simplified sliding sync is the `Unsupported`
+/// state.
+#[tokio::test]
+async fn a_server_without_simplified_sliding_sync_is_unsupported() {
+    let server = MatrixMockServer::new().await;
+    server.mock_versions().ok().mount().await;
+    let account = Account::new("unsupported", &server.uri(), &[&server.uri()]);
+    let result = build_client(&account.spec()).await;
+    assert!(matches!(result, Err(BuildError::Unsupported)));
+}
+
+/// Q41: a request's `RequestConfig::timeout` applies to kyubi's own HTTP
+/// client, which sets no client-wide timeout.
+#[tokio::test]
+async fn request_timeout_applies_to_kyubis_http_client() {
+    use matrix_sdk::test_utils::wiremock::matchers::{method, path};
+    use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
+
+    let server = server().await;
+    Mock::given(method("GET"))
+        .and(path("/_matrix/client/v3/account/whoami"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "user_id": "@q41:hs.test" }))
+                .set_delay(Duration::from_secs(3)),
+        )
+        .mount(server.server())
+        .await;
+    let account = Account::new("q41", &server.uri(), &[&server.uri()]);
+    let client = build_client(&account.spec()).await.expect("build");
+    client
+        .restore_session(MatrixSession {
+            meta: SessionMeta {
+                user_id: user_id!("@q41:hs.test").to_owned(),
+                device_id: owned_device_id!("Q41DEVICE"),
+            },
+            tokens: SessionTokens {
+                access_token: "q41-token".to_owned(),
+                refresh_token: None,
+            },
+        })
+        .await
+        .expect("restore");
+    let started = std::time::Instant::now();
+    let short = client
+        .send(whoami::v3::Request::new())
+        .with_request_config(
+            RequestConfig::new()
+                .timeout(Duration::from_millis(300))
+                .disable_retry(),
+        )
+        .await;
+    assert!(short.is_err(), "a 300 ms timeout ends a 3 s response");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "and it ends early"
+    );
+    let long = client
+        .send(whoami::v3::Request::new())
+        .with_request_config(
+            RequestConfig::new()
+                .timeout(Duration::from_secs(10))
+                .disable_retry(),
+        )
+        .await;
+    assert!(long.is_ok(), "a 10 s timeout lets the 3 s response through");
+}
+
+/// Q99: a client built through kyubi's constructor takes part in the
+/// encryption mocks when it restores the token that
+/// `client_builder_for_crypto_end_to_end` registered for its user.
+#[tokio::test]
+async fn kyubis_client_takes_part_in_the_encryption_mocks() {
+    let server = server().await;
+    server.mock_crypto_endpoints_preset().await;
+    let alice_id = user_id!("@alice:hs.test");
+    let bob_id = user_id!("@bob:hs.test");
+    // The first registration is TOKEN_0: the counter starts at zero
+    // (encryption.rs, client_builder_for_crypto_end_to_end).
+    let _registered = server.client_builder_for_crypto_end_to_end(alice_id, device_id!("ALICEDEV"));
+    let bob = server
+        .client_builder_for_crypto_end_to_end(bob_id, device_id!("BOBDEV"))
+        .build()
+        .await;
+    let account = Account::new("q99", &server.uri(), &[&server.uri()]);
+    let alice = build_client(&account.spec()).await.expect("build");
+    alice
+        .restore_session(MatrixSession {
+            meta: SessionMeta {
+                user_id: alice_id.to_owned(),
+                device_id: owned_device_id!("ALICEDEV"),
+            },
+            tokens: SessionTokens {
+                access_token: "TOKEN_0".to_owned(),
+                refresh_token: None,
+            },
+        })
+        .await
+        .expect("restore");
+    server.exchange_e2ee_identities(&alice, &bob).await;
+    let device = alice
+        .encryption()
+        .get_device(bob_id, device_id!("BOBDEV"))
+        .await
+        .expect("the crypto store answers");
+    assert!(
+        device.is_some(),
+        "kyubi's client learned bob's device through the mocks"
+    );
+}

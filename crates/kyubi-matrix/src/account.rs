@@ -1,0 +1,296 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! One account's `matrix_sdk::Client`: the single function that builds it,
+//! password login and session restore
+//! ([accounts-and-crypto.md](../../docs/accounts-and-crypto.md#building-an-accounts-client)),
+//! and the account actor in [`actor`].
+//!
+//! [`build_client`] asks the core twice before anything touches the
+//! network: `kyubi_core::network::policy_check` whether the account may
+//! start at all (NP-1 to NP-7, with the harness allowlist the caller
+//! passes), then `kyubi_core::egress::route` for the permit that
+//! `kyubi_net::make_http_client` turns into the account's HTTP client
+//! (D16, D20). The SDK client always gets that client through
+//! `.http_client(..)`, so its own proxy, User-Agent and TLS settings never
+//! apply (D23).
+
+pub mod actor;
+pub mod manager;
+pub mod rows;
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use kyubi_core::egress::{Destination, EgressPermit, EgressSettings, Stage, Transport};
+use kyubi_core::network::{Environment, PolicyRefusals, UrlParts};
+use matrix_sdk::authentication::matrix::MatrixSession;
+use matrix_sdk::sliding_sync::VersionBuilder;
+use matrix_sdk::{AuthSession, Client, ClientBuildError, SqliteStoreConfig, ThreadingSupport};
+use matrix_sdk_base::crypto::{CollectStrategy, DecryptionSettings, TrustRequirement};
+
+use crate::storage::{AcctId, NetworkPolicy, StoreKey, StoredSession};
+
+/// `network.require_tor`. The settings system is milestone M3; until then
+/// the setting has its default, off
+/// ([configuration.md](../../docs/configuration.md)).
+pub const REQUIRE_TOR_DEFAULT: bool = false;
+
+/// `network.default_policy`, at its default `direct` until the settings system
+/// exists (M3; [configuration.md](../../docs/configuration.md)).
+pub const DEFAULT_POLICY_DEFAULT: kyubi_core::egress::NetworkPolicy =
+    kyubi_core::egress::NetworkPolicy::Direct;
+
+/// An account's directories: the state and crypto stores under
+/// `<data>/accounts/<acct-id>/sdk/`, the event-cache and media stores under
+/// `<cache>/accounts/<acct-id>/`. Named by `acct-id` only.
+#[derive(Clone, Debug)]
+pub struct AccountDirs {
+    /// `<data>`, where the session file may live.
+    pub data: PathBuf,
+    /// `<data>/accounts/<acct-id>/sdk/`.
+    pub sdk: PathBuf,
+    /// `<cache>/accounts/<acct-id>/`.
+    pub cache: PathBuf,
+}
+
+impl AccountDirs {
+    /// The directories of `acct` under `data` and `cache`.
+    #[must_use]
+    pub fn new(data: &Path, cache: &Path, acct: AcctId) -> Self {
+        let name = acct.to_string();
+        Self {
+            data: data.to_owned(),
+            sdk: data.join("accounts").join(&name).join("sdk"),
+            cache: cache.join("accounts").join(name),
+        }
+    }
+}
+
+/// What [`build_client`] needs: the account's homeserver and policy as the
+/// registry holds them, the stage, the inputs of the core's account
+/// decision, and the store.
+pub struct ClientSpec<'a> {
+    /// The homeserver URL, as entered and as the registry stores it.
+    pub homeserver: &'a str,
+    /// The account's network policy.
+    pub network: &'a NetworkPolicy,
+    /// Onboarding (discovery and login) or the running account.
+    pub stage: Stage,
+    /// The system kyubi runs on, from `kyubi_net`'s detection.
+    pub env: Environment,
+    /// The harness homeservers: empty outside a development build under a
+    /// data-root override with a harness file (D26). Which list is in force
+    /// is the caller's input from the core, never chosen here.
+    pub harness: &'a [UrlParts],
+    /// The account's directories.
+    pub dirs: &'a AccountDirs,
+    /// The account's store key (D14).
+    pub store_key: &'a StoreKey,
+}
+
+/// Why no client was built. Messages name the step, never the server.
+#[derive(Debug, thiserror::Error)]
+pub enum BuildError {
+    /// The homeserver or proxy URL does not parse.
+    #[error("the {0} URL is not a valid URL")]
+    BadUrl(&'static str),
+    /// The core refused the account (NP-1 to NP-7).
+    #[error("the account may not start: {0:?}")]
+    Refused(PolicyRefusals),
+    /// The core denied the request (EG-1 to EG-13).
+    #[error("the egress decision denied the homeserver request")]
+    Denied,
+    /// `kyubi-net` built no client.
+    #[error("no HTTP client")]
+    Http(#[source] kyubi_net::ClientError),
+    /// The server does not offer simplified sliding sync (D13): the account
+    /// state `Unsupported`.
+    #[error("the server does not support simplified sliding sync")]
+    Unsupported,
+    /// matrix-sdk refused the build for another reason.
+    #[error("matrix-sdk could not build the client")]
+    Build(#[source] ClientBuildError),
+}
+
+/// Splits a URL into the parts the core compares (EX-5: the URL library
+/// parses, the core decides).
+///
+/// # Errors
+///
+/// [`BuildError::BadUrl`] with `what` when the text is not a URL with a
+/// host.
+pub fn url_parts(text: &str, what: &'static str) -> Result<UrlParts, BuildError> {
+    let url = matrix_sdk::reqwest::Url::parse(text).map_err(|_parse| BuildError::BadUrl(what))?;
+    let host = url.host_str().ok_or(BuildError::BadUrl(what))?;
+    Ok(UrlParts {
+        scheme: url.scheme().to_owned(),
+        host: host.to_owned(),
+        port: url.port(),
+    })
+}
+
+/// The core's two answers for one homeserver request: whether the account
+/// may start, then the permit for its route. The one place both are asked,
+/// so an added input to `policy_check` lands here alone.
+fn admit(spec: &ClientSpec<'_>) -> Result<EgressPermit, BuildError> {
+    let homeserver = url_parts(spec.homeserver, "homeserver")?;
+    let (policy, proxy) = match spec.network {
+        NetworkPolicy::Direct => (kyubi_core::egress::NetworkPolicy::Direct, None),
+        NetworkPolicy::Tor => (kyubi_core::egress::NetworkPolicy::Tor, None),
+        NetworkPolicy::Proxy { url } => (
+            kyubi_core::egress::NetworkPolicy::Proxy,
+            Some(url_parts(url, "proxy")?),
+        ),
+        NetworkPolicy::TorExternal { external_socks } => (
+            kyubi_core::egress::NetworkPolicy::TorExternal,
+            Some(url_parts(external_socks, "proxy")?),
+        ),
+    };
+    let answer = kyubi_core::network::policy_check(
+        &homeserver,
+        policy,
+        proxy.as_ref(),
+        REQUIRE_TOR_DEFAULT,
+        spec.env,
+        DEFAULT_POLICY_DEFAULT,
+        spec.harness,
+    );
+    if !answer.may_start {
+        return Err(BuildError::Refused(answer.refusals));
+    }
+    kyubi_core::egress::route(
+        policy,
+        Destination::Homeserver,
+        Transport::Tcp,
+        spec.stage,
+        false,
+        EgressSettings {
+            third_party_on: false,
+            require_tor: REQUIRE_TOR_DEFAULT,
+        },
+    )
+    .map_err(|_denial| BuildError::Denied)
+}
+
+/// Builds the account's `matrix_sdk::Client`: the one place kyubi does.
+/// The core admits the account and issues the permit, `kyubi-net` builds
+/// the HTTP client for it, and the builder gets that client, the encrypted
+/// SQLite stores under the account's key (D14), sliding-sync discovery
+/// (D13) and kyubi's crypto settings, every other default as the SDK sets
+/// it. `build()` fetches `/versions` through that client.
+///
+/// # Errors
+///
+/// [`BuildError::Refused`] or [`BuildError::Denied`] when the core says
+/// no; [`BuildError::Unsupported`] when the server lacks simplified sliding
+/// sync; the other variants when a library fails.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the one sanctioned matrix_sdk::Client constructor; it always calls .http_client(..)"
+)]
+pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
+    let permit = admit(spec)?;
+    let http = kyubi_net::make_http_client(permit).map_err(BuildError::Http)?;
+    let store = SqliteStoreConfig::with_low_memory_config(&spec.dirs.sdk)
+        .key(Some(spec.store_key.as_bytes()));
+    Client::builder()
+        .homeserver_url(spec.homeserver)
+        .http_client(http.into_reqwest())
+        .sqlite_store_with_config_and_cache_path(store, Some(&spec.dirs.cache))
+        .sliding_sync_version_builder(VersionBuilder::Discover)
+        .handle_refresh_tokens()
+        // MSC4153: kyubi's defaults for `encryption.send_to` and
+        // `encryption.receive_from` (matrix-sdk.md, Building a Client).
+        .with_room_key_recipient_strategy(CollectStrategy::IdentityBasedStrategy)
+        .with_decryption_settings(DecryptionSettings {
+            sender_device_trust_requirement: TrustRequirement::CrossSignedOrLegacy,
+        })
+        .with_enable_share_history_on_invite(true)
+        // `features.threads` is off until the threads module exists.
+        .with_threading_support(ThreadingSupport::Disabled)
+        .build()
+        .await
+        .map_err(|e| match e {
+            ClientBuildError::SlidingSyncVersion(_) => BuildError::Unsupported,
+            other => BuildError::Build(other),
+        })
+}
+
+/// Logging in failed.
+#[derive(Debug, thiserror::Error)]
+pub enum LoginError {
+    /// The client could not be built.
+    #[error("the client could not be built")]
+    Build(#[source] BuildError),
+    /// The server refused the login.
+    #[error("the server refused the login")]
+    Rejected(#[source] Box<matrix_sdk::Error>),
+    /// The login returned no session to keep.
+    #[error("the login produced no session")]
+    NoSession,
+    /// Restoring the session on the account's own client failed.
+    #[error("the session could not be restored")]
+    Restore(#[source] Box<matrix_sdk::Error>),
+}
+
+/// Logs in with a password and returns the account's running client and
+/// its session (accounts-and-crypto.md, Adding an account, steps 1 to 5).
+/// The onboarding client logs in, sending no `initial_device_display_name`
+/// (D23); it is then dropped, and the account's client is built from the
+/// same stores on the account stage and restores the session.
+///
+/// # Errors
+///
+/// When either client cannot be built, the server refuses the login, or
+/// the session cannot be restored.
+pub async fn login_password(
+    spec: &ClientSpec<'_>,
+    user: &str,
+    password: &str,
+) -> Result<(Client, StoredSession), LoginError> {
+    let onboarding = ClientSpec {
+        stage: Stage::Onboarding,
+        ..*spec
+    };
+    let client = build_client(&onboarding).await.map_err(LoginError::Build)?;
+    client
+        .matrix_auth()
+        .login_username(user, password)
+        .await
+        .map_err(|e| LoginError::Rejected(Box::new(e)))?;
+    let Some(AuthSession::Matrix(session)) = client.session() else {
+        return Err(LoginError::NoSession);
+    };
+    drop(client);
+    let account = ClientSpec {
+        stage: Stage::Account,
+        ..*spec
+    };
+    let client = restore(&account, session.clone()).await?;
+    Ok((client, StoredSession::Matrix(session)))
+}
+
+/// Builds the account's client on the account stage and restores a stored
+/// password session into it, once.
+///
+/// # Errors
+///
+/// When the client cannot be built or the session not restored.
+pub async fn restore(spec: &ClientSpec<'_>, session: MatrixSession) -> Result<Client, LoginError> {
+    let client = build_client(spec).await.map_err(LoginError::Build)?;
+    client
+        .restore_session(session)
+        .await
+        .map_err(|e| LoginError::Restore(Box::new(e)))?;
+    Ok(client)
+}
+
+impl fmt::Debug for ClientSpec<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ClientSpec")
+            .field("network", self.network)
+            .field("harness_entries", &self.harness.len())
+            .finish_non_exhaustive()
+    }
+}
