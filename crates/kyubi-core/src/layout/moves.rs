@@ -83,6 +83,33 @@ pub open spec fn split_post(
     &&& m2.dock_visibility == show_dock(m.dock_visibility, r)
 }
 
+/// LT-3: where `split` puts the new group and what it leaves alone. The
+/// new group `h`, holding `p` alone and unmarked, stands beside `group`
+/// along `axis` on `side`, by `split`'s rules. Every tab group that was
+/// there keeps its panels, its active tab and its collapsed flag, and no
+/// other tab group joins. Every split but `group`'s parent is as it was
+/// ([`beside_frame`]). Every panel record is as it was, and `h` goes to
+/// the front of the focus history.
+pub open spec fn split_frame(
+    m: LayoutModel,
+    m2: LayoutModel,
+    group: NodeId,
+    p: PanelId,
+    axis: Axis,
+    side: Side,
+) -> bool {
+    let h = m2.info[p].group;
+    &&& placed_beside(m2, group, h, axis, side)
+    &&& split_fits(m, group, axis)
+    &&& beside_frame(m, m2, group)
+    &&& m2.nodes[h].kind == tabs_of_one(p)
+    &&& forall|g: NodeId| #[trigger] m.is_group(g) ==> m2.nodes[g].kind == m.nodes[g].kind
+    &&& forall|n: NodeId| #[trigger] m2.is_group(n) ==> n == h || m.is_group(n)
+    &&& forall|q: PanelId| #[trigger] m.info.contains_key(q) ==> m2.info[q] == m.info[q]
+    &&& m2.info[p].opened_by is None
+    &&& m2.mru == seq![h] + m.mru
+}
+
 /// Why `split` was refused.
 pub open spec fn split_err(
     m: LayoutModel,
@@ -158,6 +185,28 @@ pub open spec fn insert_post(
     } else {
         None
     })
+}
+
+/// LT-3: what `insert` into `group` leaves alone. In the trees only
+/// `group` changes, and only in its panels and its active tab; the roots
+/// are the same. The new panel `p` has no mark. Every panel that stays
+/// keeps its record, except that a `Preview` mark on the focused panel is
+/// ended when focus is on another group than `group`: `insert` sets focus
+/// where it was, and an edit that sets focus ends that preview.
+pub open spec fn insert_frame(m: LayoutModel, m2: LayoutModel, group: NodeId, p: PanelId) -> bool {
+    &&& m2.nodes == m.nodes.insert(group, m2.nodes[group])
+    &&& m2.nodes[group].parent == m.nodes[group].parent
+    &&& m2.nodes[group].depth == m.nodes[group].depth
+    &&& m2.nodes[group].kind->collapsed == m.nodes[group].kind->collapsed
+    &&& m2.roots == m.roots
+    &&& m2.info[p].opened_by is None
+    &&& forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && m2.info.contains_key(q) ==> m2.info[q] == (if q
+            == m.focused_panel() && m.focus != group {
+            unpreviewed(m.info[q])
+        } else {
+            m.info[q]
+        })
 }
 
 /// Why `insert` was refused.
@@ -331,10 +380,18 @@ impl Arena {
                     &&& final(self)@.wf()
                     &&& old(self)@.is_group(group)
                     &&& split_post(old(self)@, final(self)@, group, p, facts, next_panel as nat)
+                    &&& split_frame(old(self)@, final(self)@, group, p, axis, side)
                     &&& next_panel < u64::MAX
                     &&& final(self)@.panels_below(next_panel as nat + 1)
                 },
-                Err(e) => split_err(old(self)@, group, facts, next_panel as nat, e),
+                Err(e) => split_err(old(self)@, group, facts, next_panel as nat, e) && (old(
+                    self,
+                )@.is_group(group) && facts.role !is Start && next_panel < u64::MAX ==> beside_err(
+                    old(self)@,
+                    group,
+                    axis,
+                    e,
+                )),
             },
     {
         let ghost m = self@;
@@ -365,6 +422,7 @@ impl Arena {
             assert(m2.info.contains_key(p));
             assert(m1.tabs(h) =~= seq![p]);
             lemma_links_stay(m, m2, false);
+            lemma_split_frame(m, m1, m2, group, h, p, facts, axis, side);
         }
         Ok(p)
     }
@@ -399,6 +457,7 @@ impl Arena {
                         facts,
                         next_panel as nat,
                     )
+                    &&& insert_frame(old(self)@, final(self)@, group, p)
                     &&& next_panel < u64::MAX
                     &&& final(self)@.panels_below(next_panel as nat + 1)
                 },
@@ -460,6 +519,7 @@ impl Arena {
                 m.lemma_roots();
             }
             lemma_repair_same(m2, m3, m.links, None, None, false);
+            lemma_insert_frame(m, m1, m2, m3, group, p);
         }
         Ok(p)
     }
@@ -810,6 +870,114 @@ impl Arena {
 /// Repair with no group removed keeps the links as they are, when every
 /// panel and tab group that was there still is, with the same facts and
 /// groups.
+/// [`split_frame`] from what `add_group_beside` and `finish` ensure.
+proof fn lemma_split_frame(
+    m: LayoutModel,
+    m1: LayoutModel,
+    m2: LayoutModel,
+    group: NodeId,
+    h: NodeId,
+    p: PanelId,
+    facts: PanelFacts,
+    axis: Axis,
+    side: Side,
+)
+    requires
+        m.wf(),
+        m.is_group(group),
+        !m.info.contains_key(p),
+        beside_post(m, m1, group, h, p, facts),
+        placed_beside(m1, group, h, axis, side),
+        split_fits(m, group, axis),
+        beside_frame(m, m1, group),
+        m2.nodes == m1.nodes,
+        m2.info.dom() == m1.info.dom(),
+        marks_finished(m1, m2, h),
+        m2.mru == mru_after(m1, h),
+    ensures
+        split_frame(m, m2, group, p, axis, side),
+{
+    reveal(marks_finished);
+    reveal(LayoutModel::marks_wf);
+    assert(m1.info.contains_key(p));
+    assert(m1.tabs(h) =~= seq![p]);
+    assert(m1.mark_ok(p));
+    assert forall|q: PanelId| #[trigger] m.info.contains_key(q) implies m2.info[q] == m.info[q] by {
+        assert(m.mark_ok(q));
+        assert(m1.info.contains_key(q));
+        assert(m1.mark_ok(q));
+    }
+    assert forall|n: NodeId| #[trigger] m2.is_group(n) implies n == h || m.is_group(n) by {
+        assert(m1.is_group(n));
+    }
+    assert forall|x: NodeId| #[trigger] m2.is_split(x) implies m.is_split(x)
+        || m2.nodes[group].parent == Some(x) by {
+        assert(m1.is_split(x));
+    }
+    let pred = live_other(m1.nodes, h);
+    assert forall|i: int| 0 <= i < m.mru.len() implies pred(#[trigger] m.mru[i]) by {
+        assert(m.is_group(m.mru[i]));
+    }
+    lemma_keep_all(m.mru, pred);
+}
+
+/// [`insert_frame`] from what `add_panel` or `replace_panel`, and then
+/// `finish` on the group that had focus, ensure. `m1` is the arrangement
+/// with the panel in, `m2` the one `finish` leaves and `m3` the one
+/// `insert` returns.
+proof fn lemma_insert_frame(
+    m: LayoutModel,
+    m1: LayoutModel,
+    m2: LayoutModel,
+    m3: LayoutModel,
+    group: NodeId,
+    p: PanelId,
+)
+    requires
+        m.wf(),
+        m.is_group(group),
+        !m.info.contains_key(p),
+        m1.nodes == m.nodes.insert(group, m1.nodes[group]),
+        m1.nodes[group].parent == m.nodes[group].parent,
+        m1.nodes[group].depth == m.nodes[group].depth,
+        m1.nodes[group].kind is TabGroup,
+        m1.nodes[group].kind->collapsed == m.nodes[group].kind->collapsed,
+        m1.tabs(group)[m1.nodes[group].kind->active as int] == p,
+        m1.roots == m.roots,
+        m1.info.contains_key(p),
+        m1.info[p].opened_by is None,
+        forall|q: PanelId| #[trigger]
+            m.info.contains_key(q) ==> (m1.info.contains_key(q) && m1.info[q] == m.info[q]) || (
+            !m1.info.contains_key(q) && m.info[q].facts.role is Start),
+        m2.info.dom() == m1.info.dom(),
+        marks_finished(m1, m2, m.focus),
+        m3.nodes == m1.nodes,
+        m3.roots == m1.roots,
+        m3.info == m2.info,
+    ensures
+        insert_frame(m, m3, group, p),
+{
+    reveal(marks_finished);
+    reveal(LayoutModel::marks_wf);
+    assert(m1.mark_ok(p));
+    assert forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && m3.info.contains_key(q) implies m3.info[q] == (if q
+        == m.focused_panel() && m.focus != group {
+        unpreviewed(m.info[q])
+    } else {
+        m.info[q]
+    }) by {
+        assert(m1.info.contains_key(q));
+        assert(m.mark_ok(q));
+        assert(m1.mark_ok(q)) by {
+            if let Some((o, _)) = m.info[q].opened_by {
+                assert(m.info.contains_key(o));
+                assert(m1.info.contains_key(o));
+            }
+        }
+    }
+}
+
 pub(crate) proof fn lemma_links_stay(m: LayoutModel, m2: LayoutModel, drop_thread: bool)
     requires
         m.links_wf(),

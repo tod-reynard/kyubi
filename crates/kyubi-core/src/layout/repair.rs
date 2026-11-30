@@ -131,6 +131,22 @@ pub open spec fn unpreviewed(i: PanelInfoModel) -> PanelInfoModel {
     }
 }
 
+/// What `finish(q, ..)` leaves of the panel records (WF-12): a `Preview`
+/// mark on `q`'s active panel is ended, since focus entering a preview
+/// ends it, and every other record whose mark names a live panel of the
+/// right role is as it was.
+#[verifier::opaque]
+pub open spec fn marks_finished(m: LayoutModel, m2: LayoutModel, q: NodeId) -> bool {
+    forall|p: PanelId| #[trigger]
+        m.info.contains_key(p) && m.mark_ok(p) ==> m2.info[p] == (if p == m.tabs(
+            q,
+        )[m.nodes[q].kind->active as int] {
+            unpreviewed(m.info[p])
+        } else {
+            m.info[p]
+        })
+}
+
 /// Why node `g` is not a live tab group: `Stale` when it is not a live node
 /// (LT-10), `NotTabGroup` when it is a split.
 pub open spec fn group_err(m: LayoutModel, g: NodeId, e: EditError) -> bool {
@@ -592,6 +608,7 @@ impl Arena {
             final(self)@.zoomed == zoom_after(old(self)@, q),
             final(self)@.mru == mru_after(old(self)@, q),
             final(self)@.dock_visibility == shown_for(old(self)@, q),
+            marks_finished(old(self)@, final(self)@, q),
     {
         let ghost m = self@;
         proof {
@@ -619,6 +636,19 @@ impl Arena {
         proof {
             assert(self@.info.dom() =~= m.info.dom());
             lemma_repair_same(m2, self@, m.links, removed, replacement, drop_thread);
+            assert(marks_finished(m, self@, q)) by {
+                reveal(marks_finished);
+                assert forall|x: PanelId| #[trigger]
+                    m.info.contains_key(x) && m.mark_ok(x) implies self@.info[x] == (if x == p {
+                    unpreviewed(m.info[x])
+                } else {
+                    m.info[x]
+                }) by {
+                    assert(m1.info.contains_key(x));
+                    assert(m1.mark_ok(x));
+                    assert(m2.info[x] == m1.info[x]);
+                }
+            }
         }
     }
 }

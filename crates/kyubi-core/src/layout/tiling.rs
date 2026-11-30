@@ -96,7 +96,7 @@ pub proof fn lemma_lt9_min_extent_is_positive(depth: nat)
 }
 
 /// The sums of the weights before each child grow with the child's index.
-proof fn lemma_prefix_le(ws: Seq<u32>, i: int, j: int)
+pub(crate) proof fn lemma_prefix_le(ws: Seq<u32>, i: int, j: int)
     requires
         0 <= i <= j <= ws.len(),
     ensures
@@ -123,7 +123,7 @@ pub open spec fn span_end(s: int, len: int, ws: Seq<u32>, i: int) -> int {
 
 /// LT-9: child `i` begins and ends inside its split, and is at least a
 /// twentieth of the split's length, rounded down.
-proof fn lemma_span(s: int, len: int, ws: Seq<u32>, i: int)
+pub(crate) proof fn lemma_span(s: int, len: int, ws: Seq<u32>, i: int)
     requires
         0 <= len,
         0 <= i < ws.len(),
@@ -180,7 +180,7 @@ proof fn lemma_span(s: int, len: int, ws: Seq<u32>, i: int)
 
 /// LT-9: a child of a split lies inside the split's rectangle and is at
 /// least a twentieth of it, rounded down, both ways.
-proof fn lemma_child_inside(r: Rect, axis: Axis, ws: Seq<u32>, i: int)
+pub(crate) proof fn lemma_child_inside(r: Rect, axis: Axis, ws: Seq<u32>, i: int)
     requires
         r.x0 <= r.x1,
         r.y0 <= r.y1,
@@ -204,7 +204,7 @@ proof fn lemma_child_inside(r: Rect, axis: Axis, ws: Seq<u32>, i: int)
 
 /// LT-9: two children of one split do not overlap: the earlier one ends
 /// where, or before, the later one begins.
-proof fn lemma_children_apart(r: Rect, axis: Axis, ws: Seq<u32>, i: int, j: int)
+pub(crate) proof fn lemma_children_apart(r: Rect, axis: Axis, ws: Seq<u32>, i: int, j: int)
     requires
         r.x0 <= r.x1,
         r.y0 <= r.y1,

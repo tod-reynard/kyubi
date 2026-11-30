@@ -1444,3 +1444,307 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   which side the new group stands; `add_group_beside` now ensures it
   (`placed_beside`), so adding it to their `ensures` is a strengthening
   for a later task. LT-3 does not ask for it.
+
+### 2026-11-30, Workspace and layout tree (rects and transfer), verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  in `kyubi-core::layout`. This entry continues the
+  [previous one](#2026-11-30-workspace-and-layout-tree-remaining-gaps-partly-verified),
+  whose *Not proved* list had two items that no reading in
+  verification.md covers: LT-9 for an area other than the fixed square,
+  and the frame and the error cases of LT-25. Attempted: LT-9 and LT-25,
+  and with them the parts of LT-3, LT-4 and LT-18 that they rest on. No
+  existing public signature changed, and no `ensures` was weakened.
+
+  Proved in full, as the section states them:
+  - LT-9. `Layout::rects(r, area)` is new. The geometry is the spec
+    function `rect_in(m, n, area)`: `rect_of` with the root given `area`
+    in place of the `EXTENT` square, and `LayoutModel::rects(r, area)`
+    is the map from each tab group of `r` to its rectangle. The
+    `ensures` of the query (`rects_listed`) says that each tab group of
+    the region is listed once with that rectangle, that every rectangle
+    lies within `area`, and that no two overlap. These hold for every
+    area that is not inside out. Lemmas: `lemma_lt9_rect_in_bounds`,
+    `lemma_lt9_rects_are_disjoint`,
+    `lemma_lt9_child_is_cut_from_its_split`.
+  - LT-9, the sum. `child_extents(m, s, area, k)` is the sum of the
+    extents of the first `k` children of split `s` along its axis.
+    `lemma_lt9_child_extents_sum_to_the_split` proves that the sum over
+    all children is the split's extent, that each child begins where the
+    one before it ends, the first where the split begins and the last
+    ends where it ends, and that across the axis each child has the
+    split's extent.
+  - LT-9, integers and the remainder. The exec code divides on `u64`
+    only. `lemma_lt9_remainder_goes_to_the_last_child` proves that each
+    child begins at its exact position rounded down, that each child's
+    extent is within one unit of its exact share
+    `len * w / WEIGHT_TOTAL`, and that the last child, which ends where
+    the split ends, never gets less than its exact share.
+  - LT-9, collapse. `lemma_lt9_collapse_changes_no_rectangle`: an
+    arrangement whose trees differ only in one tab group's collapsed
+    flag, as `collapse` and `restore` leave them, has the same `rects`
+    for every region and area.
+  - LT-9, agreement with the fixed geometry.
+    `lemma_lt9_square_is_the_fixed_geometry`:
+    `rect_in(m, n, root_rect()) == rect_of(m, n)`, so directional focus
+    and reading order (LT-8, LT-21) read the same rectangles.
+    `lemma_lt9_square_fits` and `lemma_lt9_large_area_fits`: the square,
+    and any area `20^8` wide and high, is at least the minimum size for
+    every tree.
+  - LT-25, the destination's links. `transfer` now ensures
+    `transfer_frame`, in which the destination's links are exactly
+    `own_links_kept(d, plan)` and the carried ones. `own_links_kept` is
+    every link the destination had, less those that name the start panel
+    the arriving panel replaced.
+    `lemma_lt25_destination_keeps_its_links`: a link the destination had
+    is still there unless it is a filter link to that start panel; when
+    no start panel is replaced the links are the old ones and the
+    carried ones, and no other.
+  - LT-25, the frame. `arrival_frame` says what an arrival leaves of the
+    destination, by the plan `arrival_plan` resolves. A tab arrival
+    changes one node, the group it joins, in its panels and its active
+    tab. A new group stands beside the named group (`placed_beside`);
+    every tab group that was there keeps its panels, active tab,
+    collapsed flag and region; every split but that group's parent is as
+    it was (`beside_frame`); nothing outside the region changes. A new
+    dock root adds one node and one root. In every case: no dock changes
+    size; the only visibility that changes is that of a hidden dock the
+    group arrives in; the arrived group is focused and goes to the front
+    of the focus history, whose other entries keep their order; a zoom
+    on another group is cleared; no panel leaves but a replaced start
+    panel; every panel that stays keeps its facts, group and mark, with
+    the exception recorded as a reading below.
+    `lemma_lt25_transfer_changes_nothing_else`.
+  - LT-25, the errors. `transfer_err` says which error is returned for
+    which input, and every refusal ensures both workspaces unchanged.
+    `transfer_refusal` is a function from the two arrangements and the
+    destination's counter to the error: `Stale`, `NotTabGroup` or
+    `StartPanel` for the item; `Exhausted` when the destination's
+    counter cannot number the arriving panels; `Incompatible` for a
+    group sent into a tab group; `Stale`, `NotTabGroup` or `OutOfRange`
+    for the destination group; `TooSmall` when the new group would join
+    the group's parent and half its weight is below the minimum,
+    `DepthLimit` when it would wrap the group below the depth limit.
+    When that function refuses, that error is returned. When it does
+    not, the only errors are `Full`, and then only if the arrival needs
+    a new group, and `Exhausted`, and then only if the item holds every
+    panel of the source's centre while the source's counter is spent
+    (`source_spent`). `Ok` ensures that neither held.
+    `lemma_lt25_errors_name_their_cause`.
+  - LT-18 for the source of `transfer`. `transfer_frame` gives a
+    `CloseTrace`: the item's panels closed one after another by the
+    rules of `close`, so the earlier lemma
+    `lemma_lt18_multi_close_repairs_links_at_each_step` applies to the
+    source.
+  - LT-4, the refusals of `close`. `close_err` now says that `Exhausted`
+    is returned only for a panel that is the centre's last and not a
+    start panel. `close_all_err`: closing several panels is never
+    refused as `Stale`, is refused as `LastPanel` only when one of them
+    is a start panel, and as `Exhausted` only when they are every panel
+    of the centre and the counter is spent.
+  - LT-3, the frame of `split` and `insert`, on the arena-level edits:
+    `split_frame` (where the new group stands, `beside_frame`, the panel
+    records, the focus history) and `insert_frame` (only the group
+    changes, the roots, the panel records). `beside_err` says which of
+    `TooSmall`, `DepthLimit` and `Full` a refused new group gets. The
+    `ensures` of the public `split` and `insert` are unchanged: only
+    `split_op` and `insert_op` carry the new frames, so the note of the
+    previous entry, that `split` does not yet say on which side the new
+    group stands, still holds for the public edit.
+
+  Proved with a stated difference from the section: none beyond the
+  readings below. With them, and with those verification.md already
+  records, every property of the section, LT-0 to LT-42, is proved.
+
+  Not proved: none of the section. Three things are readings, not
+  proofs. The model cannot say when the arena is `Full`. The minimum
+  size below is the least that works for any weights at the tree's
+  depth, not the least area for a tree's actual weights. And for a new
+  group beside another, the frame fixes every split but that group's
+  parent and says where the new group stands (`placed_beside`), but it
+  does not give the parent's new children and weights, nor the group's
+  own parent and depth when it is wrapped in a new split. Those are the
+  rules of `split` (LT-3), which states them no further either.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as the verus-prover
+  in a T3 Code child task (Claude Code harness) in a git worktree. No
+  switch of model. The advisor tool of the harness, a reviewer model
+  whose ID the session does not show, was called twice: once before any
+  code was written and once at the end. The first call set the order
+  (LT-9 first, in a new file). It said to leave the existing `tiling.rs`
+  lemmas alone and write twins for the four tree inductions, to make the
+  extents lemma a real sum, to state the dropped links by their cause
+  and not as the repaired set, to add separate predicates to the private
+  edits where shared ones would have grown, to make the predicate on
+  `finish` opaque, to split `arrive_first` in three before adding to it,
+  to write the refusal as a function of the input, and to forward the
+  close trace for LT-18. The last call asked for no change to the
+  sources. It had this entry say what the frame of a new group beside
+  another leaves to the rules of `split`, and that the public `split`
+  and `insert` are unchanged, and it corrected the wording on `u128`.
+
+- **Size**: this task added 172 exec lines and 1,972 proof lines (456
+  spec, 1,516 proof), ratio 11.5. The layout as a whole is now 8,107
+  exec lines and 25,771 proof lines (5,407 spec, 20,364 proof), ratio
+  3.2, over `layout.rs` and the 34 files under `layout/`; it was 7,935
+  and 23,799. One file is new, `rects.rs` (111 exec, 90 spec, 573
+  proof); `transfer.rs` went from 347, 89 and 851 to 406, 376 and 1,539.
+  Counted by the definition the first entry of 2026-11-29 gives. The
+  script was written again and first reproduced the figures of six
+  earlier counts exactly (30, 10, 25; 136, 82, 168; 281, 292, 772;
+  4,170, 2,320, 8,838; 7,694, 4,336, 16,687; 7,935, 4,951, 18,848). One
+  more rule had to be found for that: a `hide` statement in exec code
+  counts as exec, unlike `reveal`. `fmt.rs` (656 lines, 20 of them new,
+  outside `verus!`) is not counted.
+
+- **Effort**: one agent task, about 08:21 to 09:40 UTC, of which about
+  20 minutes were reading. The crate went from 924 to 985 verified
+  obligations. Nine module or whole-crate runs reached the solver before
+  every proof passed, three of them with errors: one lemma lacked a hint
+  (below), which a second run with `--expand-errors` located, and the
+  first run of the new `transfer.rs` had four failures, an overflow and
+  three of that same hint. Two more runs stopped on a syntax error and a
+  type error. `rects.rs` (40 obligations) verified on its first run. The
+  erasure build failed once on two missing imports and clippy once on a
+  `?` it wanted. The gate run of the whole crate takes 51 s, with 157 s
+  of solver time over 7 threads and 250 million rlimit units; a run at
+  the start of this task took 66 s, 207 s and 241 million (the previous
+  entry measured 56 s and 173 s). No function has a raised rlimit. The
+  costliest are `Arena::remove_group` at 20.0 million units and
+  `commit_at` at 12.3, both unchanged, and `merge_op` at 16.5 (see
+  Notes). `Layout::transfer` fell from 17.7 to 5.8 million: its arena
+  work moved into `item_victims`, `receive_op` and the three arrival
+  functions.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma.
+
+- **Unsupported features met**:
+  - **A quantified fact about one arrangement is not found for another
+    with the same trees.** `forall|x| m1.is_group(x) ==> ..` does not
+    prove the same for `m2` when `m2.nodes == m1.nodes`: the trigger is
+    the term `m1.is_group(x)`, which the goal never mentions. All four
+    hint failures were this; each needed
+    `assert forall .. by { assert(m1.is_group(x)); }`.
+  - **A planted `assert(false)` can make Verus report an obligation
+    before it.** With plants in `transfer`, Verus reported the
+    type-invariant checks at its four `core::mem::swap` calls as failed,
+    and with one error per function (`--multiple-errors 0`) it reported
+    one of those and not the plant. The unplanted function verifies. The
+    likely cause is that Verus names whatever the candidate model of the
+    solver breaks; this was not confirmed in its source. With
+    `--multiple-errors 20` every plant was also reported.
+  - **The cost of a proof depends on the other items of its module.**
+    Adding the spec function `beside_frame` to `tree.rs` and one
+    conjunct to `split_frame` in `moves.rs` raised `merge_op`, which
+    uses neither, from 6.0 to 16.5 million rlimit units, and
+    `lemma_wrap` from 6.4 to 10.0. That the context is pruned per module
+    and not per function is an inference from this.
+  - **`matches` followed by `&&`** is refused on the right of `==>` and
+    of `||` in an `ensures`, as earlier entries found; the clauses use a
+    `match` expression.
+  - **Erasure**: `impl LayoutModel` and `type V = Rect` outside a
+    `spec fn` need the two ghost types imported without
+    `cfg(verus_only)`.
+  - **`u64` overflow for an arbitrary area.** `len * w` does not fit for
+    a large `len`. The code computes `floor(len * w / 10000)` as
+    `(len / 10000) * w + ((len % 10000) * w) / 10000`, which is exact
+    and needs no wider type. A `u128` product converted back with
+    `u64::try_from` was not tried under the API-safety check.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. One new `vstd`
+  lemma is relied on, proved in `vstd`: `lemma_hoist_over_denominator`
+  of `vstd::arithmetic::div_mod`.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each new `ensures` with the text of LT-9 and LT-25;
+  - planted `assert(false)` at the end of each of the 34 new lemmas and
+    before each reachable exit of the 20 functions that are new or whose
+    `ensures` changed, 101 plants in all, on the final sources: Verus
+    rejected all 101. The sources were then restored from a copy and
+    compared byte for byte before the gate ran again. Six more exits
+    carry an `assert(false)` that verifies, which proves them dead:
+    `focus` failing after the insert in `arrive_tab`; a plan other than
+    tab, beside or dock, the two conversions of a count to `u64`, and
+    `insert` and `activate` failing on the arrived group, in `arrive_op`
+    and `transfer`. The `NoDock` return for a centre without a tree was
+    dead and is gone;
+  - checked with `rg` that no other crate calls `transfer` or `rects`;
+  - checked that no existing `ensures` was weakened. Strengthened:
+    `close_err` (and so `Layout::close`), the error clause of
+    `close_all`, and the `ensures` of `finish`, `focus_group_op`,
+    `insert_op`, `split_op`, `add_group_beside`, `add_sibling`,
+    `add_wrapped`, `arrive_op` and `Layout::transfer`. `arrive_first` is
+    replaced by `arrive_tab`, `arrive_beside` and `arrive_dock`. No exec
+    behaviour changed.
+
+  Readings the section leaves open, for the parent to record:
+  - LT-9, the types. The area and each rectangle are an `Area`: four
+    `u64` corners, half open. `rects` returns `Option<Vec<GroupRect>>`,
+    `None` exactly when the region has no tree or the area is inside
+    out, and lists the groups in the region's reading order, which is
+    that of the fixed square.
+  - LT-9, the minimum size. An area is at least the minimum size for a
+    region when it is `20^d` wide and high, `d` being the depth of the
+    region's deepest tab group (`area_fits`). Then no rectangle is empty
+    (`lemma_lt9_rects_are_not_empty`). `20^8`, 25.6 thousand million, is
+    enough for any tree, and the `EXTENT` square has it. This is the
+    least size that works whatever the weights are; a tree with larger
+    weights fits a smaller area, which the property does not say. Below
+    the minimum the rectangles still lie within the area, do not overlap
+    and tile each split, but some may be empty, and then their corners
+    need not follow the reading order.
+  - LT-9, the remainder. Each cut is the exact position rounded down, so
+    a child other than the last may also gain or lose less than one
+    unit. "Remainders to the last child" is proved as: the last child
+    ends at the split's end and never gets less than its exact share.
+  - LT-25, `Dest::Region`. Into a dock with no tree the item becomes
+    that dock's single group. Into a region with a tree, a lone panel
+    becomes the tab after the active tab of the region's most recent
+    group, else of the first tab group of its tree; a group becomes a
+    new group after that group, stacked in a side dock and side by side
+    in the centre and the bottom dock.
+  - LT-25, the destination's links. The only links of its own that go
+    are filter links to the start panel that a tab arrival replaced
+    (LT-18).
+  - LT-25, the marks. A tab arrival in another group than the focused
+    one ends the `Preview` mark of the panel that had focus, because
+    `insert` sets focus where it was and an edit that sets focus ends
+    that preview. No other mark of the destination changes, and the
+    arrived panels carry none.
+  - LT-25, the order of the errors, as above: the item, the
+    destination's counter, `Incompatible`, the destination group, the
+    tab index, the rules of `split`, `Full`, and last the source's
+    counter. `Full` is the arena's capacity, which the model does not
+    show.
+  - LT-4: `close` returns `Exhausted` only for a panel that is the
+    centre's last and not a start panel.
+  - LT-25 and LT-3, a new group beside another. What the destination's
+    trees keep is stated to the precision LT-3 has for `split`: every
+    tab group, every split but the named group's parent, and everything
+    outside the region are as they were, and the new group stands beside
+    the named one on the given side. The weights and the order of the
+    other children of that parent, and the new split that wraps the
+    group when it cannot join its parent, are those of `split` and are
+    not restated.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: nothing of the section. The shell does not call
+  `rects` yet; which area it passes, and that it treats an empty
+  rectangle of an area below the minimum sensibly, is the shell's.
+
+- **Notes**: `Arena::rect`, the fixed-square geometry that focus and
+  reading order use, was left as it is and not rewritten over `rect_in`;
+  the two agree by lemma, not by construction. `merge_op` now costs 16.5
+  million rlimit units through no change of its own (above); it and
+  `remove_group` are the functions to split first if a later change adds
+  to their module. `rects` computes each group's rectangle from the
+  root, so its work grows with the depth times the number of groups.

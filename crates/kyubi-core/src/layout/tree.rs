@@ -129,6 +129,32 @@ pub open spec fn joins_parent(m: LayoutModel, target: NodeId, axis: Axis) -> boo
         < MAX_CHILDREN
 }
 
+/// LT-3: why a new tab group beside `target` along `axis` was refused.
+/// `TooSmall` when it would join `target`'s parent and half of `target`'s
+/// weight is below `MIN_WEIGHT`, `DepthLimit` when it would wrap `target`
+/// in a new split below `MAX_DEPTH`, and `Full`, the arena's capacity,
+/// only when `split`'s rules allow the group ([`split_fits`]).
+pub open spec fn beside_err(m: LayoutModel, target: NodeId, axis: Axis, e: EditError) -> bool {
+    if split_fits(m, target, axis) {
+        e is Full
+    } else if joins_parent(m, target, axis) {
+        e is TooSmall
+    } else {
+        e is DepthLimit
+    }
+}
+
+/// LT-3: what a new tab group beside `target` leaves of the splits. Every
+/// split but `target`'s parent is as it was, and the only split that can
+/// join is the one that then holds `target` and the new group.
+pub open spec fn beside_frame(m: LayoutModel, m2: LayoutModel, target: NodeId) -> bool {
+    &&& forall|x: NodeId| #[trigger]
+        m.is_split(x) && m.nodes[target].parent != Some(x) ==> m2.nodes.contains_key(x)
+            && m2.nodes[x] == m.nodes[x]
+    &&& forall|x: NodeId| #[trigger]
+        m2.is_split(x) ==> m.is_split(x) || m2.nodes[target].parent == Some(x)
+}
+
 /// LT-3, LT-5: the tab group `h` stands beside tab group `target`: they are
 /// neighbours among the children of a split that lies along `axis`, with
 /// `h` before `target` for `Side::Before` and after it for `Side::After`.
@@ -529,9 +555,15 @@ impl Arena {
                     &&& beside_post(old(self)@, final(self)@, target, h, p, facts)
                     &&& placed_beside(final(self)@, target, h, axis, side)
                     &&& split_fits(old(self)@, target, axis)
+                    &&& beside_frame(old(self)@, final(self)@, target)
                 },
                 Err(e) => (e is TooSmall || e is DepthLimit || e is Full) && (e is Full
-                    <==> split_fits(old(self)@, target, axis)),
+                    <==> split_fits(old(self)@, target, axis)) && beside_err(
+                    old(self)@,
+                    target,
+                    axis,
+                    e,
+                ),
             },
     {
         proof {
@@ -577,6 +609,7 @@ impl Arena {
                     &&& beside_post(old(self)@, final(self)@, target, h, p, facts)
                     &&& placed_beside(final(self)@, target, h, axis, side)
                     &&& split_fits(old(self)@, target, axis)
+                    &&& beside_frame(old(self)@, final(self)@, target)
                 },
                 Err(e) => (e is TooSmall || e is Full) && (e is Full <==> split_fits(
                     old(self)@,
@@ -635,6 +668,7 @@ impl Arena {
             lemma_add_frame(m, self@, target, h, p, facts);
             self@.lemma_node(s);
             lemma_placed_sibling(self@, s, ch0, i as int, target, h, axis, side);
+            lemma_beside_frame(m, self@, target, h, None);
         }
         Ok(h)
     }
@@ -666,6 +700,7 @@ impl Arena {
                     &&& beside_post(old(self)@, final(self)@, target, h, p, facts)
                     &&& placed_beside(final(self)@, target, h, axis, side)
                     &&& split_fits(old(self)@, target, axis)
+                    &&& beside_frame(old(self)@, final(self)@, target)
                 },
                 Err(e) => (e is DepthLimit || e is Full) && (e is Full <==> split_fits(
                     old(self)@,
@@ -748,6 +783,7 @@ impl Arena {
                 lemma_wrap(m, self@, target, s2, h, axis, side is Before, p, facts, k as int);
                 lemma_add_frame(m, self@, target, h, p, facts);
                 lemma_placed_wrap(self@, s2, target, h, axis, side);
+                lemma_beside_frame(m, self@, target, h, Some(s2));
             }
         } else {
             self.set_root(region, Some(s2));
@@ -756,6 +792,7 @@ impl Arena {
                 lemma_wrap(m, self@, target, s2, h, axis, side is Before, p, facts, 0);
                 lemma_add_frame(m, self@, target, h, p, facts);
                 lemma_placed_wrap(self@, s2, target, h, axis, side);
+                lemma_beside_frame(m, self@, target, h, Some(s2));
             }
         }
         Ok(h)
@@ -1604,6 +1641,38 @@ proof fn lemma_placed_wrap(
     assert(c2[t] == target);
     assert(c2[1 - t] == h);
     assert(c2.index_of(target) == t);
+}
+
+/// [`beside_frame`] for an edit that changes, among the nodes that were
+/// there, only `target` and its parent, and adds the group `h` and at most
+/// the split `s2`, which then holds `target`.
+proof fn lemma_beside_frame(
+    m: LayoutModel,
+    m2: LayoutModel,
+    target: NodeId,
+    h: NodeId,
+    s2: Option<NodeId>,
+)
+    requires
+        m.core(),
+        m.is_group(target),
+        m2.is_group(target),
+        !m.nodes.contains_key(h),
+        m2.is_group(h),
+        forall|x: NodeId| #[trigger]
+            m.nodes.contains_key(x) && x != target && m.nodes[target].parent != Some(x)
+                ==> m2.nodes.contains_key(x) && m2.nodes[x] == m.nodes[x],
+        forall|x: NodeId| #[trigger]
+            m2.nodes.contains_key(x) ==> m.nodes.contains_key(x) || x == h || s2 == Some(x),
+        s2 matches Some(n) ==> m2.nodes[target].parent == Some(n),
+    ensures
+        beside_frame(m, m2, target),
+{
+    m.lemma_node(target);
+    assert forall|x: NodeId| #[trigger] m2.is_split(x) implies m.is_split(x)
+        || m2.nodes[target].parent == Some(x) by {
+        assert(m2.nodes.contains_key(x));
+    }
 }
 
 } // verus!

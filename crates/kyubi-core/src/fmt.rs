@@ -475,6 +475,26 @@ impl fmt::Debug for crate::layout::DockExtents {
     }
 }
 
+impl fmt::Debug for crate::layout::Area {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Area")
+            .field("x0", &self.x0)
+            .field("y0", &self.y0)
+            .field("x1", &self.x1)
+            .field("y1", &self.y1)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::layout::GroupRect {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GroupRect")
+            .field("group", &self.group)
+            .field("rect", &self.rect)
+            .finish()
+    }
+}
+
 impl fmt::Debug for crate::layout::TransferItem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

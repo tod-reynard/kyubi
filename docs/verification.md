@@ -1230,7 +1230,7 @@ impl LayoutModel {
     pub open spec fn region_of(self, n: NodeId) -> Region;   // the region whose root n reaches
     pub open spec fn depth(self, n: NodeId) -> nat;          // steps from n to its region's root
     pub open spec fn wf(self) -> bool;                       // WF-1 to WF-8, WF-10 to WF-16 below
-    pub open spec fn rects(self, r: Region, area: Rect) -> Map<NodeId, Rect>;
+    pub open spec fn rects(self, r: Region, area: Rect) -> IMap<NodeId, Rect>;  // exec: Layout::rects over Area (LT-9)
     pub open spec fn draw_state(self, g: NodeId, win: WindowUnits) -> Drawn;  // Hidden, Strip or Full (LT-27)
 }
 
@@ -1706,7 +1706,7 @@ properties:
   `toggle_dock_auto_hide(d)` sets `AutoHide` when it is not `AutoHide`
   and `Shown` when it is; both behave as `set_dock_visibility` (LT-23).
 
-Readings fixed by proof (2026-11-29 and 2026-11-30, the three layout
+Readings fixed by proof (2026-11-29 and 2026-11-30, the five layout
 entries of the [ledger](verification-ledger.md)). Where the properties
 above leave a choice or contradict each other, the proved code reads
 them so:
@@ -1791,6 +1791,32 @@ them so:
   that group on its own edge (left of it from the left dock, right from
   the right, below from the bottom); "that split fails" means `split`'s
   rules refuse it.
+- LT-9: `Layout::rects(r, area)` takes and returns `Area`, half-open
+  `u64` corners, and returns `None` exactly when `r` has no tree or the
+  area is inside out; groups come in the region's reading order. "At
+  least the minimum size" is `20^d` wide and high, `d` the depth of the
+  region's deepest tab group, which makes every rectangle non-empty;
+  `20^8` covers any tree. Below it containment, disjointness and tiling
+  still hold, but a rectangle may be empty. Each cut is the exact
+  position rounded down, every child is within one unit of its exact
+  share, and the last child ends at the split's end.
+- LT-25: `Dest::Region` into an empty dock makes the item its single
+  group. Into a region with a tree, a lone panel becomes the tab after
+  the active one of the region's most recent group, and a group becomes
+  a new group after that group, stacked in a side dock and side by side
+  elsewhere. The destination loses only filter links to a start panel a
+  tab arrival replaced. A tab arrival in a group other than the focused
+  one ends the focused panel's preview mark, as `insert` does. Errors
+  are checked in the order: item (`Stale`, `NotTabGroup`, `StartPanel`),
+  destination counter (`Exhausted`), `Incompatible`, destination group,
+  `OutOfRange`, `TooSmall` or `DepthLimit`, `Full` (only when a new
+  group is needed), then the source's `Exhausted`, and any refusal
+  leaves both workspaces unchanged. The model cannot say when the arena
+  is full, so `Full` is stated as possible, not as exact. After a new
+  group beside another, the trees are stated to `split`'s precision:
+  every split but the named group's parent is fixed.
+- LT-4: `close` returns `Exhausted` only for the centre's last panel
+  that is not a start panel.
 
 *Unchecked sketch* of one edit's contract:
 

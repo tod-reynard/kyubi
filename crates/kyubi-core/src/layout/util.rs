@@ -768,6 +768,24 @@ pub(crate) proof fn lemma_keep_drop_first<T>(s: Seq<T>, pred: spec_fn(T) -> bool
     }
 }
 
+/// Two predicates that agree on every element keep the same elements.
+pub(crate) proof fn lemma_keep_agree<T>(s: Seq<T>, p1: spec_fn(T) -> bool, p2: spec_fn(T) -> bool)
+    requires
+        forall|i: int| 0 <= i < s.len() ==> p1(#[trigger] s[i]) == p2(s[i]),
+    ensures
+        keep(s, p1) == keep(s, p2),
+    decreases s.len(),
+{
+    if s.len() > 0 {
+        let t = s.drop_last();
+        assert forall|i: int| 0 <= i < t.len() implies p1(#[trigger] t[i]) == p2(t[i]) by {
+            assert(t[i] == s[i]);
+        }
+        lemma_keep_agree(t, p1, p2);
+        assert(s.last() == s[s.len() - 1]);
+    }
+}
+
 /// `keep` changes nothing when every element satisfies `pred`.
 pub(crate) proof fn lemma_keep_all<T>(s: Seq<T>, pred: spec_fn(T) -> bool)
     requires

@@ -322,7 +322,11 @@ impl Arena {
             final(self).aged(*old(self)),
             match r {
                 Ok(()) => final(self).repr_ok() && final(self)@.wf() && old(self)@.is_group(group)
-                    && focused_post(old(self)@, final(self)@, group),
+                    && focused_post(old(self)@, final(self)@, group) && marks_finished(
+                    old(self)@,
+                    final(self)@,
+                    group,
+                ),
                 Err(e) => group_err(old(self)@, group, e),
             },
     {

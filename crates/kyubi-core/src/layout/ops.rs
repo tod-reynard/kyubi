@@ -196,12 +196,41 @@ pub open spec fn close_frame(m: LayoutModel, m2: LayoutModel, p: PanelId) -> boo
     }
 }
 
-/// Why `close(p)` was refused.
+/// Why `close(p)` was refused: `Stale` exactly when `p` is not a panel of
+/// the workspace (LT-10), `LastPanel` only for the start panel that is the
+/// centre's last panel, and `Exhausted` only for another panel that is the
+/// centre's last, when the counter cannot give the start panel that would
+/// take its place.
 pub open spec fn close_err(m: LayoutModel, p: PanelId, next: nat, e: EditError) -> bool {
     &&& (e is Stale <==> !m.info.contains_key(p))
     &&& (e is LastPanel ==> m.info[p].facts.role is Start && last_centre_panel(m, p))
-    &&& (e is Exhausted ==> next == u64::MAX)
+    &&& (e is Exhausted ==> next == u64::MAX && m.info[p].facts.role !is Start && last_centre_panel(
+        m,
+        p,
+    ))
     &&& (e is Stale || e is LastPanel || e is Exhausted)
+}
+
+/// Every panel of the centre is one of `ps`.
+pub open spec fn centre_within(m: LayoutModel, ps: Seq<PanelId>) -> bool {
+    forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && m.panel_region(q) is Centre ==> ps.contains(q)
+}
+
+/// Why closing each of `victims` was refused: `LastPanel` only when one of
+/// them is a start panel, and `Exhausted` only when they are every panel of
+/// the centre and the counter cannot give the start panel that would take
+/// their place. No other error is returned.
+pub open spec fn close_all_err(
+    m: LayoutModel,
+    victims: Seq<PanelId>,
+    next: nat,
+    e: EditError,
+) -> bool {
+    &&& (e is LastPanel || e is Exhausted)
+    &&& (e is LastPanel ==> exists|i: int|
+        0 <= i < victims.len() && m.info[#[trigger] victims[i]].facts.role is Start)
+    &&& (e is Exhausted ==> next == u64::MAX && centre_within(m, victims))
 }
 
 /// What closing each of `victims`, in order, does (LT-4, LT-33): exactly
@@ -499,7 +528,7 @@ impl Arena {
                             start_key,
                         ) && out.entries@ == trace_entries(t, victims@, victims@.len() as int)
                 },
-                Err(e) => e is Stale || e is LastPanel || e is Exhausted,
+                Err(e) => close_all_err(old(self)@, victims@, next_panel as nat, e),
             },
     {
         let ghost m = self@;
@@ -584,6 +613,19 @@ impl Arena {
             let out = match self.close_op(p, np, start_key) {
                 Ok(out) => out,
                 Err(e) => {
+                    proof {
+                        lemma_close_all_err(
+                            m,
+                            c,
+                            victims@,
+                            k as int,
+                            next_panel as nat,
+                            np as nat,
+                            start_key,
+                            start,
+                            e,
+                        );
+                    }
                     return Err(e);
                 },
             };
@@ -1069,6 +1111,70 @@ impl Arena {
             ));
         }
         Ok(ClosedMany { start: None, entries, next_panel })
+    }
+}
+
+/// Why the close of `victims[k]` in `c`, after the first `k` of `victims`
+/// closed from `m`, was refused ([`close_all_err`]). It is not `Stale`,
+/// since the panel is still there. A second start panel is never needed:
+/// once one is made the centre holds it alone, so no panel of `m` is the
+/// centre's last. And when the panel is the centre's last, every other
+/// panel the centre had in `m` has closed.
+proof fn lemma_close_all_err(
+    m: LayoutModel,
+    c: LayoutModel,
+    victims: Seq<PanelId>,
+    k: int,
+    next: nat,
+    np: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+    e: EditError,
+)
+    requires
+        c.wf(),
+        0 <= k < victims.len(),
+        m.info.contains_key(victims[k]),
+        c.info.contains_key(victims[k]),
+        forall|q: PanelId| #[trigger]
+            m.info.contains_key(q) ==> (c.info.contains_key(q) <==> !victims.take(k).contains(q)),
+        forall|q: PanelId| #[trigger]
+            c.info.contains_key(q) && !m.info.contains_key(q) ==> c.info[q].facts == start_facts(
+                start_key,
+            ),
+        survivors_stay(m, c),
+        start is None ==> np == next,
+        start matches Some(s) ==> c.info.contains_key(s) && !m.info.contains_key(s),
+        close_err(c, victims[k], np, e),
+    ensures
+        close_all_err(m, victims, next, e),
+{
+    let p = victims[k];
+    let g = c.info[p].group;
+    c.lemma_panel(p);
+    if e is LastPanel {
+        assert(m.info[victims[k]].facts.role is Start);
+    }
+    if e is Exhausted {
+        if let Some(s) = start {
+            c.lemma_panel(s);
+            c.lemma_root_group_alone(g, c.info[s].group);
+            assert(c.tabs(g).contains(s));
+            assert(c.tabs(g)[0] == p);
+        }
+        assert forall|q: PanelId| #[trigger]
+            m.info.contains_key(q) && m.panel_region(q) is Centre implies victims.contains(q) by {
+            if c.info.contains_key(q) {
+                c.lemma_panel(q);
+                c.lemma_root_group_alone(g, c.info[q].group);
+                assert(c.tabs(g).contains(q));
+                assert(c.tabs(g)[0] == p);
+                assert(victims[k] == q);
+            } else {
+                let x = choose|x: int| 0 <= x < victims.take(k).len() && victims.take(k)[x] == q;
+                assert(victims[x] == q);
+            }
+        }
     }
 }
 
