@@ -340,8 +340,16 @@ async fn handle(
                     .build_action(&action, args)
                     .map_err(|e| error(ErrorCode::UnknownAction, &e.to_string()))?;
                 let revision = workspace.read(cx).revision();
+                // GPUI routes an action along the focus path of the last
+                // frame drawn. A background window may not have drawn since
+                // the previous edit moved focus, and the action would then
+                // miss the focused group, so draw first, as GPUI's own key
+                // dispatch does when the window is dirty.
                 window
-                    .update(cx, |_, window, cx| window.dispatch_action(action, cx))
+                    .update(cx, |_, window, cx| {
+                        window.draw(cx).clear(cx);
+                        window.dispatch_action(action, cx);
+                    })
                     .map_err(|e| error(ErrorCode::Failed, &format!("the window is gone: {e}")))?;
                 Ok::<u64, Response>(revision)
             });
@@ -405,7 +413,15 @@ async fn handle(
                     &format!("could not create the screenshot directory: {e}"),
                 );
             }
-            let image = cx.update(|cx| window.update(cx, |_, window, _| window.render_to_image()));
+            // `render_to_image` rasterizes the last frame drawn. A window in
+            // the background may not have drawn since the last edit, so draw
+            // one now; otherwise the PNG can lag the snapshot by an edit.
+            let image = cx.update(|cx| {
+                window.update(cx, |_, window, cx| {
+                    window.draw(cx).clear(cx);
+                    window.render_to_image()
+                })
+            });
             match image {
                 Ok(Ok(image)) => match image.save_with_format(&path, image::ImageFormat::Png) {
                     Ok(()) => Response::Done,

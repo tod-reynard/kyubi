@@ -140,25 +140,30 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `kyubi-automation` serves `hello`, `actions`, `do`, `keys`,
       `snapshot`, `screenshot` and `shutdown` on an owner-only named
       pipe behind the core's gate (AG-1 to AG-4), and `kyubi-ctl` has
-      those subcommands plus `launch` for the `empty` fixture. Left:
-      `wait` and the idle engine (`do` and `keys` settle on a fixed 150
-      ms), `type`, `find`, `logs`, `a11y`, `fixture`, `peer`, `replay`,
-      session recording, the stale-build sidecar, `--panel` and the
-      snapshot's `--format aria`, the owner-only ACL on the Windows
-      `automation` directory (Q28), Unix peer-credential checks, the
-      release-artifact check, the skill, and the launch defect below.
+      those subcommands plus `launch` for the `empty` fixture. `do` and
+      `screenshot` draw a frame first, because GPUI routes actions and
+      rasterizes from the last frame drawn, which a background window
+      may not have refreshed (found 2026-11-30, when an action after a
+      split missed the new group and a screenshot lagged by an edit).
+      Left: `wait` and the idle engine (`do` and `keys` settle on a
+      fixed 150 ms), `type`, `find`, `logs`, `a11y`, `fixture`, `peer`,
+      `replay`, session recording, the stale-build sidecar, `--panel`
+      and the snapshot's `--format aria`, the owner-only ACL on the
+      Windows `automation` directory (Q28), Unix peer-credential checks,
+      the release-artifact check, the skill, and the launch defect
+      below.
 - [ ] `kyubi-ctl launch` hangs a capturing pipe on Windows:
-      `197609kyubi-ctl launch)` or `kyubi-ctl launch | jq` returns only
-      when kyubi exits. The app starts with null stdio, but Windows
-      hands it every inheritable handle of `kyubi-ctl`, the caller's
-      stdout pipe included (found 2026-11-30; with the output redirected
-      to a file, `launch` returns at once). The fix is a `CreateProcess`
-      with an explicit `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, or clearing
-      the inherit flag, both `unsafe` and waiting on Q28 and an unsafe
+      `$(kyubi-ctl launch)` or `kyubi-ctl launch | jq` returns only when
+      kyubi exits. The app starts with null stdio, but Windows hands it
+      every inheritable handle of `kyubi-ctl`, the caller's stdout pipe
+      included (found 2026-11-30; with the output redirected to a file,
+      `launch` returns at once). The fix is a `CreateProcess` with an
+      explicit `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, or clearing the
+      inherit flag, both `unsafe` and waiting on Q28 and an unsafe
       exception for `kyubi-ctl`
       ([implementation/rust.md](docs/implementation/rust.md#unsafe-and-platform-calls)).
-      Done when the test that `197609kyubi-ctl launch)` returns within a
-      few seconds of `hello` passes from Git Bash and pwsh.
+      Done when the test that `$(kyubi-ctl launch)` returns within a few
+      seconds of `hello` passes from Git Bash and pwsh.
 - [ ] `kyubi logs`, the log outline (D22): event names, field names and
       types, no values; `--show FIELD` only with permission. Done when
       it works on a log file and on the running app's ring buffer, and a
