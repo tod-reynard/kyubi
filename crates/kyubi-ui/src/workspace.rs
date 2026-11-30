@@ -8,21 +8,29 @@
 //! goes, which group takes focus and what is drawn are the core's answers.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, Entity, FocusHandle, Hsla, IntoElement, ParentElement, Pixels, Render,
-    Role, SharedString, Styled, Subscription, Window, WindowAppearance, div, prelude::*, px,
-    relative, rems,
+    AnyElement, Context, Entity, FocusHandle, Focusable as _, Hsla, IntoElement, ParentElement,
+    Pixels, Render, Role, SharedString, Styled, Subscription, Window, WindowAppearance, div,
+    prelude::*, px, relative, rems,
 };
+use gpui_base::input::{Textarea, TextareaState};
 use kyubi_core::appearance::{self, AppearanceMode, OsAppearance, ThemeMode};
 use kyubi_core::layout::{
-    Axis, Dest, Direction, Drawn, EditError, Layout, NodeId, NodeView, OpenKind, PanelId, Region,
-    Side, Visibility,
+    AcctRef, Axis, ContextKey, Dest, Direction, Drawn, EditError, Layout, NodeId, NodeView,
+    OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region, Side, Visibility,
 };
+use kyubi_matrix::account::actor::{AccountState, Command};
+use kyubi_matrix::account::manager::PasswordLogin;
+use kyubi_matrix::account::rows::{RoomKey, RowContent, SendState};
 
+use crate::accounts::{self, AccountModel, AccountsGlobal, composer};
 use crate::actions::{self, RegionArg};
 use crate::palette::Palette;
-use crate::snapshot::{NodeSnap, PanelSnap, RegionSnap, WorkspaceSnap};
+use crate::snapshot::{
+    AccountSnap, EntrySnap, ModelSnap, NodeSnap, PanelSnap, RegionSnap, RowSnap, WorkspaceSnap,
+};
 use crate::theme::Tokens;
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
@@ -30,6 +38,24 @@ use crate::which_key::WhichKey;
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
 const RESIZE_STEP: u32 = 500;
+
+/// The first context key interned for a timeline; keys below it are the
+/// single-context views' ([`ViewKind::key`]).
+const FIRST_TIMELINE_CONTEXT: u64 = 1000;
+
+/// How many of a timeline's newest rows a panel draws. Scrolling and
+/// back-pagination come with the `ListState` timeline (TODO.md).
+const ROWS_DRAWN: usize = 50;
+
+/// What a panel shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum PanelKind {
+    /// A single-context view.
+    View(ViewKind),
+    /// The timeline of (account, room): the account's index in
+    /// `Workspace::accounts` and the room's key.
+    Timeline(usize, RoomKey),
+}
 
 /// One window's workspace.
 pub struct Workspace {
@@ -46,6 +72,19 @@ pub struct Workspace {
     revision: u64,
     palette: Option<Entity<Palette>>,
     which_key: Entity<WhichKey>,
+    /// Every account, in the order they were added; a panel's account is
+    /// its index here plus one, as an `AcctRef`.
+    accounts: Vec<AccountModel>,
+    /// The interned timeline contexts: context key to (account, room).
+    timeline_contexts: HashMap<u64, (usize, RoomKey)>,
+    /// The selected entry of the room list, an index into its entries.
+    room_selection: usize,
+    /// Each timeline panel's composer, by `PanelId`.
+    composers: HashMap<u64, Entity<TextareaState>>,
+    /// Logins in flight, for the idle signal.
+    pending_logins: usize,
+    /// Bumped by every change to account data, for the idle signal.
+    data_revision: u64,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -74,6 +113,12 @@ impl Workspace {
             revision: 0,
             palette: None,
             which_key,
+            accounts: Vec::new(),
+            timeline_contexts: HashMap::new(),
+            room_selection: 0,
+            composers: HashMap::new(),
+            pending_logins: 0,
+            data_revision: 0,
             _subscriptions: vec![appearance],
         };
         this.apply_appearance(window, cx);
@@ -117,6 +162,247 @@ impl Workspace {
     /// Why the last edit was refused, if the last edit was refused.
     pub fn refusal(&self) -> Option<String> {
         self.status.as_ref().map(ToString::to_string)
+    }
+
+    /// The homeservers of the accounts in this window, as they were
+    /// entered, for the automation endpoint's fixture-session check.
+    pub fn account_homeservers(&self) -> Vec<String> {
+        self.accounts.iter().map(|a| a.homeserver.clone()).collect()
+    }
+
+    /// The idle signal's inputs: how many operations the UI waits on are in
+    /// flight (logins here, and each actor's sends and timeline opens), and
+    /// the data revision, which every account event bumps.
+    pub fn busy_and_data_revision(&self) -> (usize, u64) {
+        let busy =
+            self.pending_logins + self.accounts.iter().map(|a| a.handle.busy()).sum::<usize>();
+        (busy, self.data_revision)
+    }
+
+    /// Runs a password login through the account manager `kyubi` installed,
+    /// then mirrors the new account and drains its events.
+    fn add_password(&mut self, login: &accounts::AddPassword, cx: &mut Context<'_, Self>) {
+        let Some(manager) = cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0)) else {
+            self.status = Some("Refused: no account manager in this build".into());
+            cx.notify();
+            return;
+        };
+        let reply = manager.add_password(PasswordLogin {
+            homeserver: login.homeserver.clone(),
+            user: login.user.clone(),
+            password: login.password.clone(),
+        });
+        let label = login.user.clone();
+        self.pending_logins += 1;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = reply.await;
+            let started = this.update(cx, |this, cx| {
+                this.pending_logins = this.pending_logins.saturating_sub(1);
+                this.data_revision += 1;
+                cx.notify();
+                match result {
+                    Ok(Ok(started)) => {
+                        this.status = None;
+                        this.accounts.push(AccountModel {
+                            acct: started.acct,
+                            handle: Arc::new(started.handle),
+                            label,
+                            homeserver: started.homeserver,
+                            state: AccountState::Starting,
+                            rooms: eyeball_im::Vector::new(),
+                            timelines: HashMap::new(),
+                        });
+                        Some((this.accounts.len() - 1, started.events))
+                    }
+                    Ok(Err(e)) => {
+                        this.status = Some(format!("Login failed: {e}").into());
+                        None
+                    }
+                    Err(_) => {
+                        this.status = Some("Login failed: the task ended".into());
+                        None
+                    }
+                }
+            });
+            let Ok(Some((index, mut events))) = started else {
+                return;
+            };
+            while let Some(event) = events.recv().await {
+                let applied = this.update(cx, |this, cx| {
+                    if let Some(account) = this.accounts.get_mut(index) {
+                        account.apply(event);
+                    }
+                    this.data_revision += 1;
+                    cx.notify();
+                });
+                if applied.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// The room list's entries: every account's rooms, account by account,
+    /// each in its actor's order. Merging and ordering several accounts'
+    /// lists is the core's decision once more than one account runs
+    /// (accounts-and-crypto.md, The merged room list).
+    fn room_entries(&self) -> Vec<(usize, RoomKey, String)> {
+        self.accounts
+            .iter()
+            .enumerate()
+            .flat_map(|(i, a)| a.rooms.iter().map(move |e| (i, e.room, e.name.clone())))
+            .collect()
+    }
+
+    /// Moves the room-list selection by one entry, within the list.
+    fn move_room_selection(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
+        let count = self.room_entries().len();
+        self.room_selection = if forward {
+            (self.room_selection + 1).min(count.saturating_sub(1))
+        } else {
+            self.room_selection.saturating_sub(1)
+        };
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// The context key of (account, room), interned on first use.
+    fn timeline_context(&mut self, account: usize, room: RoomKey) -> ContextKey {
+        if let Some((key, _)) = self
+            .timeline_contexts
+            .iter()
+            .find(|(_, v)| **v == (account, room))
+        {
+            return ContextKey::new(*key);
+        }
+        let key = FIRST_TIMELINE_CONTEXT + self.timeline_contexts.len() as u64;
+        self.timeline_contexts.insert(key, (account, room));
+        ContextKey::new(key)
+    }
+
+    /// Opens the selected room's timeline from the focused panel by the
+    /// core's rules for where an open lands, and asks the account's actor
+    /// to stream it.
+    fn open_selected_room(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let entries = self.room_entries();
+        let Some((account, room, _)) = entries.get(self.room_selection).cloned() else {
+            self.status = Some("Refused: no room selected".into());
+            cx.notify();
+            return;
+        };
+        let context = self.timeline_context(account, room);
+        let Ok(raw) = u32::try_from(account + 1) else {
+            return;
+        };
+        let facts = PanelFacts {
+            context,
+            role: PanelRole::Timeline,
+            accounts: PanelAccounts::One(AcctRef::new(raw)),
+            per_room: true,
+        };
+        let from = self.layout.focused_panel();
+        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        if let Some(model) = self.accounts.get(account) {
+            let _sent = model.handle.command(Command::OpenTimeline { room });
+        }
+    }
+
+    /// Focuses the focused timeline panel's composer.
+    fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        if let Some(composer) = self.composers.get(&panel.raw()) {
+            let handle = composer.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+        }
+    }
+
+    /// Sends the draft of `panel`'s composer through the panel's account,
+    /// then clears it. The panel's context names the account; nothing else
+    /// does (D11).
+    fn send_from(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
+            return;
+        };
+        let Some(composer) = self.composers.get(&panel.raw()).cloned() else {
+            return;
+        };
+        let body = composer.read(cx).value().to_string();
+        if body.trim().is_empty() {
+            return;
+        }
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        let (done, sent) = kyubi_matrix::account::actor::send_reply();
+        if model
+            .handle
+            .command(Command::SendText { room, body, done })
+            .is_err()
+        {
+            self.status = Some("Refused: the account has stopped".into());
+            cx.notify();
+            return;
+        }
+        composer.update(cx, |state, cx| state.set_value("", window, cx));
+        cx.spawn(async move |this, cx| {
+            let outcome = sent.await;
+            let _updated = this.update(cx, |this, cx| {
+                if !matches!(outcome, Ok(Ok(()))) {
+                    this.status = Some("Send failed".into());
+                }
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// What `panel` shows.
+    fn panel_kind(&self, panel: PanelId) -> PanelKind {
+        let Some(facts) = self.layout.facts(panel) else {
+            return PanelKind::View(ViewKind::Start);
+        };
+        if let Some((account, room)) = self.timeline_contexts.get(&facts.context.raw()) {
+            return PanelKind::Timeline(*account, *room);
+        }
+        PanelKind::View(ViewKind::from_key(facts.context).unwrap_or(ViewKind::Start))
+    }
+
+    /// The view name of a panel, for snapshots and accessibility IDs.
+    fn panel_view_name(&self, panel: PanelId) -> &'static str {
+        match self.panel_kind(panel) {
+            PanelKind::View(kind) => kind.name(),
+            PanelKind::Timeline(..) => "timeline",
+        }
+    }
+
+    /// The tab title and accessible label of a panel.
+    fn panel_title(&self, panel: PanelId) -> String {
+        match self.panel_kind(panel) {
+            PanelKind::View(kind) => kind.title().to_owned(),
+            PanelKind::Timeline(account, room) => self
+                .accounts
+                .get(account)
+                .map_or_else(|| "Timeline".to_owned(), |a| a.room_name(room)),
+        }
+    }
+
+    /// Makes a composer for every timeline panel that has none, and drops
+    /// those of closed panels.
+    fn reconcile_composers(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let panels = self.layout.panels();
+        let live: Vec<u64> = panels.iter().map(PanelId::raw).collect();
+        self.composers.retain(|raw, _| live.contains(raw));
+        for panel in panels {
+            if matches!(self.panel_kind(panel), PanelKind::Timeline(..))
+                && !self.composers.contains_key(&panel.raw())
+            {
+                let state = cx.new(|cx| TextareaState::new(window, cx));
+                self.composers.insert(panel.raw(), state);
+            }
+        }
     }
 
     fn handle_for(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> FocusHandle {
@@ -235,7 +521,7 @@ impl Workspace {
     }
 
     /// The semantic snapshot: every region, group and panel, and the focus.
-    pub fn snapshot(&self) -> WorkspaceSnap {
+    pub fn snapshot(&self, cx: &gpui::App) -> WorkspaceSnap {
         let regions = [Region::Centre, Region::Left, Region::Right, Region::Bottom]
             .into_iter()
             .map(|r| RegionSnap {
@@ -246,7 +532,10 @@ impl Workspace {
                     Visibility::AutoHide => "auto_hide",
                 },
                 size: self.layout.dock_size(r),
-                tree: self.layout.root(r).and_then(|root| self.snap_node(root)),
+                tree: self
+                    .layout
+                    .root(r)
+                    .and_then(|root| self.snap_node(root, cx)),
             })
             .collect();
         WorkspaceSnap {
@@ -259,10 +548,79 @@ impl Workspace {
             focus_panel: self.layout.focused_panel().raw(),
             zoomed: self.layout.zoomed().map(node_name),
             revision: self.revision,
+            data_revision: self.data_revision,
+            busy: self.busy_and_data_revision().0,
+            accounts: self
+                .accounts
+                .iter()
+                .enumerate()
+                .map(|(i, a)| AccountSnap {
+                    index: i + 1,
+                    label: a.label.clone(),
+                    state: accounts::state_name(a.state),
+                    rooms: a.rooms.len(),
+                })
+                .collect(),
         }
     }
 
-    fn snap_node(&self, id: NodeId) -> Option<NodeSnap> {
+    /// A panel's view model for the snapshot: what it lists or shows, with
+    /// keys for identities and the display text as it is (the automation
+    /// endpoint redacts it).
+    fn panel_model(&self, panel: PanelId, cx: &gpui::App) -> Option<ModelSnap> {
+        match self.panel_kind(panel) {
+            PanelKind::View(ViewKind::RoomList) => Some(ModelSnap::RoomList {
+                entries: self
+                    .room_entries()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (account, room, name))| EntrySnap {
+                        account: account + 1,
+                        room: room.0,
+                        name,
+                        selected: i == self.room_selection,
+                    })
+                    .collect(),
+            }),
+            PanelKind::Timeline(account, room) => {
+                let model = self.accounts.get(account)?;
+                let rows = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
+                    rows.iter()
+                        .filter(|r| !matches!(r.content, RowContent::Virtual))
+                        .map(|r| RowSnap {
+                            key: r.key.0,
+                            sender: r.sender.map(|s| s.0),
+                            own: r.own,
+                            state: match r.send_state {
+                                SendState::Remote => "remote",
+                                SendState::Sending => "sending",
+                                SendState::Sent => "sent",
+                                SendState::Failed => "failed",
+                            },
+                            text: match &r.content {
+                                RowContent::Message { body } => Some(body.clone()),
+                                RowContent::Other | RowContent::Virtual => None,
+                            },
+                        })
+                        .collect()
+                });
+                let draft = self
+                    .composers
+                    .get(&panel.raw())
+                    .map_or(0, |c| c.read(cx).value().chars().count());
+                Some(ModelSnap::Timeline {
+                    account: account + 1,
+                    room: room.0,
+                    room_name: model.room_name(room),
+                    rows,
+                    draft_chars: draft,
+                })
+            }
+            PanelKind::View(_) => None,
+        }
+    }
+
+    fn snap_node(&self, id: NodeId, cx: &gpui::App) -> Option<NodeSnap> {
         Some(match self.layout.node(id)? {
             NodeView::Split {
                 axis,
@@ -277,7 +635,7 @@ impl Workspace {
                 weights,
                 children: children
                     .into_iter()
-                    .filter_map(|c| self.snap_node(c))
+                    .filter_map(|c| self.snap_node(c, cx))
                     .collect(),
             },
             NodeView::TabGroup {
@@ -288,26 +646,17 @@ impl Workspace {
                 id: node_name(id),
                 panels: panels
                     .into_iter()
-                    .map(|p| {
-                        let kind = self.kind_of(p);
-                        PanelSnap {
-                            id: p.raw(),
-                            view: kind.name(),
-                            label: kind.title(),
-                        }
+                    .map(|p| PanelSnap {
+                        id: p.raw(),
+                        view: self.panel_view_name(p),
+                        label: self.panel_title(p),
+                        model: self.panel_model(p, cx),
                     })
                     .collect(),
                 active,
                 collapsed,
             },
         })
-    }
-
-    fn kind_of(&self, panel: PanelId) -> ViewKind {
-        self.layout
-            .facts(panel)
-            .and_then(|f| ViewKind::from_key(f.context))
-            .unwrap_or(ViewKind::Start)
     }
 
     fn render_node(
@@ -382,12 +731,12 @@ impl Workspace {
             .iter()
             .enumerate()
             .map(|(i, p)| {
-                let kind = self.kind_of(*p);
+                let title = self.panel_title(*p);
                 let is_active = i == active;
                 div()
                     .id(SharedString::from(format!("tab-{}", p.raw())))
                     .role(Role::Tab)
-                    .aria_label(kind.title())
+                    .aria_label(title.clone())
                     .px_2()
                     .py_0p5()
                     .when(is_active, |d| {
@@ -395,7 +744,7 @@ impl Workspace {
                             .text_color(t.fg)
                     })
                     .when(!is_active, |d| d.text_color(t.muted))
-                    .child(kind.title())
+                    .child(title)
                     .into_any_element()
             })
             .collect();
@@ -433,19 +782,21 @@ impl Workspace {
             .children(tabs);
         group = group.child(tab_bar);
         if let Some(panel) = panels.get(active).copied() {
-            let kind = self.kind_of(panel);
+            let kind = self.panel_kind(panel);
+            let view = self.panel_view_name(panel);
+            let key_context = match kind {
+                PanelKind::View(kind) => kind.key_context(),
+                PanelKind::Timeline(..) => "Timeline",
+            };
             let handle = self.handle_for(panel, cx);
             let body = div()
                 .id(SharedString::from(format!("panel-{}", panel.raw())))
                 .role(Role::TabPanel)
-                .aria_label(kind.title())
+                .aria_label(self.panel_title(panel))
+                .accessibility_id(format!("kyubi.panel.{view}.{}", panel.raw()))
                 .key_context(
-                    gpui::KeyContext::parse(&format!(
-                        "Panel view={} {}",
-                        kind.name(),
-                        kind.key_context()
-                    ))
-                    .unwrap_or_default(),
+                    gpui::KeyContext::parse(&format!("Panel view={view} {key_context}"))
+                        .unwrap_or_default(),
                 )
                 .track_focus(&handle)
                 .flex()
@@ -453,16 +804,169 @@ impl Workspace {
                 .gap_1()
                 .p_3()
                 .flex_grow(1.)
+                .min_h_0()
                 .text_color(t.fg)
-                .children(kind.empty_state().iter().enumerate().map(|(i, line)| {
-                    div()
-                        .when(i == 0, gpui::Styled::text_lg)
-                        .when(i > 0, |d| d.text_color(t.muted).text_sm())
-                        .child(*line)
+                .on_action(cx.listener(move |this, _: &composer::Send, w, cx| {
+                    this.send_from(panel, w, cx);
+                }))
+                .on_action(cx.listener(|this, _: &composer::Leave, w, cx| {
+                    this.sync_focus(w, cx);
                 }));
+            let body = match kind {
+                PanelKind::View(ViewKind::RoomList) if !self.accounts.is_empty() => {
+                    body.child(self.render_room_list(panel))
+                }
+                PanelKind::View(ViewKind::AccountManager) if !self.accounts.is_empty() => {
+                    body.child(self.render_account_manager(panel))
+                }
+                PanelKind::Timeline(account, room) => {
+                    body.child(self.render_timeline(panel, account, room))
+                }
+                PanelKind::View(kind) => {
+                    body.children(kind.empty_state().iter().enumerate().map(|(i, line)| {
+                        div()
+                            .when(i == 0, gpui::Styled::text_lg)
+                            .when(i > 0, |d| d.text_color(t.muted).text_sm())
+                            .child(*line)
+                    }))
+                }
+            };
             group = group.child(body);
         }
         group.into_any_element()
+    }
+
+    /// The room list: one entry per room of every account, the selection
+    /// marked. Entries are named by interned keys, never by room ID.
+    fn render_room_list(&self, panel: PanelId) -> AnyElement {
+        let t = self.tokens.clone();
+        let p = panel.raw();
+        div()
+            .id(SharedString::from(format!("rooms-{p}")))
+            .role(Role::List)
+            .aria_label("Rooms")
+            .flex()
+            .flex_col()
+            .children(self.room_entries().into_iter().enumerate().map(
+                |(i, (account, room, name))| {
+                    let selected = i == self.room_selection;
+                    let marker = format!("{}", account + 1);
+                    div()
+                        .id(SharedString::from(format!("room-{p}-{}", room.0)))
+                        .role(Role::ListItem)
+                        .aria_label(name.clone())
+                        .accessibility_id(format!("kyubi.panel.room_list.{p}.entry.{}", room.0))
+                        .px_1()
+                        .flex()
+                        .flex_row()
+                        .gap_2()
+                        .when(selected, |d| d.bg(t.accent_bg))
+                        .child(div().text_color(t.muted).child(marker))
+                        .child(name)
+                },
+            ))
+            .into_any_element()
+    }
+
+    /// The account manager: each account with its label and state.
+    fn render_account_manager(&self, panel: PanelId) -> AnyElement {
+        let t = self.tokens.clone();
+        let p = panel.raw();
+        div()
+            .id(SharedString::from(format!("accounts-{p}")))
+            .role(Role::List)
+            .aria_label("Accounts")
+            .flex()
+            .flex_col()
+            .children(self.accounts.iter().enumerate().map(|(i, a)| {
+                let state = accounts::state_name(a.state);
+                div()
+                    .id(SharedString::from(format!("account-{p}-{i}")))
+                    .role(Role::ListItem)
+                    .aria_label(format!("{}, {state}", a.label))
+                    .accessibility_id(format!("kyubi.panel.account_manager.{p}.entry.{}", i + 1))
+                    .flex()
+                    .flex_row()
+                    .gap_2()
+                    .child(a.label.clone())
+                    .child(div().text_color(t.muted).child(state))
+            }))
+            .into_any_element()
+    }
+
+    /// A timeline panel: its header naming the room and the sending
+    /// account, its newest rows, and its composer.
+    fn render_timeline(&self, panel: PanelId, account: usize, room: RoomKey) -> AnyElement {
+        let t = self.tokens.clone();
+        let p = panel.raw();
+        let Some(model) = self.accounts.get(account) else {
+            return div().into_any_element();
+        };
+        let room_name = model.room_name(room);
+        let rows: Vec<AnyElement> = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
+            let skip = rows.len().saturating_sub(ROWS_DRAWN);
+            rows.iter()
+                .skip(skip)
+                .filter_map(|r| {
+                    let RowContent::Message { body } = &r.content else {
+                        return None;
+                    };
+                    let pending = matches!(r.send_state, SendState::Sending | SendState::Failed);
+                    Some(
+                        div()
+                            .id(SharedString::from(format!("row-{p}-{}", r.key.0)))
+                            .role(Role::ListItem)
+                            .aria_label(format!("{}, {body}", r.sender_name))
+                            .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{}", r.key.0))
+                            .flex()
+                            .flex_row()
+                            .gap_2()
+                            .when(pending, |d| d.text_color(t.muted))
+                            .child(div().text_color(t.accent).child(r.sender_name.clone()))
+                            .child(body.clone())
+                            .into_any_element(),
+                    )
+                })
+                .collect()
+        });
+        let composer = self.composers.get(&p).map(|state| {
+            div()
+                .id(SharedString::from(format!("composer-{p}")))
+                .role(Role::Group)
+                .aria_label(format!("Message to {room_name} as {}", model.label))
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.composer"))
+                .key_context("Composer")
+                .border_t_1()
+                .border_color(t.border)
+                .pt_1()
+                .child(Textarea::new(state))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(
+                div()
+                    .id(SharedString::from(format!("timeline-header-{p}")))
+                    .role(Role::Heading)
+                    .aria_label(format!("{room_name}, as {}", model.label))
+                    .text_color(t.muted)
+                    .child(format!("{room_name}  as {}", model.label)),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("rows-{p}")))
+                    .role(Role::List)
+                    .aria_label("Messages")
+                    .flex()
+                    .flex_col()
+                    .flex_grow(1.)
+                    .justify_end()
+                    .overflow_hidden()
+                    .children(rows),
+            )
+            .children(composer)
+            .into_any_element()
     }
 
     fn render_dock(
@@ -532,6 +1036,7 @@ fn window_units(window: &Window) -> (u32, u32) {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.reconcile_composers(window, cx);
         let win = window_units(window);
         let t = self.tokens.clone();
         let left = self.render_dock(Region::Left, win, cx);
@@ -546,7 +1051,7 @@ impl Render for Workspace {
                 .map_or("centre", region_name);
             format!(
                 "{region}  {}",
-                self.kind_of(self.layout.focused_panel()).title()
+                self.panel_title(self.layout.focused_panel())
             )
             .into()
         });
@@ -713,6 +1218,21 @@ impl Render for Workspace {
                 cx.listener(|this, _: &actions::palette::Open, w, cx| this.open_palette(w, cx)),
             )
             .on_action(cx.listener(|_, _: &actions::Quit, _, cx| cx.quit()))
+            .on_action(cx.listener(|this, a: &accounts::AddPassword, _, cx| {
+                this.add_password(a, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::SelectNext, _, cx| {
+                this.move_room_selection(true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::SelectPrev, _, cx| {
+                this.move_room_selection(false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::Open, w, cx| {
+                this.open_selected_room(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::FocusComposer, w, cx| {
+                this.focus_composer(w, cx);
+            }))
             .child(
                 div()
                     .flex()

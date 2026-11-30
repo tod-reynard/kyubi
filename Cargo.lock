@@ -5099,7 +5099,9 @@ name = "kyubi"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "blake3",
  "directories",
+ "getrandom 0.4.3",
  "gpui-pre",
  "gpui-pre-platform",
  "gpui_tokio",

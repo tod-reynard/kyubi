@@ -7,39 +7,79 @@
 //! Startup converts its inputs and asks the core: which directories to use
 //! (`kyubi_core::dirs::choose_root`, DR-1 to DR-4) and, in a development
 //! build started with `--automation`, whether the automation endpoint may
-//! start (`automation_may_start`, AG-1 to AG-4). Accounts come in M2.
+//! start (`automation_may_start`, AG-1 to AG-4); which store keeps the
+//! secrets (`kyubi_core::storage::choose_secret_store`, ST-1 to ST-3), which
+//! also says whether the harness allowlist is in force (D26). It installs
+//! kyubi's logging layer, which redacts every value before the ring buffer
+//! stores it (D22, D33), and hands the UI the account manager.
 
 #![warn(dead_code_pub_in_binary)]
 
-use std::path::PathBuf;
+mod logs;
+
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::str::FromStr as _;
+use std::sync::Arc;
 
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
+use kyubi_core::network::UrlParts;
+use kyubi_matrix::account::manager::Manager;
+use kyubi_matrix::storage::SecretStore;
+use tracing_subscriber::layer::SubscriberExt as _;
+use tracing_subscriber::util::SubscriberInitExt as _;
 
 // Linked for the parts startup wires in later milestones.
 use kyubi_feature_api as _;
-use kyubi_matrix as _;
 use kyubi_media as _;
-use kyubi_net as _;
 use kyubi_settings as _;
 use miette as _;
-use serde_json as _;
 use tracing as _;
-use tracing_subscriber as _;
 
-/// The command line M1 understands.
+/// The command line.
 struct Args {
     data_root: Option<PathBuf>,
     automation: bool,
+    /// `--log-filter <directives>`, which overrides `log.filter` for this run
+    /// (D34).
+    log_filter: Option<String>,
 }
 
-/// Parses `--data-root <dir>` and `--automation`; anything else is an error.
-fn parse_args() -> Result<Args, String> {
+/// What `kyubi` was asked to do.
+enum Run {
+    /// Start the app.
+    App(Args),
+    /// `kyubi logs <file> [--show FIELD]...`: print a log file's outline.
+    Logs { file: PathBuf, show: Vec<String> },
+}
+
+/// Parses the command line: `logs <file> [--show FIELD]...`, or the app's
+/// `--data-root <dir>`, `--automation` and `--log-filter <directives>`.
+fn parse_args() -> Result<Run, String> {
+    let mut it = std::env::args_os().skip(1).peekable();
+    if it.peek().and_then(|a| a.to_str()) == Some("logs") {
+        it.next();
+        let file = it.next().ok_or("logs needs a log file")?;
+        let mut show = Vec::new();
+        while let Some(arg) = it.next() {
+            match arg.to_str() {
+                Some("--show") => {
+                    let field = it.next().ok_or("--show needs a field name")?;
+                    show.push(field.to_string_lossy().into_owned());
+                }
+                _ => return Err("logs takes <file> and --show FIELD".to_owned()),
+            }
+        }
+        return Ok(Run::Logs {
+            file: PathBuf::from(file),
+            show,
+        });
+    }
     let mut args = Args {
         data_root: None,
         automation: false,
+        log_filter: None,
     };
-    let mut it = std::env::args_os().skip(1);
     while let Some(arg) = it.next() {
         match arg.to_str() {
             Some("--automation") => args.automation = true,
@@ -47,14 +87,20 @@ fn parse_args() -> Result<Args, String> {
                 let dir = it.next().ok_or("--data-root needs a directory")?;
                 args.data_root = Some(PathBuf::from(dir));
             }
+            Some("--log-filter") => {
+                let filter = it.next().ok_or("--log-filter needs directives")?;
+                args.log_filter = Some(filter.to_string_lossy().into_owned());
+            }
             _ => {
                 return Err(
-                    "unknown argument; kyubi takes --data-root <dir> and --automation".to_owned(),
+                    "unknown argument; kyubi takes --data-root <dir>, --automation, \
+                     --log-filter <directives>, or logs <file>"
+                        .to_owned(),
                 );
             }
         }
     }
-    Ok(args)
+    Ok(Run::App(args))
 }
 
 /// The three directories kyubi uses, from the core's choice.
@@ -62,8 +108,8 @@ struct Dirs {
     /// The override root, when there is one.
     root: Option<PathBuf>,
     _config: PathBuf,
-    _data: PathBuf,
-    _cache: PathBuf,
+    data: PathBuf,
+    cache: PathBuf,
 }
 
 fn directories(
@@ -79,8 +125,8 @@ fn directories(
     if let Some(root) = root {
         return Ok(Dirs {
             _config: root.join(kyubi_core::dirs::CONFIG_DIR),
-            _data: root.join(kyubi_core::dirs::DATA_DIR),
-            _cache: root.join(kyubi_core::dirs::CACHE_DIR),
+            data: root.join(kyubi_core::dirs::DATA_DIR),
+            cache: root.join(kyubi_core::dirs::CACHE_DIR),
             root: Some(root),
         });
     }
@@ -89,8 +135,8 @@ fn directories(
     Ok(Dirs {
         root: None,
         _config: project.config_dir().to_path_buf(),
-        _data: project.data_dir().to_path_buf(),
-        _cache: project.cache_dir().to_path_buf(),
+        data: project.data_dir().to_path_buf(),
+        cache: project.cache_dir().to_path_buf(),
     })
 }
 
@@ -107,9 +153,112 @@ fn refuse(reason: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
+/// The harness file's homeserver allowlist, when the root holds one.
+fn read_harness(root: &Path) -> Option<Vec<String>> {
+    let text = std::fs::read_to_string(root.join("harness.json")).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    Some(
+        value
+            .get("homeservers")?
+            .as_array()?
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect(),
+    )
+}
+
+/// The account manager, with the secret store the core chose (ST-1 to
+/// ST-3) and the harness allowlist in force exactly when that store is the
+/// fixture store, whose conditions are D26's.
+fn account_manager(
+    build: BuildKind,
+    source: RootSource,
+    dirs: &Dirs,
+    runtime: tokio::runtime::Handle,
+    redactor: &logs::Redactor,
+) -> Result<Manager, String> {
+    let harness = dirs.root.as_deref().and_then(read_harness);
+    let keyring = kyubi_matrix::storage::OsKeyring::open(kyubi_matrix::storage::KEYRING_SERVICE);
+    let choice = kyubi_core::storage::choose_secret_store(
+        build,
+        source,
+        harness.is_some(),
+        kyubi_core::storage::KeyStorage::Keyring,
+        keyring.is_ok(),
+    );
+    let (store, allowlist): (Arc<dyn SecretStore>, Vec<UrlParts>) = match choice.store {
+        kyubi_core::storage::SecretStore::FixtureFile => fixture_store(dirs, harness)?,
+        kyubi_core::storage::SecretStore::OsKeyring => (
+            Arc::new(keyring.map_err(|e| format!("the keyring did not open: {e}"))?),
+            Vec::new(),
+        ),
+        kyubi_core::storage::SecretStore::Passphrase => {
+            return Err(
+                "no keyring opened, and the passphrase fallback is not built yet (TODO.md)"
+                    .to_owned(),
+            );
+        }
+    };
+    let known = redactor.clone();
+    Ok(Manager::new(
+        runtime,
+        store,
+        dirs.data.clone(),
+        dirs.cache.clone(),
+        allowlist,
+        kyubi_net::detect_environment(),
+    )
+    .with_known_servers(Arc::new(move |name: &str| known.know(name))))
+}
+
+/// The fixture credential store in the harness root, and the harness list
+/// as URL parts. Only development builds have the store; the core never
+/// chooses it in a release build (ST-3).
+#[cfg(debug_assertions)]
+fn fixture_store(
+    dirs: &Dirs,
+    harness: Option<Vec<String>>,
+) -> Result<(Arc<dyn SecretStore>, Vec<UrlParts>), String> {
+    let store = kyubi_matrix::storage::FileStore::new(&dirs.data.join("fixture-secrets"))
+        .map_err(|e| format!("the fixture credential store did not open: {e}"))?;
+    let list = harness
+        .unwrap_or_default()
+        .iter()
+        .map(|url| kyubi_matrix::account::url_parts(url, "harness"))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("the harness file names a bad URL: {e}"))?;
+    Ok((Arc::new(store), list))
+}
+
+#[cfg(not(debug_assertions))]
+fn fixture_store(
+    _dirs: &Dirs,
+    _harness: Option<Vec<String>>,
+) -> Result<(Arc<dyn SecretStore>, Vec<UrlParts>), String> {
+    Err("a release build has no fixture credential store".to_owned())
+}
+
+/// `kyubi logs`: one outline object per line on stdout.
+fn print_outline(file: &Path, show: &[String]) -> ExitCode {
+    match logs::outline_file(file, show) {
+        Ok(lines) => {
+            #[expect(
+                clippy::print_stdout,
+                reason = "`kyubi logs` prints its outline on stdout, as D22 designs it"
+            )]
+            for line in lines {
+                println!("{line}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => refuse(&format!("could not read the log file: {e}")),
+    }
+}
+
 fn main() -> ExitCode {
     let args = match parse_args() {
-        Ok(args) => args,
+        Ok(Run::App(args)) => args,
+        Ok(Run::Logs { file, show }) => return print_outline(&file, &show),
         Err(reason) => return refuse(&reason),
     };
     let build = if cfg!(debug_assertions) {
@@ -136,6 +285,45 @@ fn main() -> ExitCode {
         Err(reason) => return refuse(&reason),
     };
 
+    // The logging layer, before anything logs: every value redacted, then
+    // stored in the ring. The core chooses where the filter comes from
+    // (D34, LF-1 to LF-4): the flag, else `RUST_LOG` in a development build,
+    // else `log.filter`, which is its default until settings exist (M3).
+    // No source can turn the redactor off: it runs before the filter keeps a
+    // record.
+    let rust_log = if cfg!(debug_assertions) {
+        std::env::var("RUST_LOG").ok()
+    } else {
+        None
+    };
+    let directives =
+        match kyubi_core::logs::choose_filter(build, args.log_filter.is_some(), rust_log.is_some())
+        {
+            kyubi_core::logs::FilterSource::Flag => args.log_filter.clone().unwrap_or_default(),
+            kyubi_core::logs::FilterSource::Environment => rust_log.unwrap_or_default(),
+            kyubi_core::logs::FilterSource::Setting => logs::DEFAULT_FILTER.to_owned(),
+        };
+    let redactor = match logs::Redactor::new() {
+        Ok(redactor) => redactor,
+        Err(e) => return refuse(&e.to_string()),
+    };
+    let ring = kyubi_ui::logs::LogRing::default();
+    let filter = match tracing_subscriber::filter::Targets::from_str(&directives) {
+        Ok(filter) => filter,
+        Err(e) => return refuse(&format!("the log filter does not parse: {e}")),
+    };
+    let layer = tracing_subscriber::Layer::with_filter(
+        logs::RingLayer::new(redactor.clone(), ring.clone()),
+        filter,
+    );
+    if tracing_subscriber::registry()
+        .with(layer)
+        .try_init()
+        .is_err()
+    {
+        return refuse("a logging subscriber was already installed");
+    }
+
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -144,11 +332,17 @@ fn main() -> ExitCode {
         Err(e) => return refuse(&format!("could not start the async runtime: {e}")),
     };
     let handle = runtime.handle().clone();
+    let manager = match account_manager(build, source, &dirs, handle.clone(), &redactor) {
+        Ok(manager) => Arc::new(manager),
+        Err(reason) => return refuse(&reason),
+    };
     let failed = std::rc::Rc::new(std::cell::Cell::new(false));
     let failed_in_app = std::rc::Rc::clone(&failed);
     gpui_platform::application().run(move |cx: &mut gpui::App| {
         kyubi_ui::init(cx);
         gpui_tokio::init_from_handle(cx, handle.clone());
+        cx.set_global(kyubi_ui::accounts::AccountsGlobal(Arc::clone(&manager)));
+        cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));
         match kyubi_ui::open_main_window(cx) {
             Ok((window, workspace)) => {
                 if let Some(start) = automation
@@ -197,20 +391,9 @@ fn start_gate(
     if !flag {
         return Ok(None);
     }
-    // The harness file's homeserver allowlist, when the root holds one.
-    let harness: Option<Vec<String>> = root.and_then(|root| {
-        let text = std::fs::read_to_string(root.join("harness.json")).ok()?;
-        let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-        Some(
-            value
-                .get("homeservers")?
-                .as_array()?
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect(),
-        )
-    });
-    // No account registry exists before M2, so no account is stored.
+    let harness: Option<Vec<String>> = root.and_then(|root| read_harness(root));
+    // Accounts are not written to the registry yet (TODO.md, the account
+    // actor), so no account is stored in the root.
     let stored: Vec<String> = Vec::new();
     let permit =
         kyubi_core::dirs::automation_may_start(build, flag, source, harness.as_deref(), &stored)
@@ -218,8 +401,12 @@ fn start_gate(
     let root = root
         .cloned()
         .ok_or("the automation endpoint needs a data-root override")?;
+    let reveal = kyubi_automation::RevealInputs {
+        root: source,
+        harness: harness.unwrap_or_default(),
+    };
     Ok(Some(Box::new(move |window, workspace, handle, cx| {
-        kyubi_automation::start(permit, &root, handle, window, workspace, cx)
+        kyubi_automation::start(permit, &root, handle, window, workspace, reveal, cx)
     })))
 }
 

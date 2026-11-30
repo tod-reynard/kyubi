@@ -17,10 +17,10 @@
 #![warn(clippy::expect_used, clippy::indexing_slicing)]
 
 pub mod account;
+pub mod log_events;
 pub mod storage;
 
 use argon2 as _;
 use eyeball as _;
 use ruma as _;
 use secrecy as _;
-use tracing as _;

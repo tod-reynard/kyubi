@@ -6,8 +6,9 @@
 //!
 //! Every subcommand prints exactly one ASCII-only JSON object on stdout and
 //! exits with the documented code: 0 success, 1 the app refused or failed, 2 a
-//! usage error, 3 no usable instance or build. This is the minimal M1 set:
-//! `launch`, `actions`, `do`, `keys`, `snapshot`, `screenshot` and `shutdown`.
+//! usage error, 3 no usable instance or build. The subcommands so far:
+//! `launch`, `actions`, `do`, `keys`, `type`, `snapshot`, `wait`,
+//! `screenshot`, `shutdown`, `fixture login`, `peer` and `logs`.
 
 #![forbid(unsafe_code)]
 #![warn(dead_code_pub_in_binary)]
@@ -24,8 +25,7 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, Stream};
 use kyubi_automation_proto::{DISCOVERY_DIR, Discovery, PROTOCOL_VERSION, Request, Response};
 use serde_json::{Value, json};
 
-// Linked for later subcommands (peer, a11y); M1 does not use them yet.
-use tokio as _;
+// Linked for the a11y subcommands, which come later.
 use xa11y as _;
 
 /// The sentinel an automation build's `hello` carries in its build ID, which
@@ -81,8 +81,69 @@ enum Command {
         /// The keystrokes, space-separated.
         keys: String,
     },
-    /// Print the semantic snapshot: regions, groups, panels and focus.
-    Snapshot,
+    /// Type text into the focused element, one keystroke per character.
+    Type {
+        /// The text.
+        text: Option<String>,
+        /// Read the text from a file, or `-` for stdin, as UTF-8.
+        #[arg(long)]
+        file: Option<PathBuf>,
+    },
+    /// Print the semantic snapshot: regions, groups, panels, focus and the
+    /// panels' view models.
+    Snapshot {
+        /// Show display text in clear; only in a fixture automation session.
+        #[arg(long)]
+        unredacted: bool,
+    },
+    /// Wait for a condition: `idle`, or `text <text>` in the unredacted
+    /// snapshot.
+    Wait {
+        /// `idle` or `text`.
+        condition: String,
+        /// The text, for `text`.
+        text: Option<String>,
+        /// How long to wait, with a unit: `500ms`, `30s`, `2m`.
+        #[arg(long, default_value = "30s")]
+        timeout: String,
+    },
+    /// Fixture accounts: `login <role>` adds the seeded user through the
+    /// account manager's login action.
+    Fixture {
+        /// `login`.
+        verb: String,
+        /// The user's role in the fixture, such as `kyubi-a`.
+        role: String,
+        /// How long to wait for the account to sync, with a unit.
+        #[arg(long, default_value = "60s")]
+        timeout: String,
+    },
+    /// The log outline of the running app (D22): event names, field names
+    /// and types, no values; `--show FIELD` adds that field's redacted
+    /// values, in a fixture automation session only.
+    Logs {
+        /// Only records after this sequence number.
+        #[arg(long, default_value_t = 0)]
+        since: u64,
+        /// Field names whose values to show.
+        #[arg(long)]
+        show: Vec<String>,
+    },
+    /// Act as a scripted peer on the harness: `<role> send <room> <text>`,
+    /// or `<role> wait <room> <text>` to wait until the text arrives.
+    Peer {
+        /// The peer's role in the fixture, such as `peer-a`.
+        role: String,
+        /// `send` or `wait`.
+        verb: String,
+        /// The room's name in the fixture, such as `general`.
+        room: String,
+        /// The text.
+        text: String,
+        /// How long to wait, with a unit.
+        #[arg(long, default_value = "30s")]
+        timeout: String,
+    },
     /// Write a PNG of the window.
     Screenshot {
         /// Where to write it; by default under `<target>/kyubi-ctl/screenshots/`.
@@ -182,7 +243,51 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             .map(
                 |changed| json!({ "dispatched": true, "keys": keys, "revision_changed": changed }),
             ),
-        Command::Snapshot => match call(&root, &Request::Snapshot)? {
+        Command::Type { text, file } => {
+            let text = read_text(text.as_deref(), file.as_deref())?;
+            dispatched(call(&root, &Request::Type { text })?)
+                .map(|changed| json!({ "dispatched": true, "revision_changed": changed }))
+        }
+        Command::Wait {
+            condition,
+            text,
+            timeout,
+        } => wait(&root, condition, text.as_deref(), parse_duration(timeout)?),
+        Command::Fixture {
+            verb,
+            role,
+            timeout,
+        } => fixture_login(&root, &cli.fixture, verb, role, parse_duration(timeout)?),
+        Command::Logs { since, show } => match call(
+            &root,
+            &Request::Logs {
+                since: *since,
+                show: show.clone(),
+            },
+        )? {
+            Response::Logs { records } => Ok(json!({ "records": records })),
+            other => Err(unexpected(&other)),
+        },
+        Command::Peer {
+            role,
+            verb,
+            room,
+            text,
+            timeout,
+        } => peer(
+            &cli.fixture,
+            role,
+            verb,
+            room,
+            text,
+            parse_duration(timeout)?,
+        ),
+        Command::Snapshot { unredacted } => match call(
+            &root,
+            &Request::Snapshot {
+                unredacted: *unredacted,
+            },
+        )? {
             Response::Snapshot(snapshot) => serde_json::to_value(snapshot).map_err(|e| {
                 Failure::new(1, "Failed", format!("could not encode the snapshot: {e}"))
             }),
@@ -231,13 +336,26 @@ fn launch(
     profile: &str,
     timeout: u64,
 ) -> Result<Value, Failure> {
-    if fixture != "empty" {
-        // Only the empty fixture exists until the e2e harness does (TODO.md,
-        // Testing and automation: the end-to-end harness).
+    // `empty` needs no homeserver; any other scenario is the one `just
+    // e2e-up` seeded, whose fixture file names the harness.
+    let (run_id, homeserver) = if fixture == "empty" {
+        (
+            "empty".to_owned(),
+            format!("http://127.0.0.1:{}", kyubi_e2e_peer::live_port()),
+        )
+    } else {
+        let seeded = load_fixture(fixture)?;
+        (seeded.run_id, seeded.homeserver)
+    };
+    if let Ok(text) = std::fs::read_to_string(root.join("harness.json"))
+        && let Ok(old) = serde_json::from_str::<Value>(&text)
+        && old.get("run_id").and_then(Value::as_str) != Some(run_id.as_str())
+        && root.join("data").exists()
+    {
         return Err(Failure::new(
             3,
-            "NoHarness",
-            "no fixture file for this scenario; only `empty` exists yet",
+            "StaleFixture",
+            "the root holds accounts of an earlier seed; remove the instance root to start over",
         ));
     }
     let exe = target_dir()
@@ -283,8 +401,8 @@ fn launch(
     })?;
     clear_discovery(root);
     let harness = json!({
-        "run_id": "empty",
-        "homeservers": [format!("http://127.0.0.1:{}", kyubi_e2e_peer::live_port())],
+        "run_id": run_id,
+        "homeservers": [homeserver],
     });
     std::fs::write(root.join("harness.json"), harness.to_string()).map_err(|e| {
         Failure::new(
@@ -561,6 +679,7 @@ fn app_error(code: kyubi_automation_proto::ErrorCode, message: &str) -> Failure 
         E::UnknownAction => (1, "NotFound"),
         E::Refused => (1, "Refused"),
         E::Failed => (1, "Failed"),
+        E::NotFixtureSession => (1, "NotFixtureSession"),
     };
     Failure::new(exit, kind, message.to_owned())
 }
@@ -665,4 +784,266 @@ fn png_size(path: &Path) -> Option<(u32, u32)> {
         u32::from_be_bytes(width.try_into().ok()?),
         u32::from_be_bytes(height.try_into().ok()?),
     ))
+}
+
+/// Parses a duration with a unit: `500ms`, `30s` or `2m`.
+fn parse_duration(text: &str) -> Result<Duration, Failure> {
+    let usage = || {
+        Failure::new(
+            2,
+            "Usage",
+            "a duration is a number with ms, s or m, such as 30s",
+        )
+    };
+    let (number, unit) = text
+        .find(|c: char| !c.is_ascii_digit())
+        .map_or((text, ""), |at| text.split_at(at));
+    let n: u64 = number.parse().map_err(|_parse| usage())?;
+    match unit {
+        "ms" => Ok(Duration::from_millis(n)),
+        "s" => Ok(Duration::from_secs(n)),
+        "m" => Ok(Duration::from_secs(n.saturating_mul(60))),
+        _ => Err(usage()),
+    }
+}
+
+/// The text for `type`: inline, from a file, or from stdin.
+fn read_text(inline: Option<&str>, file: Option<&Path>) -> Result<String, Failure> {
+    match (inline, file) {
+        (Some(_), Some(_)) => Err(Failure::new(
+            2,
+            "Usage",
+            "give the text inline or with --file, not both",
+        )),
+        (Some(text), None) => Ok(text.to_owned()),
+        (None, Some(path)) if path == Path::new("-") => std::io::read_to_string(std::io::stdin())
+            .map_err(|e| Failure::new(2, "Usage", format!("could not read stdin: {e}"))),
+        (None, Some(path)) => std::fs::read_to_string(path)
+            .map_err(|e| Failure::new(2, "Usage", format!("could not read the text file: {e}"))),
+        (None, None) => Err(Failure::new(2, "Usage", "give the text or --file")),
+    }
+}
+
+/// Sleeps between polls; kyubi-ctl is a short-lived CLI with no executor
+/// on this thread.
+fn pause(ms: u64) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "kyubi-ctl is a blocking CLI process with no executor"
+    )]
+    std::thread::sleep(Duration::from_millis(ms));
+}
+
+/// `wait idle`: the busy counter at zero and both revisions unchanged over
+/// two polls 50 ms apart. `wait text <t>`: the text in the unredacted
+/// snapshot, which needs a fixture automation session.
+fn wait(
+    root: &Path,
+    condition: &str,
+    text: Option<&str>,
+    timeout: Duration,
+) -> Result<Value, Failure> {
+    let started = Instant::now();
+    let waited =
+        |started: Instant| u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    match (condition, text) {
+        ("idle", None) => {
+            let mut last: Option<(u64, u64)> = None;
+            loop {
+                if let Response::Idle {
+                    busy,
+                    revision,
+                    data_revision,
+                } = call(root, &Request::Idle)?
+                {
+                    if busy == 0 && last == Some((revision, data_revision)) {
+                        return Ok(json!({
+                            "matched": true,
+                            "waited_ms": waited(started),
+                            "revision": revision,
+                            "data_revision": data_revision,
+                        }));
+                    }
+                    last = (busy == 0).then_some((revision, data_revision));
+                }
+                if started.elapsed() > timeout {
+                    return Err(Failure::new(1, "Timeout", "the app did not settle in time"));
+                }
+                pause(50);
+            }
+        }
+        ("text", Some(wanted)) => loop {
+            if let Response::Snapshot(snapshot) =
+                call(root, &Request::Snapshot { unredacted: true })?
+            {
+                let found =
+                    serde_json::to_value(&snapshot).is_ok_and(|v| contains_text(&v, wanted));
+                if found {
+                    return Ok(json!({ "matched": true, "waited_ms": waited(started) }));
+                }
+            }
+            if started.elapsed() > timeout {
+                return Err(Failure::new(
+                    1,
+                    "Timeout",
+                    "the text did not appear in time",
+                ));
+            }
+            pause(200);
+        },
+        _ => Err(Failure::new(
+            2,
+            "Usage",
+            "wait takes `idle` or `text <text>`",
+        )),
+    }
+}
+
+/// Whether any string in `value` equals `wanted`.
+fn contains_text(value: &Value, wanted: &str) -> bool {
+    match value {
+        Value::String(s) => s == wanted,
+        Value::Array(items) => items.iter().any(|v| contains_text(v, wanted)),
+        Value::Object(map) => map.values().any(|v| contains_text(v, wanted)),
+        _ => false,
+    }
+}
+
+/// The fixture file `just e2e-up` wrote for this worktree.
+fn load_fixture(fixture: &str) -> Result<kyubi_e2e_peer::Fixture, Failure> {
+    let path = target_dir().join("e2e").join("fixture.json");
+    let seeded = kyubi_e2e_peer::Fixture::load(&path).map_err(|e| {
+        Failure::new(
+            3,
+            "NoHarness",
+            format!("no fixture file ({e}); run `just e2e-up` first"),
+        )
+    })?;
+    if seeded.scenario != fixture {
+        return Err(Failure::new(
+            3,
+            "NoHarness",
+            "the fixture file was seeded for another scenario; run `just e2e-up --scenario <name>`",
+        ));
+    }
+    Ok(seeded)
+}
+
+/// `fixture login <role>`: dispatches the account manager's login action
+/// with the seeded user's credentials, then waits until the account syncs.
+/// Credentials go from the fixture file to the app over the owner-only
+/// socket and are never printed.
+fn fixture_login(
+    root: &Path,
+    fixture: &str,
+    verb: &str,
+    role: &str,
+    timeout: Duration,
+) -> Result<Value, Failure> {
+    if verb != "login" {
+        return Err(Failure::new(2, "Usage", "fixture takes `login <role>`"));
+    }
+    let seeded = load_fixture(fixture)?;
+    let user = seeded
+        .user(role)
+        .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no user with that role"))?;
+    let before = match call(root, &Request::Snapshot { unredacted: false })? {
+        Response::Snapshot(snapshot) => snapshot.accounts.len(),
+        other => return Err(unexpected(&other)),
+    };
+    let args = json!({
+        "homeserver": seeded.homeserver,
+        "user": user.localpart,
+        "password": user.password,
+    });
+    dispatched(call(
+        root,
+        &Request::Do {
+            action: "account_manager::AddPassword".to_owned(),
+            args,
+        },
+    )?)?;
+    let started = Instant::now();
+    loop {
+        if let Response::Snapshot(snapshot) = call(root, &Request::Snapshot { unredacted: false })?
+            && let Some(account) = snapshot.accounts.get(before)
+            && account.state == "syncing"
+        {
+            return Ok(json!({
+                "account": account.reference,
+                "role": role,
+                "state": account.state,
+                "rooms": account.rooms,
+            }));
+        }
+        if started.elapsed() > timeout {
+            return Err(Failure::new(
+                1,
+                "Timeout",
+                "the account did not reach syncing in time; see the status line",
+            ));
+        }
+        pause(250);
+    }
+}
+
+/// `peer <role> send|wait <room> <text>`: a scripted matrix-sdk user on the
+/// harness named in the fixture file, and nowhere else.
+fn peer(
+    fixture: &str,
+    role: &str,
+    verb: &str,
+    room: &str,
+    text: &str,
+    timeout: Duration,
+) -> Result<Value, Failure> {
+    let seeded = load_fixture(fixture)?;
+    let user = seeded
+        .user(role)
+        .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no user with that role"))?;
+    let target = seeded
+        .room(room)
+        .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no room with that name"))?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| Failure::new(1, "Failed", format!("no async runtime: {e}")))?;
+    let failed = |e: kyubi_e2e_peer::PeerError| Failure::new(1, "Failed", e.to_string());
+    runtime.block_on(async {
+        let peer = kyubi_e2e_peer::Peer::login(
+            &seeded.homeserver,
+            &user.localpart,
+            &user.password,
+            None,
+        )
+        .await
+        .map_err(failed)?;
+        peer.sync_once().await.map_err(failed)?;
+        match verb {
+            "send" => {
+                peer.send_text(&target.room_id, text)
+                    .await
+                    .map_err(failed)?;
+                Ok(json!({ "peer": role, "room": format!("room:{room}"), "sent": true }))
+            }
+            "wait" => {
+                let (_, sender) = peer
+                    .wait_for_text(&target.room_id, text, timeout)
+                    .await
+                    .map_err(|e| match e {
+                        kyubi_e2e_peer::PeerError::Timeout(_) => {
+                            Failure::new(1, "Timeout", "the text did not arrive in time")
+                        }
+                        other => failed(other),
+                    })?;
+                let from = seeded
+                    .users
+                    .iter()
+                    .find(|(_, u)| u.user_id == sender)
+                    .map_or_else(|| "user:unknown".to_owned(), |(r, _)| format!("user:{r}"));
+                Ok(json!({ "peer": role, "room": format!("room:{room}"), "found": true, "from": from }))
+            }
+            _ => Err(Failure::new(2, "Usage", "peer takes `send` or `wait`")),
+        }
+    })
 }

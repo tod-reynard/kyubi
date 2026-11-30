@@ -123,7 +123,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       (D22). Done when each layer runs from one command and AGENTS.md
       lists the pre-commit gate.
 - [ ] The end-to-end harness: a throwaway local homeserver seeded with
-- [ ] The end-to-end harness: a throwaway local homeserver seeded with
       fixture accounts and rooms, scripted peers, and the E2EE scenarios
       ([testing-and-automation.md](docs/testing-and-automation.md#end-to-end-matrix-tests)).
       Depends on Q74, Q81 and Q91. Done when `just e2e` runs on Windows
@@ -138,9 +137,14 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       no remote. Left: Linux CI; continuwuity (Q7, Q91); the E2EE
       scenarios, the other scenario rooms (DMs, encrypted rooms, a
       space, the 500-message room, a pending invite) and
-      `e2e/scenarios/*.toml`; kyubi's own account actor in T1a; JUnit
-      output and the T1b, T2 and T3 tiers; peer state between
-      `kyubi-ctl peer` calls.
+      `e2e/scenarios/*.toml`; JUnit output and the T1b, T2 and T3 tiers;
+      peer state between `kyubi-ctl peer` calls (each call logs in as a
+      new device). Since M2 (2026-11-30) kyubi's own account actor runs
+      in T1a (`kyubi_actor_logs_in_sends_and_a_peer_reads_it`,
+      `a_peer_message_reaches_kyubis_timeline_rows`), the mock tier runs
+      the D23 wire tests, and each `RAN` line names the tests that
+      passed: `just e2e` gave `RAN tier=mock tests=6` and
+      `RAN tier=real tests=6`.
 - [ ] The network-leak harness for D16 and D20: all outbound traffic
       blocked except the SOCKS port, a recording fake SOCKS server, and
       assertions that nothing goes direct and no DNS leaves. Done when
@@ -163,35 +167,67 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       rasterizes from the last frame drawn, which a background window
       may not have refreshed (found 2026-11-30, when an action after a
       split missed the new group and a screenshot lagged by an edit).
-      Left: `wait` and the idle engine (`do` and `keys` settle on a
-      fixed 150 ms), `type`, `find`, `logs`, `a11y`, `fixture`, `peer`,
-      `replay`, session recording, the stale-build sidecar, `--panel`
-      and the snapshot's `--format aria`, Unix peer-credential checks,
-      the release-artifact check and the skill. Since M2 (2026-11-30)
-      the Windows `automation` directory has the owner-only ACL from
-      `kyubi-platform` (D35), and `launch` starts the app with an
-      explicit inherited-handle list (Done, below).
-- [ ] `kyubi logs`, the log outline (D22): event names, field names and
-      types, no values; `--show FIELD` only with permission. Done when
-      it works on a log file and on the running app's ring buffer, and a
-      test pins the event names it reports.
+      Since M2 (2026-11-30) the Windows `automation` directory has the
+      owner-only ACL from `kyubi-platform` (D35), and `launch` starts the
+      app with an explicit inherited-handle list (Done, below). M2 also
+      added (2026-11-30): `launch --fixture default` from `just e2e-up`'s
+      fixture file (with `NoHarness` and `StaleFixture`), `fixture login
+      <role>` (dispatching `account_manager::AddPassword`), `peer <role>
+      send|wait <room> <text>`, `type` (also `--file`, `-` for stdin),
+      `wait idle` (busy counter at zero, both revisions steady) and
+      `wait text`, `logs` with `--since` and `--show`, and the
+      snapshot's view models (room-list entries, timeline rows, draft
+      length, accounts) with text redacted to a length marker unless
+      `--unredacted` in a fixture automation session. The live run of
+      2026-11-30 launched, logged in kyubi-a, opened `general`, typed
+      and sent with `enter`, had peer-a read the message and peer-b
+      reply, and `snapshot --unredacted` showed both. Left: the idle
+      engine's frame-settled part and `do`'s settle (still a fixed
+      150 ms), `find`, `a11y`, `fixture load|remove|reset`, peer
+      `react|invite|join|verify` and peer state, `replay`, session
+      recording, the stale-build sidecar, `--panel` and
+      `--format aria`, Unix peer-credential checks, the release-artifact
+      check and the skill. The fixture-session check behind
+      `--unredacted` and `logs --show` asks
+      `kyubi_core::dirs::automation_may_start` again with the session's
+      accounts; a dedicated reveal decision in the core is still to be
+      specified and proved.
 
 ## Spikes that settle open questions
 
-- [ ] An account actor against a local homeserver: login, simplified
-      sliding sync, a room list and a timeline streamed into GPUI
-      through `gpui_tokio`. Run against Synapse and against continuwuity
-      or tuwunel (Q7).
+- [ ] The account actor against Synapse and continuwuity (Q7). M2 ran it
+      against tuwunel only (Done, below).
+- [ ] The account actor's next steps, each needing a `kyubi-core` decision
+  written and proved first (D15), whose specs M2's report lists:
+      - the account state after `SessionChange::UnknownToken`
+      (`after_unknown_token`); the actor reports `TokenRejected` with
+      the server's `soft_logout` unread; - the send-as check and its
+      `SendPermit`, which the composer's send must take (SA-4 to
+      SA-7); - the redirect hop rule (`https` to `http`, slot hosts,
+      10 hops); `make_http_client` keeps reqwest's default policy, as
+      the SDK's own client does; - the timeline's
+      `VectorDiff`-to-`ListState` mapping, selection and
+      back-pagination trigger; the timeline panel draws its last 50
+      rows in a plain column and paginates once, 30 events, on open; -
+      the merged room-list order across accounts; the room list shows
+      each account's entries in its actor's order; - the reveal
+      decision for `snapshot --unredacted` and `logs --show`. Also
+      left: receipts (none are sent; tracking is off), the composer as
+      a `TextareaState` with no completions, the start delay (D11),
+      and the media fetcher (Q73).
 - [ ] Kyubi's state at rest wired into the app (D14, D32). Built (M2,
       2026-11-30): `kyubi_matrix::storage` with the `SecretStore` trait,
       the OS keyring and the fixture store, the per-account store key,
       the state key, the sealed `accounts.enc` and the session in the
       keyring or `session.enc`, all tested
-      (`crates/kyubi-matrix/tests/storage.rs`). Left: the core decisions
-      on which store a run uses, the next "Account N" label and order,
-      and whether a missing key is created or the account is locked;
-      passing the store key to `SqliteStoreConfig::key` in
-      `build_client`; persisting the session on every `TokensRefreshed`;
+      (`crates/kyubi-matrix/tests/storage.rs`). Since M2's app wiring
+      (2026-11-30): `kyubi` picks the store with
+      `kyubi_core::storage::choose_secret_store`, `build_client` opens
+      the stores under the account's key, and the session is written
+      after login and on every `TokensRefreshed`. Left: writing the
+      registry entry with `next_account_label` and `next_order`, the
+      state key with `state_key_action`, restoring accounts at startup
+      (Q71) and putting them on the automation gate's stored list;
       `session/windows.enc`; the passphrase fallback with `keys.enc`;
       and the size of an `OAuthSession` (Q37). Done when an account
       added through the app restores after a restart with its stores
@@ -214,6 +250,34 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] An account actor against a local homeserver (M2, 2026-11-30):
+      password login, simplified sliding sync, a room list and a
+      timeline streamed into GPUI, built through kyubi's own
+      constructors (`kyubi_net::make_http_client`,
+      `kyubi_matrix::account::build_client`) and reached only through
+      `AccountHandle`. Evidence: the T1a tests
+      `kyubi_actor_logs_in_sends_and_a_peer_reads_it` and
+      `a_peer_message_reaches_kyubis_timeline_rows` against tuwunel
+      v2.1.0 (`just e2e`), the T0 tests in
+      `crates/kyubi-matrix/tests/account.rs`, and the live `kyubi-ctl`
+      run in which the window showed the room list, the timeline and the
+      messages. Synapse and continuwuity are an open item above.
+- [x] `kyubi logs`, the log outline (D22), M2, 2026-11-30. `kyubi`'s own
+      layer redacts every string through `kyubi_core::redact` (tags: a
+      keyed BLAKE3 hash under a startup key, D33), drops a dependency
+      event's file-and-line name, and stores records in the ring buffer
+      (`kyubi_ui::logs`); the filter comes from
+      `kyubi_core::logs::choose_filter` (`--log-filter`, `RUST_LOG` in
+      development builds, or `log.filter`'s default
+      `warn,kyubi=info`). `kyubi logs <file> [--show FIELD]` prints the
+      outline of a JSON Lines file, and `kyubi-ctl logs [--since]
+      [--show]` that of the running app's ring. Evidence: the unit tests
+      in `crates/kyubi/src/logs.rs` (values redacted before storage, no
+      value in the outline, `--show` shows one field), the pinned list
+      and source walk in `crates/kyubi-matrix/tests/log_events.rs`, and
+      `kyubi-ctl logs` in the live run. Left with the settings work:
+      writing log files (`privacy.logs.to_file`), and checking emitted
+      fields against their declarations for every event.
 - [x] `kyubi-ctl launch` hangs a capturing pipe on Windows (M2,
       2026-11-30). `$(kyubi-ctl launch)` returned only when kyubi
       exited, because the app inherited every inheritable handle of

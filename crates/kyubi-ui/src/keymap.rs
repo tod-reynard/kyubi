@@ -10,6 +10,7 @@
 
 use gpui::{App, KeyBinding};
 
+use crate::accounts;
 use crate::actions::{self, RegionArg, Side};
 
 /// Binds kyubi's default keymap.
@@ -158,5 +159,23 @@ pub fn bind_defaults(cx: &mut App) {
         KeyBinding::new("ctrl-n", actions::palette::SelectNext, PAL),
         KeyBinding::new("enter", actions::palette::Confirm, PAL),
         KeyBinding::new("escape", actions::palette::Close, PAL),
+    ]);
+    // The room list, the timeline and the composer (ui-and-keyboard.md,
+    // Default keymap: RoomList, Timeline, Composer), in a second batch so
+    // neither array grows past clippy's large-stack limit.
+    cx.bind_keys([
+        KeyBinding::new("j", accounts::SelectNext, Some("RoomList && !Input")),
+        KeyBinding::new("down", accounts::SelectNext, Some("RoomList && !Input")),
+        KeyBinding::new("k", accounts::SelectPrev, Some("RoomList && !Input")),
+        KeyBinding::new("up", accounts::SelectPrev, Some("RoomList && !Input")),
+        KeyBinding::new("enter", accounts::Open, Some("RoomList && !Input")),
+        KeyBinding::new("i", accounts::FocusComposer, Some("Timeline && !Input")),
+        KeyBinding::new("a", accounts::FocusComposer, Some("Timeline && !Input")),
+        KeyBinding::new("enter", accounts::composer::Send, Some("Composer > Input")),
+        KeyBinding::new(
+            "escape",
+            accounts::composer::Leave,
+            Some("Composer > Input"),
+        ),
     ]);
 }

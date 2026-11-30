@@ -108,6 +108,8 @@ uuid = { version = "1.29.3", features = ["v4"] }
 windows-native-keyring-store = "1.1.0"
 zbus-secret-service-keyring-store = { version = "1.0.1", features = ["rt-tokio-crypto-rust"] }
 zeroize = "1.9.2"
+# The log redactor's tags: a keyed hash under a key drawn at startup (D33).
+blake3 = { version = "1.8.7", default-features = false, features = ["std"] }
 
 # Errors, logging, directories.
 anyhow = "1.0.105"

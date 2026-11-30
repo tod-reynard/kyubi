@@ -26,20 +26,34 @@ use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Keystroke};
 use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
-    ActionInfo, DISCOVERY_DIR, Discovery, ErrorCode, NodeSnapshot, PROTOCOL_VERSION, PanelSnapshot,
-    RegionSnapshot, Request, Response, SENTINEL, Snapshot,
+    AccountSnapshot, ActionInfo, DISCOVERY_DIR, Discovery, EntrySnapshot, ErrorCode, FieldOutline,
+    LogOutline, NodeSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, RegionSnapshot, Request,
+    Response, RowSnapshot, SENTINEL, Snapshot,
 };
-use kyubi_core::dirs::AutomationPermit;
+use kyubi_core::dirs::{AutomationPermit, BuildKind, RootSource};
 use kyubi_ui::Workspace;
-use kyubi_ui::snapshot::{NodeSnap, WorkspaceSnap};
+use kyubi_ui::snapshot::{ModelSnap, NodeSnap, WorkspaceSnap};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
-// Linked for later requests (layout readout through the feature API, account
-// state); M1's requests do not use them.
+// Linked for later requests (layout readout through the feature API).
 use kyubi_feature_api as _;
 use kyubi_matrix as _;
 use schemars as _;
+
+/// What the fixture-session check is asked on every request that would
+/// reveal text: the gate's inputs from startup. The check asks the core's
+/// `automation_may_start` again with the homeservers of the accounts the
+/// session holds now, which is the fixture-session predicate AG-1 states
+/// (testing-and-automation.md, Redaction and the D16 review). A dedicated
+/// reveal decision in the core is planned (TODO.md, automation endpoint).
+#[derive(Clone, Debug)]
+pub struct RevealInputs {
+    /// Where the data root came from.
+    pub root: RootSource,
+    /// The harness file's homeserver allowlist.
+    pub harness: Vec<String>,
+}
 
 /// The build ID `hello` reports. It carries the release-check sentinel, so the
 /// string is reachable from code that always runs when the endpoint exists.
@@ -63,6 +77,7 @@ pub fn start(
     tokio: &tokio::runtime::Handle,
     window: AnyWindowHandle,
     workspace: Entity<Workspace>,
+    reveal: RevealInputs,
     cx: &mut App,
 ) -> anyhow::Result<()> {
     let dir = data_root.join(DISCOVERY_DIR);
@@ -93,7 +108,7 @@ pub fn start(
     let screenshots = dir.join("screenshots");
     cx.spawn(async move |cx: &mut AsyncApp| {
         while let Some((request, reply)) = jobs_rx.recv().await {
-            let response = handle(request, window, &workspace, &screenshots, cx).await;
+            let response = handle(request, window, &workspace, &screenshots, &reveal, cx).await;
             let _sent = reply.send(response);
         }
     })
@@ -315,6 +330,7 @@ async fn handle(
     window: AnyWindowHandle,
     workspace: &Entity<Workspace>,
     screenshots: &Path,
+    reveal: &RevealInputs,
     cx: &mut AsyncApp,
 ) -> Response {
     match request {
@@ -397,9 +413,73 @@ async fn handle(
                 Err(_) => error(ErrorCode::Failed, "the window is gone"),
             }
         }
-        Request::Snapshot => {
-            cx.update(|cx| Response::Snapshot(Box::new(convert(&workspace.read(cx).snapshot()))))
+        Request::Snapshot { unredacted } => cx.update(|cx| {
+            let ws = workspace.read(cx);
+            if unredacted && !fixture_session(reveal, &ws.account_homeservers()) {
+                return error(
+                    ErrorCode::NotFixtureSession,
+                    "text is revealed only in a fixture automation session",
+                );
+            }
+            Response::Snapshot(Box::new(convert(&ws.snapshot(cx), unredacted)))
+        }),
+        Request::Type { text } => {
+            let before = cx.update(|cx| workspace.read(cx).busy_and_data_revision().1);
+            let sent = cx.update(|cx| {
+                window.update(cx, |_, window, cx| {
+                    window.draw(cx).clear(cx);
+                    for c in text.chars() {
+                        window.dispatch_keystroke(keystroke_for(c), cx);
+                    }
+                })
+            });
+            if sent.is_err() {
+                return error(ErrorCode::Failed, "the window is gone");
+            }
+            settle(cx).await;
+            let after = cx.update(|cx| workspace.read(cx).busy_and_data_revision().1);
+            Response::Dispatched {
+                revision_changed: after != before,
+            }
         }
+        Request::Logs { since, show } => cx.update(|cx| {
+            let ws = workspace.read(cx);
+            if !show.is_empty() && !fixture_session(reveal, &ws.account_homeservers()) {
+                return error(
+                    ErrorCode::NotFixtureSession,
+                    "values are shown only in a fixture automation session",
+                );
+            }
+            let Some(ring) = cx.try_global::<kyubi_ui::logs::LogRingGlobal>() else {
+                return Response::Logs {
+                    records: Vec::new(),
+                };
+            };
+            let records = ring
+                .0
+                .since(since)
+                .iter()
+                .map(|r| LogOutline {
+                    seq: r.seq,
+                    time_ms: r.time_ms,
+                    level: r.level.to_owned(),
+                    target: r.target.clone(),
+                    name: r.name.clone(),
+                    spans: outline_fields(&r.spans, &show),
+                    fields: outline_fields(&r.fields, &show),
+                })
+                .collect();
+            Response::Logs { records }
+        }),
+        Request::Idle => cx.update(|cx| {
+            let ws = workspace.read(cx);
+            let (busy, data_revision) = ws.busy_and_data_revision();
+            Response::Idle {
+                busy,
+                revision: ws.revision(),
+                data_revision,
+            }
+        }),
         Request::Screenshot { path } => {
             let path = PathBuf::from(path);
             // The app writes only inside its own root.
@@ -448,7 +528,72 @@ async fn settle(cx: &mut AsyncApp) {
         .await;
 }
 
-fn convert(snap: &WorkspaceSnap) -> Snapshot {
+/// A record's fields as the outline gives them: names and JSON types, and
+/// the stored (already redacted) value only of a field named in `show`.
+fn outline_fields(
+    fields: &[(String, kyubi_ui::logs::FieldValue)],
+    show: &[String],
+) -> Vec<FieldOutline> {
+    use kyubi_ui::logs::FieldValue;
+    fields
+        .iter()
+        .map(|(name, value)| FieldOutline {
+            name: name.clone(),
+            kind: value.json_type().to_owned(),
+            value: show.iter().any(|s| s == name).then(|| match value {
+                FieldValue::Str(s) => s.clone(),
+                FieldValue::Int(n) => n.to_string(),
+                FieldValue::Uint(n) => n.to_string(),
+                FieldValue::Float(n) => n.to_string(),
+                FieldValue::Bool(b) => b.to_string(),
+            }),
+        })
+        .collect()
+}
+
+/// Whether this automation session is a fixture one: the core's gate, asked
+/// again with the accounts the session holds now.
+fn fixture_session(reveal: &RevealInputs, homeservers: &[String]) -> bool {
+    kyubi_core::dirs::automation_may_start(
+        BuildKind::Development,
+        true,
+        reveal.root,
+        Some(&reveal.harness),
+        homeservers,
+    )
+    .is_ok()
+}
+
+/// One keystroke that types `c`: its key and its character, so the focused
+/// input inserts it unless a binding in its context consumes it.
+fn keystroke_for(c: char) -> Keystroke {
+    let key = match c {
+        ' ' => "space".to_owned(),
+        '\n' => "enter".to_owned(),
+        '\t' => "tab".to_owned(),
+        other => other.to_lowercase().collect(),
+    };
+    Keystroke {
+        modifiers: gpui::Modifiers {
+            shift: c.is_uppercase(),
+            ..gpui::Modifiers::default()
+        },
+        key,
+        key_char: (!c.is_control()).then(|| c.to_string()),
+    }
+}
+
+/// Display text as the snapshot shows it: in clear only when revealed,
+/// otherwise a length marker.
+fn shown(text: &str, unredacted: bool) -> String {
+    if unredacted {
+        text.to_owned()
+    } else {
+        format!("(redacted, {} chars)", text.chars().count())
+    }
+}
+
+fn convert(snap: &WorkspaceSnap, unredacted: bool) -> Snapshot {
     Snapshot {
         appearance: snap.appearance.to_owned(),
         regions: snap
@@ -458,16 +603,68 @@ fn convert(snap: &WorkspaceSnap) -> Snapshot {
                 region: r.region.to_owned(),
                 visibility: r.visibility.to_owned(),
                 size: r.size,
-                tree: r.tree.as_ref().map(convert_node),
+                tree: r.tree.as_ref().map(|n| convert_node(n, unredacted)),
             })
             .collect(),
         focus_group: snap.focus_group.clone(),
         focus_panel: snap.focus_panel,
         zoomed: snap.zoomed.clone(),
+        revision: snap.revision,
+        data_revision: snap.data_revision,
+        busy: snap.busy,
+        unredacted,
+        accounts: snap
+            .accounts
+            .iter()
+            .map(|a| AccountSnapshot {
+                reference: format!("acct:{}", a.index),
+                label: shown(&a.label, unredacted),
+                state: a.state.to_owned(),
+                rooms: a.rooms,
+            })
+            .collect(),
     }
 }
 
-fn convert_node(node: &NodeSnap) -> NodeSnapshot {
+fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
+    match model {
+        ModelSnap::RoomList { entries } => PanelModel::RoomList {
+            entries: entries
+                .iter()
+                .map(|e| EntrySnapshot {
+                    reference: format!("room:{}", e.room),
+                    account: format!("acct:{}", e.account),
+                    name: shown(&e.name, unredacted),
+                    selected: e.selected,
+                })
+                .collect(),
+        },
+        ModelSnap::Timeline {
+            account,
+            room,
+            room_name,
+            rows,
+            draft_chars,
+        } => PanelModel::Timeline {
+            account: format!("acct:{account}"),
+            room: format!("room:{room}"),
+            room_name: shown(room_name, unredacted),
+            rows: rows
+                .iter()
+                .map(|r| RowSnapshot {
+                    reference: format!("msg:{}", r.key),
+                    from: r.sender.map(|s| format!("user:{s}")),
+                    own: r.own,
+                    state: r.state.to_owned(),
+                    text: r.text.as_deref().map(|t| shown(t, unredacted)),
+                })
+                .collect(),
+            draft_chars: *draft_chars,
+        },
+    }
+}
+
+fn convert_node(node: &NodeSnap, unredacted: bool) -> NodeSnapshot {
     match node {
         NodeSnap::Split {
             id,
@@ -478,7 +675,10 @@ fn convert_node(node: &NodeSnap) -> NodeSnapshot {
             id: id.clone(),
             axis: (*axis).to_owned(),
             weights: weights.clone(),
-            children: children.iter().map(convert_node).collect(),
+            children: children
+                .iter()
+                .map(|c| convert_node(c, unredacted))
+                .collect(),
         },
         NodeSnap::TabGroup {
             id,
@@ -492,7 +692,12 @@ fn convert_node(node: &NodeSnap) -> NodeSnapshot {
                 .map(|p| PanelSnapshot {
                     id: p.id,
                     view: p.view.to_owned(),
-                    label: p.label.to_owned(),
+                    label: if p.view == "timeline" {
+                        shown(&p.label, unredacted)
+                    } else {
+                        p.label.clone()
+                    },
+                    model: p.model.as_ref().map(|m| convert_model(m, unredacted)),
                 })
                 .collect(),
             active: *active,

@@ -384,6 +384,23 @@ document in brackets at the end of an entry is the one that raised it.
   `read_timeout` reaches only clients the SDK builds itself, and media
   downloads use `Duration::MAX`. Still open: a test must confirm it, and
   the Tor timeout values are not chosen. [privacy-and-security.md]
+  *Answered by a test, 2026-11-30 (M2), for the timeout half:*
+  `RequestConfig::timeout` applies per request to kyubi's own client.
+  matrix-sdk 0.20.0's `execute_request` sets `request.timeout_mut()`
+  from the request's config whatever client it was given
+  (`src/http_client/native.rs`), and `ClientBuilder::build` applies
+  `RequestConfig` timeouts to the client only when it builds the client
+  itself (`HttpConfig::Settings`; an `HttpConfig::Custom` client is
+  passed through, `src/client/builder/mod.rs`), so `read_timeout` never
+  reaches kyubi's client. The T0 test
+  `request_timeout_applies_to_kyubis_http_client` in
+  `crates/kyubi-matrix/tests/account.rs` builds through
+  `kyubi_net::make_http_client` and `build_client` against a mock
+  `/whoami` delayed by 3 s: a 300 ms request timeout ends the request in
+  under 2 s, and a 10 s one lets the response through.
+  `make_http_client` therefore sets no client-wide timeout. Not settled
+  by M2 (2026-11-30): the Tor timeout values, which wait on the Tor
+  client (M4).
 - **Q42. Does gpui-component fetch URLs?** Does `gpui-component` 0.11
   call `App::set_http_client` or `Application::with_http_client`, or
   fetch URLs itself (for example in its Markdown or HTML renderer)?
@@ -588,19 +605,46 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q71. Restoring an account offline.** `ClientBuilder::build()` with
   sliding-sync discovery needs the network. How does an account restore
   and show its cached rooms while offline? [matrix-sdk skill]
+  *Not settled by M2 (2026-11-30):* M2 adds accounts by login only.
+  `build_client` uses `VersionBuilder::Discover`, which needs the
+  network (gotcha 7), and restoring an account at startup, online or
+  offline, is not built yet: accounts are not written to the registry
+  ([TODO.md](../TODO.md), the account actor).
 - **Q72. Offline mode versus staggered restarts.** `SyncService` offline
   mode probes and brings every account back within about a second, which
   defeats D11's independent delays. Use it, or restart each account
   actor after its own random delay? [matrix-sdk skill]
+  *Not settled by M2 (2026-11-30):* the actor builds `SyncService`
+  without `.with_offline_mode()`, so it uses neither option yet. It
+  reports the SDK's `Offline` and `Error` states as account states, and
+  nothing restarts it. The choice waits for the restart design and the
+  core's D11 timing schedule.
 - **Q73. An authenticated-only media fetcher.** How is the media fetcher
   built so it can never fall back to unauthenticated media endpoints,
   and how are its caches keyed per account? [matrix-sdk skill,
-  privacy-and-security.md]
+  privacy-and-security.md] *Not settled by M2 (2026-11-30):* M2 shows no
+  media, and `build_client` keeps the SDK's `DefaultMediaFetcher`. The
+  fetcher waits for the media work.
 - **Q74. Loopback homeservers in tests.** The accepted homeserver URLs
   allow `http://` only for `.onion` hosts, but matrix-sdk's
   `MatrixMockServer` and local test homeservers serve plain HTTP on
   loopback. How do tests pass without weakening the production rule?
-  [matrix-sdk skill]
+  [matrix-sdk skill] *Answered, 2026-11-30 (M2):* by design 1 of
+  [testing-and-automation.md](testing-and-automation.md#harness-homeservers-and-the-https-rule),
+  built and tested. `policy_check` takes the harness allowlist as plain
+  data (NP-1), and `kyubi_matrix::account::build_client` asks it before
+  any request. With the mock server's URL on the list, kyubi's own
+  constructor builds a client for its plain-HTTP loopback URL
+  (`build_client_admits_a_harness_homeserver`); with no list the same
+  URL is refused as `homeserver_scheme`, and with a list that does not
+  name it as `not_on_harness`, before any request reaches the server
+  (`build_client_refuses_plain_http_outside_the_harness`), both in
+  `crates/kyubi-matrix/tests/account.rs`. The T1a tests pass the
+  fixture's homeserver as the list and log in to tuwunel through the
+  same constructor. In the app, `kyubi` passes the harness file's list
+  exactly when the core's `choose_secret_store` picks the fixture store,
+  whose conditions are D26's (ST-3), and the empty list otherwise. The
+  production rule is unchanged.
 - **Q75. gpui-base's test support.** Is gpui-base's `test_support`
   module (and gpui-kit's query helpers) suitable for kyubi's
   accessibility assertions under `gpui-pre`? [gpui skill]
@@ -704,7 +748,18 @@ document in brackets at the end of an entry is the one that raised it.
   in matrix-sdk 0.20's encryption mocks by restoring the session token
   that `client_builder_for_crypto_end_to_end` registered, so the T0 E2EE
   scenarios also run through kyubi's own constructor?
-  [testing-and-automation.md]
+  [testing-and-automation.md] *Answered by a test, 2026-11-30 (M2):*
+  yes. A client built through `make_http_client` and `build_client`
+  takes part in matrix-sdk 0.20.0's encryption mocks when it restores a
+  `MatrixSession` with the token `client_builder_for_crypto_end_to_end`
+  registered for its user. The registration inserts `Bearer TOKEN_<n>`
+  into the server's map as soon as it is called, before any build, and
+  the counter starts at 0 (`src/test_utils/mocks/encryption.rs`). The T0
+  test `kyubis_client_takes_part_in_the_encryption_mocks` registers
+  alice (TOKEN_0) and bob, builds alice through kyubi's constructor,
+  restores TOKEN_0 and runs `exchange_e2ee_identities`; alice's crypto
+  store then holds bob's device. The T0 E2EE scenarios can therefore run
+  through kyubi's own constructor; they are not written yet.
 - **Q100.** Does GPUI's wgpu renderer present a live window under Xvfb
   with Mesa lavapipe on a GitHub runner, so T1b and the Linux automation
   smoke test can run there? [testing-and-automation.md]

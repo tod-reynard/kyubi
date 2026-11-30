@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -71,8 +71,33 @@ pub enum Request {
         /// The keystrokes.
         keys: String,
     },
-    /// The semantic snapshot: regions, groups, panels and focus.
-    Snapshot,
+    /// The semantic snapshot: regions, groups, panels, focus and the
+    /// panels' view models. Display text is redacted to a length marker
+    /// unless `unredacted` is set and the session is a fixture automation
+    /// session.
+    Snapshot {
+        /// Ask for the display text in clear.
+        #[serde(default)]
+        unredacted: bool,
+    },
+    /// Type text into the focused element, one keystroke per character,
+    /// through the real keymap.
+    Type {
+        /// The text.
+        text: String,
+    },
+    /// The idle signal's inputs.
+    Idle,
+    /// The log outline (D22): records after `since`, with the stored,
+    /// redacted values of the fields named in `show` only.
+    Logs {
+        /// The last sequence number already seen; 0 for all.
+        #[serde(default)]
+        since: u64,
+        /// Field names whose values to include.
+        #[serde(default)]
+        show: Vec<String>,
+    },
     /// Render the window to a PNG file at `path`.
     Screenshot {
         /// An absolute path the app writes the PNG to.
@@ -108,6 +133,20 @@ pub enum Response {
     },
     /// The answer to `snapshot`.
     Snapshot(Box<Snapshot>),
+    /// The answer to `logs`.
+    Logs {
+        /// The records, oldest first.
+        records: Vec<LogOutline>,
+    },
+    /// The answer to `idle`.
+    Idle {
+        /// Operations the UI waits on that are in flight.
+        busy: usize,
+        /// The workspace's edit revision.
+        revision: u64,
+        /// The account-data revision.
+        data_revision: u64,
+    },
     /// The request failed.
     Error {
         /// A stable machine-readable code.
@@ -133,6 +172,8 @@ pub enum ErrorCode {
     Refused,
     /// The app could not do what was asked (for example, render the frame).
     Failed,
+    /// The request needs a fixture automation session and this is not one.
+    NotFixtureSession,
 }
 
 /// One registered action.
@@ -158,6 +199,119 @@ pub struct Snapshot {
     pub focus_panel: u64,
     /// The zoomed tab group, if any.
     pub zoomed: Option<String>,
+    /// The workspace's edit revision.
+    pub revision: u64,
+    /// The account-data revision.
+    pub data_revision: u64,
+    /// Operations the UI waits on that are in flight.
+    pub busy: usize,
+    /// Whether display text is in clear: only when asked for and the
+    /// session is a fixture automation session.
+    pub unredacted: bool,
+    /// The accounts, as `acct:<n>` in the order they were added.
+    pub accounts: Vec<AccountSnapshot>,
+}
+
+/// One log record's outline: names and types, and values only of the
+/// fields asked for.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LogOutline {
+    /// The record's sequence number in this run.
+    pub seq: u64,
+    /// When it was recorded, in Unix milliseconds.
+    pub time_ms: u64,
+    /// Its level.
+    pub level: String,
+    /// The module path that emitted it.
+    pub target: String,
+    /// The event's name.
+    pub name: String,
+    /// The fields of the spans it is in.
+    pub spans: Vec<FieldOutline>,
+    /// Its own fields.
+    pub fields: Vec<FieldOutline>,
+}
+
+/// One field of a record.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct FieldOutline {
+    /// The field's name.
+    pub name: String,
+    /// Its JSON type: `string`, `number` or `boolean`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Its stored, redacted value, only when asked for by name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+/// One account.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct AccountSnapshot {
+    /// `acct:<n>`.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// Its label, or a length marker.
+    pub label: String,
+    /// `starting`, `syncing`, `offline`, `error`, `token_rejected` or
+    /// `stopped`.
+    pub state: String,
+    /// How many rooms it lists.
+    pub rooms: usize,
+}
+
+/// A panel's view model.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PanelModel {
+    /// A room list.
+    RoomList {
+        /// Its entries, in display order.
+        entries: Vec<EntrySnapshot>,
+    },
+    /// A timeline of (account, room).
+    Timeline {
+        /// `acct:<n>`.
+        account: String,
+        /// `room:<k>`.
+        room: String,
+        /// The room's name, or a length marker.
+        room_name: String,
+        /// The loaded message and event rows, oldest first.
+        rows: Vec<RowSnapshot>,
+        /// How many characters the composer's draft holds.
+        draft_chars: usize,
+    },
+}
+
+/// One room-list entry.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct EntrySnapshot {
+    /// `room:<k>`.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// `acct:<n>`.
+    pub account: String,
+    /// The room's name, or a length marker.
+    pub name: String,
+    /// Whether it is selected.
+    pub selected: bool,
+}
+
+/// One timeline row.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RowSnapshot {
+    /// `msg:<k>`.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// `user:<k>`, for event rows.
+    pub from: Option<String>,
+    /// Whether the panel's account sent it.
+    pub own: bool,
+    /// `remote`, `sending`, `sent` or `failed`.
+    pub state: String,
+    /// The message text, or a length marker; none for a non-message row.
+    pub text: Option<String>,
 }
 
 /// One region of the workspace.
@@ -208,6 +362,9 @@ pub struct PanelSnapshot {
     pub id: u64,
     /// The view kind, such as `start`, `room_list` or `log`.
     pub view: String,
-    /// The panel's accessible label.
+    /// The panel's accessible label, or a length marker for a timeline's
+    /// room name.
     pub label: String,
+    /// The panel's view model, for the views that have one.
+    pub model: Option<PanelModel>,
 }

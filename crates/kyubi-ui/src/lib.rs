@@ -7,8 +7,10 @@
 //! light and dark themes. Milestone M1 adds them; the room list, timeline
 //! and composer come with accounts ([milestones.md](../../docs/milestones.md)).
 
+pub mod accounts;
 pub mod actions;
 pub mod keymap;
+pub mod logs;
 pub mod palette;
 pub mod snapshot;
 pub mod theme;
@@ -26,9 +28,7 @@ use kyubi_core::appearance::{AppearanceMode, OsAppearance, ThemeMode};
 pub use workspace::Workspace;
 
 // Linked for the views that come with accounts and settings.
-use eyeball_im as _;
 use kyubi_feature_api as _;
-use kyubi_matrix as _;
 use kyubi_settings as _;
 use thiserror as _;
 use tracing as _;

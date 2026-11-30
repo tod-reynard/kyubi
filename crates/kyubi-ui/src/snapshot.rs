@@ -20,6 +20,12 @@ pub struct WorkspaceSnap {
     pub zoomed: Option<String>,
     /// How many edits have succeeded.
     pub revision: u64,
+    /// Bumped by every change to account data.
+    pub data_revision: u64,
+    /// Operations the UI waits on that are in flight.
+    pub busy: usize,
+    /// The accounts, in the order they were added.
+    pub accounts: Vec<AccountSnap>,
 }
 
 /// One region.
@@ -69,6 +75,72 @@ pub struct PanelSnap {
     pub id: u64,
     /// Its view kind.
     pub view: &'static str,
-    /// Its accessible label.
-    pub label: &'static str,
+    /// Its accessible label: the view's title, or a timeline's room name.
+    pub label: String,
+    /// Its view model, for the views that have one.
+    pub model: Option<ModelSnap>,
+}
+
+/// One account.
+#[derive(Debug)]
+pub struct AccountSnap {
+    /// Its position, from 1: the `acct:<n>` alias.
+    pub index: usize,
+    /// Its label.
+    pub label: String,
+    /// Its state, such as `syncing`.
+    pub state: &'static str,
+    /// How many rooms it lists.
+    pub rooms: usize,
+}
+
+/// A panel's view model.
+#[derive(Debug)]
+pub enum ModelSnap {
+    /// A room list's entries.
+    RoomList {
+        /// In display order.
+        entries: Vec<EntrySnap>,
+    },
+    /// A timeline's rows and composer.
+    Timeline {
+        /// The account's position, from 1.
+        account: usize,
+        /// The room's interned key.
+        room: u64,
+        /// The room's display name.
+        room_name: String,
+        /// The loaded rows, oldest first, without virtual rows.
+        rows: Vec<RowSnap>,
+        /// How many characters the draft holds.
+        draft_chars: usize,
+    },
+}
+
+/// One room-list entry.
+#[derive(Debug)]
+pub struct EntrySnap {
+    /// The account's position, from 1.
+    pub account: usize,
+    /// The room's interned key.
+    pub room: u64,
+    /// The room's display name.
+    pub name: String,
+    /// Whether it is selected.
+    pub selected: bool,
+}
+
+/// One timeline row.
+#[derive(Debug)]
+pub struct RowSnap {
+    /// The row's interned key.
+    pub key: u64,
+    /// The sender's interned key.
+    pub sender: Option<u64>,
+    /// Whether the panel's account sent it.
+    pub own: bool,
+    /// `remote`, `sending`, `sent` or `failed`.
+    pub state: &'static str,
+    /// The message text, for message rows.
+    pub text: Option<String>,
 }

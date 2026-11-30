@@ -1,0 +1,432 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Kyubi's logging layer and the `kyubi logs` outline (D22, D33, D34;
+//! [privacy-and-security.md](../../docs/privacy-and-security.md#logs-and-the-verified-redactor)).
+//!
+//! The layer turns every tracing event into a [`Record`]: time, level,
+//! target, event name, the fields of the spans it is in and its own fields.
+//! Every string value passes through `kyubi-core`'s redactor first: `find`
+//! locates the identifiers, secrets and known server names, this module
+//! computes one tag per span as a keyed BLAKE3 hash under a key drawn at
+//! startup (D15's library exception: the hash needs a crypto crate and OS
+//! randomness), and `apply` writes `<kind::tag>` in their place. So no
+//! unredacted value is ever stored. Records go to the in-memory ring only;
+//! files wait for `privacy.logs.to_file` (settings, M3).
+
+use std::fmt::Write as _;
+use std::path::Path;
+use std::sync::{Arc, RwLock};
+
+use kyubi_core::redact::{KnownServers, Tag};
+use kyubi_ui::logs::{FieldValue, LogRing, Record};
+use tracing::field::{Field, Visit};
+use tracing::span::{Attributes, Id, Record as SpanValues};
+use tracing::{Event, Level, Subscriber};
+use tracing_subscriber::layer::Context;
+use tracing_subscriber::registry::LookupSpan;
+
+/// The default of `log.filter` (D34): `info` for kyubi's crates and `warn`
+/// for every other target, `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and
+/// `gpui*` among them. The settings system is milestone M3, so the setting
+/// is this constant until then. It is written in the subset of `EnvFilter`
+/// syntax that tracing-subscriber's `Targets` reads: `target=level` pairs
+/// matched by target prefix.
+pub(crate) const DEFAULT_FILTER: &str = "warn,kyubi=info";
+
+/// The name stored for a dependency's event that has no written-out name.
+/// tracing names such an event after its source file and line, which can
+/// hold a local path, so the name is replaced.
+pub(crate) const UNNAMED: &str = "(unnamed)";
+
+/// The redactor as the layer uses it: the tag key and the known server
+/// names (D33: each account's homeserver host and its user ID's server).
+#[derive(Clone)]
+pub(crate) struct Redactor {
+    key: [u8; 32],
+    known: Arc<RwLock<Vec<String>>>,
+}
+
+impl Redactor {
+    /// A redactor with a fresh random tag key, so tags correlate within one
+    /// run and not across runs.
+    pub(crate) fn new() -> anyhow::Result<Self> {
+        let mut key = [0u8; 32];
+        getrandom::fill(&mut key)
+            .map_err(|e| anyhow::anyhow!("no randomness for the log key: {e}"))?;
+        Ok(Self {
+            key,
+            known: Arc::default(),
+        })
+    }
+
+    /// Adds a server name the redactor must replace.
+    pub(crate) fn know(&self, name: &str) {
+        let mut known = self
+            .known
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !known.iter().any(|k| k.eq_ignore_ascii_case(name)) {
+            known.push(name.to_owned());
+        }
+    }
+
+    /// The redacted form of `value`.
+    pub(crate) fn redact(&self, value: &str) -> String {
+        let names = self
+            .known
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let known = KnownServers::new(&names);
+        let found = kyubi_core::redact::find(value.as_bytes().to_vec(), &known);
+        let mut tags = Vec::with_capacity(found.span_count());
+        for k in 0..found.span_count() {
+            let text = found.text(k).unwrap_or_default();
+            let hex: String = blake3::keyed_hash(&self.key, text)
+                .to_hex()
+                .chars()
+                .take(8)
+                .collect();
+            // Eight hex digits always make a tag; were one refused, `apply`
+            // would get one tag too few and write `<mismatch>` alone.
+            if let Ok(tag) = Tag::new(&hex) {
+                tags.push(tag);
+            }
+        }
+        String::from_utf8_lossy(&kyubi_core::redact::apply(found, &tags)).into_owned()
+    }
+}
+
+/// The span fields kept in a span's extensions, already redacted.
+struct SpanFields(Vec<(String, FieldValue)>);
+
+/// Collects an event's or a span's fields, redacting every string.
+struct Collect<'a> {
+    redactor: &'a Redactor,
+    fields: Vec<(String, FieldValue)>,
+}
+
+impl Visit for Collect<'_> {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        let value = FieldValue::Str(self.redactor.redact(value));
+        self.fields.push((field.name().to_owned(), value));
+    }
+
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        let mut text = String::new();
+        let _infallible = write!(text, "{value:?}");
+        let value = FieldValue::Str(self.redactor.redact(&text));
+        self.fields.push((field.name().to_owned(), value));
+    }
+
+    fn record_i64(&mut self, field: &Field, value: i64) {
+        self.fields
+            .push((field.name().to_owned(), FieldValue::Int(value)));
+    }
+
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        self.fields
+            .push((field.name().to_owned(), FieldValue::Uint(value)));
+    }
+
+    fn record_f64(&mut self, field: &Field, value: f64) {
+        self.fields
+            .push((field.name().to_owned(), FieldValue::Float(value)));
+    }
+
+    fn record_bool(&mut self, field: &Field, value: bool) {
+        self.fields
+            .push((field.name().to_owned(), FieldValue::Bool(value)));
+    }
+}
+
+/// Kyubi's own layer: it redacts, then stores into the ring.
+pub(crate) struct RingLayer {
+    redactor: Redactor,
+    ring: LogRing,
+}
+
+impl RingLayer {
+    /// A layer storing into `ring` through `redactor`.
+    pub(crate) fn new(redactor: Redactor, ring: LogRing) -> Self {
+        Self { redactor, ring }
+    }
+}
+
+fn level_name(level: Level) -> &'static str {
+    match level {
+        Level::TRACE => "trace",
+        Level::DEBUG => "debug",
+        Level::INFO => "info",
+        Level::WARN => "warn",
+        Level::ERROR => "error",
+    }
+}
+
+impl<S> tracing_subscriber::Layer<S> for RingLayer
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+{
+    fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, ctx: Context<'_, S>) {
+        let mut collect = Collect {
+            redactor: &self.redactor,
+            fields: Vec::new(),
+        };
+        attrs.record(&mut collect);
+        if let Some(span) = ctx.span(id) {
+            span.extensions_mut().insert(SpanFields(collect.fields));
+        }
+    }
+
+    fn on_record(&self, id: &Id, values: &SpanValues<'_>, ctx: Context<'_, S>) {
+        let mut collect = Collect {
+            redactor: &self.redactor,
+            fields: Vec::new(),
+        };
+        values.record(&mut collect);
+        if let Some(span) = ctx.span(id) {
+            let mut extensions = span.extensions_mut();
+            if let Some(fields) = extensions.get_mut::<SpanFields>() {
+                fields.0.extend(collect.fields);
+            }
+        }
+    }
+
+    fn on_event(&self, event: &Event<'_>, ctx: Context<'_, S>) {
+        let mut collect = Collect {
+            redactor: &self.redactor,
+            fields: Vec::new(),
+        };
+        event.record(&mut collect);
+        let mut spans = Vec::new();
+        if let Some(scope) = ctx.event_scope(event) {
+            for span in scope.from_root() {
+                if let Some(fields) = span.extensions().get::<SpanFields>() {
+                    spans.extend(fields.0.iter().cloned());
+                }
+            }
+        }
+        let metadata = event.metadata();
+        let name = if metadata.name().starts_with("event ") {
+            UNNAMED.to_owned()
+        } else {
+            metadata.name().to_owned()
+        };
+        let time_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        self.ring.push(Record {
+            seq: 0,
+            time_ms,
+            level: level_name(*metadata.level()),
+            target: metadata.target().to_owned(),
+            name,
+            spans,
+            fields: collect.fields,
+        });
+    }
+}
+
+/// One record as a JSON object, the line format of a log file. Files are
+/// written once `privacy.logs.to_file` exists (M3); until then only the
+/// tests write them.
+#[cfg(test)]
+fn to_json(record: &Record) -> serde_json::Value {
+    let fields = |list: &[(String, FieldValue)]| {
+        serde_json::Value::Object(
+            list.iter()
+                .map(|(k, v)| (k.clone(), value_json(v)))
+                .collect(),
+        )
+    };
+    serde_json::json!({
+        "seq": record.seq,
+        "time_ms": record.time_ms,
+        "level": record.level,
+        "target": record.target,
+        "name": record.name,
+        "spans": fields(&record.spans),
+        "fields": fields(&record.fields),
+    })
+}
+
+#[cfg(test)]
+fn value_json(value: &FieldValue) -> serde_json::Value {
+    match value {
+        FieldValue::Str(s) => serde_json::Value::from(s.as_str()),
+        FieldValue::Int(n) => serde_json::Value::from(*n),
+        FieldValue::Uint(n) => serde_json::Value::from(*n),
+        FieldValue::Float(n) => serde_json::Value::from(*n),
+        FieldValue::Bool(b) => serde_json::Value::from(*b),
+    }
+}
+
+/// The outline of one JSON record (D22): its time, level, target and event
+/// name, and the names and JSON types of its span fields and fields; the
+/// values only of the fields named in `show`.
+pub(crate) fn outline(record: &serde_json::Value, show: &[String]) -> serde_json::Value {
+    let shape = |key: &str| {
+        record
+            .get(key)
+            .and_then(serde_json::Value::as_object)
+            .map_or_else(Vec::new, |map| {
+                map.iter()
+                    .map(|(name, value)| {
+                        let mut entry =
+                            serde_json::json!({ "name": name, "type": json_type(value) });
+                        if show.iter().any(|s| s == name) {
+                            entry["value"] = value.clone();
+                        }
+                        entry
+                    })
+                    .collect()
+            })
+    };
+    serde_json::json!({
+        "seq": record.get("seq"),
+        "time_ms": record.get("time_ms"),
+        "level": record.get("level"),
+        "target": record.get("target"),
+        "name": record.get("name"),
+        "spans": shape("spans"),
+        "fields": shape("fields"),
+    })
+}
+
+/// The JSON type name of a value.
+pub(crate) fn json_type(value: &serde_json::Value) -> &'static str {
+    match value {
+        serde_json::Value::Null => "null",
+        serde_json::Value::Bool(_) => "boolean",
+        serde_json::Value::Number(_) => "number",
+        serde_json::Value::String(_) => "string",
+        serde_json::Value::Array(_) => "array",
+        serde_json::Value::Object(_) => "object",
+    }
+}
+
+/// `kyubi logs <file> [--show FIELD]...`: the outline of a JSON Lines log
+/// file, one JSON object per line on stdout.
+pub(crate) fn outline_file(path: &Path, show: &[String]) -> anyhow::Result<Vec<String>> {
+    let text = std::fs::read_to_string(path)?;
+    let mut out = Vec::new();
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let record: serde_json::Value = serde_json::from_str(line)?;
+        out.push(outline(&record, show).to_string());
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use kyubi_matrix::log_events;
+    use tracing_subscriber::layer::SubscriberExt as _;
+
+    use super::*;
+
+    /// Runs `f` under the layer alone and returns what the ring stored.
+    fn capture(f: impl FnOnce()) -> Vec<Record> {
+        let ring = LogRing::default();
+        let redactor = Redactor::new().expect("a key");
+        redactor.know("hs.example.org");
+        let subscriber =
+            tracing_subscriber::registry().with(RingLayer::new(redactor, ring.clone()));
+        tracing::subscriber::with_default(subscriber, f);
+        ring.since(0)
+    }
+
+    /// D22, D33: identifiers and known server names in a string field are
+    /// replaced before the record is stored; the span's `acct` stays.
+    #[test]
+    fn string_values_are_redacted_before_they_are_stored() {
+        let records = capture(|| {
+            let span = tracing::span!(
+                Level::INFO,
+                log_events::ACCOUNT_SPAN,
+                acct = "acct-00000000-0000-4000-8000-000000000000"
+            );
+            let _entered = span.enter();
+            tracing::warn!(
+                name: log_events::ACCOUNT_SEND_FAILED,
+                reason = "via hs.example.org: @alice:hs.example.org in !abc:hs.example.org"
+            );
+        });
+        assert_eq!(records.len(), 1);
+        let record = &records[0];
+        assert_eq!(record.name, "account.send_failed");
+        assert_eq!(record.level, "warn");
+        let (name, FieldValue::Str(text)) = &record.fields[0] else {
+            panic!("reason is a string field");
+        };
+        assert_eq!(name, "reason");
+        for secret in ["alice", "abc", "hs.example.org"] {
+            assert!(!text.contains(secret), "{secret} was redacted");
+        }
+        assert!(text.contains("<user::"), "the user ID became a placeholder");
+        assert!(
+            text.contains("<server::"),
+            "the known server became a placeholder: {text}"
+        );
+        assert_eq!(
+            record.spans,
+            vec![(
+                "acct".to_owned(),
+                FieldValue::Str("acct-00000000-0000-4000-8000-000000000000".to_owned())
+            )]
+        );
+    }
+
+    /// A dependency's event without a written-out name is stored without
+    /// tracing's file-and-line name, which can hold a local path.
+    #[test]
+    fn unnamed_events_carry_no_source_path() {
+        let records = capture(|| tracing::info!(count = 3));
+        assert_eq!(records[0].name, UNNAMED);
+    }
+
+    /// D22: the outline of a log file shows names and types and no value,
+    /// and `--show FIELD` adds that field's values only.
+    #[test]
+    fn the_outline_holds_no_values() {
+        let records = capture(|| {
+            let span = tracing::span!(
+                Level::INFO,
+                log_events::ACCOUNT_SPAN,
+                acct = "acct-seeded-span"
+            );
+            let _entered = span.enter();
+            tracing::info!(name: log_events::ACCOUNT_STATE_CHANGED, state = "seeded-state-value");
+            tracing::info!(name: log_events::ACCOUNT_TIMELINE_OPENED, rows = 424_242_u64);
+        });
+        let file =
+            std::env::temp_dir().join(format!("kyubi-outline-test-{}.jsonl", std::process::id()));
+        let lines: Vec<String> = records.iter().map(|r| to_json(r).to_string()).collect();
+        std::fs::write(&file, lines.join("\n")).expect("the fixture log is written");
+        let outline = outline_file(&file, &[])
+            .expect("the outline reads")
+            .join("\n");
+        for seeded in ["seeded-state-value", "424242", "acct-seeded-span"] {
+            assert!(!outline.contains(seeded), "the outline shows no value");
+        }
+        for shown in [
+            "account.state_changed",
+            "account.timeline_opened",
+            "\"name\":\"state\"",
+            "\"type\":\"string\"",
+            "\"type\":\"number\"",
+            "\"name\":\"acct\"",
+        ] {
+            assert!(outline.contains(shown), "the outline shows {shown}");
+        }
+        let shown = outline_file(&file, &["state".to_owned()])
+            .expect("the outline reads")
+            .join("\n");
+        assert!(
+            shown.contains("seeded-state-value"),
+            "--show state shows it"
+        );
+        assert!(!shown.contains("424242") && !shown.contains("acct-seeded-span"));
+        let _removed = std::fs::remove_file(&file);
+    }
+}

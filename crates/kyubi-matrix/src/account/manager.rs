@@ -70,6 +70,10 @@ pub enum AddError {
     Dropped,
 }
 
+/// Told each server name an account brings, for the log redactor's known
+/// names (D33): the homeserver's host and the server part of the user ID.
+pub type KnownServerHook = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// Adds and starts accounts on the tokio runtime it was given.
 pub struct Manager {
     runtime: tokio::runtime::Handle,
@@ -78,6 +82,7 @@ pub struct Manager {
     cache: PathBuf,
     harness: Arc<[UrlParts]>,
     env: Environment,
+    known_servers: Option<KnownServerHook>,
 }
 
 impl std::fmt::Debug for Manager {
@@ -106,7 +111,15 @@ impl Manager {
             cache,
             harness: harness.into(),
             env,
+            known_servers: None,
         }
+    }
+
+    /// Calls `hook` with the server names of every account added.
+    #[must_use]
+    pub fn with_known_servers(mut self, hook: KnownServerHook) -> Self {
+        self.known_servers = Some(hook);
+        self
     }
 
     /// Adds a `direct` account by password login (accounts-and-crypto.md,
@@ -123,8 +136,9 @@ impl Manager {
         let cache = self.cache.clone();
         let harness = Arc::clone(&self.harness);
         let env = self.env;
+        let known = self.known_servers.clone();
         self.runtime.spawn(async move {
-            let result = add(login, store, data, cache, &harness, env).await;
+            let result = add(login, store, data, cache, &harness, env, known).await;
             let _answered = tx.send(result);
         });
         rx
@@ -138,6 +152,7 @@ async fn add(
     cache: PathBuf,
     harness: &[UrlParts],
     env: Environment,
+    known: Option<KnownServerHook>,
 ) -> Result<Started, AddError> {
     let acct = AcctId::new_random();
     let key_store = Arc::clone(&store);
@@ -161,6 +176,14 @@ async fn add(
         .await
         .map_err(AddError::Login)?;
     drop(login.password);
+    if let Some(hook) = known {
+        if let Ok(parts) = super::url_parts(&login.homeserver, "homeserver") {
+            hook(&parts.host);
+        }
+        if let Some(user) = client.user_id() {
+            hook(user.server_name().as_str());
+        }
+    }
     let persist_store = Arc::clone(&store);
     let persist_key = Arc::clone(&key);
     let persist_data = data.clone();

@@ -16,9 +16,11 @@ automation = ["dep:kyubi-automation", "gpui-pre-platform/test-support"]
 
 [dependencies]
 anyhow.workspace = true
+blake3.workspace = true
 directories.workspace = true
 gpui.workspace = true
 gpui-pre-platform.workspace = true
+getrandom.workspace = true
 gpui_tokio.workspace = true
 kyubi-automation = { workspace = true, optional = true }
 kyubi-core.workspace = true

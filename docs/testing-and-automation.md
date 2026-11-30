@@ -895,6 +895,29 @@ accepted. A matrix-sdk, reqwest or rustls bump that changes them is a
 snapshot diff the commit justifies, under the same rule that agents
 never accept snapshots blindly ([Snapshot tests](#6-snapshot-tests)).
 
+*Built, 2026-11-30 (M2), in part.* In `kyubi-net`,
+`direct_client_sends_the_golden_get_headers` reads a direct client's GET
+from a raw loopback listener against `tests/golden/direct-get.txt`
+(`accept: */*`, `user-agent: matrix-rust-sdk`, `accept-encoding: gzip`,
+after `host`), and the Tor and proxy permits are refused until M4. In
+`kyubi-e2e/tests/wire.rs`:
+`pinned_user_agent_equals_the_sdk_source_literal` (`cargo metadata`
+resolves the one matrix-sdk 0.20.0, whose `native.rs` has one
+`let user_agent =` line),
+`kyubi_and_a_plain_sdk_client_send_the_same_user_agent` (against one
+`MatrixMockServer`), and
+`login_requests_match_a_plain_sdk_client_and_the_golden_headers`. That
+last one records kyubi's and the scripted peer's `/versions` GET and
+password-login POST on a raw listener, checks them equal in header
+names, order and values (host and content-length left out), checks them
+against `tests/golden/login-headers.txt` (the POST adds
+`content-type: application/json` before `accept`), and checks that
+neither login body has an `initial_device_display_name` key and that no
+request kyubi sent contains `kyubi`. The golden was compared with the
+research's expected order and agrees for the headers present. Not built:
+the media-upload capture, the ClientHello fingerprint, OAuth metadata,
+the dehydrated-device name, and the T1a identifier scan of a whole run.
+
 **Command:** `just test` runs the in-process cases on every platform;
 the identifier scan runs in `just e2e`.
 
@@ -1251,8 +1274,16 @@ and stop the stack alone, for live automation sessions.
   inside `kyubi-harness` on Windows, or with `sudo` on Linux. Every
   `wsl.exe` call names that distribution, never the default one.
 - **Not built yet:** JUnit output, `KYUBI_E2E_BIN`, continuwuity, the
-  E2EE scenarios, the scenario files and kyubi's own account actor in
-  T1a.
+  E2EE scenarios and the scenario files.
+- **Kyubi's own account in T1a** (M2, 2026-11-30). The tests
+  `kyubi_actor_logs_in_sends_and_a_peer_reads_it` and
+  `a_peer_message_reaches_kyubis_timeline_rows` log the fixture's
+  `kyubi-a` in through `kyubi_net::make_http_client` and
+  `kyubi_matrix::account::build_client`, with the fixture's homeserver
+  as the harness allowlist, and drive the actor through `AccountHandle`
+  only. A `RAN` line also names the tests that passed
+  (`RAN tier=real tests=6 passed=...`), and `summary.json` records them
+  as `passed`.
 
 On 2026-11-30 the run on Windows passed: `RAN tier=mock tests=3` and
 `RAN tier=real tests=3`.
@@ -1611,10 +1642,12 @@ mechanics below are this document's and proposed.
   `FileStore`, compiled only with `debug_assertions`. It keeps one file
   per entry in a directory the caller names (`acct-<uuid>.store-key`,
   `acct-<uuid>.session`, `app.state-key`), each written atomically.
-  Selecting it is not wired: that waits for the core's decision. No test
-  or harness run writes to the OS keyring under `kyubi`; the one opt-in
-  real-keyring test uses its own service, `kyubi-test-q37`, and deletes
-  its entries.
+  Since M2's app wiring (2026-11-30), `kyubi` selects it when
+  `kyubi_core::storage::choose_secret_store` answers `FixtureFile`
+  (ST-3), and passes the harness file's allowlist to `policy_check`
+  exactly then. No test or harness run writes to the OS keyring under
+  `kyubi`; the one opt-in real-keyring test uses its own service,
+  `kyubi-test-q37`, and deletes its entries.
 - **Side effects of `test-support`.** Enabling
   `gpui-pre-platform/test-support` pulls in proptest, postage,
   futures-concurrency and web-time. The executor still picks the

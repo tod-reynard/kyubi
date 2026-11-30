@@ -35,8 +35,10 @@ use matrix_sdk_ui::timeline::{
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
+use tracing::Instrument as _;
 
 use super::rows::{self, Keys, RoomEntry, RoomKey, TimelineRow};
+use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
 
 /// The account's state, as the account manager and the account markers
@@ -59,6 +61,20 @@ pub enum AccountState {
     },
     /// The actor was shut down.
     Stopped,
+}
+
+impl AccountState {
+    /// The state's name, as logs and snapshots give it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Starting => "starting",
+            Self::Syncing => "syncing",
+            Self::Offline => "offline",
+            Self::Error => "error",
+            Self::TokenRejected { .. } => "token_rejected",
+            Self::Stopped => "stopped",
+        }
+    }
 }
 
 /// A command from the UI.
@@ -207,10 +223,14 @@ impl SessionWriter {
         let data = self.data.clone();
         let acct = self.acct;
         let key = Arc::clone(&self.key);
-        let _written = tokio::task::spawn_blocking(move || {
+        let written = tokio::task::spawn_blocking(move || {
             crate::storage::session::persist(store.as_ref(), &data, acct, &key, &session)
         })
         .await;
+        tracing::info!(
+            name: log_events::ACCOUNT_SESSION_PERSISTED,
+            ok = matches!(written, Ok(Ok(_)))
+        );
     }
 }
 
@@ -242,9 +262,15 @@ pub async fn start(
     let _sent = events.send(AccountEvent::State(AccountState::Starting));
     // Presence offline before the first sync (privacy-and-security.md,
     // Defaults); `immediate: false` sends nothing, it sets what sync sends.
-    let _presence = client
+    let span = tracing::span!(
+        tracing::Level::INFO,
+        log_events::ACCOUNT_SPAN,
+        acct = %acct
+    );
+    let presence_offline = client
         .set_presence(PresenceState::Offline, None, false)
-        .await;
+        .await
+        .is_ok();
     let sync = SyncService::builder(client.clone())
         .build()
         .await
@@ -262,75 +288,93 @@ pub async fn start(
     // Sync state.
     let mut states = sync.state();
     let state_events = events.clone();
-    tasks.push(tokio::spawn(async move {
-        while let Some(state) = states.next().await {
-            let state = match state {
-                SyncState::Idle => AccountState::Starting,
-                SyncState::Running => AccountState::Syncing,
-                SyncState::Offline => AccountState::Offline,
-                SyncState::Terminated => AccountState::Stopped,
-                SyncState::Error(_) => AccountState::Error,
-            };
-            if state_events.send(AccountEvent::State(state)).is_err() {
-                break;
+    tasks.push(tokio::spawn(
+        async move {
+            while let Some(state) = states.next().await {
+                let state = match state {
+                    SyncState::Idle => AccountState::Starting,
+                    SyncState::Running => AccountState::Syncing,
+                    SyncState::Offline => AccountState::Offline,
+                    SyncState::Terminated => AccountState::Stopped,
+                    SyncState::Error(_) => AccountState::Error,
+                };
+                tracing::info!(name: log_events::ACCOUNT_STATE_CHANGED, state = state.name());
+                if state_events.send(AccountEvent::State(state)).is_err() {
+                    break;
+                }
             }
         }
-    }));
+        .instrument(span.clone()),
+    ));
     // The room list: every room not left, in the SDK's order.
     let list_events = events.clone();
     let list_keys = keys.clone();
-    tasks.push(tokio::spawn(async move {
-        let (stream, controller) = room_list.entries_with_dynamic_adapters(200);
-        controller.set_filter(Box::new(new_filter_non_left()));
-        let mut stream = std::pin::pin!(stream);
-        while let Some(diffs) = stream.next().await {
-            let diffs = diffs
-                .into_iter()
-                .map(|diff| diff.map(|item| rows::entry(&list_keys, &item)))
-                .collect();
-            if list_events.send(AccountEvent::Rooms(diffs)).is_err() {
-                break;
+    tasks.push(tokio::spawn(
+        async move {
+            let (stream, controller) = room_list.entries_with_dynamic_adapters(200);
+            controller.set_filter(Box::new(new_filter_non_left()));
+            let mut stream = std::pin::pin!(stream);
+            while let Some(diffs) = stream.next().await {
+                let diffs = diffs
+                    .into_iter()
+                    .map(|diff| diff.map(|item| rows::entry(&list_keys, &item)))
+                    .collect();
+                if list_events.send(AccountEvent::Rooms(diffs)).is_err() {
+                    break;
+                }
             }
         }
-    }));
+        .instrument(span.clone()),
+    ));
     // Sessions: write every refreshed session at once (skill gotcha 21).
     let mut changes = client.subscribe_to_session_changes();
     let session_client = client.clone();
     let session_events = events.clone();
-    tasks.push(tokio::spawn(async move {
-        while let Ok(change) = changes.recv().await {
-            match change {
-                SessionChange::TokensRefreshed => {
-                    if let Some(AuthSession::Matrix(session)) = session_client.session() {
-                        sessions.write(StoredSession::Matrix(session)).await;
+    tasks.push(tokio::spawn(
+        async move {
+            while let Ok(change) = changes.recv().await {
+                match change {
+                    SessionChange::TokensRefreshed => {
+                        if let Some(AuthSession::Matrix(session)) = session_client.session() {
+                            sessions.write(StoredSession::Matrix(session)).await;
+                        }
                     }
-                }
-                SessionChange::UnknownToken(info) => {
-                    let state = AccountState::TokenRejected {
-                        soft_logout: info.soft_logout,
-                    };
-                    let _sent = session_events.send(AccountEvent::State(state));
+                    SessionChange::UnknownToken(info) => {
+                        let state = AccountState::TokenRejected {
+                            soft_logout: info.soft_logout,
+                        };
+                        tracing::info!(
+                            name: log_events::ACCOUNT_STATE_CHANGED,
+                            state = state.name()
+                        );
+                        let _sent = session_events.send(AccountEvent::State(state));
+                    }
                 }
             }
         }
-    }));
+        .instrument(span.clone()),
+    ));
 
     sync.start().await;
+    span.in_scope(|| tracing::info!(name: log_events::ACCOUNT_STARTED, presence_offline));
     let handle = ActorHandle {
         acct,
         commands,
         busy: busy.clone(),
     };
-    tokio::spawn(serve(Actor {
-        client,
-        sync,
-        keys,
-        busy,
-        events,
-        timelines: HashMap::new(),
-        tasks,
-        commands: commands_rx,
-    }));
+    tokio::spawn(
+        serve(Actor {
+            client,
+            sync,
+            keys,
+            busy,
+            events,
+            timelines: HashMap::new(),
+            tasks,
+            commands: commands_rx,
+        })
+        .instrument(span),
+    );
     Ok((handle, events_rx))
 }
 
@@ -356,6 +400,14 @@ async fn serve(mut actor: Actor) {
             Command::SendText { room, body, done } => {
                 let _busy = actor.busy.raise();
                 let result = actor.send_text(room, body).await;
+                if let Err(e) = &result {
+                    let reason = match e {
+                        SendError::NotOpen => "not_open",
+                        SendError::Queue(_) => "queue",
+                        SendError::Gone => "gone",
+                    };
+                    tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, reason);
+                }
                 let _answered = done.send(result);
             }
             Command::Shutdown => break,
@@ -404,25 +456,30 @@ impl Actor {
         };
         let timeline = Arc::new(timeline);
         let (items, stream) = timeline.subscribe().await;
-        let values = items.iter().map(|i| rows::row(&self.keys, i)).collect();
+        let values: eyeball_im::Vector<TimelineRow> =
+            items.iter().map(|i| rows::row(&self.keys, i)).collect();
+        tracing::info!(name: log_events::ACCOUNT_TIMELINE_OPENED, rows = values.len());
         let _sent = self.events.send(AccountEvent::Timeline {
             room,
             diffs: vec![VectorDiff::Reset { values }],
         });
         let keys = self.keys.clone();
         let events = self.events.clone();
-        self.tasks.push(tokio::spawn(async move {
-            let mut stream = std::pin::pin!(stream);
-            while let Some(diffs) = stream.next().await {
-                let diffs = diffs
-                    .into_iter()
-                    .map(|diff| diff.map(|item| rows::row(&keys, &item)))
-                    .collect();
-                if events.send(AccountEvent::Timeline { room, diffs }).is_err() {
-                    break;
+        self.tasks.push(tokio::spawn(
+            async move {
+                let mut stream = std::pin::pin!(stream);
+                while let Some(diffs) = stream.next().await {
+                    let diffs = diffs
+                        .into_iter()
+                        .map(|diff| diff.map(|item| rows::row(&keys, &item)))
+                        .collect();
+                    if events.send(AccountEvent::Timeline { room, diffs }).is_err() {
+                        break;
+                    }
                 }
             }
-        }));
+            .in_current_span(),
+        ));
         // Fill the first screen from the event cache or the server.
         let _filled = timeline.paginate_backwards(30).await;
         self.timelines.insert(room, timeline);

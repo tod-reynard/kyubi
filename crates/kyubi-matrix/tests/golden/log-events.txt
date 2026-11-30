@@ -1,0 +1,5 @@
+account.started info presence_offline:boolean
+account.state_changed info state:string
+account.session_persisted info ok:boolean
+account.timeline_opened info rows:number
+account.send_failed warn reason:string
