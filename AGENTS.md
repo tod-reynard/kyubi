@@ -277,8 +277,23 @@ Q-number.
 ## Committing
 
 Commit your own finished work without waiting to be asked. Before every
-commit, run `just fmt`, then `just check`, and commit only when the
-check passes.
+commit, run `just fmt`, then the checks the change can affect, and
+commit only when they pass:
+
+- **Documentation only**: a commit that touches nothing but Markdown
+  (`docs/`, `TODO.md`, this file, the skills), research records, and the
+  HTML, CSS, SVG, images and scripts under `docs/`. Run `just md-check`,
+  `just skills-check` and `just reuse`. The Rust stages cannot fail on
+  such a change, and a cold run of them takes tens of minutes.
+- **Everything else** runs the full `just check`: Rust code, manifests
+  and the lockfile, `rust-toolchain.toml`, the lint, format and
+  supply-chain settings, `.cargo/`, the `justfile`, `.rumdl.toml`,
+  `REUSE.toml`, CI workflows, `lint-canary/`, `e2e/`, and anything else
+  a build, lint or test reads.
+- When unsure which applies, run `just check`. The commit message names
+  the checks that ran.
+
+What the recipes do:
 
 - `just fmt` formats Rust in both workspaces (verusfmt inside `verus!`,
   rustfmt elsewhere) and every Markdown file, and refreshes the skill

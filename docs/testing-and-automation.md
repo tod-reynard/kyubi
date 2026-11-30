@@ -2478,10 +2478,12 @@ unconfirmed until a first run
 ### What an agent runs before committing
 
 **Proposed**, consistent with [AGENTS.md](../AGENTS.md#committing):
-`just fmt`, then `just check`, and commit only when the check passes.
-Once code exists, `just check` grows to include the format check,
-`lint`, `test` (which includes the view tests) and `verify`, so the same
-two commands stay the gate. In addition:
+`just fmt`, then the gate for the change, and commit only when it
+passes. A documentation-only commit runs `just md-check`,
+`just skills-check` and `just reuse`; every other commit runs
+`just check`, which includes the format check, `lint`, `test` (with the
+view tests) and `verify`. AGENTS.md says which files count as
+documentation. In addition:
 
 - a change to `kyubi-net`, `kyubi-matrix`, the Tor helper or any egress
   path runs `just leak-test`, and `just leak-test --os` where the
