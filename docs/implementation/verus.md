@@ -490,6 +490,15 @@ skill's own gotchas cover Verus in general.
     arguments change.
 11. **A match arm with both an or-pattern and a guard is refused by
     Verus** at the pinned release; split it into one arm per pattern.
+12. **Windows Defender can quarantine `verus.exe`.** On 2026-11-30 it
+    flagged the pinned release's `verus.exe` as
+    `Trojan:Win32/Bearfoos.A!ml`, a machine-learning heuristic, and
+    removed it, so every run failed with `os error 225`. The release zip
+    matched its pinned SHA-256 and the binary matched the zip. The owner
+    restored it. If `cargo verus` fails with that error, report it to
+    the owner; never add an exclusion or reinstall without their
+    go-ahead, and check the restored file against the release before
+    using it.
 
 ## Worked example: a change to `split`
 

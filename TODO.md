@@ -74,22 +74,27 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   Each one gets its ledger entry. The log redactor was verified on
   2026-11-30 (LR-1 to LR-8, under D36).
 
-- [ ] Network decisions: readings that fail open. The proof of
-  `kyubi-core::egress` and `kyubi-core::network` (2026-11-30) records
-  readings that let something through which the design means to stop
-  ([verification.md](docs/verification.md#account-policy-and-accepted-urls),
-  after NP-7):
-  - `name.onion.` with a trailing dot is not treated as an onion host;
-  - `OperatingSystem` destinations pass under `proxy` (inventory row 8);
-  - `direct` accounts may use UDP to any destination;
-  - a harness entry admits whatever scheme it names;
-  - `policy_check` lacks `default_policy` and
-    `network.tor.detect_environment` inputs, and onboarding asks for the
-    policy before the server name, which `policy_check` needs together.
+- [ ] Network decisions: what is left after the fail-open readings were
+  closed on 2026-11-30 (trailing dots, harness schemes, revocation
+  fetches under `proxy`, UDP under `direct`, the preselection; ledger
+  entry "Network decisions (fail-open readings closed)",
+  [verification.md](docs/verification.md#account-policy-and-accepted-urls)):
+  - `network.tor.detect_environment` is not an input of `policy_check`;
+  - onboarding asks for the policy before the server name, but
+    `policy_check` needs both;
+  - `http://name.onion.` is now accepted with an empty harness list.
+    Check that the name reaching Tor is classified as an onion address,
+    by connecting to the dotless host or by reading how arti classifies
+    `x.onion.`;
+  - the shell must ask `route` about `OsFetch::Revocation` when it
+    configures TLS revocation checks, never `Browser`;
+  - a development build with a harness file but an empty allowlist keeps
+    secrets in the fixture store (ST-3) while NP-1 accepts real
+    homeservers. Decide whether ST-3 should also require a non-empty
+    allowlist.
 
-  Done when each rule is tightened in the spec text and re-proved by a
-  verus-prover task, with a ledger entry, or recorded as intended with a
-  D-record.
+  Done when each is decided and, where it changes the core, re-proved
+  with a ledger entry.
 
 - [ ] Write property sections for the decisions listed in
   [verification.md](docs/verification.md#decisions-without-a-section-yet),

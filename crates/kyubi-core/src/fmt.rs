@@ -390,6 +390,50 @@ impl fmt::Debug for crate::dirs::AutomationPermit {
     }
 }
 
+debug_variants!(crate::storage::AceKind { Allow, Deny, Other });
+debug_variants!(crate::storage::Trustee {
+    CurrentUser,
+    System,
+    Administrators,
+    Other
+});
+debug_variants!(crate::storage::KeyStorage {
+    Keyring,
+    Passphrase
+});
+debug_variants!(crate::storage::SecretStore {
+    FixtureFile,
+    OsKeyring,
+    Passphrase
+});
+debug_variants!(crate::storage::StateKeyAction {
+    UseExisting,
+    CreateFresh,
+    SetAsideRegistry
+});
+debug_variants!(crate::storage::SessionPlace {
+    Keyring,
+    SealedFile
+});
+
+impl fmt::Debug for crate::storage::Ace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ace")
+            .field("kind", &self.kind)
+            .field("trustee", &self.trustee)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::storage::SecretStoreChoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SecretStoreChoice")
+            .field("store", &self.store)
+            .field("keyring_unavailable", &self.keyring_unavailable)
+            .finish()
+    }
+}
+
 impl fmt::Debug for crate::keys::EntryLabel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -663,12 +707,21 @@ debug_variants!(crate::egress::NetworkPolicy {
     Proxy,
     Direct
 });
-debug_variants!(crate::egress::Destination {
-    Homeserver,
-    OtherHomeserver,
-    ThirdParty,
-    OperatingSystem,
+debug_variants!(crate::egress::OsFetch {
+    Browser,
+    Revocation
 });
+
+impl fmt::Debug for crate::egress::Destination {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Homeserver => f.write_str("Homeserver"),
+            Self::OtherHomeserver => f.write_str("OtherHomeserver"),
+            Self::ThirdParty => f.write_str("ThirdParty"),
+            Self::OperatingSystem(fetch) => f.debug_tuple("OperatingSystem").field(fetch).finish(),
+        }
+    }
+}
 debug_variants!(crate::egress::Transport { Tcp, Udp });
 debug_variants!(crate::egress::Stage {
     Onboarding,
@@ -708,6 +761,8 @@ impl fmt::Debug for crate::egress::Denial {
             .field("proxy_udp", &self.proxy_udp)
             .field("require_tor", &self.require_tor)
             .field("tor_operating_system", &self.tor_operating_system)
+            .field("proxy_revocation", &self.proxy_revocation)
+            .field("direct_udp", &self.direct_udp)
             .field("onboarding_destination", &self.onboarding_destination)
             .field("onboarding_udp", &self.onboarding_udp)
             .finish()
@@ -752,11 +807,6 @@ debug_variants!(crate::network::Environment {
     Tails,
     Whonix
 });
-debug_variants!(crate::network::Preselection {
-    DefaultPolicy,
-    TorExternal
-});
-
 impl fmt::Debug for crate::network::EnvFindings {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("EnvFindings")

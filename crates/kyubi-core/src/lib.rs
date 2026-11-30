@@ -40,4 +40,6 @@ pub mod network;
 
 pub mod redact;
 
+pub mod storage;
+
 } // verus!

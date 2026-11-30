@@ -92,15 +92,16 @@ are listed there. Every attempt, successful or not, is recorded in
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-8 | A notification is shown only when the resolved settings allow it, and reveals no more than they allow |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-8 | Every delay stays within its bounds, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
-| 13 | Network decisions | `kyubi-core::egress` (the route and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-13, LA-1 to LA-7, NP-1 to NP-7, RS-1 to RS-6 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper restarts by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
+| 13 | Network decisions | `kyubi-core::egress` (the route and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-14, LA-1 to LA-7, NP-1 to NP-7, RS-1 to RS-6 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper restarts by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
 | 14 | Room list | `kyubi-core::room_list` | RL-1 to RL-9 | The merged order, the account filter and the folding of shared rooms show every matching context exactly once, and open through an account joined to the room; a panel's own account filter overrides a linked one |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-8 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-3 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so |
 | 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-4 | An override always shows the portable indicator, the environment never redirects a release build, and the automation endpoint never starts outside an isolated harness root |
+| 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-10 | ACLs are accepted only when owner-only; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry |
 
-Components 8 to 19 are decisions that
+Components 8 to 20 are decisions that
 [D15](architecture.md#decision-records) moves into the core
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
@@ -3281,7 +3282,10 @@ the client, not each connection the client then opens.
   or another program, row 27), are not decided by `route`. What they may
   contain is decided by their own components (notifications by component
   10), and any network contact the OS or another program then makes is
-  outside kyubi.
+  outside kyubi. Added 2026-11-30: the destination names the fetch,
+  `OperatingSystem(OsFetch)` with `OsFetch` `Browser` (rows 5 and 9) or
+  `Revocation` (row 8), and a revocation fetch is also denied under
+  `proxy`, so only `direct` is allowed one.
 - EG-10. Determinism and totality. `route` is a function of its inputs
   and never panics, and a denial lists every rule that failed.
 - EG-11. Third parties only on a user action (proposed;
@@ -3307,6 +3311,10 @@ the client, not each connection the client then opens.
   is its only constructor. It has private fields and no `Clone`, and the
   functions that use it take it by value. (Unforgeability is Rust
   privacy, as for KS-8.)
+- EG-14. UDP under `direct` (2026-11-30). Under `direct`, a `Udp`
+  request is allowed only for a `ThirdParty` destination; with EG-3 and
+  EG-11, only one whose setting is on, after a user action, and never a
+  homeserver.
 
 #### Link actions
 
@@ -3352,11 +3360,11 @@ pub fn link_action(link: &LinkFacts, policy: NetworkPolicy, require_tor: bool) -
   `Refuse`. Schemes compare ASCII case-insensitively.
 - LA-6. Agreement with the route. `Confirm` hands the link to the
   operating system, so `link_action` returns it only where `route` would
-  allow an `OperatingSystem` destination over `Tcp` for the same policy
-  and the same `require_tor` (EG-7, EG-9). For that, `link_action` takes
-  the resolved `network.require_tor` as a third argument, and returns
-  `CopyOnly` for every link LA-1 does not open in the app while it is
-  true.
+  allow an `OperatingSystem(Browser)` destination over `Tcp` for the
+  same policy and the same `require_tor` (EG-7, EG-9). For that,
+  `link_action` takes the resolved `network.require_tor` as a third
+  argument, and returns `CopyOnly` for every link LA-1 does not open in
+  the app while it is true.
 - LA-7. Determinism and totality. `link_action` never panics and depends
   only on its inputs.
 
@@ -3403,7 +3411,10 @@ preselection, and every reason for a refusal. The rules are
   propose the list as the answer to
   [Q74](open-questions.md#settled-by-a-test-or-prototype), which stays
   open until the harness runs; whether onion homeservers work end to end
-  is [Q14](open-questions.md#settled-by-a-test-or-prototype).
+  is [Q14](open-questions.md#settled-by-a-test-or-prototype). Added
+  2026-11-30: a host is read without its trailing dots for every rule,
+  so `name.onion.` is an onion host, and a harness entry admits a
+  homeserver only when the entry's scheme is `http` or `https`.
 - NP-2. Onion homeservers. An account whose homeserver host ends in
   `.onion` may have only `tor` or `tor-external` (fail-closed rule 4).
 - NP-3. Proxy URLs. `tor-external` accepts only `socks5h`. `proxy`
@@ -3415,7 +3426,9 @@ preselection, and every reason for a refusal. The rules are
 - NP-5. Tails and Whonix. When the environment is `Tails` or `Whonix`,
   `tor` is refused, because it would be Tor over Tor, and onboarding
   preselects `tor-external`; otherwise it preselects the resolved
-  `network.default_policy`.
+  `network.default_policy` when that is allowed, and `tor` when it is
+  not (2026-11-30), so the preselection is always an allowed policy.
+  `policy_check` takes the default as an argument.
 - NP-6. Environment. `classify_environment` returns `Whonix` exactly
   when a Whonix-Workstation marker was found, `Tails` exactly when the
   Tails marker was found and no Whonix marker was, and `Plain`
@@ -3451,16 +3464,16 @@ readings:
 - `Destination::ThirdParty` carries no feature ID, and one `UrlParts`
   type serves homeservers, proxies and harness entries.
 
-Readings that fail open, to be closed (TODO.md, "Network decisions:
-readings that fail open"): a host ending in `.onion.` (trailing dot) is
-not an onion host, so NP-2 does not bind it; `route` allows
-`OperatingSystem` over TCP under `proxy`, though inventory row 8 says
-revocation fetches are prevented there; `direct` accounts may send UDP
-to any destination; a harness entry of any scheme admits that scheme;
-and `policy_check` has no `default_policy` or
-`network.tor.detect_environment` input, so its preselection can name a
-policy `require_tor` rules out and Tails or Whonix does not turn
-`require_tor` on.
+The readings that failed open were closed on 2026-11-30 (ledger entry
+"Network decisions (fail-open readings closed)"): trailing dots, harness
+schemes, revocation fetches under `proxy` (EG-9), UDP under `direct`
+(EG-14) and the preselection (NP-5). Two changes widen an answer: with
+an empty harness list `http://name.onion.` is now accepted, which is
+safe only if the name that reaches Tor is classified as an onion address
+(TODO.md); and a harness entry matches a host that differs only in
+trailing dots. Still open: `network.tor.detect_environment` as an input,
+and onboarding asking for the policy before the server name, which
+`policy_check` needs together.
 
 #### Tor helper restart
 
@@ -3965,6 +3978,61 @@ development builds, and draws the indicator; the platform defaults from
 start it (a shell integration test).
 
 **Effort.** Under 150 exec lines and 400 proof lines; a few days.
+
+### 20. Storage decisions
+
+**Purpose.** The decisions behind kyubi's state at rest
+([privacy-and-security.md](privacy-and-security.md#at-rest), D14, D32)
+that the shell found while writing `kyubi-matrix`'s storage and
+`kyubi-platform`: whether a directory's ACL is owner-only, which secret
+store an installation uses, the next account label and order, what to do
+with the state key, and where a session goes. Module
+`kyubi-core::storage`; verified 2026-11-30 (ledger entry "Storage
+decisions").
+
+- ST-1. ACL acceptance. `acl_acceptable` returns true exactly when a
+  DACL is present, it is protected, and every entry is an allow entry
+  whose trustee is the current user, SYSTEM or Administrators.
+- ST-2. ACL refusals. A missing DACL, an unprotected one, an entry that
+  is not an allow entry and an entry for any other trustee each give
+  false, wherever the entry stands; a present, protected DACL with no
+  entry is acceptable.
+- ST-3. The fixture store only under the harness. `choose_secret_store`
+  returns `FixtureFile` exactly when the build is `Development`, the
+  root is not `PlatformDefaults` and the root holds a harness file. A
+  `Release` build never gets it.
+- ST-4. The keyring, then the passphrase. Otherwise the store is
+  `OsKeyring` exactly when the setting is `keyring` and a keyring store
+  opens, and `Passphrase` in every other case; `keyring_unavailable` is
+  set exactly when the store is `Passphrase` and the setting is
+  `keyring`.
+- ST-5. Never beside the OS keyring. Whenever the automation gate is
+  open (AG-1), the store chosen for the same build, root and harness
+  file is `FixtureFile`.
+- ST-6. Account label. `next_account_label(used)` returns the least N ≥
+  1 not in `used`, and 0 exactly when every number from 1 to `u32::MAX`
+  is in it.
+- ST-7. Account order. `next_order(orders)` returns `Some(0)` for an
+  empty list, otherwise one more than the greatest entry, and `None`
+  exactly when `u32::MAX` is among them.
+- ST-8. State key. `state_key_action` returns `UseExisting` exactly when
+  the key is present, `CreateFresh` exactly when neither key nor
+  registry exists, and `SetAsideRegistry` exactly when the registry
+  exists and the key does not, so a fresh key never silently drops an
+  existing registry.
+- ST-9. Session place. `session_place(too_large)` returns `SealedFile`
+  exactly when the keyring refused the session as too large, and
+  `Keyring` otherwise.
+- ST-10. Determinism and totality. No function has a precondition or
+  panics, and each answer depends only on its arguments.
+
+**Not proved.** That the shell reads the ACL, the build, the root, the
+harness file and the keyring's answer truthfully; that a registry
+failing to open under a present key is reported (`Registry::load`); what
+the shell does with `next_order`'s `None`. A development build with a
+harness file but an empty allowlist keeps secrets in the fixture file
+while NP-1 accepts real homeservers; ST-3 follows D26's conditions as
+written (TODO.md).
 
 ## Order of work
 

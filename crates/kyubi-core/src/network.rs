@@ -12,7 +12,9 @@
 //! carries out their answers.
 //!
 //! Schemes and hosts are compared as UTF-8 bytes with `A` to `Z` folded to
-//! `a` to `z`, which is ASCII case-insensitive comparison of the strings.
+//! `a` to `z`, which is ASCII case-insensitive comparison of the strings. A
+//! host is read without its trailing dots, so `name.onion.` is the host
+//! `name.onion` for every rule.
 use crate::egress::NetworkPolicy;
 use vstd::prelude::*;
 
@@ -72,9 +74,21 @@ pub closed spec fn dot_onion() -> Seq<u8> {
     seq![0x2eu8, 0x6fu8, 0x6eu8, 0x69u8, 0x6fu8, 0x6eu8]
 }
 
-/// NP-1, NP-2. Whether a host ends in `.onion`.
+/// NP-1. A host without its trailing dots: its longest prefix that does not
+/// end in `.`. Every rule reads a host in this form.
+pub closed spec fn dotless(host: Seq<u8>) -> Seq<u8>
+    decreases host.len(),
+{
+    if host.len() > 0 && host.last() == 0x2eu8 {
+        dotless(host.drop_last())
+    } else {
+        host
+    }
+}
+
+/// NP-1, NP-2. Whether a host, without its trailing dots, ends in `.onion`.
 pub closed spec fn onion_host(host: Seq<u8>) -> bool {
-    ends_folded(host, dot_onion())
+    ends_folded(dotless(host), dot_onion())
 }
 
 /// NP-1. The port of a URL: the one it names, or else its scheme's default,
@@ -94,22 +108,35 @@ pub closed spec fn spec_port(url: UrlModel) -> Option<u16> {
 }
 
 /// NP-1. Whether two URLs name the same server: equal schemes and hosts,
-/// ASCII case-insensitively, and equal ports.
+/// ASCII case-insensitively and without the hosts' trailing dots, and equal
+/// ports.
 pub closed spec fn same_server(a: UrlModel, b: UrlModel) -> bool {
     &&& same_folded(a.scheme, b.scheme)
-    &&& same_folded(a.host, b.host)
+    &&& same_folded(dotless(a.host), dotless(b.host))
     &&& spec_port(a) == spec_port(b)
+}
+
+/// NP-1. Whether a scheme is one a harness entry may have: `http` or `https`.
+pub closed spec fn web_scheme(scheme: Seq<u8>) -> bool {
+    same_folded(scheme, http()) || same_folded(scheme, https())
+}
+
+/// NP-1. Whether a harness entry accepts a homeserver: the entry's scheme is
+/// `http` or `https`, and the two name the same server. An entry of any other
+/// scheme accepts nothing.
+pub closed spec fn entry_accepts(entry: UrlModel, homeserver: UrlModel) -> bool {
+    web_scheme(entry.scheme) && same_server(entry, homeserver)
 }
 
 /// NP-1. Whether `homeserver` is one of the harness homeservers.
 pub closed spec fn on_harness(homeserver: UrlModel, harness: Seq<UrlModel>) -> bool {
-    exists|i: int| 0 <= i < harness.len() && same_server(#[trigger] harness[i], homeserver)
+    exists|i: int| 0 <= i < harness.len() && entry_accepts(#[trigger] harness[i], homeserver)
 }
 
 /// NP-1. Homeserver URLs. With an empty harness list a homeserver is accepted
 /// exactly when its scheme is `https`, or its scheme is `http` and its host
-/// ends in `.onion`. With a non-empty list it is accepted exactly when it is
-/// one of the entries.
+/// ends in `.onion`. With a non-empty list it is accepted exactly when an
+/// entry of scheme `http` or `https` names it.
 pub closed spec fn spec_homeserver_accepted(homeserver: UrlModel, harness: Seq<UrlModel>) -> bool {
     if harness.len() == 0 {
         same_folded(homeserver.scheme, https()) || (same_folded(homeserver.scheme, http())
@@ -158,13 +185,20 @@ pub closed spec fn policy_in(set: PolicySet, policy: NetworkPolicy) -> bool {
     }
 }
 
-/// NP-5. What onboarding preselects: `tor-external` on Tails and Whonix,
-/// otherwise the resolved `network.default_policy`, which the shell holds.
-pub closed spec fn spec_preselection(env: Environment) -> Preselection {
-    if env is Plain {
-        Preselection::DefaultPolicy
+/// NP-5. What onboarding preselects: `tor-external` on Tails and Whonix;
+/// elsewhere the resolved `network.default_policy` when it is among the
+/// allowed policies, and `tor` when it is not.
+pub closed spec fn spec_preselection(
+    env: Environment,
+    default_policy: NetworkPolicy,
+    allowed: PolicySet,
+) -> NetworkPolicy {
+    if !(env is Plain) {
+        NetworkPolicy::TorExternal
+    } else if policy_in(allowed, default_policy) {
+        default_policy
     } else {
-        Preselection::TorExternal
+        NetworkPolicy::Tor
     }
 }
 
@@ -210,14 +244,16 @@ pub closed spec fn spec_policy(
     proxy: Option<UrlModel>,
     require_tor: bool,
     env: Environment,
+    default_policy: NetworkPolicy,
     harness: Seq<UrlModel>,
 ) -> PolicyAnswer {
     let refusals = spec_refusals(homeserver, policy, proxy, require_tor, env, harness);
+    let allowed = spec_allowed_policies(homeserver.host, require_tor, env);
     PolicyAnswer {
         homeserver_accepted: spec_homeserver_accepted(homeserver, harness),
-        allowed: spec_allowed_policies(homeserver.host, require_tor, env),
+        allowed,
         may_start: !refuses(refusals),
-        preselection: spec_preselection(env),
+        preselection: spec_preselection(env, default_policy, allowed),
         refusals,
     }
 }
@@ -265,7 +301,8 @@ pub ghost struct UrlModel {
 pub struct UrlParts {
     /// The scheme, without the colon. Compared ASCII case-insensitively.
     pub scheme: String,
-    /// The host. Compared ASCII case-insensitively.
+    /// The host. Compared ASCII case-insensitively, without its trailing
+    /// dots.
     pub host: String,
     /// The port the URL names, or `None` when it names none. The decision
     /// supplies the scheme's default.
@@ -323,15 +360,6 @@ pub struct PolicySet {
     pub direct: bool,
 }
 
-/// What onboarding preselects as a new account's policy.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Preselection {
-    /// The resolved `network.default_policy`, which the shell holds.
-    DefaultPolicy,
-    /// `tor-external`, on Tails and Whonix.
-    TorExternal,
-}
-
 /// Why an account may not start: one flag for each rule, set exactly when the
 /// account fails that rule (NP-7).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -339,7 +367,8 @@ pub struct PolicyRefusals {
     /// NP-1. No harness list is in force, and the homeserver URL is neither
     /// `https` nor `http` with a host ending in `.onion`.
     pub homeserver_scheme: bool,
-    /// NP-1. A harness list is in force, and the homeserver is not on it.
+    /// NP-1. A harness list is in force, and no `http` or `https` entry of
+    /// it names the homeserver.
     pub not_on_harness: bool,
     /// NP-2. The homeserver host ends in `.onion` and the policy is `proxy`
     /// or `direct`.
@@ -368,8 +397,9 @@ pub struct PolicyAnswer {
     /// Whether the account may start with the policy it has: exactly when no
     /// flag of `refusals` is set.
     pub may_start: bool,
-    /// NP-5. What onboarding preselects.
-    pub preselection: Preselection,
+    /// NP-5. The policy onboarding preselects. It is always one of
+    /// `allowed`.
+    pub preselection: NetworkPolicy,
     /// NP-7. Every rule the account fails.
     pub refusals: PolicyRefusals,
 }
@@ -417,32 +447,102 @@ fn eq_folded(a: &[u8], b: &[u8]) -> (r: bool)
     true
 }
 
-/// Whether `a` ends in `suffix`, compared ASCII case-insensitively.
-fn ends_with_folded(a: &[u8], suffix: &[u8]) -> (r: bool)
+/// Whether the first `a_len` bytes of `a` and the first `b_len` bytes of `b`
+/// are equal ASCII case-insensitively.
+fn eq_folded_prefixes(a: &[u8], a_len: usize, b: &[u8], b_len: usize) -> (r: bool)
+    requires
+        a_len <= a@.len(),
+        b_len <= b@.len(),
     ensures
-        r == ends_folded(a@, suffix@),
+        r == same_folded(a@.subrange(0, a_len as int), b@.subrange(0, b_len as int)),
 {
-    if a.len() < suffix.len() {
+    if a_len != b_len {
         return false;
     }
-    let start = a.len() - suffix.len();
-    let ghost tail = a@.subrange(start as int, a@.len() as int);
+    let ghost left = a@.subrange(0, a_len as int);
+    let ghost right = b@.subrange(0, b_len as int);
+    let mut at: usize = 0;
+    while at < a_len
+        invariant
+            a_len == b_len,
+            a_len <= a@.len(),
+            b_len <= b@.len(),
+            left == a@.subrange(0, a_len as int),
+            right == b@.subrange(0, b_len as int),
+            at <= a_len,
+            forall|t: int| 0 <= t < at ==> fold(#[trigger] left[t]) == fold(right[t]),
+        decreases a_len - at,
+    {
+        proof {
+            assert(left[at as int] == a@[at as int]);
+            assert(right[at as int] == b@[at as int]);
+        }
+        if fold_byte(a[at]) != fold_byte(b[at]) {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// Whether the first `a_len` bytes of `a` end in `suffix`, compared ASCII
+/// case-insensitively.
+fn ends_with_folded(a: &[u8], a_len: usize, suffix: &[u8]) -> (r: bool)
+    requires
+        a_len <= a@.len(),
+    ensures
+        r == ends_folded(a@.subrange(0, a_len as int), suffix@),
+{
+    if a_len < suffix.len() {
+        return false;
+    }
+    let start = a_len - suffix.len();
+    let ghost head = a@.subrange(0, a_len as int);
+    let ghost tail = head.subrange(start as int, a_len as int);
     let mut at: usize = 0;
     while at < suffix.len()
         invariant
-            start + suffix@.len() == a@.len(),
-            a@.len() <= usize::MAX,
-            tail == a@.subrange(start as int, a@.len() as int),
+            start + suffix@.len() == a_len,
+            a_len <= a@.len(),
+            head == a@.subrange(0, a_len as int),
+            tail == head.subrange(start as int, a_len as int),
             at <= suffix@.len(),
             forall|t: int| 0 <= t < at ==> fold(#[trigger] tail[t]) == fold(suffix@[t]),
         decreases suffix@.len() - at,
     {
+        proof {
+            assert(tail[at as int] == a@[start + at]);
+        }
         if fold_byte(a[start + at]) != fold_byte(suffix[at]) {
             return false;
         }
         at += 1;
     }
     true
+}
+
+/// The length of a host without its trailing dots.
+fn dotless_len(host: &[u8]) -> (end: usize)
+    ensures
+        end <= host@.len(),
+        host@.subrange(0, end as int) == dotless(host@),
+{
+    let mut end = host.len();
+    proof {
+        assert(host@.subrange(0, end as int) =~= host@);
+    }
+    while end > 0 && host[end - 1] == 0x2e
+        invariant
+            end <= host@.len(),
+            dotless(host@.subrange(0, end as int)) == dotless(host@),
+        decreases end,
+    {
+        proof {
+            assert(host@.subrange(0, end as int).drop_last() =~= host@.subrange(0, end - 1));
+        }
+        end -= 1;
+    }
+    end
 }
 
 /// Whether a scheme is `https`.
@@ -472,13 +572,21 @@ fn is_socks5h(scheme: &[u8]) -> (r: bool)
     eq_folded(scheme, word.as_slice())
 }
 
-/// Whether a host ends in `.onion`.
+/// Whether a scheme is `http` or `https`.
+fn is_web_scheme(scheme: &[u8]) -> (r: bool)
+    ensures
+        r == web_scheme(scheme@),
+{
+    is_http(scheme) || is_https(scheme)
+}
+
+/// Whether a host, without its trailing dots, ends in `.onion`.
 fn is_onion(host: &[u8]) -> (r: bool)
     ensures
         r == onion_host(host@),
 {
     let word: [u8; 6] = [0x2e, 0x6f, 0x6e, 0x69, 0x6f, 0x6e];
-    ends_with_folded(host, word.as_slice())
+    ends_with_folded(host, dotless_len(host), word.as_slice())
 }
 
 /// The port of a URL: the one it names, or else its scheme's default.
@@ -507,7 +615,9 @@ fn is_same_server(a: &UrlParts, b: &UrlParts) -> (r: bool)
     if !eq_folded(utf8(a.scheme.as_str()), utf8(b.scheme.as_str())) {
         return false;
     }
-    if !eq_folded(utf8(a.host.as_str()), utf8(b.host.as_str())) {
+    let a_host = utf8(a.host.as_str());
+    let b_host = utf8(b.host.as_str());
+    if !eq_folded_prefixes(a_host, dotless_len(a_host), b_host, dotless_len(b_host)) {
         return false;
     }
     match (port_of(a), port_of(b)) {
@@ -527,11 +637,16 @@ fn is_on_harness(homeserver: &UrlParts, harness: &[UrlParts]) -> (r: bool)
         invariant
             at <= harness@.len(),
             forall|k: int|
-                0 <= k < at ==> !same_server(#[trigger] harness_model(harness@)[k], homeserver@),
+                0 <= k < at ==> !entry_accepts(#[trigger] harness_model(harness@)[k], homeserver@),
         decreases harness@.len() - at,
     {
-        if is_same_server(&harness[at], homeserver) {
+        proof {
             assert(harness_model(harness@)[at as int] == harness@[at as int]@);
+        }
+        if is_web_scheme(utf8(harness[at].scheme.as_str())) && is_same_server(
+            &harness[at],
+            homeserver,
+        ) {
             return true;
         }
         at += 1;
@@ -543,14 +658,16 @@ fn is_on_harness(homeserver: &UrlParts, harness: &[UrlParts]) -> (r: bool)
 /// proxy URL are accepted and whether it may have its network policy. It also
 /// says which policies the account may have and what onboarding preselects.
 /// `proxy` is the proxy URL of a `tor-external` or `proxy` account,
-/// `require_tor` the resolved `network.require_tor`, and `harness` the
-/// harness homeservers, empty outside a development build under a data-root
-/// override with a harness file.
+/// `require_tor` the resolved `network.require_tor`, `default_policy` the
+/// resolved `network.default_policy`, and `harness` the harness homeservers,
+/// empty outside a development build under a data-root override with a
+/// harness file.
 ///
 /// - NP-1: with an empty `harness` the homeserver is accepted exactly when
 ///   its scheme is `https`, or `http` with a host ending in `.onion`. With a
 ///   non-empty one it is accepted exactly when its scheme, host and port equal
-///   an entry's.
+///   those of an entry whose scheme is `http` or `https`. A host is read
+///   without its trailing dots.
 /// - NP-2: a homeserver whose host ends in `.onion` may have only `tor` or
 ///   `tor-external`.
 /// - NP-3: `tor-external` accepts only a `socks5h` proxy URL; `proxy` accepts
@@ -558,7 +675,9 @@ fn is_on_harness(homeserver: &UrlParts, harness: &[UrlParts]) -> (r: bool)
 ///   none.
 /// - NP-4: with `require_tor`, only `tor` and `tor-external` are allowed.
 /// - NP-5: on Tails and Whonix `tor` is refused and onboarding preselects
-///   `tor-external`; elsewhere it preselects the default policy.
+///   `tor-external`; elsewhere it preselects `default_policy` when that is
+///   one of the allowed policies, and `tor` when it is not. So the
+///   preselection is always an allowed policy.
 /// - NP-7: the function has no precondition and never panics, its answer
 ///   depends only on its arguments, the account may start exactly when no
 ///   refusal flag is set, and each flag is set exactly when its rule fails.
@@ -568,6 +687,7 @@ pub fn policy_check(
     proxy: Option<&UrlParts>,
     require_tor: bool,
     env: Environment,
+    default_policy: NetworkPolicy,
     harness: &[UrlParts],
 ) -> (r: PolicyAnswer)
     ensures
@@ -577,20 +697,40 @@ pub fn policy_check(
             proxy_model(proxy),
             require_tor,
             env,
+            default_policy,
             harness_model(harness@),
         ),
         // NP-1. Homeserver URLs.
         harness@.len() == 0 ==> (r.homeserver_accepted <==> same_folded(homeserver@.scheme, https())
             || (same_folded(homeserver@.scheme, http()) && onion_host(homeserver@.host))),
         harness@.len() > 0 ==> (r.homeserver_accepted <==> exists|i: int|
-            0 <= i < harness@.len() && same_server(#[trigger] harness@[i]@, homeserver@)),
+            0 <= i < harness@.len() && (same_folded(harness@[i]@.scheme, http()) || same_folded(
+                harness@[i]@.scheme,
+                https(),
+            )) && same_server(#[trigger] harness@[i]@, homeserver@)),
+        // NP-1. A harness list accepts only `http` and `https` homeservers.
+        harness@.len() > 0 && r.homeserver_accepted ==> same_folded(homeserver@.scheme, http())
+            || same_folded(homeserver@.scheme, https()),
         // NP-2, NP-4, NP-5. The policies the account may have.
         r.allowed.tor <==> env is Plain,
         r.allowed.tor_external,
         r.allowed.proxy <==> !onion_host(homeserver@.host) && !require_tor,
         r.allowed.direct <==> !onion_host(homeserver@.host) && !require_tor,
-        // NP-5. The preselection.
-        r.preselection is TorExternal <==> env is Tails || env is Whonix,
+        // NP-5. The preselection, which is always one of the allowed policies.
+        env is Tails || env is Whonix ==> r.preselection is TorExternal,
+        env is Plain && (default_policy is Tor || default_policy is TorExternal || (!onion_host(
+            homeserver@.host,
+        ) && !require_tor)) ==> r.preselection == default_policy,
+        env is Plain && (default_policy is Proxy || default_policy is Direct) && (onion_host(
+            homeserver@.host,
+        ) || require_tor) ==> r.preselection is Tor,
+        match r.preselection {
+            NetworkPolicy::Tor => r.allowed.tor,
+            NetworkPolicy::TorExternal => r.allowed.tor_external,
+            NetworkPolicy::Proxy => r.allowed.proxy,
+            NetworkPolicy::Direct => r.allowed.direct,
+        },
+        policy_in(r.allowed, r.preselection),
         // NP-7. The account may start exactly when no rule refuses it.
         r.may_start <==> !(r.refusals.homeserver_scheme || r.refusals.not_on_harness
             || r.refusals.onion_needs_tor || r.refusals.proxy_missing || r.refusals.proxy_scheme
@@ -629,6 +769,7 @@ pub fn policy_check(
     proof {
         // The entries the answer speaks of are the ones the caller passed.
         lemma_on_harness_over_entries(homeserver@, harness@);
+        lemma_np1_harness_accepts_only_http_and_https(homeserver@, harness_model(harness@));
     }
     let over_tor = matches!(policy, NetworkPolicy::Tor | NetworkPolicy::TorExternal);
     let plain = matches!(env, Environment::Plain);
@@ -656,17 +797,25 @@ pub fn policy_check(
         tor_over_tor: !plain && matches!(policy, NetworkPolicy::Tor),
     };
     let tor_only = onion || require_tor;
+    let preselection = if plain {
+        match default_policy {
+            NetworkPolicy::Tor | NetworkPolicy::TorExternal => default_policy,
+            NetworkPolicy::Proxy | NetworkPolicy::Direct => if tor_only {
+                NetworkPolicy::Tor
+            } else {
+                default_policy
+            },
+        }
+    } else {
+        NetworkPolicy::TorExternal
+    };
     PolicyAnswer {
         homeserver_accepted,
         allowed: PolicySet { tor: plain, tor_external: true, proxy: !tor_only, direct: !tor_only },
         may_start: !(refusals.homeserver_scheme || refusals.not_on_harness
             || refusals.onion_needs_tor || refusals.proxy_missing || refusals.proxy_scheme
             || refusals.require_tor || refusals.tor_over_tor),
-        preselection: if plain {
-            Preselection::DefaultPolicy
-        } else {
-            Preselection::TorExternal
-        },
+        preselection,
         refusals,
     }
 }
@@ -700,12 +849,27 @@ pub fn classify_environment(found: EnvFindings) -> (e: Environment)
 proof fn lemma_on_harness_over_entries(homeserver: UrlModel, harness: Seq<UrlParts>)
     ensures
         on_harness(homeserver, harness_model(harness)) <==> exists|i: int|
-            0 <= i < harness.len() && same_server(#[trigger] harness[i]@, homeserver),
+            0 <= i < harness.len() && (same_folded(harness[i]@.scheme, http()) || same_folded(
+                harness[i]@.scheme,
+                https(),
+            )) && same_server(#[trigger] harness[i]@, homeserver),
 {
     let models = harness_model(harness);
-    if exists|i: int| 0 <= i < harness.len() && same_server(#[trigger] harness[i]@, homeserver) {
+    if exists|i: int|
+        0 <= i < harness.len() && (same_folded(harness[i]@.scheme, http()) || same_folded(
+            harness[i]@.scheme,
+            https(),
+        )) && same_server(#[trigger] harness[i]@, homeserver) {
         let i = choose|i: int|
-            0 <= i < harness.len() && same_server(#[trigger] harness[i]@, homeserver);
+            0 <= i < harness.len() && (same_folded(harness[i]@.scheme, http()) || same_folded(
+                harness[i]@.scheme,
+                https(),
+            )) && same_server(#[trigger] harness[i]@, homeserver);
+        assert(models[i] == harness[i]@);
+    }
+    if on_harness(homeserver, models) {
+        let i = choose|i: int|
+            0 <= i < models.len() && entry_accepts(#[trigger] models[i], homeserver);
         assert(models[i] == harness[i]@);
     }
 }
@@ -751,19 +915,90 @@ pub proof fn lemma_np1_words_are_their_ascii_bytes()
 {
 }
 
-/// NP-1, NP-2. A host ends in `.onion` exactly when it has at least six bytes
-/// and its last six are `.onion`, compared ASCII case-insensitively. So the
-/// host `.onion` itself counts, and a host with anything after the suffix,
-/// a trailing dot included, does not.
+/// NP-1, NP-2. A host ends in `.onion` exactly when, without its trailing
+/// dots, it has at least six bytes and its last six are `.onion`, compared
+/// ASCII case-insensitively. So the host `.onion` itself counts, and a host
+/// with a dot after the suffix counts exactly when the host without it does:
+/// `name.onion.` is an onion host.
 pub proof fn lemma_np1_onion_host_ends_in_dot_onion(host: Seq<u8>)
     ensures
-        onion_host(host) <==> host.len() >= 6 && same_folded(
-            host.subrange(host.len() - 6, host.len() as int),
+        onion_host(host) <==> dotless(host).len() >= 6 && same_folded(
+            dotless(host).subrange(dotless(host).len() - 6, dotless(host).len() as int),
             dot_onion(),
         ),
         onion_host(dot_onion()),
-        onion_host(host) ==> !onion_host(host.push(0x2eu8)),
+        onion_host(host.push(0x2eu8)) == onion_host(host),
 {
+    assert(host.push(0x2eu8).drop_last() =~= host);
+}
+
+/// NP-1. Trailing dots: every rule reads a host without its trailing dots.
+/// That form is the host's longest prefix that does not end in `.`: it is a
+/// prefix of the host, it ends in no dot, and only dots follow it. A host
+/// that ends in no dot is read as it is, one more trailing dot changes
+/// nothing, and the form of the form is itself.
+pub proof fn lemma_np1_trailing_dots_are_ignored(host: Seq<u8>)
+    ensures
+        dotless(host).len() <= host.len(),
+        dotless(host) == host.subrange(0, dotless(host).len() as int),
+        dotless(host).len() == 0 || dotless(host).last() != 0x2eu8,
+        forall|i: int| dotless(host).len() <= i < host.len() ==> #[trigger] host[i] == 0x2eu8,
+        host.len() == 0 || host.last() != 0x2eu8 ==> dotless(host) == host,
+        dotless(host.push(0x2eu8)) == dotless(host),
+        dotless(dotless(host)) == dotless(host),
+    decreases host.len(),
+{
+    if host.len() > 0 && host.last() == 0x2eu8 {
+        let shorter = host.drop_last();
+        lemma_np1_trailing_dots_are_ignored(shorter);
+        assert(dotless(shorter) =~= host.subrange(0, dotless(shorter).len() as int));
+        assert forall|i: int| dotless(host).len() <= i < host.len() implies #[trigger] host[i]
+            == 0x2eu8 by {
+            if i < shorter.len() {
+                assert(shorter[i] == host[i]);
+            }
+        }
+    } else {
+        assert(host.subrange(0, host.len() as int) =~= host);
+    }
+    assert(host.push(0x2eu8).drop_last() =~= host);
+}
+
+/// NP-1, NP-2. A trailing dot on the homeserver's host changes no part of the
+/// answer: `name.onion.` is accepted, bound to Tor and matched against the
+/// harness list exactly as `name.onion` is.
+pub proof fn lemma_np1_trailing_dot_changes_no_answer(
+    homeserver: UrlModel,
+    policy: NetworkPolicy,
+    proxy: Option<UrlModel>,
+    require_tor: bool,
+    env: Environment,
+    default_policy: NetworkPolicy,
+    harness: Seq<UrlModel>,
+)
+    ensures
+        spec_policy(
+            UrlModel {
+                scheme: homeserver.scheme,
+                host: homeserver.host.push(0x2eu8),
+                port: homeserver.port,
+            },
+            policy,
+            proxy,
+            require_tor,
+            env,
+            default_policy,
+            harness,
+        ) == spec_policy(homeserver, policy, proxy, require_tor, env, default_policy, harness),
+{
+    let dotted = UrlModel {
+        scheme: homeserver.scheme,
+        host: homeserver.host.push(0x2eu8),
+        port: homeserver.port,
+    };
+    assert(dotted.host.drop_last() =~= homeserver.host);
+    assert(dotless(dotted.host) == dotless(homeserver.host));
+    assert(on_harness(dotted, harness) == on_harness(homeserver, harness));
 }
 
 /// NP-1. Homeserver URLs with no harness list: a homeserver is accepted
@@ -779,8 +1014,9 @@ pub proof fn lemma_np1_empty_harness_accepts_https_or_onion_http(homeserver: Url
 }
 
 /// NP-1. Homeserver URLs with a harness list: a homeserver is accepted exactly
-/// when its scheme, host and port equal one entry's, so every other
-/// homeserver is refused, `https` and `.onion` ones too.
+/// when its scheme, host and port equal those of an entry whose scheme is
+/// `http` or `https`, so every other homeserver is refused, `https` and
+/// `.onion` ones too.
 pub proof fn lemma_np1_harness_accepts_exactly_its_entries(
     homeserver: UrlModel,
     harness: Seq<UrlModel>,
@@ -789,20 +1025,52 @@ pub proof fn lemma_np1_harness_accepts_exactly_its_entries(
         harness.len() > 0,
     ensures
         spec_homeserver_accepted(homeserver, harness) <==> exists|i: int|
-            0 <= i < harness.len() && same_server(#[trigger] harness[i], homeserver),
+            0 <= i < harness.len() && (same_folded(harness[i].scheme, http()) || same_folded(
+                harness[i].scheme,
+                https(),
+            )) && same_server(#[trigger] harness[i], homeserver),
         (forall|i: int| 0 <= i < harness.len() ==> !same_server(#[trigger] harness[i], homeserver))
             ==> !spec_homeserver_accepted(homeserver, harness),
 {
 }
 
+/// NP-1. A harness list accepts only `http` and `https`: a homeserver of any
+/// other scheme is refused even when an entry spells it out, and an entry of
+/// another scheme accepts nothing, so a list of such entries refuses every
+/// homeserver.
+pub proof fn lemma_np1_harness_accepts_only_http_and_https(
+    homeserver: UrlModel,
+    harness: Seq<UrlModel>,
+)
+    ensures
+        harness.len() > 0 && spec_homeserver_accepted(homeserver, harness) ==> same_folded(
+            homeserver.scheme,
+            http(),
+        ) || same_folded(homeserver.scheme, https()),
+        harness.len() > 0 && (forall|i: int|
+            0 <= i < harness.len() ==> !same_folded((#[trigger] harness[i]).scheme, http())
+                && !same_folded(harness[i].scheme, https())) ==> !spec_homeserver_accepted(
+            homeserver,
+            harness,
+        ),
+{
+}
+
 /// NP-1. Two URLs name the same server exactly when their schemes and hosts
-/// are equal ASCII case-insensitively and their ports are equal, where a URL
-/// that names no port has its scheme's default: 443 for `https`, 80 for
-/// `http`, none for any other scheme.
+/// are equal ASCII case-insensitively, the hosts without their trailing dots,
+/// and their ports are equal, where a URL that names no port has its scheme's
+/// default: 443 for `https`, 80 for `http`, none for any other scheme. So a
+/// trailing dot on either host changes nothing.
 pub proof fn lemma_np1_same_server_compares_scheme_host_and_port(a: UrlModel, b: UrlModel)
     ensures
-        same_server(a, b) <==> same_folded(a.scheme, b.scheme) && same_folded(a.host, b.host)
-            && spec_port(a) == spec_port(b),
+        same_server(a, b) <==> same_folded(a.scheme, b.scheme) && same_folded(
+            dotless(a.host),
+            dotless(b.host),
+        ) && spec_port(a) == spec_port(b),
+        same_server(UrlModel { scheme: a.scheme, host: a.host.push(0x2eu8), port: a.port }, b)
+            == same_server(a, b),
+        same_server(a, UrlModel { scheme: b.scheme, host: b.host.push(0x2eu8), port: b.port })
+            == same_server(a, b),
         a.port is Some ==> spec_port(a) == a.port,
         a.port is None && same_folded(a.scheme, https()) ==> spec_port(a) == Some(443u16),
         a.port is None && same_folded(a.scheme, http()) ==> spec_port(a) == Some(80u16),
@@ -810,6 +1078,8 @@ pub proof fn lemma_np1_same_server_compares_scheme_host_and_port(a: UrlModel, b:
             ==> spec_port(a) is None,
         same_server(a, a),
 {
+    assert(a.host.push(0x2eu8).drop_last() =~= a.host);
+    assert(b.host.push(0x2eu8).drop_last() =~= b.host);
 }
 
 /// NP-1. An `http` homeserver that is not an onion address is accepted only
@@ -833,13 +1103,22 @@ pub proof fn lemma_np2_onion_homeserver_only_over_tor(
     proxy: Option<UrlModel>,
     require_tor: bool,
     env: Environment,
+    default_policy: NetworkPolicy,
     harness: Seq<UrlModel>,
 )
     requires
         onion_host(homeserver.host),
     ensures
         ({
-            let answer = spec_policy(homeserver, policy, proxy, require_tor, env, harness);
+            let answer = spec_policy(
+                homeserver,
+                policy,
+                proxy,
+                require_tor,
+                env,
+                default_policy,
+                harness,
+            );
             &&& !answer.allowed.proxy
             &&& !answer.allowed.direct
             &&& policy is Proxy || policy is Direct ==> !answer.may_start
@@ -858,12 +1137,21 @@ pub proof fn lemma_np3_proxy_url_schemes(
     proxy: Option<UrlModel>,
     require_tor: bool,
     env: Environment,
+    default_policy: NetworkPolicy,
     harness: Seq<UrlModel>,
 )
     ensures
         ({
             let refusals = spec_refusals(homeserver, policy, proxy, require_tor, env, harness);
-            let answer = spec_policy(homeserver, policy, proxy, require_tor, env, harness);
+            let answer = spec_policy(
+                homeserver,
+                policy,
+                proxy,
+                require_tor,
+                env,
+                default_policy,
+                harness,
+            );
             &&& policy is TorExternal && proxy is Some ==> (refusals.proxy_scheme <==> !same_folded(
                 proxy->0.scheme,
                 socks5h(),
@@ -901,11 +1189,12 @@ pub proof fn lemma_np4_require_tor_refuses_direct_and_proxy(
     policy: NetworkPolicy,
     proxy: Option<UrlModel>,
     env: Environment,
+    default_policy: NetworkPolicy,
     harness: Seq<UrlModel>,
 )
     ensures
         ({
-            let answer = spec_policy(homeserver, policy, proxy, true, env, harness);
+            let answer = spec_policy(homeserver, policy, proxy, true, env, default_policy, harness);
             &&& !answer.allowed.direct
             &&& !answer.allowed.proxy
             &&& policy is Direct || policy is Proxy ==> !answer.may_start
@@ -922,6 +1211,7 @@ pub proof fn lemma_np4_matches_eg7(
     policy: NetworkPolicy,
     proxy: Option<UrlModel>,
     env: Environment,
+    default_policy: NetworkPolicy,
     harness: Seq<UrlModel>,
     dest: crate::egress::Destination,
     transport: crate::egress::Transport,
@@ -932,7 +1222,7 @@ pub proof fn lemma_np4_matches_eg7(
     requires
         policy is Direct || policy is Proxy,
     ensures
-        !spec_policy(homeserver, policy, proxy, true, env, harness).may_start,
+        !spec_policy(homeserver, policy, proxy, true, env, default_policy, harness).may_start,
         !crate::egress::spec_allowed(
             policy,
             dest,
@@ -954,28 +1244,144 @@ pub proof fn lemma_np4_matches_eg7(
 
 /// NP-5. Tails and Whonix: there `tor` is refused, because it would be Tor
 /// over Tor, and onboarding preselects `tor-external`; elsewhere `tor` is
-/// allowed and onboarding preselects the default policy. The preselection
-/// depends on the environment alone.
+/// allowed.
 pub proof fn lemma_np5_tails_and_whonix_refuse_tor(
     homeserver: UrlModel,
     policy: NetworkPolicy,
     proxy: Option<UrlModel>,
     require_tor: bool,
     env: Environment,
+    default_policy: NetworkPolicy,
     harness: Seq<UrlModel>,
 )
     ensures
         ({
-            let answer = spec_policy(homeserver, policy, proxy, require_tor, env, harness);
+            let answer = spec_policy(
+                homeserver,
+                policy,
+                proxy,
+                require_tor,
+                env,
+                default_policy,
+                harness,
+            );
             &&& env is Tails || env is Whonix ==> !answer.allowed.tor
                 && answer.preselection is TorExternal
             &&& (env is Tails || env is Whonix) && policy is Tor ==> !answer.may_start
                 && answer.refusals.tor_over_tor
-            &&& env is Plain ==> answer.allowed.tor && answer.preselection is DefaultPolicy
-                && !answer.refusals.tor_over_tor
+            &&& env is Plain ==> answer.allowed.tor && !answer.refusals.tor_over_tor
             &&& answer.allowed.tor_external
-            &&& answer.preselection == spec_preselection(env)
+            &&& answer.preselection == spec_preselection(env, default_policy, answer.allowed)
         }),
+{
+}
+
+/// NP-5. The preselection is always an allowed policy. Off Tails and Whonix
+/// it is the default policy exactly when that is allowed, and `tor`
+/// otherwise, which happens only for a `proxy` or `direct` default with an
+/// onion homeserver or `network.require_tor`. So an account that takes the
+/// preselected policy is refused by none of the rules on policies (NP-2,
+/// NP-4, NP-5).
+pub proof fn lemma_np5_preselection_is_an_allowed_policy(
+    homeserver: UrlModel,
+    policy: NetworkPolicy,
+    proxy: Option<UrlModel>,
+    require_tor: bool,
+    env: Environment,
+    default_policy: NetworkPolicy,
+    harness: Seq<UrlModel>,
+)
+    ensures
+        ({
+            let answer = spec_policy(
+                homeserver,
+                policy,
+                proxy,
+                require_tor,
+                env,
+                default_policy,
+                harness,
+            );
+            let tor_only = onion_host(homeserver.host) || require_tor;
+            let taken = spec_refusals(
+                homeserver,
+                answer.preselection,
+                proxy,
+                require_tor,
+                env,
+                harness,
+            );
+            &&& policy_in(answer.allowed, answer.preselection)
+            &&& match answer.preselection {
+                NetworkPolicy::Tor => answer.allowed.tor,
+                NetworkPolicy::TorExternal => answer.allowed.tor_external,
+                NetworkPolicy::Proxy => answer.allowed.proxy,
+                NetworkPolicy::Direct => answer.allowed.direct,
+            }
+            &&& policy_in(answer.allowed, default_policy) <==> match default_policy {
+                NetworkPolicy::Tor => env is Plain,
+                NetworkPolicy::TorExternal => true,
+                NetworkPolicy::Proxy | NetworkPolicy::Direct => !tor_only,
+            }
+            &&& env is Tails || env is Whonix ==> answer.preselection is TorExternal
+            &&& env is Plain && policy_in(answer.allowed, default_policy) ==> answer.preselection
+                == default_policy
+            &&& env is Plain && !policy_in(answer.allowed, default_policy)
+                ==> answer.preselection is Tor && (default_policy is Proxy
+                || default_policy is Direct) && tor_only
+            &&& !taken.onion_needs_tor && !taken.require_tor && !taken.tor_over_tor
+        }),
+{
+}
+
+/// NP-5. What the preselection depends on: the environment, the default
+/// policy, `network.require_tor` and whether the homeserver's host ends in
+/// `.onion`, and nothing else. The account's own policy, its proxy URL and
+/// the harness list play no part, and neither does the set of allowed
+/// policies.
+pub proof fn lemma_np5_preselection_depends_on_four_facts(
+    homeserver: UrlModel,
+    policy: NetworkPolicy,
+    proxy: Option<UrlModel>,
+    harness: Seq<UrlModel>,
+    other_homeserver: UrlModel,
+    other_policy: NetworkPolicy,
+    other_proxy: Option<UrlModel>,
+    other_harness: Seq<UrlModel>,
+    require_tor: bool,
+    env: Environment,
+    default_policy: NetworkPolicy,
+)
+    requires
+        onion_host(homeserver.host) == onion_host(other_homeserver.host),
+    ensures
+        spec_policy(
+            homeserver,
+            policy,
+            proxy,
+            require_tor,
+            env,
+            default_policy,
+            harness,
+        ).preselection == spec_policy(
+            other_homeserver,
+            other_policy,
+            other_proxy,
+            require_tor,
+            env,
+            default_policy,
+            other_harness,
+        ).preselection,
+        spec_policy(homeserver, policy, proxy, require_tor, env, default_policy, harness).allowed
+            == spec_policy(
+            other_homeserver,
+            other_policy,
+            other_proxy,
+            require_tor,
+            env,
+            default_policy,
+            other_harness,
+        ).allowed,
 {
 }
 
@@ -1013,11 +1419,20 @@ pub proof fn lemma_np7_refusal_lists_every_failed_rule(
     proxy: Option<UrlModel>,
     require_tor: bool,
     env: Environment,
+    default_policy: NetworkPolicy,
     harness: Seq<UrlModel>,
 )
     ensures
         ({
-            let answer = spec_policy(homeserver, policy, proxy, require_tor, env, harness);
+            let answer = spec_policy(
+                homeserver,
+                policy,
+                proxy,
+                require_tor,
+                env,
+                default_policy,
+                harness,
+            );
             let refusals = answer.refusals;
             let accepted = spec_homeserver_accepted(homeserver, harness);
             &&& refusals == spec_refusals(homeserver, policy, proxy, require_tor, env, harness)
@@ -1049,14 +1464,22 @@ pub proof fn lemma_np7_direct_account_starts(
     proxy: Option<UrlModel>,
     require_tor: bool,
     env: Environment,
+    default_policy: NetworkPolicy,
     harness: Seq<UrlModel>,
 )
     requires
         spec_homeserver_accepted(homeserver, harness),
         !onion_host(homeserver.host),
     ensures
-        spec_policy(homeserver, NetworkPolicy::Direct, proxy, require_tor, env, harness).may_start
-            <==> !require_tor,
+        spec_policy(
+            homeserver,
+            NetworkPolicy::Direct,
+            proxy,
+            require_tor,
+            env,
+            default_policy,
+            harness,
+        ).may_start <==> !require_tor,
 {
 }
 

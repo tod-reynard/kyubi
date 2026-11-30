@@ -2441,3 +2441,395 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     says its spans are `spec_find` of its value for them, so `apply`
     needs no names. The `Debug` of `Found` and `KnownServers` writes a
     count, never text, and that of `SpanModel`, a ghost type, its kind.
+
+### 2026-11-30, Storage decisions, verified
+
+- **Component and properties**: the storage decisions that milestone
+  M2's shell work in `kyubi-matrix` and `kyubi-platform` left to the
+  core (D14, D26, D32), in the new module `kyubi-core::storage`.
+  verification.md has no section for them yet. The prover may not edit
+  that document, so the property text ST-1 to ST-10 is in the task's
+  report for the parent to add; the Windows ACL predicate is the
+  counterpart of "the Unix mode-bit predicate" under
+  [Decisions without a section yet](verification.md#decisions-without-a-section-yet).
+  Attempted and proved: ST-1 to ST-10. Not proved: none.
+
+  What carries each property. Each public function states its properties
+  over its arguments in its `ensures`, and the lemmas state them over
+  the spec model:
+  - ST-1 (ACL acceptance): `acl_acceptable`;
+    `lemma_st1_acl_acceptable_exactly_owner_only`.
+  - ST-2 (ACL refusals): `lemma_st2_acl_refusals`,
+    `lemma_st2_each_entry_is_judged_alone`.
+  - ST-3 (the fixture store only under the harness):
+    `choose_secret_store`;
+    `lemma_st3_fixture_store_only_under_the_harness`.
+  - ST-4 (the keyring, then the passphrase):
+    `lemma_st4_keyring_then_passphrase`.
+  - ST-5 (an open automation gate means the fixture store):
+    `lemma_st5_open_automation_gate_means_fixture_store`, proved from
+    `dirs`' own lemmas for AG-1 and AG-3, since `gate_open` is closed.
+  - ST-6 (the account label): `next_account_label`;
+    `lemma_st6_label_is_least_free`, `lemma_st6_label_is_determined`,
+    `lemma_st6_label_is_at_most_one_past_the_count`.
+  - ST-7 (the account order): `next_order`;
+    `lemma_st7_order_follows_the_greatest`,
+    `lemma_st7_order_is_determined`.
+  - ST-8 (the state key): `state_key_action`;
+    `lemma_st8_no_fresh_key_drops_a_registry`.
+  - ST-9 (the session's place): `session_place`;
+    `lemma_st9_sealed_file_only_when_too_large`.
+  - ST-10 (determinism and totality): no clause of its own. The six
+    functions are public with no `requires`, and each `ensures` fixes
+    the answer as a function of the arguments.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as the verus-prover
+  in a T3 Code child task (Claude Code harness) in a git worktree. No
+  switch of model. The advisor tool of the harness, a reviewer model
+  whose ID the session does not show, was called twice in the task that
+  produced this entry and the next: after the reading and before any
+  code, and at the end. The first call said to keep the brief's type
+  names though the shell has types of the same names, to wrap the store
+  in a choice struct for the notice, to take this module through every
+  gate command before touching `egress` and `network`, to quantify the
+  label over `u32` so the trigger needs no cast, and to add the bound on
+  the label only once everything required had passed the gate. All of
+  that was followed. The last call asked for no change to the sources.
+  It said to leave the fifteen untested hints alone, to compare every
+  changed file with its copy from before the final gate, and what the
+  report must not drop.
+
+- **Size**: 160 exec lines and 370 proof lines (87 spec, 283 proof),
+  ratio 2.3, by the definition the first entry of 2026-11-29 gives. The
+  counting script was written again and first reproduced five published
+  counts exactly (`appearance.rs`, `dirs.rs`, `keys.rs`, and `egress.rs`
+  and `network.rs` as the entry above counted them). The 44 lines added
+  to `fmt.rs` are not counted.
+
+- **Effort**: one agent task for this entry and the next, 16:25 to about
+  18:05 UTC. Verus was unavailable for twelve minutes of it (below). Six
+  minutes of reading, then a baseline gate run on the untouched sources
+  (1,056 verified, 0 errors).
+  - The module was written in one pass. Its first focused run gave 32
+    verified and 1 error: `lemma_st6_label_is_least_free` needed its
+    `assert forall` to carry two triggers. The second run passed, 33
+    verified.
+  - The gate (`--no-cheating -V check-api-safety`, unfocused) then
+    passed with 1,089 verified and 0 errors, and the erasure build,
+    clippy, rustdoc and the format check passed on their first run, all
+    before `egress` and `network` were touched.
+  - A scripted trim tried removing each of six single-line hints. One
+    was unnecessary, a lemma call in `lemma_st6_label_is_least_free`,
+    and is gone.
+  - `lemma_st6_label_is_at_most_one_past_the_count`, the pigeonhole
+    bound, was added last and verified on its first run (34 verified).
+  - The final gate, on the sources of both entries: 1,105 verified, 0
+    errors; cargo's wall-clock for `kyubi-core` was 2 min 59 s, on a
+    machine another prover was also using.
+
+  Verification of the module: 1.2 s, of which 0.3 s in the solver, 0.28
+  million rlimit units (`--time` on a focused run). No function has a
+  raised rlimit.
+
+- **Human help**: none with the proofs. No person wrote or corrected a
+  skeleton, an invariant or a lemma. Someone other than the agent,
+  presumably the owner, restored `verus.exe` from quarantine (below).
+
+- **Unsupported features met**:
+  - **Windows Defender quarantined `verus.exe`.** At 17:15 UTC it
+    reported `Trojan:Win32/Bearfoos.A!ml`, a machine-learning detection,
+    in the launcher of the pinned release, while `cargo-verus.exe` was
+    starting it for the trim's runs, roughly one a minute. From then on
+    `cargo verus verify` and `cargo verus focus` stopped with "running
+    `verus.exe --version`: The system cannot find the file specified";
+    `cargo verus fmt` and everything that is plain cargo still worked.
+    The agent told the owner and did not restore the file, add an
+    exclusion or reinstall. The file was back at 17:27 UTC, and the
+    remaining runs passed. The trim script had taken a failed start for
+    a failed proof, so it kept fifteen hints it never tested (next
+    entry).
+  - **A `forall` used from both sides needs both triggers.** To show
+    that adding 0 to the list changes no label, the helper fact relates
+    `used.contains(m)` and `used.push(0).contains(m)`, and each
+    direction of the proof has only one of the two terms. The
+    `assert forall` names both with two `#![trigger]` lines.
+  - **Searching to `u32::MAX` keeps the function's totality apart from
+    the pigeonhole argument.** The loop runs the candidate up to
+    `u32::MAX` and decreases on the distance to it. The bound itself is
+    a separate lemma over `vstd`'s `set_int_range`, `lemma_len_subset`
+    and `Seq::lemma_cardinality_of_set`.
+  - **A second focused run that differs only in its Verus arguments is a
+    cache hit** and prints no result, as verus.md says; it happened once
+    here.
+  - **The word "admit".** A spec function of the next entry was first
+    named `admits`. The planned `trust-audit` grep looks for `admit` in
+    the verified crates, so it was renamed.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched. The
+  new code has no `assume`, `admit` or `external_body`, and leans on
+  `vstd`'s specifications of slice `len` and indexing and on its set
+  lemmas.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each `ensures` and each spec function with the brief's
+    statement of the rule and with the "At rest", "Kyubi's state files"
+    and "File permissions" sections of privacy-and-security.md;
+  - planted `assert(false)` at the end of each of the module's 14 lemmas
+    and before each of the 22 exits of its 8 exec functions, on the
+    final sources. Verus rejected all 36, at the 36 planted lines. The
+    file was then restored from a copy and compared by SHA-256, and the
+    gate ran again;
+  - ran a scratch program outside the repository, not committed, against
+    the built crate: every list of up to three entries over the twelve
+    kinds of entry with every pair of flags for `acl_acceptable` (7,540
+    calls), all 48 inputs of `choose_secret_store`, 3,009 lists for
+    `next_account_label` against a naive search, 3,000 for `next_order`
+    against `max` and `checked_add`, and all inputs of the last two
+    functions. Every check passed.
+
+  Readings for the parent to record:
+  - **A third kind of entry.** `AceKind` has `Other` beside `Allow` and
+    `Deny`, because `kyubi-platform` reports other entry types and the
+    conversion should hold no choice. Any entry that is not an allow
+    entry refuses.
+  - **Only kind and trustee are read.** An allow entry for one of the
+    three trustees is acceptable whatever its mask and flags.
+    `Trustee::Other` covers every other SID, `OWNER RIGHTS` included, so
+    an entry for it refuses.
+  - **A present, protected DACL with no entry is acceptable.** It grants
+    access to no one.
+  - **`harness_file` means that the file exists.** The fixture store is
+    chosen for a development build under an override with a harness
+    file, whatever the file lists. AG-1 also wants a non-empty
+    allowlist, and NP-1 applies its ordinary rule to an empty list. So a
+    development build whose harness file lists nothing keeps secrets in
+    the fixture file while NP-1 accepts real homeservers. The function
+    follows D26's stated conditions; a stricter rule is the parent's to
+    decide.
+  - **The label 0.** `next_account_label` returns 0 exactly when every
+    number from 1 to `u32::MAX` is in use, which the bound shows needs a
+    list of at least `u32::MAX` entries. Zeros and repeats in the list
+    change nothing.
+  - **`next_order` can say `None`.** The shell needs an answer for a
+    registry whose greatest order is `u32::MAX`, such as renumbering.
+  - **`state_key_action` reads two facts.** A registry that exists but
+    does not open under a key that is present is not its case:
+    `Registry::load` reports that, and D32 says what the shell does.
+  - **`choose_secret_store` returns a struct**, the store and
+    `keyring_unavailable`, so that when to tell the user is the core's
+    answer. It takes `dirs`' `BuildKind` and `RootSource`.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: reading the DACL and mapping SIDs to trustees, in
+  `kyubi-platform`; reading the setting, probing the keyring and looking
+  for the harness file; parsing "Account N" labels into numbers (EX-5);
+  setting the registry aside untouched, creating the key and telling the
+  user; trying the keyring and removing the session's other copy; the
+  `Debug` impls in `fmt.rs`. Nothing in a shell crate calls the module
+  yet.
+
+- **Notes**: `Ace`, `AceKind`, `Trustee`, `SecretStore` and
+  `SessionPlace` share their names with types of `kyubi-platform` and
+  `kyubi-matrix`, as `NetworkPolicy` already does; `SecretStore` is a
+  trait there.
+
+### 2026-11-30, Network decisions (fail-open readings closed), verified
+
+- **Component and properties**:
+  [13. Network decisions](verification.md#13-network-decisions), the
+  subsections *The egress route* (`kyubi-core::egress`) and
+  *Account policy and accepted URLs* (`kyubi-core::network`). This entry
+  follows
+  [the entry of the same day](#2026-11-30-network-decisions-egress-route-and-account-policy-verified)
+  and takes up the readings it recorded as failing open (TODO.md,
+  "Network decisions: readings that fail open"). As there, "verified"
+  speaks of these two subsections, not of component 13: the link actions
+  and the helper's restart rule are still unwritten.
+
+  Attempted and proved:
+  - **Trailing dots (NP-1, NP-2).** A host is read without its trailing
+    dots for every rule. `lemma_np1_trailing_dots_are_ignored` pins the
+    form down, `lemma_np1_trailing_dot_changes_no_answer` says a dot on
+    the homeserver's host changes no part of `policy_check`'s answer,
+    and `lemma_np1_onion_host_ends_in_dot_onion` and
+    `lemma_np1_same_server_compares_scheme_host_and_port` say the same
+    of the onion test and of a harness match.
+  - **Harness schemes (NP-1).** A harness entry counts only when its
+    scheme is `http` or `https`:
+    `lemma_np1_harness_accepts_exactly_its_entries`,
+    `lemma_np1_harness_accepts_only_http_and_https`.
+  - **Revocation fetches (EG-9).** `Destination::OperatingSystem`
+    carries an `OsFetch`, `Browser` or `Revocation`, and a revocation
+    fetch is denied under `proxy` as well as under the Tor policies:
+    `lemma_eg9_revocation_fetch_only_under_direct`,
+    `lemma_eg9_browser_is_allowed_off_tor`, and
+    `lemma_eg9_tor_never_asks_the_operating_system` for either kind of
+    fetch.
+  - **UDP under `direct` (proposed as EG-14).** UDP is allowed only for
+    a third party, so with EG-3 and EG-11 only for one whose setting is
+    on, after a user action:
+    `lemma_eg14_direct_udp_only_for_enabled_third_party`,
+    `lemma_eg14_udp_only_for_a_third_party`.
+  - **The preselection (NP-5).** `policy_check` takes `default_policy`,
+    and the preselection is a policy that is always among the allowed
+    ones: `lemma_np5_preselection_is_an_allowed_policy`,
+    `lemma_np5_preselection_depends_on_four_facts`.
+  - **The earlier properties.** Both new denial rules are flags of
+    `Denial` and clauses of `permit_safe`. EG-1 to EG-13 and NP-1 to
+    NP-7 keep their lemmas, restated where a signature changed; EG-10's
+    and EG-13's lemmas now cover ten rules.
+
+  Not proved: none of what was attempted. Not attempted, and still open
+  in the TODO item: `network.tor.detect_environment` as an input, and
+  onboarding asking for the policy before the server name.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, in the same task as
+  the entry above, with the same two advisor calls. No switch of model.
+  For this part the first call said to report every clause that is not a
+  pure strengthening with its old and new form, to raise the widening
+  the trailing dots bring as an open item, to put both new rules into
+  `permit_safe` and keep `lemma_eg13_safe_permit_is_issuable`, and to
+  add a lemma for UDP under `direct` that states the whole condition.
+  All followed.
+
+- **Size**: `egress.rs` now has 154 exec lines and 655 proof lines (99
+  spec, 556 proof); `network.rs` has 261 and 883 (198 spec, 685 proof).
+  Against the entry above that is 13, 7 and 134 more in `egress.rs` and
+  37, 23 and 308 more in `network.rs`: 50 exec lines and 472 proof lines
+  for this entry, ratio 9.4. Counted as in the entry above. `fmt.rs`
+  gains 16 lines and loses 10 for these two modules.
+
+- **Effort**: about 45 minutes of the task, on both sides of the
+  quarantine. With this entry and the one above, the crate went from
+  1,056 to 1,105 verified obligations: 34 in `storage` and 15 in these
+  two modules.
+  - `egress` verified on its first focused run after the edits (35
+    verified; 30 in the entry above).
+  - `network` gave 49 verified and 2 errors on its first run: a loop
+    invariant `a@.len() <= usize::MAX` that no longer held on entry once
+    the function took a length in place of calling `len`, and a
+    quantified postcondition of the trailing-dot lemma that needed an
+    `assert forall` over the shorter host. The second run passed (51
+    verified).
+  - The trim tried 7 of this entry's 22 single-line hints before the
+    quarantine. Two were needed. Five were unnecessary, three calls to
+    `lemma_np1_comparison_is_an_equivalence` and two asserts in
+    `lemma_np1_trailing_dot_changes_no_answer`; they are gone with the
+    `choose` lines they followed, which leaves the body of
+    `lemma_np1_harness_accepts_only_http_and_https` empty. The other
+    fifteen were not tried again, to keep the number of Verus runs down
+    after the quarantine, so some of them may be unnecessary.
+  - The final gate passed with 1,105 verified and 0 errors, and the
+    erasure build, clippy, rustdoc and the format check passed.
+
+  Verification of `egress`: 1.1 s, of which 0.4 s in the solver, 0.35
+  million rlimit units; 0.25 million before. Of `network`: 6.6 s, 4.5 s
+  and 2.70 million; 1.45 million before (`--time` on focused runs). No
+  function has a raised rlimit.
+
+- **Human help**: none.
+
+- **Unsupported features met**:
+  - **No subslice without a precondition.** Reading a host without its
+    trailing dots wants `&host[..end]`. `vstd`'s `slice_subrange` has a
+    `requires`, which the API-safety check refuses in code a public
+    function reaches (verus.md, gotcha 9); it was not tried. The helpers
+    take the slice and a length, and their contracts speak of
+    `a@.subrange(0, len)`.
+  - **A slice's length bound comes from `len()`.**
+    `a@.len() <= usize::MAX` is known only after a call to `len`.
+  - **`drop_last` of a `push` or of a `subrange` needs `=~=`.** Each use
+    of the recursive `dotless` on such a term has an explicit
+    extensional assert.
+  - **An enum variant gained a payload without trouble.**
+    `dest is OperatingSystem` still reads as before,
+    `matches!(dest, Destination::OperatingSystem(_))` verifies, and an
+    or-pattern spread over three lines with no guard is accepted.
+  - **Windows Defender**, as in the entry above.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each changed `ensures` and spec function with EG-1 to
+    EG-13, NP-1 to NP-7, the five readings and inventory rows 5, 8, 9,
+    15, 17 and 29;
+  - planted `assert(false)` in every lemma and before every exit of
+    every exec function of both files, the unchanged ones included, on
+    the final sources: 28 plants in `egress.rs` and 57 in `network.rs`.
+    Verus rejected all 85, at the 85 planted lines. The files were
+    restored from copies and compared by SHA-256, and the gate ran
+    again;
+  - ran the scratch program of the entry above. It runs all 640 inputs
+    of `route` against a second statement of the rules, written by
+    destination as who may leave (104 allowed, 536 denied), checks each
+    permit's route, slot and proxy flag, and checks 26 routes against
+    the inventory rows. For `policy_check` it runs 11,424 combinations
+    of host, scheme, policy, environment, `require_tor` and default
+    policy without a harness list, each against
+    `str::eq_ignore_ascii_case` and `trim_end_matches('.')` and each a
+    second time with one more trailing dot, 20,000 pseudo-random harness
+    lists and homeservers, and the path milestone M2 takes on a loopback
+    harness server. Every check passed.
+
+  Clauses that are not pure strengthenings, old to new:
+  - `onion_host(h) ==> !onion_host(h.push('.'))` is now
+    `onion_host(h.push('.')) == onion_host(h)`. The old clause stated
+    the reading this entry closes.
+  - `http://name.onion.` with an empty harness list was refused and is
+    now accepted, as `http://name.onion` is. This is the one widening.
+    It is safe only if the name that reaches Tor is treated as an onion
+    address there, which the core cannot see: an open item for the
+    parent.
+  - A harness entry now matches a homeserver whose host differs from it
+    only in trailing dots.
+  - `r.preselection is TorExternal <==> env is Tails || env is Whonix`
+    is now an implication from right to left: off Tails and Whonix the
+    default policy may itself be `tor-external`.
+  - NP-5's "otherwise it preselects the default policy" is now "the
+    default policy when it is allowed, and `tor` when it is not".
+
+  Readings for the parent to record:
+  - **All trailing dots.** `dotless` drops every trailing `.`, so
+    `name.onion..` is read as `name.onion` too. The brief names one dot.
+  - **`OsFetch`.** `route` could not tell inventory row 8 from rows 5
+    and 9. The smallest change that makes row 8 a provable rule is a
+    payload on the operating-system class: D16's four classes stand.
+    Telling them apart by `user_action` needed no change, but would have
+    identified a revocation fetch only by convention.
+  - **`bypasses_proxy`** is still set for every `proxy` permit the
+    operating system carries out, which is now the browser alone.
+  - **LA-6** must now speak of `OperatingSystem(Browser)`.
+  - **UDP.** Under every policy an allowed UDP request goes to a third
+    party whose setting is on, after a user action, from a running
+    account that is not over Tor. `direct_udp` is a flag beside
+    `proxy_udp`.
+  - **The fallback preselection is `tor`**, the embedded helper, which
+    is always allowed off Tails and Whonix. `Preselection` is gone;
+    `PolicyAnswer::preselection` is a `NetworkPolicy`.
+  - **What the preselection reads**: the environment, the default
+    policy, `require_tor` and whether the host ends in `.onion`. A
+    caller that has no server name yet can pass any host that is not an
+    onion address.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: as in the entry this one follows. In addition,
+  that the shell asks `route` about revocation fetches when it
+  configures TLS, and passes `Revocation` for them and never `Browser`.
+
+- **Notes**: signatures that changed are listed in the task's report.
+  Nothing outside `kyubi-core` calls the two modules yet, checked with
+  `rg`. `fmt.rs` loses the `Debug` impl of `Preselection`, gains one for
+  `OsFetch`, writes `Destination` by hand now that a variant has a
+  payload, and prints `Denial`'s two new flags.
