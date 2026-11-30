@@ -486,7 +486,10 @@ skill's own gotchas cover Verus in general.
 10. **A second run can print no result.** `cargo verus verify` on
     unchanged sources can be a cargo cache hit that prints no
     `verification results` line. Touch a source file before reading a
-    result.
+    result. A focused run is a cache hit too when only the Verus
+    arguments change.
+11. **A match arm with both an or-pattern and a guard is refused by
+    Verus** at the pinned release; split it into one arm per pattern.
 
 ## Worked example: a change to `split`
 

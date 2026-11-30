@@ -1684,18 +1684,23 @@ properties:
   `focus(previous_group(focus))`.
 - LT-39. Cycling. `focus_cycle(forward)` (`ctrl-w w`, `ctrl-w shift-w`)
   focuses the group after (or before) the focused one in its region's
-  `reading_order`, wrapping at the ends, and leaves the layout unchanged
-  when the region has one group. It never selects a group in another
-  region (LT-15).
+  `reading_order`, wrapping at the ends, and returns `Ok` leaving the
+  layout unchanged when the region has one group. It never selects a
+  group in another region (LT-15).
 - LT-40. Tabs. `activate_relative(g, forward)` (`ctrl-tab`, `g t`) makes
-  the tab after (or before) the active one active, wrapping, and changes
-  nothing else.
+  the tab after (or before) the active one active, wrapping, as
+  `activate` would: it also ends a preview when `g` is focused and
+  clears a zoom on another group, and changes nothing else.
 - LT-41. Directional resize. `resize_toward(g, dir, step)` (`ctrl-w <`,
   `>`, `-`, `+`) resizes the nearest ancestor split of `g` on `dir`'s
-  axis by `step`, toward `dir`, as LT-7 does. In a side dock with no
-  such split, a horizontal step resizes the dock by 2 em instead, and in
-  the bottom dock a vertical step by one line, as LT-23 does; otherwise
-  it fails with `NoSplit`.
+  axis by `step`, as LT-7 does. `dir` names the effect on `g`: `Right`
+  and `Down` grow the child holding `g`, `Left` and `Up` shrink it (for
+  a split's last child the border before it moves). In a side dock with
+  no such split, a horizontal step resizes the dock by 2 em instead, and
+  in the bottom dock a vertical step by one line, as LT-23 does, with
+  the same sign whichever side the dock is on (`step` is not used
+  there); otherwise it fails with `NoSplit`. These readings were fixed
+  when LT-38 to LT-42 were proved (2026-11-30, ledger).
 - LT-42. Dock toggles. `toggle_dock(d)` sets `d`'s visibility to `Shown`
   when it is `Hidden` and to `Hidden` otherwise, and
   `toggle_dock_auto_hide(d)` sets `AutoHide` when it is not `AutoHide`

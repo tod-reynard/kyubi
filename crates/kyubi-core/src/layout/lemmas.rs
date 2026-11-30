@@ -13,6 +13,8 @@ use super::focus::*;
 #[cfg(verus_only)]
 use super::geometry::*;
 #[cfg(verus_only)]
+use super::keyboard::*;
+#[cfg(verus_only)]
 use super::local::*;
 #[cfg(verus_only)]
 use super::model::*;
@@ -20,6 +22,8 @@ use super::model::*;
 use super::moves::*;
 #[cfg(verus_only)]
 use super::ops::*;
+#[cfg(verus_only)]
+use super::pick::*;
 #[cfg(verus_only)]
 use super::read::*;
 #[cfg(verus_only)]
@@ -641,6 +645,328 @@ pub proof fn lemma_lt36_focus_pushes_nothing(w: WorkspaceModel, now: LayoutModel
         replaced(w, now).redo == w.redo,
         replaced(w, now).next_panel == w.next_panel,
 {
+}
+
+/// LT-38: the previous group of `g` is another tab group of `g`'s region,
+/// so a group that is its region's only one has none.
+pub proof fn lemma_lt38_previous_group_is_another_group(m: LayoutModel, g: NodeId, q: NodeId)
+    requires
+        previous_answer(m, g, q),
+    ensures
+        m.is_group(q),
+        q != g,
+        m.region_of(q) == m.region_of(g),
+        !alone_in_region(m, g),
+{
+}
+
+/// LT-38: when another tab group of `g`'s region is in the focus history,
+/// the previous group of `g` is the most recent of them: it stands in the
+/// history at or before each of them.
+pub proof fn lemma_lt38_previous_group_is_most_recent(m: LayoutModel, g: NodeId, q: NodeId, k: int)
+    requires
+        previous_answer(m, g, q),
+        0 <= k < m.mru.len(),
+        m.is_group(m.mru[k]),
+        m.mru[k] != g,
+        m.region_of(m.mru[k]) == m.region_of(g),
+    ensures
+        exists|i: int| 0 <= i <= k && m.mru[i] == q,
+{
+    let pred = pick_pred(m.nodes, Some(m.nodes[g].region), Some(g), false);
+    lemma_first_such(m.mru, pred);
+}
+
+/// LT-38: `merge_previous(g)` is `merge` into the previous group of `g`,
+/// so LT-26 holds for it: no panel is lost but a start panel, `g` is gone,
+/// and its panels are in the previous group, which is focused.
+pub proof fn lemma_lt38_merge_previous_keeps_panels(m: LayoutModel, m2: LayoutModel, g: NodeId)
+    requires
+        previous_answer(m, g, m2.focus),
+        merge_post(m, m2, g, m2.focus),
+    ensures
+        merge_closes(m, g, m2.focus) is None ==> m2.panels() == m.panels(),
+        merge_closes(m, g, m2.focus) matches Some(s) ==> m2.panels() == m.panels().remove(s),
+        !m2.nodes.contains_key(g),
+        m2.is_group(m2.focus),
+        m.region_of(m2.focus) == m.region_of(g),
+        m2.tabs(m2.focus) == merged_tabs(m, g, m2.focus),
+{
+}
+
+/// LT-38: `focus_previous` moves focus to the previous group of the
+/// focused group, a group of the same region, and changes no tree, no
+/// panel, no link and no dock.
+pub proof fn lemma_lt38_focus_previous_moves_focus_only(m: LayoutModel, m2: LayoutModel)
+    requires
+        m.wf(),
+        previous_answer(m, m.focus, m2.focus),
+        focused_post(m, m2, m2.focus),
+    ensures
+        m2.focus != m.focus,
+        m.region_of(m2.focus) == m.region_of(m.focus),
+        m2.nodes == m.nodes,
+        m2.roots == m.roots,
+        m2.panels() == m.panels(),
+        m2.links == m.links,
+        m2.dock_size == m.dock_size,
+        m2.dock_visibility == m.dock_visibility,
+{
+}
+
+/// LT-39, LT-15: `focus_cycle` focuses another tab group of the focused
+/// group's own region, never one of another region, and changes no tree,
+/// no panel, no link and no dock.
+pub proof fn lemma_lt39_cycle_stays_in_region(m: LayoutModel, m2: LayoutModel, forward: bool)
+    requires
+        m.wf(),
+        cycle_answer(m, forward, m2.focus),
+        focused_post(m, m2, m2.focus),
+    ensures
+        m2.focus != m.focus,
+        m2.is_group(m2.focus),
+        m2.region_of(m2.focus) == m.region_of(m.focus),
+        m2.nodes == m.nodes,
+        m2.roots == m.roots,
+        m2.panels() == m.panels(),
+        m2.links == m.links,
+        m2.dock_size == m.dock_size,
+        m2.dock_visibility == m.dock_visibility,
+{
+}
+
+/// LT-39: cycling wraps at the ends. In an order that lists `g`, the
+/// partner of `g` is in the order, cycling the other way from it comes
+/// back to `g`, the last group's partner forward is the first and the
+/// first group's partner backward is the last, and the partner is `g`
+/// itself exactly when `g` is the only group, which is when `focus_cycle`
+/// leaves the workspace unchanged.
+pub proof fn lemma_lt39_cycle_wraps(s: Seq<NodeId>, g: NodeId, forward: bool)
+    requires
+        s.no_duplicates(),
+        s.contains(g),
+    ensures
+        s.contains(cycle_partner(s, g, forward)),
+        cycle_partner(s, cycle_partner(s, g, forward), !forward) == g,
+        cycle_partner(s, g, forward) == g <==> s.len() == 1,
+        forward && s.last() == g ==> cycle_partner(s, g, forward) == s.first(),
+        !forward && s.first() == g ==> cycle_partner(s, g, forward) == s.last(),
+{
+}
+
+/// LT-40: `activate_relative` makes the tab after the active tab of `g`
+/// active, or the one before it, wrapping at the ends, so that a step the
+/// other way comes back. It changes no other node, no panel's facts or
+/// group, no link, no dock and neither focus nor its history; and it
+/// changes nothing else at all unless, as for `activate`, focus enters a
+/// preview (`g` is focused) or another group is zoomed.
+pub proof fn lemma_lt40_activate_relative_changes_one_tab(
+    m: LayoutModel,
+    m2: LayoutModel,
+    g: NodeId,
+    forward: bool,
+    n: NodeId,
+)
+    requires
+        m.wf(),
+        m.is_group(g),
+        activated(m, m2, g, relative_tab(m, g, forward)),
+        m.nodes.contains_key(n),
+        n != g,
+    ensures
+        relative_tab(m, g, forward) < m.tabs(g).len(),
+        m2.nodes[g].kind->active == relative_tab(m, g, forward),
+        relative_tab(m2, g, !forward) == m.nodes[g].kind->active,
+        m2.tabs(g) == m.tabs(g),
+        m2.nodes[g].kind->collapsed == m.nodes[g].kind->collapsed,
+        m2.nodes[n] == m.nodes[n],
+        info_kept(m, m2),
+        m2.roots == m.roots,
+        m2.links == m.links,
+        m2.focus == m.focus,
+        m2.mru == m.mru,
+        m2.dock_size == m.dock_size,
+        m2.dock_visibility == m.dock_visibility,
+        m.focus != g && (m.zoomed is None || m.zoomed == Some(g)) ==> m2 == (LayoutModel {
+            nodes: with_kind(m, g, with_active(m, g, relative_tab(m, g, forward))),
+            ..m
+        }),
+{
+    m.lemma_node(g);
+    assert(m2.info.dom() =~= m.info.dom());
+}
+
+/// LT-41: the split `resize_toward` resizes is the nearest ancestor split
+/// of `g` along the direction's axis: the first of `g`'s ancestors, going
+/// up, that lies along it. It is a live split of `g`'s region, and the
+/// boundary the edit moves is one between two of its children. When no
+/// ancestor lies along the axis there is no such split.
+pub proof fn lemma_lt41_resize_toward_takes_nearest_split(m: LayoutModel, g: NodeId, dir: Direction)
+    requires
+        m.wf(),
+        m.is_group(g),
+    ensures
+        match axis_child(m, g, dir_axis(dir).0) {
+            Some(c) => {
+                let s = m.nodes[c].parent.unwrap();
+                &&& first_such(ancestors(m, g), on_axis(m, dir_axis(dir).0)) == Some(s)
+                &&& m.is_split(s)
+                &&& m.nodes[s].kind->axis == dir_axis(dir).0
+                &&& m.region_of(s) == m.region_of(g)
+                &&& m.children(s).contains(c)
+                &&& 0 <= toward_child(m, c)
+                &&& toward_child(m, c) + 1 < m.children(s).len()
+            },
+            None => first_such(ancestors(m, g), on_axis(m, dir_axis(dir).0)) is None,
+        },
+{
+    let axis = dir_axis(dir).0;
+    lemma_axis_child(m, g, axis);
+    lemma_axis_child_nearest(m, g, axis);
+    if let Some(c) = axis_child(m, g, axis) {
+        m.lemma_node(m.nodes[c].parent.unwrap());
+    }
+}
+
+/// LT-41, LT-7: when `resize_toward` resizes a split, a step right or down
+/// never makes the child that holds `g` smaller, and a step left or up
+/// never makes it larger; its weight moves by at most `step`. The split's
+/// weights keep their sum and their minimum, only the two weights at the
+/// moved boundary change, and no other node changes.
+pub proof fn lemma_lt41_resize_toward_grows_or_shrinks(
+    m: LayoutModel,
+    g: NodeId,
+    dir: Direction,
+    step: u32,
+    n: NodeId,
+)
+    requires
+        m.wf(),
+        m.is_group(g),
+        axis_child(m, g, dir_axis(dir).0) is Some,
+    ensures
+        ({
+            let c = axis_child(m, g, dir_axis(dir).0).unwrap();
+            let s = m.nodes[c].parent.unwrap();
+            let i = m.children(s).index_of(c);
+            let j = toward_child(m, c);
+            let m2 = resize_result(m, s, j, toward_delta(m, c, dir, step));
+            let ws = m.weights(s);
+            let ws2 = m2.weights(s);
+            &&& ws2.len() == ws.len()
+            &&& wsum(ws2) == WEIGHT_TOTAL
+            &&& forall|k: int| 0 <= k < ws2.len() ==> #[trigger] ws2[k] >= MIN_WEIGHT
+            &&& forall|k: int| 0 <= k < ws.len() && k != j && k != j + 1 ==> ws2[k] == ws[k]
+            &&& (grows(dir) ==> ws[i] <= ws2[i] <= ws[i] + step)
+            &&& (!grows(dir) ==> ws[i] - step <= ws2[i] <= ws[i])
+            &&& m2.children(s) == m.children(s)
+            &&& m2.nodes[s].kind->axis == m.nodes[s].kind->axis
+            &&& (m.nodes.contains_key(n) && n != s ==> m2.nodes[n] == m.nodes[n])
+            &&& m2 == (LayoutModel { nodes: m2.nodes, ..m })
+        }),
+{
+    let c = axis_child(m, g, dir_axis(dir).0).unwrap();
+    let s = m.nodes[c].parent.unwrap();
+    let j = toward_child(m, c);
+    let ws = m.weights(s);
+    lemma_lt41_resize_toward_takes_nearest_split(m, g, dir);
+    m.lemma_node(s);
+    lemma_wsum_bound(ws, j);
+    lemma_wsum_bound(ws, j + 1);
+    lemma_lt7_resize_keeps_sum(ws, j, toward_delta(m, c, dir, step));
+}
+
+/// LT-41, LT-23: when no ancestor split lies along the direction,
+/// `resize_toward` changes only the size of the dock that holds `g`: by
+/// 2 em in a side dock for a horizontal step and by one line in the bottom
+/// dock for a vertical one, larger for a step right or down and smaller
+/// for a step left or up, and never past the dock's limits. In the centre,
+/// and for a step across a dock's own axis, there is nothing to resize.
+pub proof fn lemma_lt41_resize_toward_dock_step(
+    m: LayoutModel,
+    r: Region,
+    dir: Direction,
+    d: Region,
+)
+    requires
+        m.docks_wf(),
+    ensures
+        match toward_dock(r, dir) {
+            Some(delta) => {
+                let m2 = dock_result(m, r, delta);
+                &&& r !is Centre
+                &&& (r is Bottom <==> dir is Up || dir is Down)
+                &&& delta == (if r is Bottom {
+                    1int
+                } else {
+                    2int
+                }) * (if grows(dir) {
+                    1int
+                } else {
+                    -1int
+                })
+                &&& dock_min(r) <= m2.dock_size[r] <= dock_max(r)
+                &&& (grows(dir) ==> m.dock_size[r] <= m2.dock_size[r] <= m.dock_size[r] + delta)
+                &&& (!grows(dir) ==> m.dock_size[r] + delta <= m2.dock_size[r] <= m.dock_size[r])
+                &&& (d != r ==> m2.dock_size[d] == m.dock_size[d])
+                &&& m2 == (LayoutModel { dock_size: m2.dock_size, ..m })
+            },
+            None => r is Centre || (r is Bottom <==> dir is Left || dir is Right),
+        },
+{
+}
+
+/// LT-42: `toggle_dock` shows a hidden dock and hides a shown or auto-hide
+/// one, and `toggle_dock_auto_hide` sets auto-hide on a dock that is not
+/// auto-hide and shows one that is. Each toggle undoes itself between the
+/// two states it names.
+pub proof fn lemma_lt42_toggle_states(v: Visibility)
+    ensures
+        toggled(v) is Shown <==> v is Hidden,
+        toggled(v) is Hidden <==> v !is Hidden,
+        v !is AutoHide ==> toggled(toggled(v)) == v,
+        auto_hide_toggled(v) is Shown <==> v is AutoHide,
+        auto_hide_toggled(v) is AutoHide <==> v !is AutoHide,
+        v !is Hidden ==> auto_hide_toggled(auto_hide_toggled(v)) == v,
+{
+}
+
+/// LT-42, LT-23: a toggle behaves as `set_dock_visibility`. Dock `d` gets
+/// the toggled visibility, no other dock's visibility changes, and no
+/// size, tree, panel or link changes. Focus moves only out of a dock that
+/// the toggle hides, and then to a group of the centre.
+pub proof fn lemma_lt42_toggle_sets_one_visibility(
+    m: LayoutModel,
+    m2: LayoutModel,
+    d: Region,
+    v: Visibility,
+    other: Region,
+)
+    requires
+        m.wf(),
+        d !is Centre,
+        visibility_set(m, m2, d, v),
+    ensures
+        m2.dock_visibility[d] == v,
+        other != d ==> m2.dock_visibility[other] == m.dock_visibility[other],
+        m2.dock_size == m.dock_size,
+        m2.nodes == m.nodes,
+        m2.roots == m.roots,
+        m2.panels() == m.panels(),
+        m2.links == m.links,
+        v is Hidden && m.region_of(m.focus) == d ==> m2.region_of(m2.focus) is Centre,
+        !(v is Hidden && m.region_of(m.focus) == d) ==> m2.focus == m.focus,
+{
+    if v is Hidden && m.nodes[m.focus].region == d {
+        let q = m2.focus;
+        let pred = pick_pred(m.nodes, Some(Region::Centre), None, false);
+        lemma_first_such(m.mru, pred);
+        if first_such(m.mru, pred) is None {
+            let s = choose|s: Seq<NodeId>| #[trigger]
+                is_reading_order(m, Region::Centre, s) && s.len() > 0 && s[0] == q;
+            assert(s.contains(s[0]));
+        }
+    }
 }
 
 } // verus!

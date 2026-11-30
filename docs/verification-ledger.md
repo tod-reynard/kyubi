@@ -628,3 +628,231 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - `reading_order` sorts by selection, in time quadratic in the
     region's groups, and `focus_move` computes a rectangle for each
     group by walking to the root. Neither has been measured.
+
+### 2026-11-30, Workspace and layout tree (keyboard edits), partly verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  *Keyboard edits*, in `kyubi-core::layout::keyboard`: eight public
+  methods added to the `Layout` of the
+  [earlier entry](#2026-11-29-workspace-and-layout-tree-partly-verified),
+  which this entry continues. They are `previous_group`,
+  `merge_previous`, `focus_previous`, `focus_cycle`,
+  `activate_relative`, `resize_toward`, `toggle_dock` and
+  `toggle_dock_auto_hide`. Attempted: LT-38 to LT-42, and for each new
+  edit LT-1, LT-2, LT-10 and the push rule of LT-36. No existing
+  signature, `ensures` or spec function changed.
+
+  Proved in full, as the section states them:
+  - LT-1 for the eight: the type invariant, WF-1 to WF-17, which Verus
+    checks on each.
+  - LT-2 and LT-10 for the eight: every error branch ensures
+    `final(self)@ == old(self)@`, and a stale ID or a split's ID is
+    answered with `Stale` or `NotTabGroup` (`group_err`).
+    `previous_group` takes `&self`.
+  - The push rule of LT-36: `merge_previous` and the two toggles ensure
+    `pushed`; `focus_previous`, `focus_cycle` and `activate_relative`
+    ensure `replaced`, so they push nothing; `resize_toward` ensures
+    `resized` when it resizes a split, so consecutive steps on one split
+    share an undo entry, and `replaced` when it resizes a dock.
+  - LT-42: `visibility_set` with `toggled` or `auto_hide_toggled` in the
+    `ensures` of the two toggles, the same clause `set_dock_visibility`
+    has; `lemma_lt42_toggle_states`,
+    `lemma_lt42_toggle_sets_one_visibility`.
+
+  Proved with a stated difference from the section:
+  - LT-38. `previous_answer` in the `ensures` of `previous_group`:
+    another tab group of `g`'s region, the first such in `mru`, and when
+    none is there the group before `g`, else after it,
+    *of some sequence that satisfies `is_reading_order`*, as the earlier
+    entry does for LT-6 and LT-21. `previous_err` says `Alone` is
+    returned exactly when `g` is its region's only group.
+    `merge_previous` ensures `merge_post` for a group that satisfies
+    `previous_answer`, so LT-26 holds for it, and `focus_previous`
+    ensures `focused_post` for one.
+    `lemma_lt38_previous_group_is_another_group`,
+    `lemma_lt38_previous_group_is_most_recent`,
+    `lemma_lt38_merge_previous_keeps_panels`,
+    `lemma_lt38_focus_previous_moves_focus_only`.
+  - LT-39. `cycle_answer` in the `ensures` of `focus_cycle`: another
+    group of the focused group's own region (LT-15), the one after or
+    before it, wrapping, again of some sequence that satisfies
+    `is_reading_order`. With one group in the region the whole workspace
+    model is unchanged, and the edit returns `Ok(())`: it is never
+    refused. `lemma_lt39_cycle_stays_in_region`, and
+    `lemma_lt39_cycle_wraps`, which proves that cycling one way and back
+    returns to the same group and that the partner is the group itself
+    exactly when it is alone.
+  - LT-40. `activated` with `relative_tab` in the `ensures` of
+    `activate_relative`: what `activate` ensures for the next or
+    previous tab index, wrapping. So "changes nothing else" holds except
+    for the two rules `activate` already has: when `g` is focused a
+    preview on the newly active panel ends (LT-20), and a zoom on
+    another group is cleared.
+    `lemma_lt40_activate_relative_changes_one_tab` says what stays the
+    same in every case, and that nothing else at all changes when `g` is
+    not focused and no other group is zoomed.
+  - LT-41. `toward_post` and `toward_err` in the `ensures` of
+    `resize_toward`. The split is the nearest ancestor split along the
+    direction's axis: `lemma_lt41_resize_toward_takes_nearest_split`
+    proves it is the first of `g`'s ancestors, going up, that lies along
+    the axis. The section's "toward `dir`" is read as the default keymap
+    words it: a step right or down makes the split's child that holds
+    `g` larger, and a step left or up makes it smaller. The weight moves
+    across the boundary after that child, as `resize` moves it (LT-7),
+    and across the boundary before it when it is the split's last child,
+    so for a last child the boundary moves away from `dir`.
+    `lemma_lt41_resize_toward_grows_or_shrinks` proves the direction of
+    the change, that it is at most `step`, and that the sum and the
+    minimum are kept. In a dock with no such split the size changes by 2
+    em or one line, as `resize_dock` changes it (LT-23), larger for
+    right or down and smaller for left or up, whichever side the dock is
+    on: `lemma_lt41_resize_toward_dock_step`.
+
+  Not proved:
+  - That only one sequence satisfies `is_reading_order`, so that LT-38's
+    fallback and LT-39's cycle name one group. It needs LT-9's
+    disjointness, which the earlier entry lists as not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as the verus-prover
+  in a T3 Code child task (Claude Code harness) in a git worktree. No
+  switch of model. The harness's advisor tool, a reviewer model whose ID
+  the session does not show, was consulted before any code was written
+  and before the end. Its first advice confirmed the shape (each edit
+  decides its target and then runs one existing edit of the arena) and
+  said to settle the direction of `resize_toward` from the shell's
+  action comments before choosing.
+
+- **Size**: 315 exec lines and 813 proof lines (240 spec, 573 proof),
+  ratio 2.6: `keyboard.rs` (310 exec, 240 spec, 313 proof), the twelve
+  lemmas added to `lemmas.rs` (4 exec, 260 proof) and one line of
+  `layout.rs`. The layout as a whole is now 4,170 exec lines and 11,158
+  proof lines (2,320 spec, 8,838 proof). Counted by the definition the
+  first entry of 2026-11-29 gives. The script was written again, as that
+  entry's and the earlier layout entry's were not kept; before it was
+  used it reproduced the figures of all four earlier entries exactly on
+  their modules at the parent commit.
+
+- **Effort**: one agent task, 00:01 to about 01:05 UTC, of which about
+  10 minutes were reading. The eight edits verified on the first run
+  that reached the solver, after one run that stopped on a syntax limit
+  (below), and passed the gate at once. The twelve lemmas and a helper
+  verified on their first run, after one that stopped on a missing
+  import. A scripted trim then tried each of 43 single-line asserts and
+  lemma calls and removed 16, and with them the helper lemma,
+  re-verifying the module after each. No run failed in the solver except
+  the 27 trim runs that showed a hint was needed and the two with
+  planted assertions. The module is now 431 of the crate's 510
+  obligations. The gate run of the whole crate takes 38 s, with 93 s of
+  solver time over 7 threads and 109 million rlimit units; before this
+  entry it took 36 s, 90 s and 107 million. No function has a raised
+  rlimit.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma. No new invariant was needed: every edit runs on
+  the invariant and the private edits of the earlier entry.
+
+- **Unsupported features met**:
+  - **A match arm with both an or-pattern and a guard** is refused
+    ("Verus does not currently support a match arm containing both an
+    or-pattern (|) and a match guard"). The dock branch of
+    `resize_toward` is an `if` chain over `matches!`.
+  - **Clippy's `unnecessary_wraps` reaches public functions here**,
+    because `avoid-breaking-exported-api` is off. `focus_cycle` is never
+    refused but its signature is fixed as a `Result`, so it carries an
+    `#[expect]` that names the contract.
+  - **A focused run of another module can be a cache hit.** The earlier
+    entries found that a run on unchanged sources prints no
+    `verification results` line. The same holds when only the Verus
+    arguments change, such as `--verify-only-module`: the trim script's
+    first check of `lemmas` printed nothing until it touched a source
+    file first.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. It calls no
+  `vstd` exec function that the earlier entry did not.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each `ensures` with its property's text and with the
+    `TabGroup` table of the default keymap;
+  - planted `assert(false)` at the end of each of the 14 new proof
+    functions, in 9 places before a result in the 8 new functions on the
+    arena (`resize_toward` has two), after each of the 8 commits of the
+    public edits, and before the return of `previous_group`: 32 places,
+    on the final code. Verus rejected every one;
+  - ran a scratch program outside the repository, not committed. Its
+    scenarios, built by hand, check the order of `mru` behind
+    `previous_group`, that `focus_previous` twice comes back, the wrap
+    of `focus_cycle` and `activate_relative` both ways, wider and
+    narrower for the first, a middle and the last child of a split, the
+    dock steps and their clamp, the six toggle transitions, and the tab
+    order after `merge_previous`. Then 40 seeds of 2,500 pseudo-random
+    edits each, half of them the earlier edits and half the new ones
+    (50,051 in all), with stale IDs and split IDs mixed in. After every
+    new edit it compared a dump of the workspace through the public
+    reads with what a model written from the section's wording expects;
+    for `resize_toward` the model says "the child that holds the group
+    gains or loses the step", not which boundary moves. No check failed
+    and nothing panicked. Every edit succeeded and failed in each way it
+    can, the dock branch of `resize_toward` ran 494 times, and a toggle
+    hid the focused dock 982 times.
+
+  Places where verification.md leaves a choice, for a reviewer to
+  settle:
+  - `resize_toward`: the reading of "toward `dir`" above. The shell
+    would bind narrower, wider, shorter and taller to `Left`, `Right`,
+    `Up` and `Down`. Under the other reading, in which the boundary
+    always moves toward `dir`, the same keys would widen a split's last
+    child on "narrower" and shrink the right and bottom docks on "wider"
+    and "taller".
+  - `resize_toward` ignores `step` in a dock: the dock step is the
+    section's 2 em or one line. A step of 0, or one that the clamp
+    reduces to nothing, still succeeds, and on a split it starts or
+    continues an undo run as `resize` does.
+  - `focus_cycle` on a region with one group returns `Ok(())` and
+    changes nothing, where `focus_previous` on the same group returns
+    `Alone`. The section says "leaves the layout unchanged" for the
+    first and "fails with `Alone`" for the second.
+  - `activate_relative` on the focused group ends a preview on the newly
+    active panel and, on a group that is not the zoomed one, clears the
+    zoom, as `activate` does.
+  - `previous_group` and `focus_cycle` do not skip collapsed groups.
+  - `merge_previous` inherits `merge`'s start-panel rule: a start panel
+    in either group is closed, not moved.
+  - `toggle_dock` hides an auto-hide dock, and `toggle_dock_auto_hide`
+    sets a hidden dock to auto-hide, which stays undrawn until one of
+    its groups has focus.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: which keys call these edits, and the step the
+  shell passes to `resize_toward` (`RESIZE_STEP`, 500 in
+  ui-and-keyboard.md, is not a constant of the core). The shell decides
+  nothing there beyond naming a direction.
+
+- **Notes**:
+  - The fallback of `previous_group` to reading order is verified but,
+    as far as the agent can tell, cannot be reached through today's
+    public edits: every edit that makes a tab group focuses it, so the
+    focus history lists every live group. That is an inference from
+    reading the edits, not a proved fact, and the scratch run cannot
+    show which branch was taken, because the focus history is not
+    readable through the public API. The fallback becomes reachable when
+    a loader or `undo` installs an arrangement with a shorter history.
+  - `axis_child`, the recursive spec function behind "nearest ancestor
+    split", is `closed` (D31, rule 16); other modules read it through
+    `lemma_axis_child` and `lemma_axis_child_nearest`. The other new
+    spec functions are `open` because `lemmas.rs` unfolds them or
+    because a public `ensures` is stated in them, as in the rest of the
+    module.
+  - The public surface grows by the eight methods only. No type, error
+    variant or constant was added: the edits return `Alone`, `NoSplit`,
+    `NoDock`, `Stale` and `NotTabGroup`.
+  - `previous_group` and `focus_cycle` compute the region's reading
+    order, which is quadratic in its groups, and every edit copies the
+    arena, as the earlier edits do.

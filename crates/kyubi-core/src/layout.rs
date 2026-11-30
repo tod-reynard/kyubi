@@ -12,8 +12,8 @@
 //! The submodules follow the order of D31: `model` holds the spec model and
 //! its well-formedness, `arena` the exec representation and its `View`, `tree`
 //! and `repair` the private edits of the arena, `geometry` the integer
-//! geometry, and `read`, `edit` and `focus` the public methods. `lemmas` holds
-//! the property lemmas that follow from the invariant alone.
+//! geometry, and `read`, `edit`, `focus` and `keyboard` the public methods.
+//! `lemmas` holds the property lemmas that follow from the invariant alone.
 #![expect(
     clippy::semicolon_if_nothing_returned,
     reason = "a `proof` block that ends a unit function is an expression to clippy, and verusfmt puts the semicolon clippy asks for on a line of its own"
@@ -25,6 +25,7 @@ mod arena;
 mod edit;
 mod focus;
 mod geometry;
+mod keyboard;
 mod lemmas;
 mod local;
 mod model;
