@@ -1,0 +1,3 @@
+accept: */*
+user-agent: matrix-rust-sdk
+accept-encoding: gzip

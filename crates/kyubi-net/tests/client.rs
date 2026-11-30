@@ -1,0 +1,144 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! `make_http_client` against permits from the core's egress decision, and
+//! what its client puts on the wire (testing-and-automation.md, layer 12):
+//! a raw loopback TCP listener, not a mock server, reads the request bytes,
+//! so the header order is the one on the wire.
+
+use std::time::Duration;
+
+use kyubi_core::egress::{
+    Destination, EgressPermit, EgressSettings, NetworkPolicy, Route, Stage, Transport,
+};
+use kyubi_net::{ClientError, SDK_DEFAULT_USER_AGENT, make_http_client};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+const SETTINGS: EgressSettings = EgressSettings {
+    third_party_on: false,
+    require_tor: false,
+};
+
+fn permit(policy: NetworkPolicy) -> EgressPermit {
+    kyubi_core::egress::route(
+        policy,
+        Destination::Homeserver,
+        Transport::Tcp,
+        Stage::Account,
+        false,
+        SETTINGS,
+    )
+    .expect("a homeserver request over TCP is allowed")
+}
+
+/// Accepts one connection, reads one request head and answers `200 {}`.
+/// Returns the head as text.
+async fn capture_one(listener: TcpListener) -> String {
+    let (mut socket, _) = listener.accept().await.expect("a connection arrives");
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+        let n = socket
+            .read(&mut chunk)
+            .await
+            .expect("the request is readable");
+        assert!(n > 0, "the client closed before sending a full head");
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    socket
+        .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}")
+        .await
+        .expect("the answer is writable");
+    let end = buf
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .expect("the head ends");
+    String::from_utf8(buf[..end].to_vec()).expect("the head is ASCII")
+}
+
+/// The header lines of a request head, in order, without `host` (its port
+/// changes per run).
+fn header_lines(head: &str) -> Vec<String> {
+    head.lines()
+        .skip(1)
+        .filter(|line| !line.to_ascii_lowercase().starts_with("host:"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A direct client sends exactly the golden header set on a GET, in that
+/// order: the SDK's User-Agent, reqwest's `accept` and `accept-encoding`,
+/// and nothing else (no `accept-language`, `cookie` or `referer`).
+#[tokio::test]
+async fn direct_client_sends_the_golden_get_headers() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("address");
+    let server = tokio::spawn(capture_one(listener));
+    let client = make_http_client(permit(NetworkPolicy::Direct))
+        .expect("a direct client builds")
+        .into_reqwest();
+    let response = client
+        .get(format!("http://{addr}/_matrix/client/versions"))
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .expect("the request succeeds");
+    assert!(response.status().is_success());
+    let head = server.await.expect("the listener task ends");
+    assert!(
+        head.starts_with("GET /_matrix/client/versions HTTP/1.1\r\n"),
+        "an HTTP/1.1 GET on loopback"
+    );
+    let golden = include_str!("golden/direct-get.txt");
+    let expected: Vec<&str> = golden.lines().filter(|l| !l.is_empty()).collect();
+    assert_eq!(header_lines(&head), expected);
+    for banned in ["accept-language", "cookie", "referer", "proxy-"] {
+        assert!(
+            !head.to_ascii_lowercase().contains(banned),
+            "the request carries no {banned} header"
+        );
+    }
+}
+
+/// The pinned User-Agent is the one every direct client sends.
+#[tokio::test]
+async fn direct_client_sends_the_sdk_user_agent() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("address");
+    let server = tokio::spawn(capture_one(listener));
+    let client = make_http_client(permit(NetworkPolicy::Direct)).expect("a direct client builds");
+    assert_eq!(client.route(), Route::Direct);
+    client
+        .into_reqwest()
+        .get(format!("http://{addr}/"))
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .expect("the request succeeds");
+    let head = server.await.expect("the listener task ends");
+    let agent = head
+        .lines()
+        .find_map(|l| l.strip_prefix("user-agent: "))
+        .expect("a user-agent header");
+    assert_eq!(agent, SDK_DEFAULT_USER_AGENT);
+    assert_eq!(agent, "matrix-rust-sdk");
+}
+
+/// The Tor and user-proxy routes build nothing until they are wired, and
+/// nothing falls back to a direct client (D6).
+#[test]
+fn unwired_routes_are_refused() {
+    for policy in [NetworkPolicy::Tor, NetworkPolicy::TorExternal] {
+        let result = make_http_client(permit(policy));
+        assert!(
+            matches!(result, Err(ClientError::RouteNotWired("Tor"))),
+            "a Tor permit is refused, not served directly"
+        );
+    }
+    let result = make_http_client(permit(NetworkPolicy::Proxy));
+    assert!(matches!(
+        result,
+        Err(ClientError::RouteNotWired("user proxy"))
+    ));
+}
