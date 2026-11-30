@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: 2026 The Kyubi contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=1440"/>
+<title>Kyubi — Light mode (kyubi-light)</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap');
+
+  :root {
+    --bg: #EFECE6;
+    --surface: #FAF8F5;
+    --raised: #FFFFFF;
+    --overlay: #FFFFFF;
+    --border: #887C72;
+    --divider: #DCD5CB;
+    --text: #1C1613;
+    --muted: #5E5249;
+    --disabled: #8A7E74;
+    --link: #B83B12;
+    --code-bg: #F0EBE3;
+    --accent: #C74315;
+    --focus: #B83B12;
+    --selection: #F7DFD3;
+    --hover: #EAE3D9;
+    --danger: #C42B23;
+    --warning: #9E5E0A;
+    --success: #1C7A5C;
+    --mention: #FCE6D8;
+    --unread: #C74315;
+    --highlight: #C42B23;
+    --own: #F5EFE8;
+    --acc1: #C74315;
+    --acc2: #18785B;
+    --acc3: #265EA8;
+    --acc1-soft: rgba(199, 67, 21, 0.12);
+    --acc2-soft: rgba(24, 120, 91, 0.12);
+    --acc3-soft: rgba(38, 94, 168, 0.12);
+    --badge-text: #FFFFFF;
+    --hint-bg: #1C1613;
+    --hint-fg: #FCD28B;
+    --code-kw: #B83B12;
+    --code-ty: #9E5E0A;
+    --code-fn: #1C7A5C;
+    --code-op: #5E5249;
+    --sans: 'IBM Plex Sans', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+    --mono: 'IBM Plex Mono', 'Cascadia Code', Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    width: 1440px;
+    height: 900px;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13.5px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .window {
+    width: 1440px;
+    height: 900px;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    border: 1px solid var(--divider);
+  }
+
+  /* --- Title bar --- */
+  .titlebar {
+    height: 36px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--divider);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    flex-shrink: 0;
+  }
+
+  .tb-left, .tb-center, .tb-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .brand-mini {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-family: var(--mono);
+    font-weight: 600;
+    font-size: 12.5px;
+    letter-spacing: 0.01em;
+    color: var(--text);
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--raised);
+    border: 1px solid var(--divider);
+    border-radius: 3px;
+    padding: 2px 7px;
+    line-height: 1.3;
+  }
+
+  .pill-strong {
+    border-color: var(--border);
+    color: var(--text);
+  }
+
+  .quick-bar {
+    width: 340px;
+    height: 24px;
+    background: var(--surface);
+    border: 1px solid var(--divider);
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .kbd {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--text);
+    background: var(--raised);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 0 5px;
+    line-height: 16px;
+    display: inline-block;
+  }
+
+  .acct-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  .acct-tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 3px;
+    letter-spacing: 0.02em;
+    line-height: 14px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .tag-wrk { background: var(--acc1-soft); color: var(--acc1); border: 1px solid var(--acc1); }
+  .tag-tor { background: var(--acc2-soft); color: var(--acc2); border: 1px solid var(--acc2); }
+  .tag-prv { background: var(--acc3-soft); color: var(--acc3); border: 1px solid var(--acc3); }
+
+  .win-ctrls {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-left: 8px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  /* --- Main Workspace --- */
+  .workspace {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+
+  /* --- Left Dock --- */
+  .left-dock {
+    width: 292px;
+    flex-shrink: 0;
+    background: var(--bg);
+    border-right: 1px solid var(--divider);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dock-section {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .dock-spaces {
+    height: 248px;
+    border-bottom: 1px solid var(--divider);
+  }
+
+  .dock-rooms {
+    flex: 1;
+  }
+
+  .panel-bar {
+    height: 32px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--divider);
+    flex-shrink: 0;
+  }
+
+  .panel-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .link-chip {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--muted);
+    background: var(--raised);
+    border: 1px solid var(--divider);
+    border-radius: 3px;
+    padding: 1px 6px;
+    white-space: nowrap;
+  }
+
+  .dock-list {
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow: hidden;
+  }
+
+  .space-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 8px;
+    border-radius: 4px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .space-row.active {
+    background: var(--selection);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  .space-row.sub {
+    padding-left: 24px;
+    font-size: 12.5px;
+  }
+
+  .filter-strip {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--divider);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .filter-input {
+    flex: 1;
+    height: 24px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 0 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+
+  .room-row {
+    position: relative;
+    padding: 7px 8px 7px 11px;
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .room-row::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 5px;
+    bottom: 5px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--row-acct, var(--acc1));
+  }
+
+  .room-row.active {
+    background: var(--selection);
+  }
+
+  .room-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .room-name {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .room-row.unread .room-name {
+    font-weight: 600;
+  }
+
+  .room-preview {
+    font-size: 11.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .badge-unread {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    background: var(--unread);
+    color: var(--badge-text);
+    padding: 0 5px;
+    border-radius: 3px;
+    line-height: 16px;
+  }
+
+  .badge-highlight {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    background: var(--highlight);
+    color: var(--badge-text);
+    padding: 0 5px;
+    border-radius: 3px;
+    line-height: 16px;
+  }
+
+  /* --- Centre Region --- */
+  .centre {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    background: var(--surface);
+  }
+
+  /* Focused Left Centre Group */
+  .group-main {
+    flex: 60;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: 1px solid var(--accent);
+    background: var(--surface);
+  }
+
+  .group-right-split {
+    flex: 40;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-left: 1px solid var(--divider);
+  }
+
+  .group-sub {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--surface);
+  }
+
+  .group-sub + .group-sub {
+    border-top: 1px solid var(--divider);
+  }
+
+  /* Tab Bar */
+  .tabbar {
+    height: 33px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--divider);
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  .tabs {
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+  }
+
+  .tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 11px;
+    font-size: 12.5px;
+    color: var(--muted);
+    border-right: 1px solid var(--divider);
+    background: var(--bg);
+    white-space: nowrap;
+  }
+
+  .tab.active {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+
+  .tab.active-unfocused {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 500;
+    box-shadow: inset 0 2px 0 var(--border);
+  }
+
+  .tab.preview {
+    font-style: italic;
+  }
+
+  .preview-pill {
+    font-style: normal;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    color: var(--muted);
+    border: 1px solid var(--divider);
+    border-radius: 3px;
+    padding: 0 4px;
+  }
+
+  .tabbar-right {
+    display: flex;
+    align-items: center;
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  /* Panel Header */
+  .panel-header {
+    height: 38px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--divider);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface);
+    flex-shrink: 0;
+    gap: 8px;
+  }
+
+  .ph-left, .ph-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .ph-title {
+    font-weight: 600;
+    font-size: 13.5px;
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  .ph-mxid {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .shield-ok {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--success);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 500;
+  }
+
+  /* Timeline */
+  .timeline {
+    flex: 1;
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 10px;
+    overflow: hidden;
+  }
+
+  .timeline.compact {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .date-sep {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .date-sep::before, .date-sep::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--divider);
+  }
+
+  .unread-sep {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  .unread-sep::before, .unread-sep::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--accent);
+    opacity: 0.65;
+  }
+
+  .msg {
+    display: flex;
+    gap: 10px;
+    padding: 6px 8px;
+    border-radius: 4px;
+  }
+
+  .msg.own {
+    background: var(--own);
+  }
+
+  .msg.selected {
+    background: var(--selection);
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+
+  .avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--mono);
+    font-weight: 600;
+    font-size: 12px;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  .avatar.sm {
+    width: 22px;
+    height: 22px;
+    font-size: 10.5px;
+  }
+
+  .msg-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .msg-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .sender {
+    font-weight: 600;
+    font-size: 13px;
+    color: var(--text);
+  }
+
+  .ts {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .msg-text {
+    font-size: 13.5px;
+    color: var(--text);
+    line-height: 1.48;
+  }
+
+  .msg-text.sm {
+    font-size: 12.5px;
+    line-height: 1.42;
+  }
+
+  code.inline {
+    font-family: var(--mono);
+    font-size: 12px;
+    background: var(--code-bg);
+    border: 1px solid var(--divider);
+    border-radius: 3px;
+    padding: 0 4px;
+  }
+
+  pre.code-block {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.5;
+    background: var(--code-bg);
+    border: 1px solid var(--divider);
+    border-left: 2px solid var(--accent);
+    border-radius: 4px;
+    padding: 7px 10px;
+    margin-top: 3px;
+    overflow: hidden;
+  }
+
+  .kw { color: var(--code-kw); font-weight: 500; }
+  .ty { color: var(--code-ty); }
+  .fn { color: var(--code-fn); }
+  .op { color: var(--code-op); }
+
+  .reply-quote {
+    font-size: 12px;
+    color: var(--muted);
+    border-left: 2px solid var(--border);
+    padding-left: 8px;
+    margin-bottom: 2px;
+  }
+
+  .thread-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--link);
+    background: var(--raised);
+    border: 1px solid var(--divider);
+    border-radius: 3px;
+    padding: 2px 7px;
+    width: fit-content;
+    margin-top: 2px;
+  }
+
+  .reactions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+  }
+
+  .rx {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: var(--raised);
+    border: 1px solid var(--divider);
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .rx.mine {
+    border-color: var(--accent);
+    background: var(--acc1-soft);
+  }
+
+  .rx-key {
+    font-size: 9.5px;
+    color: var(--muted);
+  }
+
+  .selected-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--muted);
+    padding-top: 4px;
+    margin-top: 2px;
+    border-top: 1px solid var(--divider);
+  }
+
+  .keyshare-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--warning);
+    background: var(--raised);
+    border: 1px solid var(--divider);
+    border-radius: 3px;
+    padding: 2px 7px;
+    width: fit-content;
+    margin-top: 2px;
+  }
+
+  /* Composer */
+  .composer {
+    margin: 0 14px 12px;
+    background: var(--raised);
+    border: 1px solid var(--border);
+    border-top: 2px solid var(--comp-acct, var(--acc1));
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+
+  .composer.compact {
+    margin: 0 10px 10px;
+  }
+
+  .comp-guard {
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--divider);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--muted);
+    background: var(--surface);
+  }
+
+  .comp-guard strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .comp-reply {
+    padding: 4px 10px;
+    border-bottom: 1px solid var(--divider);
+    font-size: 11.5px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--bg);
+  }
+
+  .comp-input {
+    padding: 9px 10px;
+    font-size: 13.5px;
+    color: var(--text);
+    min-height: 44px;
+  }
+
+  .comp-input.compact {
+    padding: 7px 10px;
+    font-size: 12.5px;
+    min-height: 34px;
+    color: var(--muted);
+  }
+
+  .mention-pill {
+    background: var(--mention);
+    color: var(--link);
+    font-weight: 600;
+    padding: 0 5px;
+    border-radius: 3px;
+    border: 1px solid var(--accent);
+  }
+
+  .caret {
+    display: inline-block;
+    width: 2px;
+    height: 15px;
+    background: var(--focus);
+    vertical-align: -2px;
+    margin-left: 1px;
+  }
+
+  .comp-foot {
+    padding: 4px 10px;
+    border-top: 1px solid var(--divider);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+
+  /* Status Bar */
+  .statusbar {
+    height: 26px;
+    background: var(--bg);
+    border-top: 1px solid var(--divider);
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+
+  .sb-left, .sb-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .ctx-badge {
+    color: var(--badge-text);
+    background: var(--accent);
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 3px;
+    font-size: 10.5px;
+  }
+</style>
+</head>
+<body>
+<div class="window">
+  <!-- Custom GPUI Title Bar -->
+  <header class="titlebar">
+    <div class="tb-left">
+      <div class="brand-mini">
+        <img src="data:image/png;base64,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" width="18" height="18" style="border-radius:4px;display:block" alt="kyubi"/>
+        <span>kyubi</span>
+      </div>
+      <span class="pill">profile: daily</span>
+      <span class="pill">preset: classic</span>
+    </div>
+
+    <div class="tb-center">
+      <div class="quick-bar">
+        <span>Jump to room or run action…</span>
+        <span><span class="kbd">ctrl-k</span> <span class="kbd">:</span></span>
+      </div>
+    </div>
+
+    <div class="tb-right">
+      <span class="acct-tag tag-wrk"><span class="acct-dot" style="background:var(--acc1)"></span>WRK</span>
+      <span class="acct-tag tag-tor"><span class="acct-dot" style="background:var(--acc2)"></span>TOR · 2 circuits</span>
+      <span class="acct-tag tag-prv"><span class="acct-dot" style="background:var(--acc3)"></span>PRV</span>
+      <div class="win-ctrls">
+        <span>─</span><span>□</span><span>×</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="workspace">
+    <!-- Left Dock (28 em) -->
+    <aside class="left-dock">
+      <!-- Spaces panel (filter driver) -->
+      <section class="dock-section dock-spaces">
+        <div class="panel-bar">
+          <div class="panel-title">Spaces</div>
+          <span class="link-chip">→ Rooms</span>
+        </div>
+        <div class="dock-list">
+          <div class="space-row">
+            <span>All spaces</span>
+            <span class="ts">28</span>
+          </div>
+          <div class="space-row active">
+            <span>▾ Matrix Core</span>
+            <span class="acct-tag tag-wrk">WRK</span>
+          </div>
+          <div class="space-row sub">
+            <span>Rust &amp; Verus</span>
+            <span class="ts">6</span>
+          </div>
+          <div class="space-row sub">
+            <span>GPUI</span>
+            <span class="badge-unread">4</span>
+          </div>
+          <div class="space-row">
+            <span>▸ Field Notes</span>
+            <span class="acct-tag tag-tor">TOR</span>
+          </div>
+          <div class="space-row">
+            <span>▸ Personal</span>
+            <span class="acct-tag tag-prv">PRV</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Rooms panel (filter-driven, merged multi-account inbox) -->
+      <section class="dock-section dock-rooms">
+        <div class="panel-bar">
+          <div class="panel-title">Rooms</div>
+          <span class="link-chip">→ group 1</span>
+        </div>
+        <div class="filter-strip">
+          <div class="filter-input">
+            <span>filtered: Matrix Core</span>
+            <span class="kbd">/</span>
+          </div>
+          <span class="kbd" title="Cycle account filter">a</span>
+        </div>
+        <div class="dock-list">
+          <div class="room-row active" style="--row-acct: var(--acc1)">
+            <div class="room-top">
+              <div class="room-name">#rust-verus</div>
+              <span class="acct-tag tag-wrk">WRK</span>
+            </div>
+            <div class="room-preview">Kai: repair_links_after_merge rewrites…</div>
+          </div>
+
+          <div class="room-row unread" style="--row-acct: var(--acc1)">
+            <div class="room-top">
+              <div class="room-name">#gpui-dev</div>
+              <div style="display:flex;align-items:center;gap:5px">
+                <span class="acct-tag tag-wrk">WRK</span>
+                <span class="badge-unread">4</span>
+              </div>
+            </div>
+            <div class="room-preview">ListState::splice_focusable keeps row…</div>
+          </div>
+
+          <div class="room-row unread" style="--row-acct: var(--acc2)">
+            <div class="room-top">
+              <div class="room-name">Sora</div>
+              <div style="display:flex;align-items:center;gap:5px">
+                <span class="acct-tag tag-tor">TOR</span>
+                <span class="badge-highlight">1</span>
+              </div>
+            </div>
+            <div class="room-preview">Onion relay checked out clean on harness</div>
+          </div>
+
+          <div class="room-row" style="--row-acct: var(--acc1)">
+            <div class="room-top">
+              <div class="room-name">#kyubi-design</div>
+              <div style="display:flex;align-items:center;gap:4px">
+                <span class="acct-tag tag-wrk">WRK</span>
+                <span class="acct-tag tag-prv">PRV</span>
+              </div>
+            </div>
+            <div class="room-preview">Contrast validator passed all 4 themes</div>
+          </div>
+
+          <div class="room-row unread" style="--row-acct: var(--acc3)">
+            <div class="room-top">
+              <div class="room-name">#matrix-spec</div>
+              <div style="display:flex;align-items:center;gap:5px">
+                <span class="acct-tag tag-prv">PRV</span>
+                <span class="badge-unread">2</span>
+              </div>
+            </div>
+            <div class="room-preview">MSC4186 sliding sync room list diff</div>
+          </div>
+
+          <div class="room-row" style="--row-acct: var(--acc2)">
+            <div class="room-top">
+              <div class="room-name">Nori</div>
+              <span class="acct-tag tag-tor">TOR</span>
+            </div>
+            <div class="room-preview">Local Megolm key export verified</div>
+          </div>
+
+          <div class="room-row" style="--row-acct: var(--acc2)">
+            <div class="room-top">
+              <div class="room-name">#arti-ops</div>
+              <span class="acct-tag tag-tor">TOR</span>
+            </div>
+            <div class="room-preview">Guard rotation bootstrap window 120 s</div>
+          </div>
+
+          <div class="room-row" style="--row-acct: var(--acc3)">
+            <div class="room-top">
+              <div class="room-name">#general</div>
+              <span class="acct-tag tag-prv">PRV</span>
+            </div>
+            <div class="room-preview">Trail photos stripped of EXIF before send</div>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Centre Region (Free Tiling Split) -->
+    <main class="centre">
+      <!-- Group 1: FOCUSED Timeline Panel (Account: Work [WRK]) -->
+      <section class="group-main">
+        <div class="tabbar">
+          <div class="tabs">
+            <div class="tab active">
+              <span class="acct-dot" style="background:var(--acc1)"></span>
+              <span>#rust-verus</span>
+              <span class="acct-tag tag-wrk">WRK</span>
+            </div>
+            <div class="tab">
+              <span class="acct-dot" style="background:var(--acc1)"></span>
+              <span>#gpui-dev</span>
+              <span class="badge-unread">4</span>
+            </div>
+            <div class="tab preview">
+              <span class="acct-dot" style="background:var(--acc2)"></span>
+              <span>Sora</span>
+              <span class="preview-pill">preview</span>
+            </div>
+          </div>
+          <div class="tabbar-right">
+            <span class="link-chip">← Rooms</span>
+          </div>
+        </div>
+
+        <div class="panel-header">
+          <div class="ph-left">
+            <span class="ph-title">#rust-verus</span>
+            <span class="acct-tag tag-wrk">Work · WRK</span>
+            <span class="ph-mxid">@kai:work.example</span>
+          </div>
+          <div class="ph-right">
+            <span class="shield-ok">● E2EE verified</span>
+            <span class="link-chip">threads: beside</span>
+          </div>
+        </div>
+
+        <div class="timeline">
+          <div class="date-sep">Today · 2026-11-30</div>
+
+          <div class="msg">
+            <div class="avatar" style="background:var(--acc1-soft);color:var(--acc1);border:1px solid var(--acc1)">M</div>
+            <div class="msg-body">
+              <div class="msg-meta">
+                <span class="sender">Mara</span>
+                <span class="ts">09:14</span>
+              </div>
+              <div class="msg-text">
+                Pushed the arena proof for <code class="inline">split</code> and <code class="inline">close</code> in <code class="inline">kyubi-core::layout</code>. Every region stays disjoint, and closing a thread place clears its link instead of pointing back at the parent timeline.
+              </div>
+              <pre class="code-block"><span class="kw">pub fn</span> <span class="fn">close_panel</span>(<span class="op">&amp;mut</span> self, target: <span class="ty">PanelId</span>) <span class="op">-&gt;</span> <span class="ty">Result</span>&lt;(), <span class="ty">LayoutError</span>&gt;
+    <span class="kw">ensures</span>
+        self.<span class="fn">well_formed</span>(),
+        <span class="kw">forall</span>|p| self.<span class="fn">has_panel</span>(p) &lt;==&gt; <span class="kw">old</span>(self).<span class="fn">has_panel</span>(p) &amp;&amp; p != target,</pre>
+            </div>
+          </div>
+
+          <div class="msg">
+            <div class="avatar" style="background:var(--acc3-soft);color:var(--acc3);border:1px solid var(--acc3)">R</div>
+            <div class="msg-body">
+              <div class="msg-meta">
+                <span class="sender">Ren</span>
+                <span class="ts">09:18</span>
+              </div>
+              <div class="msg-text">
+                Verified cleanly with <code class="inline">just verify</code> in 41 s, zero additions to <code class="inline">trusted.rs</code>. Started a thread on basis-point weight normalization after <code class="inline">merge</code>.
+              </div>
+              <div class="thread-pill">↪ 3 replies · last 09:24 · press t</div>
+            </div>
+          </div>
+
+          <!-- SELECTED EVENT with crisp 2px focus_ring -->
+          <div class="msg selected">
+            <div class="avatar" style="background:var(--acc1-soft);color:var(--acc1);border:1px solid var(--acc1)">M</div>
+            <div class="msg-body">
+              <div class="msg-meta">
+                <span class="sender">Mara</span>
+                <span class="ts">09:22:14</span>
+              </div>
+              <div class="reply-quote">Ren: Started a thread on basis-point weight normalization after merge.</div>
+              <div class="msg-text">
+                Does WF-14 still hold after <code class="inline">merge</code> when the emptied tab group was a navigation panel's explicit target? The repair rule should follow the panels to the destination group unless that creates a self-target.
+              </div>
+              <div class="reactions">
+                <span class="rx mine">✓ 2 <span class="rx-key">[1]</span></span>
+                <span class="rx">🦊 1 <span class="rx-key">[2]</span></span>
+              </div>
+              <div class="selected-bar">
+                <span>Verified sender · Megolm v1</span>
+                <span><span class="kbd">r</span> reply  <span class="kbd">t</span> thread  <span class="kbd">+</span> react  <span class="kbd">y</span> copy</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="unread-sep">New messages</div>
+
+          <div class="msg own">
+            <div class="avatar" style="background:var(--raised);color:var(--text);border:1px solid var(--border)">K</div>
+            <div class="msg-body">
+              <div class="msg-meta">
+                <span class="sender">Kai</span>
+                <span class="ts">09:26</span>
+                <span class="ts" style="color:var(--success)">sent</span>
+              </div>
+              <div class="msg-text">
+                Yes — <code class="inline">repair_links_after_merge</code> rewrites every <code class="inline">Link::Target &#123; to: src &#125;</code> to <code class="inline">dst</code>, then runs the self-target check so no navigation panel ever targets its own group.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Composer with unmistakable Account Guard -->
+        <div class="composer" style="--comp-acct: var(--acc1)">
+          <div class="comp-guard">
+            <div>Sending as <strong>Work</strong> <span class="acct-tag tag-wrk">WRK</span> <span class="ph-mxid">@kai:work.example · direct · E2EE</span></div>
+            <span><span class="kbd">ctrl-shift-a</span> switch account</span>
+          </div>
+          <div class="comp-reply">
+            <span>Replying to Mara — "Does WF-14 still hold after merge…"</span>
+            <span class="kbd">esc</span>
+          </div>
+          <div class="comp-input">
+            Added the self-target guard lemma for <span class="mention-pill">@mara</span> — pushing once <code class="inline">just erasure</code> clears.<span class="caret"></span>
+          </div>
+          <div class="comp-foot">
+            <span>Markdown on · private receipts</span>
+            <span><span class="kbd">enter</span> send  <span class="kbd">shift-enter</span> newline  <span class="kbd">ctrl-u</span> attach  <span class="kbd">esc</span> timeline</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Vertical Split (Thread beside timeline + Second Live Account over Tor) -->
+      <div class="group-right-split">
+        <!-- Top Right: Thread Panel (linked thread place of #rust-verus) -->
+        <section class="group-sub">
+          <div class="tabbar">
+            <div class="tabs">
+              <div class="tab active-unfocused">
+                <span class="acct-dot" style="background:var(--acc1)"></span>
+                <span>Thread · WF-14</span>
+                <span class="acct-tag tag-wrk">WRK</span>
+              </div>
+            </div>
+            <div class="tabbar-right">
+              <span class="link-chip">← #rust-verus</span>
+            </div>
+          </div>
+
+          <div class="panel-header">
+            <div class="ph-left">
+              <span class="ph-title">Thread</span>
+              <span class="ph-mxid">in #rust-verus</span>
+            </div>
+            <div class="ph-right">
+              <span class="kbd">shift-p</span>
+              <span class="kbd">q</span>
+            </div>
+          </div>
+
+          <div class="timeline compact">
+            <div class="reply-quote" style="background:var(--bg);padding:6px 8px;border-radius:3px;border-left:2px solid var(--acc1)">
+              <strong style="color:var(--text)">Ren</strong> · 09:18 — Weight normalization after merge when three children drop to two.
+            </div>
+            <div class="msg own" style="padding:5px 7px">
+              <div class="avatar sm" style="background:var(--raised);color:var(--text);border:1px solid var(--border)">K</div>
+              <div class="msg-body">
+                <div class="msg-meta"><span class="sender" style="font-size:12.5px">Kai</span><span class="ts">09:21</span></div>
+                <div class="msg-text sm">Weights stay basis points summing to <code class="inline">10_000</code>; any rounding remainder goes to the nearest surviving sibling.</div>
+              </div>
+            </div>
+            <div class="msg" style="padding:5px 7px">
+              <div class="avatar sm" style="background:var(--acc3-soft);color:var(--acc3);border:1px solid var(--acc3)">R</div>
+              <div class="msg-body">
+                <div class="msg-meta"><span class="sender" style="font-size:12.5px">Ren</span><span class="ts">09:24</span></div>
+                <div class="msg-text sm">Matches LT-6. I will add a random edit sequence property test in <code class="inline">kyubi-ui</code> next.</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="composer compact" style="--comp-acct: var(--acc1)">
+            <div class="comp-guard" style="padding:4px 9px">
+              <span>Reply as <strong>Work</strong> <span class="acct-tag tag-wrk">WRK</span></span>
+              <span class="ts">E2EE</span>
+            </div>
+            <div class="comp-input compact">Reply in thread…</div>
+          </div>
+        </section>
+
+        <!-- Bottom Right: SECOND LIVE ACCOUNT (Anon [TOR], Tor-isolated) -->
+        <section class="group-sub">
+          <div class="tabbar">
+            <div class="tabs">
+              <div class="tab active-unfocused">
+                <span class="acct-dot" style="background:var(--acc2)"></span>
+                <span>Sora</span>
+                <span class="acct-tag tag-tor">TOR</span>
+              </div>
+            </div>
+            <div class="tabbar-right">
+              <span class="shield-ok" style="font-size:10.5px">● tor isolated</span>
+            </div>
+          </div>
+
+          <div class="panel-header">
+            <div class="ph-left">
+              <span class="ph-title">Sora</span>
+              <span class="acct-tag tag-tor">Anon · TOR</span>
+              <span class="ph-mxid">@fox:onion.example</span>
+            </div>
+            <div class="ph-right">
+              <span class="shield-ok">● E2EE</span>
+            </div>
+          </div>
+
+          <div class="timeline compact">
+            <div class="msg" style="padding:5px 7px">
+              <div class="avatar sm" style="background:var(--acc2-soft);color:var(--acc2);border:1px solid var(--acc2)">S</div>
+              <div class="msg-body">
+                <div class="msg-meta"><span class="sender" style="font-size:12.5px">Sora</span><span class="ts">08:55</span></div>
+                <div class="msg-text sm">Tested the <code class="inline">.onion</code> homeserver login through <code class="inline">kyubi-tor</code>. Zero direct sockets on the leak harness.</div>
+              </div>
+            </div>
+            <div class="msg" style="padding:5px 7px">
+              <div class="avatar sm" style="background:var(--acc2-soft);color:var(--acc2);border:1px solid var(--acc2)">S</div>
+              <div class="msg-body">
+                <div class="msg-meta"><span class="sender" style="font-size:12.5px">Sora</span><span class="ts">09:19</span></div>
+                <div class="msg-text sm">Confirmed yesterday's room history decrypted once the local key export completed.</div>
+                <div class="keyshare-note">Decrypted via local key share (from WRK)</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="composer compact" style="--comp-acct: var(--acc2)">
+            <div class="comp-guard" style="padding:4px 9px">
+              <span>Sending as <strong>Anon</strong> <span class="acct-tag tag-tor">TOR</span></span>
+              <span class="ts" style="color:var(--success)">socks5h · no direct</span>
+            </div>
+            <div class="comp-input compact">Message Sora as Anon [TOR]…</div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Bottom Status Bar -->
+  <footer class="statusbar">
+    <div class="sb-left">
+      <span class="ctx-badge">TimelineEvent</span>
+      <span><span class="kbd">space</span> menu</span>
+      <span><span class="kbd">f</span> hints</span>
+      <span><span class="kbd">ctrl-w</span> window</span>
+      <span><span class="kbd">g u</span> unread</span>
+    </div>
+    <div class="sb-right">
+      <span>theme: kyubi-light</span>
+      <span>receipts: focused only</span>
+      <span>3 accounts live</span>
+    </div>
+  </footer>
+</div>
+</body>
+</html>

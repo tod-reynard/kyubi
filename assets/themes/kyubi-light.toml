@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Kyubi built-in light theme ("Kitsune & Iron" — light mode).
+# Tokens follow docs/ui-and-keyboard.md#theme-files-and-tokens.
+# Verified against WCAG 2.2 SC 1.4.3 (>= 4.5:1 text) and SC 1.4.11 (>= 3.0:1 UI).
+
+name = "kyubi-light"
+display_name = "Kyubi Light"
+mode = "light"
+
+[surfaces]
+background = "#EFECE6"      # Mineral ash washi: docks, outer frame, title bar
+surface = "#FAF8F5"         # Unbleached washi paper: primary panel canvas
+surface_raised = "#FFFFFF"  # Crisp paper: active tabs, composer field, chips
+overlay = "#FFFFFF"         # Floating surfaces: palette, which-key, dialogs
+border = "#887C72"          # Weathered iron outline (3.83:1 on surface, 3.44:1 on bg)
+divider = "#DCD5CB"         # Structural hairlines between panels and events
+
+[text]
+text = "#1C1613"            # Sumi iron ink: primary reading text (16.88:1 on surface)
+text_muted = "#5E5249"      # Bark ash: metadata, timestamps (7.13:1 on surface)
+text_disabled = "#8A7E74"   # Inactive labels and unavailable actions
+link = "#B83B12"            # Deep iron-rust: links and mentions (5.39:1 on surface)
+code_background = "#F0EBE3" # Warm mineral stone well for inline and block code
+
+[state]
+accent = "#C74315"          # Oxidized rust: focused group frame, primary accents (4.67:1)
+focus_ring = "#B83B12"      # Burnt kitsune rust: 2 px keyboard focus ring (5.39:1)
+selection = "#F7DFD3"       # Pale russet wash: selected row or text highlight
+hover = "#EAE3D9"           # Subtle mineral tint on pointer hover
+danger = "#C42B23"          # Deep cinnabar: destructive actions and errors (5.33:1)
+warning = "#9E5E0A"         # Burnished ochre: caution and unverified states (4.88:1)
+success = "#1C7A5C"         # Deep copper patina: verified E2EE and connected states (4.97:1)
+
+[matrix]
+mention_highlight = "#FCE6D8" # Warm russet wash for @mentions
+unread_badge = "#C74315"      # Unread counter pill (4.67:1)
+highlight_badge = "#C42B23"   # Mention / highlight counter pill (5.33:1)
+own_message = "#F5EFE8"       # Subtle distinction for own timeline rows
+spoiler = "#DDD5CA"           # Masked spoiler block fill
+shield_warning = "#9E5E0A"    # Unverified device or history-share notice (4.88:1)
+shield_error = "#C42B23"      # Decryption failure or identity mismatch (5.33:1)
+
+[accounts]
+account_1 = "#C74315"       # Oxidized rust (4.67:1)
+account_2 = "#18785B"       # Copper patina (5.11:1)
+account_3 = "#265EA8"       # Iron indigo (6.10:1)
+account_4 = "#9A5E08"       # Burnished ochre (4.98:1)
+account_5 = "#8439A3"       # Deep wisteria (6.40:1)
+account_6 = "#B5315A"       # Deep camellia (5.58:1)
+account_7 = "#4B751C"       # Cedar moss (5.13:1)
+account_8 = "#16728C"       # Deep river (5.19:1)
+
+[hints]
+hint_label_background = "#1C1613" # Sumi iron ink hint badge
+hint_label_text = "#FCD28B"       # Bright ochre gold text (12.55:1)
