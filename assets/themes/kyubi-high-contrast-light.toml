@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Kyubi built-in high-contrast light theme.
+# Meets WCAG 2.2 AAA (>= 7.0:1 text) and >= 4.5:1 on borders, focus rings and markers.
+
+name = "kyubi-high-contrast-light"
+display_name = "Kyubi High Contrast Light"
+mode = "light"
+high_contrast = true
+
+[surfaces]
+background = "#F2EFEA"
+surface = "#FFFFFF"
+surface_raised = "#FFFFFF"
+overlay = "#FFFFFF"
+border = "#574D46"
+divider = "#8F8278"
+
+[text]
+text = "#0D0A08"
+text_muted = "#3B322C"
+text_disabled = "#61564E"
+link = "#8F2606"
+code_background = "#EDE7DF"
+
+[state]
+accent = "#9E2E08"
+focus_ring = "#8F2606"
+selection = "#F5D2BE"
+hover = "#E6DDD2"
+danger = "#9C1914"
+warning = "#784400"
+success = "#0E5C43"
+
+[matrix]
+mention_highlight = "#FADAC8"
+unread_badge = "#9E2E08"
+highlight_badge = "#9C1914"
+own_message = "#F3ECE3"
+spoiler = "#C4B9AC"
+shield_warning = "#784400"
+shield_error = "#9C1914"
+
+[accounts]
+account_1 = "#9E2E08"
+account_2 = "#0E5C43"
+account_3 = "#1A4785"
+account_4 = "#784400"
+account_5 = "#662282"
+account_6 = "#8F1D42"
+account_7 = "#36590E"
+account_8 = "#0C576E"
+
+[hints]
+hint_label_background = "#0D0A08"
+hint_label_text = "#FFD27D"

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Kyubi contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Kyubi monochrome mark">
+  <!-- Minimal circular nine-tail swirl ring + sleek fox silhouette for 16px-64px tray/titlebar -->
+  <g fill="currentColor">
+    <!-- Outer segmented kamon swirl ring (3 sweeping crescent arcs evoking the coiled tails) -->
+    <path d="M32 4C46.5 4 58.4 15 59.8 29.1C56.1 21.8 49.4 16.4 41.3 14.5C38.4 13.8 35.3 13.6 32.2 13.9C27.2 14.4 22.8 11.4 21.8 6.8C25 5 28.4 4 32 4Z"/>
+    <path d="M56.2 46C49 58.6 33.4 63.4 20.5 57.5C28.7 57.9 36.8 54.7 42.5 48.6C44.5 46.5 46.1 44 47.2 41.2C49.1 36.6 53.9 34.4 58.4 35.8C58.3 39.4 57.6 42.9 56.2 46Z"/>
+    <path d="M7.8 46C0.6 33.4 4.2 17.5 15.8 9.2C11.4 16.1 10.1 24.7 12.6 32.7C13.5 35.5 14.9 38.1 16.7 40.4C19.8 44.3 19.3 49.6 15.8 52.8C12.6 50.9 9.8 48.6 7.8 46Z"/>
+    <!-- Sleek side-three-quarter fox head silhouette centered in the swirl -->
+    <path fill-rule="evenodd" d="M23.5 20.5L29.6 25.4C31.8 24.7 34.2 24.7 36.4 25.4L42.5 20.5L40.6 31.2L44.2 35.4L34.2 43.2C32.9 44.2 31.1 44.2 29.8 43.2L19.8 35.4L23.4 31.2L23.5 20.5ZM26.4 32.8L30.8 34.6L28.6 36.6L25.4 34.4L26.4 32.8ZM37.6 32.8L33.2 34.6L35.4 36.6L38.6 34.4L37.6 32.8Z"/>
+  </g>
+</svg>
