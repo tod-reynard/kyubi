@@ -1,0 +1,217 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The which-key overlay ([ui-and-keyboard.md](../../docs/ui-and-keyboard.md#which-key-overlay)).
+//! While a multi-stroke sequence is pending, the view converts GPUI's pending
+//! keystrokes and candidate bindings to integers and asks
+//! `kyubi_core::keys::which_key` what to show (KT-1 to KT-3). The delay timer
+//! only waits (EX-4); when it fires the core is asked again with the elapsed
+//! time. The overlay never takes focus.
+
+use std::time::{Duration, Instant};
+
+use gpui::{
+    Context, IntoElement, KeyBinding, ParentElement, Render, Role, SharedString, Styled,
+    Subscription, Task, Window, div, prelude::*, px,
+};
+use kyubi_core::keys::{EntryLabel, KeyGroup, PendingBinding, WhichKeyEntry};
+
+use crate::theme::Tokens;
+
+/// The overlay's show delay, `keyboard.which_key_delay`'s proposed default.
+const DELAY_MS: u32 = 300;
+
+/// The key-group registry: which-key's names for prefixes.
+const GROUPS: &[(&str, &str)] = &[
+    ("space", "Leader"),
+    ("space d", "Docks"),
+    ("space d a", "Auto-hide"),
+    ("space m", "Move to"),
+    ("space l", "Links"),
+    ("space w", "Layouts and windows"),
+    ("space o", "Open"),
+    ("ctrl-w", "Window"),
+    ("g", "Go"),
+];
+
+/// One row the overlay draws.
+struct Row {
+    key: SharedString,
+    label: SharedString,
+}
+
+/// The overlay's state.
+pub struct WhichKey {
+    rows: Option<Vec<Row>>,
+    started: Option<Instant>,
+    timer: Option<Task<()>>,
+    _subscription: Subscription,
+}
+
+impl WhichKey {
+    /// Starts observing the window's pending input.
+    pub fn new(window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
+        let subscription = cx.observe_pending_input(window, |this: &mut Self, window, cx| {
+            if window.pending_input_keystrokes().is_some() {
+                if this.started.is_none() {
+                    this.started = Some(Instant::now());
+                    // EX-4: the timer waits; the core decides when it fires.
+                    let entity = cx.entity().downgrade();
+                    this.timer = Some(window.spawn(cx, async move |cx| {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(u64::from(DELAY_MS)))
+                            .await;
+                        let _updated = cx.update(|window, cx| {
+                            if let Some(entity) = entity.upgrade() {
+                                entity.update(cx, |this, cx| this.refresh(window, cx));
+                            }
+                        });
+                    }));
+                }
+            } else {
+                this.started = None;
+                this.timer = None;
+            }
+            this.refresh(window, cx);
+        });
+        Self {
+            rows: None,
+            started: None,
+            timer: None,
+            _subscription: subscription,
+        }
+    }
+
+    fn refresh(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(pending) = window
+            .pending_input_keystrokes()
+            .map(<[gpui::Keystroke]>::to_vec)
+        else {
+            self.rows = None;
+            cx.notify();
+            return;
+        };
+        let os = cx.platform_info().os;
+        let pending_text: Vec<String> = pending.iter().map(|k| k.unparse(os)).collect();
+        let candidates: Vec<KeyBinding> = window.possible_bindings_for_input(&pending);
+
+        // Conversion: keystrokes and actions become integers. Keystroke IDs
+        // are assigned in sorted text order, so the core's order by ID is the
+        // order by keystroke (KT-3).
+        let binding_keys: Vec<Vec<String>> = candidates
+            .iter()
+            .map(|b| {
+                b.keystrokes()
+                    .iter()
+                    .map(|k| k.inner().unparse(os))
+                    .collect()
+            })
+            .collect();
+        let mut keys: Vec<String> = pending_text.clone();
+        keys.extend(binding_keys.iter().flatten().cloned());
+        keys.extend(
+            GROUPS
+                .iter()
+                .flat_map(|(prefix, _)| prefix.split(' ').map(str::to_owned)),
+        );
+        keys.sort();
+        keys.dedup();
+        let id = |k: &str| {
+            u32::try_from(keys.binary_search_by(|x| x.as_str().cmp(k)).unwrap_or(0)).unwrap_or(0)
+        };
+        let action_names: Vec<&'static str> =
+            candidates.iter().map(|b| b.action().name()).collect();
+        let bindings: Vec<PendingBinding> = binding_keys
+            .iter()
+            .zip(0u32..)
+            .map(|(ks, action)| PendingBinding {
+                keys: ks.iter().map(|k| id(k)).collect(),
+                action,
+            })
+            .collect();
+        let groups: Vec<KeyGroup> = GROUPS
+            .iter()
+            .zip(0u32..)
+            .map(|((prefix, _), name)| KeyGroup {
+                prefix: prefix.split(' ').map(id).collect(),
+                name,
+            })
+            .collect();
+        let pending_ids: Vec<u32> = pending_text.iter().map(|k| id(k)).collect();
+        let elapsed = self.started.map_or(0, |s| {
+            u32::try_from(s.elapsed().as_millis()).unwrap_or(u32::MAX)
+        });
+
+        // Decision.
+        let entries: Option<Vec<WhichKeyEntry>> =
+            kyubi_core::keys::which_key(&pending_ids, &bindings, &groups, elapsed, DELAY_MS);
+
+        let docs = cx.action_documentation().clone();
+        self.rows = entries.map(|entries| {
+            entries
+                .into_iter()
+                .map(|e| {
+                    let key = keys.get(e.next as usize).cloned().unwrap_or_default();
+                    let label = match e.label {
+                        EntryLabel::Action(a) => {
+                            action_names.get(a as usize).map_or_default(|name| {
+                                docs.get(name)
+                                    .and_then(|d| d.lines().next())
+                                    .unwrap_or(name)
+                                    .to_owned()
+                            })
+                        }
+                        EntryLabel::Group(g) => GROUPS
+                            .get(g as usize)
+                            .map_or_default(|(_, n)| (*n).to_owned()),
+                        EntryLabel::Unnamed => format!("+{} bindings", e.bindings),
+                    };
+                    Row {
+                        key: key.into(),
+                        label: label.into(),
+                    }
+                })
+                .collect()
+        });
+        if self.rows.is_some() {
+            // Keep GPUI's fixed 1 s timeout from cancelling the sequence while
+            // the overlay is open.
+            let _paused = window.set_pending_input_timeout_paused(&cx.entity(), true, cx);
+        }
+        cx.notify();
+    }
+}
+
+impl Render for WhichKey {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let Some(rows) = &self.rows else {
+            return div().into_any_element();
+        };
+        let t = Tokens::for_mode(crate::current_mode(window, cx));
+        div()
+            .id("which-key")
+            .role(Role::Tooltip)
+            .aria_label("Pending keys")
+            .absolute()
+            .bottom(px(28.))
+            .right(px(12.))
+            .flex()
+            .flex_col()
+            .p_2()
+            .gap_0p5()
+            .bg(t.overlay)
+            .border_1()
+            .border_color(t.border)
+            .rounded_md()
+            .shadow_md()
+            .children(rows.iter().map(|r| {
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_3()
+                    .child(div().w(px(90.)).text_color(t.accent).child(r.key.clone()))
+                    .child(div().text_color(t.fg).child(r.label.clone()))
+            }))
+            .into_any_element()
+    }
+}

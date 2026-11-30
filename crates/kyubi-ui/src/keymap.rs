@@ -1,0 +1,161 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The default keymap, the vim-like preset (D28), from the tables in
+//! [ui-and-keyboard.md](../../docs/ui-and-keyboard.md#default-keymap).
+//! Bindings whose first keystroke is a bare printable key carry `!Input`,
+//! and every `ctrl-w` sequence is bound `TabGroup && !Input`. They are bound
+//! after `gpui_component::init`, so they win over the components' at equal
+//! depth. The user keymap file and its loader come later.
+
+use gpui::{App, KeyBinding};
+
+use crate::actions::{self, RegionArg, Side};
+
+/// Binds kyubi's default keymap.
+pub fn bind_defaults(cx: &mut App) {
+    const WS: Option<&str> = Some("Workspace && !Input");
+    const TG: Option<&str> = Some("TabGroup && !Input");
+    const PAL: Option<&str> = Some("Palette > Input");
+    cx.bind_keys([
+        KeyBinding::new("ctrl-shift-p", actions::palette::Open, Some("Workspace")),
+        KeyBinding::new("f1", actions::palette::Open, Some("Workspace")),
+        KeyBinding::new(":", actions::palette::Open, WS),
+        KeyBinding::new("ctrl-q", actions::Quit, Some("Workspace")),
+        KeyBinding::new("space o r", actions::OpenRoomList, WS),
+        KeyBinding::new("space o a", actions::OpenAccountManager, WS),
+        KeyBinding::new("space o s", actions::OpenSettings, WS),
+        KeyBinding::new("space o l", actions::OpenLog, WS),
+        KeyBinding::new("space d h", actions::FocusDock { side: Side::Left }, WS),
+        KeyBinding::new("space d l", actions::FocusDock { side: Side::Right }, WS),
+        KeyBinding::new("space d j", actions::FocusDock { side: Side::Bottom }, WS),
+        KeyBinding::new(
+            "space d shift-h",
+            actions::ToggleDock { side: Side::Left },
+            WS,
+        ),
+        KeyBinding::new(
+            "space d shift-l",
+            actions::ToggleDock { side: Side::Right },
+            WS,
+        ),
+        KeyBinding::new(
+            "space d shift-j",
+            actions::ToggleDock { side: Side::Bottom },
+            WS,
+        ),
+        KeyBinding::new(
+            "space d a h",
+            actions::ToggleDockAutoHide { side: Side::Left },
+            WS,
+        ),
+        KeyBinding::new(
+            "space d a l",
+            actions::ToggleDockAutoHide { side: Side::Right },
+            WS,
+        ),
+        KeyBinding::new(
+            "space d a j",
+            actions::ToggleDockAutoHide { side: Side::Bottom },
+            WS,
+        ),
+        KeyBinding::new(
+            "space m h",
+            actions::MoveToRegion {
+                region: RegionArg::Left,
+            },
+            WS,
+        ),
+        KeyBinding::new(
+            "space m l",
+            actions::MoveToRegion {
+                region: RegionArg::Right,
+            },
+            WS,
+        ),
+        KeyBinding::new(
+            "space m j",
+            actions::MoveToRegion {
+                region: RegionArg::Bottom,
+            },
+            WS,
+        ),
+        KeyBinding::new(
+            "space m c",
+            actions::MoveToRegion {
+                region: RegionArg::Centre,
+            },
+            WS,
+        ),
+        KeyBinding::new(
+            "space m shift-h",
+            actions::MoveGroupToRegion {
+                region: RegionArg::Left,
+            },
+            WS,
+        ),
+        KeyBinding::new(
+            "space m shift-l",
+            actions::MoveGroupToRegion {
+                region: RegionArg::Right,
+            },
+            WS,
+        ),
+        KeyBinding::new(
+            "space m shift-j",
+            actions::MoveGroupToRegion {
+                region: RegionArg::Bottom,
+            },
+            WS,
+        ),
+        KeyBinding::new(
+            "space m shift-c",
+            actions::MoveGroupToRegion {
+                region: RegionArg::Centre,
+            },
+            WS,
+        ),
+        KeyBinding::new("ctrl-w h", actions::FocusLeft, TG),
+        KeyBinding::new("ctrl-w j", actions::FocusDown, TG),
+        KeyBinding::new("ctrl-w k", actions::FocusUp, TG),
+        KeyBinding::new("ctrl-w l", actions::FocusRight, TG),
+        KeyBinding::new("ctrl-w left", actions::FocusLeft, TG),
+        KeyBinding::new("ctrl-w down", actions::FocusDown, TG),
+        KeyBinding::new("ctrl-w up", actions::FocusUp, TG),
+        KeyBinding::new("ctrl-w right", actions::FocusRight, TG),
+        KeyBinding::new("ctrl-w w", actions::FocusNext, TG),
+        KeyBinding::new("ctrl-w shift-w", actions::FocusPrev, TG),
+        KeyBinding::new("ctrl-w d", actions::ToggleDockFocus, TG),
+        KeyBinding::new("ctrl-w v", actions::SplitRight, TG),
+        KeyBinding::new("ctrl-w s", actions::SplitDown, TG),
+        KeyBinding::new("ctrl-w shift-v", actions::SplitOutRight, TG),
+        KeyBinding::new("ctrl-w shift-s", actions::SplitOutDown, TG),
+        KeyBinding::new("ctrl-w m", actions::Merge, TG),
+        KeyBinding::new("ctrl-w x", actions::SwapNext, TG),
+        KeyBinding::new("ctrl-w shift-x", actions::FlipAxis, TG),
+        KeyBinding::new("ctrl-w r", actions::RotateForward, TG),
+        KeyBinding::new("ctrl-w shift-r", actions::RotateBack, TG),
+        KeyBinding::new("ctrl-w q", actions::Close, TG),
+        KeyBinding::new("ctrl-w c", actions::Close, TG),
+        KeyBinding::new("ctrl-w shift-q", actions::CloseGroup, TG),
+        KeyBinding::new("ctrl-w shift-o", actions::CloseOthers, TG),
+        KeyBinding::new("ctrl-w o", actions::ToggleZoom, TG),
+        KeyBinding::new("ctrl-w z", actions::ToggleZoom, TG),
+        KeyBinding::new("ctrl-w shift-c", actions::Collapse, TG),
+        KeyBinding::new("ctrl-w =", actions::Equalize, TG),
+        KeyBinding::new("ctrl-w <", actions::Narrower, TG),
+        KeyBinding::new("ctrl-w >", actions::Wider, TG),
+        KeyBinding::new("ctrl-w -", actions::Shorter, TG),
+        KeyBinding::new("ctrl-w +", actions::Taller, TG),
+        KeyBinding::new("ctrl-tab", actions::NextTab, Some("TabGroup")),
+        KeyBinding::new("ctrl-shift-tab", actions::PrevTab, Some("TabGroup")),
+        KeyBinding::new("g t", actions::NextTab, TG),
+        KeyBinding::new("g shift-t", actions::PrevTab, TG),
+        KeyBinding::new("up", actions::palette::SelectPrev, PAL),
+        KeyBinding::new("down", actions::palette::SelectNext, PAL),
+        KeyBinding::new("ctrl-p", actions::palette::SelectPrev, PAL),
+        KeyBinding::new("ctrl-n", actions::palette::SelectNext, PAL),
+        KeyBinding::new("enter", actions::palette::Confirm, PAL),
+        KeyBinding::new("escape", actions::palette::Close, PAL),
+    ]);
+}

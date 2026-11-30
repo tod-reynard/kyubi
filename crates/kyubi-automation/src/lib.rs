@@ -2,24 +2,483 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The dev-only automation endpoint that `kyubi-ctl` drives (D25;
-//! [testing-and-automation.md](../../docs/testing-and-automation.md#live-automation-of-the-running-app)). Never part of a release build.
+//! [testing-and-automation.md](../../docs/testing-and-automation.md#live-automation-of-the-running-app)).
+//! Never part of a release build.
 //!
-//! The crate is empty until its milestone ([milestones.md](../../docs/milestones.md)).
-//! The `use ... as _` lines link its planned dependencies, so the whole graph
-//! builds, lints and passes `cargo deny` from the first workspace commit.
+//! It listens on a per-user local socket (a named pipe on Windows whose
+//! descriptor admits only its owner), writes a discovery file with a
+//! 256-bit token into the isolated data root, and answers line-delimited
+//! JSON requests. The socket runs on kyubi's tokio runtime; every request
+//! crosses to the GPUI main thread over a channel and is answered there.
+//! [`start`] takes the core's `AutomationPermit` by value, so the endpoint
+//! cannot start unless `kyubi_core::dirs::automation_may_start` allowed it
+//! (AG-1, AG-2).
 
 #![forbid(unsafe_code)]
 
 #[cfg(not(debug_assertions))]
 compile_error!("kyubi-automation is dev-only and never part of a release build (D25)");
 
-use gpui as _;
-use interprocess as _;
-use kyubi_automation_proto as _;
-use kyubi_core as _;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Keystroke};
+use interprocess::local_socket::tokio::prelude::*;
+use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
+use kyubi_automation_proto::{
+    ActionInfo, DISCOVERY_DIR, Discovery, ErrorCode, NodeSnapshot, PROTOCOL_VERSION, PanelSnapshot,
+    RegionSnapshot, Request, Response, SENTINEL, Snapshot,
+};
+use kyubi_core::dirs::AutomationPermit;
+use kyubi_ui::Workspace;
+use kyubi_ui::snapshot::{NodeSnap, WorkspaceSnap};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::{mpsc, oneshot};
+
+// Linked for later requests (layout readout through the feature API, account
+// state); M1's requests do not use them.
 use kyubi_feature_api as _;
 use kyubi_matrix as _;
-use kyubi_ui as _;
 use schemars as _;
-use serde_json as _;
-use tokio as _;
+
+/// The build ID `hello` reports. It carries the release-check sentinel, so the
+/// string is reachable from code that always runs when the endpoint exists.
+fn build_id() -> String {
+    format!("{SENTINEL}+{}", env!("CARGO_PKG_VERSION"))
+}
+
+type Job = (Request, oneshot::Sender<Response>);
+
+/// Starts the endpoint for `window`'s `workspace`, with its discovery file
+/// under `data_root`.
+///
+/// # Errors
+///
+/// When the socket, the token or the discovery file cannot be made.
+pub fn start(
+    // Taking the core's permit by value is the whole check: only
+    // `automation_may_start` can make one (AG-1, AG-2).
+    _permit: AutomationPermit,
+    data_root: &Path,
+    tokio: &tokio::runtime::Handle,
+    window: AnyWindowHandle,
+    workspace: Entity<Workspace>,
+    cx: &mut App,
+) -> anyhow::Result<()> {
+    let dir = data_root.join(DISCOVERY_DIR);
+    create_private_dir(&dir)?;
+    let mut raw = [0u8; 32];
+    getrandom::fill(&mut raw).map_err(|e| anyhow::anyhow!("no randomness for the token: {e}"))?;
+    let token = hex(&raw);
+    let pid = std::process::id();
+    let (endpoint, listener) = {
+        let _guard = tokio.enter();
+        listen(&dir, pid, &raw)?
+    };
+
+    let (jobs_tx, mut jobs_rx) = mpsc::channel::<Job>(16);
+    let expected = token.clone();
+    tokio.spawn(async move {
+        loop {
+            let Ok(stream) = listener.accept().await else {
+                continue;
+            };
+            let jobs = jobs_tx.clone();
+            let expected = expected.clone();
+            tokio::spawn(async move { serve(stream, &expected, jobs).await });
+        }
+    });
+
+    // The GPUI side: one job at a time, on the main thread.
+    let screenshots = dir.join("screenshots");
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        while let Some((request, reply)) = jobs_rx.recv().await {
+            let response = handle(request, window, &workspace, &screenshots, cx).await;
+            let _sent = reply.send(response);
+        }
+    })
+    .detach();
+
+    let started_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    let discovery = Discovery {
+        pid,
+        started_at,
+        endpoint,
+        token,
+        protocol_version: PROTOCOL_VERSION,
+        build_id: build_id(),
+    };
+    let file = dir.join(format!("{pid}.json"));
+    let temp = dir.join(format!("{pid}.json.tmp"));
+    write_private(&temp, serde_json::to_string(&discovery)?.as_bytes())?;
+    std::fs::rename(&temp, &file)?;
+    let on_quit = file.clone();
+    cx.on_app_quit(move |_| {
+        let _removed = std::fs::remove_file(&on_quit);
+        async {}
+    })
+    .detach();
+    Ok(())
+}
+
+/// The listening socket and its endpoint string for the discovery file.
+fn listen(
+    dir: &Path,
+    pid: u32,
+    raw: &[u8; 32],
+) -> anyhow::Result<(String, interprocess::local_socket::tokio::Listener)> {
+    let suffix = hex(raw.get(..4).unwrap_or_default());
+    if cfg!(windows) {
+        let name = format!("kyubi-automation-{pid}-{suffix}");
+        let options = ListenerOptions::new().name(name.clone().to_ns_name::<GenericNamespaced>()?);
+        let options = owner_only(options)?;
+        Ok((format!("ns:{name}"), options.create_tokio()?))
+    } else {
+        let path: PathBuf = dir.join(format!("{pid}-{suffix}.sock"));
+        let text = path.display().to_string();
+        let options = ListenerOptions::new().name(text.clone().to_fs_name::<GenericFilePath>()?);
+        Ok((format!("fs:{text}"), options.create_tokio()?))
+    }
+}
+
+/// A named pipe whose descriptor admits only its owner, the user kyubi runs
+/// as, and which refuses remote clients (interprocess sets
+/// `PIPE_REJECT_REMOTE_CLIENTS`).
+#[cfg(windows)]
+fn owner_only(options: ListenerOptions<'_>) -> anyhow::Result<ListenerOptions<'_>> {
+    use interprocess::os::windows::local_socket::ListenerOptionsExt;
+    use interprocess::os::windows::security_descriptor::SecurityDescriptor;
+    // Protected DACL: generic all for OWNER RIGHTS, nothing for anyone else.
+    let sddl = widestring::U16CString::from_str("D:P(A;;GA;;;OW)")?;
+    let sd = SecurityDescriptor::deserialize(&sddl)?;
+    Ok(options.security_descriptor(sd))
+}
+
+#[cfg(not(windows))]
+fn owner_only(options: ListenerOptions<'_>) -> anyhow::Result<ListenerOptions<'_>> {
+    // The socket lives in a 0700 directory, which keeps other users out.
+    Ok(options)
+}
+
+#[cfg(unix)]
+fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+}
+
+#[cfg(not(unix))]
+fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    // The owner-only ACL on Windows waits on Q28 (TODO.md, automation
+    // endpoint); the root lives under the user's own %LOCALAPPDATA%.
+    std::fs::create_dir_all(dir)
+}
+
+#[cfg(unix)]
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    file.write_all(bytes)
+}
+
+#[cfg(not(unix))]
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    std::fs::write(path, bytes)
+}
+
+/// Lower-case hex of `bytes`.
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
+            let _infallible = write!(out, "{b:02x}");
+            out
+        })
+}
+
+/// Compares two tokens in constant time over their length.
+fn same_token(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
+}
+
+fn error(code: ErrorCode, message: &str) -> Response {
+    Response::Error {
+        code,
+        message: message.to_owned(),
+    }
+}
+
+/// One connection: `hello` with the token first, then one request per line.
+async fn serve(
+    stream: interprocess::local_socket::tokio::Stream,
+    expected: &str,
+    jobs: mpsc::Sender<Job>,
+) {
+    // `&Stream` reads and writes, so the two halves share the one stream.
+    let mut lines = BufReader::new(&stream).lines();
+    let mut write = &stream;
+    let mut authorized = false;
+    while let Ok(Some(line)) = lines.next_line().await {
+        let response = match serde_json::from_str::<Request>(&line) {
+            Err(_) if !authorized => {
+                // Not a well-formed hello (an HTTP request line, say): close.
+                let _ignored = write_line(
+                    &mut write,
+                    &error(ErrorCode::Unauthorized, "the first message must be hello"),
+                )
+                .await;
+                return;
+            }
+            Err(_) => error(ErrorCode::BadRequest, "the line is not a valid request"),
+            Ok(Request::Hello {
+                token,
+                protocol_version,
+            }) => {
+                if !same_token(&token, expected) {
+                    let _ignored =
+                        write_line(&mut write, &error(ErrorCode::Unauthorized, "wrong token"))
+                            .await;
+                    return;
+                }
+                if protocol_version > PROTOCOL_VERSION {
+                    let _ignored = write_line(
+                        &mut write,
+                        &error(
+                            ErrorCode::ProtocolMismatch,
+                            "the client is newer than the app",
+                        ),
+                    )
+                    .await;
+                    return;
+                }
+                authorized = true;
+                Response::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                    build_id: build_id(),
+                }
+            }
+            Ok(_) if !authorized => {
+                let _ignored = write_line(
+                    &mut write,
+                    &error(ErrorCode::Unauthorized, "the first message must be hello"),
+                )
+                .await;
+                return;
+            }
+            Ok(request) => {
+                let (tx, rx) = oneshot::channel();
+                if jobs.send((request, tx)).await.is_err() {
+                    return;
+                }
+                rx.await
+                    .unwrap_or_else(|_| error(ErrorCode::Failed, "the app dropped the request"))
+            }
+        };
+        if write_line(&mut write, &response).await.is_err() {
+            return;
+        }
+    }
+}
+
+async fn write_line(
+    write: &mut (impl AsyncWriteExt + Unpin),
+    response: &Response,
+) -> std::io::Result<()> {
+    let mut line =
+        serde_json::to_string(response).unwrap_or_else(|_| String::from("{\"result\":\"done\"}"));
+    line.push('\n');
+    write.write_all(line.as_bytes()).await?;
+    write.flush().await
+}
+
+/// Answers one request on the main thread.
+async fn handle(
+    request: Request,
+    window: AnyWindowHandle,
+    workspace: &Entity<Workspace>,
+    screenshots: &Path,
+    cx: &mut AsyncApp,
+) -> Response {
+    match request {
+        Request::Hello { .. } => Response::Done,
+        Request::Actions => cx.update(|cx| {
+            let docs = cx.action_documentation().clone();
+            let mut actions: Vec<ActionInfo> = cx
+                .all_action_names()
+                .iter()
+                .map(|name| ActionInfo {
+                    name: (*name).to_owned(),
+                    doc: docs
+                        .get(name)
+                        .and_then(|d| d.lines().next())
+                        .map(str::to_owned),
+                })
+                .collect();
+            actions.sort_by(|a, b| a.name.cmp(&b.name));
+            Response::Actions { actions }
+        }),
+        Request::Do { action, args } => {
+            let args = if args.is_null() { None } else { Some(args) };
+            let dispatched = cx.update(|cx| {
+                let action = cx
+                    .build_action(&action, args)
+                    .map_err(|e| error(ErrorCode::UnknownAction, &e.to_string()))?;
+                let revision = workspace.read(cx).revision();
+                window
+                    .update(cx, |_, window, cx| window.dispatch_action(action, cx))
+                    .map_err(|e| error(ErrorCode::Failed, &format!("the window is gone: {e}")))?;
+                Ok::<u64, Response>(revision)
+            });
+            match dispatched {
+                Err(response) => response,
+                Ok(before) => {
+                    settle(cx).await;
+                    let (after, refusal) = cx.update(|cx| {
+                        let ws = workspace.read(cx);
+                        (ws.revision(), ws.refusal())
+                    });
+                    match refusal {
+                        Some(reason) if after == before => error(ErrorCode::Refused, &reason),
+                        _ => Response::Dispatched {
+                            revision_changed: after != before,
+                        },
+                    }
+                }
+            }
+        }
+        Request::Keys { keys } => {
+            let sent = cx.update(|cx| {
+                let os = cx.platform_info().os;
+                window.update(cx, |_, window, cx| {
+                    for stroke in keys.split_whitespace() {
+                        let keystroke = Keystroke::parse_with_os(stroke, os)
+                            .map_err(|e| error(ErrorCode::BadRequest, &e.to_string()))?;
+                        window.dispatch_keystroke(keystroke, cx);
+                    }
+                    Ok::<(), Response>(())
+                })
+            });
+            match sent {
+                Ok(Ok(())) => {
+                    let before = cx.update(|cx| workspace.read(cx).revision());
+                    settle(cx).await;
+                    let after = cx.update(|cx| workspace.read(cx).revision());
+                    Response::Dispatched {
+                        revision_changed: after != before,
+                    }
+                }
+                Ok(Err(response)) => response,
+                Err(_) => error(ErrorCode::Failed, "the window is gone"),
+            }
+        }
+        Request::Snapshot => {
+            cx.update(|cx| Response::Snapshot(Box::new(convert(&workspace.read(cx).snapshot()))))
+        }
+        Request::Screenshot { path } => {
+            let path = PathBuf::from(path);
+            // The app writes only inside its own root.
+            if !path.starts_with(screenshots) {
+                return error(
+                    ErrorCode::BadRequest,
+                    "screenshots are written only under the root's screenshot directory",
+                );
+            }
+            if let Err(e) = std::fs::create_dir_all(screenshots) {
+                return error(
+                    ErrorCode::Failed,
+                    &format!("could not create the screenshot directory: {e}"),
+                );
+            }
+            let image = cx.update(|cx| window.update(cx, |_, window, _| window.render_to_image()));
+            match image {
+                Ok(Ok(image)) => match image.save_with_format(&path, image::ImageFormat::Png) {
+                    Ok(()) => Response::Done,
+                    Err(e) => error(ErrorCode::Failed, &format!("could not write the PNG: {e}")),
+                },
+                Ok(Err(e)) => error(ErrorCode::Failed, &format!("render_to_image failed: {e}")),
+                Err(_) => error(ErrorCode::Failed, "the window is gone"),
+            }
+        }
+        Request::Shutdown => {
+            cx.update(|cx| cx.quit());
+            Response::Done
+        }
+    }
+}
+
+/// Lets a dispatched action run and the next frame draw before answering.
+/// A fixed wait, until the idle engine exists (TODO.md, automation endpoint).
+async fn settle(cx: &mut AsyncApp) {
+    cx.background_executor()
+        .timer(Duration::from_millis(150))
+        .await;
+}
+
+fn convert(snap: &WorkspaceSnap) -> Snapshot {
+    Snapshot {
+        appearance: snap.appearance.to_owned(),
+        regions: snap
+            .regions
+            .iter()
+            .map(|r| RegionSnapshot {
+                region: r.region.to_owned(),
+                visibility: r.visibility.to_owned(),
+                size: r.size,
+                tree: r.tree.as_ref().map(convert_node),
+            })
+            .collect(),
+        focus_group: snap.focus_group.clone(),
+        focus_panel: snap.focus_panel,
+        zoomed: snap.zoomed.clone(),
+    }
+}
+
+fn convert_node(node: &NodeSnap) -> NodeSnapshot {
+    match node {
+        NodeSnap::Split {
+            id,
+            axis,
+            weights,
+            children,
+        } => NodeSnapshot::Split {
+            id: id.clone(),
+            axis: (*axis).to_owned(),
+            weights: weights.clone(),
+            children: children.iter().map(convert_node).collect(),
+        },
+        NodeSnap::TabGroup {
+            id,
+            panels,
+            active,
+            collapsed,
+        } => NodeSnapshot::TabGroup {
+            id: id.clone(),
+            panels: panels
+                .iter()
+                .map(|p| PanelSnapshot {
+                    id: p.id,
+                    view: p.view.to_owned(),
+                    label: p.label.to_owned(),
+                })
+                .collect(),
+            active: *active,
+            collapsed: *collapsed,
+        },
+    }
+}

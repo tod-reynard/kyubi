@@ -12,7 +12,7 @@ workspace = true
 
 [features]
 # Compiles in the dev-only automation endpoint (D25). Never in a release build.
-automation = ["dep:kyubi-automation"]
+automation = ["dep:kyubi-automation", "gpui-pre-platform/test-support"]
 
 [dependencies]
 anyhow.workspace = true

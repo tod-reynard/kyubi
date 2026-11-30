@@ -108,6 +108,7 @@ zeroize = "1.9.2"
 
 # Errors, logging, directories.
 anyhow = "1.0.105"
+proptest = "1.12.0"
 directories = "6.0.0"
 thiserror = "2.0.21"
 tracing = "0.1.44"
@@ -115,8 +116,10 @@ tracing-subscriber = "0.3.23"
 
 # Dev-only crates: automation and end-to-end tests (D25).
 clap = { version = "4.6.10", features = ["derive"] }
+getrandom = "0.4.3"
 interprocess = { version = "2.4.10", features = ["tokio"] }
 xa11y = "0.16.2"
+widestring = "1.2.1"
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }  # elided_lifetimes_in_paths and friends
@@ -181,6 +184,16 @@ clone_on_ref_ptr = "warn"            # Arc::clone(&x), so a refcount bump reads 
 mod_module_files = "warn"            # foo.rs plus foo/, never mod.rs
 error_impl_error = "warn"            # error types are named for their operation, not `Error`
 str_to_string = "warn"               # "x".to_owned(), not "x".to_string()
+
+# Automation builds (testing-and-automation.md, Gating): their output goes to
+# target/automation-dev/ and target/automation-opt/, so a plain `cargo build`
+# never replaces the binary `kyubi-ctl launch` starts.
+[profile.automation-dev]
+inherits = "dev"
+
+[profile.automation-opt]
+inherits = "release"
+debug-assertions = true
 
 [profile.release]
 debug = "line-tables-only"   # symbolized crash backtraces for the local crash report

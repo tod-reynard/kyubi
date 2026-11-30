@@ -298,6 +298,11 @@ document in brackets at the end of an entry is the one that raised it.
   0.3.14 implement `raw_window_handle::HasWindowHandle` for `Window`, so
   kyubi can call `SetWindowDisplayAffinity` and set
   `NSWindow.sharingType`? [privacy-and-security.md]
+  *Answered from source, 2026-11-29 (M1):* yes. `gpui-pre` 0.3.14
+  implements `raw_window_handle::HasWindowHandle for Window`
+  (`src/window.rs`, line 8112), so the screen-capture call needs no
+  change to GPUI. Calling it waits on Q28 and the setting, and is
+  untested.
 - **Q40. Clipboard formats in the pinned GPUI.** Can `gpui-pre` 0.3.14's
   clipboard write custom formats (Windows registered formats,
   `org.nspasteboard.ConcealedType`, `x-kde-passwordManagerHint`)? If
@@ -316,7 +321,16 @@ document in brackets at the end of an entry is the one that raised it.
   call `App::set_http_client` or `Application::with_http_client`, or
   fetch URLs itself (for example in its Markdown or HTML renderer)?
   Kyubi relies on GPUI's HTTP client staying `NullHttpClient`.
-  [privacy-and-security.md]
+  [privacy-and-security.md] *Answered from source, 2026-11-29 (M1):*
+  gpui-component 0.11.0 and gpui-base 0.11.0 never call
+  `set_http_client` or `with_http_client` and hold no HTTP client. The
+  only fetch is in gpui-kit-assets' `wasm_assets.rs`, compiled only for
+  `target_family = "wasm"` (Q52). gpui-base's Markdown renderer turns an
+  image destination into `ImageSource::Resource(Resource::Uri(..))`,
+  which GPUI would load through its HTTP client, a `NullHttpClient` in
+  kyubi, so the load fails and nothing leaves. A view that uses that
+  renderer passes `with_image_source` with a resolver to kyubi's own
+  media bytes, so no image is attempted from a URL (D16).
 - **Q43. Multi-stroke edge cases.** On macOS and Linux, do ctrl-letter
   keystrokes carry a `key_char` that would arm GPUI's 1 s pending-input
   timeout inside text inputs? When escape is pressed during a pending
@@ -531,6 +545,13 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q86.** Does `Window::render_to_image()` work on a live Windows
   window, including hidden, minimized, occluded and rescaled windows,
   and on macOS? [testing-and-automation.md]
+  *Partly answered by a test, 2026-11-29 (M1):* yes for a visible,
+  unoccluded window on Windows 11 with the DirectX renderer.
+  `gpui-pre-windows` 0.3.14 implements it (`directx_renderer.rs`), and
+  `kyubi-ctl screenshot` wrote a 1200 by 780 PNG of the live window that
+  showed the rendered frame. It needs `gpui-pre-platform/test-support`,
+  which `kyubi`'s `automation` feature enables. Hidden, minimized,
+  occluded and rescaled windows, and macOS, are untested.
 - **Q87.** Can GPUI's AccessKit tree be activated deterministically for
   the in-app endpoint, for example by an in-process `WM_GETOBJECT` on
   Windows or by setting `org.a11y.Status.IsEnabled` on Linux, or does it
@@ -582,6 +603,17 @@ document in brackets at the end of an entry is the one that raised it.
   (`SO_PEERCRED`, `getpeereid`, the named-pipe client's process ID and
   SID) without `unsafe`, or does the peer-credential check need a small
   crate that is allowed `unsafe` code? [testing-and-automation.md]
+  *Answered from source, 2026-11-29 (M1):* partly. interprocess exposes
+  `peer_creds()` on its local-socket streams through a safe API
+  (`src/local_socket/peer_creds.rs`): the process ID and effective UID
+  and GID on Linux and the BSDs, the effective UID on macOS, and on
+  Windows only the client's process ID, with no SID. So on Windows the
+  user check rests on the pipe's security descriptor, which
+  `kyubi-automation` sets to `D:P(A;;GA;;;OW)` (only the owner, the user
+  kyubi runs as) through interprocess's safe
+  `SecurityDescriptor::deserialize`, beside interprocess's own
+  `PIPE_REJECT_REMOTE_CLIENTS`. Comparing the client's SID would need
+  `unsafe` token calls (Q28). Unix peer checks are not wired yet.
 - **Q107. ffmpeg's network whitelist.** Do `-protocol_whitelist` and
   `-format_whitelist` stop all network access on crafted input, such as
   an HLS playlist disguised as MP4? Until a test shows they do, ffmpeg

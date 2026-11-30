@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 clap.workspace = true
+directories.workspace = true
 interprocess.workspace = true
 kyubi-automation-proto.workspace = true
 kyubi-e2e-peer.workspace = true

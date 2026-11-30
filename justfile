@@ -122,3 +122,10 @@ verify:
 erasure:
     cargo build -p kyubi-core --locked
     cargo build -p kyubi-socks --locked --manifest-path tor/Cargo.toml
+
+# Build the automation binary (`kyubi --features automation` under the
+# automation-dev profile, or the one given) and `kyubi-ctl`, which
+# `kyubi-ctl launch` starts from <target>/<profile>/ (D25).
+automation-build profile="automation-dev":
+    cargo build -p kyubi --features automation --profile {{ profile }} --locked
+    cargo build -p kyubi-ctl --locked

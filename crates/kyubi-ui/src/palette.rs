@@ -1,0 +1,212 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The command palette ([ui-and-keyboard.md](../../docs/ui-and-keyboard.md#command-palette)).
+//! It lists every action that builds without arguments, in the order
+//! `kyubi_core::keys::rank` gives for the query (KT-9 to KT-11); the shell
+//! only case-folds the strings (EX-3) and dispatches the chosen action.
+
+use gpui::{
+    App, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Render, Role,
+    SharedString, Styled, Subscription, WeakEntity, Window, div, prelude::*, px,
+};
+use gpui_base::input::{Input, InputEvent, InputState};
+
+use crate::actions;
+use crate::theme::Tokens;
+use crate::workspace::Workspace;
+use kyubi_core::appearance::ThemeMode;
+
+/// How many entries the palette shows at once.
+const SHOWN: usize = 12;
+
+/// One action the palette offers.
+struct Entry {
+    name: &'static str,
+    doc: Option<SharedString>,
+    /// The case-folded name as code points (EX-3), the input to `rank`.
+    folded: Vec<u32>,
+}
+
+/// The open palette.
+pub struct Palette {
+    workspace: WeakEntity<Workspace>,
+    input: Entity<InputState>,
+    entries: Vec<Entry>,
+    /// Indices into `entries`, in the core's order.
+    order: Vec<usize>,
+    selected: usize,
+    tokens: Tokens,
+    _subscription: Subscription,
+}
+
+/// Case-folds text into code points (EX-3: Unicode tables are the shell's).
+fn fold(text: &str) -> Vec<u32> {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(u32::from)
+        .collect()
+}
+
+impl Palette {
+    /// Opens the palette over `workspace`.
+    pub fn new(
+        workspace: WeakEntity<Workspace>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Run an action"));
+        let docs = cx.action_documentation().clone();
+        let mut entries: Vec<Entry> = cx
+            .all_action_names()
+            .iter()
+            .copied()
+            .filter(|name| !name.starts_with("palette::") && cx.build_action(name, None).is_ok())
+            .map(|name| Entry {
+                name,
+                doc: docs
+                    .get(name)
+                    .map(|d| SharedString::from(d.lines().next().unwrap_or("").to_owned())),
+                folded: fold(name),
+            })
+            .collect();
+        entries.sort_by(|a, b| a.name.cmp(b.name));
+        let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.refilter(cx);
+            }
+        });
+        let tokens = workspace.upgrade().map_or_else(
+            || Tokens::for_mode(ThemeMode::Light),
+            |w| Tokens::for_mode(w.read(cx).theme_mode()),
+        );
+        let mut this = Self {
+            workspace,
+            input,
+            entries,
+            order: Vec::new(),
+            selected: 0,
+            tokens,
+            _subscription: subscription,
+        };
+        this.refilter(cx);
+        this
+    }
+
+    /// Puts focus in the query field.
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        let handle = self.input.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+    }
+
+    fn refilter(&mut self, cx: &mut Context<'_, Self>) {
+        let query = fold(&self.input.read(cx).value());
+        let folded: Vec<Vec<u32>> = self.entries.iter().map(|e| e.folded.clone()).collect();
+        self.order = kyubi_core::keys::rank(&query, &folded);
+        self.selected = 0;
+        cx.notify();
+    }
+
+    fn close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(workspace) = self.workspace.upgrade() {
+            workspace.update(cx, |w, cx| w.close_palette(window, cx));
+        }
+    }
+
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let chosen = self
+            .order
+            .get(self.selected)
+            .and_then(|i| self.entries.get(*i))
+            .map(|e| e.name);
+        self.close(window, cx);
+        if let Some(name) = chosen
+            && let Ok(action) = cx.build_action(name, None)
+        {
+            window.dispatch_action(action, cx);
+        }
+    }
+
+    fn step(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
+        let n = self.order.len().min(SHOWN);
+        if n == 0 {
+            return;
+        }
+        self.selected = if forward {
+            (self.selected + 1) % n
+        } else {
+            (self.selected + n - 1) % n
+        };
+        cx.notify();
+    }
+}
+
+impl Focusable for Palette {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.input.read(cx).focus_handle(cx)
+    }
+}
+
+impl Render for Palette {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let t = &self.tokens;
+        let rows = self
+            .order
+            .iter()
+            .take(SHOWN)
+            .enumerate()
+            .filter_map(|(row, i)| {
+                let entry = self.entries.get(*i)?;
+                Some(
+                    div()
+                        .id(SharedString::from(format!("palette-entry-{row}")))
+                        .role(Role::ListItem)
+                        .aria_label(entry.name)
+                        .flex()
+                        .flex_row()
+                        .justify_between()
+                        .gap_4()
+                        .px_2()
+                        .py_0p5()
+                        .when(row == self.selected, |d| d.bg(t.accent_bg))
+                        .child(div().text_color(t.fg).child(entry.name))
+                        .children(
+                            entry
+                                .doc
+                                .clone()
+                                .map(|d| div().text_color(t.muted).child(d)),
+                        ),
+                )
+            });
+        div()
+            .id("palette")
+            .role(Role::Dialog)
+            .aria_label("Command palette")
+            .key_context("Palette mode=commands")
+            .absolute()
+            .top(px(48.))
+            .left(px(120.))
+            .right(px(120.))
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_2()
+            .bg(t.overlay)
+            .border_1()
+            .border_color(t.accent)
+            .rounded_md()
+            .shadow_lg()
+            .on_action(
+                cx.listener(|this, _: &actions::palette::SelectNext, _, cx| this.step(true, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::palette::SelectPrev, _, cx| this.step(false, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::palette::Confirm, w, cx| this.confirm(w, cx)),
+            )
+            .on_action(cx.listener(|this, _: &actions::palette::Close, w, cx| this.close(w, cx)))
+            .child(Input::new(&self.input))
+            .child(div().flex().flex_col().children(rows))
+    }
+}

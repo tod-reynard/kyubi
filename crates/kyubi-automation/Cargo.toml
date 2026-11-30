@@ -11,7 +11,10 @@ description = "Dev-only automation endpoint for driving a development build (D25
 workspace = true
 
 [dependencies]
+anyhow.workspace = true
+getrandom.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
+image.workspace = true
 interprocess.workspace = true
 kyubi-automation-proto.workspace = true
 kyubi-core.workspace = true
@@ -20,4 +23,7 @@ kyubi-matrix.workspace = true
 kyubi-ui.workspace = true
 schemars.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros", "io-util"] }
+
+[target.'cfg(windows)'.dependencies]
+widestring.workspace = true
