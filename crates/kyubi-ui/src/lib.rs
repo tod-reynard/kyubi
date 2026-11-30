@@ -50,6 +50,22 @@ pub fn current_mode(window: &Window, _cx: &App) -> ThemeMode {
     kyubi_core::appearance::resolve(AppearanceMode::System, os)
 }
 
+/// How the main window first appears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowPresence {
+    /// Shown and focused: the normal start.
+    Shown,
+    /// Shown without taking focus (automation sessions only).
+    Background,
+    /// Shown without taking focus and minimized at once (automation sessions
+    /// only). It still draws, takes actions and renders screenshots at full
+    /// size. A window that was never shown would render a 1x1 screenshot,
+    /// because GPUI sizes its drawing surface on the first normal show and
+    /// keeps that size while minimized (gpui-pre-windows 0.3.14, `events.rs`,
+    /// `handle_size_msg`).
+    Minimized,
+}
+
 /// Opens the main window with a workspace in the classic default layout.
 /// Returns the window and its workspace.
 ///
@@ -58,12 +74,15 @@ pub fn current_mode(window: &Window, _cx: &App) -> ThemeMode {
 /// When the platform cannot open a window.
 pub fn open_main_window(
     cx: &mut App,
+    presence: WindowPresence,
 ) -> anyhow::Result<(WindowHandle<Root>, gpui::Entity<Workspace>)> {
     let bounds = Bounds::centered(None, size(px(1200.), px(780.)), cx);
     let mut workspace = None;
     let window = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            show: true,
+            focus: presence == WindowPresence::Shown,
             ..WindowOptions::default()
         },
         |window, cx| {
@@ -74,5 +93,8 @@ pub fn open_main_window(
     )?;
     let workspace =
         workspace.ok_or_else(|| anyhow::anyhow!("the window opened without a workspace"))?;
+    if presence == WindowPresence::Minimized {
+        window.update(cx, |_, window, _| window.minimize_window())?;
+    }
     Ok((window, workspace))
 }

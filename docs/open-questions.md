@@ -707,6 +707,15 @@ document in brackets at the end of an entry is the one that raised it.
   showed the rendered frame. It needs `gpui-pre-platform/test-support`,
   which `kyubi`'s `automation` feature enables. Hidden, minimized,
   occluded and rescaled windows, and macOS, are untested.
+  *Partly answered by a test, 2026-11-30:* a minimized window works.
+  Launched with `--window minimized`, or shown and then minimized by
+  hand, kyubi kept answering actions and keystrokes, and
+  `kyubi-ctl screenshot` wrote a 1200 by 780 PNG of the current frame,
+  including edits made after minimizing (GPUI keeps the drawing
+  surface's size while minimized: gpui-pre-windows 0.3.14, `events.rs`,
+  `handle_size_msg`). A window that was never shown (`show: false`)
+  renders a 1 by 1 image, so `kyubi-ctl` does not offer that mode.
+  Occluded and rescaled windows, and macOS, are still untested.
 - **Q87.** Can GPUI's AccessKit tree be activated deterministically for
   the in-app endpoint, for example by an in-process `WM_GETOBJECT` on
   Windows or by setting `org.a11y.Status.IsEnabled` on Linux, or does it

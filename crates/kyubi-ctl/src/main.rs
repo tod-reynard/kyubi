@@ -63,6 +63,11 @@ enum Command {
         /// Seconds to wait for the endpoint.
         #[arg(long, default_value_t = 60)]
         timeout: u64,
+        /// How the window appears: `minimized` (on the taskbar, never in front;
+        /// the default), `background` (shown without taking focus) or `shown`.
+        /// Actions, snapshots and screenshots work in all three.
+        #[arg(long, default_value = "minimized", value_parser = ["minimized", "background", "shown"])]
+        window: String,
     },
     /// List every action with its documentation.
     Actions,
@@ -223,9 +228,18 @@ fn emit(value: &Value) {
 fn run(cli: &Cli) -> Result<Value, Failure> {
     let root = instance_root(&cli.fixture, &cli.instance)?;
     match &cli.command {
-        Command::Launch { profile, timeout } => {
-            launch(&root, &cli.fixture, &cli.instance, profile, *timeout)
-        }
+        Command::Launch {
+            profile,
+            timeout,
+            window,
+        } => launch(
+            &root,
+            &cli.fixture,
+            &cli.instance,
+            profile,
+            *timeout,
+            window,
+        ),
         Command::Actions => match call(&root, &Request::Actions)? {
             Response::Actions { actions } => Ok(json!({ "actions": actions })),
             other => Err(unexpected(&other)),
@@ -335,6 +349,7 @@ fn launch(
     instance: &str,
     profile: &str,
     timeout: u64,
+    window: &str,
 ) -> Result<Value, Failure> {
     // `empty` needs no homeserver; any other scenario is the one `just
     // e2e-up` seeded, whose fixture file names the harness.
@@ -454,6 +469,8 @@ fn launch(
             std::ffi::OsStr::new("--automation"),
             std::ffi::OsStr::new("--data-root"),
             root.as_os_str(),
+            std::ffi::OsStr::new("--window"),
+            std::ffi::OsStr::new(window),
         ],
         &["KYUBI_DATA_ROOT"],
         Some(stderr),

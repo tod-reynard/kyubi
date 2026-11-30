@@ -43,6 +43,8 @@ struct Args {
     /// `--log-filter <directives>`, which overrides `log.filter` for this run
     /// (D34).
     log_filter: Option<String>,
+    /// `--window shown|background|minimized`, accepted only with `--automation`.
+    window: Option<kyubi_ui::WindowPresence>,
 }
 
 /// What `kyubi` was asked to do.
@@ -79,6 +81,7 @@ fn parse_args() -> Result<Run, String> {
         data_root: None,
         automation: false,
         log_filter: None,
+        window: None,
     };
     while let Some(arg) = it.next() {
         match arg.to_str() {
@@ -91,10 +94,21 @@ fn parse_args() -> Result<Run, String> {
                 let filter = it.next().ok_or("--log-filter needs directives")?;
                 args.log_filter = Some(filter.to_string_lossy().into_owned());
             }
+            Some("--window") => {
+                let presence = it
+                    .next()
+                    .ok_or("--window needs shown, background or minimized")?;
+                args.window = Some(match presence.to_str() {
+                    Some("shown") => kyubi_ui::WindowPresence::Shown,
+                    Some("background") => kyubi_ui::WindowPresence::Background,
+                    Some("minimized") => kyubi_ui::WindowPresence::Minimized,
+                    _ => return Err("--window takes shown, background or minimized".to_owned()),
+                });
+            }
             _ => {
                 return Err(
                     "unknown argument; kyubi takes --data-root <dir>, --automation, \
-                     --log-filter <directives>, or logs <file>"
+                     --log-filter <directives>, --window <presence>, or logs <file>"
                         .to_owned(),
                 );
             }
@@ -284,6 +298,13 @@ fn main() -> ExitCode {
         Ok(automation) => automation,
         Err(reason) => return refuse(&reason),
     };
+    // A window that is minimized or never focused is for automation sessions,
+    // whose endpoint still draws, screenshots and drives it. A person starting
+    // kyubi always gets the window shown and focused.
+    if args.window.is_some() && !args.automation {
+        return refuse("--window is only for automation sessions; add --automation");
+    }
+    let presence = args.window.unwrap_or(kyubi_ui::WindowPresence::Shown);
 
     // The logging layer, before anything logs: every value redacted, then
     // stored in the ring. The core chooses where the filter comes from
@@ -343,7 +364,7 @@ fn main() -> ExitCode {
         gpui_tokio::init_from_handle(cx, handle.clone());
         cx.set_global(kyubi_ui::accounts::AccountsGlobal(Arc::clone(&manager)));
         cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));
-        match kyubi_ui::open_main_window(cx) {
+        match kyubi_ui::open_main_window(cx, presence) {
             Ok((window, workspace)) => {
                 if let Some(start) = automation
                     && let Err(e) = start(window.into(), workspace, &handle, cx)
@@ -352,7 +373,9 @@ fn main() -> ExitCode {
                     failed_in_app.set(true);
                     cx.quit();
                 }
-                cx.activate(true);
+                if presence == kyubi_ui::WindowPresence::Shown {
+                    cx.activate(true);
+                }
             }
             Err(e) => {
                 let _reported = refuse(&format!("could not open the window: {e}"));
