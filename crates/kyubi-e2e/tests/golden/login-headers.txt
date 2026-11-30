@@ -1,0 +1,11 @@
+GET /_matrix/client/versions
+accept: */*
+user-agent: matrix-rust-sdk
+accept-encoding: gzip
+
+POST /_matrix/client/v3/login
+content-type: application/json
+accept: */*
+user-agent: matrix-rust-sdk
+accept-encoding: gzip
+

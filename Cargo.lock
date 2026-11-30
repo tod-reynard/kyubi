@@ -5176,10 +5176,14 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "clap",
+ "eyeball-im",
  "getrandom 0.4.3",
+ "kyubi-core",
  "kyubi-e2e-peer",
  "kyubi-matrix",
+ "kyubi-net",
  "matrix-sdk",
+ "serde_json",
  "tokio",
 ]
 
