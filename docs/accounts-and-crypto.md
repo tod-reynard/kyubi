@@ -254,9 +254,13 @@ MB journal limit (`journal_size_limit(2_000_000)`).
 kyubi uses `with_low_memory_config` for every account by default. The
 application-scope setting `accounts.store_profile` (`low-memory` | `default`) lets a
 single-account user choose the SDK default. A change takes effect when
-the account actor restarts. The memory and file-handle cost per account
-under each profile has not been measured
-([Q33](open-questions.md#settled-by-a-test-or-prototype)).
+the account actor restarts. Under `with_low_memory_config`, a debug
+build measured on 2026-12-01 grew by about 8 MiB of private bytes and 82
+handles with its first account and by about 4 MiB and 39 handles with
+its second, both with tiny rooms; the default profile, optimized builds
+and large accounts are not measured yet
+([Q33](open-questions.md#settled-by-a-test-or-prototype), partly
+answered).
 
 The SDK's default cross-process store lock
 (`CrossProcessLockConfig::MultiProcess`, holder `"main"`) stays as it
