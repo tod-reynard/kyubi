@@ -4,27 +4,72 @@
 //! The settings registry, per-scope schemas, lossless JSONC, YAML and TOML
 //! editing and file watching ([configuration.md](../../docs/configuration.md)).
 //!
-//! The crate is empty until its milestone ([milestones.md](../../docs/milestones.md)).
-//! The `use ... as _` lines link its planned dependencies, so the whole graph
-//! builds, lints and passes `cargo deny` from the first workspace commit.
+//! Every decision over the parsed values (what a layer may set, how layers
+//! combine, which are trusted) is `kyubi-core`'s (D15). This crate reads,
+//! writes, validates and converts.
 
 #![forbid(unsafe_code)]
 #![warn(clippy::expect_used, clippy::indexing_slicing)]
 #![warn(clippy::iter_over_hash_type)]
 
-use inventory as _;
+// `#[derive(Setting)]` expands to `::kyubi_settings::...` paths, which this
+// line makes valid inside the crate too.
+extern crate self as kyubi_settings;
+
+pub mod groups;
+mod registry;
+pub mod schema;
+
+pub use kyubi_settings_macros::{SafeOrder, Setting};
+pub use registry::{
+    Deprecation, Effect, GroupRef, MergeKind, Registry, RegistryError, SafeOrder, SafeOrderDecl,
+    Scope, Setting, SettingGroup, SettingMeta, Storage, SyncMode, Tag, ValueError,
+};
+
 use jsonc_parser as _;
 use jsonschema as _;
 use kyubi_core as _;
-use kyubi_settings_macros as _;
 use notify as _;
 use notify_debouncer_full as _;
-use schemars as _;
-use serde as _;
-use serde_json as _;
-use serde_path_to_error as _;
 use serde_saphyr as _;
-use thiserror as _;
 use toml_edit as _;
 use tracing as _;
 use yaml_edit as _;
+
+/// What `#[derive(Setting)]` expands to. Not API.
+#[doc(hidden)]
+pub mod __private {
+    pub use {inventory, schemars, serde, serde_json};
+
+    use crate::ValueError;
+
+    fn path_string(path: &serde_path_to_error::Path) -> String {
+        let text = path.to_string();
+        if text == "." { String::new() } else { text }
+    }
+
+    /// Deserializes `value` as `T`, keeping the path of the first error.
+    pub fn check_value<T: serde::de::DeserializeOwned>(
+        value: serde_json::Value,
+    ) -> Result<(), ValueError> {
+        serde_path_to_error::deserialize::<_, T>(value)
+            .map(drop)
+            .map_err(|e| ValueError {
+                key: None,
+                path: path_string(e.path()),
+                message: e.inner().to_string(),
+            })
+    }
+
+    /// Deserializes `value` as `T` for the setting `key`.
+    pub fn from_value<T: serde::de::DeserializeOwned>(
+        key: &'static str,
+        value: serde_json::Value,
+    ) -> Result<T, ValueError> {
+        serde_path_to_error::deserialize::<_, T>(value).map_err(|e| ValueError {
+            key: Some(key),
+            path: path_string(e.path()),
+            message: e.inner().to_string(),
+        })
+    }
+}

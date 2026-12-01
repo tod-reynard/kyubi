@@ -983,6 +983,23 @@ action names, module IDs), are injected into the generated schema by
 replacing the subschema, as Zed does with `replace_subschema`
 ([research/config.md](research/config.md) §2).
 
+**As built** (M3, 2026-12-01). The derive in `kyubi-settings-macros`
+takes the attribute names of the example above. An enum field's safety
+order is declared on the field as `safe = "variants"`, which requires
+the enum to derive `SafeOrder`, so a missing order is a compile error.
+Each `SettingMeta` carries function pointers for its default (serialized
+from the group's `Default`), its value schema and a typed check through
+`serde_path_to_error`. The `x-kyubi-*` keywords, `markdownDescription`,
+`enumDescriptions` and `default` are added by the schema generator
+(`kyubi_settings::schema`) rather than through schemars' `extend`, so
+the derive emits no schema keywords of its own. The generator takes the
+`permits` answer as an argument, because that answer is `kyubi-core`'s
+(D15). The rules the attributes alone decide (tighten-only needs an
+order, union and deep-merge have none, application implies
+`sync = never`, the `nonempty_scopes` and `third-party` rules, the
+privacy or security tag on a security-ordered key) fail the build; the
+rules that need the type or the default are registry tests.
+
 ## Initial registry outline
 
 The groups below are the first release's, plus the keys of a few paths

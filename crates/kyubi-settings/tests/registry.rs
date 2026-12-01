@@ -1,0 +1,242 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The registry as `inventory` collects it in a linked test binary, and the
+//! metadata rules of configuration.md that the derive cannot check from the
+//! attributes alone.
+
+use kyubi_settings::groups::{Timeline, Window};
+use kyubi_settings::{
+    MergeKind, Registry, SafeOrderDecl, Scope, Setting, SettingMeta, Storage, SyncMode, Tag,
+};
+use schemars::generate::SchemaSettings;
+use serde_json::{Value, json};
+
+fn registry() -> Registry {
+    Registry::collect().expect("the registered groups should form a registry")
+}
+
+fn value_schema(meta: &SettingMeta) -> Value {
+    let mut generator = SchemaSettings::draft2020_12()
+        .with(|s| s.inline_subschemas = true)
+        .into_generator();
+    (meta.schema)(&mut generator).to_value()
+}
+
+#[test]
+fn inventory_collects_every_first_setting() {
+    let keys: Vec<&str> = registry().settings().map(|m| m.key).collect();
+    for key in [
+        "log.filter",
+        "appearance.mode",
+        "keymap.preset",
+        "accounts.marker_color",
+        "accounts.marker_tag",
+        "window.default_profile",
+        "composer.send_key",
+        "composer.spellcheck.languages",
+        "timeline.show_membership_events",
+        "timeline.event_visibility",
+        "privacy.receipts.public",
+        "privacy.attachments.unstrippable",
+        "key_share.share_with",
+        "network.require_tor",
+        "network.tor.detect_environment",
+        "notifications.enabled",
+    ] {
+        assert!(keys.contains(&key), "{key} is not registered");
+    }
+    let mut sorted = keys.clone();
+    sorted.sort_unstable();
+    assert_eq!(keys, sorted, "the registry lists settings by key");
+}
+
+#[test]
+fn defaults_are_the_documented_ones() {
+    let defaults = registry()
+        .defaults()
+        .expect("every default should serialize");
+    let expect = [
+        ("log.filter", json!("warn,kyubi=info")),
+        ("appearance.mode", json!("system")),
+        ("keymap.preset", json!("vim-like")),
+        ("accounts.marker_color", json!("auto")),
+        ("accounts.marker_tag", json!("")),
+        ("window.default_profile", json!("default")),
+        ("composer.send_key", json!("enter")),
+        ("composer.spellcheck.languages", json!([])),
+        ("timeline.show_membership_events", json!(true)),
+        ("timeline.event_visibility", json!({})),
+        ("privacy.receipts.public", json!(false)),
+        ("privacy.attachments.unstrippable", json!("ask")),
+        ("key_share.share_with", json!([])),
+        ("network.require_tor", json!(false)),
+        ("network.tor.detect_environment", json!(true)),
+        ("notifications.enabled", json!(true)),
+    ];
+    for (key, value) in expect {
+        assert_eq!(defaults.get(key), Some(&value), "default of {key}");
+    }
+}
+
+#[test]
+fn documented_scopes_and_merge_kinds() {
+    let reg = registry();
+    let meta = |k: &str| reg.get(k).expect("registered");
+    for key in [
+        "log.filter",
+        "appearance.mode",
+        "keymap.preset",
+        "window.default_profile",
+        "network.require_tor",
+        "network.tor.detect_environment",
+    ] {
+        assert_eq!(meta(key).max_scope, Scope::Application, "{key}");
+    }
+    assert_eq!(meta("accounts.marker_color").max_scope, Scope::Account);
+    assert_eq!(meta("accounts.marker_tag").max_scope, Scope::Account);
+    assert_eq!(meta("composer.send_key").max_scope, Scope::Room);
+    assert_eq!(
+        meta("composer.spellcheck.languages").merge,
+        MergeKind::Union
+    );
+    assert_eq!(
+        meta("timeline.event_visibility").merge,
+        MergeKind::DeepMerge
+    );
+    assert_eq!(
+        meta("privacy.attachments.unstrippable").merge,
+        MergeKind::TightenOnly
+    );
+    assert_eq!(meta("network.require_tor").merge, MergeKind::TightenOnly);
+    assert_eq!(
+        meta("key_share.share_with").nonempty_scopes,
+        Some(&[Scope::Space, Scope::Room][..])
+    );
+    assert!(meta("notifications.enabled").session);
+}
+
+/// Scopes from broad to narrow that a setting may name as its max scope.
+const SETTABLE: [Scope; 5] = [
+    Scope::Application,
+    Scope::Profile,
+    Scope::Account,
+    Scope::Space,
+    Scope::Room,
+];
+
+#[test]
+fn metadata_rules_hold_for_every_setting() {
+    for meta in registry().settings() {
+        let key = meta.key;
+        assert!(
+            key.split('.').count() >= 2,
+            "{key} has fewer than two segments"
+        );
+        let schema = value_schema(meta);
+        let default = (meta.default_value)().expect("default serializes");
+        assert_eq!(
+            (meta.check)(default.clone()),
+            Ok(()),
+            "{key}'s default does not read back as its type"
+        );
+        assert!(
+            jsonschema::is_valid(&schema, &default),
+            "{key}'s default does not match its schema"
+        );
+        match meta.merge {
+            MergeKind::Union => assert_eq!(
+                (schema.get("type"), schema.get("uniqueItems")),
+                (Some(&json!("array")), Some(&json!(true))),
+                "union setting {key} is not a set"
+            ),
+            MergeKind::DeepMerge => {
+                assert_eq!(schema.get("type"), Some(&json!("object")), "{key}");
+            }
+            MergeKind::Replace | MergeKind::TightenOnly => {}
+        }
+        if let Some(order) = meta.safe_order {
+            assert!(
+                meta.has_tag(Tag::Privacy) || meta.has_tag(Tag::Security),
+                "security-ordered {key} lacks a privacy or security tag"
+            );
+            match order {
+                SafeOrderDecl::Bool { .. } => {
+                    assert_eq!(schema.get("type"), Some(&json!("boolean")), "{key}");
+                }
+                SafeOrderDecl::Lower | SafeOrderDecl::Higher => {
+                    assert_eq!(schema.get("type"), Some(&json!("integer")), "{key}");
+                }
+                SafeOrderDecl::Subset | SafeOrderDecl::Superset => {
+                    assert_eq!(schema.get("uniqueItems"), Some(&json!(true)), "{key}");
+                }
+                SafeOrderDecl::Variants(variants) => {
+                    let variants = variants().expect("variants serialize");
+                    assert!(
+                        variants.contains(&default),
+                        "{key}'s default is not a variant"
+                    );
+                    for v in variants {
+                        assert_eq!((meta.check)(v), Ok(()), "{key}");
+                    }
+                }
+            }
+        }
+        if let Some(scopes) = meta.nonempty_scopes {
+            assert!(
+                matches!(meta.safe_order, Some(SafeOrderDecl::Subset)),
+                "{key}"
+            );
+            assert_eq!(default, json!([]), "{key}'s default must be the empty set");
+            assert!(!meta.session, "{key}");
+            let max = SETTABLE.iter().position(|s| *s == meta.max_scope);
+            for scope in scopes {
+                let at = SETTABLE.iter().position(|s| s == scope);
+                assert!(
+                    matches!((at, max), (Some(a), Some(m)) if a <= m),
+                    "{key} lists {scope:?}, which its max scope does not allow"
+                );
+            }
+        }
+        if meta.max_scope == Scope::Application {
+            assert_eq!(meta.sync, SyncMode::Never, "{key}");
+        }
+        if meta.has_tag(Tag::ThirdParty) {
+            assert!(
+                meta.restricted && meta.merge == MergeKind::TightenOnly,
+                "{key}"
+            );
+            assert!(
+                matches!(meta.safe_order, Some(SafeOrderDecl::Bool { safe }) if default == json!(safe)),
+                "third-party {key} must default to its safe end"
+            );
+        }
+        if meta.storage == Storage::Homeserver {
+            assert!(!meta.session, "{key}");
+        }
+    }
+}
+
+#[test]
+fn from_values_reads_typed_values_and_keeps_defaults() {
+    let timeline = Timeline::from_values(&mut |key| match key {
+        "timeline.show_membership_events" => Some(json!(false)),
+        _ => None,
+    })
+    .expect("a valid value reads");
+    assert!(!timeline.show_membership_events);
+    assert!(timeline.event_visibility.is_empty());
+
+    let err =
+        Window::from_values(&mut |_| Some(json!(3))).expect_err("a number is no profile name");
+    assert_eq!(err.key, Some("window.default_profile"));
+}
+
+#[test]
+fn check_reports_the_path_inside_a_value() {
+    let meta = registry()
+        .get("timeline.event_visibility")
+        .expect("registered");
+    let err = (meta.check)(json!({ "m.room.member": "folded" })).expect_err("not a variant");
+    assert_eq!(err.path, "m.room.member");
+}

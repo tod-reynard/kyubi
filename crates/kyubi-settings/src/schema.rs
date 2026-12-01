@@ -1,0 +1,459 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Per-scope JSON Schemas generated from the registry
+//! ([configuration.md, JSON Schemas](../../../docs/configuration.md#json-schemas)).
+//!
+//! Whether a file section may set a key is the core's `permits` decision
+//! (D15). The generator takes that answer as an argument, [`PermitFn`], and
+//! only renders it: a key the answer forbids is left out of that section, and
+//! a key it limits to the empty set gets `maxItems: 0`.
+
+use std::collections::BTreeMap;
+
+use schemars::SchemaGenerator;
+use schemars::generate::SchemaSettings;
+use serde_json::{Map, Value, json};
+
+use crate::{Registry, Scope, SettingMeta};
+
+/// The scope files that have a schema.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchemaFile {
+    /// `settings.*` at the top of `<config>`.
+    Application,
+    /// `profiles/<name>/settings.*`.
+    Profile,
+    /// `accounts/<acct-id>/settings.*`, with its `spaces` and `rooms` tables.
+    Account,
+    /// The user's lock file `policy.*`.
+    Policy,
+}
+
+impl SchemaFile {
+    /// The schema's file name under `<config>/schemas/`.
+    pub fn file_name(self) -> &'static str {
+        match self {
+            Self::Application => "application.schema.json",
+            Self::Profile => "profile.schema.json",
+            Self::Account => "account.schema.json",
+            Self::Policy => "policy.schema.json",
+        }
+    }
+}
+
+/// One kind of file section: the scope its values feed and whether it is a
+/// condition block. It is what the core's `permits` reads from a layer key
+/// when the layer comes from a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Slot {
+    /// The scope.
+    pub scope: Scope,
+    /// Whether the section is a condition block such as `"[dm]"`.
+    pub condition_block: bool,
+}
+
+/// The core's `permits` answer for one setting in one slot
+/// ([configuration.md, Interface](../../../docs/configuration.md#interface)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlotPermit {
+    /// Any valid value.
+    Any,
+    /// Only the empty set (`nonempty_scopes`).
+    EmptyOnly,
+    /// Not at all.
+    Never,
+}
+
+/// The `permits` answer the generator renders.
+pub type PermitFn<'a> = &'a dyn Fn(&SettingMeta, Slot) -> SlotPermit;
+
+/// The pattern a condition block's key matches.
+pub const CONDITION_BLOCK_PATTERN: &str = r"^(\[[a-z_]+\])+$";
+
+/// Why a schema could not be generated.
+#[derive(Debug, thiserror::Error)]
+pub enum SchemaError {
+    /// A setting's default or safety order did not serialize.
+    #[error("the default or safety order of {key} does not serialize")]
+    Serialize {
+        /// The setting.
+        key: &'static str,
+        /// serde's error.
+        #[source]
+        source: serde_json::Error,
+    },
+}
+
+/// Markdown reduced to plain text for `description`: code spans, emphasis
+/// markers and link targets removed.
+pub fn plain_text(markdown: &str) -> String {
+    let mut out = String::with_capacity(markdown.len());
+    let mut rest = markdown;
+    while let Some(c) = rest.chars().next() {
+        if c == '['
+            && let Some(close) = rest.find("](")
+            && let Some(end) = rest.get(close..).and_then(|t| t.find(')'))
+        {
+            out.push_str(rest.get(1..close).unwrap_or_default());
+            rest = rest.get(close + end + 1..).unwrap_or_default();
+            continue;
+        }
+        if c != '`' && c != '*' {
+            out.push(c);
+        }
+        rest = rest.get(c.len_utf8()..).unwrap_or_default();
+    }
+    out
+}
+
+/// Rewrites a `oneOf` of described constants, which schemars emits for an
+/// enum with documented variants, into `enum` with VS Code's
+/// `enumDescriptions` and `markdownEnumDescriptions`.
+fn enum_descriptions(schema: &mut Value) {
+    let Some(obj) = schema.as_object_mut() else {
+        return;
+    };
+    let Some(Value::Array(items)) = obj.get("oneOf") else {
+        return;
+    };
+    let mut values = Vec::new();
+    let mut markdown = Vec::new();
+    for item in items {
+        let Some(item) = item.as_object() else {
+            return;
+        };
+        let Some(value) = item.get("const") else {
+            return;
+        };
+        if item
+            .keys()
+            .any(|k| !matches!(k.as_str(), "const" | "type" | "description"))
+        {
+            return;
+        }
+        values.push(value.clone());
+        markdown.push(
+            item.get("description")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        );
+    }
+    obj.remove("oneOf");
+    if values.iter().all(Value::is_string) {
+        obj.insert("type".to_owned(), json!("string"));
+    }
+    obj.insert("enum".to_owned(), Value::Array(values));
+    obj.insert(
+        "enumDescriptions".to_owned(),
+        markdown
+            .iter()
+            .map(|m| Value::String(plain_text(m)))
+            .collect(),
+    );
+    obj.insert(
+        "markdownEnumDescriptions".to_owned(),
+        markdown.into_iter().map(Value::String).collect(),
+    );
+}
+
+/// One setting's property schema, with its descriptions, default and kyubi's
+/// metadata as `x-kyubi-*` keywords.
+fn property_schema(
+    meta: &SettingMeta,
+    generator: &mut SchemaGenerator,
+    permit: SlotPermit,
+) -> Result<Value, SchemaError> {
+    let serialize = |source| SchemaError::Serialize {
+        key: meta.key,
+        source,
+    };
+    let mut schema = (meta.schema)(generator).to_value();
+    enum_descriptions(&mut schema);
+    let Value::Object(obj) = &mut schema else {
+        return Ok(schema);
+    };
+    obj.insert("title".to_owned(), json!(meta.title));
+    obj.insert(
+        "description".to_owned(),
+        json!(plain_text(meta.description)),
+    );
+    obj.insert("markdownDescription".to_owned(), json!(meta.description));
+    obj.insert(
+        "default".to_owned(),
+        (meta.default_value)().map_err(serialize)?,
+    );
+    if let Some(dep) = meta.deprecated {
+        obj.insert("deprecationMessage".to_owned(), json!(dep.message));
+    }
+    if permit == SlotPermit::EmptyOnly {
+        obj.insert("maxItems".to_owned(), json!(0));
+    }
+    obj.insert(
+        "x-kyubi-max-scope".to_owned(),
+        json!(meta.max_scope.as_str()),
+    );
+    obj.insert("x-kyubi-merge".to_owned(), json!(meta.merge.as_str()));
+    let sync = match meta.sync {
+        crate::SyncMode::Never => "never",
+        crate::SyncMode::OptIn => "opt-in",
+        crate::SyncMode::Default => "default",
+    };
+    obj.insert("x-kyubi-sync".to_owned(), json!(sync));
+    if !meta.tags.is_empty() {
+        let tags: Vec<&str> = meta.tags.iter().map(|t| t.as_str()).collect();
+        obj.insert("x-kyubi-tags".to_owned(), json!(tags));
+    }
+    if meta.restricted {
+        obj.insert("x-kyubi-restricted".to_owned(), json!(true));
+    }
+    if meta.session {
+        obj.insert("x-kyubi-session".to_owned(), json!(true));
+    }
+    if let Some(order) = meta.safe_order {
+        let decl = match order {
+            crate::SafeOrderDecl::Bool { safe } => json!({ "safe": safe }),
+            crate::SafeOrderDecl::Lower => json!("lower"),
+            crate::SafeOrderDecl::Higher => json!("higher"),
+            crate::SafeOrderDecl::Subset => json!("subset"),
+            crate::SafeOrderDecl::Superset => json!("superset"),
+            crate::SafeOrderDecl::Variants(f) => json!({ "safest-first": f().map_err(serialize)? }),
+        };
+        obj.insert("x-kyubi-safe-order".to_owned(), decl);
+    }
+    Ok(schema)
+}
+
+/// A tree of nested objects, so each setting can be written both flat and
+/// nested.
+#[derive(Default)]
+struct Nested {
+    leaf: Option<Value>,
+    children: BTreeMap<String, Nested>,
+}
+
+impl Nested {
+    fn insert(&mut self, segments: &[&str], schema: Value) {
+        match segments.split_first() {
+            None => self.leaf = Some(schema),
+            Some((first, rest)) => self
+                .children
+                .entry((*first).to_owned())
+                .or_default()
+                .insert(rest, schema),
+        }
+    }
+
+    /// Every flat suffix below this node, by dotted path.
+    fn flat(&self, prefix: &str, out: &mut Map<String, Value>) {
+        for (name, child) in &self.children {
+            let path = if prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{prefix}.{name}")
+            };
+            if let Some(leaf) = &child.leaf {
+                out.insert(path.clone(), leaf.clone());
+            }
+            child.flat(&path, out);
+        }
+    }
+
+    /// The object schema at this node: each child nested, and every deeper
+    /// setting also as a flat dotted property.
+    fn object(&self) -> Map<String, Value> {
+        let mut properties = Map::new();
+        self.flat("", &mut properties);
+        for (name, child) in &self.children {
+            if child.leaf.is_none() {
+                let mut obj = Map::new();
+                obj.insert("type".to_owned(), json!("object"));
+                obj.insert("properties".to_owned(), Value::Object(child.object()));
+                obj.insert("additionalProperties".to_owned(), json!(false));
+                properties.insert(name.clone(), Value::Object(obj));
+            }
+        }
+        properties
+    }
+}
+
+fn section(
+    registry: &Registry,
+    slot: Slot,
+    permits: PermitFn<'_>,
+    generator: &mut SchemaGenerator,
+) -> Result<Map<String, Value>, SchemaError> {
+    let mut nested = Nested::default();
+    for meta in registry.settings() {
+        let permit = permits(meta, slot);
+        if permit == SlotPermit::Never {
+            continue;
+        }
+        let schema = property_schema(meta, generator, permit)?;
+        let segments: Vec<&str> = meta.key.split('.').collect();
+        nested.insert(&segments, schema);
+    }
+    Ok(nested.object())
+}
+
+fn object(properties: Map<String, Value>, blocks: Option<Value>) -> Value {
+    let mut obj = Map::new();
+    obj.insert("type".to_owned(), json!("object"));
+    obj.insert("properties".to_owned(), Value::Object(properties));
+    if let Some(block) = blocks {
+        obj.insert(
+            "patternProperties".to_owned(),
+            json!({ CONDITION_BLOCK_PATTERN: block }),
+        );
+    }
+    obj.insert("additionalProperties".to_owned(), json!(false));
+    Value::Object(obj)
+}
+
+/// The section schema for `scope`'s plain values, with condition blocks unless
+/// `blocks` is false. `extra` adds reserved keys.
+fn scope_section(
+    registry: &Registry,
+    scope: Scope,
+    blocks: bool,
+    extra: &[(&str, Value)],
+    permits: PermitFn<'_>,
+    generator: &mut SchemaGenerator,
+) -> Result<Value, SchemaError> {
+    let plain = Slot {
+        scope,
+        condition_block: false,
+    };
+    let mut properties = section(registry, plain, permits, generator)?;
+    for (name, schema) in extra {
+        properties.insert((*name).to_owned(), schema.clone());
+    }
+    let block = if blocks {
+        let slot = Slot {
+            scope,
+            condition_block: true,
+        };
+        Some(object(section(registry, slot, permits, generator)?, None))
+    } else {
+        None
+    };
+    Ok(object(properties, block))
+}
+
+/// The schema of one scope file. The result is draft 2020-12 with only local
+/// `$ref`s and no `$id`.
+pub fn scope_schema(
+    registry: &Registry,
+    file: SchemaFile,
+    permits: PermitFn<'_>,
+) -> Result<Value, SchemaError> {
+    let mut generator = SchemaSettings::draft2020_12()
+        .with(|s| s.inline_subschemas = true)
+        .into_generator();
+    let schema_ref = json!({
+        "type": "string",
+        "description": "The JSON Schema this file is checked against. kyubi ignores it."
+    });
+    let profile_name = json!({ "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$" });
+    let settings_parent = json!({
+        "type": "string",
+        "pattern": "^!",
+        "description": "The room ID of the space whose settings this table inherits."
+    });
+    let gen_ = &mut generator;
+    let (title, mut root, defs) = match file {
+        SchemaFile::Application => (
+            "kyubi application settings",
+            scope_section(
+                registry,
+                Scope::Application,
+                true,
+                &[("$schema", schema_ref)],
+                permits,
+                gen_,
+            )?,
+            None,
+        ),
+        SchemaFile::Profile => (
+            "kyubi profile settings",
+            scope_section(
+                registry,
+                Scope::Profile,
+                true,
+                &[("$schema", schema_ref), ("extends", profile_name)],
+                permits,
+                gen_,
+            )?,
+            None,
+        ),
+        SchemaFile::Policy => (
+            "kyubi policy",
+            scope_section(
+                registry,
+                Scope::Policy,
+                false,
+                &[("$schema", schema_ref)],
+                permits,
+                gen_,
+            )?,
+            None,
+        ),
+        SchemaFile::Account => {
+            let table = |r: &str| {
+                json!({
+                    "type": "object",
+                    "propertyNames": { "pattern": "^!" },
+                    "additionalProperties": { "$ref": format!("#/$defs/{r}") }
+                })
+            };
+            let room = scope_section(
+                registry,
+                Scope::Room,
+                true,
+                &[("settings_parent", settings_parent.clone())],
+                permits,
+                gen_,
+            )?;
+            let space = scope_section(
+                registry,
+                Scope::Space,
+                true,
+                &[("settings_parent", settings_parent)],
+                permits,
+                gen_,
+            )?;
+            let root = scope_section(
+                registry,
+                Scope::Account,
+                true,
+                &[
+                    ("$schema", schema_ref),
+                    ("rooms", table("room")),
+                    ("spaces", table("space")),
+                ],
+                permits,
+                gen_,
+            )?;
+            (
+                "kyubi account settings",
+                root,
+                Some(json!({ "room": room, "space": space })),
+            )
+        }
+    };
+    if let Value::Object(obj) = &mut root {
+        let mut head = Map::new();
+        head.insert(
+            "$schema".to_owned(),
+            json!("https://json-schema.org/draft/2020-12/schema"),
+        );
+        head.insert("title".to_owned(), json!(title));
+        head.append(obj);
+        if let Some(defs) = defs {
+            head.insert("$defs".to_owned(), defs);
+        }
+        *obj = head;
+    }
+    Ok(root)
+}

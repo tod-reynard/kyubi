@@ -1,0 +1,336 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The first registered settings: the keys milestone M3 needs, with the
+//! defaults, scopes and merge kinds of
+//! [configuration.md, Initial registry outline](../../../docs/configuration.md#initial-registry-outline).
+//!
+//! Doc comments on fields are end-user text: they become each setting's
+//! description in the settings UI and in editors' hovers.
+
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
+
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde::{Deserialize, Serialize};
+
+use crate::{SafeOrder, Setting};
+
+/// # Logging
+/// What kyubi writes to its log. Logs never hold message content or Matrix
+/// identifiers, whatever the filter says.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "log", order = 900)]
+pub struct Log {
+    /// Which log records are kept, in `EnvFilter` directive syntax: `info`
+    /// for kyubi itself and `warn` for everything else by default.
+    ///
+    /// `kyubi --log-filter` overrides this for one run. No filter turns off
+    /// the redaction of the records it keeps.
+    #[setting(max_scope = "application", keywords = ["log", "debug", "trace"])]
+    pub filter: String,
+}
+
+impl Default for Log {
+    fn default() -> Self {
+        Self {
+            filter: "warn,kyubi=info".to_owned(),
+        }
+    }
+}
+
+/// Light or dark appearance.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum AppearanceMode {
+    /// Follow the operating system's light or dark setting.
+    #[default]
+    System,
+    /// Always light.
+    Light,
+    /// Always dark.
+    Dark,
+}
+
+/// # Appearance
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "appearance", order = 100)]
+pub struct Appearance {
+    /// Whether kyubi is light, dark, or follows the system.
+    #[setting(max_scope = "application", keywords = ["theme", "dark", "light"])]
+    pub mode: AppearanceMode,
+}
+
+/// The default keymap's preset.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeymapPreset {
+    /// Modal keys in the style of vim: `j` and `k` move, `i` writes.
+    #[default]
+    VimLike,
+    /// Arrow keys and the usual shortcuts of desktop applications.
+    Standard,
+}
+
+/// # Keymap
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "keymap", order = 110)]
+pub struct Keymap {
+    /// The preset the default keymap starts from. Your own keymap file is
+    /// applied over it either way.
+    #[setting(max_scope = "application", keywords = ["vim", "keys", "bindings"])]
+    pub preset: KeymapPreset,
+}
+
+/// An account marker's colour: `auto`, or one of the palette's eight names.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum MarkerColor {
+    /// A palette colour chosen from the account's position in the account
+    /// order, so accounts next to each other differ.
+    #[default]
+    Auto,
+    /// Blue.
+    Blue,
+    /// Orange.
+    Orange,
+    /// Teal.
+    Teal,
+    /// Magenta.
+    Magenta,
+    /// Green.
+    Green,
+    /// Purple.
+    Purple,
+    /// Gold.
+    Gold,
+    /// Slate.
+    Slate,
+}
+
+/// An account marker's short tag: up to three characters.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct MarkerTag(pub String);
+
+impl JsonSchema for MarkerTag {
+    fn schema_name() -> Cow<'static, str> {
+        "MarkerTag".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "maxLength": 3 })
+    }
+}
+
+/// # Account markers
+/// How each account is marked on panels, tabs and composers. Colour is never
+/// the only signal: the tag or the account's label is always shown too.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "accounts", order = 200)]
+pub struct AccountMarkers {
+    /// The colour of this account's marker. `auto` picks a palette colour
+    /// from the account's position in the account order.
+    #[setting(max_scope = "account", keywords = ["colour", "color"])]
+    pub marker_color: MarkerColor,
+
+    /// A short tag of up to three characters shown beside the marker's
+    /// colour. Empty shows the account's label instead.
+    #[setting(max_scope = "account")]
+    pub marker_tag: MarkerTag,
+}
+
+/// A profile name: a lowercase letter or digit, then up to 31 lowercase
+/// letters, digits, `_` or `-`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ProfileName(pub String);
+
+impl Default for ProfileName {
+    fn default() -> Self {
+        Self("default".to_owned())
+    }
+}
+
+impl JsonSchema for ProfileName {
+    fn schema_name() -> Cow<'static, str> {
+        "ProfileName".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$" })
+    }
+}
+
+/// # Windows
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "window", order = 300)]
+pub struct Window {
+    /// The profile a new window opens with, unless `kyubi --profile` names
+    /// one or the window is restored with its own.
+    #[setting(max_scope = "application", keywords = ["profile"])]
+    pub default_profile: ProfileName,
+}
+
+/// The key that sends a message.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SendKey {
+    /// Enter sends; Shift+Enter starts a new line.
+    #[default]
+    Enter,
+    /// Ctrl+Enter sends; Enter starts a new line.
+    CtrlEnter,
+}
+
+/// # Composer
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "composer", order = 500)]
+pub struct Composer {
+    /// The key that sends the message you are writing.
+    #[setting(keywords = ["enter", "send"])]
+    pub send_key: SendKey,
+}
+
+/// # Spell checking
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "composer.spellcheck", order = 510)]
+pub struct Spellcheck {
+    /// Languages the composer checks spelling in, as language tags such as
+    /// `en-GB`. Languages set at every scope are combined.
+    #[setting(merge = "union", keywords = ["spelling", "dictionary"])]
+    pub languages: BTreeSet<String>,
+}
+
+/// How an event type is shown in the timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum EventVisibility {
+    /// Shown in full.
+    Shown,
+    /// Folded into a summary line.
+    Collapsed,
+    /// Not shown.
+    Hidden,
+}
+
+/// # Timeline
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "timeline", order = 400)]
+pub struct Timeline {
+    /// Show joins, leaves, invites and other membership changes.
+    pub show_membership_events: bool,
+
+    /// How each event type is shown, by type, such as
+    /// `"m.room.member": "collapsed"`. Entries set at different scopes are
+    /// merged; a type you do not list keeps its value from a broader scope.
+    #[setting(merge = "deep-merge")]
+    pub event_visibility: BTreeMap<String, EventVisibility>,
+}
+
+impl Default for Timeline {
+    fn default() -> Self {
+        Self {
+            show_membership_events: true,
+            event_visibility: BTreeMap::new(),
+        }
+    }
+}
+
+/// # Read receipts
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "privacy.receipts", order = 610)]
+pub struct Receipts {
+    /// Send public read receipts, which tell everyone in the room how far
+    /// you have read. Off, kyubi sends private receipts only.
+    #[setting(safe = false, sync = "default", tags = ["privacy"], keywords = ["read", "seen"])]
+    pub public: bool,
+}
+
+/// What happens to an attachment whose metadata kyubi cannot remove. Variants
+/// are listed from the safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum Unstrippable {
+    /// Refuse to send it.
+    Refuse,
+    /// Ask before sending it as it is.
+    #[default]
+    Ask,
+}
+
+/// # Attachments
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "privacy.attachments", order = 620)]
+pub struct Attachments {
+    /// What happens to a file whose metadata kyubi cannot remove. A narrower
+    /// scope can make this stricter, never looser.
+    #[setting(merge = "tighten-only", safe = "variants", tags = ["privacy"], keywords = ["metadata", "exif"])]
+    pub unstrippable: Unstrippable,
+}
+
+/// # Key sharing
+/// Copying room keys between your own accounts on this machine. Never over
+/// Matrix.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "key_share", order = 700)]
+pub struct KeyShare {
+    /// The accounts (by their `acct-` ID) this account may share this room's
+    /// keys with. Takes effect only in a space's or a room's own table.
+    #[setting(safe = "subset", nonempty_scopes = ["space", "room"], tags = ["security", "privacy"])]
+    pub share_with: BTreeSet<String>,
+}
+
+/// # Network
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "network", order = 800)]
+pub struct Network {
+    /// Require Tor for every account. Accounts that do not use Tor do not
+    /// start while this is on.
+    #[setting(max_scope = "application", merge = "tighten-only", safe = true, tags = ["network", "security", "privacy"], keywords = ["tor", "anonymity"])]
+    pub require_tor: bool,
+}
+
+/// # Tor
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "network.tor", order = 810)]
+pub struct Tor {
+    /// Detect Tails and Whonix at startup, and require Tor when either is
+    /// found.
+    #[setting(max_scope = "application", tags = ["network"], keywords = ["tails", "whonix"])]
+    pub detect_environment: bool,
+}
+
+impl Default for Tor {
+    fn default() -> Self {
+        Self {
+            detect_environment: true,
+        }
+    }
+}
+
+/// # Notifications
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "notifications", order = 450)]
+pub struct Notifications {
+    /// Show desktop notifications. "Do not disturb" turns this off until
+    /// kyubi exits or the time you chose.
+    #[setting(session, effect = "account", keywords = ["do not disturb", "dnd"])]
+    pub enabled: bool,
+}
+
+impl Default for Notifications {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}

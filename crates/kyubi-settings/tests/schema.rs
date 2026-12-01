@@ -1,0 +1,187 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The schema generator's rendering. Which section may set which key is the
+//! core's `permits` decision, not yet available; these tests pass a
+//! hand-written table so they check only what the generator does with an
+//! answer, never the answer itself.
+
+use kyubi_settings::schema::{SchemaFile, Slot, SlotPermit, plain_text, scope_schema};
+use kyubi_settings::{Registry, Scope, SettingMeta};
+use serde_json::{Value, json};
+
+fn registry() -> Registry {
+    Registry::collect().expect("the registered groups should form a registry")
+}
+
+/// A fixed table standing in for the core's answer: by key, for each slot.
+fn table(meta: &SettingMeta, slot: Slot) -> SlotPermit {
+    match (meta.key, slot.scope, slot.condition_block) {
+        ("key_share.share_with", Scope::Space | Scope::Room, false) => SlotPermit::Any,
+        ("key_share.share_with", _, false) => SlotPermit::EmptyOnly,
+        (_, _, true) if meta.max_scope != Scope::Room => SlotPermit::Never,
+        ("accounts.marker_color", Scope::Space | Scope::Room, _) => SlotPermit::Never,
+        ("log.filter", s, _) if s != Scope::Application && s != Scope::Policy => SlotPermit::Never,
+        _ => SlotPermit::Any,
+    }
+}
+
+fn schema(file: SchemaFile) -> Value {
+    scope_schema(&registry(), file, &table).expect("the schema should generate")
+}
+
+fn valid(schema: &Value, instance: &Value) -> bool {
+    jsonschema::validator_for(schema)
+        .expect("the generated schema should compile")
+        .is_valid(instance)
+}
+
+#[test]
+fn every_schema_compiles_with_only_local_refs() {
+    for file in [
+        SchemaFile::Application,
+        SchemaFile::Profile,
+        SchemaFile::Account,
+        SchemaFile::Policy,
+    ] {
+        let s = schema(file);
+        assert!(jsonschema::validator_for(&s).is_ok(), "{file:?}");
+        let text = s.to_string();
+        assert!(!text.contains("$id"), "{file:?} has an $id");
+        for (i, _) in text.match_indices("\"$ref\":\"") {
+            let tail = text.get(i + 8..).unwrap_or_default();
+            assert!(
+                tail.starts_with("#/$defs/"),
+                "{file:?} has a non-local $ref"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_setting_validates_flat_nested_and_mixed() {
+    let s = schema(SchemaFile::Application);
+    for instance in [
+        json!({ "privacy.receipts.public": true }),
+        json!({ "privacy": { "receipts": { "public": true } } }),
+        json!({ "privacy": { "receipts.public": true } }),
+        json!({ "$schema": "./schemas/application.schema.json", "log.filter": "debug" }),
+    ] {
+        assert!(valid(&s, &instance), "{instance}");
+    }
+    for instance in [
+        json!({ "privacy.receipts.public": "yes" }),
+        json!({ "privacy": { "receipts": { "unknown": 1 } } }),
+        json!({ "no.such.key": 1 }),
+    ] {
+        assert!(!valid(&s, &instance), "{instance}");
+    }
+}
+
+#[test]
+fn condition_blocks_hold_only_what_the_answer_permits() {
+    let s = schema(SchemaFile::Application);
+    assert!(valid(
+        &s,
+        &json!({ "[dm][encrypted]": { "composer.send_key": "ctrl-enter" } })
+    ));
+    assert!(!valid(&s, &json!({ "[dm]": { "log.filter": "debug" } })));
+    assert!(!valid(
+        &s,
+        &json!({ "[DM]": { "composer.send_key": "enter" } })
+    ));
+}
+
+#[test]
+fn account_files_have_room_and_space_tables() {
+    let s = schema(SchemaFile::Account);
+    let ok = json!({
+        "accounts.marker_color": "teal",
+        "rooms": { "!r:example.org": {
+            "settings_parent": "!s:example.org",
+            "composer.send_key": "ctrl-enter",
+            "key_share.share_with": ["acct-1"],
+            "[thread]": { "timeline.show_membership_events": false }
+        } },
+        "spaces": { "!s:example.org": { "timeline": { "show_membership_events": false } } }
+    });
+    assert!(valid(&s, &ok));
+    assert!(!valid(
+        &s,
+        &json!({ "rooms": { "!r:example.org": { "accounts.marker_color": "teal" } } })
+    ));
+    assert!(!valid(
+        &s,
+        &json!({ "rooms": { "#alias:example.org": {} } })
+    ));
+    assert!(
+        !valid(&s, &json!({ "log.filter": "debug" })),
+        "dropped where the answer says Never"
+    );
+}
+
+#[test]
+fn empty_only_renders_as_max_items_zero() {
+    let s = schema(SchemaFile::Account);
+    assert!(valid(&s, &json!({ "key_share.share_with": [] })));
+    assert!(!valid(&s, &json!({ "key_share.share_with": ["acct-1"] })));
+    let policy = schema(SchemaFile::Policy);
+    assert!(!valid(
+        &policy,
+        &json!({ "key_share.share_with": ["acct-1"] })
+    ));
+    assert!(
+        !valid(&policy, &json!({ "[dm]": {} })),
+        "policy files hold plain values"
+    );
+}
+
+#[test]
+fn properties_carry_descriptions_and_metadata() {
+    let s = schema(SchemaFile::Application);
+    let mode = s
+        .pointer("/properties/appearance.mode")
+        .expect("flat property");
+    assert_eq!(mode.get("enum"), Some(&json!(["system", "light", "dark"])));
+    assert_eq!(
+        mode.pointer("/enumDescriptions/0"),
+        Some(&json!(
+            "Follow the operating system's light or dark setting."
+        ))
+    );
+    assert_eq!(mode.get("default"), Some(&json!("system")));
+    assert_eq!(mode.get("x-kyubi-max-scope"), Some(&json!("application")));
+    let nested = s
+        .pointer("/properties/appearance/properties/mode")
+        .expect("nested property");
+    assert_eq!(nested, mode);
+
+    let unstrippable = s
+        .pointer("/properties/privacy.attachments.unstrippable")
+        .expect("registered");
+    assert_eq!(
+        unstrippable.pointer("/x-kyubi-safe-order/safest-first"),
+        Some(&json!(["refuse", "ask"]))
+    );
+    assert_eq!(
+        unstrippable.get("x-kyubi-merge"),
+        Some(&json!("tighten-only"))
+    );
+    let receipts = s
+        .pointer("/properties/privacy.receipts.public")
+        .expect("registered");
+    assert_eq!(receipts.get("x-kyubi-tags"), Some(&json!(["privacy"])));
+}
+
+#[test]
+fn schemas_do_not_depend_on_anything_but_the_registry() {
+    assert_eq!(schema(SchemaFile::Account), schema(SchemaFile::Account));
+}
+
+#[test]
+fn plain_text_strips_markdown() {
+    assert_eq!(
+        plain_text("Use `a.b` and *this* [link](https://example.org)."),
+        "Use a.b and this link."
+    );
+}

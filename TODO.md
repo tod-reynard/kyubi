@@ -317,6 +317,23 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] Lossless edit adapters for JSONC, TOML and YAML with the property
       test from [configuration.md](docs/configuration.md). Settles Q8.
 
+- [ ] Settings registry and schemas: the parts left after the first
+      registry (M3, 2026-12-01). Shipped: `#[derive(Setting)]` and
+      `#[derive(SafeOrder)]` in `kyubi-settings-macros`, the inventory
+      registry and the first sixteen keys in
+      `crates/kyubi-settings/src/groups.rs`, and
+      `kyubi_settings::schema::scope_schema`, which renders a `permits`
+      answer it is given (`crates/kyubi-settings/tests/`). Left: pass
+      `kyubi-core`'s `permits` to the generator once
+      `kyubi-core::settings` lands (D15; until then no real schema file
+      is written), write `<config>/schemas/` at startup when the
+      registry's hash changes and on `kyubi config schema`, the keymap
+      and theme schemas, conditional defaults, runtime enums
+      (`replace_subschema`), and the registry test that inline code
+      spans in descriptions name registered keys. Done when
+      `kyubi config schema` writes the four scope schemas from the
+      core's answer and an editor completes keys from them.
+
 - [ ] Key sharing between two local accounts by file export and import,
       testing trust labelling, strict-mode decryption and backup upload.
       Settles Q9 and Q10.
