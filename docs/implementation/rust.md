@@ -166,7 +166,7 @@ Versions as read on 2026-11-28 for
 | Errors | thiserror 2 in library crates; anyhow 1.0.105 in the two binaries' startup code, tests, and at GPUI's `anyhow` boundary; miette only in the `kyubi config check` CLI | proposed ([Errors and panics](#errors-and-panics)) |
 | Logging | tracing 0.1.44; kyubi's own JSON Lines layer that redacts through `kyubi-core` before serializing; never tracing-subscriber's `json` feature | proposed, [D22](../architecture.md#decision-records) |
 | Tests | cargo-nextest 0.9.152 plus `cargo test --doc`; proptest 1.12.0; insta 1.49.0; `FakeAccount` behind `AccountHandle`; matrix-sdk's `MatrixMockServer` | the `AccountHandle` boundary is decided; the rest proposed ([Testing](#testing)) |
-| Config files | `toml_edit`, `jsonc-parser` and `yaml-edit` as the lossless editors | lossless editing decided by [D9](../architecture.md#decision-records); the crates planned in [configuration.md](../configuration.md#crates-used), and YAML editing open until [Q8](../open-questions.md#settled-by-a-test-or-prototype) |
+| Config files | `toml_edit` and `jsonc-parser` as the lossless editors; YAML read through `serde-saphyr` only | lossless editing decided by [D9](../architecture.md#decision-records); the crates planned in [configuration.md](../configuration.md#crates-used); YAML is read-only since [Q8](../open-questions.md#settled-by-a-test-or-prototype) failed on 2026-12-01 |
 | Supply chain | cargo-deny 0.22.2 against both workspaces; cargo-vet 0.10.3 for `gpui-pre` snapshots before a public release | proposed ([supply-chain policy](../dependencies.md#supply-chain-policy)) |
 
 ## Toolchain
@@ -983,9 +983,11 @@ design and the file together. Two facts for writing it the first time:
   in matrix-sdk 0.20 ([Q15](../open-questions.md#waiting-on-upstream)).
   The crates.io `gpui` 0.2.2 is not what kyubi builds on
   ([D2](../architecture.md#decision-records)), so its docs mislead.
-- Settings files are edited through `toml_edit`, `jsonc-parser`'s CST
-  and `yaml-edit`, never by re-serializing
+- Settings files are edited through `toml_edit` and `jsonc-parser`'s
+  CST, never by re-serializing
   ([configuration.md, Lossless editing](../configuration.md#lossless-editing)).
+  YAML files are never written: `yaml-edit` failed the lossless test
+  ([Q8](../open-questions.md#settled-by-a-test-or-prototype)).
 
 ## Logging
 

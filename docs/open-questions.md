@@ -275,6 +275,14 @@ document in brackets at the end of an entry is the one that raised it.
   Foxfire, Kitsune & Iron, or another yet to be written? The answer
   fixes the mascot, the marks, the values of the four built-in themes
   and any tokens they add, and becomes a D-record. [design-language.md]
+- **Q118. YAML after Q8.** YAML is read-only in the UI (Q8, 2026-12-01),
+  so two choices follow. Does `yaml-edit` leave the manifest, the crate
+  map and dependencies.md, now that nothing calls it, or stay for a
+  later retry? And does `settings.new_file_format` keep its `yaml`
+  value, when a scope file kyubi creates in YAML could then never be
+  edited from the UI? The options for the second are dropping `yaml`,
+  keeping it with a warning in the settings UI, or keeping it as it is.
+  [configuration.md]
 
 ## Settled by a test or prototype
 
@@ -306,7 +314,19 @@ document in brackets at the end of an entry is the one that raised it.
   agree on every scalar and key, including YAML 1.1 versus 1.2 typing of
   bare `on`/`off`/`yes`/`no`, keys containing dots, aliases and merge
   keys? A property test decides whether YAML is editable from the UI or
-  read-only there (D9).
+  read-only there (D9). *Answered by a test, 2026-12-01:* no; YAML is
+  read-only in the UI. yaml-edit 0.3.6 re-indents a replaced block
+  sequence to two spaces in a file indented with four, and turns an
+  empty flow mapping set to a mapping into a block mapping, so it does
+  not keep the indentation unit configuration.md requires. A spike
+  adapter that worked around its other faults still failed the lossless
+  property test on this in seven of eight runs of 256 cases. The pinned
+  inputs and outputs, what the spike covered and what it did not are in
+  [research/yaml-lossless-editing.md](research/yaml-lossless-editing.md).
+  The reader is serde-saphyr with YAML 1.2 Core booleans: bare `on`,
+  `off`, `yes` and `no` are strings. Reader and editor agreement no
+  longer matters and was not tested systematically. What follows for the
+  manifest and for `settings.new_file_format` is Q118.
 - **Q9. Imported keys and server-side backup.**
   *Partly answered from source, 2026-11-28, untested:*
   `Client::import_room_keys` passes no backup version, so imported

@@ -280,7 +280,7 @@ turns.
 - **The verified settings resolver**, its properties and its ledger
   entry.
 - **Settings files** in JSONC and TOML, with lossless editing and
-  validation. YAML follows the outcome of Q8.
+  validation. YAML is read-only: Q8 was answered no on 2026-12-01.
 - **The settings editor.**
 
 **Closes:**

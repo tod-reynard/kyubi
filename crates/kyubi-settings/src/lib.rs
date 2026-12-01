@@ -24,6 +24,7 @@ mod registry;
 pub mod schema;
 pub mod toml;
 pub mod tree;
+pub mod yaml;
 
 pub use kyubi_settings_macros::{SafeOrder, Setting};
 pub use registry::{
@@ -34,8 +35,9 @@ pub use registry::{
 use kyubi_core as _;
 use notify as _;
 use notify_debouncer_full as _;
-use serde_saphyr as _;
 use tracing as _;
+// yaml-edit failed the lossless test (Q8), so YAML is read-only and nothing
+// calls it; whether it leaves the manifest is a design change.
 use yaml_edit as _;
 
 /// What `#[derive(Setting)]` expands to. Not API.

@@ -1937,8 +1937,10 @@ context = "Timeline && !Input"
 
 The **keymap editor** view lists every binding with its source layer,
 context and action, edits the user file losslessly, and shows the
-conflict checker's findings. YAML editing depends on
-[Q8](open-questions.md#settled-by-a-test-or-prototype).
+conflict checker's findings. A YAML keymap file is read-only there:
+yaml-edit failed the lossless test
+([Q8](open-questions.md#settled-by-a-test-or-prototype), answered
+2026-12-01).
 
 ### Feature-module bindings
 
@@ -2656,7 +2658,7 @@ the test boundary in
   ([Q58](open-questions.md#settled-by-a-test-or-prototype)).
 - **Keymap.** The conflict checker test over defaults and every module;
   a snapshot of the generated keymap schema; round trips of user keymap
-  edits in JSONC, TOML and YAML (YAML subject to
+  edits in JSONC and TOML (YAML is read-only,
   [Q8](open-questions.md#settled-by-a-test-or-prototype)); a test that
   the snapshot of component bindings survives a reload
   ([Q60](open-questions.md#settled-by-a-test-or-prototype)).
@@ -2687,7 +2689,8 @@ Questions this document depends on, all held in
 [open-questions.md](open-questions.md):
 
 - [Q8](open-questions.md#settled-by-a-test-or-prototype): lossless YAML
-  editing, for the keymap editor and named layouts in YAML.
+  editing, for the keymap editor and named layouts in YAML. Answered
+  2026-12-01: no; YAML is read-only.
 - [Q11](open-questions.md#settled-by-a-test-or-prototype): screen
   readers and the virtualized timeline.
 - [Q12](open-questions.md#settled-by-a-test-or-prototype): whether a

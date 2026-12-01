@@ -9,3 +9,4 @@ mod lossless;
 mod read;
 mod render;
 mod toml;
+mod yaml;
