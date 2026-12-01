@@ -3615,3 +3615,421 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - The brief asked for no tests in `kyubi-core`, and none were added
     elsewhere: verification.md's table of property tests in the shell
     has no row for MK or NV.
+
+### 2026-12-01, Network decisions (IPv4 family, link actions, helper restart), verified
+
+- **Component and properties**:
+  [13. Network decisions](verification.md#13-network-decisions), what
+  the two entries of 2026-11-30 left of it:
+  [the egress route and account policy](#2026-11-30-network-decisions-egress-route-and-account-policy-verified)
+  and
+  [the fail-open readings](#2026-11-30-network-decisions-fail-open-readings-closed-verified).
+  EG-15 of *The egress route* is in `kyubi-core::egress`.
+  *Link actions*, LA-1 to LA-7, are in the new submodule `egress::link`,
+  and *Tor helper restart*, RS-1 to RS-6, in the new submodule
+  `network::restart`. `egress` and `network` re-export their types and
+  functions. Attempted and proved: EG-15, LA-1 to LA-7 and RS-1 to RS-6.
+  Not proved: none. With this entry every property of component 13 is
+  proved, under the readings recorded here and in those two entries.
+
+  EG-15. `EgressSettings` has `ipv4_only`, `PermitFacts` has `family`,
+  an `AddressFamily` that is `Ipv4` or `Any`, and `route` states the
+  family over its arguments. Over the spec model:
+  `lemma_eg15_ipv4_only_binds_direct_alone`,
+  `lemma_eg15_only_direct_permits_are_bound` and
+  `lemma_eg15_family_changes_no_answer`. EG-1 to EG-14 and NP-1 to NP-7
+  keep their lemmas. What changed in them, old to new:
+  - `permit_safe` gained the clause
+    `facts.family is Ipv4 ==> facts.policy is Direct`. Every lemma that
+    requires `permit_safe(facts)` now assumes that much more, of a fact
+    every permit has.
+  - `spec_permit` takes `ipv4_only` as a fifth argument.
+    `lemma_eg13_issued_permit_is_safe` says of
+    `spec_permit(policy, dest, transport, stage, settings.ipv4_only)`
+    what it said of `spec_permit(policy, dest, transport, stage)`.
+  - `lemma_eg13_safe_permit_is_issuable` said
+    `facts == spec_permit(facts.policy, facts.dest, facts.transport, facts.stage)`
+    and now says it with `facts.family is Ipv4` as the fifth argument.
+    Its second clause allowed the request under
+    `EgressSettings { third_party_on: true, require_tor: false }` and
+    now names `ipv4_only: facts.family is Ipv4` too.
+  - `lemma_np4_matches_eg7` has one more parameter, `ipv4_only`, and
+    holds for both of its values.
+
+  Link actions. `link_action` states the whole table in its `ensures`,
+  one equivalence for each of the four actions, beside
+  `r == spec_link_action(link@, policy, require_tor)`. Over the spec
+  model:
+  - LA-1: `lemma_la1_matrix_links_stay_in_the_app`.
+  - LA-2: `lemma_la2_tor_accounts_never_reach_the_browser`.
+  - LA-3: `lemma_la3_magnet_is_copied`.
+  - LA-4: `lemma_la4_local_paths_are_refused`.
+  - LA-5: `lemma_la5_known_schemes_are_confirmed`,
+    `lemma_la5_other_schemes_are_refused`,
+    `lemma_la5_schemes_compare_case_insensitively`,
+    `lemma_la5_words_are_their_ascii_bytes` and the private
+    `lemma_la5_scheme_words_are_distinct`.
+  - LA-6: `lemma_la6_confirm_agrees_with_the_route` states the agreement
+    against `egress::spec_allowed` for an `OperatingSystem(Browser)`
+    destination over `Tcp`, at both stages and for every user action and
+    every other setting.
+    `lemma_la6_require_tor_copies_what_it_would_confirm` says what
+    `network.require_tor` changes.
+  - LA-7: `link_action` is public with no `requires`, and
+    `lemma_la7_the_answer_is_a_function_of_the_link` names the five
+    facts the answer reads.
+
+  Helper restart. `restart_step` ensures `restart_ok`, which says that
+  its answer is `spec_step` of the state and the event, and it states
+  RS-1 to RS-6 clause by clause over its arguments. The six properties
+  speak partly of one event and partly of a run of events, so they are
+  proved at two levels. `spec_run` folds `spec_step` over a sequence of
+  events.
+  - RS-1, for one step: `lemma_rs1_gates_close_first`. "Before any
+    spawn" is read within the one answer.
+  - RS-2: `lemma_rs2_backoff_doubles_to_sixty` gives the formula
+    `min(2^(n-1), 60)` and its values, and
+    `lemma_rs2_spawn_waits_the_backoff` says that each spawn waits it.
+    The state counts consecutive restarts only up to seven, so "the
+    `n`-th" is proved as a simulation in
+    `lemma_rs2_nth_consecutive_restart_waits`: whenever the state's
+    count is `min(n, 7)`, the next restart waits `min(2^n, 60)` and the
+    count becomes `min(n + 1, 7)`.
+    `lemma_rs2_ready_ends_the_run_of_restarts` says what resets the
+    count. No lemma counts the restarts along a run.
+  - RS-3, for one step: `lemma_rs3_gives_up_on_the_fifth_exit`,
+    `lemma_rs3_outdated_needs_code_one_and_an_early_exit`,
+    `lemma_rs3_gave_up_until_user_restart` and
+    `lemma_rs3_user_restart_begins_a_new_run`. Over runs:
+    `lemma_rs3_no_spawn_until_user_restart`, by induction, and
+    `lemma_rs3_five_exits_within_ten_minutes`, for five exits in a row
+    from an empty history. No lemma relates the four exits the state
+    keeps to the whole history of a longer run.
+  - RS-4, for one step: `lemma_rs4_spawn_carries_the_last_port` and
+    `lemma_rs4_rebuild_exactly_for_a_new_port`, which also says that the
+    same `Listening` event a second time issues no `RebuildClients`.
+  - RS-5, for one step: `lemma_rs5_gates_open_only_when_ready`. Over
+    runs: `lemma_rs5_open_gates_follows_listening`, by induction.
+  - RS-6: `restart_step` is public with no `requires`. `SupervisorState`
+    has a type invariant, `supervisor_ok`, which bounds the history.
+    `lemma_rs6_step_is_bounded` says it of one step and
+    `lemma_rs6_history_stays_bounded` of a run.
+  - Five private lemmas carry the ID of the property they serve:
+    `lemma_rs2_backoff_table`, `lemma_rs3_outdated_run_with`,
+    `lemma_rs3_gave_up_is_absorbing`,
+    `lemma_rs5_listening_phase_follows_a_listening_event` and
+    `lemma_rs6_run_is_its_steps`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as the verus-prover
+  in a T3 Code child task (Claude Code harness) in a git worktree. No
+  switch of model. The harness's advisor tool, a reviewer model whose ID
+  the session does not show, was called three times.
+  - After the reading and before any code. It set the order: EG-15, then
+    link actions, then the restart rule. It said to keep
+    `lemma_eg13_safe_permit_is_issuable` at full strength; to use a
+    `bool` for the Matrix link, since the core has no `MatrixUri`; to
+    settle LA-4 against LA-6 so that `Refuse` is a function of the link
+    alone, and to write the table in the `ensures`; to prove LA-6
+    against `spec_allowed` and not as a restated condition; to prove by
+    induction over a fold of the step what RS-3 and RS-5 say of runs; to
+    keep RS-2's counter apart from RS-3's history, which never passes
+    four; and to fill the whole table of events by phase. All of it was
+    followed, except that link actions and the restart rule went through
+    their first focused run together.
+  - Before the final gate. It asked for `restart_ok` to be `closed`
+    (rule 16), for the `maybe_outdated` clause in the `ensures` of
+    `restart_step`, and for a focused run of the real crate with the
+    API-safety check and no plants before the plants were redone on the
+    same bytes. Done, in that order.
+  - At the end. It asked for no change to the sources and no further
+    gate run. It had this entry corrected in two places: what changed in
+    the earlier EG lemmas is now listed old to new, and the note on the
+    trivial assertion was tested instead of asserted. It also listed
+    what the report to the parent must carry: the result line of each
+    run, the two qualifiers on RS-2 and RS-3 above, the files, the spec
+    diff of the existing items and the documents the parent has to
+    update.
+
+- **Size**: 381 exec lines and 1,259 proof lines (289 spec, 970 proof),
+  ratio 3.3, for this entry. EG-15 adds 15 exec, 10 spec and 75 proof
+  lines to `egress.rs`, which now has 169, 109 and 631. `egress/link.rs`
+  has 70, 55 and 280. `network/restart.rs` has 290, 224 and 614.
+  `network.rs` gains 6 exec lines and 1 proof line, and now has 267, 198
+  and 686. Counted by the definition the first entry of 2026-11-29
+  gives. The script was written again, and before it was used it
+  reproduced the earlier figures of `appearance.rs`, `dirs.rs`,
+  `keys.rs`, `egress.rs` and `network.rs` exactly. `fmt.rs` (118 lines
+  added and 3 removed, outside `verus!`) and the two changed lines of
+  `lib.rs` are not counted. Component 13 as a whole now has 796 exec
+  lines and 2,797 proof lines (586 spec, 2,211 proof), ratio 3.5.
+  verification.md estimated 380 to 700 and 1,050 to 2,400. Of the 12
+  lemmas of `link.rs`, 6 have an empty body, and of the 22 of
+  `restart.rs`, 8.
+
+- **Effort**: one agent task on 2026-12-01, from 16:33 to about 19:25
+  UTC. Other agents were verifying and building on the machine
+  throughout. A focused run of the crate took one and a half to five
+  minutes, and one took eleven and a half.
+  - Reading took 13 minutes, beside the baseline gate run of
+    `kyubi-core`: 1,660 verified, 0 errors, in 5 minutes 39 seconds.
+  - EG-15 verified on its first focused run (39 verified in `egress`).
+    The run was made twice, because the first one's result line was lost
+    to an output filter.
+  - Link actions and the restart rule were written together, in about a
+    quarter of an hour. The first run stopped at a type error, a `nat`
+    where `vstd::math::min` takes an `int`. The second gave 162 verified
+    and 2 errors: a loop invariant did not restate that the ghost start
+    of a subrange is at least 0, and the lemma that tells the six scheme
+    words apart needed the differing bytes named. The third passed, with
+    164 verified.
+  - The erasure build then failed once: imports of spec functions and
+    lemmas need `#[cfg(verus_only)]`. Clippy and rustdoc passed on their
+    first runs.
+  - The trim ran in a scratch crate outside the repository, which holds
+    copies of the two modules with their submodules and nothing else. A
+    run takes 20 to 75 seconds there. A script tried each of the 122
+    single-line hints of the two new files alone, in 15 rounds that each
+    removed one hint from every function, and then removed together the
+    hints no function had needed: 46 went. The 15 hints of
+    `lemma_la5_scheme_words_are_distinct` came back, because eight that
+    could each be spared could not all be. A second pass took the
+    multi-line hints and the blocks the first had emptied, in 18
+    functions, and tried the boldest rewrite of each first. Every one
+    verified. The loop hints of the two functions that copy a list, five
+    `assert forall` blocks, two `choose` blocks, the case split of the
+    backoff table and both calls to EG-9's lemmas in LA-6's proof went.
+    Two helper lemmas that nothing called any more were deleted. The two
+    files had 1,006 proof lines before the trim and have 894 now, with
+    the clauses added afterwards. `egress.rs` and `network.rs` got no
+    hint, so there was none to trim.
+  - After the trim the `ensures` of `restart_step` gained its clauses
+    for RS-2, RS-3 and the gate state, `restart_ok` became `closed`, and
+    the private lemmas were renamed to carry their property's ID.
+  - The crate went from 1,660 to 1,737 verified obligations.
+    Verification of `egress` and `network` with their submodules, by
+    `--time` on a focused run with the API-safety check: 163 verified,
+    103.9 s in all, of which 13.3 s in the solver over 4 threads, and
+    9.78 million rlimit units. The two modules took 3.05 million before
+    this entry. No function has a raised rlimit. The final gate run of
+    `kyubi-core` took 6 minutes by cargo's clock. `just verify` does not
+    pass `--time`, so there is no solver total for it.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma.
+
+- **Unsupported features met**: nothing stopped the work. What a later
+  prover may want to know:
+  - **Ghost imports.** A `use` of a spec function, a lemma or
+    `vstd::arithmetic::power2` breaks the erased build unless it is
+    under `#[cfg(verus_only)]`. The gate does not see it; the erasure
+    build does.
+  - **Closed specs across modules.** `network::same_folded` is closed,
+    so `egress::link` cannot unfold it. NP-1's public lemmas open it,
+    one call for each pair of byte strings. A child module does see its
+    parent's closed bodies: `egress::link` proves LA-6 against
+    `spec_allowed` with no call to EG-9's lemmas.
+  - **A trivial assertion names no term.** To tell `file` from `http`
+    the proof needs the comparison's `forall` at index 0. With
+    `assert(scheme[0] == scheme[0])` in the branch that assumes both,
+    the contradiction is not found. With
+    `assert(fold(scheme[0]) == fold(file()[0]))` and the same for
+    `http()` it is. Tested both ways in the scratch crate, the rest of
+    the proof unchanged.
+  - **Loop isolation.** `let ghost start = at as int` before a loop
+    needs `0 <= start` in the invariant.
+  - **Equality in an invariant is extensional.** The loops that copy a
+    `Vec` need no hint for `copy@ == exits@.subrange(0, at as int)`.
+  - **Things that work and were not recorded before.**
+    `matches!(port, Some(last) if last == port)`, a guard without an
+    or-pattern, and `matches!(code, Some(1))` verify.
+    `Option::unwrap_or`, `Vec::as_slice` and slice indexing pass the
+    API-safety check. `Clone` and `Copy` derive on a struct with
+    `Option` fields, and `PartialEq` and `Eq` on an enum with
+    struct-like variants. Whether `PartialEq` derives on a type with an
+    `Option<i32>` field was not tried: `HelperEvent` and `ExitRecord`
+    derive only `Clone` and `Copy`.
+  - **A field that two variants share** is read as `ev->Exited_at_secs`.
+    `ev->at_secs` is ambiguous.
+  - **A scratch crate for iteration.** `egress` and `network` depend on
+    `vstd` and on each other alone, so a crate that holds only them
+    verifies the same 163 obligations, in 20 to 75 seconds where the
+    real crate took a minute and a half and more. The plants and the
+    gate ran on the real crate.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. The proofs lean
+  on `vstd`'s specifications of `Vec::new`, `Vec::push`,
+  `Vec::as_slice`, slice `len` and indexing, `Option::unwrap_or`,
+  `String::as_str`, `str::as_bytes` and array `as_slice`, and on its
+  lemmas `lemma2_to64` and `lemma_pow2_strictly_increases`.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each spec function and each `ensures` with EG-15, LA-1 to
+    LA-7 and RS-1 to RS-6, with D43, with *Links and permalinks* and the
+    *Restart* steps of privacy-and-security.md, and with inventory rows
+    5, 9 and 10;
+  - wrote the table of events by phase, twenty cells, in the description
+    of `network::restart`, and checked that `spec_step` fixes each;
+  - planted `assert(false)` in all four files, the unchanged functions
+    of `egress.rs` and `network.rs` included, on the formatted final
+    sources: at the end of each of the 82 lemmas, before each of the 23
+    `return`s, and before the tail expression of each of the 45 exec
+    functions, which stands before every exit a `return` does not make.
+    Verus rejected all 150, at the 150 planted lines, and nothing else.
+    The files were restored from copies and compared byte for byte and
+    by SHA-256, and the gate ran on them. The two `assert(false)` that
+    stay in `lemma_la5_scheme_words_are_distinct` are the ends of two
+    proofs by contradiction, and Verus proves them;
+  - ran a scratch program outside the repository, not committed, against
+    the erased build. For EG-15 it runs all 1,280 inputs of `route` in
+    pairs that differ only in `ipv4_only`: the same 208 are allowed
+    whatever it says, twice the 104 of the entry before, each denial is
+    the same, each pair of permits differs in the family alone, and the
+    family is `Ipv4` exactly for the 30 `direct` permits with the
+    setting on. For the links it runs 1,568 cases, 49 scheme strings
+    with both flags, every policy and both values of `require_tor`,
+    among them several spellings of each word and lookalikes outside
+    ASCII, against a table written from the LA text with
+    `str::eq_ignore_ascii_case`, and checks each answer against `route`
+    for the browser at both stages. For the restart rule it runs 40,000
+    pseudo-random runs, 2,422,237 steps, against a second statement of
+    the rule that keeps the whole history of exits and a true count of
+    restarts, and checks RS-1 to RS-6 on every step with facts kept
+    apart from both. The runs saw 44,876 give-ups, 174 of them reported
+    as outdated, and every wait of the backoff. Some runs have a clock
+    that jumps. It also runs fixed cases read off the *Restart* steps,
+    among them the 600th second against the 601st and the 120th against
+    the 121st. Every check passed. One fixed case first failed, and the
+    error was the case's: an exit 300 s after its instance was first
+    ready is not an early one.
+
+  Readings and gaps, for the parent to record. On EG-15:
+  - **At face value.** The family is `Ipv4` for every `direct` permit
+    issued with the setting on, whatever the destination, the transport
+    and the stage. That includes a UDP permit and a permit for a fetch
+    the operating system makes, where `kyubi-net` has no client to bind.
+  - **The permit does not record the setting.** `permit_safe` can only
+    say that a bound permit is a `direct` one. `route` and `spec_permit`
+    say which are.
+
+  On the link actions:
+  - **The order is the reading.** The first row that fits decides: a
+    Matrix link is opened in the app; a UNC path or a `file` URL is
+    refused; `magnet` is copied; `https`, `http`, `ftp` and `mailto` are
+    confirmed under `proxy` and `direct` with `require_tor` off and
+    copied otherwise; every other scheme is refused. The policy and
+    `require_tor` are read in the fourth row alone.
+  - **Two cells depart from LA-6's last sentence**, which says
+    `CopyOnly` for every link LA-1 does not open while `require_tor` is
+    on. A local path gets `Refuse` there, as LA-4 says under every
+    policy. A scheme other than the five gets `Refuse` there too, and
+    under `tor` and `tor-external`, where LA-2 leaves the choice open.
+    So `Refuse` is a function of the link alone, and the policy and the
+    setting only ever turn `Confirm` into `CopyOnly`. Under the other
+    repair, turning `require_tor` on would change a `direct` account's
+    answer from `Refuse` to `CopyOnly`.
+  - **LA-1 comes first.** A link with `matrix` set is opened in the app
+    even when the other facts call it a local path. The facts then
+    contradict each other, and nothing is fetched either way.
+  - **`matrix` is a `bool`**, and `OpenInApp` carries no URI. The core
+    has no `MatrixUri`: ID-9 is not proved. The flag is the shell's
+    claim that the parser accepted the link.
+  - **No `host`.** The sketch's `LinkFacts` has one, and no rule reads
+    it.
+  - **`unc_path` means a UNC path only.** The core reads a `file` URL
+    from its scheme, so LA-4 does not rest on the shell for it. The
+    scheme of a link with the flag set is not read.
+  - **No stage.** `link_action` takes none. EG-12 decides the browser
+    alike at both stages, and LA-6's lemma covers both.
+  - **Comparison** is NP-1's: UTF-8 bytes with `A` to `Z` folded. Four
+    helpers of `network.rs` are `pub(crate)` for it.
+
+  On the restart rule:
+  - **The first spawn is the shell's.** `SupervisorState::started()` is
+    the state when the first helper instance has been spawned with port
+    hint 0. The sketch has no event for it.
+  - **Phases.** `Starting`, `Listening`, `Ready` and `GaveUp`. The gates
+    are open exactly in `Ready`, and an event that ends `Ready` gets
+    `CloseGates` first.
+  - **Cells the section does not cover**, none of which spawns or opens
+    a gate. `Exited` after giving up gets `CloseGates` alone.
+    `Listening` while the gates are open gets `CloseGates`, `Resend`
+    and, for a new port, `RebuildClients`, and the supervisor waits for
+    a `ready` event again. The first `Listening` ever counts as a new
+    port. `Resend` goes with every `Listening` event the supervisor acts
+    on. A `ready` event before `Listening` opens nothing, and the gates
+    then wait for another one after it, as RS-5 says; if the helper
+    sends none, they stay closed. An event that is not ready changes
+    nothing, with the gates open too. `UserRestart` does nothing unless
+    the supervisor gave up: there is no command that kills a helper.
+    After giving up, `Listening` and `Bootstrap` are ignored.
+  - **RS-2, consecutive.** A restart is consecutive to the one before
+    unless a `Bootstrap { ready: true }` event, a give-up or the user's
+    restart came between them. The count is its own field and stops at
+    seven. The user's restart spawns at once, `after_secs: 0`.
+  - **RS-3, five within ten minutes.** An exit is the fifth when it
+    comes at most 600 s after the fourth exit before it, the 600th
+    second included. The state keeps the last four exits of the run, by
+    count and not by age. The run that led to `GiveUp` is those five
+    exits. A give-up and the user's restart begin a new run with no
+    exit.
+  - **RS-3, outdated.** An exit counts when its code is 1 and it came
+    before its instance's first `ready` event or at most 120 s after it,
+    the 120th included. An exit without a code is not one with code 1.
+  - **Clocks.** Times are `u64` seconds on one clock. A time earlier
+    than a stored one counts as within either window, so a clock that
+    runs backwards gives up sooner and never later.
+  - **RS-4.** The hint is 0 until a helper has listened. The last port
+    survives exits, a give-up and the user's restart.
+  - **RS-5 over runs** needs a starting state that does not already wait
+    for a `ready` event. The started state does not.
+  - **Events name no instance.** A late event of a dead instance is
+    taken for the next one's. The shell must feed an instance's events
+    before its `Exited`, and none for a helper it stopped itself.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: splitting a URL and telling a UNC path (EX-5);
+  that `matrix` is set only for a link the Matrix URI parser accepted,
+  which waits for ID-9; that the shell asks `link_action` before it
+  opens or copies anything; that `kyubi-net` binds a `direct` client to
+  IPv4 when the permit says so; turning the helper's stdout, its exit
+  and the clock into `HelperEvent`s in the right order, and carrying the
+  commands out (EX-4); when the helper is first started and when it is
+  stopped; the `Debug` impls in `fmt.rs`. Nothing in a shell crate calls
+  `link_action` or `restart_step` yet.
+
+- **Notes**:
+  - Public items and their signatures are in the task's report.
+  - `EgressSettings` has a new field, so the two literals outside the
+    core no longer compile: one in `kyubi-matrix` and one in a test of
+    `kyubi-net`. The brief had this task edit no other crate.
+  - `LinkFacts` holds a scheme that comes from a message. Its `Debug`
+    prints the scheme's length and the two flags, and it derives
+    nothing. `SupervisorState` prints its phase, the number of exits it
+    keeps, its count of restarts and the loopback port, none of them an
+    identifier.
+  - Every public spec function of the two new files is `closed`,
+    `restart_ok` too, under rule 16 of Proof maintenance. The two views,
+    of `LinkFacts` and `UrlParts`, are open, and `SupervisorState`'s is
+    closed.
+  - The brief asked for no tests in `kyubi-core`. verification.md's
+    table of property tests in the shell has no row for LA or RS yet.
+  - No file under `tor/` was changed. In the final gate run
+    `kyubi-socks` was a cache hit and printed no result line. The same
+    command, run into a scratch target directory, printed
+    `0 verified, 0 errors`: the crate is still empty in this worktree.
+  - Stopping a background task did not stop its script. A first gate
+    script was stopped a minute in, when the helper lemmas turned out to
+    lack their IDs, and it ran on to its end 15 minutes later. Its
+    format step ran while the sources were being edited, its
+    `just verify` ran on sources that were not final, and it set the
+    modification time of `tor/kyubi-socks/src/lib.rs`, whose content is
+    unchanged. It ended three minutes before the real gate began. The
+    focused run, the plants and the real gate all ran on the same bytes,
+    compared by SHA-256, and the formatter changed nothing in them.

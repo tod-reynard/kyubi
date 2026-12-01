@@ -18,6 +18,7 @@ use tokio::net::TcpListener;
 const SETTINGS: EgressSettings = EgressSettings {
     third_party_on: false,
     require_tor: false,
+    ipv4_only: false,
 };
 
 fn permit(policy: NetworkPolicy) -> EgressPermit {

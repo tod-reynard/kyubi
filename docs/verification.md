@@ -3429,8 +3429,9 @@ pub fn link_action(link: &LinkFacts, policy: NetworkPolicy, require_tor: bool) -
   allow an `OperatingSystem(Browser)` destination over `Tcp` for the
   same policy and the same `require_tor` (EG-7, EG-9). For that,
   `link_action` takes the resolved `network.require_tor` as a third
-  argument, and returns `CopyOnly` for every link LA-1 does not open in
-  the app while it is true.
+  argument, and while it is true returns `CopyOnly` for every link it
+  would otherwise `Confirm`; links it refuses stay refused (reading of
+  2026-12-01, below).
 - LA-7. Determinism and totality. `link_action` never panics and depends
   only on its inputs.
 
@@ -3585,6 +3586,39 @@ privacy-and-security.md.
   the port changed, after `RebuildClients`.
 - RS-6. Determinism and totality. `restart_step` never panics, and the
   exit history it keeps is bounded.
+
+Readings fixed by proof (2026-12-01, ledger entry "Network decisions
+(IPv4 family, link actions, helper restart)", which proves EG-15, LA-1
+to LA-7 and RS-1 to RS-6):
+
+- EG-15: every `direct` permit issued with `ipv4_only` on is `Ipv4`, UDP
+  and operating-system permits included, where `kyubi-net` has no client
+  to bind.
+- Link actions: the first row that fits decides. A Matrix link opens in
+  the app; a UNC path or `file` link is refused; `magnet` is copy-only;
+  `https`, `http`, `ftp` and `mailto` get `Confirm` under `proxy` and
+  `direct` with `require_tor` off, else copy-only; any other scheme is
+  refused. So `Refuse` depends on the link alone, and the policy only
+  turns `Confirm` into `CopyOnly`. That is stricter than LA-6's last
+  sentence, which said copy-only for every link while `require_tor` is
+  on: a local path or an unknown scheme stays refused. `LinkFacts`
+  carries a `matrix` flag, which is the shell's claim until the
+  `matrix:` URI parser exists (ID-9).
+- The restart rule's first spawn is the shell's;
+  `SupervisorState::started()` is the state after it. Gates are open
+  exactly in `Ready`.
+  - Events §13 leaves out spawn nothing and open no gate. An exit after
+    giving up only closes gates. A new port while ready closes gates,
+    resends, rebuilds clients and waits for a fresh ready event. A ready
+    event before `Listening` opens nothing.
+  - Restarts count as consecutive until a ready event, a give-up or the
+    user's restart, capped at 7. The user's restart spawns at once.
+  - The fifth exit gives up when it comes at most 600 s after the fourth
+    before it. `maybe_outdated` needs exit code 1 before the first ready
+    event or at most 120 s after it.
+  - A clock running backwards counts as within either window. Events
+    carry no instance identity, so the shell feeds an instance's events
+    before its `Exited`.
 
 **Not proved.** That `kyubi-net` builds the reqwest client the permit
 names and that reqwest honours it, including redirects and every URL

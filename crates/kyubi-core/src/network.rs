@@ -15,8 +15,20 @@
 //! `a` to `z`, which is ASCII case-insensitive comparison of the strings. A
 //! host is read without its trailing dots, so `name.onion.` is the host
 //! `name.onion` for every rule.
+//!
+//! The submodule `restart` holds the section's "Tor helper restart",
+//! properties RS-1 to RS-6: [`restart_step`] says what the supervisor does
+//! about each event of the `kyubi-tor` helper.
 use crate::egress::NetworkPolicy;
 use vstd::prelude::*;
+
+mod restart;
+
+pub use restart::{
+    BACKOFF_MAX_SECS, BACKOFF_STEPS, Command, EXIT_LIMIT, EXIT_WINDOW_SECS, ExitRecord,
+    HELPER_OUTDATED_WINDOW_SECS, HelperEvent, Phase, SupervisorModel, SupervisorState,
+    restart_step,
+};
 
 verus! {
 
@@ -416,7 +428,7 @@ fn fold_byte(byte: u8) -> (r: u8)
 }
 
 /// The UTF-8 bytes of a string, the form the decision compares.
-fn utf8(text: &str) -> (bytes: &[u8])
+pub(crate) fn utf8(text: &str) -> (bytes: &[u8])
     ensures
         bytes@ == vstd::utf8::encode_utf8(text@),
 {
@@ -424,7 +436,7 @@ fn utf8(text: &str) -> (bytes: &[u8])
 }
 
 /// Whether two byte strings are equal ASCII case-insensitively.
-fn eq_folded(a: &[u8], b: &[u8]) -> (r: bool)
+pub(crate) fn eq_folded(a: &[u8], b: &[u8]) -> (r: bool)
     ensures
         r == same_folded(a@, b@),
 {
@@ -546,7 +558,7 @@ fn dotless_len(host: &[u8]) -> (end: usize)
 }
 
 /// Whether a scheme is `https`.
-fn is_https(scheme: &[u8]) -> (r: bool)
+pub(crate) fn is_https(scheme: &[u8]) -> (r: bool)
     ensures
         r == same_folded(scheme@, https()),
 {
@@ -555,7 +567,7 @@ fn is_https(scheme: &[u8]) -> (r: bool)
 }
 
 /// Whether a scheme is `http`.
-fn is_http(scheme: &[u8]) -> (r: bool)
+pub(crate) fn is_http(scheme: &[u8]) -> (r: bool)
     ensures
         r == same_folded(scheme@, http()),
 {
@@ -1205,7 +1217,7 @@ pub proof fn lemma_np4_require_tor_refuses_direct_and_proxy(
 
 /// NP-4 and EG-7 agree: with `network.require_tor` on, a `direct` or `proxy`
 /// account may not start, and no request of such an account is allowed to
-/// leave.
+/// leave, whatever the other settings say.
 pub proof fn lemma_np4_matches_eg7(
     homeserver: UrlModel,
     policy: NetworkPolicy,
@@ -1218,6 +1230,7 @@ pub proof fn lemma_np4_matches_eg7(
     stage: crate::egress::Stage,
     user_action: bool,
     third_party_on: bool,
+    ipv4_only: bool,
 )
     requires
         policy is Direct || policy is Proxy,
@@ -1229,7 +1242,7 @@ pub proof fn lemma_np4_matches_eg7(
             transport,
             stage,
             user_action,
-            crate::egress::EgressSettings { third_party_on, require_tor: true },
+            crate::egress::EgressSettings { third_party_on, require_tor: true, ipv4_only },
         ),
 {
     crate::egress::lemma_eg7_require_tor_denies_direct_and_proxy(
@@ -1238,7 +1251,7 @@ pub proof fn lemma_np4_matches_eg7(
         transport,
         stage,
         user_action,
-        crate::egress::EgressSettings { third_party_on, require_tor: true },
+        crate::egress::EgressSettings { third_party_on, require_tor: true, ipv4_only },
     );
 }
 

@@ -182,6 +182,9 @@ fn admit(spec: &ClientSpec<'_>) -> Result<Admitted, BuildError> {
     let settings = EgressSettings {
         third_party_on: false,
         require_tor: REQUIRE_TOR_DEFAULT,
+        // `network.direct.ipv4_only` (D43) defaults to off. Reading it from
+        // the settings store belongs to the TODO.md item on D43's binding.
+        ipv4_only: false,
     };
     let permit = kyubi_core::egress::route(
         policy,

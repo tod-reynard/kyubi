@@ -4,17 +4,25 @@
 //! route (D16).
 //!
 //! Component 13 of [verification.md](../../../docs/verification.md), "The
-//! egress route", properties EG-1 to EG-14. The shell converts a request into
+//! egress route", properties EG-1 to EG-15. The shell converts a request into
 //! plain data: the account's [`NetworkPolicy`], the [`Destination`] class, the
 //! [`Transport`], the [`Stage`], whether the request follows an explicit user
 //! action, and the [`EgressSettings`] in force. It calls [`route`] and carries
 //! out the answer. `kyubi-net` takes the [`EgressPermit`] by value and reads
-//! the route from [`EgressPermit::facts`], never from a second argument.
+//! the route and the address family from [`EgressPermit::facts`], never from
+//! a second argument.
 //!
 //! EG-8 is a fact about [`route`]'s signature: the policy is a required
 //! argument, so no request can be put to the decision before the account has
 //! one.
+//!
+//! The submodule `link` holds the section's "Link actions", properties LA-1
+//! to LA-7: [`link_action`] says what a click on a link does.
 use vstd::prelude::*;
+
+mod link;
+
+pub use link::{LinkAction, LinkFacts, LinkModel, link_action};
 
 verus! {
 
@@ -115,14 +123,29 @@ pub closed spec fn spec_bypasses_proxy(
     policy is Proxy && (transport is Udp || dest is OperatingSystem)
 }
 
+/// EG-15. The address family of a permit: IPv4 alone under `direct` with
+/// `network.direct.ipv4_only` on, and any family in every other case. `tor`,
+/// `tor-external` and `proxy` connect only to their configured endpoint, so
+/// the setting says nothing about them.
+pub closed spec fn spec_family(policy: NetworkPolicy, ipv4_only: bool) -> AddressFamily {
+    if policy is Direct && ipv4_only {
+        AddressFamily::Ipv4
+    } else {
+        AddressFamily::Any
+    }
+}
+
 /// The facts of the permit an allowed request gets: the request as asked, its
-/// route and whether it bypasses the proxy. The settings and the user action
-/// decide whether a permit is issued, never what it says.
+/// route, whether it bypasses the proxy, and its address family. Of the
+/// settings only `ipv4_only`, the resolved `network.direct.ipv4_only`, is
+/// read, and only for the family (EG-15). The other settings and the user
+/// action decide whether a permit is issued, never what it says.
 pub closed spec fn spec_permit(
     policy: NetworkPolicy,
     dest: Destination,
     transport: Transport,
     stage: Stage,
+    ipv4_only: bool,
 ) -> PermitFacts {
     PermitFacts {
         policy,
@@ -131,13 +154,16 @@ pub closed spec fn spec_permit(
         stage,
         route: spec_route(policy, dest, stage),
         bypasses_proxy: spec_bypasses_proxy(policy, dest, transport),
+        family: spec_family(policy, ipv4_only),
     }
 }
 
 /// EG-13. What every [`EgressPermit`] satisfies: the request it records fails
 /// none of the rules that depend only on the policy, destination, transport
 /// and stage (EG-2, EG-6, EG-9, EG-12, EG-14), and its route and proxy flag
-/// are the ones those facts give (EG-1, EG-4, EG-5, EG-6, EG-12).
+/// are the ones those facts give (EG-1, EG-4, EG-5, EG-6, EG-12). EG-15: only
+/// a `direct` permit is bound to IPv4. The setting that binds it is not
+/// recorded, so the invariant cannot say which `direct` permits are bound.
 pub closed spec fn permit_safe(facts: PermitFacts) -> bool {
     &&& !(tor_policy(facts.policy) && facts.transport is Udp)
     &&& !(tor_policy(facts.policy) && facts.dest is OperatingSystem)
@@ -148,6 +174,7 @@ pub closed spec fn permit_safe(facts: PermitFacts) -> bool {
     &&& !(facts.stage is Onboarding && facts.transport is Udp)
     &&& facts.route == spec_route(facts.policy, facts.dest, facts.stage)
     &&& facts.bypasses_proxy == spec_bypasses_proxy(facts.policy, facts.dest, facts.transport)
+    &&& facts.family is Ipv4 ==> facts.policy is Direct
 }
 
 /// An account's network policy (glossary). Every account has exactly one.
@@ -233,6 +260,17 @@ pub enum Route {
     Tor(Slot),
 }
 
+/// The address family the connections of a permitted request may use (EG-15,
+/// D43).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AddressFamily {
+    /// IPv4 alone: `kyubi-net` binds the client to IPv4, so that nothing
+    /// leaves over IPv6 beside a VPN that tunnels only IPv4.
+    Ipv4,
+    /// Any family: the client is not bound.
+    Any,
+}
+
 /// The settings in force for the context of a request.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct EgressSettings {
@@ -242,6 +280,10 @@ pub struct EgressSettings {
     pub third_party_on: bool,
     /// The resolved `network.require_tor`.
     pub require_tor: bool,
+    /// The resolved `network.direct.ipv4_only` (EG-15, D43). It decides the
+    /// address family of a `direct` permit and nothing else: it changes no
+    /// allow or deny answer, and no other policy reads it.
+    pub ipv4_only: bool,
 }
 
 /// Why a request may not leave: one flag for each rule, set exactly when the
@@ -278,7 +320,8 @@ pub struct Denial {
 }
 
 /// What an [`EgressPermit`] records: the request it was issued for, the route
-/// that request takes, and whether its traffic misses the user's proxy.
+/// that request takes, whether its traffic misses the user's proxy, and the
+/// address family its connections may use.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PermitFacts {
     /// The account's network policy.
@@ -296,6 +339,10 @@ pub struct PermitFacts {
     /// the UI can warn: set exactly for a `proxy` account's UDP request and
     /// for one the system browser carries out.
     pub bypasses_proxy: bool,
+    /// EG-15. The address family `kyubi-net` must bind the client to:
+    /// [`AddressFamily::Ipv4`] exactly for a `direct` permit issued with
+    /// `network.direct.ipv4_only` on.
+    pub family: AddressFamily,
 }
 
 /// The permission to let one request leave by one route. Only [`route`]
@@ -321,7 +368,8 @@ impl EgressPermit {
         permit_safe(self.facts)
     }
 
-    /// The request this permit was issued for, its route and its proxy flag.
+    /// The request this permit was issued for, its route, its proxy flag and
+    /// its address family.
     ///
     /// EG-13: the facts are the ones [`route`] recorded, and they satisfy the
     /// permit's invariant.
@@ -368,7 +416,8 @@ fn slot_for(dest: Destination, stage: Stage) -> (r: Slot)
 /// user's, and `settings` holds the settings in force for the context.
 ///
 /// A request is allowed exactly when it fails none of the rules below, and the
-/// permit then records the request, its route and its proxy flag.
+/// permit then records the request, its route, its proxy flag and its address
+/// family.
 ///
 /// - EG-1: under `tor` and `tor-external` every permit's route is `Tor`.
 /// - EG-2: those policies never get a permit for UDP.
@@ -391,6 +440,9 @@ fn slot_for(dest: Destination, stage: Stage) -> (r: Slot)
 /// - EG-14: under `direct`, UDP is allowed only for a third party, so never
 ///   to a homeserver; with EG-3 and EG-11, only for one whose setting is on,
 ///   after a user action.
+/// - EG-15: the permit's address family is `Ipv4` exactly under `direct` with
+///   `settings.ipv4_only` on, and `Any` otherwise. The setting changes no
+///   allow or deny answer.
 ///
 /// # Errors
 ///
@@ -427,6 +479,7 @@ pub fn route(
                         dest,
                         transport,
                         stage,
+                        settings.ipv4_only,
                     )
                     // EG-13. The permit records the request and satisfies its
                     // invariant.
@@ -470,6 +523,10 @@ pub fn route(
                     // over Tor or during onboarding.
                     &&& udp ==> third_party && settings.third_party_on && user_action && !tor
                         && !onboarding
+                    // EG-15. IPv4 alone exactly under `direct` with the
+                    // setting on, and any family otherwise.
+                    &&& facts.family is Ipv4 <==> policy is Direct && settings.ipv4_only
+                    &&& facts.family is Any <==> !(policy is Direct && settings.ipv4_only)
                 },
                 Err(denial) => {
                     &&& denial == spec_denial(
@@ -548,6 +605,11 @@ pub fn route(
         NetworkPolicy::Proxy => Route::UserProxy,
         NetworkPolicy::Direct => Route::Direct,
     };
+    let family = if direct && settings.ipv4_only {
+        AddressFamily::Ipv4
+    } else {
+        AddressFamily::Any
+    };
     Ok(
         EgressPermit {
             facts: PermitFacts {
@@ -557,6 +619,7 @@ pub fn route(
                 stage,
                 route,
                 bypasses_proxy: proxy && (udp || operating_system),
+                family,
             },
         },
     )
@@ -1081,34 +1144,122 @@ pub proof fn lemma_eg13_issued_permit_is_safe(
     requires
         spec_allowed(policy, dest, transport, stage, user_action, settings),
     ensures
-        permit_safe(spec_permit(policy, dest, transport, stage)),
-        spec_permit(policy, dest, transport, stage).policy == policy,
-        spec_permit(policy, dest, transport, stage).dest == dest,
-        spec_permit(policy, dest, transport, stage).transport == transport,
-        spec_permit(policy, dest, transport, stage).stage == stage,
+        permit_safe(spec_permit(policy, dest, transport, stage, settings.ipv4_only)),
+        spec_permit(policy, dest, transport, stage, settings.ipv4_only).policy == policy,
+        spec_permit(policy, dest, transport, stage, settings.ipv4_only).dest == dest,
+        spec_permit(policy, dest, transport, stage, settings.ipv4_only).transport == transport,
+        spec_permit(policy, dest, transport, stage, settings.ipv4_only).stage == stage,
 {
 }
 
 /// EG-13. The invariant is no wider than the decision: facts that satisfy it
-/// are the permit of the request they record, and that request is allowed
-/// when its setting is on, it follows a user action and `network.require_tor`
-/// is off. Its route is a function of the policy, destination and stage.
+/// are the permit of the request they record, issued with
+/// `network.direct.ipv4_only` as their address family says, and that request
+/// is allowed when its setting is on, it follows a user action and
+/// `network.require_tor` is off. Its route is a function of the policy,
+/// destination and stage.
 pub proof fn lemma_eg13_safe_permit_is_issuable(facts: PermitFacts)
     requires
         permit_safe(facts),
     ensures
-        facts == spec_permit(facts.policy, facts.dest, facts.transport, facts.stage),
+        facts == spec_permit(
+            facts.policy,
+            facts.dest,
+            facts.transport,
+            facts.stage,
+            facts.family is Ipv4,
+        ),
         spec_allowed(
             facts.policy,
             facts.dest,
             facts.transport,
             facts.stage,
             true,
-            EgressSettings { third_party_on: true, require_tor: false },
+            EgressSettings {
+                third_party_on: true,
+                require_tor: false,
+                ipv4_only: facts.family is Ipv4,
+            },
         ),
         facts.policy is Direct <==> facts.route is Direct,
         facts.policy is Proxy <==> facts.route is UserProxy,
         facts.policy is Tor || facts.policy is TorExternal <==> facts.route is Tor,
+{
+}
+
+/// EG-15. IPv4 only: the permit of a request is bound to IPv4 exactly under
+/// `direct` with `network.direct.ipv4_only` on, and to no family in every
+/// other case: under `tor`, `tor-external` and `proxy` whatever the setting
+/// says, and under `direct` with the setting off. The destination, the
+/// transport and the stage play no part, and the setting changes the family
+/// and nothing else of the permit.
+pub proof fn lemma_eg15_ipv4_only_binds_direct_alone(
+    policy: NetworkPolicy,
+    dest: Destination,
+    transport: Transport,
+    stage: Stage,
+    ipv4_only: bool,
+)
+    ensures
+        ({
+            let facts = spec_permit(policy, dest, transport, stage, ipv4_only);
+            &&& facts.family == spec_family(policy, ipv4_only)
+            &&& facts.family is Ipv4 <==> policy is Direct && ipv4_only
+            &&& facts.family is Any <==> !(policy is Direct && ipv4_only)
+            &&& policy is Tor || policy is TorExternal || policy is Proxy ==> facts.family is Any
+            &&& policy is Direct ==> (facts.family is Ipv4 <==> ipv4_only)
+            &&& spec_permit(policy, dest, transport, stage, !ipv4_only) == PermitFacts {
+                family: spec_family(policy, !ipv4_only),
+                ..facts
+            }
+        }),
+{
+}
+
+/// EG-15. Every permit bound to IPv4 is a `direct` account's, and its route
+/// is `Direct`: no permit that goes through Tor or the user's proxy is bound.
+pub proof fn lemma_eg15_only_direct_permits_are_bound(facts: PermitFacts)
+    requires
+        permit_safe(facts),
+    ensures
+        facts.family is Ipv4 ==> facts.policy is Direct && facts.route is Direct,
+        facts.policy is Tor || facts.policy is TorExternal || facts.policy is Proxy
+            ==> facts.family is Any,
+{
+}
+
+/// EG-15. The family changes no allow or deny answer: two settings that
+/// differ only in `network.direct.ipv4_only` allow the same requests and deny
+/// the others with the same flags.
+pub proof fn lemma_eg15_family_changes_no_answer(
+    policy: NetworkPolicy,
+    dest: Destination,
+    transport: Transport,
+    stage: Stage,
+    user_action: bool,
+    settings: EgressSettings,
+    other: EgressSettings,
+)
+    requires
+        settings.third_party_on == other.third_party_on,
+        settings.require_tor == other.require_tor,
+    ensures
+        spec_allowed(policy, dest, transport, stage, user_action, settings) == spec_allowed(
+            policy,
+            dest,
+            transport,
+            stage,
+            user_action,
+            other,
+        ),
+        spec_denial(policy, dest, transport, stage, user_action, settings) == spec_denial(
+            policy,
+            dest,
+            transport,
+            stage,
+            user_action,
+            other,
+        ),
 {
 }
 

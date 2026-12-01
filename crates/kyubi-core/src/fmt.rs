@@ -4,9 +4,10 @@
 //!
 //! Impls only: each writes fields or names variants and decides nothing.
 //! Most types hold interned keys and counters. The identifier types of
-//! `ids`, `redact::Found`, `redact::KnownServers` and `network::UrlParts`
-//! hold text that may name a user, room or server, so their impls print a
-//! length or a count, never the text.
+//! `ids`, `redact::Found`, `redact::KnownServers`, `network::UrlParts` and
+//! `egress::LinkFacts` hold text that may name a user, room or server, or
+//! that comes from a message, so their impls print a length or a count,
+//! never the text.
 use crate::layout::{
     AcctRef, Axis, ClosedPanel, ContextKey, Dest, Direction, Drawn, EditError, Layout, Link,
     NodeId, NodeView, OpenedAs, PanelAccounts, PanelFacts, PanelId, PanelRole, Plan, Region, Side,
@@ -762,11 +763,14 @@ impl fmt::Debug for crate::egress::Route {
     }
 }
 
+debug_variants!(crate::egress::AddressFamily { Ipv4, Any });
+
 impl fmt::Debug for crate::egress::EgressSettings {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("EgressSettings")
             .field("third_party_on", &self.third_party_on)
             .field("require_tor", &self.require_tor)
+            .field("ipv4_only", &self.ipv4_only)
             .finish()
     }
 }
@@ -797,6 +801,7 @@ impl fmt::Debug for crate::egress::PermitFacts {
             .field("stage", &self.stage)
             .field("route", &self.route)
             .field("bypasses_proxy", &self.bypasses_proxy)
+            .field("family", &self.family)
             .finish()
     }
 }
@@ -804,6 +809,38 @@ impl fmt::Debug for crate::egress::PermitFacts {
 impl fmt::Debug for crate::egress::EgressPermit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("EgressPermit").field(&self.facts()).finish()
+    }
+}
+
+// A link's scheme comes from a message, so it is not written: `LinkFacts`
+// prints the scheme's length and its two flags, and its model nothing (D30).
+impl fmt::Debug for crate::egress::LinkFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LinkFacts")
+            .field("scheme_len", &self.scheme.len())
+            .field("matrix", &self.matrix)
+            .field("unc_path", &self.unc_path)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::egress::LinkModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LinkModel").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::egress::LinkAction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OpenInApp => f.write_str("OpenInApp"),
+            Self::Confirm { bypasses_proxy } => f
+                .debug_struct("Confirm")
+                .field("bypasses_proxy", bypasses_proxy)
+                .finish(),
+            Self::CopyOnly => f.write_str("CopyOnly"),
+            Self::Refuse => f.write_str("Refuse"),
+        }
     }
 }
 
@@ -871,6 +908,84 @@ impl fmt::Debug for crate::network::PolicyAnswer {
             .field("preselection", &self.preselection)
             .field("refusals", &self.refusals)
             .finish()
+    }
+}
+
+// The Tor helper's supervisor: times, exit codes, a loopback port and
+// counters, none of them an identifier.
+debug_variants!(crate::network::Phase {
+    Starting,
+    Listening,
+    Ready,
+    GaveUp
+});
+
+impl fmt::Debug for crate::network::ExitRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ExitRecord")
+            .field("at_secs", &self.at_secs)
+            .field("code", &self.code)
+            .field("first_ready_secs", &self.first_ready_secs)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::network::HelperEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Exited { code, at_secs } => f
+                .debug_struct("Exited")
+                .field("code", code)
+                .field("at_secs", at_secs)
+                .finish(),
+            Self::Listening { port } => f.debug_struct("Listening").field("port", port).finish(),
+            Self::Bootstrap { ready, at_secs } => f
+                .debug_struct("Bootstrap")
+                .field("ready", ready)
+                .field("at_secs", at_secs)
+                .finish(),
+            Self::UserRestart => f.write_str("UserRestart"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::network::Command {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CloseGates => f.write_str("CloseGates"),
+            Self::Spawn {
+                after_secs,
+                port_hint,
+            } => f
+                .debug_struct("Spawn")
+                .field("after_secs", after_secs)
+                .field("port_hint", port_hint)
+                .finish(),
+            Self::Resend => f.write_str("Resend"),
+            Self::RebuildClients => f.write_str("RebuildClients"),
+            Self::OpenGates => f.write_str("OpenGates"),
+            Self::GiveUp { maybe_outdated } => f
+                .debug_struct("GiveUp")
+                .field("maybe_outdated", maybe_outdated)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::network::SupervisorState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SupervisorState")
+            .field("phase", &self.phase())
+            .field("kept_exits", &self.kept_exits())
+            .field("restarts", &self.restarts())
+            .field("port", &self.port())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::network::SupervisorModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SupervisorModel").finish_non_exhaustive()
     }
 }
 

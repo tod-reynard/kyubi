@@ -95,9 +95,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order:
-  - network decisions: the egress route and account policy are verified
-    (2026-11-30); link actions (LA-1 to LA-7) and the Tor helper restart
-    rule (RS-1 to RS-6) are left;
   - identifier parsers: every kind but `matrix:` URIs is verified
     (2026-11-30); ID-9 and ID-11 are left;
   - the key-share policy;
@@ -105,6 +102,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - `kyubi-socks`;
   - the smaller decisions.
 
+  Network decisions (component 13) were verified in full on 2026-12-01:
+  EG-1 to EG-15, LA-1 to LA-7, NP-1 to NP-7 and RS-1 to RS-6
+  (`HelperEvent::Bootstrap` now carries its timestamp).
   Each one gets its ledger entry. The log redactor was verified on
   2026-11-30 (LR-1 to LR-8, under D36), and the settings resolver on
   2026-12-01 (SR-0 to SR-22).
@@ -182,7 +182,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   roughly 30 of them. Each needs its owning design document read first,
   then numbered properties written in its component's section. Two
   smaller gaps belong with them:
-  - RS-3's 120 s window needs a timestamp on `HelperEvent::Bootstrap`;
   - `kyubi-socks` needs a property for the per-destination pin
     (privacy-and-security.md's `per_destination` flag).
 
