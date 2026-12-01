@@ -100,6 +100,11 @@ pub struct Workspace {
     tokens: Tokens,
     /// The last refused edit, shown in the status line.
     status: Option<SharedString>,
+    /// A notice that is not a refusal (the screen-capture notice, D42),
+    /// shown in the status line while no refusal is, until the next
+    /// successful edit. The automation endpoint never reports it as a
+    /// refusal.
+    notice: Option<SharedString>,
     /// How many edits have succeeded; snapshots report it.
     revision: u64,
     palette: Option<Entity<Palette>>,
@@ -149,6 +154,7 @@ impl Workspace {
             mode: ThemeMode::Light,
             tokens: Tokens::for_mode(ThemeMode::Light),
             status: None,
+            notice: None,
             revision: 0,
             palette: None,
             which_key,
@@ -189,7 +195,7 @@ impl Workspace {
         let exclude = match read {
             Some(Ok(group)) => group.exclude,
             Some(Err(_)) => {
-                self.status = Some(
+                self.notice = Some(
                     "The screen-capture setting could not be read; the window stays hidden from capture"
                         .into(),
                 );
@@ -200,12 +206,12 @@ impl Workspace {
         match capture::apply(window, exclude) {
             Ok(Capture::Excluded) => {
                 if !CAPTURE_NOTICE_SHOWN.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                    self.status = Some(capture::NOTICE.into());
+                    self.notice = Some(capture::NOTICE.into());
                 }
             }
             Ok(Capture::Shown | Capture::Unsupported) => {}
             Err(_) => {
-                self.status = Some("The window could not be hidden from screen capture".into());
+                self.notice = Some("The window could not be hidden from screen capture".into());
             }
         }
         cx.notify();
@@ -768,6 +774,7 @@ impl Workspace {
             Ok(_) => {
                 self.revision += 1;
                 self.status = None;
+                self.notice = None;
             }
             Err(err) => self.status = Some(format!("Refused: {err:?}").into()),
         }
@@ -1660,17 +1667,21 @@ impl Render for Workspace {
         let bottom = self.render_dock(Region::Bottom, win, cx);
         let centre_root = self.layout.root(Region::Centre);
         let centre = centre_root.map(|root| self.render_node(root, win, cx));
-        let status: SharedString = self.status.clone().unwrap_or_else(|| {
-            let region = self
-                .layout
-                .region_of(self.layout.focus())
-                .map_or("centre", region_name);
-            format!(
-                "{region}  {}",
-                self.panel_title(self.layout.focused_panel())
-            )
-            .into()
-        });
+        let status: SharedString = self
+            .status
+            .clone()
+            .or_else(|| self.notice.clone())
+            .unwrap_or_else(|| {
+                let region = self
+                    .layout
+                    .region_of(self.layout.focus())
+                    .map_or("centre", region_name);
+                format!(
+                    "{region}  {}",
+                    self.panel_title(self.layout.focused_panel())
+                )
+                .into()
+            });
         let focus_colour: Hsla = t.accent;
         div()
             .id("workspace")

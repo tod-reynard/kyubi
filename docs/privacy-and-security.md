@@ -2729,14 +2729,17 @@ after every settings write, and `kyubi_ui::capture::apply` sets
 hidden and says so in the status line. The first window hidden in a
 process shows the notice in the status line: "This window is hidden from
 screenshots, screen sharing and Windows Recall. To show it, set
-privacy.screen_capture.exclude to false." Whether it was shown is kept
-for the process only, because the window state file of D32 does not
-exist yet, so the notice returns on every start (TODO.md). Evidence, on
-Windows 11: `GetWindowDisplayAffinity` on the running window returned
-`0x11`, and `kyubi-ctl screenshot` of the same window still wrote the
-full 1200 by 780 frame, notice included, because automation screenshots
-render GPUI's scene offscreen (D25). macOS (`NSWindow.sharingType`) is
-not built.
+privacy.screen_capture.exclude to false." It is a notice, not a refusal:
+it shows while no refusal does, until the next successful edit, and the
+automation endpoint does not report it as a refused action (the first
+version did, and `kyubi-ctl fixture login` failed on it in T1b). Whether
+it was shown is kept for the process only, because the window state file
+of D32 does not exist yet, so the notice returns on every start
+(TODO.md). Evidence, on Windows 11: `GetWindowDisplayAffinity` on the
+running window returned `0x11`, and `kyubi-ctl screenshot` of the same
+window still wrote the full 1200 by 780 frame, notice included, because
+automation screenshots render GPUI's scene offscreen (D25). macOS
+(`NSWindow.sharingType`) is not built.
 
 ### Clipboard
 
