@@ -271,6 +271,9 @@ tier_gui() {
     mkdir -p "$TARGET/e2e/artifacts"
     KYUBI_E2E_CTL="$TARGET/debug/kyubi-ctl$exe" KYUBI_E2E_ARTIFACTS="$TARGET/e2e/artifacts" \
         with_server gui -p kyubi-e2e --run-ignored only -E 'binary(gui)'
+    # Each run's instance is new, so `kyubi-ctl launch` left a shadow copy
+    # of the binary (about 130 MB) named after it; the app has exited.
+    rm -f "$TARGET/kyubi-ctl/run/kyubi-default-gui-$run_id$exe" || true
 }
 
 cmd_run() {

@@ -308,11 +308,14 @@ What the recipes do:
   so on. A cold run builds GPUI, matrix-sdk and arti, which takes
   several tens of minutes and about 10 GB of disk.
 - `just e2e` runs the end-to-end tiers outside `just check`: T0 against
-  a mock server, and T1a against a throwaway tuwunel that it starts on
-  loopback. On Windows tuwunel runs in the WSL2 distribution
+  a mock server, T1a against a throwaway tuwunel that it starts on
+  loopback, and T1b, which builds the automation binaries (as
+  `just automation-build` does) and drives the real window, minimized,
+  through `kyubi-ctl`. On Windows tuwunel runs in the WSL2 distribution
   `kyubi-harness`; `just e2e-setup` installs it there. Each tier prints
-  `RAN`, `SKIPPED` or `FAILED`. `just e2e-up` and `just e2e-down` start
-  and stop a seeded server for `kyubi-ctl` sessions
+  `RAN`, `SKIPPED` or `FAILED`; `just e2e --tier mock` or `--tier real`
+  runs one tier alone. `just e2e-up` and `just e2e-down` start and stop
+  a seeded server for `kyubi-ctl` sessions
   ([docs/testing-and-automation.md](docs/testing-and-automation.md#a-throwaway-local-homeserver)).
 
 Do not document a recipe here before it runs. The testing layers an

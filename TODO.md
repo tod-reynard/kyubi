@@ -340,10 +340,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       at startup (Q71), which waits on D11's timing schedule, so a
       relaunched root lists its accounts in the registry but starts
       none, and a second `fixture login` of the same user adds a second
-      entry; `session/windows.enc`; the passphrase fallback with
-      `keys.enc`; and the size of an `OAuthSession` (Q37). Done when an
-      account added through the app restores after a restart with its
-      stores opened under its key.
+      entry; an account whose actor then fails to start keeps its
+      registry entry (it is written once the session is stored, before
+      the actor starts), and nothing removes it yet;
+      `session/windows.enc`; the passphrase fallback with `keys.enc`;
+      and the size of an `OAuthSession` (Q37). Done when an account
+      added through the app restores after a restart with its stores
+      opened under its key.
 
 - [ ] The `kyubi-tor` helper with per-account SOCKS credentials, and a
       matrix-sdk client logging in through it, including an onion

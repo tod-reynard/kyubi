@@ -129,8 +129,9 @@ e2e-setup:
     sh e2e/harness/e2e.sh setup
 
 # The end-to-end tiers (docs/testing-and-automation.md, Tiers). With no
-# --tier it runs mock (T0) and real (T1a); each tier prints RAN, SKIPPED or
-# FAILED, and target/e2e/summary.json records the same.
+# --tier it runs mock (T0), real (T1a) and gui (T1b, which builds the
+# automation binaries and opens a minimized window); each tier prints RAN,
+# SKIPPED or FAILED, and target/e2e/summary.json records the same.
 e2e *args:
     sh e2e/harness/e2e.sh run {{ args }}
 

@@ -231,6 +231,7 @@ impl Workspace {
                             timelines: HashMap::new(),
                             spaces: eyeball_im::Vector::new(),
                             tab_rooms: eyeball_im::Vector::new(),
+                            tab_rooms_for: None,
                         });
                         Some((this.accounts.len() - 1, started.events))
                     }
@@ -274,10 +275,13 @@ impl Workspace {
         tabs
     }
 
-    /// The browsed tab's rooms, in the actor's order.
+    /// The browsed tab's rooms, in the actor's order: none until the
+    /// actor's list belongs to the chosen tab, so a room of the previous
+    /// tab is never listed, or opened, under the new one.
     fn nav_rooms(&self) -> Vec<(RoomKey, String)> {
         self.accounts
             .get(self.nav.account)
+            .filter(|m| m.tab_rooms_for == Some(self.nav.tab))
             .map_or_else(Vec::new, |m| {
                 m.tab_rooms
                     .iter()
@@ -964,13 +968,12 @@ impl Workspace {
         group.into_any_element()
     }
 
-    /// The room list: one entry per room of every account, the selection
-    /// marked. Entries are named by interned keys, never by room ID.
     /// An account marker: the account's label in a frame, as text, so the
     /// marker never rests on colour (WCAG 2.2 SC 1.4.1). The tag
     /// (`accounts.marker_tag`) is empty by default and settings are not read
     /// yet, so the label is what it shows. The `auto` colour waits on its
-    /// core decision (TODO.md, Profiles hold accounts).
+    /// core decision (TODO.md, "The `auto` account marker colour as a core
+    /// decision").
     fn marker(&self, label: &str, strong: bool) -> gpui::Div {
         let t = &self.tokens;
         div()

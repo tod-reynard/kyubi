@@ -133,7 +133,13 @@ pub enum AccountEvent {
     /// space tabs, in the SDK's order.
     Spaces(Vec<VectorDiff<SpaceTab>>),
     /// The browsed tab's rooms changed; a new tab starts with a reset.
-    TabRooms(Vec<VectorDiff<RoomEntry>>),
+    TabRooms {
+        /// The tab the actor was browsing when it sent these changes, so
+        /// the UI shows a list only once it belongs to the tab chosen.
+        tab: Tab,
+        /// The changes, in order.
+        diffs: Vec<VectorDiff<RoomEntry>>,
+    },
     /// An open timeline changed.
     Timeline {
         /// The room.
@@ -489,7 +495,7 @@ async fn browse_tabs(
                     .into_iter()
                     .map(|diff| diff.map(|item| rows::entry(&keys, &item)))
                     .collect();
-                if events.send(AccountEvent::TabRooms(diffs)).is_err() {
+                if events.send(AccountEvent::TabRooms { tab, diffs }).is_err() {
                     break;
                 }
             }
