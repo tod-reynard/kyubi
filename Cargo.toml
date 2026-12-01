@@ -68,6 +68,8 @@ tokio = "1.54.1"
 
 # HTTP, in kyubi-net only. No system-proxy, no native TLS (D20).
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "socks", "http2", "gzip", "stream"] }
+# The bundled Mozilla roots for clients without the core's revocation permit (Q76).
+webpki-root-certs = "1.0.12"
 
 # Settings.
 inventory = "0.3.25"

@@ -9,9 +9,9 @@
 use std::time::Duration;
 
 use kyubi_core::egress::{
-    Destination, EgressPermit, EgressSettings, NetworkPolicy, Route, Stage, Transport,
+    Destination, EgressPermit, EgressSettings, NetworkPolicy, OsFetch, Route, Stage, Transport,
 };
-use kyubi_net::{ClientError, SDK_DEFAULT_USER_AGENT, make_http_client};
+use kyubi_net::{ClientInputs, SDK_DEFAULT_USER_AGENT, make_http_client};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -30,6 +30,25 @@ fn permit(policy: NetworkPolicy) -> EgressPermit {
         SETTINGS,
     )
     .expect("a homeserver request over TCP is allowed")
+}
+
+/// A direct client's inputs: the core allows the operating system's
+/// revocation fetches under `direct`, so the client keeps the platform
+/// verifier, as matrix-sdk's own client does.
+fn direct_inputs() -> ClientInputs<'static> {
+    let revocation = kyubi_core::egress::route(
+        NetworkPolicy::Direct,
+        Destination::OperatingSystem(OsFetch::Revocation),
+        Transport::Tcp,
+        Stage::Account,
+        false,
+        SETTINGS,
+    )
+    .expect("allowed under direct");
+    ClientInputs {
+        tor: None,
+        os_revocation: Some(revocation),
+    }
 }
 
 /// Accepts one connection, reads one request head and answers `200 {}`.
@@ -75,7 +94,7 @@ async fn direct_client_sends_the_golden_get_headers() {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("address");
     let server = tokio::spawn(capture_one(listener));
-    let client = make_http_client(permit(NetworkPolicy::Direct))
+    let client = make_http_client(permit(NetworkPolicy::Direct), direct_inputs())
         .expect("a direct client builds")
         .into_reqwest();
     let response = client
@@ -107,7 +126,8 @@ async fn direct_client_sends_the_sdk_user_agent() {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("address");
     let server = tokio::spawn(capture_one(listener));
-    let client = make_http_client(permit(NetworkPolicy::Direct)).expect("a direct client builds");
+    let client = make_http_client(permit(NetworkPolicy::Direct), direct_inputs())
+        .expect("a direct client builds");
     assert_eq!(client.route(), Route::Direct);
     client
         .into_reqwest()
@@ -123,22 +143,4 @@ async fn direct_client_sends_the_sdk_user_agent() {
         .expect("a user-agent header");
     assert_eq!(agent, SDK_DEFAULT_USER_AGENT);
     assert_eq!(agent, "matrix-rust-sdk");
-}
-
-/// The Tor and user-proxy routes build nothing until they are wired, and
-/// nothing falls back to a direct client (D6).
-#[test]
-fn unwired_routes_are_refused() {
-    for policy in [NetworkPolicy::Tor, NetworkPolicy::TorExternal] {
-        let result = make_http_client(permit(policy));
-        assert!(
-            matches!(result, Err(ClientError::RouteNotWired("Tor"))),
-            "a Tor permit is refused, not served directly"
-        );
-    }
-    let result = make_http_client(permit(NetworkPolicy::Proxy));
-    assert!(matches!(
-        result,
-        Err(ClientError::RouteNotWired("user proxy"))
-    ));
 }

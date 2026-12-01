@@ -10,14 +10,22 @@ description = "The one HTTP client constructor, carrying out kyubi-core's egress
 [lints]
 workspace = true
 
+[features]
+# The network-leak harness's tripwire resolver on Tor clients. Only the
+# harness's probe binary in kyubi-e2e enables it; never a shipping build.
+leak-harness = []
+
 [dependencies]
+getrandom.workspace = true
 kyubi-core.workspace = true
 reqwest.workspace = true
 secrecy.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
 tracing.workspace = true
+webpki-root-certs.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+secrecy.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }

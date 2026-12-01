@@ -5267,12 +5267,14 @@ dependencies = [
 name = "kyubi-net"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.4.3",
  "kyubi-core",
  "reqwest",
  "secrecy",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "webpki-root-certs",
  "zeroize",
 ]
 

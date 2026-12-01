@@ -194,6 +194,8 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         harness,
         dirs: &dirs,
         store_key: &key,
+        socks: None,
+        tor_helper_port: None,
     };
     let (client, session) = login_password(&spec, &login.user, &login.password)
         .await

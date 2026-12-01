@@ -762,6 +762,18 @@ document in brackets at the end of an entry is the one that raised it.
   OS revocation fetching? If a bundled root store is used, which store
   and which crate (reqwest's `tls_certs_only` with webpki roots, for
   example)? [research/privacy-third-party-egress.md]
+  *Partly answered by building it, 2026-12-01 (M4):* the second half.
+  Tor accounts use a bundled root store: `webpki-root-certs` 1.0.12
+  (Mozilla's roots as DER) through reqwest's `tls_certs_only`, which
+  selects rustls's own verifier and fetches nothing. A client keeps the
+  platform verifier only with the core's permit for
+  `OsFetch::Revocation`, which the core gives under `direct` only
+  ([privacy-and-security.md](privacy-and-security.md#the-one-http-client-constructor)).
+  Not answered: whether the platform verifier actually fetches outside
+  the proxy on Windows or macOS. That needs an OS-level capture or a
+  test CA with a loopback CRL or OCSP URL installed in the user's trust
+  store, which this work did not do. `proxy` waits on its route;
+  `direct` keeps OS revocation and enterprise roots.
 - **Q77. WebRTC with relay-only ICE.** With `ice_transport_type` relay,
   does libwebrtc still open TURN allocations on every interface,
   exposing the ISP address under split tunnelling? Does forced relay

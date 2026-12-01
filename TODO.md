@@ -121,8 +121,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     Check that the name reaching Tor is classified as an onion address,
     by connecting to the dotless host or by reading how arti classifies
     `x.onion.`;
-  - the shell must ask `route` about `OsFetch::Revocation` when it
-    configures TLS revocation checks, never `Browser`;
+  - (done 2026-12-01, M4) the shell asks `route` about
+    `OsFetch::Revocation` when it builds a client, and keeps the
+    platform verifier only with that permit
+    (`kyubi_matrix::account::admit`, `crates/kyubi-net/tests/route.rs`);
   - a development build with a harness file but an empty allowlist keeps
     secrets in the fixture store (ST-3) while NP-1 accepts real
     homeservers. Decide whether ST-3 should also require a non-empty

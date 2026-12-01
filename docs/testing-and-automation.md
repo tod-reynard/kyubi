@@ -899,8 +899,8 @@ never accept snapshots blindly ([Snapshot tests](#6-snapshot-tests)).
 `direct_client_sends_the_golden_get_headers` reads a direct client's GET
 from a raw loopback listener against `tests/golden/direct-get.txt`
 (`accept: */*`, `user-agent: matrix-rust-sdk`, `accept-encoding: gzip`,
-after `host`), and the Tor and proxy permits are refused until M4. In
-`kyubi-e2e/tests/wire.rs`:
+after `host`), and the proxy permit is refused until its route is wired
+(the Tor routes were wired in M4, below). In `kyubi-e2e/tests/wire.rs`:
 `pinned_user_agent_equals_the_sdk_source_literal` (`cargo metadata`
 resolves the one matrix-sdk 0.20.0, whose `native.rs` has one
 `let user_agent =` line),
