@@ -764,8 +764,8 @@ against a throwaway local homeserver
 | `kyubi-automation` | lib | optional dependency of `kyubi` behind the `automation` feature; `compile_error!` without `debug_assertions` | `interprocess`; `gpui-pre` with `test-support` (for `render_to_image`; `kyubi`'s `automation` feature also turns on `gpui-pre-platform/test-support`, without which the Windows backend compiles `render_to_image` out); `getrandom` 0.4.3 (the 256-bit token), `image` (PNG output, the workspace's 0.25.10) and, on Windows, `widestring` 1.2.1 (the pipe's SDDL string), all already in the lockfile (M1, 2026-11-29); `xcap` if the screenshot fallback lives here (below) |
 | `kyubi-automation-proto` | lib | through `kyubi-automation` and `kyubi-ctl` only | none beyond `serde`, `serde_json` (the `do` arguments) and `schemars` |
 | `kyubi-ctl` | bin, dev tool | built on its own, never with `-p kyubi` | `clap` (subcommands); `interprocess` (the client side of the local socket); `directories` 6.0.0 (the per-user fixture parent, M1); `xa11y` (the `a11y` subcommand); `xcap` if the screenshot fallback lives here (below); `serde_json` and tokio, already in the graph |
-| `kyubi-e2e-peer` | lib, `publish = false` | through `kyubi-ctl` (scripted peers for its `peer` subcommand, and the live port) and `kyubi-e2e` | matrix-sdk in `[dependencies]` (the exception [above](#errors-tests-and-fuzzing)); `serde`, `serde_json` (the fixture file), `thiserror` and tokio, all already in the lockfile (M2, 2026-11-30); `fast-socks5` if the fake SOCKS recorder uses it |
-| `kyubi-e2e` | tests and the `kyubi-e2e-seed` bin | `cargo nextest run -p kyubi-e2e` only | `anyhow`, `clap` and `getrandom` (the seeder's errors, arguments and passwords) and tokio; matrix-sdk with `testing` as a dev-dependency (the T0 tests against `MatrixMockServer`). All already in the lockfile (M2, 2026-11-30) |
+| `kyubi-e2e-peer` | lib, `publish = false` | through `kyubi-ctl` (scripted peers for its `peer` subcommand, and the live port) and `kyubi-e2e` | matrix-sdk in `[dependencies]` (the exception [above](#errors-tests-and-fuzzing)); `serde`, `serde_json` (the fixture file), `thiserror` and tokio, all already in the lockfile (M2, 2026-11-30). The fake SOCKS recorder of the leak harness (M4, 2026-12-01) is a small tokio server of its own, so `fast-socks5` is not used |
+| `kyubi-e2e` | tests and the `kyubi-e2e-seed` bin | `cargo nextest run -p kyubi-e2e` only | `anyhow`, `clap` and `getrandom` (the seeder's errors, arguments and passwords) and tokio; matrix-sdk with `testing` as a dev-dependency (the T0 tests against `MatrixMockServer`). All already in the lockfile (M2, 2026-11-30). Since M4 (2026-12-01) also the `kyubi-leak-probe` and `kyubi-fake-tor` bins, with `kyubi-core`, `kyubi-matrix`, `kyubi-net` (its `leak-harness` feature, which only this crate enables), `secrecy`, `serde` and `serde_json` as normal dependencies, and tokio's `process` feature for the tests; no new crate |
 
 How "never in a release build" is kept, from D19's rules (kept by D25)
 and
@@ -799,7 +799,7 @@ Third-party crates, all API, read 2026-11-29:
 | `interprocess` | `2.4.10` | 2026-11-25 | 0BSD OR Apache-2.0 | 1.75 | `kyubi-automation` (named pipe or Unix socket listener); `kyubi-ctl` (the client side, proposed) | `tokio` (= `dep:tokio`, `async`); default set empty | API; the source facts are in testing-and-automation.md. Peer credentials without `unsafe` are [Q101](open-questions.md#settled-by-a-test-or-prototype) |
 | `xa11y` | `0.16.2` | 2026-11-27 | MIT | 1.88 | `kyubi-ctl` (the `a11y` subcommand, as the crate map lists it) | default `cli`, which maps to an empty list; not `test-support` or `testing` | API. Pulls `xa11y-windows`, `xa11y-linux` or `xa11y-macos` `=0.16.2` per target. Working against kyubi is [Q88](open-questions.md#settled-by-a-test-or-prototype) and [Q89](open-questions.md#settled-by-a-test-or-prototype) |
 | `xcap` | `0.9.11` | 2026-11-28 | Apache-2.0 | not declared | screenshot fallback where `render_to_image` is unavailable or fails; owner not decided (`kyubi-automation`, inside the app, or `kyubi-ctl`, capturing the window from outside) | none by default; `wgc` (Windows Graphics Capture) only if the fallback needs it | API. Requires `image ^0.25` with `png`, which unifies with `kyubi-media`'s image, and on Windows `windows ^0.62`. On Linux it adds `pipewire`, `xcb` and `ashpd`, which link system libraries (inferred from the crate names). Published one day before this read |
-| `fast-socks5` | `1.0.0` | 2026-01-20 | MIT | not declared | `kyubi-e2e-peer`, candidate: the fake SOCKS5 recorder, or a small tokio server of kyubi's own ([testing-and-automation.md](testing-and-automation.md#11-the-network-leak-harness)) | default set empty; not `socks4` | API. Depends on `thiserror ^1`, a second major beside kyubi's 2, and on `anyhow`, `socket2 ^0.5.8` and tokio |
+| `fast-socks5` | `1.0.0` | 2026-01-20 | MIT | not declared | not used: the fake SOCKS5 recorder is a small tokio server of kyubi's own in `kyubi-e2e-peer` (M4, 2026-12-01; [testing-and-automation.md](testing-and-automation.md#11-the-network-leak-harness)) | default set empty; not `socks4` | API. Depends on `thiserror ^1`, a second major beside kyubi's 2, and on `anyhow`, `socket2 ^0.5.8` and tokio |
 
 Notes:
 
@@ -809,10 +809,11 @@ Notes:
   ([rust skill, tooling](../.agents/skills/rust/references/tooling.md)),
   and the commit says so.
 - **Owners in the crate map.** The crate map lists `interprocess` under
-  `kyubi-automation`, `xa11y` under `kyubi-ctl` and `fast-socks5` under
-  `kyubi-e2e-peer`. It does not list `clap`, `interprocess` or `xcap`
-  under `kyubi-ctl`, or `xcap` anywhere, so those uses are proposals
-  until it does.
+  `kyubi-automation` and `xa11y` under `kyubi-ctl`; it named
+  `fast-socks5` under `kyubi-e2e-peer` until M4 wrote the recorder
+  without it. It does not list `clap`, `interprocess` or `xcap` under
+  `kyubi-ctl`, or `xcap` anywhere, so those uses are proposals until it
+  does.
 - **rmcp is rejected** ([Rejected crates](#rejected-crates)): kyubi
   builds no MCP server (D25).
 
@@ -1371,7 +1372,7 @@ source before code depends on it.
 - **Dev-crate owners.** Which crate declares `xcap`, and whether
   `kyubi-ctl` declares `clap` and `interprocess`, is a proposal; the
   crate map does not list them there. It lists `xa11y` under `kyubi-ctl`
-  and `fast-socks5` under `kyubi-e2e-peer`.
+  and no longer lists `fast-socks5` (M4, 2026-12-01).
 - **The licence allow-list** covers only the crates named here, not the
   full transitive graph.
 - **Feature lists for tokio and tracing-subscriber** (`macros`,

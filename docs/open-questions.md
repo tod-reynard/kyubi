@@ -839,6 +839,13 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q90.** Do GitHub's Windows runners allow `auditpol` and firewall
   changes, and do Filtering Platform events 5156 and 5157 record
   loopback connections? [testing-and-automation.md]
+  *Not settled, 2026-12-01 (M4):* there is no CI remote, and the
+  development machine's sessions are not elevated, so
+  `just leak-test --os` prints
+  `SKIPPED tier=leak-os reason=not-elevated`. The OS-level tier is not
+  built: with rights it prints `reason=not-built-yet`. Settling this
+  needs a Windows runner or the user's go-ahead to change the audit
+  policy on this machine.
 - **Q91.** Can matrix-sdk 0.20 register through the registration-token
   UIAA stage against tuwunel v2.1.0 and continuwuity v26.9.4 without
   custom code? [testing-and-automation.md]

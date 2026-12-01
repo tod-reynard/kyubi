@@ -791,6 +791,40 @@ homeserver through the fake SOCKS server:
    transport is compiled out of leak-tier builds, which never enable its
    `automation-tcp` feature.
 
+*Built, 2026-12-01 (M4), the in-process tier.* `just leak-test` runs
+`crates/kyubi-e2e/tests/leak.rs` through `e2e/harness/leak.sh`, and
+`just e2e` runs the same script as its `leak` tier. Each test starts
+`kyubi-leak-probe` (a `kyubi-e2e` binary built with `kyubi-net`'s
+`leak-harness` feature) as a child process, with `ALL_PROXY`,
+`HTTPS_PROXY`, `HTTP_PROXY` (both cases), `NO_PROXY` naming the harness
+hosts, and `TOR_SOCKS_HOST`/`TOR_SOCKS_PORT` set through `Command::env`.
+The probe runs kyubi's real path for each account: `login_password` (the
+onboarding client on the throwaway slot, then the account's client), the
+account actor for a few seconds of sync, and a media upload. The sensors
+are the fake SOCKS5 recorder (`kyubi_e2e_peer::leak::Recorder`, written
+for the harness instead of fast-socks5, which is not used), a plain
+listener and an environment-proxy listener (`Sentinel`, on `127.0.0.1`
+and `[::1]`), and the tripwire resolver, which the `leak-harness`
+feature installs on Tor clients and which records a trip and panics. The
+`tor` run starts `kyubi-fake-tor`, which prints the helper protocol's
+`listening` event with the recorder's port and a ready `bootstrap` event
+and exits on EOF; no supervisor exists yet, so the probe reads the port
+itself, and the `tor` run covers kyubi-net's route from that port on,
+not the supervisor. One function, `verdict`, judges every run. The runs
+are: `direct` under the hostile environment, two `tor-external`
+accounts, a `tor` account with the fake helper, every URL shape through
+a Tor client (the plain listener by IPv4 and IPv6 literal, a `.onion`
+name, `https` on a non-default port, and a redirect from an allowlisted
+host to the plain listener), a fresh account with the SOCKS server
+stopped, and the same `tor-external` run with one deliberately injected
+direct request, which must FAIL. Not built: the downgrade-redirect
+refusal, which waits on the core's hop rule (property 7, proposed); the
+`proxy` policy, whose route is not wired; and the OS-level tier, which
+`just leak-test --os` reports as
+`SKIPPED tier=leak-os reason=not-elevated` without administrator or root
+rights and `reason=not-built-yet` with them
+([Q90](open-questions.md#settled-by-a-test-or-prototype)).
+
 **Command:** `just leak-test` runs the in-process tier;
 `just leak-test --os` adds the OS-level tier and prints
 `SKIPPED tier=leak-os reason=not-elevated` when it lacks rights.
@@ -1247,14 +1281,17 @@ and stop the stack alone, for live automation sessions.
 *Built, 2026-11-30 (M2), in part.* `just e2e` runs `e2e/harness/e2e.sh`:
 
 - **Tiers.** Without `--tier` it runs `mock`, `real` and, since M3
-  (2026-12-01), `gui`, and reports `oauth` and `leak`, which do not
-  exist yet, as `SKIPPED tier=<tier> reason=not-built-yet`. `--tier all`
-  selects all five. A tier selected by name that does not exist is
-  reported as `FAILED tier=<tier> reason=not-implemented` and makes the
-  run exit non-zero. `--server` accepts only `tuwunel`.
-- **Mock (T0).** `cargo nextest run -p kyubi-e2e -p kyubi-e2e-peer`. For
-  now these are the scripted-peer constructor's tests against
-  `MatrixMockServer`, in `crates/kyubi-e2e/tests/mock.rs`.
+  (2026-12-01), `gui`, since M4 (2026-12-01) `leak`, which runs
+  `e2e/harness/leak.sh` ([layer 11](#11-the-network-leak-harness)), and
+  reports `oauth`, which does not exist yet, as
+  `SKIPPED tier=oauth reason=not-built-yet`. `--tier all` selects all
+  five. A tier selected by name that does not exist is reported as
+  `FAILED tier=<tier> reason=not-implemented` and makes the run exit
+  non-zero. `--server` accepts only `tuwunel`.
+- **Mock (T0).** `cargo nextest run -p kyubi-e2e -p kyubi-e2e-peer`,
+  without the `leak` test binary, which has its own tier. For now these
+  are the scripted-peer constructor's tests against `MatrixMockServer`,
+  in `crates/kyubi-e2e/tests/mock.rs`.
 - **Real (T1a).** The tests are in `crates/kyubi-e2e/tests/real.rs`, and
   every one carries `#[ignore]`. `just test` therefore lists them as
   skipped. The recipe runs them with `--run-ignored only` and the

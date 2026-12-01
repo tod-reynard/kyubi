@@ -150,3 +150,11 @@ e2e-down:
 automation-build profile="automation-dev":
     cargo build -p kyubi --features automation --profile {{ profile }} --locked
     cargo build -p kyubi-ctl --locked
+
+# The network-leak harness (docs/testing-and-automation.md, 11): every clean
+# run must pass and a run with an injected direct request must be caught; it
+# prints each run's verdict, then RAN or FAILED. --os adds the OS-level tier,
+# which needs administrator or root rights and is reported SKIPPED without
+# them.
+leak-test *args:
+    sh e2e/harness/leak.sh {{ args }}
