@@ -122,9 +122,9 @@ fn seed(
 /// users. The peers are scripted users.
 const ROLES: [&str; 4] = ["peer-a", "peer-b", "kyubi-a", "kyubi-b"];
 
-/// The default scenario: four users and one unencrypted room, `general`,
-/// that all four have joined, so two kyubi accounts share a room with the
-/// scripted peers. Every seeding session logs out afterwards,
+/// The default scenario: four users, all joined to the unencrypted room
+/// `general`, so two kyubi accounts share a room with the scripted peers,
+/// and to the space `team` and its child room `planning`. Every seeding session logs out afterwards,
 /// so no user is left with a device.
 async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Result<Fixture> {
     let mut users = BTreeMap::new();
@@ -163,11 +163,24 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
         .create_room("general", &invite)
         .await
         .context("could not create the general room")?;
+    // A space, `team`, with one child room, `planning`, both joined by every
+    // user, so the navigator has a space tab beside its pinned tab of rooms
+    // outside any space, where `general` stays.
+    let planning = get("peer-a")?
+        .create_room("planning", &invite)
+        .await
+        .context("could not create the planning room")?;
+    let team = get("peer-a")?
+        .create_space("team", &invite, std::slice::from_ref(&planning))
+        .await
+        .context("could not create the team space")?;
     for role in ["peer-b", "kyubi-a", "kyubi-b"] {
-        get(role)?
-            .join(&general)
-            .await
-            .with_context(|| format!("the {role} user could not join"))?;
+        for room in [&general, &planning, &team] {
+            get(role)?
+                .join(room)
+                .await
+                .with_context(|| format!("the {role} user could not join"))?;
+        }
     }
     for (role, peer) in &peers {
         peer.logout()
@@ -175,14 +188,17 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
             .with_context(|| format!("the {role} user could not log out"))?;
     }
 
-    let rooms = BTreeMap::from([(
-        "general".to_owned(),
-        FixtureRoom {
-            room_id: general,
-            encrypted: false,
-            joined: ROLES.iter().map(|r| (*r).to_owned()).collect(),
-        },
-    )]);
+    let joined: Vec<String> = ROLES.iter().map(|r| (*r).to_owned()).collect();
+    let room = |room_id| FixtureRoom {
+        room_id,
+        encrypted: false,
+        joined: joined.clone(),
+    };
+    let rooms = BTreeMap::from([
+        ("general".to_owned(), room(general)),
+        ("planning".to_owned(), room(planning)),
+        ("team".to_owned(), room(team)),
+    ]);
     Ok(Fixture {
         run_id: run_id.to_owned(),
         scenario: "default".to_owned(),

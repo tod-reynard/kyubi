@@ -97,15 +97,24 @@ pub struct AccountSnap {
 /// A panel's view model.
 #[derive(Debug)]
 pub enum ModelSnap {
-    /// A room list's entries.
-    RoomList {
-        /// In display order.
+    /// The navigator (D38): its account rail, the browsed account's space
+    /// tabs and the chosen tab's rooms.
+    Navigator {
+        /// The browsed account's position, from 1; none before any account.
+        account: Option<usize>,
+        /// One marker per account of the window's profile, in rail order.
+        rail: Vec<RailSnap>,
+        /// The pinned tab, then the space tabs.
+        tabs: Vec<TabSnap>,
+        /// The chosen tab's rooms, in display order.
         entries: Vec<EntrySnap>,
     },
     /// A timeline's rows and composer.
     Timeline {
         /// The account's position, from 1.
         account: usize,
+        /// The account's label, as its marker shows it.
+        account_label: String,
         /// The room's interned key.
         room: u64,
         /// The room's display name.
@@ -117,7 +126,30 @@ pub enum ModelSnap {
     },
 }
 
-/// One room-list entry.
+/// One marker of the navigator's account rail.
+#[derive(Debug)]
+pub struct RailSnap {
+    /// The account's position, from 1.
+    pub account: usize,
+    /// Its label.
+    pub label: String,
+    /// Whether it is the browsed account.
+    pub selected: bool,
+}
+
+/// One space tab of the navigator.
+#[derive(Debug)]
+pub struct TabSnap {
+    /// The space's interned key, or none for the pinned tab of rooms
+    /// outside any space.
+    pub space: Option<u64>,
+    /// The space's display name, or the pinned tab's title.
+    pub name: String,
+    /// Whether it is the chosen tab.
+    pub selected: bool,
+}
+
+/// One room entry of the navigator's tree.
 #[derive(Debug)]
 pub struct EntrySnap {
     /// The account's position, from 1.

@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -264,15 +264,24 @@ pub struct AccountSnapshot {
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PanelModel {
-    /// A room list.
-    RoomList {
-        /// Its entries, in display order.
+    /// The navigator (D38).
+    Navigator {
+        /// The browsed account, `acct:<n>`; none before any account.
+        account: Option<String>,
+        /// The account rail: one marker per account of the window's profile.
+        rail: Vec<RailSnapshot>,
+        /// The pinned tab, then the browsed account's space tabs.
+        tabs: Vec<TabSnapshot>,
+        /// The chosen tab's rooms, in display order, each seen through the
+        /// browsed account.
         entries: Vec<EntrySnapshot>,
     },
     /// A timeline of (account, room).
     Timeline {
-        /// `acct:<n>`.
+        /// `acct:<n>`: the account the panel is bound to.
         account: String,
+        /// That account's label, or a length marker.
+        account_label: String,
         /// `room:<k>`.
         room: String,
         /// The room's name, or a length marker.
@@ -284,7 +293,32 @@ pub enum PanelModel {
     },
 }
 
-/// One room-list entry.
+/// One marker of the navigator's account rail.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RailSnapshot {
+    /// `acct:<n>`.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// Its label, or a length marker.
+    pub label: String,
+    /// Whether it is the browsed account.
+    pub selected: bool,
+}
+
+/// One space tab of the navigator.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TabSnapshot {
+    /// `tab:outside` for the pinned tab of rooms outside any space, or
+    /// `space:<k>`.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// The space's name, or a length marker; the pinned tab's title.
+    pub name: String,
+    /// Whether it is the chosen tab.
+    pub selected: bool,
+}
+
+/// One room entry of the navigator's tree.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct EntrySnapshot {
     /// `room:<k>`.

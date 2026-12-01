@@ -13,8 +13,9 @@ use kyubi_core::layout::{ContextKey, PanelAccounts, PanelFacts, PanelRole};
 pub enum ViewKind {
     /// The start panel: recent contexts and the main keys.
     Start,
-    /// The room list, a navigation panel over every account.
-    RoomList,
+    /// The navigator (D38): an account rail, space tabs and a room tree,
+    /// a navigation panel over the window's accounts.
+    Navigator,
     /// The account manager.
     AccountManager,
     /// Settings.
@@ -27,7 +28,7 @@ impl ViewKind {
     /// Every kind, in key order.
     pub const ALL: [ViewKind; 5] = [
         ViewKind::Start,
-        ViewKind::RoomList,
+        ViewKind::Navigator,
         ViewKind::AccountManager,
         ViewKind::Settings,
         ViewKind::Log,
@@ -37,7 +38,7 @@ impl ViewKind {
     pub fn key(self) -> ContextKey {
         let raw = match self {
             ViewKind::Start => 1,
-            ViewKind::RoomList => 2,
+            ViewKind::Navigator => 2,
             ViewKind::AccountManager => 3,
             ViewKind::Settings => 4,
             ViewKind::Log => 5,
@@ -56,7 +57,7 @@ impl ViewKind {
     pub fn facts(self) -> PanelFacts {
         let (role, accounts) = match self {
             ViewKind::Start => (PanelRole::Start, PanelAccounts::NoAccount),
-            ViewKind::RoomList => (PanelRole::Navigation, PanelAccounts::All),
+            ViewKind::Navigator => (PanelRole::Navigation, PanelAccounts::All),
             ViewKind::AccountManager => (PanelRole::Other, PanelAccounts::All),
             ViewKind::Settings | ViewKind::Log => (PanelRole::Other, PanelAccounts::NoAccount),
         };
@@ -72,7 +73,7 @@ impl ViewKind {
     pub fn name(self) -> &'static str {
         match self {
             ViewKind::Start => "start",
-            ViewKind::RoomList => "room_list",
+            ViewKind::Navigator => "navigator",
             ViewKind::AccountManager => "account_manager",
             ViewKind::Settings => "settings",
             ViewKind::Log => "log",
@@ -83,7 +84,7 @@ impl ViewKind {
     pub fn title(self) -> &'static str {
         match self {
             ViewKind::Start => "Start",
-            ViewKind::RoomList => "Rooms",
+            ViewKind::Navigator => "Navigator",
             ViewKind::AccountManager => "Accounts",
             ViewKind::Settings => "Settings",
             ViewKind::Log => "Log",
@@ -94,7 +95,7 @@ impl ViewKind {
     pub fn key_context(self) -> &'static str {
         match self {
             ViewKind::Start => "StartPanel",
-            ViewKind::RoomList => "RoomList",
+            ViewKind::Navigator => "Navigation Navigator",
             ViewKind::AccountManager => "AccountManager",
             ViewKind::Settings => "Settings",
             ViewKind::Log => "Log",
@@ -107,11 +108,11 @@ impl ViewKind {
             ViewKind::Start => &[
                 "No room open",
                 ":  command palette",
-                "space o r  room list      space o a  accounts",
+                "space o r  navigator      space o a  accounts",
                 "ctrl-w v / s  split       ctrl-w h j k l  move focus",
                 "space m h  move to the left dock      ctrl-w m  merge tabs",
             ],
-            ViewKind::RoomList | ViewKind::AccountManager => {
+            ViewKind::Navigator | ViewKind::AccountManager => {
                 &["No accounts", "space o a  add an account"]
             }
             ViewKind::Settings => &["Settings are not editable yet"],

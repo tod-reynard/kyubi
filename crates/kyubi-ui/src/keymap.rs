@@ -10,7 +10,7 @@
 
 use gpui::{App, KeyBinding};
 
-use crate::accounts;
+use crate::accounts::{self, navigator};
 use crate::actions::{self, RegionArg, Side};
 
 /// Binds kyubi's default keymap.
@@ -18,12 +18,13 @@ pub fn bind_defaults(cx: &mut App) {
     const WS: Option<&str> = Some("Workspace && !Input");
     const TG: Option<&str> = Some("TabGroup && !Input");
     const PAL: Option<&str> = Some("Palette > Input");
+    const NAV: Option<&str> = Some("Navigator && !Input");
     cx.bind_keys([
         KeyBinding::new("ctrl-shift-p", actions::palette::Open, Some("Workspace")),
         KeyBinding::new("f1", actions::palette::Open, Some("Workspace")),
         KeyBinding::new(":", actions::palette::Open, WS),
         KeyBinding::new("ctrl-q", actions::Quit, Some("Workspace")),
-        KeyBinding::new("space o r", actions::OpenRoomList, WS),
+        KeyBinding::new("space o r", actions::OpenNavigator, WS),
         KeyBinding::new("space o a", actions::OpenAccountManager, WS),
         KeyBinding::new("space o s", actions::OpenSettings, WS),
         KeyBinding::new("space o l", actions::OpenLog, WS),
@@ -160,15 +161,23 @@ pub fn bind_defaults(cx: &mut App) {
         KeyBinding::new("enter", actions::palette::Confirm, PAL),
         KeyBinding::new("escape", actions::palette::Close, PAL),
     ]);
-    // The room list, the timeline and the composer (ui-and-keyboard.md,
-    // Default keymap: RoomList, Timeline, Composer), in a second batch so
-    // neither array grows past clippy's large-stack limit.
+    // The navigator (ui-and-keyboard.md, Default keymap: Navigator), the
+    // timeline and the composer, in a second batch so neither array grows
+    // past clippy's large-stack limit.
     cx.bind_keys([
-        KeyBinding::new("j", accounts::SelectNext, Some("RoomList && !Input")),
-        KeyBinding::new("down", accounts::SelectNext, Some("RoomList && !Input")),
-        KeyBinding::new("k", accounts::SelectPrev, Some("RoomList && !Input")),
-        KeyBinding::new("up", accounts::SelectPrev, Some("RoomList && !Input")),
-        KeyBinding::new("enter", accounts::Open, Some("RoomList && !Input")),
+        KeyBinding::new("j", navigator::SelectNext, NAV),
+        KeyBinding::new("down", navigator::SelectNext, NAV),
+        KeyBinding::new("k", navigator::SelectPrev, NAV),
+        KeyBinding::new("up", navigator::SelectPrev, NAV),
+        KeyBinding::new("a", navigator::NextAccount, NAV),
+        KeyBinding::new("shift-a", navigator::PrevAccount, NAV),
+        KeyBinding::new("]", navigator::NextTab, NAV),
+        KeyBinding::new("[", navigator::PrevTab, NAV),
+        KeyBinding::new("enter", navigator::Open, NAV),
+        KeyBinding::new("o", navigator::Open, NAV),
+        KeyBinding::new("l", navigator::Open, NAV),
+        KeyBinding::new("v", navigator::OpenRight, NAV),
+        KeyBinding::new("s", navigator::OpenBelow, NAV),
         KeyBinding::new("i", accounts::FocusComposer, Some("Timeline && !Input")),
         KeyBinding::new("a", accounts::FocusComposer, Some("Timeline && !Input")),
         KeyBinding::new("enter", accounts::composer::Send, Some("Composer > Input")),
@@ -178,4 +187,15 @@ pub fn bind_defaults(cx: &mut App) {
             Some("Composer > Input"),
         ),
     ]);
+    // `1` to `9` browse that account of the rail.
+    cx.bind_keys((1..=9).map(|n| {
+        KeyBinding::new(
+            DIGITS.get(n - 1).copied().unwrap_or("9"),
+            navigator::BrowseAccount { account: n },
+            NAV,
+        )
+    }));
 }
+
+/// The digit keys `1` to `9`, as `KeyBinding::new` takes them.
+const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];

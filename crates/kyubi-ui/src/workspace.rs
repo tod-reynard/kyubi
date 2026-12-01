@@ -21,15 +21,16 @@ use kyubi_core::layout::{
     AcctRef, Axis, ContextKey, Dest, Direction, Drawn, EditError, Layout, NodeId, NodeView,
     OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region, Side, Visibility,
 };
-use kyubi_matrix::account::actor::{AccountState, Command};
+use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::PasswordLogin;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, SendState};
 
-use crate::accounts::{self, AccountModel, AccountsGlobal, composer};
+use crate::accounts::{self, AccountModel, AccountsGlobal, composer, navigator};
 use crate::actions::{self, RegionArg};
 use crate::palette::Palette;
 use crate::snapshot::{
-    AccountSnap, EntrySnap, ModelSnap, NodeSnap, PanelSnap, RegionSnap, RowSnap, WorkspaceSnap,
+    AccountSnap, EntrySnap, ModelSnap, NodeSnap, PanelSnap, RailSnap, RegionSnap, RowSnap, TabSnap,
+    WorkspaceSnap,
 };
 use crate::theme::Tokens;
 use crate::views::ViewKind;
@@ -57,6 +58,16 @@ enum PanelKind {
     Timeline(usize, RoomKey),
 }
 
+/// What the navigator browses (D38): an account of the rail, by its index
+/// in `Workspace::accounts`, one of its space tabs, and the selected room
+/// of that tab's tree.
+#[derive(Clone, Copy, Debug)]
+struct NavState {
+    account: usize,
+    tab: Tab,
+    selection: usize,
+}
+
 /// One window's workspace.
 pub struct Workspace {
     layout: Layout,
@@ -77,8 +88,8 @@ pub struct Workspace {
     accounts: Vec<AccountModel>,
     /// The interned timeline contexts: context key to (account, room).
     timeline_contexts: HashMap<u64, (usize, RoomKey)>,
-    /// The selected entry of the room list, an index into its entries.
-    room_selection: usize,
+    /// What the navigator browses.
+    nav: NavState,
     /// Each timeline panel's composer, by `PanelId`.
     composers: HashMap<u64, Entity<TextareaState>>,
     /// Logins in flight, for the idle signal.
@@ -97,7 +108,7 @@ impl Workspace {
         // moving the room list to the left dock leaves a fresh start panel in
         // the centre; both rules are the core's (WF-10, LT-4, LT-14).
         let centre = layout.focus();
-        if let Ok(rooms) = layout.insert(ViewKind::RoomList.facts(), centre, 0) {
+        if let Ok(rooms) = layout.insert(ViewKind::Navigator.facts(), centre, 0) {
             let _moved = layout.move_panel(rooms, Dest::Region(Region::Left));
         }
         let which_key = cx.new(|cx| WhichKey::new(window, cx));
@@ -115,7 +126,11 @@ impl Workspace {
             which_key,
             accounts: Vec::new(),
             timeline_contexts: HashMap::new(),
-            room_selection: 0,
+            nav: NavState {
+                account: 0,
+                tab: Tab::Outside,
+                selection: 0,
+            },
             composers: HashMap::new(),
             pending_logins: 0,
             data_revision: 0,
@@ -214,6 +229,8 @@ impl Workspace {
                             state: AccountState::Starting,
                             rooms: eyeball_im::Vector::new(),
                             timelines: HashMap::new(),
+                            spaces: eyeball_im::Vector::new(),
+                            tab_rooms: eyeball_im::Vector::new(),
                         });
                         Some((this.accounts.len() - 1, started.events))
                     }
@@ -246,31 +263,99 @@ impl Workspace {
         .detach();
     }
 
-    /// The room list's entries: every account's rooms, account by account,
-    /// each in its actor's order. Merging and ordering several accounts'
-    /// lists is the core's decision once more than one account runs
-    /// (accounts-and-crypto.md, The merged room list).
-    fn room_entries(&self) -> Vec<(usize, RoomKey, String)> {
-        self.accounts
-            .iter()
-            .enumerate()
-            .flat_map(|(i, a)| a.rooms.iter().map(move |e| (i, e.room, e.name.clone())))
-            .collect()
+    /// The navigator's space tabs for the browsed account: the pinned tab
+    /// of rooms outside any space, then each top-level joined space in the
+    /// SDK's order (D38).
+    fn nav_tabs(&self) -> Vec<Tab> {
+        let mut tabs = vec![Tab::Outside];
+        if let Some(model) = self.accounts.get(self.nav.account) {
+            tabs.extend(model.spaces.iter().map(|s| Tab::Space(s.space)));
+        }
+        tabs
     }
 
-    /// Moves the room-list selection by one entry, within the list.
-    fn move_room_selection(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
-        let count = self.room_entries().len();
-        self.room_selection = if forward {
-            (self.room_selection + 1).min(count.saturating_sub(1))
+    /// The browsed tab's rooms, in the actor's order.
+    fn nav_rooms(&self) -> Vec<(RoomKey, String)> {
+        self.accounts
+            .get(self.nav.account)
+            .map_or_else(Vec::new, |m| {
+                m.tab_rooms
+                    .iter()
+                    .map(|e| (e.room, e.name.clone()))
+                    .collect()
+            })
+    }
+
+    /// Browses account `index` (from 0) on the rail: its pinned tab first,
+    /// with the first room selected. Only that account's actor is asked.
+    fn browse_account(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        let Some(model) = self.accounts.get(index) else {
+            self.status = Some("Refused: no account at that place on the rail".into());
+            cx.notify();
+            return;
+        };
+        let _sent = model
+            .handle
+            .command(Command::BrowseTab { tab: Tab::Outside });
+        self.nav = NavState {
+            account: index,
+            tab: Tab::Outside,
+            selection: 0,
+        };
+        self.status = None;
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Moves along the rail by one account. The move stays within the rail,
+    /// the same stand-in as the room tree's selection (TODO.md, the account
+    /// actor's next steps).
+    fn step_account(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
+        let last = self.accounts.len().saturating_sub(1);
+        let next = if forward {
+            (self.nav.account + 1).min(last)
         } else {
-            self.room_selection.saturating_sub(1)
+            self.nav.account.saturating_sub(1)
+        };
+        self.browse_account(next, cx);
+    }
+
+    /// Moves to the next or previous space tab and asks the browsed
+    /// account's actor for its rooms.
+    fn step_tab(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
+        let tabs = self.nav_tabs();
+        let at = tabs.iter().position(|t| *t == self.nav.tab).unwrap_or(0);
+        let next = if forward {
+            (at + 1).min(tabs.len().saturating_sub(1))
+        } else {
+            at.saturating_sub(1)
+        };
+        let Some(tab) = tabs.get(next).copied() else {
+            return;
+        };
+        if let Some(model) = self.accounts.get(self.nav.account) {
+            let _sent = model.handle.command(Command::BrowseTab { tab });
+        }
+        self.nav.tab = tab;
+        self.nav.selection = 0;
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Moves the room tree's selection by one entry, within the list.
+    fn move_room_selection(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
+        let count = self.nav_rooms().len();
+        self.nav.selection = if forward {
+            (self.nav.selection + 1).min(count.saturating_sub(1))
+        } else {
+            self.nav.selection.saturating_sub(1)
         };
         self.data_revision += 1;
         cx.notify();
     }
 
-    /// The context key of (account, room), interned on first use.
+    /// The context key of (account, room), interned on first use. It is
+    /// also the per-process integer a navigator entry's IDs carry.
     fn timeline_context(&mut self, account: usize, room: RoomKey) -> ContextKey {
         if let Some((key, _)) = self
             .timeline_contexts
@@ -284,12 +369,17 @@ impl Workspace {
         ContextKey::new(key)
     }
 
-    /// Opens the selected room's timeline from the focused panel by the
-    /// core's rules for where an open lands, and asks the account's actor
-    /// to stream it.
-    fn open_selected_room(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let entries = self.room_entries();
-        let Some((account, room, _)) = entries.get(self.room_selection).cloned() else {
+    /// Opens the selected room's timeline through the browsed account, from
+    /// the focused panel, by the core's rules for where an open lands, and
+    /// asks that account's actor, and no other, to stream it (D11, D38).
+    fn open_selected_room(
+        &mut self,
+        kind: OpenKind,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let account = self.nav.account;
+        let Some((room, _)) = self.nav_rooms().get(self.nav.selection).cloned() else {
             self.status = Some("Refused: no room selected".into());
             cx.notify();
             return;
@@ -305,7 +395,7 @@ impl Workspace {
             per_room: true,
         };
         let from = self.layout.focused_panel();
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        self.edit(window, cx, |l| l.open(from, facts, kind));
         if let Some(model) = self.accounts.get(account) {
             let _sent = model.handle.command(Command::OpenTimeline { room });
         }
@@ -384,10 +474,12 @@ impl Workspace {
     fn panel_title(&self, panel: PanelId) -> String {
         match self.panel_kind(panel) {
             PanelKind::View(kind) => kind.title().to_owned(),
-            PanelKind::Timeline(account, room) => self
-                .accounts
-                .get(account)
-                .map_or_else(|| "Timeline".to_owned(), |a| a.room_name(room)),
+            // The tab names its account, so two panels of one room through
+            // two accounts are told apart (D38).
+            PanelKind::Timeline(account, room) => self.accounts.get(account).map_or_else(
+                || "Timeline".to_owned(),
+                |a| format!("{} - {}", a.room_name(room), a.label),
+            ),
         }
     }
 
@@ -571,19 +663,52 @@ impl Workspace {
     /// endpoint redacts it).
     fn panel_model(&self, panel: PanelId, cx: &gpui::App) -> Option<ModelSnap> {
         match self.panel_kind(panel) {
-            PanelKind::View(ViewKind::RoomList) => Some(ModelSnap::RoomList {
-                entries: self
-                    .room_entries()
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, (account, room, name))| EntrySnap {
-                        account: account + 1,
-                        room: room.0,
-                        name,
-                        selected: i == self.room_selection,
-                    })
-                    .collect(),
-            }),
+            PanelKind::View(ViewKind::Navigator) => {
+                let browsed = self.accounts.get(self.nav.account);
+                let spaces = browsed.map_or_else(Vec::new, |m| m.spaces.iter().cloned().collect());
+                Some(ModelSnap::Navigator {
+                    account: browsed.map(|_| self.nav.account + 1),
+                    rail: self
+                        .accounts
+                        .iter()
+                        .enumerate()
+                        .map(|(i, a)| RailSnap {
+                            account: i + 1,
+                            label: a.label.clone(),
+                            selected: i == self.nav.account,
+                        })
+                        .collect(),
+                    tabs: self
+                        .nav_tabs()
+                        .into_iter()
+                        .map(|tab| TabSnap {
+                            space: match tab {
+                                Tab::Outside => None,
+                                Tab::Space(k) => Some(k.0),
+                            },
+                            name: match tab {
+                                Tab::Outside => "Rooms outside spaces".to_owned(),
+                                Tab::Space(k) => spaces
+                                    .iter()
+                                    .find(|s| s.space == k)
+                                    .map_or_else(String::new, |s| s.name.clone()),
+                            },
+                            selected: tab == self.nav.tab,
+                        })
+                        .collect(),
+                    entries: self
+                        .nav_rooms()
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (room, name))| EntrySnap {
+                            account: self.nav.account + 1,
+                            room: room.0,
+                            name,
+                            selected: i == self.nav.selection,
+                        })
+                        .collect(),
+                })
+            }
             PanelKind::Timeline(account, room) => {
                 let model = self.accounts.get(account)?;
                 let rows = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
@@ -612,6 +737,7 @@ impl Workspace {
                     .map_or(0, |c| c.read(cx).value().chars().count());
                 Some(ModelSnap::Timeline {
                     account: account + 1,
+                    account_label: model.label.clone(),
                     room: room.0,
                     room_name: model.room_name(room),
                     rows,
@@ -815,8 +941,8 @@ impl Workspace {
                     this.sync_focus(w, cx);
                 }));
             let body = match kind {
-                PanelKind::View(ViewKind::RoomList) if !self.accounts.is_empty() => {
-                    body.child(self.render_room_list(panel))
+                PanelKind::View(ViewKind::Navigator) if !self.accounts.is_empty() => {
+                    body.child(self.render_navigator(panel))
                 }
                 PanelKind::View(ViewKind::AccountManager) if !self.accounts.is_empty() => {
                     body.child(self.render_account_manager(panel))
@@ -840,33 +966,142 @@ impl Workspace {
 
     /// The room list: one entry per room of every account, the selection
     /// marked. Entries are named by interned keys, never by room ID.
-    fn render_room_list(&self, panel: PanelId) -> AnyElement {
+    /// An account marker: the account's label in a frame, as text, so the
+    /// marker never rests on colour (WCAG 2.2 SC 1.4.1). The tag
+    /// (`accounts.marker_tag`) is empty by default and settings are not read
+    /// yet, so the label is what it shows. The `auto` colour waits on its
+    /// core decision (TODO.md, Profiles hold accounts).
+    fn marker(&self, label: &str, strong: bool) -> gpui::Div {
+        let t = &self.tokens;
+        div()
+            .px_1()
+            .border_1()
+            .rounded_sm()
+            .border_color(if strong { t.accent } else { t.border })
+            .text_color(if strong { t.fg } else { t.muted })
+            .child(label.to_owned())
+    }
+
+    /// The navigator (D38): the account rail, the browsed account's space
+    /// tabs, and the chosen tab's rooms. Every entry is a room seen through
+    /// the browsed account and is opened through it. Entries are named by
+    /// interned keys, never by room ID.
+    fn render_navigator(&mut self, panel: PanelId) -> AnyElement {
         let t = self.tokens.clone();
         let p = panel.raw();
+        let account = self.nav.account;
+        let rail: Vec<AnyElement> = self
+            .accounts
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let selected = i == account;
+                div()
+                    .id(SharedString::from(format!("rail-{p}-{}", i + 1)))
+                    .role(Role::Tab)
+                    .aria_label(format!("{}, {}", a.label, accounts::state_name(a.state)))
+                    .aria_selected(selected)
+                    .accessibility_id(format!("kyubi.panel.navigator.{p}.account.{}", i + 1))
+                    .child(self.marker(&a.label, selected))
+                    .into_any_element()
+            })
+            .collect();
+        let spaces: Vec<(Tab, String)> = self.accounts.get(account).map_or_else(Vec::new, |m| {
+            m.spaces
+                .iter()
+                .map(|s| (Tab::Space(s.space), s.name.clone()))
+                .collect()
+        });
+        let tabs: Vec<AnyElement> = std::iter::once((Tab::Outside, "Rooms".to_owned()))
+            .chain(spaces)
+            .map(|(tab, name)| {
+                let selected = tab == self.nav.tab;
+                let key = match tab {
+                    Tab::Outside => "outside".to_owned(),
+                    Tab::Space(k) => k.0.to_string(),
+                };
+                div()
+                    .id(SharedString::from(format!("navtab-{p}-{key}")))
+                    .role(Role::Tab)
+                    .aria_label(match tab {
+                        Tab::Outside => "Rooms outside spaces".to_owned(),
+                        Tab::Space(_) => name.clone(),
+                    })
+                    .aria_selected(selected)
+                    .accessibility_id(format!("kyubi.panel.navigator.{p}.tab.{key}"))
+                    .px_2()
+                    .when(selected, |d| d.bg(t.accent_bg).text_color(t.fg))
+                    .when(!selected, |d| d.text_color(t.muted))
+                    .child(name)
+                    .into_any_element()
+            })
+            .collect();
+        let label = self
+            .accounts
+            .get(account)
+            .map_or_else(String::new, |a| a.label.clone());
+        let rooms = self.nav_rooms();
+        let count = rooms.len();
+        let entries: Vec<AnyElement> = rooms
+            .into_iter()
+            .enumerate()
+            .map(|(i, (room, name))| {
+                let selected = i == self.nav.selection;
+                let k = self.timeline_context(account, room).raw();
+                div()
+                    .id(SharedString::from(format!("entry-{p}-{k}")))
+                    .role(Role::ListBoxOption)
+                    .aria_label(format!("{name}, as {label}"))
+                    .aria_selected(selected)
+                    .aria_position_in_set(i + 1)
+                    .aria_size_of_set(count)
+                    .accessibility_id(format!("kyubi.panel.navigator.{p}.entry.{k}"))
+                    .px_1()
+                    .flex()
+                    .flex_row()
+                    .gap_2()
+                    .when(selected, |d| d.bg(t.accent_bg))
+                    .child(self.marker(&label, false))
+                    .child(name)
+                    .into_any_element()
+            })
+            .collect();
         div()
-            .id(SharedString::from(format!("rooms-{p}")))
-            .role(Role::List)
-            .aria_label("Rooms")
             .flex()
             .flex_col()
-            .children(self.room_entries().into_iter().enumerate().map(
-                |(i, (account, room, name))| {
-                    let selected = i == self.room_selection;
-                    let marker = format!("{}", account + 1);
-                    div()
-                        .id(SharedString::from(format!("room-{p}-{}", room.0)))
-                        .role(Role::ListItem)
-                        .aria_label(name.clone())
-                        .accessibility_id(format!("kyubi.panel.room_list.{p}.entry.{}", room.0))
-                        .px_1()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .when(selected, |d| d.bg(t.accent_bg))
-                        .child(div().text_color(t.muted).child(marker))
-                        .child(name)
-                },
-            ))
+            .gap_1()
+            .size_full()
+            .child(
+                div()
+                    .id(SharedString::from(format!("rail-{p}")))
+                    .role(Role::TabList)
+                    .aria_label("Accounts")
+                    .flex()
+                    .flex_row()
+                    .gap_1()
+                    .children(rail),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("navtabs-{p}")))
+                    .role(Role::TabList)
+                    .aria_label(format!("Spaces of {label}"))
+                    .flex()
+                    .flex_row()
+                    .gap_1()
+                    .border_b_1()
+                    .border_color(t.border)
+                    .children(tabs),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("tree-{p}")))
+                    .role(Role::ListBox)
+                    .aria_label(format!("Rooms of {label}"))
+                    .flex()
+                    .flex_col()
+                    .children(entries),
+            )
             .into_any_element()
     }
 
@@ -931,6 +1166,10 @@ impl Workspace {
                 })
                 .collect()
         });
+        // The composer's header names the sending account with its marker,
+        // and the timeline's header names the account it is seen through,
+        // so the acting account is never in doubt (D38; accounts-and-crypto.md,
+        // Never sending from the wrong account).
         let composer = self.composers.get(&p).map(|state| {
             div()
                 .id(SharedString::from(format!("composer-{p}")))
@@ -941,6 +1180,18 @@ impl Workspace {
                 .border_t_1()
                 .border_color(t.border)
                 .pt_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_2()
+                        .text_color(t.muted)
+                        .child("Sending as")
+                        .child(self.marker(&model.label, true)),
+                )
                 .child(Textarea::new(state))
         });
         div()
@@ -952,8 +1203,11 @@ impl Workspace {
                     .id(SharedString::from(format!("timeline-header-{p}")))
                     .role(Role::Heading)
                     .aria_label(format!("{room_name}, as {}", model.label))
-                    .text_color(t.muted)
-                    .child(format!("{room_name}  as {}", model.label)),
+                    .flex()
+                    .flex_row()
+                    .gap_2()
+                    .child(self.marker(&model.label, true))
+                    .child(div().text_color(t.muted).child(room_name.clone())),
             )
             .child(
                 div()
@@ -1204,8 +1458,8 @@ impl Render for Workspace {
                 let (g, r) = (this.layout.focus(), Self::region(a.region));
                 this.edit(w, cx, |l| l.move_group(g, Dest::Region(r)));
             }))
-            .on_action(cx.listener(|this, _: &actions::OpenRoomList, w, cx| {
-                this.open_view(ViewKind::RoomList, w, cx);
+            .on_action(cx.listener(|this, _: &actions::OpenNavigator, w, cx| {
+                this.open_view(ViewKind::Navigator, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::OpenAccountManager, w, cx| {
                 this.open_view(ViewKind::AccountManager, w, cx);
@@ -1223,14 +1477,35 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &accounts::AddPassword, _, cx| {
                 this.add_password(a, cx);
             }))
-            .on_action(cx.listener(|this, _: &accounts::SelectNext, _, cx| {
+            .on_action(cx.listener(|this, _: &navigator::SelectNext, _, cx| {
                 this.move_room_selection(true, cx);
             }))
-            .on_action(cx.listener(|this, _: &accounts::SelectPrev, _, cx| {
+            .on_action(cx.listener(|this, _: &navigator::SelectPrev, _, cx| {
                 this.move_room_selection(false, cx);
             }))
-            .on_action(cx.listener(|this, _: &accounts::Open, w, cx| {
-                this.open_selected_room(w, cx);
+            .on_action(cx.listener(|this, _: &navigator::NextAccount, _, cx| {
+                this.step_account(true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &navigator::PrevAccount, _, cx| {
+                this.step_account(false, cx);
+            }))
+            .on_action(cx.listener(|this, a: &navigator::BrowseAccount, _, cx| {
+                this.browse_account(a.account.checked_sub(1).unwrap_or(usize::MAX), cx);
+            }))
+            .on_action(cx.listener(|this, _: &navigator::NextTab, _, cx| {
+                this.step_tab(true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &navigator::PrevTab, _, cx| {
+                this.step_tab(false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &navigator::Open, w, cx| {
+                this.open_selected_room(OpenKind::Target, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &navigator::OpenRight, w, cx| {
+                this.open_selected_room(OpenKind::Beside(Axis::Horizontal, Side::After), w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &navigator::OpenBelow, w, cx| {
+                this.open_selected_room(OpenKind::Beside(Axis::Vertical, Side::After), w, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::FocusComposer, w, cx| {
                 this.focus_composer(w, cx);

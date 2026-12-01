@@ -28,7 +28,11 @@ use futures_util::StreamExt as _;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
 use matrix_sdk::ruma::presence::PresenceState;
 use matrix_sdk::{AuthSession, Client, SessionChange};
-use matrix_sdk_ui::room_list_service::filters::new_filter_non_left;
+use matrix_sdk_ui::room_list_service::filters::{
+    BoxedFilterFn, new_filter_all, new_filter_identifiers, new_filter_non_left, new_filter_not,
+    new_filter_space,
+};
+use matrix_sdk_ui::spaces::{SpaceFilter, SpaceService};
 use matrix_sdk_ui::sync_service::{State as SyncState, SyncService};
 use matrix_sdk_ui::timeline::{
     Timeline, TimelineBuilder, TimelineFocus, TimelineReadReceiptTracking,
@@ -37,7 +41,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
-use super::rows::{self, Keys, RoomEntry, RoomKey, TimelineRow};
+use super::rows::{self, Keys, RoomEntry, RoomKey, SpaceTab, TimelineRow};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
 
@@ -96,8 +100,26 @@ pub enum Command {
         /// Answered when queued.
         done: oneshot::Sender<Result<(), SendError>>,
     },
+    /// Show this tab's rooms in [`AccountEvent::TabRooms`]: the rooms
+    /// outside any space, or one joined space's rooms (the navigator, D38).
+    /// Nothing leaves the machine: the tab is an SDK room-list filter over
+    /// what sync already holds.
+    BrowseTab {
+        /// The tab.
+        tab: Tab,
+    },
     /// Stop syncing and end every task.
     Shutdown,
+}
+
+/// A space tab of the navigator (D38).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    /// The pinned tab: joined rooms that are no space's descendant and are
+    /// not spaces themselves.
+    Outside,
+    /// A top-level joined space: its direct children.
+    Space(RoomKey),
 }
 
 /// What the actor tells the UI.
@@ -107,6 +129,11 @@ pub enum AccountEvent {
     State(AccountState),
     /// The room list changed.
     Rooms(Vec<VectorDiff<RoomEntry>>),
+    /// The account's top-level joined spaces changed: the navigator's
+    /// space tabs, in the SDK's order.
+    Spaces(Vec<VectorDiff<SpaceTab>>),
+    /// The browsed tab's rooms changed; a new tab starts with a reset.
+    TabRooms(Vec<VectorDiff<RoomEntry>>),
     /// An open timeline changed.
     Timeline {
         /// The room.
@@ -280,6 +307,12 @@ pub async fn start(
         .all_rooms()
         .await
         .map_err(StartError::RoomList)?;
+    // A second view of the same list, for the navigator's browsed tab.
+    let tab_list = sync
+        .room_list_service()
+        .all_rooms()
+        .await
+        .map_err(StartError::RoomList)?;
     let keys = Keys::default();
     let busy = Busy::default();
     let (commands, commands_rx) = mpsc::unbounded_channel();
@@ -326,6 +359,45 @@ pub async fn start(
         }
         .instrument(span.clone()),
     ));
+    // The navigator's space tabs: the top-level joined spaces, from the
+    // space graph the SDK keeps over synced state (no request).
+    let spaces = Arc::new(SpaceService::new(client.clone()).await);
+    let space_events = events.clone();
+    let space_keys = keys.clone();
+    let space_service = Arc::clone(&spaces);
+    tasks.push(tokio::spawn(
+        async move {
+            let (initial, stream) = space_service.subscribe_to_top_level_joined_spaces().await;
+            let values = initial
+                .iter()
+                .map(|s| rows::space(&space_keys, s))
+                .collect();
+            if space_events
+                .send(AccountEvent::Spaces(vec![VectorDiff::Reset { values }]))
+                .is_err()
+            {
+                return;
+            }
+            let mut stream = std::pin::pin!(stream);
+            while let Some(diffs) = stream.next().await {
+                let diffs = diffs
+                    .into_iter()
+                    .map(|diff| diff.map(|s| rows::space(&space_keys, &s)))
+                    .collect();
+                if space_events.send(AccountEvent::Spaces(diffs)).is_err() {
+                    break;
+                }
+            }
+        }
+        .instrument(span.clone()),
+    ));
+    // The browsed tab's rooms: a second view of the room list whose SDK
+    // filter follows the tab, rebuilt when the space graph changes.
+    let (tabs, tab_choices) = mpsc::unbounded_channel();
+    tasks.push(tokio::spawn(
+        browse_tabs(tab_list, spaces, keys.clone(), events.clone(), tab_choices)
+            .instrument(span.clone()),
+    ));
     // Sessions: write every refreshed session at once (skill gotcha 21).
     let mut changes = client.subscribe_to_session_changes();
     let session_client = client.clone();
@@ -371,6 +443,7 @@ pub async fn start(
             events,
             timelines: HashMap::new(),
             tasks,
+            tabs,
             commands: commands_rx,
         })
         .instrument(span),
@@ -386,7 +459,87 @@ struct Actor {
     events: mpsc::UnboundedSender<AccountEvent>,
     timelines: HashMap<RoomKey, Arc<Timeline>>,
     tasks: Vec<JoinHandle<()>>,
+    tabs: mpsc::UnboundedSender<Tab>,
     commands: mpsc::UnboundedReceiver<Command>,
+}
+
+/// Streams the browsed tab's rooms. The tab's SDK filter is rebuilt when
+/// the tab changes and when the space graph does, since the rooms outside
+/// any space and a space's children both depend on it. Starts on
+/// [`Tab::Outside`].
+async fn browse_tabs(
+    list: matrix_sdk_ui::room_list_service::RoomList,
+    spaces: Arc<SpaceService>,
+    keys: Keys,
+    events: mpsc::UnboundedSender<AccountEvent>,
+    mut choices: mpsc::UnboundedReceiver<Tab>,
+) {
+    let (stream, controller) = list.entries_with_dynamic_adapters(200);
+    let mut stream = std::pin::pin!(stream);
+    let (initial, filter_stream) = spaces.subscribe_to_space_filters().await;
+    let mut filters = initial;
+    let mut filter_stream = std::pin::pin!(filter_stream);
+    let mut tab = Tab::Outside;
+    controller.set_filter(tab_filter(tab, &filters, &keys));
+    loop {
+        tokio::select! {
+            diffs = stream.next() => {
+                let Some(diffs) = diffs else { break };
+                let diffs = diffs
+                    .into_iter()
+                    .map(|diff| diff.map(|item| rows::entry(&keys, &item)))
+                    .collect();
+                if events.send(AccountEvent::TabRooms(diffs)).is_err() {
+                    break;
+                }
+            }
+            choice = choices.recv() => {
+                let Some(choice) = choice else { break };
+                tab = choice;
+                controller.set_filter(tab_filter(tab, &filters, &keys));
+            }
+            changed = filter_stream.next() => {
+                let Some(changed) = changed else { break };
+                for diff in changed {
+                    diff.apply(&mut filters);
+                }
+                controller.set_filter(tab_filter(tab, &filters, &keys));
+            }
+        }
+    }
+}
+
+/// The SDK room-list filter that shows a tab's rooms. A space tab is the
+/// space's direct children (the SDK's level-0 `SpaceFilter` descendants);
+/// the outside tab is every joined room that is no space's descendant at
+/// any level the SDK tracks and is not a space itself. Which rooms a tab
+/// lists is a library filter here; the navigator's lists as a verified
+/// core decision are open (TODO.md, verification.md §14).
+fn tab_filter(tab: Tab, filters: &eyeball_im::Vector<SpaceFilter>, keys: &Keys) -> BoxedFilterFn {
+    match tab {
+        Tab::Space(space) => {
+            let space = keys.room_id(space);
+            let children = filters
+                .iter()
+                .find(|f| f.level == 0 && Some(&f.space_room.room_id) == space.as_ref())
+                .map_or_else(Vec::new, |f| f.descendants.clone());
+            Box::new(new_filter_all(vec![
+                Box::new(new_filter_non_left()),
+                Box::new(new_filter_identifiers(children)),
+            ]))
+        }
+        Tab::Outside => {
+            let in_spaces: Vec<_> = filters
+                .iter()
+                .flat_map(|f| f.descendants.iter().cloned())
+                .collect();
+            Box::new(new_filter_all(vec![
+                Box::new(new_filter_non_left()),
+                Box::new(new_filter_not(Box::new(new_filter_space()))),
+                Box::new(new_filter_not(Box::new(new_filter_identifiers(in_spaces)))),
+            ]))
+        }
+    }
 }
 
 /// The command loop.
@@ -409,6 +562,9 @@ async fn serve(mut actor: Actor) {
                     tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, reason);
                 }
                 let _answered = done.send(result);
+            }
+            Command::BrowseTab { tab } => {
+                let _sent = actor.tabs.send(tab);
             }
             Command::Shutdown => break,
         }

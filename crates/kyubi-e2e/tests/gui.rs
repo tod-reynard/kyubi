@@ -1,0 +1,354 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! T1b, the GUI tier
+//! ([testing-and-automation.md](../../../docs/testing-and-automation.md#tiers)):
+//! the real `kyubi` automation build in a live window, driven from the
+//! shell through `kyubi-ctl` alone, against the throwaway tuwunel that
+//! `just e2e` starts and seeds.
+//!
+//! Every test here is `#[ignore]`d, so `just test` lists it as skipped.
+//! `just e2e` builds the automation binaries and runs it with the fixture
+//! in `KYUBI_E2E_FIXTURE` and the `kyubi-ctl` binary in `KYUBI_E2E_CTL`.
+//! Without either variable a test fails; it never passes vacuously. Each
+//! run uses an instance of its own, named after the seed's run ID, so no
+//! earlier root can be stale, and the root is removed afterwards.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use kyubi_e2e_peer::Fixture;
+use serde_json::{Value, json};
+
+/// `kyubi-ctl` for one instance of the `default` scenario.
+struct Ctl {
+    exe: PathBuf,
+    fixture_file: PathBuf,
+    instance: String,
+    /// The instance's data root, once `launch` named it.
+    root: Option<PathBuf>,
+}
+
+impl Ctl {
+    fn new(fixture: &Fixture) -> Self {
+        let exe = std::env::var_os("KYUBI_E2E_CTL")
+            .map(PathBuf::from)
+            .expect("KYUBI_E2E_CTL should name the kyubi-ctl binary `just e2e` built");
+        let fixture_file = std::env::var_os("KYUBI_E2E_FIXTURE")
+            .map(PathBuf::from)
+            .expect("KYUBI_E2E_FIXTURE should name the fixture file `just e2e` wrote");
+        Self {
+            exe,
+            fixture_file,
+            instance: format!("gui-{}", fixture.run_id),
+            root: None,
+        }
+    }
+
+    /// Runs one subcommand and returns its JSON, or the error object and
+    /// exit code it failed with.
+    fn try_run(&self, args: &[&str]) -> Result<Value, (i32, Value)> {
+        let out = Command::new(&self.exe)
+            .args(["--fixture", "default", "--instance", &self.instance])
+            .arg("--fixture-file")
+            .arg(&self.fixture_file)
+            .args(args)
+            .output()
+            .map_err(|e| (-1, json!({ "spawn": e.to_string() })))?;
+        let value: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(
+            |_| json!({ "unparsed": String::from_utf8_lossy(&out.stdout).into_owned() }),
+        );
+        if out.status.success() {
+            Ok(value)
+        } else {
+            Err((out.status.code().unwrap_or(-1), value))
+        }
+    }
+
+    /// Runs one subcommand that must succeed.
+    #[expect(
+        clippy::panic,
+        reason = "a test helper: a subcommand that fails fails the test, with its output"
+    )]
+    fn run(&self, args: &[&str]) -> Value {
+        self.try_run(args)
+            .unwrap_or_else(|(code, value)| panic!("kyubi-ctl {args:?} exited {code}: {value}"))
+    }
+
+    fn act(&self, action: &str, args: Option<Value>) {
+        let args = args.map(|a| a.to_string());
+        let mut argv = vec!["do", action];
+        if let Some(args) = args.as_deref() {
+            argv.push(args);
+        }
+        self.run(&argv);
+    }
+
+    fn snapshot(&self) -> Value {
+        self.run(&["snapshot", "--unredacted"])
+    }
+
+    /// Polls the unredacted snapshot until `check` finds what it wants.
+    fn until<T>(&self, what: &str, within: Duration, check: impl Fn(&Value) -> Option<T>) -> T {
+        let started = Instant::now();
+        loop {
+            let snapshot = self.snapshot();
+            if let Some(found) = check(&snapshot) {
+                return found;
+            }
+            assert!(
+                started.elapsed() < within,
+                "timed out waiting for {what}; last snapshot: {snapshot}"
+            );
+            pause(Duration::from_millis(250));
+        }
+    }
+}
+
+impl Drop for Ctl {
+    /// Shuts the app down and removes the instance's root, on success and
+    /// on failure alike.
+    fn drop(&mut self) {
+        let _shutdown = self.try_run(&["shutdown"]);
+        if let Some(root) = self.root.take() {
+            pause(Duration::from_secs(1));
+            let _removed = std::fs::remove_dir_all(root);
+        }
+    }
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a blocking test polling another process; there is no executor here"
+)]
+fn pause(d: Duration) {
+    std::thread::sleep(d);
+}
+
+fn fixture() -> Fixture {
+    let path = std::env::var_os("KYUBI_E2E_FIXTURE")
+        .map(PathBuf::from)
+        .expect("KYUBI_E2E_FIXTURE should name the fixture file `just e2e` wrote");
+    Fixture::load(&path).expect("the fixture file should load")
+}
+
+/// Every panel in the snapshot's regions, depth first.
+fn panels(snapshot: &Value) -> Vec<&Value> {
+    fn walk<'a>(node: &'a Value, out: &mut Vec<&'a Value>) {
+        if let Some(panels) = node.get("panels").and_then(Value::as_array) {
+            out.extend(panels);
+        }
+        if let Some(children) = node.get("children").and_then(Value::as_array) {
+            for child in children {
+                walk(child, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for region in snapshot["regions"].as_array().into_iter().flatten() {
+        walk(&region["tree"], &mut out);
+    }
+    out
+}
+
+/// The view model of the panel of `kind`, the first one found.
+fn model<'a>(snapshot: &'a Value, kind: &str) -> Option<&'a Value> {
+    panels(snapshot)
+        .into_iter()
+        .filter_map(|p| p.get("model"))
+        .find(|m| m["kind"] == kind)
+}
+
+/// The timeline models, by the account they are bound to.
+fn timeline_of<'a>(snapshot: &'a Value, account: &str) -> Option<&'a Value> {
+    panels(snapshot)
+        .into_iter()
+        .filter_map(|p| p.get("model"))
+        .find(|m| m["kind"] == "timeline" && m["account"] == account)
+}
+
+/// The names of the navigator's entries, once it browses `account` and
+/// lists something.
+fn entry_names(snapshot: &Value, account: &str) -> Option<Vec<String>> {
+    let nav = model(snapshot, "navigator")?;
+    if nav["account"] != account {
+        return None;
+    }
+    let names: Vec<String> = nav["entries"]
+        .as_array()?
+        .iter()
+        .filter_map(|e| e["name"].as_str().map(str::to_owned))
+        .collect();
+    (!names.is_empty()).then_some(names)
+}
+
+/// The row of `text` in a timeline model, if it is there.
+fn row<'a>(timeline: &'a Value, text: &str) -> Option<&'a Value> {
+    timeline["rows"]
+        .as_array()?
+        .iter()
+        .find(|r| r["text"] == text)
+}
+
+/// Browses `n` on the navigator's rail and opens `general` through it.
+fn open_general(ctl: &Ctl, n: usize, open: &str) {
+    let account = format!("acct:{n}");
+    ctl.act("workspace::OpenNavigator", None);
+    ctl.act("navigator::BrowseAccount", Some(json!({ "account": n })));
+    // The pinned tab lists the rooms outside any space: `general` alone.
+    let names = ctl.until("the rooms outside spaces", Duration::from_secs(30), |s| {
+        entry_names(s, &account)
+    });
+    assert_eq!(names, ["general"], "the pinned tab holds general only");
+    ctl.act(open, None);
+}
+
+/// Types `text` into the focused timeline's composer, through the real
+/// keymap, checks that this panel's draft holds it, and sends it.
+fn send_from(ctl: &Ctl, account: &str, text: &str) {
+    ctl.act("timeline::FocusComposer", None);
+    ctl.run(&["type", text]);
+    let chars = text.chars().count();
+    ctl.until("the draft", Duration::from_secs(10), |s| {
+        (timeline_of(s, account)?["draft_chars"].as_u64()? == chars as u64).then_some(())
+    });
+    ctl.act("composer::Send", None);
+}
+
+/// Two fixture accounts live in one window: each opens the shared room in
+/// its own timeline panel, side by side, and sends from its own composer.
+/// A scripted peer reads both messages with the right sender for each and
+/// replies, and each panel shows the reply in its own account's timeline.
+#[test]
+#[ignore = "needs the T1b homeserver and the automation build; run it through `just e2e`"]
+fn two_accounts_send_and_read_in_their_own_panels() {
+    let fixture = fixture();
+    let mut ctl = Ctl::new(&fixture);
+    let launched = ctl.run(&["launch", "--window", "minimized", "--timeout", "120"]);
+    ctl.root = launched["data_root"].as_str().map(PathBuf::from);
+    assert_eq!(launched["fixture_session"], true);
+
+    // Each account is started by its own explicit login (D11).
+    let a = ctl.run(&["fixture", "login", "kyubi-a", "--timeout", "90s"]);
+    let b = ctl.run(&["fixture", "login", "kyubi-b", "--timeout", "90s"]);
+    assert_eq!(a["account"], "acct:1");
+    assert_eq!(b["account"], "acct:2");
+
+    // The navigator: a marker per account on the rail, the pinned tab and
+    // the space `team` as tabs, and each tab's own rooms.
+    ctl.act("workspace::OpenNavigator", None);
+    ctl.act("navigator::BrowseAccount", Some(json!({ "account": 1 })));
+    let tabs = ctl.until("the space tab", Duration::from_secs(30), |s| {
+        let nav = model(s, "navigator")?;
+        let tabs = nav["tabs"].as_array()?;
+        (tabs.len() == 2 && tabs[1]["name"] == "team").then(|| tabs.clone())
+    });
+    assert_eq!(tabs[0]["ref"], "tab:outside");
+    assert_eq!(tabs[0]["selected"], true);
+    let snapshot = ctl.snapshot();
+    let nav = model(&snapshot, "navigator").expect("the navigator is open");
+    let rail: Vec<&str> = nav["rail"]
+        .as_array()
+        .expect("the rail")
+        .iter()
+        .filter_map(|r| r["ref"].as_str())
+        .collect();
+    assert_eq!(rail, ["acct:1", "acct:2"]);
+    ctl.act("navigator::NextTab", None);
+    let names = ctl.until("the team tab's rooms", Duration::from_secs(30), |s| {
+        let nav = model(s, "navigator")?;
+        (nav["tabs"][1]["selected"] == true)
+            .then(|| entry_names(s, "acct:1"))
+            .flatten()
+    });
+    assert_eq!(names, ["planning"], "the team tab holds its child room");
+    ctl.act("navigator::PrevTab", None);
+
+    // `general` through each account, the second beside the first.
+    open_general(&ctl, 1, "navigator::Open");
+    open_general(&ctl, 2, "navigator::OpenRight");
+    let snapshot = ctl.until("two timeline panels", Duration::from_secs(30), |s| {
+        (timeline_of(s, "acct:1").is_some() && timeline_of(s, "acct:2").is_some())
+            .then(|| s.clone())
+    });
+    let centre = &snapshot["regions"][0];
+    assert_eq!(centre["region"], "centre");
+    assert_eq!(centre["tree"]["kind"], "split");
+    assert_eq!(centre["tree"]["axis"], "horizontal", "side by side");
+    let groups: Vec<&str> = centre["tree"]["children"]
+        .as_array()
+        .expect("the split's children")
+        .iter()
+        .filter_map(|g| g["panels"][0]["model"]["account"].as_str())
+        .collect();
+    assert_eq!(
+        groups,
+        ["acct:1", "acct:2"],
+        "one account's panel in each group"
+    );
+
+    // The focused panel is account 2's, opened last; then account 1's.
+    let text_b = format!("hello from kyubi-b {}", fixture.run_id);
+    let text_a = format!("hello from kyubi-a {}", fixture.run_id);
+    send_from(&ctl, "acct:2", &text_b);
+    ctl.act("tab_group::FocusLeft", None);
+    send_from(&ctl, "acct:1", &text_a);
+
+    // A scripted peer reads each message with its own sender.
+    let read_a = ctl.run(&[
+        "peer",
+        "peer-a",
+        "wait",
+        "general",
+        &text_a,
+        "--timeout",
+        "60s",
+    ]);
+    let read_b = ctl.run(&[
+        "peer",
+        "peer-a",
+        "wait",
+        "general",
+        &text_b,
+        "--timeout",
+        "60s",
+    ]);
+    assert_eq!(read_a["from"], "user:kyubi-a");
+    assert_eq!(read_b["from"], "user:kyubi-b");
+
+    // The peer replies; each panel shows it in its own account's timeline.
+    let reply = format!("reply from peer-a {}", fixture.run_id);
+    ctl.run(&["peer", "peer-a", "send", "general", &reply]);
+    let snapshot = ctl.until("the reply in both panels", Duration::from_secs(60), |s| {
+        let a = timeline_of(s, "acct:1")?;
+        let b = timeline_of(s, "acct:2")?;
+        (row(a, &reply).is_some()
+            && row(b, &reply).is_some()
+            && row(a, &text_b).is_some()
+            && row(b, &text_a).is_some())
+        .then(|| s.clone())
+    });
+    let a = timeline_of(&snapshot, "acct:1").expect("account 1's panel");
+    let b = timeline_of(&snapshot, "acct:2").expect("account 2's panel");
+    // The snapshot names each panel's account, and they differ.
+    assert_eq!(a["account_label"], "Account 1");
+    assert_eq!(b["account_label"], "Account 2");
+    // Each panel sees through its own account: its own message is `own`,
+    // the other account's is not, and the reply is no one's.
+    assert_eq!(row(a, &text_a).expect("a in a")["own"], true);
+    assert_eq!(row(a, &text_b).expect("b in a")["own"], false);
+    assert_eq!(row(b, &text_b).expect("b in b")["own"], true);
+    assert_eq!(row(b, &text_a).expect("a in b")["own"], false);
+    assert_eq!(row(a, &reply).expect("reply in a")["own"], false);
+    assert_eq!(row(b, &reply).expect("reply in b")["own"], false);
+
+    if let Some(dir) = std::env::var_os("KYUBI_E2E_ARTIFACTS") {
+        let file = Path::new(&dir).join(format!("gui-{}.png", fixture.run_id));
+        let shot = ctl.run(&["screenshot", &file.display().to_string()]);
+        assert!(
+            shot["width"].as_u64().unwrap_or(0) > 1,
+            "a full-size screenshot"
+        );
+    }
+}

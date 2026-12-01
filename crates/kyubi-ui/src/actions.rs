@@ -85,8 +85,8 @@ actions!(
 actions!(
     workspace,
     [
-        /// Open the room list, or focus it if it is open.
-        OpenRoomList,
+        /// Open the navigator, or focus it if it is open.
+        OpenNavigator,
         /// Open the account manager, or focus it if it is open.
         OpenAccountManager,
         /// Open settings, or focus them if they are open.

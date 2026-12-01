@@ -27,8 +27,8 @@ use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, DISCOVERY_DIR, Discovery, EntrySnapshot, ErrorCode, FieldOutline,
-    LogOutline, NodeSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, RegionSnapshot, Request,
-    Response, RowSnapshot, SENTINEL, Snapshot,
+    LogOutline, NodeSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, RailSnapshot,
+    RegionSnapshot, Request, Response, RowSnapshot, SENTINEL, Snapshot, TabSnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, RootSource};
 use kyubi_ui::Workspace;
@@ -628,7 +628,35 @@ fn convert(snap: &WorkspaceSnap, unredacted: bool) -> Snapshot {
 
 fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
     match model {
-        ModelSnap::RoomList { entries } => PanelModel::RoomList {
+        ModelSnap::Navigator {
+            account,
+            rail,
+            tabs,
+            entries,
+        } => PanelModel::Navigator {
+            account: account.map(|a| format!("acct:{a}")),
+            rail: rail
+                .iter()
+                .map(|r| RailSnapshot {
+                    reference: format!("acct:{}", r.account),
+                    label: shown(&r.label, unredacted),
+                    selected: r.selected,
+                })
+                .collect(),
+            tabs: tabs
+                .iter()
+                .map(|t| TabSnapshot {
+                    reference: t
+                        .space
+                        .map_or_else(|| "tab:outside".to_owned(), |k| format!("space:{k}")),
+                    name: if t.space.is_some() {
+                        shown(&t.name, unredacted)
+                    } else {
+                        t.name.clone()
+                    },
+                    selected: t.selected,
+                })
+                .collect(),
             entries: entries
                 .iter()
                 .map(|e| EntrySnapshot {
@@ -641,12 +669,14 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
         },
         ModelSnap::Timeline {
             account,
+            account_label,
             room,
             room_name,
             rows,
             draft_chars,
         } => PanelModel::Timeline {
             account: format!("acct:{account}"),
+            account_label: shown(account_label, unredacted),
             room: format!("room:{room}"),
             room_name: shown(room_name, unredacted),
             rows: rows

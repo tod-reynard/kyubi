@@ -24,13 +24,17 @@ use matrix_sdk::config::SyncSettings;
 use matrix_sdk::room::MessagesOptions;
 use matrix_sdk::ruma::api::client::account::register::v3::Request as RegisterRequest;
 use matrix_sdk::ruma::api::client::room::create_room::v3::{
-    Request as CreateRoomRequest, RoomPreset,
+    CreationContent, Request as CreateRoomRequest, RoomPreset,
 };
 use matrix_sdk::ruma::api::client::uiaa::{AuthData, AuthType, RegistrationToken};
+use matrix_sdk::ruma::events::InitialStateEvent;
 use matrix_sdk::ruma::events::room::message::{MessageType, RoomMessageEventContent};
+use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
 };
+use matrix_sdk::ruma::room::RoomType;
+use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UInt, UserId};
 use matrix_sdk::sliding_sync::{SlidingSyncList, SlidingSyncMode, VersionBuilder};
 use matrix_sdk::{Client, Room};
@@ -65,6 +69,12 @@ pub enum PeerError {
     /// The room is not known to this peer's client.
     #[error("the room is not known to this peer")]
     UnknownRoom,
+    /// The peer has no session.
+    #[error("the peer is not logged in")]
+    NoSession,
+    /// A request body could not be encoded.
+    #[error("the {0} could not be encoded")]
+    Encode(&'static str),
 }
 
 impl PeerError {
@@ -238,6 +248,50 @@ impl Peer {
             .create_room(request)
             .await
             .map_err(PeerError::at("create-room"))?;
+        Ok(room.room_id().to_owned())
+    }
+
+    /// Creates a private space named `name` whose children are `children`,
+    /// inviting `invite`. Each child gets an `m.space.child` state event
+    /// with this peer's server as its `via`.
+    ///
+    /// # Errors
+    ///
+    /// When the peer has no session or the request fails.
+    pub async fn create_space(
+        &self,
+        name: &str,
+        invite: &[OwnedUserId],
+        children: &[OwnedRoomId],
+    ) -> Result<OwnedRoomId, PeerError> {
+        let via = self
+            .client
+            .user_id()
+            .map(|u| u.server_name().to_owned())
+            .ok_or(PeerError::NoSession)?;
+        let mut creation = CreationContent::new();
+        creation.room_type = Some(RoomType::Space);
+        let mut request = CreateRoomRequest::new();
+        request.name = Some(name.to_owned());
+        request.preset = Some(RoomPreset::PrivateChat);
+        request.invite = invite.to_vec();
+        request.creation_content =
+            Some(Raw::new(&creation).map_err(|_json| PeerError::Encode("creation content"))?);
+        request.initial_state = children
+            .iter()
+            .map(|child| {
+                InitialStateEvent::new(
+                    child.clone(),
+                    SpaceChildEventContent::new(vec![via.clone()]),
+                )
+                .to_raw_any()
+            })
+            .collect();
+        let room = self
+            .client
+            .create_room(request)
+            .await
+            .map_err(PeerError::at("create-space"))?;
         Ok(room.room_id().to_owned())
     }
 

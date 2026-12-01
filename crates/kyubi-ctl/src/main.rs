@@ -49,6 +49,10 @@ struct Cli {
     /// The instance name, so that agents sharing a worktree stay apart.
     #[arg(long, global = true, default_value = "default")]
     instance: String,
+    /// The fixture file to read instead of the live one
+    /// (`<target>/e2e/fixture.json`), such as a `just e2e` run's.
+    #[arg(long, global = true)]
+    fixture_file: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
@@ -234,6 +238,7 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             window,
         } => launch(
             &root,
+            cli.fixture_file.as_deref(),
             &cli.fixture,
             &cli.instance,
             profile,
@@ -271,7 +276,14 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             verb,
             role,
             timeout,
-        } => fixture_login(&root, &cli.fixture, verb, role, parse_duration(timeout)?),
+        } => fixture_login(
+            &root,
+            cli.fixture_file.as_deref(),
+            &cli.fixture,
+            verb,
+            role,
+            parse_duration(timeout)?,
+        ),
         Command::Logs { since, show } => match call(
             &root,
             &Request::Logs {
@@ -289,6 +301,7 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             text,
             timeout,
         } => peer(
+            cli.fixture_file.as_deref(),
             &cli.fixture,
             role,
             verb,
@@ -345,6 +358,7 @@ fn target_dir() -> PathBuf {
 
 fn launch(
     root: &Path,
+    fixture_file: Option<&Path>,
     fixture: &str,
     instance: &str,
     profile: &str,
@@ -359,7 +373,7 @@ fn launch(
             format!("http://127.0.0.1:{}", kyubi_e2e_peer::live_port()),
         )
     } else {
-        let seeded = load_fixture(fixture)?;
+        let seeded = load_fixture(fixture_file, fixture)?;
         (seeded.run_id, seeded.homeserver)
     };
     if let Ok(text) = std::fs::read_to_string(root.join("harness.json"))
@@ -926,9 +940,13 @@ fn contains_text(value: &Value, wanted: &str) -> bool {
     }
 }
 
-/// The fixture file `just e2e-up` wrote for this worktree.
-fn load_fixture(fixture: &str) -> Result<kyubi_e2e_peer::Fixture, Failure> {
-    let path = target_dir().join("e2e").join("fixture.json");
+/// The fixture file `just e2e-up` wrote for this worktree, or the one
+/// `--fixture-file` names.
+fn load_fixture(file: Option<&Path>, fixture: &str) -> Result<kyubi_e2e_peer::Fixture, Failure> {
+    let path = file.map_or_else(
+        || target_dir().join("e2e").join("fixture.json"),
+        Path::to_path_buf,
+    );
     let seeded = kyubi_e2e_peer::Fixture::load(&path).map_err(|e| {
         Failure::new(
             3,
@@ -952,6 +970,7 @@ fn load_fixture(fixture: &str) -> Result<kyubi_e2e_peer::Fixture, Failure> {
 /// socket and are never printed.
 fn fixture_login(
     root: &Path,
+    fixture_file: Option<&Path>,
     fixture: &str,
     verb: &str,
     role: &str,
@@ -960,7 +979,7 @@ fn fixture_login(
     if verb != "login" {
         return Err(Failure::new(2, "Usage", "fixture takes `login <role>`"));
     }
-    let seeded = load_fixture(fixture)?;
+    let seeded = load_fixture(fixture_file, fixture)?;
     let user = seeded
         .user(role)
         .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no user with that role"))?;
@@ -1007,6 +1026,7 @@ fn fixture_login(
 /// `peer <role> send|wait <room> <text>`: a scripted matrix-sdk user on the
 /// harness named in the fixture file, and nowhere else.
 fn peer(
+    fixture_file: Option<&Path>,
     fixture: &str,
     role: &str,
     verb: &str,
@@ -1014,7 +1034,7 @@ fn peer(
     text: &str,
     timeout: Duration,
 ) -> Result<Value, Failure> {
-    let seeded = load_fixture(fixture)?;
+    let seeded = load_fixture(fixture_file, fixture)?;
     let user = seeded
         .user(role)
         .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no user with that role"))?;
