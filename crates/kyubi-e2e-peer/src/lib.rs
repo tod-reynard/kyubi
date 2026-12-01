@@ -40,6 +40,7 @@ use matrix_sdk::sliding_sync::{SlidingSyncList, SlidingSyncMode, VersionBuilder}
 use matrix_sdk::{Client, Room};
 
 mod fixture;
+pub mod leak;
 
 pub use fixture::{Fixture, FixtureError, FixtureRoom, FixtureUser, live_port, worktree_hash};
 

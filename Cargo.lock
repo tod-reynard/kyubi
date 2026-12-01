@@ -5185,6 +5185,8 @@ dependencies = [
  "kyubi-matrix",
  "kyubi-net",
  "matrix-sdk",
+ "secrecy",
+ "serde",
  "serde_json",
  "tokio",
 ]

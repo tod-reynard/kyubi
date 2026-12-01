@@ -276,6 +276,21 @@ tier_gui() {
     rm -f "$TARGET/kyubi-ctl/run/kyubi-default-gui-$run_id$exe" || true
 }
 
+# T3: the network-leak harness, in-process (leak.sh). It records the tier
+# from leak.sh's own RAN or FAILED line, which requires every clean run to
+# pass and the injected direct request to be caught.
+tier_leak() {
+    log="$TARGET/e2e/leak.log"
+    sh "$HERE/leak.sh" > "$log" 2>&1
+    cat "$log"
+    count=$(grep -o '^RAN tier=leak tests=[0-9]*' "$log" | cut -d= -f3)
+    if [ -n "$count" ]; then
+        record leak ran tests "$count"
+    else
+        record leak failed reason leak-test-failed
+    fi
+}
+
 cmd_run() {
     TIERS=""
     SERVER=tuwunel
@@ -294,8 +309,8 @@ cmd_run() {
     # the others as skipped; a tier asked for by name that is not built fails.
     UNBUILT=""
     if [ -z "$TIERS" ]; then
-        TIERS=" mock real gui"
-        UNBUILT="oauth leak"
+        TIERS=" mock real gui leak"
+        UNBUILT="oauth"
     fi
     case " $TIERS " in *" all "*) TIERS=" mock real gui oauth leak" ;; esac
     mkdir -p "$TARGET/e2e"
@@ -305,7 +320,8 @@ cmd_run() {
         case "$tier" in
         mock)
             # T0: kyubi-e2e's in-process tests (not the ignored T1a ones).
-            run_nextest mock -p kyubi-e2e -p kyubi-e2e-peer
+            # The leak harness has its own tier.
+            run_nextest mock -p kyubi-e2e -p kyubi-e2e-peer -E 'not binary(leak)'
             ;;
         real)
             if [ "$SERVER" != tuwunel ]; then
@@ -321,7 +337,10 @@ cmd_run() {
                 tier_gui
             fi
             ;;
-        oauth | leak)
+        leak)
+            tier_leak
+            ;;
+        oauth)
             record "$tier" failed reason not-implemented
             ;;
         *) die "unknown tier: $tier" ;;

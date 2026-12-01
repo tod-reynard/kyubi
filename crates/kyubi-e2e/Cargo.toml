@@ -14,18 +14,31 @@ workspace = true
 name = "kyubi-e2e-seed"
 path = "src/bin/kyubi-e2e-seed.rs"
 
+# The process the network-leak harness watches (tests/leak.rs).
+[[bin]]
+name = "kyubi-leak-probe"
+path = "src/bin/kyubi-leak-probe.rs"
+
+# A stand-in for the kyubi-tor helper that never starts arti (D44).
+[[bin]]
+name = "kyubi-fake-tor"
+path = "src/bin/kyubi-fake-tor.rs"
+
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
 getrandom.workspace = true
+kyubi-core.workspace = true
 kyubi-e2e-peer.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+kyubi-matrix.workspace = true
+# The tripwire resolver on Tor clients; only this dev-only crate enables it.
+kyubi-net = { workspace = true, features = ["leak-harness"] }
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
 
 [dev-dependencies]
 eyeball-im.workspace = true
-kyubi-core.workspace = true
-kyubi-matrix.workspace = true
-kyubi-net.workspace = true
-serde_json.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "net", "io-util", "sync", "process"] }
 matrix-sdk = { workspace = true, features = ["testing"] }

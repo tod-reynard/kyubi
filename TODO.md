@@ -216,7 +216,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       no remote. Left: Linux CI; continuwuity (Q7, Q91); the E2EE
       scenarios, the other scenario rooms (DMs, encrypted rooms, the
       500-message room, a pending invite) and `e2e/scenarios/*.toml`;
-      JUnit output and the T2 and T3 tiers; T1b in Linux CI (Q100);
+      JUnit output, the T2 tier and the parts of T3 that are left; T1b
+      in Linux CI (Q100);
       peer state between `kyubi-ctl peer` calls (each call logs in as a
       new device). Since M2 (2026-11-30) kyubi's own account actor runs
       in T1a (`kyubi_actor_logs_in_sends_and_a_peer_reads_it`,
@@ -229,11 +230,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       default (`crates/kyubi-e2e/tests/gui.rs`, through `kyubi-ctl`
       against the real window), and the run of 2026-12-01 gave
       `RAN tier=gui tests=1 passed=two_accounts_send_and_read_in_their_own_panels`.
-- [ ] The network-leak harness for D16 and D20: all outbound traffic
-      blocked except the SOCKS port, a recording fake SOCKS server, and
-      assertions that nothing goes direct and no DNS leaves. Done when
-      `just leak-test` fails on a deliberately introduced direct request
-      and passes otherwise.
+- [ ] The network-leak harness beyond its in-process tier
+      ([testing-and-automation.md](docs/testing-and-automation.md#11-the-network-leak-harness)):
+      the OS-level tier (`just leak-test --os`: a network namespace with
+      tcpdump and strace on Linux, Filtering Platform auditing and a
+      block rule on Windows; Q90); the `proxy` policy once its route is
+      wired; the refused `https` to `http` redirect once the core's hop
+      rule exists; the `tor` run through the real supervisor once it
+      exists, instead of the probe reading the fake helper itself; and
+      the two whole-process runs (a dev build idling on a seeded data
+      root, and an automation build driven through every inventoried
+      path). Done when each runs from `just leak-test` and `just e2e`.
 - [ ] The automation endpoint and `kyubi-ctl` (D25, D26): action listing
       and dispatch, keystrokes, layout and focus readout, the semantic
       snapshot, wait-for-idle, screenshots, the log outline, fixture
@@ -457,6 +464,20 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       unbound control reaches `[::1]`) and
       `the_ipv4_only_setting_resolves` in `crates/kyubi/src/main.rs`.
       What is left is the open item above.
+- [x] The network-leak harness for D16 and D20, in-process tier (M4,
+      2026-12-01). `just leak-test` (`e2e/harness/leak.sh`, and the
+      `leak` tier of `just e2e`) runs `crates/kyubi-e2e/tests/leak.rs`:
+      `kyubi-leak-probe` logs in, syncs and uploads through kyubi's own
+      constructors in a child process with hostile proxy variables set
+      by `Command::env`, watched by a recording fake SOCKS5 server, a
+      plain listener, an environment-proxy listener and a tripwire
+      resolver on Tor clients. Runs: `direct`, two `tor-external`
+      accounts, `tor` with the fake helper `kyubi-fake-tor`, every URL
+      shape, SOCKS down, and one run with an injected direct request.
+      The run of 2026-12-01 printed `verdict=FAIL` for the injected run
+      ("plain-listener saw 1 direct connection(s)"), 5 of 5 clean runs
+      `PASS`, and `RAN tier=leak tests=6`. What is left is the open item
+      "The network-leak harness beyond its in-process tier".
 - [x] A `--set <key>=<value>` launch flag that overrides any setting for
       one run (M3, 2026-12-01;
       [D34](docs/architecture.md#decision-records)). `kyubi --set`

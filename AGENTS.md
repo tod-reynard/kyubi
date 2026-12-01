@@ -311,12 +311,21 @@ What the recipes do:
   a mock server, T1a against a throwaway tuwunel that it starts on
   loopback, and T1b, which builds the automation binaries (as
   `just automation-build` does) and drives the real window, minimized,
-  through `kyubi-ctl`. On Windows tuwunel runs in the WSL2 distribution
-  `kyubi-harness`; `just e2e-setup` installs it there. Each tier prints
-  `RAN`, `SKIPPED` or `FAILED`; `just e2e --tier mock` or `--tier real`
-  runs one tier alone. `just e2e-up` and `just e2e-down` start and stop
-  a seeded server for `kyubi-ctl` sessions
+  through `kyubi-ctl`, then the leak tier (T3). On Windows tuwunel runs
+  in the WSL2 distribution `kyubi-harness`; `just e2e-setup` installs it
+  there. Each tier prints `RAN`, `SKIPPED` or `FAILED`;
+  `just e2e --tier mock` or `--tier real` runs one tier alone.
+  `just e2e-up` and `just e2e-down` start and stop a seeded server for
+  `kyubi-ctl` sessions
   ([docs/testing-and-automation.md](docs/testing-and-automation.md#a-throwaway-local-homeserver)).
+- `just leak-test` runs the network-leak harness: kyubi's account path
+  in a child process under hostile proxy variables, watched by a fake
+  SOCKS recorder and listeners that must see nothing. It prints each
+  run's verdict and exits 0 only when every clean run passes and the run
+  with an injected direct request is caught. Run it after any change to
+  `kyubi-net`, `kyubi-matrix`'s client construction or anything that
+  opens a connection
+  ([docs/testing-and-automation.md](docs/testing-and-automation.md#11-the-network-leak-harness)).
 
 Do not document a recipe here before it runs. The testing layers an
 agent runs before committing, and how to check UI work against the live
