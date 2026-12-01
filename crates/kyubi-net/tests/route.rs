@@ -29,6 +29,7 @@ fn permit_at(policy: NetworkPolicy, dest: Destination, stage: Stage) -> EgressPe
         EgressSettings {
             third_party_on: true,
             require_tor: false,
+            ipv4_only: false,
         },
     )
     .expect("the request is allowed")
@@ -49,6 +50,7 @@ fn revocation(policy: NetworkPolicy) -> Result<EgressPermit, Denial> {
         EgressSettings {
             third_party_on: false,
             require_tor: false,
+            ipv4_only: false,
         },
     )
 }

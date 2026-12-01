@@ -1,0 +1,1501 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The Tor helper's restart rule: what the supervisor does when the
+//! `kyubi-tor` helper exits, listens, bootstraps, or the user restarts it.
+//!
+//! Component 13 of [verification.md](../../../../docs/verification.md), "Tor
+//! helper restart", properties RS-1 to RS-6. The supervisor in `kyubi-net`
+//! turns stdout EOF, child exits and helper messages into [`HelperEvent`]s
+//! with timestamps, calls [`restart_step`] with its [`SupervisorState`], keeps
+//! the state it gets back, and carries out the [`Command`]s in order. It
+//! decides nothing itself (D15, D18).
+//!
+//! The state starts as [`SupervisorState::started`], when the shell has
+//! spawned the first helper instance with port hint 0. Every later spawn is a
+//! [`Command::Spawn`]. The shell feeds an instance's events before that
+//! instance's `Exited`, and feeds no `Exited` for a helper it stopped itself.
+//!
+//! What each event gets, by [`Phase`]:
+//!
+//! | Event | `Starting` | `Listening` | `Ready` | `GaveUp` |
+//! |---|---|---|---|---|
+//! | `Exited` | `CloseGates`, then `Spawn`, or `GiveUp` on the fifth exit within ten minutes | the same | the same | `CloseGates` |
+//! | `Listening` | `Resend`, and `RebuildClients` for a new port | the same | `CloseGates` first, then the same | nothing |
+//! | `Bootstrap`, ready | nothing; the time is kept | `OpenGates` | nothing | nothing |
+//! | `Bootstrap`, not ready | nothing | nothing | nothing | nothing |
+//! | `UserRestart` | nothing | nothing | nothing | `Spawn` at once |
+//!
+//! Times are seconds on one clock of the shell's choosing. A time earlier
+//! than one already seen counts as within every window, so a clock that runs
+//! backwards makes the supervisor give up sooner, never later. Both windows
+//! include their last second.
+#[cfg(verus_only)]
+use vstd::arithmetic::power2::{lemma_pow2_strictly_increases, lemma2_to64, pow2};
+use vstd::prelude::*;
+
+verus! {
+
+/// RS-3. How long after a helper instance's first `ready` event an exit with
+/// code 1 still counts as a sign of an outdated Tor component, in seconds.
+pub const HELPER_OUTDATED_WINDOW_SECS: u64 = 120;
+
+/// RS-3. The window in which [`EXIT_LIMIT`] exits make the supervisor give
+/// up, in seconds: ten minutes.
+pub const EXIT_WINDOW_SECS: u64 = 600;
+
+/// RS-3. The number of exits within [`EXIT_WINDOW_SECS`] at which the
+/// supervisor gives up. RS-6: the state keeps one exit fewer.
+pub const EXIT_LIMIT: usize = 5;
+
+/// RS-2. The longest wait before a restart, in seconds.
+pub const BACKOFF_MAX_SECS: u32 = 60;
+
+/// RS-2. The number of consecutive restarts the state counts. From the
+/// seventh on, the wait is [`BACKOFF_MAX_SECS`] whatever the number, so
+/// nothing is lost by counting no further.
+pub const BACKOFF_STEPS: u8 = 7;
+
+/// RS-2. Backoff: the wait before the `n`-th consecutive restart, in seconds,
+/// `min(2^(n-1), 60)`. There is no restart before the first, and `n == 0` has
+/// no wait.
+pub closed spec fn spec_backoff(n: nat) -> nat {
+    if n == 0 {
+        0
+    } else if pow2((n - 1) as nat) < BACKOFF_MAX_SECS {
+        pow2((n - 1) as nat)
+    } else {
+        BACKOFF_MAX_SECS as nat
+    }
+}
+
+/// RS-2. The count of consecutive restarts after one more, counted up to
+/// [`BACKOFF_STEPS`].
+pub closed spec fn spec_counted(restarts: nat) -> nat {
+    if restarts < BACKOFF_STEPS {
+        restarts + 1
+    } else {
+        BACKOFF_STEPS as nat
+    }
+}
+
+/// RS-3. Whether `later` comes within ten minutes of `earlier`: at most
+/// [`EXIT_WINDOW_SECS`] seconds after it. A time before `earlier` is within.
+pub closed spec fn spec_within_window(earlier: u64, later: u64) -> bool {
+    later <= earlier + EXIT_WINDOW_SECS
+}
+
+/// RS-3. Whether an exit came early in its helper instance's life: before the
+/// instance's first `Bootstrap { ready: true }` event, or at most
+/// [`HELPER_OUTDATED_WINDOW_SECS`] seconds after it.
+pub closed spec fn spec_early_exit(exit: ExitRecord) -> bool {
+    match exit.first_ready_secs {
+        Some(ready) => exit.at_secs <= ready + HELPER_OUTDATED_WINDOW_SECS,
+        None => true,
+    }
+}
+
+/// RS-3. Whether an exit looks like arti leaving because the consensus calls
+/// its version obsolete: the exit code is 1, and the exit came early. An exit
+/// without a code is not one with code 1.
+pub closed spec fn spec_outdated_like(exit: ExitRecord) -> bool {
+    exit.code == Some(1i32) && spec_early_exit(exit)
+}
+
+/// RS-3. Whether an exit at `at_secs` is the fifth within ten minutes: the
+/// history holds the four exits before it, and the oldest of those is within
+/// the window. "Five exits within ten minutes" is read as: this exit comes at
+/// most ten minutes after the fourth exit before it.
+pub closed spec fn spec_gives_up(exits: Seq<ExitRecord>, at_secs: u64) -> bool {
+    &&& exits.len() + 1 >= EXIT_LIMIT
+    &&& spec_within_window(exits[exits.len() - (EXIT_LIMIT - 1)].at_secs, at_secs)
+}
+
+/// RS-3. Whether every exit of a run looks like an outdated Tor component.
+pub closed spec fn spec_maybe_outdated(run: Seq<ExitRecord>) -> bool {
+    forall|i: int| 0 <= i < run.len() ==> spec_outdated_like(#[trigger] run[i])
+}
+
+/// RS-6. The exits the state keeps of a history: the last `EXIT_LIMIT - 1`,
+/// which are all an exit can need to be the fifth.
+pub closed spec fn spec_keep(all: Seq<ExitRecord>) -> Seq<ExitRecord> {
+    if all.len() >= EXIT_LIMIT {
+        all.subrange(all.len() - (EXIT_LIMIT - 1), all.len() as int)
+    } else {
+        all
+    }
+}
+
+/// RS-4. The port hint of a spawn: the last port a helper listened on, or 0
+/// when none has listened yet.
+pub closed spec fn spec_port_hint(port: Option<u16>) -> u16 {
+    match port {
+        Some(port) => port,
+        None => 0,
+    }
+}
+
+/// RS-6. What every [`SupervisorState`] satisfies: the exit history is
+/// shorter than [`EXIT_LIMIT`]; the restart count is at most
+/// [`BACKOFF_STEPS`]; a helper that listens has a port; one whose gates are
+/// open has been ready and ended the run of restarts; and a supervisor that
+/// gave up keeps no history.
+pub closed spec fn supervisor_ok(s: SupervisorModel) -> bool {
+    &&& s.exits.len() < EXIT_LIMIT
+    &&& s.restarts <= BACKOFF_STEPS
+    &&& (s.phase is Listening || s.phase is Ready) ==> s.port is Some
+    &&& s.phase is Ready ==> s.first_ready is Some && s.restarts == 0
+    &&& s.phase is GaveUp ==> s.exits.len() == 0 && s.restarts == 0 && s.first_ready is None
+}
+
+/// The supervisor when the shell has spawned the first helper instance with
+/// port hint 0: no exit, no restart, no port and no `ready` event yet.
+pub closed spec fn spec_started() -> SupervisorModel {
+    SupervisorModel {
+        phase: Phase::Starting,
+        exits: Seq::empty(),
+        restarts: 0,
+        port: None,
+        first_ready: None,
+    }
+}
+
+/// RS-1, RS-2, RS-3, RS-4. An exit. The gates close first. A supervisor that
+/// gave up does nothing more. Otherwise the fifth exit within ten minutes
+/// makes it give up, and any other is followed by a spawn after the backoff
+/// of this restart, with the last port as its hint. The exit is recorded with
+/// the time its instance was first ready, and the next instance has none yet.
+pub closed spec fn spec_exited(s: SupervisorModel, code: Option<i32>, at_secs: u64) -> (
+    SupervisorModel,
+    Seq<Command>,
+) {
+    if s.phase is GaveUp {
+        (s, seq![Command::CloseGates])
+    } else {
+        let record = ExitRecord { at_secs, code, first_ready_secs: s.first_ready };
+        if spec_gives_up(s.exits, at_secs) {
+            (
+                SupervisorModel {
+                    phase: Phase::GaveUp,
+                    exits: Seq::empty(),
+                    restarts: 0,
+                    port: s.port,
+                    first_ready: None,
+                },
+                seq![
+                    Command::CloseGates,
+                    Command::GiveUp { maybe_outdated: spec_maybe_outdated(s.exits.push(record)) },
+                ],
+            )
+        } else {
+            (
+                SupervisorModel {
+                    phase: Phase::Starting,
+                    exits: spec_keep(s.exits.push(record)),
+                    restarts: spec_counted(s.restarts),
+                    port: s.port,
+                    first_ready: None,
+                },
+                seq![
+                    Command::CloseGates,
+                    Command::Spawn {
+                        after_secs: spec_backoff(s.restarts + 1) as u32,
+                        port_hint: spec_port_hint(s.port),
+                    },
+                ],
+            )
+        }
+    }
+}
+
+/// RS-4, RS-5. A helper reports its port. A supervisor that gave up ignores
+/// it. Otherwise the gates close if they were open, `configure` and every
+/// `add_client` are sent again, the clients are rebuilt exactly when the port
+/// is not the last one, and the supervisor waits for a `ready` event.
+pub closed spec fn spec_listening(s: SupervisorModel, port: u16) -> (
+    SupervisorModel,
+    Seq<Command>,
+) {
+    if s.phase is GaveUp {
+        (s, Seq::empty())
+    } else {
+        let first = if s.phase is Ready {
+            seq![Command::CloseGates, Command::Resend]
+        } else {
+            seq![Command::Resend]
+        };
+        let commands = if s.port == Some(port) {
+            first
+        } else {
+            first.push(Command::RebuildClients)
+        };
+        (SupervisorModel { phase: Phase::Listening, port: Some(port), ..s }, commands)
+    }
+}
+
+/// RS-2, RS-3, RS-5. A bootstrap event. One that is not ready, and any while
+/// the supervisor has given up, changes nothing. A ready one ends the run of
+/// consecutive restarts and is kept as the instance's first if it has none.
+/// It opens the gates exactly when the helper has reported its port and has
+/// not been seen ready since.
+pub closed spec fn spec_bootstrap(s: SupervisorModel, ready: bool, at_secs: u64) -> (
+    SupervisorModel,
+    Seq<Command>,
+) {
+    if s.phase is GaveUp || !ready {
+        (s, Seq::empty())
+    } else {
+        let first_ready = if s.first_ready is None {
+            Some(at_secs)
+        } else {
+            s.first_ready
+        };
+        if s.phase is Listening {
+            (
+                SupervisorModel { phase: Phase::Ready, restarts: 0, first_ready, ..s },
+                seq![Command::OpenGates],
+            )
+        } else {
+            (SupervisorModel { restarts: 0, first_ready, ..s }, Seq::empty())
+        }
+    }
+}
+
+/// RS-3. The user restarts Tor. After the supervisor gave up, a helper is
+/// spawned at once with the last port as its hint, and a new run begins with
+/// no exit and no restart counted. At any other time a helper is running or
+/// about to be spawned, and nothing changes.
+pub closed spec fn spec_user_restart(s: SupervisorModel) -> (SupervisorModel, Seq<Command>) {
+    if s.phase is GaveUp {
+        (
+            SupervisorModel {
+                phase: Phase::Starting,
+                exits: Seq::empty(),
+                restarts: 0,
+                port: s.port,
+                first_ready: None,
+            },
+            seq![Command::Spawn { after_secs: 0, port_hint: spec_port_hint(s.port) }],
+        )
+    } else {
+        (s, Seq::empty())
+    }
+}
+
+/// RS-1 to RS-6. The whole rule: the next state and the commands, in order,
+/// of one event.
+pub closed spec fn spec_step(s: SupervisorModel, ev: HelperEvent) -> (
+    SupervisorModel,
+    Seq<Command>,
+) {
+    match ev {
+        HelperEvent::Exited { code, at_secs } => spec_exited(s, code, at_secs),
+        HelperEvent::Listening { port } => spec_listening(s, port),
+        HelperEvent::Bootstrap { ready, at_secs } => spec_bootstrap(s, ready, at_secs),
+        HelperEvent::UserRestart => spec_user_restart(s),
+    }
+}
+
+/// RS-6. Whether `next` and `commands` are the answer to `ev` in state `s`.
+/// The answer is a function of the two, so there is exactly one.
+pub closed spec fn restart_ok(
+    s: SupervisorModel,
+    ev: HelperEvent,
+    next: SupervisorModel,
+    commands: Seq<Command>,
+) -> bool {
+    next == spec_step(s, ev).0 && commands == spec_step(s, ev).1
+}
+
+/// The state after a run of events from `s`, each answered by [`spec_step`].
+pub closed spec fn spec_run(s: SupervisorModel, events: Seq<HelperEvent>) -> SupervisorModel
+    decreases events.len(),
+{
+    if events.len() == 0 {
+        s
+    } else {
+        spec_step(spec_run(s, events.drop_last()), events.last()).0
+    }
+}
+
+/// The commands the `i`-th event of a run from `s` gets.
+pub closed spec fn spec_commands_at(s: SupervisorModel, events: Seq<HelperEvent>, i: int) -> Seq<
+    Command,
+> {
+    spec_step(spec_run(s, events.take(i)), events[i]).1
+}
+
+/// Whether event `j` is a `Listening` event the supervisor acted on, with no
+/// `Listening` and no `Exited` event after it.
+spec fn listening_since(s: SupervisorModel, events: Seq<HelperEvent>, j: int) -> bool {
+    &&& 0 <= j < events.len()
+    &&& events[j] is Listening
+    &&& !(spec_run(s, events.take(j)).phase is GaveUp)
+    &&& forall|k: int|
+        j < k < events.len() ==> !((#[trigger] events[k]) is Listening) && !(events[k] is Exited)
+}
+
+/// The supervisor as the rule sees it.
+pub ghost struct SupervisorModel {
+    /// What the supervisor waits for.
+    pub phase: Phase,
+    /// The last exits of the current run, oldest first: at most
+    /// `EXIT_LIMIT - 1`.
+    pub exits: Seq<ExitRecord>,
+    /// The consecutive restarts so far, counted up to [`BACKOFF_STEPS`].
+    pub restarts: nat,
+    /// The port of the last `Listening` event the supervisor acted on.
+    pub port: Option<u16>,
+    /// The time of the current helper instance's first
+    /// `Bootstrap { ready: true }` event.
+    pub first_ready: Option<u64>,
+}
+
+/// What the supervisor waits for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    /// A helper instance has been spawned, or will be after the backoff, and
+    /// has not reported its port. The gates are closed.
+    Starting,
+    /// The instance has reported its port and has not been seen ready since.
+    /// The gates are closed.
+    Listening,
+    /// The instance has reported its port and was ready after that. The gates
+    /// are open.
+    Ready,
+    /// The supervisor gave up: no instance runs, and none is spawned until
+    /// the user restarts Tor. The gates are closed.
+    GaveUp,
+}
+
+/// One exit of the helper, as the state keeps it.
+#[derive(Clone, Copy)]
+pub struct ExitRecord {
+    /// When the helper exited.
+    pub at_secs: u64,
+    /// Its exit code, or `None` when it had none.
+    pub code: Option<i32>,
+    /// When that helper instance was first ready, or `None` if it never was.
+    pub first_ready_secs: Option<u64>,
+}
+
+/// What happened to the helper.
+#[derive(Clone, Copy)]
+pub enum HelperEvent {
+    /// The helper exited, or its stdout reached EOF.
+    Exited {
+        /// The exit code, or `None` when the helper had none, as after a
+        /// signal.
+        code: Option<i32>,
+        /// When the supervisor noticed.
+        at_secs: u64,
+    },
+    /// The helper's `listening` event: it accepts SOCKS connections.
+    Listening {
+        /// The port it bound.
+        port: u16,
+    },
+    /// The helper's `bootstrap` event.
+    Bootstrap {
+        /// Whether the helper is ready for traffic.
+        ready: bool,
+        /// When the event arrived.
+        at_secs: u64,
+    },
+    /// The user's "Restart Tor" action.
+    UserRestart,
+}
+
+/// What the supervisor must do, in the order given.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    /// Close every Tor account's connect gate and mark those accounts
+    /// "waiting for Tor".
+    CloseGates,
+    /// Spawn a helper instance.
+    Spawn {
+        /// How long to wait first, in seconds.
+        after_secs: u32,
+        /// The `--port-hint` argument: the last port, or 0.
+        port_hint: u16,
+    },
+    /// Send `configure` and every `add_client` to the instance that reported
+    /// its port.
+    Resend,
+    /// Rebuild each Tor account's clients for the port just reported.
+    RebuildClients,
+    /// Open each Tor account's connect gate, each after its own delay (D11).
+    OpenGates,
+    /// Stop retrying, and show the exit status and the "Restart Tor" action.
+    GiveUp {
+        /// Whether to say that kyubi's Tor component may be out of date.
+        maybe_outdated: bool,
+    },
+}
+
+/// The supervisor's state between two events. Only [`SupervisorState::started`]
+/// and [`restart_step`] make one.
+pub struct SupervisorState {
+    /// What the supervisor waits for.
+    phase: Phase,
+    /// The last exits of the current run, oldest first.
+    exits: Vec<ExitRecord>,
+    /// The consecutive restarts so far, counted up to [`BACKOFF_STEPS`].
+    restarts: u8,
+    /// The port of the last `Listening` event the supervisor acted on.
+    port: Option<u16>,
+    /// When the current helper instance was first ready.
+    first_ready: Option<u64>,
+}
+
+impl View for SupervisorState {
+    type V = SupervisorModel;
+
+    closed spec fn view(&self) -> SupervisorModel {
+        SupervisorModel {
+            phase: self.phase,
+            exits: self.exits@,
+            restarts: self.restarts as nat,
+            port: self.port,
+            first_ready: self.first_ready,
+        }
+    }
+}
+
+impl SupervisorState {
+    /// RS-6. The state is well formed, so its exit history is bounded.
+    #[verifier::type_invariant]
+    spec fn well_formed(self) -> bool {
+        supervisor_ok(self@)
+    }
+
+    /// The state of a supervisor that has just spawned its first helper
+    /// instance, with port hint 0.
+    pub fn started() -> (s: SupervisorState)
+        ensures
+            s@ == spec_started(),
+            supervisor_ok(s@),
+            s@.phase is Starting,
+            s@.exits.len() == 0,
+            s@.restarts == 0,
+            s@.port is None,
+            s@.first_ready is None,
+    {
+        SupervisorState {
+            phase: Phase::Starting,
+            exits: Vec::new(),
+            restarts: 0,
+            port: None,
+            first_ready: None,
+        }
+    }
+
+    /// What the supervisor waits for.
+    pub fn phase(&self) -> (phase: Phase)
+        ensures
+            phase == self@.phase,
+    {
+        self.phase
+    }
+
+    /// Whether the Tor accounts' connect gates are open: exactly in
+    /// [`Phase::Ready`].
+    pub fn gates_open(&self) -> (open: bool)
+        ensures
+            open == (self@.phase is Ready),
+    {
+        matches!(self.phase, Phase::Ready)
+    }
+
+    /// The port of the last `Listening` event the supervisor acted on.
+    pub fn port(&self) -> (port: Option<u16>)
+        ensures
+            port == self@.port,
+    {
+        self.port
+    }
+
+    /// RS-6. The number of exits the state keeps: fewer than [`EXIT_LIMIT`].
+    pub fn kept_exits(&self) -> (kept: usize)
+        ensures
+            kept == self@.exits.len(),
+            kept < EXIT_LIMIT,
+            supervisor_ok(self@),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.exits.len()
+    }
+
+    /// The consecutive restarts so far, counted up to [`BACKOFF_STEPS`].
+    pub fn restarts(&self) -> (restarts: u8)
+        ensures
+            restarts == self@.restarts,
+            restarts <= BACKOFF_STEPS,
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.restarts
+    }
+
+    /// A copy of the state.
+    fn copy(&self) -> (copy: SupervisorState)
+        ensures
+            copy@ == self@,
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        SupervisorState {
+            phase: self.phase,
+            exits: copy_exits(self.exits.as_slice()),
+            restarts: self.restarts,
+            port: self.port,
+            first_ready: self.first_ready,
+        }
+    }
+}
+
+/// A copy of a list of exits.
+fn copy_exits(exits: &[ExitRecord]) -> (copy: Vec<ExitRecord>)
+    ensures
+        copy@ == exits@,
+{
+    let mut copy: Vec<ExitRecord> = Vec::new();
+    let mut at: usize = 0;
+    while at < exits.len()
+        invariant
+            at <= exits@.len(),
+            copy@ == exits@.subrange(0, at as int),
+        decreases exits@.len() - at,
+    {
+        copy.push(exits[at]);
+        at += 1;
+    }
+    copy
+}
+
+/// The exits to keep once `record` joins `exits`: the last `EXIT_LIMIT - 1`
+/// of them.
+fn keep_with(exits: &[ExitRecord], record: ExitRecord) -> (kept: Vec<ExitRecord>)
+    ensures
+        kept@ == spec_keep(exits@.push(record)),
+{
+    let len = exits.len();
+    let mut at: usize = if len >= EXIT_LIMIT - 1 {
+        len - (EXIT_LIMIT - 2)
+    } else {
+        0
+    };
+    let ghost start = at as int;
+    let mut kept: Vec<ExitRecord> = Vec::new();
+    while at < len
+        invariant
+            len == exits@.len(),
+            0 <= start <= at <= len,
+            kept@ == exits@.subrange(start, at as int),
+        decreases len - at,
+    {
+        kept.push(exits[at]);
+        at += 1;
+    }
+    kept.push(record);
+    kept
+}
+
+/// Whether `later` comes within ten minutes of `earlier`.
+fn within_window(earlier: u64, later: u64) -> (r: bool)
+    ensures
+        r == spec_within_window(earlier, later),
+{
+    later <= earlier || later - earlier <= EXIT_WINDOW_SECS
+}
+
+/// Whether an exit at `at_secs` is the fifth within ten minutes.
+fn gives_up(exits: &[ExitRecord], at_secs: u64) -> (r: bool)
+    ensures
+        r == spec_gives_up(exits@, at_secs),
+{
+    let len = exits.len();
+    if len < EXIT_LIMIT - 1 {
+        return false;
+    }
+    within_window(exits[len - (EXIT_LIMIT - 1)].at_secs, at_secs)
+}
+
+/// Whether an exit looks like an outdated Tor component.
+fn outdated_like(exit: ExitRecord) -> (r: bool)
+    ensures
+        r == spec_outdated_like(exit),
+{
+    let early = match exit.first_ready_secs {
+        Some(ready) => exit.at_secs <= ready || exit.at_secs - ready <= HELPER_OUTDATED_WINDOW_SECS,
+        None => true,
+    };
+    matches!(exit.code, Some(1)) && early
+}
+
+/// Whether every exit of a list looks like an outdated Tor component.
+fn all_outdated_like(exits: &[ExitRecord]) -> (r: bool)
+    ensures
+        r == spec_maybe_outdated(exits@),
+{
+    let mut at: usize = 0;
+    while at < exits.len()
+        invariant
+            at <= exits@.len(),
+            forall|i: int| 0 <= i < at ==> spec_outdated_like(#[trigger] exits@[i]),
+        decreases exits@.len() - at,
+    {
+        if !outdated_like(exits[at]) {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// The wait before the `restart`-th consecutive restart, in seconds.
+fn backoff_secs(restart: u8) -> (secs: u32)
+    ensures
+        secs == spec_backoff(restart as nat),
+        secs <= BACKOFF_MAX_SECS,
+{
+    proof {
+        lemma_rs2_backoff_table(restart as nat);
+    }
+    match restart {
+        0 => 0,
+        1 => 1,
+        2 => 2,
+        3 => 4,
+        4 => 8,
+        5 => 16,
+        6 => 32,
+        _ => 60,
+    }
+}
+
+/// The count of consecutive restarts after one more.
+fn counted(restarts: u8) -> (r: u8)
+    ensures
+        r == spec_counted(restarts as nat),
+{
+    if restarts < BACKOFF_STEPS {
+        restarts + 1
+    } else {
+        BACKOFF_STEPS
+    }
+}
+
+/// The answer to an exit.
+fn exited(s: &SupervisorState, code: Option<i32>, at_secs: u64) -> (r: (
+    SupervisorState,
+    Vec<Command>,
+))
+    ensures
+        r.0@ == spec_exited(s@, code, at_secs).0,
+        r.1@ == spec_exited(s@, code, at_secs).1,
+{
+    proof {
+        use_type_invariant(s);
+    }
+    let mut commands: Vec<Command> = Vec::new();
+    commands.push(Command::CloseGates);
+    if matches!(s.phase, Phase::GaveUp) {
+        return (s.copy(), commands);
+    }
+    let record = ExitRecord { at_secs, code, first_ready_secs: s.first_ready };
+    let exits = s.exits.as_slice();
+    if gives_up(exits, at_secs) {
+        let maybe_outdated = all_outdated_like(exits) && outdated_like(record);
+        proof {
+            lemma_rs3_outdated_run_with(exits@, record);
+        }
+        commands.push(Command::GiveUp { maybe_outdated });
+        let next = SupervisorState {
+            phase: Phase::GaveUp,
+            exits: Vec::new(),
+            restarts: 0,
+            port: s.port,
+            first_ready: None,
+        };
+        return (next, commands);
+    }
+    let after_secs = backoff_secs(s.restarts + 1);
+    commands.push(Command::Spawn { after_secs, port_hint: s.port.unwrap_or(0) });
+    let next = SupervisorState {
+        phase: Phase::Starting,
+        exits: keep_with(exits, record),
+        restarts: counted(s.restarts),
+        port: s.port,
+        first_ready: None,
+    };
+    (next, commands)
+}
+
+/// The answer to a helper reporting its port.
+fn listening(s: &SupervisorState, port: u16) -> (r: (SupervisorState, Vec<Command>))
+    ensures
+        r.0@ == spec_listening(s@, port).0,
+        r.1@ == spec_listening(s@, port).1,
+{
+    proof {
+        use_type_invariant(s);
+    }
+    let mut commands: Vec<Command> = Vec::new();
+    if matches!(s.phase, Phase::GaveUp) {
+        return (s.copy(), commands);
+    }
+    if matches!(s.phase, Phase::Ready) {
+        commands.push(Command::CloseGates);
+    }
+    commands.push(Command::Resend);
+    if !matches!(s.port, Some(last) if last == port) {
+        commands.push(Command::RebuildClients);
+    }
+    let next = SupervisorState {
+        phase: Phase::Listening,
+        exits: copy_exits(s.exits.as_slice()),
+        restarts: s.restarts,
+        port: Some(port),
+        first_ready: s.first_ready,
+    };
+    (next, commands)
+}
+
+/// The answer to a bootstrap event.
+fn bootstrap(s: &SupervisorState, ready: bool, at_secs: u64) -> (r: (SupervisorState, Vec<Command>))
+    ensures
+        r.0@ == spec_bootstrap(s@, ready, at_secs).0,
+        r.1@ == spec_bootstrap(s@, ready, at_secs).1,
+{
+    proof {
+        use_type_invariant(s);
+    }
+    let mut commands: Vec<Command> = Vec::new();
+    if matches!(s.phase, Phase::GaveUp) || !ready {
+        return (s.copy(), commands);
+    }
+    let first_ready = Some(s.first_ready.unwrap_or(at_secs));
+    let phase = if matches!(s.phase, Phase::Listening) {
+        commands.push(Command::OpenGates);
+        Phase::Ready
+    } else {
+        s.phase
+    };
+    let next = SupervisorState {
+        phase,
+        exits: copy_exits(s.exits.as_slice()),
+        restarts: 0,
+        port: s.port,
+        first_ready,
+    };
+    (next, commands)
+}
+
+/// The answer to the user's restart.
+fn user_restart(s: &SupervisorState) -> (r: (SupervisorState, Vec<Command>))
+    ensures
+        r.0@ == spec_user_restart(s@).0,
+        r.1@ == spec_user_restart(s@).1,
+{
+    let mut commands: Vec<Command> = Vec::new();
+    if !matches!(s.phase, Phase::GaveUp) {
+        return (s.copy(), commands);
+    }
+    commands.push(Command::Spawn { after_secs: 0, port_hint: s.port.unwrap_or(0) });
+    let next = SupervisorState {
+        phase: Phase::Starting,
+        exits: Vec::new(),
+        restarts: 0,
+        port: s.port,
+        first_ready: None,
+    };
+    (next, commands)
+}
+
+/// Decides what the supervisor does about one event of the helper: the state
+/// to keep and the commands to carry out, in order.
+///
+/// - RS-1: on `Exited` the first command is `CloseGates`, before any spawn,
+///   and the gates stay closed.
+/// - RS-2: the spawn after an exit waits `min(2^(n-1), 60)` seconds, where
+///   `n` counts the restarts since the helper was last ready.
+/// - RS-3: the fifth exit within ten minutes gets `GiveUp` and no `Spawn`,
+///   and no `Spawn` follows until `UserRestart`. `maybe_outdated` is set
+///   exactly when each of those five exits had code 1 and came before its
+///   instance's first `ready` event or at most
+///   [`HELPER_OUTDATED_WINDOW_SECS`] seconds after it.
+/// - RS-4: every `Spawn` carries the last port as its hint, or 0 before any
+///   helper listened. A `Listening` event with the last port gets no
+///   `RebuildClients`, one with another port gets it exactly once, and no
+///   other event gets it.
+/// - RS-5: `OpenGates` is issued only for a `Bootstrap { ready: true }` event
+///   while the helper has reported its port and has not been seen ready
+///   since.
+/// - RS-6: the function has no precondition, never panics, its answer
+///   depends only on its arguments, and the state it returns keeps fewer than
+///   [`EXIT_LIMIT`] exits.
+pub fn restart_step(s: &SupervisorState, ev: HelperEvent) -> (r: (SupervisorState, Vec<Command>))
+    ensures
+        restart_ok(s@, ev, r.0@, r.1@),
+        // RS-6. The state stays well formed, and its exit history bounded.
+        supervisor_ok(r.0@),
+        r.0@.exits.len() < EXIT_LIMIT,
+        r.1@.len() <= 3,
+        // RS-1. Gates close at once, and an exit never leaves them open.
+        ev is Exited ==> r.1@.len() >= 1 && r.1@[0] == Command::CloseGates && !(
+        r.0@.phase is Ready),
+        // RS-1, RS-2, RS-4. A spawn is never the first command of an exit.
+        // After an exit it waits the backoff of this restart, and after the
+        // user's restart nothing. It carries the last port as its hint.
+        forall|i: int|
+            0 <= i < r.1@.len() && (#[trigger] r.1@[i]) is Spawn ==> {
+                &&& ev is Exited ==> i >= 1
+                &&& r.1@[i]->after_secs == (if ev is Exited {
+                    spec_backoff(s@.restarts + 1)
+                } else {
+                    0nat
+                })
+                &&& r.1@[i]->port_hint == (match s@.port {
+                    Some(port) => port,
+                    None => 0u16,
+                })
+            },
+        // RS-3. An exit makes the supervisor give up exactly when it is the
+        // fifth within ten minutes, and is followed by a spawn otherwise.
+        // `maybe_outdated` is set exactly when each of the five exits had
+        // code 1 and came before its instance's first `ready` event or at
+        // most `HELPER_OUTDATED_WINDOW_SECS` seconds after it.
+        ev is Exited && !(s@.phase is GaveUp) ==> {
+            let fifth = s@.exits.len() == EXIT_LIMIT - 1 && ev->Exited_at_secs
+                <= s@.exits[0].at_secs + EXIT_WINDOW_SECS;
+            let run = s@.exits.push(
+                ExitRecord {
+                    at_secs: ev->Exited_at_secs,
+                    code: ev->code,
+                    first_ready_secs: s@.first_ready,
+                },
+            );
+            &&& r.1@.len() == 2
+            &&& r.1@[1] is GiveUp <==> fifth
+            &&& r.1@[1] is Spawn <==> !fifth
+            &&& r.0@.phase is GaveUp <==> fifth
+            &&& fifth ==> (r.1@[1]->maybe_outdated <==> forall|i: int|
+                0 <= i < EXIT_LIMIT ==> (#[trigger] run[i]).code == Some(1i32) && (
+                run[i].first_ready_secs matches Some(ready) ==> run[i].at_secs <= ready
+                    + HELPER_OUTDATED_WINDOW_SECS))
+        },
+        // RS-3. A supervisor that gave up stays so until the user restarts
+        // Tor, and spawns nothing.
+        s@.phase is GaveUp && !(ev is UserRestart) ==> r.0@ == s@ && forall|i: int|
+            0 <= i < r.1@.len() ==> !((#[trigger] r.1@[i]) is Spawn),
+        r.1@.contains(Command::GiveUp { maybe_outdated: true }) || r.1@.contains(
+            Command::GiveUp { maybe_outdated: false },
+        ) ==> ev is Exited && r.0@.phase is GaveUp,
+        // RS-4. The clients are rebuilt exactly for a new port.
+        ev is Listening && !(s@.phase is GaveUp) ==> r.0@.port == Some(ev->port) && (r.1@.contains(
+            Command::RebuildClients,
+        ) <==> s@.port != Some(ev->port)),
+        !(ev is Listening) ==> r.0@.port == s@.port && !r.1@.contains(Command::RebuildClients),
+        // RS-5. Gates open only when ready, after the helper reported its
+        // port, and never without the command.
+        r.1@.contains(Command::OpenGates) ==> ev is Bootstrap && ev->ready && s@.phase is Listening
+            && r.0@.phase is Ready,
+        r.0@.phase is Ready ==> s@.phase is Ready || r.1@.contains(Command::OpenGates),
+        // They are open exactly in `Ready`: leaving it closes them first.
+        s@.phase is Ready && !(r.0@.phase is Ready) ==> r.1@.len() >= 1 && r.1@[0]
+            == Command::CloseGates,
+{
+    let r = match ev {
+        HelperEvent::Exited { code, at_secs } => exited(s, code, at_secs),
+        HelperEvent::Listening { port } => listening(s, port),
+        HelperEvent::Bootstrap { ready, at_secs } => bootstrap(s, ready, at_secs),
+        HelperEvent::UserRestart => user_restart(s),
+    };
+    proof {
+        use_type_invariant(s);
+        lemma_rs2_spawn_waits_the_backoff(s@, ev);
+        lemma_rs4_rebuild_exactly_for_a_new_port(s@, ev);
+    }
+    r
+}
+
+/// RS-2. The values of the backoff: 1, 2, 4, 8, 16 and 32 seconds for the
+/// first six consecutive restarts, and 60 from the seventh on.
+proof fn lemma_rs2_backoff_table(n: nat)
+    ensures
+        spec_backoff(n) == if n == 0 {
+            0nat
+        } else if n == 1 {
+            1nat
+        } else if n == 2 {
+            2nat
+        } else if n == 3 {
+            4nat
+        } else if n == 4 {
+            8nat
+        } else if n == 5 {
+            16nat
+        } else if n == 6 {
+            32nat
+        } else {
+            60nat
+        },
+{
+    lemma2_to64();
+    if n > 7 {
+        lemma_pow2_strictly_increases(6, (n - 1) as nat);
+    }
+}
+
+/// RS-3. A run with one more exit looks outdated exactly when the run did and
+/// the exit does.
+proof fn lemma_rs3_outdated_run_with(exits: Seq<ExitRecord>, record: ExitRecord)
+    ensures
+        spec_maybe_outdated(exits.push(record)) <==> spec_maybe_outdated(exits)
+            && spec_outdated_like(record),
+{
+    let run = exits.push(record);
+    if spec_maybe_outdated(run) {
+        assert forall|i: int| 0 <= i < exits.len() implies spec_outdated_like(
+            #[trigger] exits[i],
+        ) by {
+            assert(run[i] == exits[i]);
+        }
+        assert(run[exits.len() as int] == record);
+    }
+}
+
+/// RS-6. A run is its steps: the state after the first `i + 1` events of a
+/// run is one step from the state after the first `i`. The run lemmas of RS-3
+/// and RS-5 rest on it.
+proof fn lemma_rs6_run_is_its_steps(s: SupervisorModel, events: Seq<HelperEvent>, i: int)
+    requires
+        0 <= i < events.len(),
+    ensures
+        spec_run(s, events.take(i + 1)) == spec_step(spec_run(s, events.take(i)), events[i]).0,
+        spec_run(s, events.take(0)) == s,
+{
+    assert(events.take(i + 1).drop_last() =~= events.take(i));
+}
+
+/// RS-3. A supervisor that gave up is unchanged by a run without
+/// `UserRestart`.
+proof fn lemma_rs3_gave_up_is_absorbing(s: SupervisorModel, events: Seq<HelperEvent>)
+    requires
+        s.phase is GaveUp,
+        forall|k: int| 0 <= k < events.len() ==> !((#[trigger] events[k]) is UserRestart),
+    ensures
+        spec_run(s, events) == s,
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        lemma_rs3_gave_up_is_absorbing(s, events.drop_last());
+    }
+}
+
+/// RS-5. A supervisor that waits for a `ready` event after a `Listening`
+/// event got there by a `Listening` event it acted on, with no `Listening`
+/// and no `Exited` event since.
+proof fn lemma_rs5_listening_phase_follows_a_listening_event(
+    s: SupervisorModel,
+    events: Seq<HelperEvent>,
+)
+    requires
+        !(s.phase is Listening),
+    ensures
+        spec_run(s, events).phase is Listening ==> exists|j: int| #[trigger]
+            listening_since(s, events, j),
+    decreases events.len(),
+{
+    if events.len() > 0 && spec_run(s, events).phase is Listening {
+        let before = events.drop_last();
+        let last = events.last();
+        lemma_rs5_listening_phase_follows_a_listening_event(s, before);
+        if last is Listening {
+            let j = events.len() - 1;
+            assert(listening_since(s, events, j));
+        } else {
+            let j = choose|j: int| #[trigger] listening_since(s, before, j);
+            assert(before.take(j) =~= events.take(j));
+            assert forall|k: int| j < k < events.len() implies !((
+            #[trigger] events[k]) is Listening) && !(events[k] is Exited) by {
+                if k < before.len() {
+                    assert(before[k] == events[k]);
+                }
+            }
+            assert(listening_since(s, events, j));
+        }
+    }
+}
+
+/// RS-1. Gates close at once: on `Exited` the first command is `CloseGates`,
+/// in every state, and any `Spawn` comes after it. The whole answer is
+/// `CloseGates` alone for a supervisor that gave up, and otherwise
+/// `CloseGates` and then one `Spawn` or one `GiveUp`. The gates are not open
+/// afterwards.
+pub proof fn lemma_rs1_gates_close_first(s: SupervisorModel, ev: HelperEvent)
+    ensures
+        ev is Exited ==> ({
+            let (next, commands) = spec_step(s, ev);
+            &&& commands.len() >= 1
+            &&& commands[0] == Command::CloseGates
+            &&& forall|i: int|
+                0 <= i < commands.len() && (#[trigger] commands[i]) is Spawn ==> i >= 1
+            &&& s.phase is GaveUp ==> commands == seq![Command::CloseGates]
+            &&& !(s.phase is GaveUp) ==> commands.len() == 2 && (commands[1] is Spawn
+                || commands[1] is GiveUp)
+            &&& !(next.phase is Ready)
+            &&& !(next.phase is Listening)
+        }),
+{
+}
+
+/// RS-2. Backoff: the `n`-th consecutive restart waits `min(2^(n-1), 60)`
+/// seconds. The wait is 1, 2, 4, 8, 16 and 32 seconds for the first six, it
+/// doubles while it is under 60, and it is 60 from the seventh on, so the
+/// state loses nothing by counting only to [`BACKOFF_STEPS`].
+pub proof fn lemma_rs2_backoff_doubles_to_sixty(n: nat)
+    ensures
+        n >= 1 ==> spec_backoff(n) == vstd::math::min(pow2((n - 1) as nat) as int, 60),
+        spec_backoff(1) == 1,
+        spec_backoff(2) == 2,
+        spec_backoff(3) == 4,
+        spec_backoff(4) == 8,
+        spec_backoff(5) == 16,
+        spec_backoff(6) == 32,
+        spec_backoff(7) == 60,
+        n >= BACKOFF_STEPS ==> spec_backoff(n) == BACKOFF_MAX_SECS,
+        n >= 2 && spec_backoff(n) < BACKOFF_MAX_SECS ==> spec_backoff(n) == 2 * spec_backoff(
+            (n - 1) as nat,
+        ),
+        1 <= n ==> 1 <= spec_backoff(n) <= BACKOFF_MAX_SECS,
+{
+    lemma_rs2_backoff_table(n);
+    lemma_rs2_backoff_table(1);
+    lemma_rs2_backoff_table(2);
+    lemma_rs2_backoff_table(3);
+    lemma_rs2_backoff_table(4);
+    lemma_rs2_backoff_table(5);
+    lemma_rs2_backoff_table(6);
+    lemma_rs2_backoff_table(7);
+}
+
+/// RS-2. Every spawn waits what the rule says: the spawn after an exit waits
+/// the backoff of this restart, one more than the restarts the state has
+/// counted, and the spawn the user asks for waits nothing.
+pub proof fn lemma_rs2_spawn_waits_the_backoff(s: SupervisorModel, ev: HelperEvent)
+    ensures
+        ({
+            let (next, commands) = spec_step(s, ev);
+            forall|i: int|
+                0 <= i < commands.len() && (#[trigger] commands[i]) is Spawn
+                    ==> commands[i]->after_secs == (if ev is Exited {
+                    spec_backoff(s.restarts + 1)
+                } else {
+                    0nat
+                })
+        }),
+{
+    lemma_rs2_backoff_table(s.restarts + 1);
+}
+
+/// RS-2. The `n + 1`-th consecutive restart waits `min(2^n, 60)` seconds:
+/// whenever the state has counted `n` consecutive restarts, up to
+/// [`BACKOFF_STEPS`], an exit that is followed by a spawn waits the backoff
+/// of the true number, and the state then has counted `n + 1`.
+pub proof fn lemma_rs2_nth_consecutive_restart_waits(
+    s: SupervisorModel,
+    code: Option<i32>,
+    at_secs: u64,
+    n: nat,
+)
+    requires
+        !(s.phase is GaveUp),
+        !spec_gives_up(s.exits, at_secs),
+        s.restarts == vstd::math::min(n as int, BACKOFF_STEPS as int),
+    ensures
+        ({
+            let (next, commands) = spec_step(s, HelperEvent::Exited { code, at_secs });
+            &&& commands.len() == 2
+            &&& commands[1] is Spawn
+            &&& commands[1]->after_secs == spec_backoff(n + 1)
+            &&& commands[1]->after_secs == vstd::math::min(pow2(n) as int, 60)
+            &&& next.restarts == vstd::math::min((n + 1) as int, BACKOFF_STEPS as int)
+        }),
+{
+    lemma_rs2_backoff_doubles_to_sixty(n + 1);
+    lemma_rs2_backoff_doubles_to_sixty(s.restarts + 1);
+}
+
+/// RS-2. What ends a run of consecutive restarts: a `Bootstrap { ready: true }`
+/// event, giving up, and the user's restart after that. Every other event
+/// leaves the count as it is, and only an exit that is followed by a spawn
+/// raises it.
+pub proof fn lemma_rs2_ready_ends_the_run_of_restarts(s: SupervisorModel, ev: HelperEvent)
+    ensures
+        ({
+            let (next, commands) = spec_step(s, ev);
+            let spawned_for_an_exit = ev is Exited && commands.len() == 2 && commands[1] is Spawn;
+            &&& !(s.phase is GaveUp) && ev is Bootstrap && ev->ready ==> next.restarts == 0
+            &&& ev is Exited && !(s.phase is GaveUp) && !spawned_for_an_exit
+                ==> next.phase is GaveUp && next.restarts == 0
+            &&& s.phase is GaveUp && ev is UserRestart ==> next.restarts == 0
+            &&& spawned_for_an_exit ==> next.restarts == spec_counted(s.restarts)
+            &&& ev is Listening || (ev is Bootstrap && !ev->ready) || (ev is UserRestart && !(
+            s.phase is GaveUp)) || (s.phase is GaveUp && !(ev is UserRestart)) ==> next.restarts
+                == s.restarts
+        }),
+{
+}
+
+/// RS-3. Giving up: an exit makes the supervisor give up exactly when it is
+/// the fifth within ten minutes, which is when the history holds four exits
+/// and this one comes at most [`EXIT_WINDOW_SECS`] seconds after the oldest
+/// of them. The answer is then `CloseGates` and `GiveUp`, with no `Spawn`.
+/// `maybe_outdated` is set exactly when each of the five exits, the four kept
+/// and this one, had code 1 and came before its helper instance's first
+/// `ready` event or at most [`HELPER_OUTDATED_WINDOW_SECS`] seconds after it.
+/// Any other exit is followed by a spawn and joins the history, which keeps
+/// its last four.
+pub proof fn lemma_rs3_gives_up_on_the_fifth_exit(
+    s: SupervisorModel,
+    code: Option<i32>,
+    at_secs: u64,
+)
+    requires
+        supervisor_ok(s),
+        !(s.phase is GaveUp),
+    ensures
+        ({
+            let (next, commands) = spec_step(s, HelperEvent::Exited { code, at_secs });
+            let record = ExitRecord { at_secs, code, first_ready_secs: s.first_ready };
+            let run = s.exits.push(record);
+            let fifth = s.exits.len() == EXIT_LIMIT - 1 && at_secs <= s.exits[0].at_secs
+                + EXIT_WINDOW_SECS;
+            &&& spec_gives_up(s.exits, at_secs) <==> fifth
+            &&& fifth ==> {
+                &&& run.len() == EXIT_LIMIT
+                &&& next.phase is GaveUp
+                &&& next.exits.len() == 0
+                &&& commands == seq![
+                    Command::CloseGates,
+                    Command::GiveUp { maybe_outdated: spec_maybe_outdated(run) },
+                ]
+                &&& spec_maybe_outdated(run) <==> forall|i: int|
+                    0 <= i < EXIT_LIMIT ==> (#[trigger] run[i]).code == Some(1i32) && (
+                    run[i].first_ready_secs matches Some(ready) ==> run[i].at_secs <= ready
+                        + HELPER_OUTDATED_WINDOW_SECS)
+            }
+            &&& !fifth ==> {
+                &&& next.phase is Starting
+                &&& next.exits == if s.exits.len() == EXIT_LIMIT - 1 {
+                    run.subrange(1, EXIT_LIMIT as int)
+                } else {
+                    run
+                }
+                &&& commands.len() == 2
+                &&& commands[0] == Command::CloseGates
+                &&& commands[1] is Spawn
+            }
+        }),
+{
+}
+
+/// RS-3. An exit without a code, or with any code but 1, never looks like an
+/// outdated Tor component, and neither does one that came more than
+/// [`HELPER_OUTDATED_WINDOW_SECS`] seconds after its instance was first
+/// ready. An exit with code 1 from an instance that never was ready does.
+pub proof fn lemma_rs3_outdated_needs_code_one_and_an_early_exit(exit: ExitRecord)
+    ensures
+        spec_outdated_like(exit) <==> exit.code == Some(1i32) && (
+        exit.first_ready_secs matches Some(ready) ==> exit.at_secs <= ready
+            + HELPER_OUTDATED_WINDOW_SECS),
+        exit.code is None ==> !spec_outdated_like(exit),
+        exit.code == Some(1i32) && exit.first_ready_secs is None ==> spec_outdated_like(exit),
+        forall|run: Seq<ExitRecord>, i: int|
+            0 <= i < run.len() && !spec_outdated_like(#[trigger] run[i]) ==> !spec_maybe_outdated(
+                run,
+            ),
+{
+}
+
+/// RS-3. A supervisor that gave up answers no event but `UserRestart`: the
+/// state is unchanged, an `Exited` gets `CloseGates` alone, and every other
+/// event gets nothing. So it issues no `Spawn` and never opens the gates.
+pub proof fn lemma_rs3_gave_up_until_user_restart(s: SupervisorModel, ev: HelperEvent)
+    ensures
+        s.phase is GaveUp && !(ev is UserRestart) ==> ({
+            let (next, commands) = spec_step(s, ev);
+            &&& next == s
+            &&& commands == if ev is Exited {
+                seq![Command::CloseGates]
+            } else {
+                Seq::<Command>::empty()
+            }
+            &&& forall|i: int| 0 <= i < commands.len() ==> !((#[trigger] commands[i]) is Spawn)
+        }),
+        ({
+            let (next, commands) = spec_step(s, ev);
+            commands.contains(Command::GiveUp { maybe_outdated: true }) || commands.contains(
+                Command::GiveUp { maybe_outdated: false },
+            ) ==> ev is Exited && next.phase is GaveUp && !(s.phase is GaveUp)
+        }),
+{
+}
+
+/// RS-3. No `Spawn` follows until `UserRestart`: in a run from a supervisor
+/// that gave up, as long as no event is `UserRestart` the state stays as it
+/// was, and no event gets a `Spawn` or an `OpenGates`.
+pub proof fn lemma_rs3_no_spawn_until_user_restart(
+    s: SupervisorModel,
+    events: Seq<HelperEvent>,
+    i: int,
+)
+    requires
+        s.phase is GaveUp,
+        0 <= i < events.len(),
+        forall|k: int| 0 <= k <= i ==> !((#[trigger] events[k]) is UserRestart),
+    ensures
+        spec_run(s, events.take(i)) == s,
+        spec_run(s, events.take(i + 1)) == s,
+        spec_commands_at(s, events, i) == if events[i] is Exited {
+            seq![Command::CloseGates]
+        } else {
+            Seq::<Command>::empty()
+        },
+        forall|j: int|
+            0 <= j < spec_commands_at(s, events, i).len() ==> !((#[trigger] spec_commands_at(
+                s,
+                events,
+                i,
+            )[j]) is Spawn) && spec_commands_at(s, events, i)[j] != Command::OpenGates,
+{
+    lemma_rs3_gave_up_is_absorbing(s, events.take(i));
+    lemma_rs6_run_is_its_steps(s, events, i);
+}
+
+/// RS-3. After the supervisor gave up, the user's restart spawns a helper at
+/// once, with the last port as its hint, and begins a new run: no exit and no
+/// restart is counted, so the next four exits are each followed by a spawn.
+pub proof fn lemma_rs3_user_restart_begins_a_new_run(s: SupervisorModel)
+    requires
+        s.phase is GaveUp,
+    ensures
+        ({
+            let (next, commands) = spec_step(s, HelperEvent::UserRestart);
+            &&& commands == seq![
+                Command::Spawn { after_secs: 0, port_hint: spec_port_hint(s.port) },
+            ]
+            &&& next.phase is Starting
+            &&& next.exits.len() == 0
+            &&& next.restarts == 0
+            &&& next.port == s.port
+            &&& next.first_ready is None
+        }),
+        forall|other: SupervisorModel|
+            !(other.phase is GaveUp) ==> #[trigger] spec_step(other, HelperEvent::UserRestart) == (
+                other,
+                Seq::<Command>::empty(),
+            ),
+{
+}
+
+/// RS-3. Five exits within ten minutes: in a run of five exits from a state
+/// with no exit in its history, each of the first four is followed by a
+/// spawn, and the fifth makes the supervisor give up exactly when it comes at
+/// most [`EXIT_WINDOW_SECS`] seconds after the first. When it comes later it
+/// is followed by a spawn too.
+pub proof fn lemma_rs3_five_exits_within_ten_minutes(s: SupervisorModel, events: Seq<HelperEvent>)
+    requires
+        !(s.phase is GaveUp),
+        s.exits.len() == 0,
+        events.len() == EXIT_LIMIT,
+        forall|k: int| 0 <= k < events.len() ==> (#[trigger] events[k]) is Exited,
+    ensures
+        forall|k: int|
+            0 <= k < EXIT_LIMIT - 1 ==> (#[trigger] spec_commands_at(s, events, k)).len() == 2
+                && spec_commands_at(s, events, k)[0] == Command::CloseGates && spec_commands_at(
+                s,
+                events,
+                k,
+            )[1] is Spawn,
+        spec_commands_at(s, events, EXIT_LIMIT - 1).len() == 2,
+        spec_commands_at(s, events, EXIT_LIMIT - 1)[0] == Command::CloseGates,
+        spec_commands_at(s, events, EXIT_LIMIT - 1)[1] is GiveUp <==> events[EXIT_LIMIT
+            - 1]->Exited_at_secs <= events[0]->Exited_at_secs + EXIT_WINDOW_SECS,
+        spec_commands_at(s, events, EXIT_LIMIT - 1)[1] is Spawn <==> events[EXIT_LIMIT
+            - 1]->Exited_at_secs > events[0]->Exited_at_secs + EXIT_WINDOW_SECS,
+{
+    lemma_rs6_run_is_its_steps(s, events, 0);
+    lemma_rs6_run_is_its_steps(s, events, 1);
+    lemma_rs6_run_is_its_steps(s, events, 2);
+    lemma_rs6_run_is_its_steps(s, events, 3);
+}
+
+/// RS-4. Port: every `Spawn` carries the last port as its hint, or 0 when no
+/// helper has listened yet. The last port is the port of the last `Listening`
+/// event the supervisor acted on, and no other event changes it.
+pub proof fn lemma_rs4_spawn_carries_the_last_port(s: SupervisorModel, ev: HelperEvent)
+    ensures
+        ({
+            let (next, commands) = spec_step(s, ev);
+            &&& forall|i: int|
+                0 <= i < commands.len() && (#[trigger] commands[i]) is Spawn
+                    ==> commands[i]->port_hint == spec_port_hint(s.port)
+            &&& spec_port_hint(s.port) == match s.port {
+                Some(port) => port,
+                None => 0u16,
+            }
+            &&& ev is Listening && !(s.phase is GaveUp) ==> next.port == Some(ev->port)
+            &&& !(ev is Listening) || s.phase is GaveUp ==> next.port == s.port
+        }),
+{
+}
+
+/// RS-4. A `Listening` event with the last port issues no `RebuildClients`.
+/// One with a different port, or the first ever, issues it exactly once, as
+/// the last command and after `Resend`. No other event issues it, and a
+/// supervisor that gave up issues none. The port is then the last port, so
+/// the same event again issues none.
+pub proof fn lemma_rs4_rebuild_exactly_for_a_new_port(s: SupervisorModel, ev: HelperEvent)
+    ensures
+        ({
+            let (next, commands) = spec_step(s, ev);
+            &&& !(ev is Listening) || s.phase is GaveUp ==> !commands.contains(
+                Command::RebuildClients,
+            )
+            &&& ev is Listening && !(s.phase is GaveUp) ==> {
+                let changed = s.port != Some(ev->port);
+                &&& commands.contains(Command::RebuildClients) <==> changed
+                &&& changed ==> commands.last() == Command::RebuildClients && forall|i: int|
+                    0 <= i < commands.len() - 1 ==> #[trigger] commands[i]
+                        != Command::RebuildClients
+                &&& commands.contains(Command::Resend)
+                &&& commands.len() <= 3
+                &&& next.phase is Listening
+                &&& !spec_step(next, ev).1.contains(Command::RebuildClients)
+            }
+        }),
+{
+    let (next, commands) = spec_step(s, ev);
+    if ev is Listening && !(s.phase is GaveUp) {
+        if s.phase is Ready {
+            assert(commands[1] == Command::Resend);
+        } else {
+            assert(commands[0] == Command::Resend);
+        }
+    }
+}
+
+/// RS-5. Gates open only when ready: `OpenGates` is issued only for a
+/// `Bootstrap { ready: true }` event that finds the supervisor waiting for
+/// one after a `Listening` event, and it is then the whole answer. The gates
+/// are open afterwards, and they never become open without the command. They
+/// are open exactly in [`Phase::Ready`]: an event that ends it gets
+/// `CloseGates` as its first command, and only an `Exited` or a `Listening`
+/// event ends it.
+pub proof fn lemma_rs5_gates_open_only_when_ready(s: SupervisorModel, ev: HelperEvent)
+    ensures
+        ({
+            let (next, commands) = spec_step(s, ev);
+            &&& commands.contains(Command::OpenGates) <==> ev is Bootstrap && ev->ready
+                && s.phase is Listening
+            &&& commands.contains(Command::OpenGates) ==> commands == seq![Command::OpenGates]
+                && next.phase is Ready
+            &&& next.phase is Ready ==> s.phase is Ready || commands.contains(Command::OpenGates)
+            &&& next.phase is Listening ==> ev is Listening || (s.phase is Listening && !(
+            ev is Exited))
+            &&& s.phase is Ready && !(next.phase is Ready) ==> (ev is Exited || ev is Listening)
+                && commands.len() >= 1 && commands[0] == Command::CloseGates
+            &&& s.phase is Ready && (ev is Exited || ev is Listening) ==> !(next.phase is Ready)
+        }),
+{
+    let (next, commands) = spec_step(s, ev);
+    if ev is Bootstrap && ev->ready && s.phase is Listening {
+        assert(commands[0] == Command::OpenGates);
+    }
+}
+
+/// RS-5. `OpenGates` comes only after the last `Listening` event and, when
+/// the port changed, after `RebuildClients`: in a run from a state that does
+/// not wait for a `ready` event, an event that gets `OpenGates` is a
+/// `Bootstrap { ready: true }` event, and before it there is a `Listening`
+/// event with no `Listening` and no `Exited` event in between. That
+/// `Listening` event got `RebuildClients` exactly when its port was not the
+/// last one.
+pub proof fn lemma_rs5_open_gates_follows_listening(
+    s: SupervisorModel,
+    events: Seq<HelperEvent>,
+    i: int,
+)
+    requires
+        !(s.phase is Listening),
+        0 <= i < events.len(),
+        spec_commands_at(s, events, i).contains(Command::OpenGates),
+    ensures
+        events[i] is Bootstrap,
+        events[i]->ready,
+        exists|j: int|
+            {
+                &&& 0 <= j < i
+                &&& (#[trigger] events[j]) is Listening
+                &&& forall|k: int|
+                    j < k < i ==> !((#[trigger] events[k]) is Listening) && !(events[k] is Exited)
+                &&& spec_commands_at(s, events, j).contains(Command::RebuildClients) <==> spec_run(
+                    s,
+                    events.take(j),
+                ).port != Some(events[j]->port)
+            },
+{
+    let before = events.take(i);
+    lemma_rs5_listening_phase_follows_a_listening_event(s, before);
+    let j = choose|j: int| #[trigger] listening_since(s, before, j);
+    assert(before.take(j) =~= events.take(j));
+    assert forall|k: int| j < k < i implies !((#[trigger] events[k]) is Listening) && !(
+    events[k] is Exited) by {
+        assert(before[k] == events[k]);
+    }
+    lemma_rs4_rebuild_exactly_for_a_new_port(spec_run(s, events.take(j)), events[j]);
+}
+
+/// RS-6. Determinism and totality: an event in a state has exactly one
+/// answer, and it keeps the state well formed. The history then holds fewer
+/// than [`EXIT_LIMIT`] exits and the answer at most three commands.
+pub proof fn lemma_rs6_step_is_bounded(s: SupervisorModel, ev: HelperEvent)
+    ensures
+        supervisor_ok(s) ==> supervisor_ok(spec_step(s, ev).0) && spec_step(s, ev).0.exits.len()
+            < EXIT_LIMIT,
+        spec_step(s, ev).1.len() <= 3,
+        forall|next: SupervisorModel, commands: Seq<Command>|
+            #![trigger restart_ok(s, ev, next, commands)]
+            restart_ok(s, ev, next, commands) <==> next == spec_step(s, ev).0 && commands
+                == spec_step(s, ev).1,
+        supervisor_ok(spec_started()),
+        spec_started().phase is Starting && spec_started().exits.len() == 0
+            && spec_started().restarts == 0 && spec_started().port is None
+            && spec_started().first_ready is None,
+{
+}
+
+/// RS-6. The exit history the supervisor keeps is bounded: after any run of
+/// events from a well-formed state, the started one included, the state is
+/// well formed and holds fewer than [`EXIT_LIMIT`] exits.
+pub proof fn lemma_rs6_history_stays_bounded(s: SupervisorModel, events: Seq<HelperEvent>)
+    requires
+        supervisor_ok(s),
+    ensures
+        supervisor_ok(spec_run(s, events)),
+        spec_run(s, events).exits.len() < EXIT_LIMIT,
+        spec_run(s, events).restarts <= BACKOFF_STEPS,
+    decreases events.len(),
+{
+    if events.len() > 0 {
+        lemma_rs6_history_stays_bounded(s, events.drop_last());
+    }
+}
+
+} // verus!

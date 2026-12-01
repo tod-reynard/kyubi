@@ -7,7 +7,8 @@
 //!
 //! The components so far: the workspace layout ([`layout`]), the settings
 //! resolver ([`settings`]), the appearance, data-root and keyboard decisions,
-//! the egress route ([`egress`]) and account policy ([`network`]), the
+//! the egress route and link actions ([`egress`]), account policy and the Tor
+//! helper's restart rule ([`network`]), the
 //! identifier parsers ([`ids`]), the log redactor ([`redact`]), the `auto`
 //! account marker colour ([`markers`]) and the navigator's selection moves
 //! ([`navigator`]). The `fmt` module
