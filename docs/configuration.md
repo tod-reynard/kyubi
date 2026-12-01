@@ -1382,7 +1382,7 @@ once it is read is decided in `kyubi-core`.
 | | JSONC | TOML | YAML |
 |---|---|---|---|
 | Reader: values and spans | jsonc-parser 0.34.0 `parse_to_ast`; nodes carry `range()` | toml_edit 0.25.21 `Document::parse`, which keeps spans | serde-saphyr 2.2.0, with `Spanned` values and `Budget` limits |
-| Lossless editor | jsonc-parser `cst` feature: `CstRootNode::parse`, `CstObject::{get, append, insert}`, `CstObjectProp::{set_value, remove}` | toml_edit `DocumentMut` | yaml-edit 0.3.6 to locate entries; kyubi writes the value text (D40) |
+| Lossless editor | jsonc-parser `cst` feature: `CstRootNode::parse`, `CstObject::{get, append, insert}`, `CstObjectProp::{set_value, remove}` | toml_edit `DocumentMut` | kyubi's own text editor, bounding values with yaml-edit 0.3.6's lexer and locating keys from the reader's spans; kyubi writes the value text (D40) |
 | Parse options | comments and trailing commas on; JSON5 extras off | TOML 1.1 | YAML 1.2 Core booleans; duplicate keys passed through (see [YAML specifics](#yaml-specifics)) |
 | Default style for new keys | flat dotted keys at the top level | tables (`[privacy]`) | nested mappings |
 | UI editing | editable | editable | editable; style of a replaced value not guaranteed (D40) |
@@ -1394,8 +1394,13 @@ its `YamlPath::{try_set_path, try_remove_path}` take a path string with
 `.` as the separator and return a `PathError`. Room IDs and event types
 contain dots, and the page does not document escaping. The YAML adapter
 therefore navigates one segment at a time through the document's mapping
-API rather than through path strings. The spike for Q8 read and used the
-mapping methods (`find_entry_by_key`, `get`, `set`, `remove`,
+API rather than through path strings. As built (M3, 2026-12-01), the
+adapter uses neither: it finds each key from the reader's spans and
+bounds each value with the tokens of yaml-edit's lossless lexer
+(`yaml_edit::lex`), because the reader's value spans leave out a flow
+collection's closing bracket and start a block sequence at varying
+places. The spike for Q8 read and used the mapping methods
+(`find_entry_by_key`, `get`, `set`, `remove`,
 `MappingEntry::set_value`); `set_value` is where the test failed
 ([research/yaml-lossless-editing.md](research/yaml-lossless-editing.md)).
 
@@ -1516,6 +1521,40 @@ another entry or a brace shares the lines. toml_edit 0.25.21 writes
 every line break as LF, even with no edit; the TOML adapter edits an LF
 copy of a CRLF file and restores CRLF after, and refuses a file that
 mixes the two (`MixedLineEndings`).
+
+**As built for YAML** (M3, 2026-12-01). The editor is
+`kyubi_settings::yaml::edit`, and its test is
+`yaml_edits_keep_meaning_and_comments` in
+`crates/kyubi-settings/tests/it/yaml_d40.rs`: 256 cases, one to four
+edits per case, over the same account sections as JSONC and TOML.
+Generated files mix nested and flat keys; block, compact (`-` at the
+key's column) and flow collections; plain, single- and double-quoted
+scalars, among them strings YAML would misread (`on`, `~`, `a: b`,
+`*a`); comments before keys, after values, on a container's key line and
+between sequence items; 2-, 3- and 4-space indentation, CRLF, a BOM and
+no final newline. Each edit must re-read to exactly the expected values,
+and every byte outside the edited entry's lines must survive, in order.
+The entry's lines are its key's line and every line indented deeper,
+found by indentation alone. Beyond D40, the test checks that a file
+which shows its indentation unit keeps it in every block mapping.
+
+- A Set writes an inline value as an inline value, keeping a scalar's
+  quoting where it can. A block sequence or mapping replaced by a
+  non-empty one of the same kind stays a block at the old indentation;
+  anything else goes after the colon, before a comment on the key's
+  line. A plain scalar is written only when it is a letter followed by
+  letters, digits, `_` and `-` and is no word YAML reads as a boolean or
+  null; everything else is double-quoted.
+- A Remove deletes the entry's lines and those of each container it
+  empties that holds no comment, as in JSONC and TOML. A container that
+  stays and would hold nothing gets `{}` after its colon, since
+  `key: # comment` reads as null.
+- A new key is written as nested block mappings in the file's
+  indentation unit (the smallest step the file shows, else two spaces),
+  or in flow style inside a flow mapping.
+- Refused: a path through an anchor, an alias or a merge key, a mapping
+  on the path that holds a merge key, a file with further documents, and
+  keys after `-` or `? `.
 
 ## Watching files
 

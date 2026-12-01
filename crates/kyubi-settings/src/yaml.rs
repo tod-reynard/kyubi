@@ -1,12 +1,18 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The YAML reader: serde-saphyr, with spans and its default budget
+//! The YAML adapter: serde-saphyr, with spans and its default budget, as the
+//! reader, and kyubi's own editor under D40's weaker guarantee
 //! ([configuration.md, Format adapters](../../../docs/configuration.md#format-adapters)).
 //!
-//! YAML is read-only in the UI. yaml-edit 0.3.6 failed the lossless property
-//! test, so there is no YAML editor and no YAML write is ever offered
-//! ([Q8](../../../docs/open-questions.md#settled-by-a-test-or-prototype), D9).
+//! yaml-edit 0.3.6 re-indents the values it writes, so it failed the full
+//! lossless property test
+//! ([Q8](../../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+//! The editor ([`edit`]) writes each value's text itself and uses
+//! yaml-edit's lexer only to bound values and to find anchors, aliases and
+//! merge keys. An edit keeps the file's meaning and every byte outside the
+//! edited entry, comments included; a replaced value may not keep the
+//! file's style.
 //!
 //! The reader takes YAML 1.2 Core booleans only, so bare `on`, `off`, `yes`
 //! and `no` are strings, and forwards duplicate keys so they can be
@@ -22,6 +28,10 @@ use serde_saphyr::{DuplicateKeyPolicy, Spanned};
 use crate::edit::split_bom;
 use crate::jsonc::SyntaxError;
 use crate::tree::{Entry, Node, NodeValue};
+
+mod editor;
+
+pub use editor::edit;
 
 /// A parsed YAML value before spans are attached.
 enum Raw {

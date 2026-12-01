@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! YAML: the reader's fixed cases, and yaml-edit's observed output on the
-//! inputs that decided Q8. YAML is read-only in the UI because yaml-edit
-//! 0.3.6 does not keep a file's formatting when it replaces a value. The
-//! `yaml_edit_*` tests pin what it does; if a new yaml-edit makes one fail,
-//! run the Q8 property test again
+//! inputs that decided Q8. yaml-edit 0.3.6 does not keep a file's
+//! formatting when it replaces a value, so kyubi's YAML editor writes values
+//! itself (D40; its tests are in `yaml_d40`). The `yaml_edit_*` tests pin
+//! what the library does, for the record of Q8
 //! ([research/yaml-lossless-editing.md](../../../../docs/research/yaml-lossless-editing.md)).
 
 use std::str::FromStr;

@@ -57,6 +57,13 @@ pub enum EditError {
     /// The format cannot write this value.
     #[error("the value cannot be written in this format")]
     Unwritable,
+    /// The YAML file holds more than one document; only the first is read.
+    #[error("the file holds more than one YAML document; edit it by hand")]
+    FurtherDocuments,
+    /// The setting is written in a shape the editor does not handle, such as
+    /// a YAML complex key or a key after `- `.
+    #[error("the setting is written in a form the editor does not handle; edit it by hand")]
+    Unsupported,
     /// The file mixes CRLF and LF line endings, which the editor cannot keep.
     #[error("the file mixes line endings; edit it by hand")]
     MixedLineEndings,

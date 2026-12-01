@@ -49,7 +49,8 @@ pub enum FileFormat {
     Jsonc,
     /// `.toml`.
     Toml,
-    /// `.yaml` or `.yml`; read-only in the UI (Q8).
+    /// `.yaml` or `.yml`. Edits keep meaning and comments, not always style
+    /// (D40).
     Yaml,
 }
 
