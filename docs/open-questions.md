@@ -152,7 +152,8 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q30. Pluggable transports.** Which transport binaries
   (lyrebird/obfs4, snowflake) could kyubi bundle per platform, under
   which licences? The first release ships none and asks for paths.
-  [privacy-and-security.md]
+  [privacy-and-security.md] *Answered by the user, 2026-12-01:* none;
+  users supply paths. Recorded as D41.
 - **Q31. The space order behind the primary-parent tie-break.** Kyubi's
   own local order per account, or a synced ordering such as MSC3230 (not
   yet checked)? [configuration.md] *Answered by the user, 2026-12-01:*
@@ -220,9 +221,13 @@ document in brackets at the end of an entry is the one that raised it.
   Recall snapshots the screen. Should `privacy.screen_capture.exclude`
   default to on for Windows, given that it also hides kyubi from
   deliberate screen sharing? [privacy-and-security.md]
+  *Answered by the user, 2026-12-01:* on by default on Windows, with a
+  notice. Recorded as D42.
 - **Q104. IPv4-only binding behind IPv4-only VPNs.** Should `direct`
   clients bind to IPv4 when the user says their VPN tunnels only IPv4,
   so IPv6 traffic cannot bypass it? [privacy-and-security.md]
+  *Answered by the user, 2026-12-01:* yes, as an opt-in setting, off by
+  default. Recorded as D43.
 - **Q105. Post-quantum key exchange.**
   *Answered by the user, 2026-11-29:* no. Kyubi keeps exactly the TLS
   behaviour of matrix-sdk's default feature set (D23).

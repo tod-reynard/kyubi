@@ -1379,3 +1379,65 @@ Reason: the owner judged that formatting differences inside the edited
 value matter less than being able to edit settings in the format they
 chose. The file's meaning and its comments, the parts that would hurt to
 lose, stay guaranteed.
+
+### D41. Kyubi bundles no pluggable transports (accepted)
+
+The owner chose it on 2026-12-01 (Q30). The first release ships no Tor
+pluggable transport binary (lyrebird/obfs4, snowflake). A user who needs
+one installs it and names its path in `network.tor.transports`, and a
+blocked bootstrap links to that setting
+([privacy-and-security.md](privacy-and-security.md#tor)).
+
+Reason: bundling means building, verifying and updating third-party Go
+binaries for every platform. That can be revisited once there is a
+release process to carry it.
+
+### D42. On Windows, kyubi's window is hidden from screen capture by default (accepted)
+
+The owner chose it on 2026-12-01 (Q103).
+`privacy.screen_capture.exclude` defaults to `true` on Windows, and
+stays `false` elsewhere, where the built-in `private` profile still sets
+it. The window is excluded with
+`SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`, which keeps it out
+of Windows Recall snapshots and also blanks it in screen shares and
+screenshots the user makes on purpose. The first time that may happen,
+kyubi shows a notice saying why and how to turn the setting off. Kyubi's
+own automation screenshots render offscreen and are unaffected (D25).
+
+Reason: Recall and other capture tools silently record message content,
+and a privacy-first client should not leave that on by default.
+
+### D43. An opt-in IPv4-only setting for direct accounts (accepted)
+
+The owner chose it on 2026-12-01 (Q104). A setting, off by default,
+makes `direct` clients connect over IPv4 only, for users whose VPN
+tunnels only IPv4. It is an input of the core's egress decision, so the
+permit says which address family a `direct` client may use and
+`kyubi-net` binds accordingly. `tor`, `tor-external` and `proxy` clients
+are unaffected: they only ever connect to their configured endpoint.
+
+Reason: with an IPv4-only VPN, a `direct` account would otherwise leave
+over IPv6 from the real address, outside the VPN.
+
+### D44. Tor in the end-to-end harness: a private network, and an opt-in live tier (accepted)
+
+The owner chose it on 2026-12-01 when M4 needed an account to log in
+through the real `kyubi-tor` helper. A Tor exit cannot reach a test
+server on loopback, so:
+
+- `just e2e` runs a private Tor network made with chutney inside the
+  `kyubi-harness` WSL distribution (Linux CI runs it natively). The
+  helper's arti is pointed at that network's authorities, and it reaches
+  the throwaway homeserver as an onion service or through the private
+  network's exit. Nothing touches the public Tor network.
+- `just e2e --tier tor-live` is opt-in. Its helper bootstraps on the
+  public Tor network, and the test homeserver is reached as an onion
+  service. It runs only when someone invokes it. The owner allowed one
+  run during M4 to settle Q14 and Q35.
+
+The leak harness keeps the fake helper and fake SOCKS recorder of
+testing-and-automation.md, and never starts the real helper.
+
+Reason: the private network tests the real helper offline and
+repeatably. The live tier gives real evidence when needed, without
+connecting the machine to Tor on every run.

@@ -899,11 +899,11 @@ subset is small enough to prove.
   `BridgesConfig`, which needs the `bridge-client` feature. The settings
   UI states that bridge lines are stored in a plain-text settings file.
 - Pluggable transports need `pt-client`. arti does not ship transport
-  binaries such as lyrebird (obfs4) or snowflake. The first release does
-  not bundle them either (**proposed**). The user supplies paths in
+  binaries such as lyrebird (obfs4) or snowflake, and kyubi bundles none
+  either ([D41](architecture.md#decision-records), from
+  [Q30](open-questions.md#for-the-user)). The user supplies paths in
   `network.tor.transports` (application scope, a map from transport name
-  to executable path, default empty). Which binaries could be bundled,
-  under which licences, is [Q30](open-questions.md#for-the-user).
+  to executable path, default empty).
 - A `blocked()` bootstrap status links to these settings.
 
 ### Login without leaving Tor
@@ -1112,8 +1112,9 @@ would say:
   record says that their media leaves outside the proxy;
 - IPv6 on `direct` accounts follows the OS's routing
   ([Real-address leaks behind a VPN or Tor](#real-address-leaks-behind-a-vpn-or-tor)),
-  so whether the module binds to IPv4 behind an IPv4-only VPN follows
-  [Q104](open-questions.md#for-the-user).
+  so the module binds to IPv4 when the opt-in IPv4-only setting is on
+  ([D43](architecture.md#decision-records), from
+  [Q104](open-questions.md#for-the-user)).
 
 **By network policy.**
 
@@ -1622,7 +1623,7 @@ kyubi does about it (**proposed** unless marked):
 | WebRTC ICE candidates: host candidates carry LAN and global IPv6 addresses, server-reflexive candidates the public address a STUN server saw | No calls on Tor accounts (decided by D6 and D16; mechanisms proposed). Any calls module uses relay-only ICE over TURN-TLS or TCP ([Calls](#calls)). libwebrtc, as LiveKit ships it, does no mDNS obfuscation of host candidates (`GetMdnsResponder()` returns null) |
 | UDP of any kind under a Tor policy | Refused by the egress decision (D16). `kyubi-socks` rejects `UDP ASSOCIATE`. A test fails if any UDP socket opens under a Tor policy |
 | DNS sent to the local resolver | kyubi's own names resolve at the proxy (`socks5h`, [DNS](#dns)). The OS's own lookups are outside kyubi |
-| IPv6 outside an IPv4-only VPN | Under `tor`, `tor-external` and `proxy`, kyubi connects only to the configured endpoint. A `direct` account follows the OS's routing, so its connections can leave over IPv6 from the real address. kyubi does not bind `direct` clients to IPv4 in the first release; whether to do so behind an IPv4-only VPN is [Q104](open-questions.md#for-the-user) |
+| IPv6 outside an IPv4-only VPN | Under `tor`, `tor-external` and `proxy`, kyubi connects only to the configured endpoint. A `direct` account follows the OS's routing, so its connections can leave over IPv6 from the real address, unless the opt-in IPv4-only setting is on: then the egress permit restricts `direct` clients to IPv4 ([D43](architecture.md#decision-records), from [Q104](open-questions.md#for-the-user)) |
 | Split tunnelling and per-application VPN exclusions | Not preventable from inside kyubi. The documentation says that `direct` means whatever route the OS picks |
 | Fetches delegated to the OS: certificate revocation, the browser, `ShellExecute` of a link, notification images, webviews | Never delegated without a decision: local roots for Tor and proxy accounts (Q76), copy-only links on Tor accounts, no notification images, no webview |
 | OS connectivity checks, time sync, updates | Not preventable; out of scope |
@@ -2633,21 +2634,21 @@ own identifier parsers, and text outside the spans is unchanged.
 
 ### Screen capture
 
-`privacy.screen_capture.exclude` (profile scope, default `false`; a
-built-in "private" profile sets it to `true`; **proposed**). The setting
-is best effort, and the UI says so. On Windows it also keeps kyubi's
-window out of Recall snapshots, which honour `WDA_EXCLUDEFROMCAPTURE`,
-and it hides the window from screen sharing, which the setting's
-description must say
+`privacy.screen_capture.exclude` (profile scope; default `true` on
+Windows and `false` elsewhere, where the built-in "private" profile sets
+it to `true`; [D42](architecture.md#decision-records)). The setting is
+best effort, and the UI says so. On Windows it also keeps kyubi's window
+out of Recall snapshots, which honour `WDA_EXCLUDEFROMCAPTURE`, and it
+hides the window from screen sharing, which the setting's description
+must say
 ([research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#12-os-side-channels)).
-With the default of `false`, kyubi appears in Recall snapshots. The
-research record recommends `true` on Windows
-([research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#12-os-side-channels)).
-The cost is that kyubi's window is then blank in every screen share and
-screenshot, including ones the user makes on purpose. Whether to default
-to `true` on Windows, with a notice the first time a share shows it
-blank, is [Q103](open-questions.md#for-the-user); until it is answered
-the default stays `false`.
+The research record recommends `true` on Windows
+([research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#12-os-side-channels)),
+and D42 makes it the default there
+([Q103](open-questions.md#for-the-user), 2026-12-01). The cost is that
+kyubi's window is blank in every screen share and screenshot, including
+ones the user makes on purpose, so the first time that may happen kyubi
+shows a notice saying why and how to turn it off.
 
 | Platform | Mechanism | Limit |
 |---|---|---|

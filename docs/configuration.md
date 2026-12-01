@@ -1044,7 +1044,7 @@ security-ordered, with the safe end first.
 | `network.require_tor` | **`false`**, `true` | application | tighten-only | ordered `true` ⊑ `false`; the "Tor for all" switch. A [derived policy value](#derived-policy-values) pins `true` on Tails and Whonix |
 | `network.default_policy` | **`direct`**, `tor`, `tor-external`, `proxy` | application | replace | preselected at onboarding, except on Tails and Whonix, where onboarding preselects `tor-external` |
 | `network.tor.bridges` | list of bridge lines, default empty | application | replace | restricted |
-| `network.tor.transports` | map: transport name to executable path, default empty | application | replace | restricted; bundling is [Q30](open-questions.md#for-the-user) |
+| `network.tor.transports` | map: transport name to executable path, default empty | application | replace | restricted; kyubi bundles none ([D41](architecture.md#decision-records)) |
 | `network.tor.detect_environment` | **`true`**, `false` | application | replace | Tails and Whonix detection |
 | `network.tor.dormant_when_idle` | **`true`**, `false` | application | replace | |
 | `privacy.device_name` | device display name the user types, default none | account | replace | [D23](architecture.md#decision-records): with no value, kyubi sends no `initial_device_display_name` at password or SSO login, gives dehydrated devices no name, and clears a name an OAuth authorization server derived where the server allows it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A typed name is set only after the spec's warning that device names are public; the verified generator offers a neutral name for users who want one. No default names kyubi |
@@ -1067,7 +1067,8 @@ security-ordered, with the safe end first.
 | `privacy.identity_server.url` | URL, default none | account | replace | |
 | `privacy.at_rest.key_storage` | **`keyring`**, `passphrase` | application | replace | `keyring` falls back to a passphrase where no keyring exists (D14) |
 | `log.filter` | `EnvFilter` directives; default `info` for kyubi's crates and `warn` for `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*` | application | replace | [D34](architecture.md#decision-records): the level filter. `kyubi --log-filter` overrides it for one run in every build, and `RUST_LOG` overrides it in development builds only. No filter disables the redactor |
-| `privacy.screen_capture.exclude` | **`false`**, `true` | profile | replace | `true` in the built-in `private` profile |
+| `privacy.screen_capture.exclude` | `false`, `true`; **`true`** on Windows, **`false`** elsewhere ([D42](architecture.md#decision-records)) | profile | replace | `true` in the built-in `private` profile; on Windows a first-time notice explains a blank share |
+| `network.direct.ipv4_only` | **`false`**, `true` | application | replace | [D43](architecture.md#decision-records): `direct` clients connect over IPv4 only, for an IPv4-only VPN; an input of the egress decision |
 | `privacy.clipboard.mark_messages` | **`false`**, `true` | room | replace | ordered `true` ⊑ `false`; secrets are always marked |
 | `privacy.clipboard.secret_clear_secs` | seconds, bounded, default 45 | application | replace | |
 | `notifications.enabled` | **`true`**, `false` | room | replace | session allowed; effect account |

@@ -92,7 +92,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-8 | A notification is shown only when the resolved settings allow it, and reveals no more than they allow |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-8 | Every delay stays within its bounds, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
-| 13 | Network decisions | `kyubi-core::egress` (the route and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-14, LA-1 to LA-7, NP-1 to NP-7, RS-1 to RS-6 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper restarts by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
+| 13 | Network decisions | `kyubi-core::egress` (the route and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-15, LA-1 to LA-7, NP-1 to NP-7, RS-1 to RS-6 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper restarts by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
 | 14 | Room list | `kyubi-core::room_list` | RL-1 to RL-9 | The merged order, the account filter and the folding of shared rooms show every matching context exactly once, and open through an account joined to the room; a panel's own account filter overrides a linked one |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
@@ -3374,6 +3374,13 @@ the client, not each connection the client then opens.
   request is allowed only for a `ThirdParty` destination; with EG-3 and
   EG-11, only one whose setting is on, after a user action, and never a
   homeserver.
+- EG-15. IPv4 only (2026-12-01,
+  [D43](architecture.md#decision-records)). `EgressSettings` gains
+  `ipv4_only`, the resolved `network.direct.ipv4_only`. A permit records
+  an address family: under `direct` with `ipv4_only` true it is `Ipv4`,
+  and `kyubi-net` binds the client to IPv4. In every other case it is
+  `Any`, since `tor`, `tor-external` and `proxy` connect only to their
+  configured endpoint. The family changes no allow or deny answer.
 
 #### Link actions
 
