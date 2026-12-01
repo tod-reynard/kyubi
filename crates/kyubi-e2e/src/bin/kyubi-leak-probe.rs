@@ -354,7 +354,7 @@ async fn shapes(
         format!("http://[::1]:{port}/ipv6"),
         "http://abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuv.onion/".to_owned(),
         "https://hs.test:8448/_matrix/client/versions".to_owned(),
-        "http://hs.test/_leak/redirect".to_owned(),
+        "http://redirect.test/".to_owned(),
     ];
     for url in urls {
         let _ignored = client.get(url).timeout(Duration::from_secs(5)).send().await;
