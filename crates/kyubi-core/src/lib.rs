@@ -5,10 +5,11 @@
 //! [verification.md](../../docs/verification.md) (D15, D18). It depends on
 //! `vstd` alone and does no I/O.
 //!
-//! The components so far: the workspace layout ([`layout`]), the appearance,
-//! data-root and keyboard decisions, the egress route ([`egress`]) and
-//! account policy ([`network`]), the identifier parsers ([`ids`]) and the log
-//! redactor ([`redact`]). The `fmt` module
+//! The components so far: the workspace layout ([`layout`]), the settings
+//! resolver ([`settings`]), the appearance, data-root and keyboard decisions,
+//! the egress route ([`egress`]) and account policy ([`network`]), the
+//! identifier parsers ([`ids`]) and the log redactor ([`redact`]). The `fmt`
+//! module
 //! holds the `Debug` and `Display` impls of the core's types, outside
 //! `verus!` (D30).
 #![forbid(unsafe_code)]
@@ -18,6 +19,7 @@ use vstd::prelude::*;
 
 mod fmt;
 pub mod layout;
+pub mod settings;
 
 verus! {
 

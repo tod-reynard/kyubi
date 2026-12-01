@@ -1,0 +1,523 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The profile chain and the profile pick
+//! ([configuration.md](../../../../docs/configuration.md), *Profiles*; SR-16).
+//!
+//! `kyubi-settings` reads each profile file's `extends` name and passes the
+//! names as [`ProfileDecl`]s. [`profile_chain`] computes the chain, with its
+//! cut. The binary and `kyubi-ui` say which of the four inputs of the pick
+//! are present, and [`pick_profile`] names the one that decides.
+use super::seqs::str_eq;
+use vstd::prelude::*;
+
+verus! {
+
+/// The model of a [`ProfileDecl`].
+pub ghost struct ProfileModel {
+    /// The profile's name.
+    pub name: Seq<char>,
+    /// The name its `extends` key gives.
+    pub extends: Option<Seq<char>>,
+}
+
+/// The models of a list of declarations.
+pub open spec fn profiles_model(profiles: Seq<ProfileDecl>) -> Seq<ProfileModel> {
+    Seq::new(profiles.len(), |i: int| profiles[i]@)
+}
+
+/// The models of a list of names.
+pub open spec fn names_model(names: Seq<String>) -> Seq<Seq<char>> {
+    Seq::new(names.len(), |i: int| names[i]@)
+}
+
+/// The position of the first declaration of `name`, or the number of
+/// declarations when there is none.
+pub open spec fn decl_index(profiles: Seq<ProfileModel>, name: Seq<char>) -> int
+    decreases profiles.len(),
+{
+    if profiles.len() == 0 {
+        0
+    } else if profiles[0].name == name {
+        0
+    } else {
+        1 + decl_index(profiles.drop_first(), name)
+    }
+}
+
+/// Whether a profile of that name is declared.
+pub open spec fn declared(profiles: Seq<ProfileModel>, name: Seq<char>) -> bool {
+    decl_index(profiles, name) < profiles.len()
+}
+
+/// The base a profile names with `extends`, read from its first declaration.
+pub open spec fn base_of(profiles: Seq<ProfileModel>, name: Seq<char>) -> Option<Seq<char>> {
+    if declared(profiles, name) {
+        profiles[decl_index(profiles, name)].extends
+    } else {
+        None
+    }
+}
+
+/// SR-16. The climb from a profile to its bases. `up` is the chain so far,
+/// from the active profile upward. The climb stops when the last profile
+/// names no base, and just before a base that is already in the chain, that
+/// is not declared, or that would be the ninth profile.
+pub open spec fn climb(profiles: Seq<ProfileModel>, up: Seq<Seq<char>>) -> Seq<Seq<char>>
+    decreases 8 - up.len(),
+{
+    if up.len() == 0 || up.len() >= 8 {
+        up
+    } else {
+        match base_of(profiles, up.last()) {
+            None => up,
+            Some(base) => if up.contains(base) || !declared(profiles, base) {
+                up
+            } else {
+                climb(profiles, up.push(base))
+            },
+        }
+    }
+}
+
+/// A sequence in reverse order.
+pub open spec fn reversed(s: Seq<Seq<char>>) -> Seq<Seq<char>> {
+    Seq::new(s.len(), |i: int| s[s.len() - 1 - i])
+}
+
+/// SR-16. The profile chain of the active profile, from its root to the
+/// active profile.
+pub open spec fn spec_profile_chain(profiles: Seq<ProfileModel>, active: Seq<char>) -> Seq<
+    Seq<char>,
+> {
+    reversed(climb(profiles, seq![active]))
+}
+
+/// SR-16. The source of a window's profile: the first present of the
+/// command-line name, for the first window only; the name saved with the
+/// window; the setting `window.default_profile`; and then `default`.
+pub open spec fn spec_pick_profile(
+    first_window: bool,
+    command_line: bool,
+    saved: bool,
+    default_setting: bool,
+) -> ProfilePick {
+    if first_window && command_line {
+        ProfilePick::CommandLine
+    } else if saved {
+        ProfilePick::Saved
+    } else if default_setting {
+        ProfilePick::DefaultSetting
+    } else {
+        ProfilePick::BuiltIn
+    }
+}
+
+/// The name of the profile that always exists.
+pub const DEFAULT_PROFILE: &str = "default";
+
+/// One profile, as `kyubi-settings` read it: its name and the base its file
+/// names with the reserved key `extends`.
+pub struct ProfileDecl {
+    /// The profile's name.
+    pub name: String,
+    /// The value of its `extends` key.
+    pub extends: Option<String>,
+}
+
+impl View for ProfileDecl {
+    type V = ProfileModel;
+
+    open spec fn view(&self) -> ProfileModel {
+        ProfileModel {
+            name: self.name@,
+            extends: match self.extends {
+                Some(base) => Some(base@),
+                None => None,
+            },
+        }
+    }
+}
+
+/// Which of its four inputs gives a window its profile.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ProfilePick {
+    /// `kyubi --profile <name>`, for the first window.
+    CommandLine,
+    /// The profile saved with the window's layout.
+    Saved,
+    /// The application setting `window.default_profile`.
+    DefaultSetting,
+    /// The profile named [`DEFAULT_PROFILE`].
+    BuiltIn,
+}
+
+/// What `decl_index` returns: the first declaration of the name.
+proof fn lemma_decl_index(profiles: Seq<ProfileModel>, name: Seq<char>)
+    ensures
+        0 <= decl_index(profiles, name) <= profiles.len(),
+        decl_index(profiles, name) < profiles.len() ==> profiles[decl_index(profiles, name)].name
+            == name,
+        forall|m: int|
+            0 <= m < decl_index(profiles, name) ==> (#[trigger] profiles[m]).name != name,
+    decreases profiles.len(),
+{
+    if profiles.len() > 0 && profiles[0].name != name {
+        let rest = profiles.drop_first();
+        lemma_decl_index(rest, name);
+        assert forall|m: int| 0 <= m < decl_index(profiles, name) implies (
+        #[trigger] profiles[m]).name != name by {
+            if m > 0 {
+                assert(rest[m - 1] == profiles[m]);
+            }
+        }
+    }
+}
+
+/// `decl_index` is `at` when `at` is the first declaration of the name.
+proof fn lemma_decl_index_is(profiles: Seq<ProfileModel>, name: Seq<char>, at: int)
+    requires
+        0 <= at <= profiles.len(),
+        at < profiles.len() ==> profiles[at].name == name,
+        forall|m: int| 0 <= m < at ==> (#[trigger] profiles[m]).name != name,
+    ensures
+        decl_index(profiles, name) == at,
+{
+    lemma_decl_index(profiles, name);
+    let found = decl_index(profiles, name);
+    if found < at {
+        assert(profiles[found].name == name);
+    } else if found > at {
+        assert(profiles[at].name == name);
+    }
+}
+
+/// The first declaration of `name`.
+fn find_decl(profiles: &[ProfileDecl], name: &str) -> (at: Option<usize>)
+    ensures
+        match at {
+            Some(j) => j < profiles@.len() && decl_index(profiles_model(profiles@), name@) == j,
+            None => decl_index(profiles_model(profiles@), name@) == profiles@.len(),
+        },
+{
+    let ghost model = profiles_model(profiles@);
+    let mut i: usize = 0;
+    while i < profiles.len()
+        invariant
+            i <= profiles@.len(),
+            model == profiles_model(profiles@),
+            forall|m: int| 0 <= m < i ==> (#[trigger] model[m]).name != name@,
+        decreases profiles@.len() - i,
+    {
+        if str_eq(profiles[i].name.as_str(), name) {
+            proof {
+                assert(model[i as int].name == name@);
+                lemma_decl_index_is(model, name@, i as int);
+            }
+            return Some(i);
+        }
+        proof {
+            assert(model[i as int].name != name@);
+        }
+        i += 1;
+    }
+    proof {
+        lemma_decl_index_is(model, name@, profiles@.len() as int);
+    }
+    None
+}
+
+/// Whether a list of names holds `name`.
+fn names_contain(names: &Vec<String>, name: &str) -> (found: bool)
+    ensures
+        found == names_model(names@).contains(name@),
+{
+    let mut i: usize = 0;
+    while i < names.len()
+        invariant
+            i <= names@.len(),
+            forall|m: int| 0 <= m < i ==> #[trigger] names_model(names@)[m] != name@,
+        decreases names@.len() - i,
+    {
+        if str_eq(names.as_slice()[i].as_str(), name) {
+            proof {
+                assert(names_model(names@)[i as int] == name@);
+            }
+            return true;
+        }
+        proof {
+            assert(names_model(names@)[i as int] != name@);
+        }
+        i += 1;
+    }
+    false
+}
+
+/// SR-16. Computes the profile chain of the active profile from each
+/// profile's `extends` name. The chain runs from its root to the active
+/// profile, which is its last entry. It repeats no profile, has at most 8
+/// entries, and stops just before the first repeated, missing or ninth
+/// profile, so the active profile still applies with the part of its chain
+/// that is valid. A profile declared twice is read from its first
+/// declaration.
+pub fn profile_chain(profiles: &[ProfileDecl], active: &str) -> (chain: Vec<String>)
+    ensures
+        names_model(chain@) == spec_profile_chain(profiles_model(profiles@), active@),
+{
+    let ghost model = profiles_model(profiles@);
+    let ghost target = climb(model, seq![active@]);
+    let mut up: Vec<String> = Vec::new();
+    up.push(active.to_owned());
+    let mut done = false;
+    proof {
+        assert(names_model(up@) =~= seq![active@]);
+    }
+    while !done && up.len() < 8
+        invariant
+            model == profiles_model(profiles@),
+            1 <= up@.len() <= 8,
+            target == climb(model, names_model(up@)),
+            done ==> climb(model, names_model(up@)) == names_model(up@),
+        decreases
+                8 - up@.len() + if done {
+                    0int
+                } else {
+                    1int
+                },
+    {
+        let ghost names = names_model(up@);
+        let last = up.as_slice()[up.len() - 1].as_str();
+        proof {
+            assert(names.last() == last@);
+        }
+        match find_decl(profiles, last) {
+            None => {
+                done = true;
+            },
+            Some(at) => {
+                proof {
+                    assert(model[at as int] == profiles@[at as int]@);
+                }
+                match &profiles[at].extends {
+                    None => {
+                        done = true;
+                    },
+                    Some(base) => {
+                        if names_contain(&up, base.as_str()) || find_decl(
+                            profiles,
+                            base.as_str(),
+                        ).is_none() {
+                            done = true;
+                        } else {
+                            up.push(base.clone());
+                            proof {
+                                assert(names_model(up@) =~= names.push(base@));
+                            }
+                        }
+                    },
+                }
+            },
+        }
+    }
+    let mut chain: Vec<String> = Vec::new();
+    let n = up.len();
+    let mut i: usize = 0;
+    while i < n
+        invariant
+            i <= n,
+            n == up@.len(),
+            chain@.len() == i,
+            forall|k: int| 0 <= k < i ==> (#[trigger] chain@[k])@ == up@[n - 1 - k]@,
+        decreases n - i,
+    {
+        chain.push(up.as_slice()[n - 1 - i].clone());
+        i += 1;
+    }
+    proof {
+        assert(names_model(chain@) =~= reversed(names_model(up@)));
+    }
+    chain
+}
+
+/// SR-16. Picks the source of a window's profile from which of its four
+/// inputs are present: the command-line name, which counts for the first
+/// window only; the name saved with the window; the setting
+/// `window.default_profile`; and otherwise the profile named `default`.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "each flag says whether one input of the pick is present"
+)]
+pub fn pick_profile(
+    first_window: bool,
+    command_line: bool,
+    saved: bool,
+    default_setting: bool,
+) -> (pick: ProfilePick)
+    ensures
+        pick == spec_pick_profile(first_window, command_line, saved, default_setting),
+        pick is CommandLine <==> first_window && command_line,
+        pick is Saved <==> !(first_window && command_line) && saved,
+        pick is DefaultSetting <==> !(first_window && command_line) && !saved && default_setting,
+        pick is BuiltIn <==> !(first_window && command_line) && !saved && !default_setting,
+{
+    if first_window && command_line {
+        ProfilePick::CommandLine
+    } else if saved {
+        ProfilePick::Saved
+    } else if default_setting {
+        ProfilePick::DefaultSetting
+    } else {
+        ProfilePick::BuiltIn
+    }
+}
+
+/// Whether each profile of a climb, but the last, names the next as its
+/// base.
+spec fn linked(profiles: Seq<ProfileModel>, up: Seq<Seq<char>>) -> bool {
+    forall|i: int|
+        0 <= i && i + 1 < up.len() ==> base_of(profiles, #[trigger] up[i]) == Some(up[i + 1])
+}
+
+/// What the climb gives.
+proof fn lemma_climb(profiles: Seq<ProfileModel>, up: Seq<Seq<char>>)
+    requires
+        1 <= up.len() <= 8,
+        up.no_duplicates(),
+        linked(profiles, up),
+    ensures
+        ({
+            let r = climb(profiles, up);
+            &&& up.len() <= r.len() <= 8
+            &&& r[0] == up[0]
+            &&& r.no_duplicates()
+            &&& linked(profiles, r)
+            &&& r.len() == 8 || match base_of(profiles, r.last()) {
+                None => true,
+                Some(base) => r.contains(base) || !declared(profiles, base),
+            }
+        }),
+    decreases 8 - up.len(),
+{
+    if up.len() < 8 {
+        match base_of(profiles, up.last()) {
+            None => {},
+            Some(base) => {
+                if !up.contains(base) && declared(profiles, base) {
+                    let next = up.push(base);
+                    assert forall|i: int, j: int|
+                        0 <= i < next.len() && 0 <= j < next.len() && i != j implies next[i]
+                        != next[j] by {
+                        if i < up.len() && j < up.len() {
+                        } else if i < up.len() {
+                            assert(up.contains(up[i]));
+                        } else {
+                            assert(up.contains(up[j]));
+                        }
+                    }
+                    assert forall|i: int| 0 <= i && i + 1 < next.len() implies base_of(
+                        profiles,
+                        #[trigger] next[i],
+                    ) == Some(next[i + 1]) by {
+                        if i + 1 < up.len() {
+                            assert(next[i] == up[i]);
+                        }
+                    }
+                    lemma_climb(profiles, next);
+                    assert(next[0] == up[0]);
+                }
+            },
+        }
+    }
+}
+
+/// SR-16. The profile chain ends at the active profile, repeats no profile,
+/// has at most 8 entries, each profile after the root is the one that names
+/// the profile before it as its base, and the chain stops just before the
+/// first repeated, missing or ninth profile: its root names no base, or a
+/// base already in the chain, or one that is not declared, or the chain has
+/// 8 entries.
+pub proof fn lemma_sr16_profile_chain(profiles: Seq<ProfileModel>, active: Seq<char>)
+    ensures
+        ({
+            let chain = spec_profile_chain(profiles, active);
+            &&& 1 <= chain.len() <= 8
+            &&& chain.last() == active
+            &&& chain.no_duplicates()
+            &&& forall|i: int|
+                0 <= i && i + 1 < chain.len() ==> base_of(profiles, #[trigger] chain[i + 1])
+                    == Some(chain[i])
+            &&& chain.len() == 8 || match base_of(profiles, chain[0]) {
+                None => true,
+                Some(base) => chain.contains(base) || !declared(profiles, base),
+            }
+        }),
+{
+    let start = seq![active];
+    let up = climb(profiles, start);
+    let chain = spec_profile_chain(profiles, active);
+    lemma_climb(profiles, start);
+    let n = up.len() as int;
+    assert(chain.last() == up[0]);
+    assert(chain[0] == up.last());
+    assert forall|i: int, j: int|
+        0 <= i < chain.len() && 0 <= j < chain.len() && i != j implies chain[i] != chain[j] by {
+        assert(chain[i] == up[n - 1 - i]);
+        assert(chain[j] == up[n - 1 - j]);
+    }
+    assert forall|i: int| 0 <= i && i + 1 < chain.len() implies base_of(
+        profiles,
+        #[trigger] chain[i + 1],
+    ) == Some(chain[i]) by {
+        assert(chain[i + 1] == up[n - 2 - i]);
+        assert(chain[i] == up[n - 2 - i + 1]);
+    }
+    match base_of(profiles, up.last()) {
+        None => {},
+        Some(base) => {
+            if up.contains(base) {
+                let k = choose|k: int| 0 <= k < up.len() && up[k] == base;
+                assert(chain[n - 1 - k] == base);
+            }
+        },
+    }
+}
+
+/// SR-16. The pick takes the first present input: the command line, for the
+/// first window only, then the saved profile, then the setting, then
+/// `default`. A later window ignores the command line.
+pub proof fn lemma_sr16_pick_takes_the_first_present(
+    first_window: bool,
+    command_line: bool,
+    saved: bool,
+    default_setting: bool,
+)
+    ensures
+        first_window && command_line ==> spec_pick_profile(
+            first_window,
+            command_line,
+            saved,
+            default_setting,
+        ) is CommandLine,
+        !first_window ==> spec_pick_profile(first_window, command_line, saved, default_setting)
+            == spec_pick_profile(first_window, false, saved, default_setting),
+        !(first_window && command_line) && saved ==> spec_pick_profile(
+            first_window,
+            command_line,
+            saved,
+            default_setting,
+        ) is Saved,
+        !(first_window && command_line) && !saved && default_setting ==> spec_pick_profile(
+            first_window,
+            command_line,
+            saved,
+            default_setting,
+        ) is DefaultSetting,
+        !(first_window && command_line) && !saved && !default_setting ==> spec_pick_profile(
+            first_window,
+            command_line,
+            saved,
+            default_setting,
+        ) is BuiltIn,
+{
+}
+
+} // verus!

@@ -2160,6 +2160,46 @@ document places in `kyubi-core`.
   and never a policy layer, so SR-4 holds unchanged: a policy lock beats
   the command line.
 
+Readings fixed by proof (2026-12-01, ledger entry "Settings resolver",
+which proves SR-0 to SR-9 and SR-11 to SR-22 in `kyubi-core::settings`;
+SR-10 holds by construction, since no public function has a `requires`
+and Verus checks termination):
+
+- Layer order within a scope is chain position, then source, then plain
+  values before condition blocks. Sources apply as `BuiltIn`, `File`,
+  `Sync`, `CommandLine`, `Session`, `MachinePolicy`, `Derived`, so a UI
+  session toggle beats the command line, and a built-in profile and the
+  user's file of the same name are two layers at one chain position.
+  Space layers apply in decreasing depth.
+- The plain default is the setting's metadata default, not a layer.
+  `permits` tries its reasons in the order block content, the default
+  and policy exemption (by scope), `on_homeserver` at every file scope,
+  max scope, the `session` flag, `restricted`.
+- A value of the wrong shape for a safety order counts as least safe. A
+  security-ordered `deep-merge` or `union` setting, and a `tighten-only`
+  one without an order, resolve as `replace`. Sets and maps are ordered
+  lists; a merge keeps the base's order and appends.
+- `inspect` reports one role per layer (winner, met, merged, overridden,
+  ignored, inactive), and SR-3's clamping and SR-8's tightening are both
+  reported as "met". It does not carry configuration.md's `default`,
+  `homeserver` and `policy` fields; SR-19's functions stand apart.
+- `settings_parent` is read from the plain file layer of the room or
+  space only. `LayerStack::new` also refuses a space or room layer whose
+  table is not the chain's (`ChainMismatch`) and a pin the chain does
+  not follow (`PinMismatch`). An (account, space) context has its own
+  space as chain entry 0, counted among the 8. Room IDs compare as UTF-8
+  bytes.
+- A profile declared twice is read from its first declaration, and an
+  undeclared active profile has a chain of itself.
+- Sync takes the remote value only when it differs from the local one
+  and sync carries the key; the upload set is the account's file
+  (account, space and room scopes).
+- Keys are strings, as this section's sketch has them, not the interned
+  `SettingId` of configuration.md's Interface.
+- What the core cannot state and the shell must keep: an account
+  resolves with its own profile (SR-12, SR-16), and a command-line value
+  lasts for the run (SR-22).
+
 *Unchecked sketch* of the non-interference lemma:
 
 ```rust

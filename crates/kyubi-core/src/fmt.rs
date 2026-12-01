@@ -976,3 +976,378 @@ impl fmt::Debug for crate::redact::Found {
             .finish_non_exhaustive()
     }
 }
+
+// The settings resolver. A setting value, a profile name and a room ID may
+// hold text the user wrote or that names a room, so `Value`, `Layer`,
+// `ProfileDecl` and the space-graph types print a shape, a length or a count
+// and never the text (D30).
+debug_variants!(crate::settings::Scope {
+    Default,
+    Application,
+    Profile,
+    Account,
+    Space,
+    Room,
+    Session,
+    Policy,
+});
+debug_variants!(crate::settings::MergeKind {
+    Replace,
+    DeepMerge,
+    Union,
+    TightenOnly
+});
+debug_variants!(crate::settings::Source {
+    BuiltIn,
+    File,
+    Sync,
+    CommandLine,
+    Session,
+    MachinePolicy,
+    Derived,
+});
+debug_variants!(crate::settings::JoinRule {
+    Public,
+    Invite,
+    Knock,
+    Restricted,
+    KnockRestricted,
+    Other,
+});
+debug_variants!(crate::settings::Membership {
+    Join,
+    Invite,
+    Other
+});
+debug_variants!(crate::settings::Ignored {
+    MaxScope,
+    BlockContent,
+    OnHomeserver,
+    SessionFlag,
+    Restricted,
+    NonEmptyScope,
+});
+debug_variants!(crate::settings::StartKind { Room, Space });
+debug_variants!(crate::settings::Hop {
+    Own,
+    Pin,
+    Canonical
+});
+debug_variants!(crate::settings::StepKind {
+    Meet,
+    Set,
+    Deep,
+    Union
+});
+debug_variants!(crate::settings::Trust { Trusted, Untrusted });
+debug_variants!(crate::settings::StackError {
+    DuplicateLayer,
+    RepeatedKey,
+    PolicyBlock,
+    ChainMismatch,
+    PinMismatch,
+});
+debug_variants!(crate::settings::EditError { NoSuchLayer });
+debug_variants!(crate::settings::ProfilePick {
+    CommandLine,
+    Saved,
+    DefaultSetting,
+    BuiltIn,
+});
+debug_variants!(crate::settings::SyncMode {
+    Never,
+    OptIn,
+    Default
+});
+debug_variants!(crate::settings::MediaPreviews { Off, Private, On });
+debug_variants!(crate::settings::InviteAvatars { Off, On });
+debug_variants!(crate::settings::Autoload { Never, Joined, All });
+
+impl fmt::Display for crate::settings::StackError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::DuplicateLayer => "two layers share scope, chain position, condition and source",
+            Self::RepeatedKey => "a layer defines a key twice",
+            Self::PolicyBlock => "a policy layer holds a condition block",
+            Self::ChainMismatch => "a space or room layer does not belong to the space chain",
+            Self::PinMismatch => "the space chain names a pin the layers do not hold",
+        })
+    }
+}
+
+impl fmt::Display for crate::settings::EditError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NoSuchLayer => "the stack holds no layer with that key",
+        })
+    }
+}
+
+impl fmt::Debug for crate::settings::Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The shape and never the content: a value may hold text the user
+        // wrote.
+        match self {
+            Self::Bool(_) => f.write_str("Bool"),
+            Self::Int(_) => f.write_str("Int"),
+            Self::Enum(_) => f.write_str("Enum"),
+            Self::Str(text) => f.debug_struct("Str").field("len", &text.len()).finish(),
+            Self::List(items) => f.debug_struct("List").field("len", &items.len()).finish(),
+            Self::Map(entries) => f.debug_struct("Map").field("len", &entries.len()).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::settings::SafeOrder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Bool(safe) => f.debug_tuple("Bool").field(safe).finish(),
+            Self::Enum => f.write_str("Enum"),
+            Self::Lower => f.write_str("Lower"),
+            Self::Higher => f.write_str("Higher"),
+            Self::Subset => f.write_str("Subset"),
+            Self::Superset => f.write_str("Superset"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::settings::CondSet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CondSet")
+            .field("dm", &self.dm)
+            .field("encrypted", &self.encrypted)
+            .field("favourite", &self.favourite)
+            .field("invite", &self.invite)
+            .field("low_priority", &self.low_priority)
+            .field("public", &self.public)
+            .field("thread", &self.thread)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::settings::Facts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Facts")
+            .field("direct", &self.direct)
+            .field("encrypted", &self.encrypted)
+            .field("join_rule", &self.join_rule)
+            .field("membership", &self.membership)
+            .field("low_priority", &self.low_priority)
+            .field("favourite", &self.favourite)
+            .field("thread", &self.thread)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::settings::LayerKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LayerKey")
+            .field("scope", &self.scope)
+            .field("depth", &self.depth)
+            .field("condition", &self.condition)
+            .field("source", &self.source)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::settings::ScopeSet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ScopeSet")
+            .field("default", &self.default)
+            .field("application", &self.application)
+            .field("profile", &self.profile)
+            .field("account", &self.account)
+            .field("space", &self.space)
+            .field("room", &self.room)
+            .field("session", &self.session)
+            .field("policy", &self.policy)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::settings::SettingMeta {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SettingMeta")
+            .field("max_scope", &self.max_scope)
+            .field("merge", &self.merge)
+            .field("order", &self.order)
+            .field("session", &self.session)
+            .field("restricted", &self.restricted)
+            .field("on_homeserver", &self.on_homeserver)
+            .field("nonempty_scopes", &self.nonempty_scopes)
+            .field("default", &self.default)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::settings::Permit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Any => f.write_str("Any"),
+            Self::EmptyOnly => f.write_str("EmptyOnly"),
+            Self::Never(reason) => f.debug_tuple("Never").field(reason).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::settings::Layer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The table and the pin are room IDs, and the entries hold the
+        // values of the user: only whether and how many.
+        f.debug_struct("Layer")
+            .field("key", &self.key)
+            .field("table", &self.table.is_some())
+            .field("settings_parent", &self.settings_parent.is_some())
+            .field("entries", &self.entries.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::settings::ParentEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ParentEvent")
+            .field("canonical", &self.canonical)
+            .field("sender_level", &self.sender_level)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::settings::RoomFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomFacts")
+            .field("joined_space", &self.joined_space)
+            .field("children", &self.children.len())
+            .field("child_level", &self.child_level)
+            .field("parents", &self.parents.len())
+            .field("settings_parent", &self.settings_parent.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::settings::SpaceGraph {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SpaceGraph")
+            .field("rooms", &self.rooms.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::settings::SpaceChain {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SpaceChain")
+            .field("hops", &self.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::settings::Role {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Winner => f.write_str("Winner"),
+            Self::Met { tightened, clamped } => f
+                .debug_struct("Met")
+                .field("tightened", tightened)
+                .field("clamped", clamped)
+                .finish(),
+            Self::Merged => f.write_str("Merged"),
+            Self::Overridden => f.write_str("Overridden"),
+            Self::Ignored(reason) => f.debug_tuple("Ignored").field(reason).finish(),
+            Self::Inactive => f.write_str("Inactive"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::settings::LayerReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LayerReport")
+            .field("key", &self.key)
+            .field("trust", &self.trust)
+            .field("role", &self.role)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::settings::LayerStack {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LayerStack")
+            .field("layers", &self.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::settings::Resolved {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Resolved")
+            .field("value", &self.value)
+            .field("locked", &self.locked)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::settings::Inspection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Inspection")
+            .field("value", &self.value)
+            .field("locked", &self.locked)
+            .field("layers", &self.layers)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::settings::EditOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Set(value) => f.debug_tuple("Set").field(value).finish(),
+            Self::Remove => f.write_str("Remove"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::settings::ProfileDecl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // A profile name is text the user chose.
+        f.debug_struct("ProfileDecl")
+            .field("name_len", &self.name.len())
+            .field("extends", &self.extends.is_some())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::settings::SyncMerge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SyncMerge")
+            .field("take_remote", &self.take_remote)
+            .field("conflict", &self.conflict)
+            .finish()
+    }
+}
+
+/// Names a type of the specification and writes none of its ghost fields.
+macro_rules! debug_model {
+    ($($ty:ty => $name:literal),+ $(,)?) => {
+        $(
+            impl fmt::Debug for $ty {
+                fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                    f.debug_struct($name).finish_non_exhaustive()
+                }
+            }
+        )+
+    };
+}
+
+debug_model!(
+    crate::settings::ValueModel => "ValueModel",
+    crate::settings::MetaModel => "MetaModel",
+    crate::settings::LayerModel => "LayerModel",
+    crate::settings::ParentModel => "ParentModel",
+    crate::settings::RoomModel => "RoomModel",
+    crate::settings::HopModel => "HopModel",
+    crate::settings::ChainModel => "ChainModel",
+    crate::settings::Placed => "Placed",
+    crate::settings::Step => "Step",
+    crate::settings::VState => "VState",
+    crate::settings::ResolvedModel => "ResolvedModel",
+    crate::settings::Trace => "Trace",
+    crate::settings::EditModel => "EditModel",
+    crate::settings::ProfileModel => "ProfileModel",
+);
