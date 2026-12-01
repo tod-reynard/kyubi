@@ -327,3 +327,25 @@ fn bad_targets_and_out_of_bounds_values_are_refused() {
         "nothing was written"
     );
 }
+
+/// A reset of a key the section does not set writes nothing: no file is
+/// created for a scope without one, and an existing file is not rewritten.
+#[test]
+fn a_reset_of_an_unset_key_writes_nothing() {
+    let dir = config("noop");
+    let mut settings = load(&dir, FileFormat::Jsonc);
+    settings
+        .write(&reset(Target::Application, "composer.send_key"))
+        .expect("nothing to do");
+    assert!(std::fs::read_dir(&dir).expect("lists").next().is_none());
+    write_file(&dir, "settings.jsonc", "{ \"log.filter\": \"info\" }");
+    settings.reload().expect("reloads");
+    settings
+        .write(&reset(Target::Application, "composer.send_key"))
+        .expect("nothing to do");
+    assert_eq!(settings.own_write(&FileId::Application), None);
+    assert_eq!(
+        read_file(&dir, "settings.jsonc"),
+        "{ \"log.filter\": \"info\" }"
+    );
+}

@@ -9,7 +9,9 @@
 //! The examples use four settings the first registry does not have yet
 //! (`privacy.url_previews.client_fetch`, `privacy.media.autoload`,
 //! `key_share.allowed`, `features.calls`). This binary registers them with
-//! the metadata configuration.md gives them, so they exist only here.
+//! the metadata configuration.md gives them, so they exist only here; the
+//! master switch is registered as `key_share_switch.allowed`, because
+//! `key_share` is a registered group already.
 
 use std::path::{Path, PathBuf};
 

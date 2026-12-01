@@ -1148,7 +1148,7 @@ fn admit(meta: &SettingMeta, value: &Value, key: &core::LayerKey) -> Result<(), 
     let core_meta = convert::meta(meta)?;
     match convert::permit(&core_meta, key) {
         SlotPermit::Any => Ok(()),
-        SlotPermit::EmptyOnly if is_empty(value) => Ok(()),
+        SlotPermit::EmptyOnly if convert::to_core(meta, value)?.is_empty_set() => Ok(()),
         SlotPermit::EmptyOnly => Err(SettingsError::NotPermitted(Refusal::NonEmptyScope)),
         SlotPermit::Never(reason) => Err(SettingsError::NotPermitted(reason)),
     }
@@ -1232,10 +1232,6 @@ fn session_key(source: core::Source) -> core::LayerKey {
     }
 }
 
-fn is_empty(value: &Value) -> bool {
-    matches!(value, Value::Array(a) if a.is_empty())
-}
-
 /// The layers of one context, ordered and with their trust derived by the
 /// core.
 pub struct ContextStack<'s> {
@@ -1297,11 +1293,22 @@ impl ContextStack<'_> {
     ///
     /// # Errors
     ///
-    /// A resolved value does not deserialize into the group's field type.
+    /// A key does not resolve, or a resolved value does not deserialize
+    /// into the group's field type. A failure is never replaced by the
+    /// field's default, which may be the less safe value.
     pub fn group<T: Setting>(&self) -> Result<T, SettingsError> {
-        Ok(T::from_values(&mut |key| {
-            self.get(key).ok().map(|r| r.value)
-        })?)
+        let mut failure = None;
+        let group = T::from_values(&mut |key| match self.get(key) {
+            Ok(r) => Some(r.value),
+            Err(e) => {
+                failure.get_or_insert(e);
+                None
+            }
+        });
+        if let Some(e) = failure {
+            return Err(e);
+        }
+        Ok(group?)
     }
 }
 
