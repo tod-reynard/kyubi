@@ -73,7 +73,7 @@ lint-canary:
         exit 1
     fi
     missing=0
-    for path in reqwest::Client::new reqwest::Client::builder reqwest::Client std::net::TcpStream::connect std::net::UdpSocket std::thread::sleep; do
+    for path in reqwest::Client::new reqwest::Client::builder reqwest::Client reqwest::Proxy::custom reqwest::Proxy std::net::TcpStream::connect std::net::UdpSocket std::thread::sleep; do
         if ! printf '%s\n' "$out" | grep -q "use of a disallowed .*\`$path\`"; then
             echo "lint canary: no diagnostic for $path" >&2
             missing=1
@@ -84,7 +84,7 @@ lint-canary:
         missing=1
     fi
     [ "$missing" -eq 0 ] || { printf '%s\n' "$out" >&2; exit 1; }
-    echo "lint canary: clippy rejected all 6 disallowed paths, as it must"
+    echo "lint canary: clippy rejected all 8 disallowed paths, as it must"
 
 # cargo-deny on both workspaces: advisories, bans, licences, sources. Errors
 # only: the duplicate-version warnings are reviewed with `just deny-dups`.

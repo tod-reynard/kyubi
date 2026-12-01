@@ -1,0 +1,349 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The egress inventory checked against the code (D16; milestone M4).
+//!
+//! Clippy's `disallowed-methods` and `disallowed-types` refuse every client
+//! constructor and raw socket outside a function that carries
+//! `#[expect(clippy::disallowed_..)]`; this test checks the other half,
+//! that those exceptions are exactly the sanctioned sites of
+//! [docs/implementation/rust.md](../../../docs/implementation/rust.md#sanctioned-sites),
+//! and that the egress inventory's code paths exist:
+//!
+//! - every `disallowed_methods` or `disallowed_types` exception in either
+//!   workspace is on the list below, with its reason class, and an
+//!   exception that is not fails the test;
+//! - client constructors (`reqwest::Client::builder`, `Client::builder()`)
+//!   and raw outgoing sockets (`TcpStream::connect`) appear only in the
+//!   sanctioned files;
+//! - every row of the table "Rows with a code path" in
+//!   privacy-and-security.md names functions that exist, and the two
+//!   shipping client constructors are named by a row.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+/// The repository root.
+const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+
+/// Why an exception exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Class {
+    /// A shipping client constructor (architecture boundary 3).
+    ShippingConstructor,
+    /// Dev-only test support that connects to loopback only.
+    DevNetwork,
+    /// A blocking wait in a process or test with no executor; not network.
+    BlockingSleep,
+}
+
+/// Every exception site: file, the item that follows the attribute (or
+/// `crate` for a crate-level one), and its class. Adding a site means
+/// adding it here and to rust.md's Sanctioned sites in the same change.
+const SANCTIONED: &[(&str, &str, Class)] = &[
+    (
+        "crates/kyubi-net/src/lib.rs",
+        "crate",
+        Class::ShippingConstructor,
+    ),
+    (
+        "crates/kyubi-net/src/lib.rs",
+        "make_http_client",
+        Class::ShippingConstructor,
+    ),
+    (
+        "crates/kyubi-matrix/src/account.rs",
+        "build_client",
+        Class::ShippingConstructor,
+    ),
+    (
+        "crates/kyubi-e2e-peer/src/lib.rs",
+        "build_client",
+        Class::DevNetwork,
+    ),
+    (
+        "crates/kyubi-e2e-peer/src/leak.rs",
+        "connect",
+        Class::DevNetwork,
+    ),
+    (
+        "crates/kyubi-ctl/src/main.rs",
+        "sleep",
+        Class::BlockingSleep,
+    ),
+    (
+        "crates/kyubi-e2e/tests/gui.rs",
+        "pause",
+        Class::BlockingSleep,
+    ),
+];
+
+/// Text that builds a client or opens an outgoing socket, and the only
+/// files it may appear in.
+const CONSTRUCTORS: &[(&str, &[&str])] = &[
+    ("reqwest::Client::builder", &["crates/kyubi-net/src/lib.rs"]),
+    ("reqwest::Client::new", &[]),
+    ("ClientBuilder::new", &[]),
+    ("reqwest::get(", &[]),
+    (
+        "Client::builder()",
+        &[
+            "crates/kyubi-net/src/lib.rs",
+            "crates/kyubi-matrix/src/account.rs",
+            "crates/kyubi-e2e-peer/src/lib.rs",
+        ],
+    ),
+    ("TcpStream::connect", &["crates/kyubi-e2e-peer/src/leak.rs"]),
+    ("UdpSocket", &[]),
+    ("TcpSocket", &[]),
+    ("lookup_host", &[]),
+    ("to_socket_addrs", &[]),
+];
+
+/// Every `.rs` file of both workspaces, relative to the root with `/`.
+/// The lint canary, which must break the rules, and build output are left
+/// out.
+fn sources() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for top in ["crates", "tor"] {
+        walk(&Path::new(ROOT).join(top), &mut out);
+    }
+    out.sort();
+    out
+}
+
+fn walk(dir: &Path, out: &mut Vec<(String, String)>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if path.is_dir() {
+            if name != "target" {
+                walk(&path, out);
+            }
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            let text = std::fs::read_to_string(&path).expect("a readable source file");
+            out.push((relative(&path), text));
+        }
+    }
+}
+
+fn relative(path: &Path) -> String {
+    let root = PathBuf::from(ROOT)
+        .canonicalize()
+        .expect("the repository root");
+    let full = path.canonicalize().expect("a source path");
+    full.strip_prefix(&root)
+        .expect("under the root")
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// The item an attribute applies to: the name after the next `fn`, or
+/// `sleep` when the next code line calls `thread::sleep`, or `crate` for an
+/// inner attribute.
+fn item_after(lines: &[&str], at: usize, inner: bool) -> String {
+    if inner {
+        return "crate".to_owned();
+    }
+    for line in lines.iter().skip(at + 1).take(12) {
+        let line = line.trim();
+        if line.contains("thread::sleep(") {
+            return "sleep".to_owned();
+        }
+        if let Some(rest) = line.split("fn ").nth(1)
+            && (line.starts_with("fn ")
+                || line.starts_with("pub fn ")
+                || line.starts_with("pub async fn ")
+                || line.starts_with("async fn ")
+                || line.starts_with("pub(crate) fn ")
+                || line.starts_with("pub(super) fn "))
+        {
+            return rest
+                .split(|c: char| !c.is_alphanumeric() && c != '_')
+                .next()
+                .unwrap_or_default()
+                .to_owned();
+        }
+    }
+    "unknown".to_owned()
+}
+
+/// Every exception site in the sources.
+fn exception_sites(files: &[(String, String)]) -> BTreeSet<(String, String)> {
+    let mut sites = BTreeSet::new();
+    for (path, text) in files {
+        let lines: Vec<&str> = text.lines().collect();
+        let mut attr_start: Option<(usize, bool)> = None;
+        for (i, line) in lines.iter().enumerate() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("#![expect(") || trimmed.starts_with("#![allow(") {
+                attr_start = Some((i, true));
+            } else if trimmed.starts_with("#[expect(") || trimmed.starts_with("#[allow(") {
+                attr_start = Some((i, false));
+            }
+            if (line.contains("clippy::disallowed_methods")
+                || line.contains("clippy::disallowed_types"))
+                && let Some((_, inner)) = attr_start
+            {
+                // The attribute ends at the first line that closes it.
+                let end = lines
+                    .iter()
+                    .enumerate()
+                    .skip(i)
+                    .find(|(_, l)| l.trim_end().ends_with(")]"))
+                    .map_or(i, |(n, _)| n);
+                sites.insert((path.clone(), item_after(&lines, end, inner)));
+            }
+        }
+    }
+    sites
+}
+
+/// Every exception to the disallowed-path lints is a sanctioned site, and
+/// every sanctioned site still exists.
+#[test]
+fn every_lint_exception_is_a_sanctioned_site() {
+    let files = sources();
+    let found = exception_sites(&files);
+    let listed: BTreeSet<(String, String)> = SANCTIONED
+        .iter()
+        .map(|(file, item, _)| ((*file).to_owned(), (*item).to_owned()))
+        .collect();
+    let unlisted: Vec<_> = found.difference(&listed).collect();
+    assert!(
+        unlisted.is_empty(),
+        "exceptions to the disallowed-path lints that are not sanctioned sites: {unlisted:#?}"
+    );
+    let gone: Vec<_> = listed.difference(&found).collect();
+    assert!(
+        gone.is_empty(),
+        "sanctioned sites that no longer exist: {gone:#?}"
+    );
+}
+
+/// Client constructors and outgoing sockets appear only in their sanctioned
+/// files; comments count too, so a commented-out constructor is noticed.
+#[test]
+fn constructors_appear_only_at_sanctioned_sites() {
+    let files = sources();
+    let mut stray = Vec::new();
+    for (path, text) in &files {
+        if path == "crates/kyubi-e2e/tests/inventory.rs" {
+            continue;
+        }
+        for (token, allowed) in CONSTRUCTORS {
+            if text.contains(token) && !allowed.contains(&path.as_str()) {
+                stray.push(format!("{token} in {path}"));
+            }
+        }
+    }
+    assert!(
+        stray.is_empty(),
+        "client constructors or sockets outside the sanctioned sites: {stray:#?}"
+    );
+}
+
+/// The sanctioned sites in rust.md name every shipping constructor.
+#[test]
+fn rust_md_names_every_shipping_constructor() {
+    let rust_md = std::fs::read_to_string(Path::new(ROOT).join("docs/implementation/rust.md"))
+        .expect("rust.md");
+    for (_, item, class) in SANCTIONED {
+        if *class == Class::ShippingConstructor && *item != "crate" {
+            assert!(
+                rust_md.contains(item),
+                "rust.md's Sanctioned sites names {item}"
+            );
+        }
+    }
+}
+
+/// The table "Rows with a code path" of privacy-and-security.md: each row
+/// names an inventory row and the functions that carry it out, written as
+/// `crate::module::function`.
+fn inventory_code_paths() -> Vec<(u32, Vec<String>)> {
+    let doc = std::fs::read_to_string(Path::new(ROOT).join("docs/privacy-and-security.md"))
+        .expect("privacy-and-security.md");
+    let start = doc
+        .find("### Rows with a code path")
+        .expect("privacy-and-security.md has the section Rows with a code path");
+    let mut rows = Vec::new();
+    for line in doc.get(start..).unwrap_or_default().lines().skip(1) {
+        if line.starts_with("### ") || line.starts_with("## ") {
+            break;
+        }
+        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+        let Some(number) = cells.get(1).and_then(|c| c.parse::<u32>().ok()) else {
+            continue;
+        };
+        let paths = cells.get(2).map_or_else(Vec::new, |cell| {
+            cell.split('`')
+                .skip(1)
+                .step_by(2)
+                .filter(|p| p.contains("::"))
+                .map(str::to_owned)
+                .collect()
+        });
+        rows.push((number, paths));
+    }
+    rows
+}
+
+/// Resolves `kyubi_matrix::account::actor::start` to
+/// `crates/kyubi-matrix/src/account/actor.rs` and `start`.
+fn resolve(path: &str) -> (PathBuf, String) {
+    let parts: Vec<&str> = path.split("::").collect();
+    let (krate, rest) = parts.split_first().expect("a crate");
+    let (function, modules) = rest.split_last().expect("a function");
+    let mut file = Path::new(ROOT)
+        .join("crates")
+        .join(krate.replace('_', "-"))
+        .join("src");
+    if modules.is_empty() {
+        file.push("lib.rs");
+    } else {
+        for (i, module) in modules.iter().enumerate() {
+            if i + 1 == modules.len() {
+                file.push(format!("{module}.rs"));
+            } else {
+                file.push(module);
+            }
+        }
+    }
+    (file, (*function).to_owned())
+}
+
+/// Each inventory row with a code path names functions that exist, and the
+/// shipping constructors are reached from a row.
+#[test]
+fn inventory_rows_name_code_that_exists() {
+    let rows = inventory_code_paths();
+    assert!(!rows.is_empty(), "the table has rows");
+    let mut named = BTreeSet::new();
+    for (row, paths) in &rows {
+        assert!(!paths.is_empty(), "row {row} names a code path");
+        for path in paths {
+            let (file, function) = resolve(path);
+            let text = std::fs::read_to_string(&file)
+                .unwrap_or_else(|_| panic!("row {row}: {path} resolves to a readable file"));
+            assert!(
+                text.contains(&format!("fn {function}("))
+                    || text.contains(&format!("fn {function}<")),
+                "row {row}: {path} is a function in {}",
+                file.display()
+            );
+            named.insert(function);
+        }
+    }
+    for (_, item, class) in SANCTIONED {
+        if *class == Class::ShippingConstructor && *item != "crate" {
+            assert!(
+                named.contains(*item),
+                "an inventory row names the constructor {item}"
+            );
+        }
+    }
+}

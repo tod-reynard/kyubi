@@ -596,6 +596,7 @@ disallowed-methods = [
   { path = "reqwest::Client::new", reason = "only kyubi-net builds HTTP clients", replacement = "kyubi_net::make_http_client" },
   { path = "reqwest::Client::builder", reason = "only kyubi-net builds HTTP clients", replacement = "kyubi_net::make_http_client" },
   # ... the skill's other reqwest entries, with "the network module" read as kyubi-net ...
+  # Proxies (M4): Proxy::custom, Proxy::no_proxy and NoProxy::from_env, and the type reqwest::Proxy in disallowed-types.
   # matrix-sdk would build its own unproxied client. Sanctioned site: kyubi_matrix::account::build_client.
   { path = "matrix_sdk::Client::new", reason = "use kyubi_matrix::account::build_client, which always calls .http_client(..)" },
   { path = "matrix_sdk::Client::builder", reason = "use kyubi_matrix::account::build_client, which always calls .http_client(..)" },
@@ -646,6 +647,19 @@ Each sanctioned function carries
   allows leaving through the browser
   ([D6](../architecture.md#decision-records),
   [D16](../architecture.md#decision-records)).
+- **Dev-only network sites** (M4, 2026-12-01): the scripted-peer
+  constructor `kyubi_e2e_peer::Peer::build_client`, and the fake SOCKS
+  recorder's `connect` in `kyubi-e2e-peer/src/leak.rs`, which opens a
+  socket only to an allowlisted loopback backend.
+- **Blocking waits with no executor**: `std::thread::sleep` in
+  `kyubi-ctl` and in the T1b test's `pause`. Not network sites.
+
+`crates/kyubi-e2e/tests/inventory.rs` holds this list as data and fails
+on any `#[expect]` or `#[allow]` of `clippy::disallowed_methods` or
+`clippy::disallowed_types` that is not on it, on a client constructor or
+outgoing socket in any other file, and on an egress inventory row whose
+code path does not exist
+([privacy-and-security.md](../privacy-and-security.md#rows-with-a-code-path)).
 
 A canary outside `kyubi-net` calls `reqwest::Client::new()` and CI
 asserts clippy rejects it
