@@ -275,3 +275,21 @@ fn syntax_errors_are_refused() {
     );
     assert_eq!(result, Err(EditError::Syntax));
 }
+
+#[test]
+fn a_first_key_in_a_comment_only_file_goes_below_the_comments() {
+    let edit = set(Section::top(), "accounts.marker_tag", json!("W"));
+    for (text, expected) in [
+        (
+            "#:schema ./x.json",
+            "#:schema ./x.json\n[accounts]\nmarker_tag = \"W\"\n",
+        ),
+        (
+            "#:schema ./x.json\r\n",
+            "#:schema ./x.json\r\n[accounts]\r\nmarker_tag = \"W\"\r\n",
+        ),
+        ("# a\n\n# b", "# a\n\n# b\n[accounts]\nmarker_tag = \"W\"\n"),
+    ] {
+        assert_eq!(apply(text, &edit).expect("edits"), expected, "{text:?}");
+    }
+}

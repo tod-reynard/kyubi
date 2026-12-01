@@ -314,6 +314,21 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       never written back, and the settings editor shows where it came
       from.
 
+- [ ] The settings store over the core's layer model (M3). The readers,
+      the reading pipeline and the lossless editors exist
+      (`kyubi_settings::{read, jsonc, toml, yaml}`); what joins them to
+      `kyubi-core::settings` does not. Left: converting each file's
+      sections into the core's layers (scope, depth, condition, source)
+      once `kyubi-core::settings` lands; passing the core's `permits` to
+      `read` and taking each diagnostic's code from its `Never` reason
+      instead of from the slot; replacing the stand-in permit tables in
+      `crates/kyubi-settings/tests/`; the write procedure of
+      [configuration.md](docs/configuration.md#write-procedure) (hash,
+      verify the re-read text against the core's expected values, SR-20,
+      atomic rename); the watcher; and `kyubi config check`. Done when a
+      file edited outside kyubi re-resolves its contexts and an edit
+      from the store writes only what the core expected.
+
 - [ ] Settings registry and schemas: the parts left after the first
       registry (M3, 2026-12-01). Shipped: `#[derive(Setting)]` and
       `#[derive(SafeOrder)]` in `kyubi-settings-macros`, the inventory
