@@ -12,6 +12,7 @@ use gpui::{App, KeyBinding};
 
 use crate::accounts::{self, navigator};
 use crate::actions::{self, RegionArg, Side};
+use crate::settings_editor;
 
 /// Binds kyubi's default keymap.
 pub fn bind_defaults(cx: &mut App) {
@@ -19,6 +20,8 @@ pub fn bind_defaults(cx: &mut App) {
     const TG: Option<&str> = Some("TabGroup && !Input");
     const PAL: Option<&str> = Some("Palette > Input");
     const NAV: Option<&str> = Some("Navigator && !Input");
+    const SET: Option<&str> = Some("SettingsEditor && !Input");
+    const SET_INPUT: Option<&str> = Some("SettingsEditor > Input");
     cx.bind_keys([
         KeyBinding::new("ctrl-shift-p", actions::palette::Open, Some("Workspace")),
         KeyBinding::new("f1", actions::palette::Open, Some("Workspace")),
@@ -186,6 +189,21 @@ pub fn bind_defaults(cx: &mut App) {
             accounts::composer::Leave,
             Some("Composer > Input"),
         ),
+    ]);
+    // The settings editor (ui-and-keyboard.md, Default keymap: SettingsEditor).
+    cx.bind_keys([
+        KeyBinding::new("ctrl-,", actions::OpenSettings, Some("Workspace")),
+        KeyBinding::new("j", settings_editor::SelectNext, SET),
+        KeyBinding::new("down", settings_editor::SelectNext, SET),
+        KeyBinding::new("k", settings_editor::SelectPrev, SET),
+        KeyBinding::new("up", settings_editor::SelectPrev, SET),
+        KeyBinding::new("]", settings_editor::NextTarget, SET),
+        KeyBinding::new("[", settings_editor::PrevTarget, SET),
+        KeyBinding::new("enter", settings_editor::Edit, SET),
+        KeyBinding::new("e", settings_editor::Edit, SET),
+        KeyBinding::new("x", settings_editor::Reset, SET),
+        KeyBinding::new("enter", settings_editor::Apply, SET_INPUT),
+        KeyBinding::new("escape", settings_editor::Cancel, SET_INPUT),
     ]);
     // `1` to `9` browse that account of the rail.
     cx.bind_keys((1..=9).map(|n| {

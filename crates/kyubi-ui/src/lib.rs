@@ -13,6 +13,7 @@ pub mod keymap;
 pub mod logs;
 pub mod palette;
 pub mod settings;
+pub mod settings_editor;
 pub mod snapshot;
 pub mod theme;
 pub mod views;

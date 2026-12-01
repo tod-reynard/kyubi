@@ -218,6 +218,143 @@ fn send_from(ctl: &Ctl, account: &str, text: &str) {
     ctl.act("composer::Send", None);
 }
 
+/// The settings editor's row of `key`.
+fn setting<'a>(editor: &'a Value, key: &str) -> Option<&'a Value> {
+    editor["rows"].as_array()?.iter().find(|r| r["key"] == key)
+}
+
+/// Selects `key` in the focused settings editor, types `text` as its new
+/// value and applies it, then waits until the editor reports the write.
+fn set_in_editor(ctl: &Ctl, key: &str, text: &str) -> Value {
+    ctl.act("settings_editor::Select", Some(json!({ "key": key })));
+    ctl.act("settings_editor::Edit", None);
+    ctl.run(&["type", text]);
+    let chars = text.chars().count() as u64;
+    ctl.until("the typed value", Duration::from_secs(10), |s| {
+        let editor = model(s, "settings")?;
+        (editor["editing"] == true && editor["draft_chars"] == chars).then_some(())
+    });
+    ctl.act("settings_editor::Apply", None);
+    ctl.until("the write", Duration::from_secs(10), |s| {
+        let editor = model(s, "settings")?;
+        (editor["editing"] == false && editor["message"].is_string()).then(|| editor.clone())
+    })
+}
+
+/// The settings editor, opened from account 1's timeline, edits through
+/// `Settings::write`: each edit changes the file on disk by exactly its
+/// key, and the snapshot shows the resolved value and where it came from.
+fn edit_settings(ctl: &Ctl) {
+    let config = ctl
+        .root
+        .as_ref()
+        .expect("launch named the data root")
+        .join(kyubi_core::dirs::CONFIG_DIR);
+    // Account 1's timeline is focused: its editor is for account 1 (D11),
+    // editing in the account's own file to begin with.
+    ctl.act("workspace::OpenSettings", None);
+    let editor = ctl.until("the settings editor", Duration::from_secs(10), |s| {
+        model(s, "settings").cloned()
+    });
+    assert_eq!(editor["account"], "acct:1");
+    let targets: Vec<&str> = editor["targets"]
+        .as_array()
+        .expect("the targets")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert_eq!(targets, ["application", "profile:default", "account"]);
+    assert_eq!(editor["targets"][2]["selected"], true);
+    assert_eq!(
+        setting(&editor, "composer.send_key").expect("a row")["origin"],
+        "default"
+    );
+
+    // In the application file: two edits make it, the third changes one
+    // key of two, and nothing else in the file moves.
+    ctl.act(
+        "settings_editor::SetTarget",
+        Some(json!({ "scope": "application" })),
+    );
+    let file = config.join("settings.jsonc");
+    let editor = set_in_editor(ctl, "composer.send_key", "ctrl-enter");
+    assert_eq!(editor["error"], false, "{editor}");
+    let row = setting(&editor, "composer.send_key").expect("a row");
+    assert_eq!(row["value"], "\"ctrl-enter\"");
+    assert_eq!(row["origin"], "application");
+    assert_eq!(row["here"], "\"ctrl-enter\"");
+    let editor = set_in_editor(ctl, "timeline.show_membership_events", "false");
+    assert_eq!(editor["error"], false, "{editor}");
+    let before = std::fs::read_to_string(&file).expect("the application file");
+    assert!(
+        before.contains("\"composer.send_key\": \"ctrl-enter\""),
+        "{before}"
+    );
+    assert!(
+        before.contains("\"timeline.show_membership_events\": false"),
+        "{before}"
+    );
+    let editor = set_in_editor(ctl, "composer.send_key", "enter");
+    assert_eq!(editor["error"], false, "{editor}");
+    let after = std::fs::read_to_string(&file).expect("the application file");
+    assert_eq!(
+        after,
+        before.replacen("\"ctrl-enter\"", "\"enter\"", 1),
+        "the edit changed exactly one value"
+    );
+    let row = setting(&editor, "composer.send_key").expect("a row");
+    assert_eq!(row["value"], "\"enter\"");
+    assert_eq!(row["origin"], "application");
+    let row = setting(&editor, "timeline.show_membership_events").expect("a row");
+    assert_eq!(row["value"], "false");
+
+    // In the account's file: the tag, which the rail's marker then shows.
+    ctl.act(
+        "settings_editor::SetTarget",
+        Some(json!({ "scope": "account" })),
+    );
+    let editor = set_in_editor(ctl, "accounts.marker_tag", "A1");
+    assert_eq!(editor["error"], false, "{editor}");
+    let row = setting(&editor, "accounts.marker_tag").expect("a row");
+    assert_eq!(row["value"], "\"A1\"");
+    assert_eq!(row["origin"], "account");
+    let accounts: Vec<PathBuf> = std::fs::read_dir(config.join("accounts"))
+        .expect("the accounts directory")
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .collect();
+    assert_eq!(accounts.len(), 1, "only account 1's file was written");
+    let text = std::fs::read_to_string(accounts[0].join("settings.jsonc"))
+        .expect("account 1's settings file");
+    assert!(text.contains("\"accounts.marker_tag\": \"A1\""), "{text}");
+    // A setting the account's file may not hold is refused, and the editor
+    // says so without opening the value field.
+    ctl.act(
+        "settings_editor::Select",
+        Some(json!({ "key": "log.filter" })),
+    );
+    ctl.act("settings_editor::Edit", None);
+    let editor = ctl.until("the refusal", Duration::from_secs(10), |s| {
+        model(s, "settings").cloned()
+    });
+    assert_eq!(editor["editing"], false);
+    assert_eq!(editor["error"], true);
+    assert_eq!(
+        editor["message"],
+        "log.filter cannot be set in the account file"
+    );
+    assert_eq!(
+        setting(&editor, "log.filter").expect("a row")["refusal"],
+        "max-scope"
+    );
+
+    // The rail's marker shows the tag, and only account 1's.
+    ctl.act("workspace::OpenNavigator", None);
+    ctl.until("the tag on the rail", Duration::from_secs(10), |s| {
+        let nav = model(s, "navigator")?;
+        (nav["rail"][0]["tag"] == "A1" && nav["rail"][1]["tag"].is_null()).then_some(())
+    });
+}
+
 /// Two fixture accounts live in one window: each opens the shared room in
 /// its own timeline panel, side by side, and sends from its own composer.
 /// A scripted peer reads both messages with the right sender for each and
@@ -357,6 +494,8 @@ fn two_accounts_send_and_read_in_their_own_panels() {
     assert_eq!(row(b, &text_a).expect("a in b")["own"], false);
     assert_eq!(row(a, &reply).expect("reply in a")["own"], false);
     assert_eq!(row(b, &reply).expect("reply in b")["own"], false);
+
+    edit_settings(&ctl);
 
     if let Some(dir) = std::env::var_os("KYUBI_E2E_ARTIFACTS") {
         let file = Path::new(&dir).join(format!("gui-{}.png", fixture.run_id));

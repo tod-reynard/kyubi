@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -291,6 +291,66 @@ pub enum PanelModel {
         /// How many characters the composer's draft holds.
         draft_chars: usize,
     },
+    /// A settings editor, for one account or for the window.
+    Settings {
+        /// `acct:<n>` for an account's editor; none for the window's.
+        account: Option<String>,
+        /// The scopes it can edit: `application`, `profile:<name>`,
+        /// `account`.
+        targets: Vec<SettingsTargetSnapshot>,
+        /// The edited file's format: `jsonc`, `toml` or `yaml`.
+        format: String,
+        /// The YAML style notice (D40), while the edited file is YAML.
+        notice: Option<String>,
+        /// Whether the value field is open.
+        editing: bool,
+        /// How many characters the value field holds.
+        draft_chars: usize,
+        /// The editor's last message: a write's outcome or a refusal. It
+        /// names the step, never a value.
+        message: Option<String>,
+        /// Whether that message reports a failure.
+        error: bool,
+        /// Every registered setting, in the editor's order.
+        rows: Vec<SettingRowSnapshot>,
+    },
+}
+
+/// One scope a settings editor can edit.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SettingsTargetSnapshot {
+    /// `application`, `profile:<name>` or `account`.
+    pub name: String,
+    /// Whether it is the edited scope.
+    pub selected: bool,
+}
+
+/// One setting of a settings editor.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SettingRowSnapshot {
+    /// The setting's key, such as `composer.send_key`.
+    pub key: String,
+    /// Its value in the editor's context, as JSON, or a length marker.
+    pub value: String,
+    /// Where the value came from: `default`, `application`,
+    /// `profile:<name>`, `account`, `space`, `room`, `session`,
+    /// `command-line`, `policy`, `machine-policy` or `derived-policy`.
+    pub origin: String,
+    /// The edited scope's own value, as JSON, or a length marker; none when
+    /// the edited scope does not set it.
+    pub here: Option<String>,
+    /// Why the edited scope may not hold it, as the core's reason code.
+    pub refusal: Option<String>,
+    /// Later layers that win over the edited scope's value.
+    pub overridden_by: Vec<String>,
+    /// Layers that made the value safer or clamped it.
+    pub limited_by: Vec<String>,
+    /// The policy layer that pins the value, when one does.
+    pub managed_by: Option<String>,
+    /// Other file sections that set it.
+    pub also_set_in: Vec<String>,
+    /// Whether it is selected.
+    pub selected: bool,
 }
 
 /// One marker of the navigator's account rail.

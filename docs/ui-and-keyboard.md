@@ -1537,6 +1537,40 @@ and each entry's marker show the account's colour and its tag, or its
 label where no tag is set
 ([Account identity markers](#account-identity-markers)).
 
+#### SettingsEditor
+
+Context `SettingsEditor`
+([configuration.md](configuration.md#the-settings-ui)).
+*Built, 2026-12-01 (M3), minimal:* `workspace::OpenSettings`
+(`secondary-,`, `space o s`) opens the editor for the focused panel's
+context (D11): its account for a timeline or an account's editor, the
+browsed account for the navigator, and the window, with its profile,
+otherwise. Each context is a panel of its own, kept for life, and
+opening it again focuses it. A scope bar chooses the edited file: the
+application file, the profile's file (the window's, or the account's
+own, D37) and, for an account, its file. The rows are every registered
+setting, by group order, each with its value in the context, where it
+came from, the edited scope's own value (a bar), and "overridden by",
+"limited by", "managed by", "also set in" and "cannot be set here" from
+`inspect`, `occurrences` and the core's `permits`. A write goes through
+`Settings::write`, and a refusal shows the `WriteError`'s text, which
+names the step and never the value. A YAML file being edited shows D40's
+style notice. The value field reads its text as JSON where the setting's
+type takes that and as a string otherwise. Row and scope moves are the
+core's `move_selection`.
+
+| Keys | Action | Not in text |
+|---|---|---|
+| `j` / `down`, `k` / `up` | next / previous setting (`settings_editor::SelectNext`, `SelectPrev`); `settings_editor::Select {key}` selects one by key | yes |
+| `]` / `[` | the next, narrower / previous, broader scope file (`settings_editor::NextTarget`, `PrevTarget`); `settings_editor::SetTarget {scope}` picks `application`, `profile` or `account` | yes |
+| `enter`, `e` | type a new value for the selected setting (`settings_editor::Edit`) | yes |
+| `x` | remove the setting from the edited file, so broader scopes show through (`settings_editor::Reset`) | yes |
+| `enter` / `escape` in the value field | write it (`settings_editor::Apply`) / close it (`settings_editor::Cancel`) | |
+
+Search and its filters, widgets by type, the row menu, space, room and
+condition-block targets, the lock file, fan-out and the confirmation for
+security-ordered settings are not built (TODO.md).
+
 #### RoomList
 
 Context `RoomList`, inside `Navigation`, so the open keys above apply.
@@ -2588,12 +2622,17 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   are `kyubi.panel.navigator.<p>.account.<n>`, with `<n>` the account's
   place on the rail, and its tabs
   `kyubi.panel.navigator.<p>.tab.outside` and `.tab.<k>`, with `<k>` the
-  space's interned key. Timeline rows append a per-process interned
-  integer too (`.row.<k>`), not the `TimelineRow` stable ID their
-  element IDs use, because the in-process element ID never leaves the
-  process and this one does. The value leaves the process, so no Matrix
-  identifier, `acct-id` or message text ever appears in it. A change to
-  the scheme is a change to the tests that select on it.
+  space's interned key. The settings editor (built M3, 2026-12-01) names
+  its rows `kyubi.panel.settings.<p>.setting.<key>`, with `<key>` the
+  setting's registered key, which is a public name and no identifier;
+  its scope tabs `.target.application`, `.target.profile` and
+  `.target.account`; and its value field, YAML notice and message
+  `.value`, `.notice` and `.message`. Timeline rows append a per-process
+  interned integer too (`.row.<k>`), not the `TimelineRow` stable ID
+  their element IDs use, because the in-process element ID never leaves
+  the process and this one does. The value leaves the process, so no
+  Matrix identifier, `acct-id` or message text ever appears in it. A
+  change to the scheme is a change to the tests that select on it.
 - **One accessibility action for every user-facing action.** Each
   palette entry and menu item is an option or menu item with a `Click`
   action that dispatches the same GPUI action as its key; each panel has

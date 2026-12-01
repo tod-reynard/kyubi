@@ -97,7 +97,7 @@ impl ViewKind {
             ViewKind::Start => "StartPanel",
             ViewKind::Navigator => "Navigation Navigator",
             ViewKind::AccountManager => "AccountManager",
-            ViewKind::Settings => "Settings",
+            ViewKind::Settings => "SettingsEditor",
             ViewKind::Log => "Log",
         }
     }
@@ -115,7 +115,7 @@ impl ViewKind {
             ViewKind::Navigator | ViewKind::AccountManager => {
                 &["No accounts", "space o a  add an account"]
             }
-            ViewKind::Settings => &["Settings are not editable yet"],
+            ViewKind::Settings => &["No settings store in this window"],
             ViewKind::Log => &["No log records"],
         }
     }

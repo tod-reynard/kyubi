@@ -28,7 +28,8 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOpt
 use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, DISCOVERY_DIR, Discovery, EntrySnapshot, ErrorCode, FieldOutline,
     LogOutline, NodeSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, RailSnapshot,
-    RegionSnapshot, Request, Response, RowSnapshot, SENTINEL, Snapshot, TabSnapshot,
+    RegionSnapshot, Request, Response, RowSnapshot, SENTINEL, SettingRowSnapshot,
+    SettingsTargetSnapshot, Snapshot, TabSnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, RootSource};
 use kyubi_ui::Workspace;
@@ -693,6 +694,46 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                 .collect(),
             draft_chars: *draft_chars,
         },
+        ModelSnap::Settings {
+            account,
+            targets,
+            format,
+            notice,
+            editing,
+            draft_chars,
+            message,
+            rows,
+        } => PanelModel::Settings {
+            account: account.map(|a| format!("acct:{a}")),
+            targets: targets
+                .iter()
+                .map(|(name, selected)| SettingsTargetSnapshot {
+                    name: name.clone(),
+                    selected: *selected,
+                })
+                .collect(),
+            format: (*format).to_owned(),
+            notice: notice.clone(),
+            editing: *editing,
+            draft_chars: *draft_chars,
+            message: message.as_ref().map(|(text, _)| text.clone()),
+            error: message.as_ref().is_some_and(|(_, error)| *error),
+            rows: rows
+                .iter()
+                .map(|r| SettingRowSnapshot {
+                    key: r.key.to_owned(),
+                    value: shown(&r.value, unredacted),
+                    origin: r.origin.clone(),
+                    here: r.here.as_deref().map(|v| shown(v, unredacted)),
+                    refusal: r.refusal.map(str::to_owned),
+                    overridden_by: r.overridden_by.clone(),
+                    limited_by: r.limited_by.clone(),
+                    managed_by: r.managed_by.clone(),
+                    also_set_in: r.also_set_in.clone(),
+                    selected: r.selected,
+                })
+                .collect(),
+        },
     }
 }
 
@@ -724,7 +765,9 @@ fn convert_node(node: &NodeSnap, unredacted: bool) -> NodeSnapshot {
                 .map(|p| PanelSnapshot {
                     id: p.id,
                     view: p.view.to_owned(),
-                    label: if p.view == "timeline" {
+                    // A timeline's and an account editor's titles name an
+                    // account or a room.
+                    label: if p.view == "timeline" || p.view == "settings" {
                         shown(&p.label, unredacted)
                     } else {
                         p.label.clone()

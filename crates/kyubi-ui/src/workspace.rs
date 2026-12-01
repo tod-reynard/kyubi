@@ -15,7 +15,7 @@ use gpui::{
     Pixels, Render, Role, SharedString, Styled, Subscription, Window, WindowAppearance, div,
     prelude::*, px, relative, rems,
 };
-use gpui_base::input::{Textarea, TextareaState};
+use gpui_base::input::{InputState, Textarea, TextareaState};
 use kyubi_core::appearance::{self, AppearanceMode, OsAppearance, ThemeMode};
 use kyubi_core::layout::{
     AcctRef, Axis, ContextKey, Dest, Direction, Drawn, EditError, Layout, NodeId, NodeView,
@@ -30,9 +30,10 @@ use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, composer, navi
 use crate::actions::{self, RegionArg};
 use crate::palette::Palette;
 use crate::settings::SettingsGlobal;
+use crate::settings_editor::{self, EditorState, Subject};
 use crate::snapshot::{
-    AccountSnap, EntrySnap, ModelSnap, NodeSnap, PanelSnap, RailSnap, RegionSnap, RowSnap, TabSnap,
-    WorkspaceSnap,
+    AccountSnap, EntrySnap, ModelSnap, NodeSnap, PanelSnap, RailSnap, RegionSnap, RowSnap,
+    SettingRowSnap, TabSnap, WorkspaceSnap,
 };
 use crate::theme::Tokens;
 use crate::views::ViewKind;
@@ -42,9 +43,9 @@ use crate::which_key::WhichKey;
 /// Weights and integer geometry).
 const RESIZE_STEP: u32 = 500;
 
-/// The first context key interned for a timeline; keys below it are the
-/// single-context views' ([`ViewKind::key`]).
-const FIRST_TIMELINE_CONTEXT: u64 = 1000;
+/// The first context key interned for a timeline or an account's settings
+/// editor; keys below it are the single-context views' ([`ViewKind::key`]).
+const FIRST_INTERNED_CONTEXT: u64 = 1000;
 
 /// How many of a timeline's newest rows a panel draws. Scrolling and
 /// back-pagination come with the `ListState` timeline (TODO.md).
@@ -67,6 +68,9 @@ enum PanelKind {
     /// The timeline of (account, room): the account's index in
     /// `Workspace::accounts` and the room's key.
     Timeline(usize, RoomKey),
+    /// A settings editor: for an account, by its index in
+    /// `Workspace::accounts`, or for the window when `None`.
+    Settings(Option<usize>),
 }
 
 /// What the navigator browses (D38): an account of the rail, by its index
@@ -99,6 +103,13 @@ pub struct Workspace {
     accounts: Vec<AccountModel>,
     /// The interned timeline contexts: context key to (account, room).
     timeline_contexts: HashMap<u64, (usize, RoomKey)>,
+    /// The interned account settings contexts: context key to account.
+    settings_contexts: HashMap<u64, usize>,
+    /// The next context key to intern; timelines and settings editors share
+    /// the key space.
+    next_context: u64,
+    /// Each settings editor panel's state, by `PanelId`.
+    editors: HashMap<u64, EditorState>,
     /// What the navigator browses.
     nav: NavState,
     /// Each timeline panel's composer, by `PanelId`.
@@ -137,6 +148,9 @@ impl Workspace {
             which_key,
             accounts: Vec::new(),
             timeline_contexts: HashMap::new(),
+            settings_contexts: HashMap::new(),
+            next_context: FIRST_INTERNED_CONTEXT,
+            editors: HashMap::new(),
             nav: NavState {
                 account: 0,
                 tab: Tab::Outside,
@@ -406,7 +420,8 @@ impl Workspace {
         {
             return ContextKey::new(*key);
         }
-        let key = FIRST_TIMELINE_CONTEXT + self.timeline_contexts.len() as u64;
+        let key = self.next_context;
+        self.next_context += 1;
         self.timeline_contexts.insert(key, (account, room));
         ContextKey::new(key)
     }
@@ -501,6 +516,12 @@ impl Workspace {
         if let Some((account, room)) = self.timeline_contexts.get(&facts.context.raw()) {
             return PanelKind::Timeline(*account, *room);
         }
+        if let Some(account) = self.settings_contexts.get(&facts.context.raw()) {
+            return PanelKind::Settings(Some(*account));
+        }
+        if facts.context == ViewKind::Settings.key() {
+            return PanelKind::Settings(None);
+        }
         PanelKind::View(ViewKind::from_key(facts.context).unwrap_or(ViewKind::Start))
     }
 
@@ -509,6 +530,7 @@ impl Workspace {
         match self.panel_kind(panel) {
             PanelKind::View(kind) => kind.name(),
             PanelKind::Timeline(..) => "timeline",
+            PanelKind::Settings(_) => ViewKind::Settings.name(),
         }
     }
 
@@ -522,23 +544,137 @@ impl Workspace {
                 || "Timeline".to_owned(),
                 |a| format!("{} - {}", a.room_name(room), a.label),
             ),
+            // An account's editor names its account (D11).
+            PanelKind::Settings(account) => match account.and_then(|a| self.accounts.get(a)) {
+                Some(a) => format!("{} - {}", ViewKind::Settings.title(), a.label),
+                None => ViewKind::Settings.title().to_owned(),
+            },
         }
     }
 
-    /// Makes a composer for every timeline panel that has none, and drops
-    /// those of closed panels.
+    /// Makes a composer for every timeline panel and an editor state for
+    /// every settings panel that has none, and drops those of closed panels.
     fn reconcile_composers(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panels = self.layout.panels();
         let live: Vec<u64> = panels.iter().map(PanelId::raw).collect();
         self.composers.retain(|raw, _| live.contains(raw));
+        self.editors.retain(|raw, _| live.contains(raw));
         for panel in panels {
-            if matches!(self.panel_kind(panel), PanelKind::Timeline(..))
-                && !self.composers.contains_key(&panel.raw())
-            {
-                let state = cx.new(|cx| TextareaState::new(window, cx));
-                self.composers.insert(panel.raw(), state);
+            match self.panel_kind(panel) {
+                PanelKind::Timeline(..) if !self.composers.contains_key(&panel.raw()) => {
+                    let state = cx.new(|cx| TextareaState::new(window, cx));
+                    self.composers.insert(panel.raw(), state);
+                }
+                PanelKind::Settings(account) if !self.editors.contains_key(&panel.raw()) => {
+                    if let Some(subject) = self.subject(account) {
+                        let input = cx.new(|cx| InputState::new(window, cx));
+                        self.editors
+                            .insert(panel.raw(), EditorState::new(&subject, input));
+                    }
+                }
+                _ => {}
             }
         }
+    }
+
+    /// What a settings editor of `account`, or of the window, is for. The
+    /// window's profile is `default` until a window can choose one (D37).
+    fn subject(&self, account: Option<usize>) -> Option<Subject> {
+        match account {
+            None => Some(Subject::Window {
+                profile: kyubi_core::settings::DEFAULT_PROFILE.to_owned(),
+            }),
+            Some(a) => self.accounts.get(a).map(|model| Subject::Account {
+                acct: model.acct.to_string(),
+                profile: model.profile.clone(),
+            }),
+        }
+    }
+
+    /// Opens the settings editor for the focused panel's context (D11): its
+    /// account for a timeline or an account's editor, the browsed account
+    /// for the navigator, and the window otherwise. An editor already open
+    /// for that context is focused (LT-16).
+    fn open_settings(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let from = self.layout.focused_panel();
+        let account = match self.panel_kind(from) {
+            PanelKind::Timeline(a, _) | PanelKind::Settings(Some(a)) => Some(a),
+            PanelKind::View(ViewKind::Navigator) if self.nav.account < self.accounts.len() => {
+                Some(self.nav.account)
+            }
+            _ => None,
+        };
+        let facts = match account {
+            None => ViewKind::Settings.facts(),
+            Some(a) => {
+                let Ok(raw) = u32::try_from(a + 1) else {
+                    return;
+                };
+                let existing = self
+                    .settings_contexts
+                    .iter()
+                    .find(|(_, v)| **v == a)
+                    .map(|(k, _)| *k);
+                let key = existing.unwrap_or_else(|| {
+                    let key = self.next_context;
+                    self.next_context += 1;
+                    self.settings_contexts.insert(key, a);
+                    key
+                });
+                PanelFacts {
+                    context: ContextKey::new(key),
+                    role: PanelRole::Other,
+                    accounts: PanelAccounts::One(AcctRef::new(raw)),
+                    per_room: false,
+                }
+            }
+        };
+        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        // The editor's state exists from its opening, not from its first
+        // frame: a minimized window may not draw before the next action.
+        self.reconcile_composers(window, cx);
+    }
+
+    /// Runs `f` on the focused settings editor, with its subject, and
+    /// redraws. Does nothing when the focused panel is not one.
+    fn with_editor(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+        f: impl FnOnce(&mut EditorState, &Subject, &mut Window, &mut gpui::App) -> bool,
+    ) {
+        let panel = self.layout.focused_panel();
+        let PanelKind::Settings(account) = self.panel_kind(panel) else {
+            return;
+        };
+        let Some(subject) = self.subject(account) else {
+            return;
+        };
+        let Some(state) = self.editors.get_mut(&panel.raw()) else {
+            return;
+        };
+        let wrote = f(state, &subject, window, cx);
+        let editing = state.editing;
+        if wrote {
+            self.refresh_markers(cx);
+        }
+        if !editing {
+            self.sync_focus(window, cx);
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Carries out one settings editor action on the focused editor.
+    fn editor_action(
+        &mut self,
+        action: settings_editor::EditorAction,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.with_editor(window, cx, |state, subject, window, cx| {
+            settings_editor::act(state, subject, action, window, cx)
+        });
     }
 
     fn handle_for(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> FocusHandle {
@@ -788,6 +924,67 @@ impl Workspace {
                     draft_chars: draft,
                 })
             }
+            PanelKind::Settings(account) => {
+                let state = self.editors.get(&panel.raw())?;
+                let view = match (self.subject(account), cx.try_global::<SettingsGlobal>()) {
+                    (Some(subject), Some(settings)) => {
+                        settings_editor::view(&settings.0, &subject, state.target)
+                            .map_err(|e| e.to_string())
+                    }
+                    (None, _) => Err("this editor's account has stopped".to_owned()),
+                    (_, None) => Err("no settings store in this window".to_owned()),
+                };
+                // The snapshot says why an editor shows no rows.
+                let view = match view {
+                    Ok(view) => view,
+                    Err(text) => {
+                        return Some(ModelSnap::Settings {
+                            account: account.map(|a| a + 1),
+                            targets: Vec::new(),
+                            format: "jsonc",
+                            notice: None,
+                            editing: false,
+                            draft_chars: 0,
+                            message: Some((text, true)),
+                            rows: Vec::new(),
+                        });
+                    }
+                };
+                Some(ModelSnap::Settings {
+                    account: account.map(|a| a + 1),
+                    targets: view
+                        .targets
+                        .iter()
+                        .map(|t| (t.name.clone(), t.selected))
+                        .collect(),
+                    format: match view.format {
+                        kyubi_settings::schema::FileFormat::Jsonc => "jsonc",
+                        kyubi_settings::schema::FileFormat::Toml => "toml",
+                        kyubi_settings::schema::FileFormat::Yaml => "yaml",
+                    },
+                    notice: view.notice.map(str::to_owned),
+                    editing: state.editing,
+                    draft_chars: state.input.read(cx).value().chars().count(),
+                    message: state.message.clone().map(|m| (m.text, m.error)),
+                    rows: view
+                        .rows
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, r)| SettingRowSnap {
+                            key: r.key,
+                            value: r.value,
+                            origin: r.origin,
+                            here: r.here,
+                            refusal: r.refusal,
+                            overridden_by: r.overridden_by,
+                            limited_by: r.limited_by,
+                            managed_by: r.managed_by,
+                            also_set_in: r.also_set_in,
+                            selected: i == state.selection,
+                        })
+                        .collect(),
+                })
+            }
             PanelKind::View(_) => None,
         }
     }
@@ -959,6 +1156,7 @@ impl Workspace {
             let key_context = match kind {
                 PanelKind::View(kind) => kind.key_context(),
                 PanelKind::Timeline(..) => "Timeline",
+                PanelKind::Settings(_) => ViewKind::Settings.key_context(),
             };
             let handle = self.handle_for(panel, cx);
             let body = div()
@@ -993,6 +1191,9 @@ impl Workspace {
                 }
                 PanelKind::Timeline(account, room) => {
                     body.child(self.render_timeline(panel, account, room))
+                }
+                PanelKind::Settings(account) => {
+                    body.child(self.render_settings(panel, account, cx))
                 }
                 PanelKind::View(kind) => {
                     body.children(kind.empty_state().iter().enumerate().map(|(i, line)| {
@@ -1169,6 +1370,40 @@ impl Workspace {
                     .children(entries),
             )
             .into_any_element()
+    }
+
+    /// A settings editor panel: the store's rows for its context, or why
+    /// there are none.
+    fn render_settings(
+        &self,
+        panel: PanelId,
+        account: Option<usize>,
+        cx: &gpui::App,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let label = account
+            .and_then(|a| self.accounts.get(a))
+            .map_or_else(|| "this window".to_owned(), |a| a.label.clone());
+        let state = self.editors.get(&panel.raw());
+        let view = match (
+            self.subject(account),
+            cx.try_global::<SettingsGlobal>(),
+            state,
+        ) {
+            (Some(subject), Some(settings), Some(state)) => {
+                settings_editor::view(&settings.0, &subject, state.target)
+                    .map_err(|e| e.to_string())
+            }
+            (_, None, _) => Err("No settings store in this window".to_owned()),
+            _ => Err("This editor's account has stopped".to_owned()),
+        };
+        match (view, state) {
+            (Ok(view), Some(state)) => {
+                settings_editor::render(&view, state, panel.raw(), &label, t)
+            }
+            (Err(text), _) => div().text_color(t.muted).child(text).into_any_element(),
+            (Ok(_), None) => div().into_any_element(),
+        }
     }
 
     /// The account manager: each account with its label and state.
@@ -1531,7 +1766,38 @@ impl Render for Workspace {
                 this.open_view(ViewKind::AccountManager, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::OpenSettings, w, cx| {
-                this.open_view(ViewKind::Settings, w, cx);
+                this.open_settings(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &settings_editor::SelectNext, w, cx| {
+                this.editor_action(settings_editor::EditorAction::Step(Step::Next), w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &settings_editor::SelectPrev, w, cx| {
+                this.editor_action(settings_editor::EditorAction::Step(Step::Prev), w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &settings_editor::Select, w, cx| {
+                let action = settings_editor::EditorAction::Select(a.key.clone());
+                this.editor_action(action, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &settings_editor::NextTarget, w, cx| {
+                this.editor_action(settings_editor::EditorAction::Target(Step::Next), w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &settings_editor::PrevTarget, w, cx| {
+                this.editor_action(settings_editor::EditorAction::Target(Step::Prev), w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &settings_editor::SetTarget, w, cx| {
+                this.editor_action(settings_editor::EditorAction::SetTarget(a.scope), w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &settings_editor::Edit, w, cx| {
+                this.editor_action(settings_editor::EditorAction::Edit, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &settings_editor::Apply, w, cx| {
+                this.editor_action(settings_editor::EditorAction::Apply, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &settings_editor::Cancel, w, cx| {
+                this.editor_action(settings_editor::EditorAction::Cancel, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &settings_editor::Reset, w, cx| {
+                this.editor_action(settings_editor::EditorAction::Reset, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::OpenLog, w, cx| {
                 this.open_view(ViewKind::Log, w, cx);
