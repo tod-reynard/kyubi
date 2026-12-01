@@ -26,14 +26,6 @@ use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::layer::Context;
 use tracing_subscriber::registry::LookupSpan;
 
-/// The default of `log.filter` (D34): `info` for kyubi's crates and `warn`
-/// for every other target, `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and
-/// `gpui*` among them. The settings system is milestone M3, so the setting
-/// is this constant until then. It is written in the subset of `EnvFilter`
-/// syntax that tracing-subscriber's `Targets` reads: `target=level` pairs
-/// matched by target prefix.
-pub(crate) const DEFAULT_FILTER: &str = "warn,kyubi=info";
-
 /// The name stored for a dependency's event that has no written-out name.
 /// tracing names such an event after its source file and line, which can
 /// hold a local path, so the name is replaced.

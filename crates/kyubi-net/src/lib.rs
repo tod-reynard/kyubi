@@ -53,14 +53,20 @@ pub const SDK_DEFAULT_USER_AGENT: &str = "matrix-rust-sdk";
 /// or `TOR_SOCKS_PORT` is set is reported, never used to classify; their
 /// values may only prefill onboarding (D20).
 pub fn detect_environment() -> Environment {
+    kyubi_core::network::classify_environment(environment_findings())
+}
+
+/// The Tails and Whonix markers as found, before the core classifies them:
+/// what the settings store's derived policy values read (SR-15).
+pub fn environment_findings() -> EnvFindings {
     let exists = |path: &str| std::path::Path::new(path).exists();
-    kyubi_core::network::classify_environment(EnvFindings {
+    EnvFindings {
         whonix_workstation_file: exists("/usr/share/anon-ws-base-files/workstation"),
         whonix_marker_file: exists("/usr/share/whonix/marker"),
         tails_version_file: exists("/etc/amnesia/version"),
         tor_socks_vars: std::env::var_os("TOR_SOCKS_HOST").is_some()
             || std::env::var_os("TOR_SOCKS_PORT").is_some(),
-    })
+    }
 }
 
 /// An HTTP client built by [`make_http_client`], for one route the core

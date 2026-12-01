@@ -359,10 +359,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       store's half exists: `Settings::set_command_line` adds a
       command-line layer (SR-22) that is checked against `permits` and
       the schema, beats every file and loses to policy
-      (`tests/resolve.rs`). Left: parsing the flag in the `kyubi`
-      binary. Done when a flag-set value wins over every file scope for
-      that run, is never written back, and the settings editor shows
-      where it came from.
+      (`tests/resolve.rs`). The binary's half exists (2026-12-01):
+      `kyubi --set <key>=<value>` repeats, `--log-filter` is its
+      shorthand, and `log.filter` is read from the store
+      (`crates/kyubi/src/main.rs`, its unit tests). Left: the settings
+      editor showing where a value came from. Done when a flag-set value
+      wins over every file scope for that run, is never written back,
+      and the settings editor shows where it came from.
 
 - [ ] The settings store over the core's layer model (M3). Shipped
       (2026-12-01): `kyubi_settings::store::Settings` reads every scope
@@ -384,19 +387,16 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       and the GUI's and actors' use of the store. Done when a file
       edited outside kyubi re-resolves its contexts.
 
-- [ ] `kyubi config check` in the binary (M3). The report exists:
-      `kyubi_settings::check::report` collects the store's diagnostics,
-      `--scope` filters them, and `Report::{text, json, has_errors}`
-      print them (`crates/kyubi-settings/tests/check.rs`). Left: the
-      `config check [--format json] [--scope <scope>]` subcommand in
-      `crates/kyubi/src/main.rs`, which loads the store from the
-      configuration directory `kyubi_core::dirs::choose_root` picks,
-      without the GUI, accounts or network; miette rendering; and the
-      sibling subcommands `config schema`, `config defaults` and
-      `config path`
+- [ ] `kyubi config`: the parts left after the first subcommands (M3,
+      2026-12-01). Built: `check`, `path`, `defaults`, `schema` and
+      `get <key> [--explain] [--profile <name>]`
       ([configuration.md](docs/configuration.md#where-diagnostics-appear)).
-      Done when `kyubi config check` exits non-zero on a file with an
-      error and prints its position.
+      Left: miette rendering of `check`; `defaults --format`
+      `jsonc|yaml|toml`; `get` for an account, room or space context,
+      which needs the account registry without opening the keyring;
+      `config convert`; and the machine policy directory, whose
+      locations are only proposed, so `kyubi` passes none to the store
+      yet. Done when each is built or dropped from configuration.md.
 
 - [ ] Settings registry and schemas: the parts left after the first
       registry (M3, 2026-12-01). Shipped: `#[derive(Setting)]` and
@@ -406,8 +406,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `kyubi_settings::schema::scope_schema`, which renders a `permits`
       answer it is given (`crates/kyubi-settings/tests/`), now the
       core's (`kyubi_settings::convert::file_permits`, 2026-12-01).
-      Left: write `<config>/schemas/` at startup when the registry's
-      hash changes and on `kyubi config schema`, the keymap and theme
+      `kyubi config schema` writes the four scope schemas, only those
+      whose text changed (`kyubi_settings::schema::write_schemas`,
+      2026-12-01). Left: the write at startup, the keymap and theme
       schemas, conditional defaults, runtime enums
       (`replace_subschema`), and the registry test that inline code
       spans in descriptions name registered keys. Done when
@@ -420,6 +421,15 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] `kyubi config check` in the binary (M3, 2026-12-01).
+      `kyubi [--data-root <dir>] config check [--format json]
+      [--scope <scope>]` loads the store from the configuration
+      directory `kyubi_core::dirs::choose_root` picks, without the GUI,
+      accounts or network, prints `file:line:column: severity[code]:
+      message` lines or JSON, and exits 1 on an error and 2 on a usage
+      error. Evidence: `crates/kyubi/tests/config.rs` runs the built
+      binary on a file with an error. The rest of `kyubi config` is its
+      own open item above.
 - [x] YAML edits from the UI under D40 (M3, 2026-12-01). kyubi's own
       editor, `kyubi_settings::yaml::edit`, writes each value's text,
       bounds values with yaml-edit's lexer, deletes exactly a removed

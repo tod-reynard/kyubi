@@ -45,6 +45,19 @@ pub enum NetworkPolicy {
     },
 }
 
+impl NetworkPolicy {
+    /// The policy's kind as the core names it, without its URL: what the
+    /// settings store's derived policy values read (SR-15).
+    pub fn kind(&self) -> kyubi_core::egress::NetworkPolicy {
+        match self {
+            Self::Direct => kyubi_core::egress::NetworkPolicy::Direct,
+            Self::Proxy { .. } => kyubi_core::egress::NetworkPolicy::Proxy,
+            Self::Tor => kyubi_core::egress::NetworkPolicy::Tor,
+            Self::TorExternal { .. } => kyubi_core::egress::NetworkPolicy::TorExternal,
+        }
+    }
+}
+
 impl fmt::Debug for NetworkPolicy {
     // The URLs can name the user's proxy host; Debug shows the policy only.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -272,6 +272,30 @@ impl SettingMeta {
     pub fn has_tag(&self, tag: Tag) -> bool {
         self.tags.contains(&tag)
     }
+
+    /// A value typed as text, after `kyubi --set key=` or into the settings
+    /// editor: the text read as JSON when the setting's type accepts that,
+    /// otherwise the text itself as a string. So `false` is a boolean for a
+    /// boolean setting, while `warn` and `123` stay strings for a string
+    /// setting.
+    ///
+    /// # Errors
+    ///
+    /// Neither reading fits the setting's type. The error is the string
+    /// reading's, and its message may quote the text.
+    pub fn value_from_text(&self, text: &str) -> Result<Value, ValueError> {
+        if let Ok(json) = serde_json::from_str::<Value>(text)
+            && (self.check)(json.clone()).is_ok()
+        {
+            return Ok(json);
+        }
+        let string = Value::String(text.to_owned());
+        (self.check)(string.clone()).map_err(|e| ValueError {
+            key: Some(self.key),
+            ..e
+        })?;
+        Ok(string)
+    }
 }
 
 /// One `#[derive(Setting)]` struct.

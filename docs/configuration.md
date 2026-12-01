@@ -160,7 +160,10 @@ its condition hold ([the initial set](#the-initial-set)).
   `"[public]": { "timeline.show_membership_events": false }`, so large
   public rooms do not fill with joins and leaves unless the user asks.
 - `kyubi config defaults --format toml` prints the defaults as a file.
-  The settings UI shows them in each setting's "Default" row.
+  The settings UI shows them in each setting's "Default" row. As built
+  (M3, 2026-12-01), `kyubi config defaults` prints them as one JSON
+  object with flat dotted keys; `--format` waits
+  ([TODO.md](../TODO.md)).
 
 ### application
 
@@ -1245,7 +1248,11 @@ no schema.
 - kyubi writes the schema files at startup when the registry's hash
   differs from the one recorded in the directory, and on
   `kyubi config schema`. Unchanged files are not rewritten, so the
-  watcher stays quiet.
+  watcher stays quiet. As built (M3, 2026-12-01): `kyubi config schema`
+  writes the four scope schemas
+  (`kyubi_settings::schema::write_schemas`), comparing each file's text
+  rather than a recorded hash; the startup write, and the keymap and
+  theme schemas, wait ([TODO.md](../TODO.md)).
 
 ### How each format references its schema
 
@@ -1664,13 +1671,21 @@ Initial codes: `syntax`, `two-files`, `duplicate`, `null`, `unknown-key`
   `kyubi config defaults` prints the defaults, `kyubi config path`
   prints the scope file paths.
 
-  As built (M3, 2026-12-01): the library half is
-  `kyubi_settings::check`, whose `report` collects every scope file's
-  diagnostics from the store, limited by `--scope`, and prints them as
-  `file:line:column: severity[code]: message` lines or as JSON, with
-  paths relative to `<config>` and the machine file as `<machine>/`. The
-  subcommand in the `kyubi` binary and miette rendering are not wired
-  yet ([TODO.md](../TODO.md)).
+  As built (M3, 2026-12-01): `kyubi_settings::check::report` collects
+  every scope file's diagnostics from the store, limited by `--scope`,
+  and prints them as `file:line:column: severity[code]: message` lines
+  or as JSON (`--format json`), with paths relative to `<config>` and
+  the machine file as `<machine>/`.
+  `kyubi [--data-root <dir>] config check` loads the store from the
+  configuration directory `kyubi_core::dirs::choose_root` picks, exits 1
+  when any diagnostic is an error and 2 on a usage error. Its siblings
+  are built too: `config path`, `config defaults` (JSON only),
+  `config schema`, and
+  `config get <key> [--explain] [--profile <name>]`, which resolves for
+  a window of the profile (`default` unless named). miette rendering,
+  `get` for an account, room or space context, and `config convert` wait
+  ([TODO.md](../TODO.md)). No machine policy directory is read yet,
+  since its locations are only proposed.
 
 ## Inspecting a setting
 
@@ -2118,6 +2133,18 @@ resolved first without them.
   always resolves with its own profile (D37). The command-line layer
   (`set_command_line`, SR-22) and session toggles (`set_session`) live
   in memory and are checked against `permits` and the schema.
+- **The command line** (M3, 2026-12-01). `kyubi --set <key>=<value>` may
+  repeat, and `--log-filter <directives>` is
+  `--set log.filter=<directives>`
+  ([D34](architecture.md#decision-records)). The text after `=` is read
+  as JSON when the setting's type takes that, and as a string otherwise
+  (`SettingMeta::value_from_text`), so `--set log.filter=warn` needs no
+  quotes. An unknown key or a value of the wrong type refuses the start,
+  naming the key. `kyubi` loads the store before its logging layer, and
+  `log.filter` comes from it: when the core's `choose_filter` picks the
+  flag or the setting, the filter is `log.filter` as the store resolves
+  it. So a policy file that locks `log.filter` beats `--log-filter` too,
+  as SR-22 orders the layers; D34 did not address a lock.
 - **Writes.** `Settings::write` follows the
   [write procedure](#write-procedure): it refuses a target that names no
   section (an invalid profile name or `acct-id`, a table not keyed by a
