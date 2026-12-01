@@ -450,6 +450,23 @@ checked). The WebPKI verifier makes no network requests. Whether
 `direct` accounts should do the same, losing OS revocation and
 enterprise roots, is part of Q76.
 
+*Built, 2026-12-01 (M4).* `kyubi_net::make_http_client(permit, inputs)`
+carries out `Route::Tor(Account)` and `Route::Tor(Throwaway)` with
+exactly one `Proxy::all(socks5h://user:pass@host:port)`: the SOCKS
+endpoint and each slot's random 128-bit credentials come in
+`ClientInputs::tor`, which says where the server is and never which
+route to take, and a Tor permit without them builds nothing.
+`kyubi_matrix::account::build_client` takes the endpoint from the
+helper's port for `tor` and from `network.tor.external_socks` for
+`tor-external`. The verifier follows the core's answer for
+`Destination::OperatingSystem(OsFetch::Revocation)` under the same
+policy: with that permit, which the core gives under `direct` only, the
+client keeps the platform verifier; without it, it calls
+`tls_certs_only` with the Mozilla roots that `webpki-root-certs`
+bundles. `Route::Tor(PerDestination)` and `Route::UserProxy` are still
+refused (`ClientError::RouteNotWired`). Tested in
+`crates/kyubi-net/tests/route.rs`.
+
 Cookies stay off: the `cookies` feature is not enabled. The client is
 passed to matrix-sdk with `ClientBuilder::http_client(..)`. That call
 makes the SDK ignore its own `proxy`, `user_agent` and certificate

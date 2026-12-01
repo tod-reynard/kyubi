@@ -428,6 +428,7 @@ through `ClientBuilder::http_client`.
 | `reqwest` | `0.13.5` | 2026-09-08 | MIT OR Apache-2.0 | 1.85 | `kyubi-net` | `default-features = false`, then `rustls`, `socks`, `http2`, `gzip`, `stream` | API |
 | `hyper-util` | `0.1.21`, transitive | 2026-09-24 | MIT | 1.85 | through reqwest | none added | API; parses SOCKS credentials from the proxy URL ([research/tor-privacy.md](research/tor-privacy.md#1-three-findings-that-block-the-design), R) |
 | `rustls-platform-verifier` | `0.7.1` (reqwest allows `>=0.6.0, <0.8.0`), transitive | 2026-09-24 | MIT OR Apache-2.0 | 1.85 | through reqwest's `rustls` feature. Used only by clients that do not call `tls_certs_only` (below, [Q76](open-questions.md#settled-by-a-test-or-prototype)) | none | API; src for the revocation note below |
+| `webpki-root-certs` | `1.0.12` | 2026-11-10 | CDLA-Permissive-2.0 (cargo-deny exception for this crate alone) | 1.71 | `kyubi-net`: the bundled Mozilla roots that clients without the core's revocation permit (every `tor`, `tor-external` and `proxy` client) pass to `tls_certs_only` ([Q76](open-questions.md#settled-by-a-test-or-prototype)) | defaults | API (crates.io, read 2026-12-01); already in the lockfile through rustls-platform-verifier (M4, 2026-12-01) |
 
 Why each reqwest feature, from reqwest 0.13.5's feature table (API):
 
@@ -508,8 +509,14 @@ with Q76. If Q76 picks bundled Mozilla roots, the candidates are
 MSRV 1.71; webpki-roots describes itself as "Mozilla's CA root
 certificates for use with webpki"; API, read 2026-11-29), whose licence
 `CDLA-Permissive-2.0` is then added to the allow-list with the crate
-named ([cargo-deny](#cargo-deny)). Neither is planned before that
-answer.
+named ([cargo-deny](#cargo-deny)). *Built, 2026-12-01 (M4):* `kyubi-net`
+takes `webpki-root-certs` 1.0.12, already in the lockfile and already
+under a cargo-deny exception for that licence. It gives DER
+certificates, which `reqwest::Certificate::from_der` takes as they are.
+A client gets the platform verifier only with the core's permit for the
+operating system's revocation fetches, which the core gives under
+`direct` alone, so every `tor` and `tor-external` client verifies
+against these roots.
 
 Feature unification is graph-wide. One dependency that enables reqwest's
 defaults would bring `system-proxy` back for every client. matrix-sdk
@@ -667,7 +674,7 @@ others, so their "used by" column is **proposed**.
 | `tracing` | `0.1.44` | 2025-12-18 | MIT | 1.65 | every non-verified crate | defaults `std`, `attributes` | API |
 | `tracing-subscriber` | `0.3.23` | 2026-03-13 | MIT | 1.65 | `kyubi` (installs kyubi's own JSON Lines layer, which redacts before it serializes, [privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)); `kyubi-tor` has its own row in [tor/](#tor-kyubi-tor-and-kyubi-socks) | defaults (`smallvec`, `fmt`, `ansi`, `tracing-log`, `std`); `fmt` brings `registry`, which kyubi's layer sits on. **Not `json`** (below). `env-filter` if the log view needs runtime filters. Built (M2, 2026-11-30): the filter is `filter::Targets` (in the default set), which reads the `target=level` subset of `EnvFilter` syntax, so `env-filter` stays off | API (feature table read 2026-11-29; `fmt` = `registry`, `std`) |
 | `blake3` | `1.8.7` | 2026-08-20 | CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception | not declared | `kyubi` (the log redactor's tags: `keyed_hash` of each span's text under a key drawn at startup, cut to 8 hex digits, D33) | `default-features = false`, `std` | API (crates.io, read 2026-11-30); already in the lockfile through `matrix-sdk-store-encryption`, so adding it changed no version |
-| `getrandom` | `0.4.3` | 2026-06-17 | MIT OR Apache-2.0 | 1.85 | `kyubi` (the log tag key at startup), besides the dev-only crates below | defaults | API (crates.io, read 2026-11-30); already in the lockfile (M2, 2026-11-30) |
+| `getrandom` | `0.4.3` | 2026-06-17 | MIT OR Apache-2.0 | 1.85 | `kyubi` (the log tag key at startup), `kyubi-net` (SOCKS slot credentials, M4), besides the dev-only crates below | defaults | API (crates.io, read 2026-11-30); already in the lockfile (M2, 2026-11-30) |
 | `windows` | `0.62.2` | 2025-10-06 | MIT OR Apache-2.0 | 1.82 | `kyubi-platform`, `cfg(windows)` only ([D35](architecture.md#decision-records), from Q28); `kyubi-ui` for `SetWindowDisplayAffinity` and clipboard formats | `Win32_Foundation`, `Win32_Security`, `Win32_Security_Authorization` and `Win32_System_Threading` (M2, 2026-11-30: the directory ACL, its reader and process creation with a handle list), beside the 129 that gpui-pre already enables; `WerAddExcludedApplication` will add `Win32_System_ErrorReporting` | API; signatures read in the registry source on 2026-11-30. A workspace dependency since M2 |
 
 **D22's JSON Lines layer is kyubi's own** (**proposed**, with

@@ -83,6 +83,8 @@ impl Account {
             harness: &self.harness,
             dirs: &self.dirs,
             store_key: &self.key,
+            socks: None,
+            tor_helper_port: None,
         }
     }
 }

@@ -15,10 +15,22 @@
 //! require: exactly one `.no_proxy()` for a direct route, so reqwest never
 //! reads a proxy from the environment or the OS, and no `Referer`.
 //!
-//! The Tor and user-proxy routes are refused with
-//! [`ClientError::RouteNotWired`] until the SOCKS endpoint and the user's
-//! proxy URL reach this crate (milestone M4): a refusal, never a fallback to
-//! a direct client (D6).
+//! A Tor permit is carried out through the SOCKS server and slot
+//! credentials the caller passes in [`ClientInputs::tor`]: exactly one
+//! `Proxy::all(socks5h://user:pass@host:port)`, with the credentials of the
+//! slot the permit names (D6, D20). They say where the server is, never
+//! which route to take; a Tor permit without them is refused.
+//!
+//! Whether the client may leave certificate checks to the operating
+//! system, which fetches revocation data outside any proxy, is a second
+//! answer of the core's. Without a permit for that fetch
+//! ([`ClientInputs::os_revocation`]) the client verifies against the
+//! bundled Mozilla roots of `webpki-root-certs` with rustls's own verifier,
+//! which fetches nothing (inventory row 8,
+//! [Q76](../../docs/open-questions.md#settled-by-a-test-or-prototype)).
+//!
+//! The user-proxy route is still refused with [`ClientError::RouteNotWired`]:
+//! a refusal, never a fallback to a direct client (D6).
 
 #![forbid(unsafe_code)]
 #![warn(clippy::expect_used, clippy::indexing_slicing)]
@@ -27,16 +39,20 @@
     reason = "kyubi-net is the one crate that builds and names reqwest::Client (architecture boundary 3)"
 )]
 
+#[cfg(feature = "leak-harness")]
+pub mod leak_harness;
+mod socks;
+
 use std::fmt;
 
-use kyubi_core::egress::{EgressPermit, Route};
+use kyubi_core::egress::{Destination, EgressPermit, OsFetch, Route, Slot};
 use kyubi_core::network::{EnvFindings, Environment};
 
-// Linked for the Tor supervisor and its credentials (M4).
-use secrecy as _;
+pub use socks::{RandomError, SocksCredentials, SocksEndpoint, SocksSlots, TorAccess};
+
+// Linked for the Tor supervisor (M4).
 use tokio as _;
 use tracing as _;
-use zeroize as _;
 
 /// The User-Agent matrix-sdk 0.20.0 sends when it builds its own HTTP
 /// client: the literal in `HttpSettings::make_client`
@@ -76,6 +92,7 @@ pub fn environment_findings() -> EnvFindings {
 pub struct HttpClient {
     inner: reqwest::Client,
     route: Route,
+    verifier: Verifier,
 }
 
 impl fmt::Debug for HttpClient {
@@ -84,10 +101,26 @@ impl fmt::Debug for HttpClient {
     }
 }
 
+/// Which certificate verifier a client uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verifier {
+    /// The operating system's, through `rustls-platform-verifier`, which
+    /// may fetch revocation data itself. Only with the core's permit for
+    /// that fetch.
+    Platform,
+    /// rustls's `WebPKI` verifier over the bundled Mozilla roots: no fetch.
+    BundledRoots,
+}
+
 impl HttpClient {
     /// The route the client was built for, from its permit.
     pub fn route(&self) -> Route {
         self.route
+    }
+
+    /// The certificate verifier the client was built with.
+    pub fn verifier(&self) -> Verifier {
+        self.verifier
     }
 
     /// The reqwest client, for `matrix_sdk::ClientBuilder::http_client`.
@@ -97,6 +130,20 @@ impl HttpClient {
     }
 }
 
+/// What [`make_http_client`] needs besides the permit. Neither field
+/// chooses a route.
+#[derive(Debug, Default)]
+pub struct ClientInputs<'a> {
+    /// For a Tor permit: the SOCKS server and the account's slot
+    /// credentials. Ignored for any other route.
+    pub tor: Option<TorAccess<'a>>,
+    /// The core's permit for the operating system's revocation and issuer
+    /// fetches (`Destination::OperatingSystem(OsFetch::Revocation)`) under
+    /// the same policy, if it gave one. With it the client uses the
+    /// platform verifier; without it, the bundled roots.
+    pub os_revocation: Option<EgressPermit>,
+}
+
 /// Why no client was built.
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
@@ -104,6 +151,14 @@ pub enum ClientError {
     /// is built, and nothing falls back to another route (D6).
     #[error("the {0} route is not wired yet; no client was built")]
     RouteNotWired(&'static str),
+    /// A Tor permit came without the SOCKS server and credentials that
+    /// carry it out. Nothing is built (D6).
+    #[error("a Tor route needs its SOCKS endpoint and slot credentials")]
+    NoSocksEndpoint,
+    /// The revocation permit is not one for the operating system's
+    /// revocation fetches under the client's policy.
+    #[error("the revocation permit does not match the client's permit")]
+    MismatchedPermit,
     /// reqwest refused the configuration.
     #[error("the HTTP client could not be built")]
     Build(#[source] reqwest::Error),
@@ -114,7 +169,10 @@ pub enum ClientError {
 ///
 /// - `Direct`: exactly one `.no_proxy()`, so neither the environment nor
 ///   the OS supplies a proxy (D20);
-/// - `UserProxy` and `Tor(_)`: [`ClientError::RouteNotWired`] until M4.
+/// - `Tor(Account)` and `Tor(Throwaway)`: exactly one
+///   `Proxy::all(socks5h://..)` to [`ClientInputs::tor`]'s endpoint, with
+///   the credentials of that slot; `Tor(PerDestination)` is not wired;
+/// - `UserProxy`: [`ClientError::RouteNotWired`].
 ///
 /// Every client sends [`SDK_DEFAULT_USER_AGENT`], requires TLS 1.2 or later
 /// (as matrix-sdk's own client does), sends no `Referer`, and uses rustls,
@@ -125,17 +183,36 @@ pub enum ClientError {
 /// # Errors
 ///
 /// [`ClientError::RouteNotWired`] for a route not wired yet;
-/// [`ClientError::Build`] if reqwest refuses the configuration.
+/// [`ClientError::NoSocksEndpoint`] for a Tor permit without
+/// [`ClientInputs::tor`]; [`ClientError::MismatchedPermit`] for a
+/// revocation permit of another kind or policy; [`ClientError::Build`] if
+/// reqwest refuses the configuration.
 #[expect(
     clippy::disallowed_methods,
     reason = "the one sanctioned reqwest::Client constructor (architecture boundary 3)"
 )]
 #[expect(
     clippy::needless_pass_by_value,
-    reason = "the permit is consumed on purpose: one permit, one client (EG-13)"
+    reason = "the permits are consumed on purpose: one permit, one client (EG-13)"
 )]
-pub fn make_http_client(permit: EgressPermit) -> Result<HttpClient, ClientError> {
-    let route = permit.facts().route;
+pub fn make_http_client(
+    permit: EgressPermit,
+    inputs: ClientInputs<'_>,
+) -> Result<HttpClient, ClientError> {
+    let facts = permit.facts();
+    let route = facts.route;
+    let verifier = match &inputs.os_revocation {
+        Some(revocation) => {
+            let r = revocation.facts();
+            if r.dest != Destination::OperatingSystem(OsFetch::Revocation)
+                || r.policy != facts.policy
+            {
+                return Err(ClientError::MismatchedPermit);
+            }
+            Verifier::Platform
+        }
+        None => Verifier::BundledRoots,
+    };
     let builder = reqwest::Client::builder()
         .user_agent(SDK_DEFAULT_USER_AGENT)
         .tls_version_min(reqwest::tls::Version::TLS_1_2)
@@ -143,8 +220,38 @@ pub fn make_http_client(permit: EgressPermit) -> Result<HttpClient, ClientError>
     let builder = match route {
         Route::Direct => builder.no_proxy(),
         Route::UserProxy => return Err(ClientError::RouteNotWired("user proxy")),
-        Route::Tor(_) => return Err(ClientError::RouteNotWired("Tor")),
+        Route::Tor(slot) => {
+            let access = inputs.tor.ok_or(ClientError::NoSocksEndpoint)?;
+            let credentials = match slot {
+                Slot::Account => &access.slots.account,
+                Slot::Throwaway => &access.slots.throwaway,
+                Slot::PerDestination => return Err(ClientError::RouteNotWired("isolated slot")),
+            };
+            let url = socks::socks5h_url(access.endpoint, credentials);
+            let proxy = reqwest::Proxy::all(url.as_str()).map_err(ClientError::Build)?;
+            let builder = builder.proxy(proxy);
+            #[cfg(feature = "leak-harness")]
+            let builder = builder.dns_resolver(std::sync::Arc::new(leak_harness::Tripwire));
+            builder
+        }
+    };
+    let builder = match verifier {
+        Verifier::Platform => builder,
+        Verifier::BundledRoots => builder.tls_certs_only(bundled_roots()?),
     };
     let inner = builder.build().map_err(ClientError::Build)?;
-    Ok(HttpClient { inner, route })
+    Ok(HttpClient {
+        inner,
+        route,
+        verifier,
+    })
+}
+
+/// The Mozilla root store `webpki-root-certs` bundles, as reqwest
+/// certificates.
+fn bundled_roots() -> Result<Vec<reqwest::Certificate>, ClientError> {
+    webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .map(|der| reqwest::Certificate::from_der(der).map_err(ClientError::Build))
+        .collect()
 }

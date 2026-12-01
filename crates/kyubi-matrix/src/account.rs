@@ -22,8 +22,9 @@ pub mod rows;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use kyubi_core::egress::{Destination, EgressPermit, EgressSettings, Stage, Transport};
+use kyubi_core::egress::{Destination, EgressPermit, EgressSettings, OsFetch, Stage, Transport};
 use kyubi_core::network::{Environment, PolicyRefusals, UrlParts};
+use kyubi_net::{ClientInputs, SocksEndpoint, SocksSlots, TorAccess};
 use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::sliding_sync::VersionBuilder;
 use matrix_sdk::{AuthSession, Client, ClientBuildError, SqliteStoreConfig, ThreadingSupport};
@@ -87,6 +88,14 @@ pub struct ClientSpec<'a> {
     pub dirs: &'a AccountDirs,
     /// The account's store key (D14).
     pub store_key: &'a StoreKey,
+    /// The credentials of the account's SOCKS slots, for `tor` and
+    /// `tor-external`: generated once per account with
+    /// [`SocksSlots::random`] and kept in memory only. `None` for the other
+    /// policies; a Tor account without them builds no client (D6).
+    pub socks: Option<&'a SocksSlots>,
+    /// The embedded `kyubi-tor` helper's SOCKS port, from its `listening`
+    /// event, for `tor`. A `tor` account without it builds no client.
+    pub tor_helper_port: Option<u16>,
 }
 
 /// Why no client was built. Messages name the step, never the server.
@@ -130,10 +139,21 @@ pub fn url_parts(text: &str, what: &'static str) -> Result<UrlParts, BuildError>
     })
 }
 
-/// The core's two answers for one homeserver request: whether the account
-/// may start, then the permit for its route. The one place both are asked,
-/// so an added input to `policy_check` lands here alone.
-fn admit(spec: &ClientSpec<'_>) -> Result<EgressPermit, BuildError> {
+/// What [`admit`] hands to `kyubi-net`: the homeserver permit, the core's
+/// answer for the operating system's revocation fetches, and the SOCKS
+/// endpoint of a Tor policy.
+struct Admitted {
+    permit: EgressPermit,
+    os_revocation: Option<EgressPermit>,
+    socks_endpoint: Option<SocksEndpoint>,
+}
+
+/// The core's answers for one homeserver request: whether the account may
+/// start, then the permit for its route, then whether the operating system
+/// may fetch revocation data for its certificates (inventory row 8). The
+/// one place they are asked, so an added input to `policy_check` lands
+/// here alone.
+fn admit(spec: &ClientSpec<'_>) -> Result<Admitted, BuildError> {
     let homeserver = url_parts(spec.homeserver, "homeserver")?;
     let (policy, proxy) = match spec.network {
         NetworkPolicy::Direct => (kyubi_core::egress::NetworkPolicy::Direct, None),
@@ -159,18 +179,46 @@ fn admit(spec: &ClientSpec<'_>) -> Result<EgressPermit, BuildError> {
     if !answer.may_start {
         return Err(BuildError::Refused(answer.refusals));
     }
-    kyubi_core::egress::route(
+    let settings = EgressSettings {
+        third_party_on: false,
+        require_tor: REQUIRE_TOR_DEFAULT,
+    };
+    let permit = kyubi_core::egress::route(
         policy,
         Destination::Homeserver,
         Transport::Tcp,
         spec.stage,
         false,
-        EgressSettings {
-            third_party_on: false,
-            require_tor: REQUIRE_TOR_DEFAULT,
-        },
+        settings,
     )
-    .map_err(|_denial| BuildError::Denied)
+    .map_err(|_denial| BuildError::Denied)?;
+    // A denial here is an answer, not a failure: the client then verifies
+    // against bundled roots and the OS fetches nothing (EG-9).
+    let os_revocation = kyubi_core::egress::route(
+        policy,
+        Destination::OperatingSystem(OsFetch::Revocation),
+        Transport::Tcp,
+        spec.stage,
+        false,
+        settings,
+    )
+    .ok();
+    // Where the SOCKS server is: the helper's loopback port for `tor`, the
+    // `socks5h` URL the user entered for `tor-external` (the core checked
+    // its scheme). A missing one leaves `None`, and kyubi-net refuses.
+    let socks_endpoint = match (spec.network, &proxy) {
+        (NetworkPolicy::Tor, _) => spec.tor_helper_port.map(SocksEndpoint::helper),
+        (NetworkPolicy::TorExternal { .. }, Some(parts)) => {
+            let port = parts.port.ok_or(BuildError::BadUrl("Tor SOCKS"))?;
+            Some(SocksEndpoint::new(&parts.host, port))
+        }
+        _ => None,
+    };
+    Ok(Admitted {
+        permit,
+        os_revocation,
+        socks_endpoint,
+    })
 }
 
 /// Builds the account's `matrix_sdk::Client`: the one place kyubi does.
@@ -190,8 +238,19 @@ fn admit(spec: &ClientSpec<'_>) -> Result<EgressPermit, BuildError> {
     reason = "the one sanctioned matrix_sdk::Client constructor; it always calls .http_client(..)"
 )]
 pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
-    let permit = admit(spec)?;
-    let http = kyubi_net::make_http_client(permit).map_err(BuildError::Http)?;
+    let admitted = admit(spec)?;
+    let tor = match (&admitted.socks_endpoint, spec.socks) {
+        (Some(endpoint), Some(slots)) => Some(TorAccess { endpoint, slots }),
+        _ => None,
+    };
+    let http = kyubi_net::make_http_client(
+        admitted.permit,
+        ClientInputs {
+            tor,
+            os_revocation: admitted.os_revocation,
+        },
+    )
+    .map_err(BuildError::Http)?;
     let store = SqliteStoreConfig::with_low_memory_config(&spec.dirs.sdk)
         .key(Some(spec.store_key.as_bytes()));
     Client::builder()
