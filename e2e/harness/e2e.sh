@@ -10,6 +10,7 @@
 #
 #   e2e.sh setup                 install the pinned tuwunel into the runtime
 #   e2e.sh run [--tier T] [--server S] [--scenario N] [--keep]
+#                                mock (T0), real (T1a) and gui (T1b) by default
 #   e2e.sh up [--scenario N]     start and seed this worktree's live stack
 #   e2e.sh down                  stop it
 #
@@ -211,22 +212,21 @@ run_nextest() {
     fi
 }
 
-tier_real() {
-    if ! have_runtime; then
-        record real skipped reason no-homeserver-runtime
-        return 0
-    fi
+# Starts a fresh homeserver on a free port, seeds it, runs <tier>'s tests
+# against it with the fixture in KYUBI_E2E_FIXTURE, and stops it. Every
+# tier gets its own server and run ID, so no state crosses between tiers.
+with_server() {
+    tier=$1
+    shift
     run_id=$(random_hex 4)
     run_dir="/tmp/kyubi-e2e-$run_id"
     fixture="$TARGET/e2e/runs/$run_id/fixture.json"
     build_seed
     port=$("$SEED" free-port)
     if start_and_seed "$run_dir" "$port" "$run_id" "$SCENARIO" "$fixture"; then
-        # real_keyring_q37 writes to the OS keyring; it runs only on purpose.
-        KYUBI_E2E_FIXTURE=$fixture run_nextest real -p kyubi-e2e --run-ignored only \
-            -E 'not test(real_keyring_q37)'
+        KYUBI_E2E_FIXTURE=$fixture run_nextest "$tier" "$@"
     else
-        record real failed reason harness-did-not-start
+        record "$tier" failed reason harness-did-not-start
     fi
     mkdir -p "$TARGET/e2e/artifacts"
     in_rt "$HERE/hs.sh" log "$run_dir" > "$TARGET/e2e/artifacts/tuwunel-$run_id.log" 2>&1 || true
@@ -235,6 +235,42 @@ tier_real() {
     else
         in_rt "$HERE/hs.sh" stop "$run_dir" || true
     fi
+}
+
+# T1a: kyubi's actors and the peers, no window. real_keyring_q37 writes to
+# the OS keyring; it runs only on purpose.
+tier_real() {
+    if ! have_runtime; then
+        record real skipped reason no-homeserver-runtime
+        return 0
+    fi
+    with_server real -p kyubi-e2e --run-ignored only \
+        -E 'binary(real) & not test(real_keyring_q37)'
+}
+
+# T1b: the automation build in a live window, driven by kyubi-ctl. It
+# needs a desktop: Windows has one; on Linux an X or Wayland display.
+tier_gui() {
+    if ! have_runtime; then
+        record gui skipped reason no-homeserver-runtime
+        return 0
+    fi
+    if [ "$RUNTIME_KIND" = native ] && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+        record gui skipped reason no-display
+        return 0
+    fi
+    # What `just automation-build` builds: kyubi with the endpoint under
+    # the automation-dev profile, and kyubi-ctl, which starts it from there.
+    if ! cargo build -p kyubi --features automation --profile automation-dev --locked ||
+        ! cargo build -p kyubi-ctl --locked; then
+        record gui failed reason automation-build-failed
+        return 0
+    fi
+    exe=""
+    case "$RUNTIME_KIND" in wsl) exe=.exe ;; esac
+    mkdir -p "$TARGET/e2e/artifacts"
+    KYUBI_E2E_CTL="$TARGET/debug/kyubi-ctl$exe" KYUBI_E2E_ARTIFACTS="$TARGET/e2e/artifacts" \
+        with_server gui -p kyubi-e2e --run-ignored only -E 'binary(gui)'
 }
 
 cmd_run() {
@@ -255,8 +291,8 @@ cmd_run() {
     # the others as skipped; a tier asked for by name that is not built fails.
     UNBUILT=""
     if [ -z "$TIERS" ]; then
-        TIERS=" mock real"
-        UNBUILT="gui oauth leak"
+        TIERS=" mock real gui"
+        UNBUILT="oauth leak"
     fi
     case " $TIERS " in *" all "*) TIERS=" mock real gui oauth leak" ;; esac
     mkdir -p "$TARGET/e2e"
@@ -275,7 +311,14 @@ cmd_run() {
                 tier_real
             fi
             ;;
-        gui | oauth | leak)
+        gui)
+            if [ "$SERVER" != tuwunel ]; then
+                record gui failed reason "server-$SERVER-not-implemented"
+            else
+                tier_gui
+            fi
+            ;;
+        oauth | leak)
             record "$tier" failed reason not-implemented
             ;;
         *) die "unknown tier: $tier" ;;

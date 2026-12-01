@@ -1246,12 +1246,12 @@ and stop the stack alone, for live automation sessions.
 
 *Built, 2026-11-30 (M2), in part.* `just e2e` runs `e2e/harness/e2e.sh`:
 
-- **Tiers.** Without `--tier` it runs `mock` and `real`, and reports
-  `gui`, `oauth` and `leak`, which do not exist yet, as
-  `SKIPPED tier=<tier> reason=not-built-yet`. `--tier all` selects all
-  five. A tier selected by name that does not exist is reported as
-  `FAILED tier=<tier> reason=not-implemented` and makes the run exit
-  non-zero. `--server` accepts only `tuwunel`.
+- **Tiers.** Without `--tier` it runs `mock`, `real` and, since M3
+  (2026-12-01), `gui`, and reports `oauth` and `leak`, which do not
+  exist yet, as `SKIPPED tier=<tier> reason=not-built-yet`. `--tier all`
+  selects all five. A tier selected by name that does not exist is
+  reported as `FAILED tier=<tier> reason=not-implemented` and makes the
+  run exit non-zero. `--server` accepts only `tuwunel`.
 - **Mock (T0).** `cargo nextest run -p kyubi-e2e -p kyubi-e2e-peer`. For
   now these are the scripted-peer constructor's tests against
   `MatrixMockServer`, in `crates/kyubi-e2e/tests/mock.rs`.
@@ -1279,8 +1279,9 @@ and stop the stack alone, for live automation sessions.
 - **Setup.** `just e2e-setup` installs the pinned tuwunel: as root
   inside `kyubi-harness` on Windows, or with `sudo` on Linux. Every
   `wsl.exe` call names that distribution, never the default one.
-- **Not built yet:** JUnit output, `KYUBI_E2E_BIN`, continuwuity, the
-  E2EE scenarios and the scenario files.
+- **Not built yet:** JUnit output, `KYUBI_E2E_BIN` (the GUI tier takes
+  the binary from `kyubi-ctl launch`'s profile path instead),
+  continuwuity, the E2EE scenarios and the scenario files.
 - **Kyubi's own account in T1a** (M2, 2026-11-30). The tests
   `kyubi_actor_logs_in_sends_and_a_peer_reads_it` and
   `a_peer_message_reaches_kyubis_timeline_rows` log the fixture's
@@ -1290,6 +1291,28 @@ and stop the stack alone, for live automation sessions.
   only. A `RAN` line also names the tests that passed
   (`RAN tier=real tests=6 passed=...`), and `summary.json` records them
   as `passed`.
+- **GUI (T1b)** (M3, 2026-12-01). `just e2e` runs it by default after
+  mock and real. It builds what `just automation-build` builds, starts a
+  fresh tuwunel with its own run ID and seed, and runs the `#[ignore]`d
+  tests of `crates/kyubi-e2e/tests/gui.rs` with the fixture in
+  `KYUBI_E2E_FIXTURE`, the `kyubi-ctl` binary in `KYUBI_E2E_CTL` and
+  `target/e2e/artifacts/` in `KYUBI_E2E_ARTIFACTS`. The test drives the
+  real window through `kyubi-ctl` alone, passing `--fixture-file` for
+  the run's fixture and an instance named `gui-<run-id>`, so every run
+  has a fresh root, which it shuts down and removes afterwards.
+  `two_accounts_send_and_read_in_their_own_panels` logs `kyubi-a` and
+  `kyubi-b` in, each by its own `fixture login`; checks the navigator's
+  rail, its pinned tab (`general` only) and the `team` space tab
+  (`planning` only); opens `general` through each account, the second
+  panel beside the first; types and sends from each panel's composer;
+  has `peer-a` read both messages with the right sender for each and
+  reply; and checks that each panel shows the reply in its own account's
+  timeline, that each panel's own message is `own` there and not in the
+  other, and that the snapshot names each panel's account. It ends with
+  a screenshot in `target/e2e/artifacts/`. Without the runtime the tier
+  is `SKIPPED reason=no-homeserver-runtime`, and on Linux without a
+  display `SKIPPED reason=no-display`. The real tier now selects its own
+  test binary (`binary(real)`), so it never runs the GUI test.
 
 On 2026-11-30 the run on Windows passed: `RAN tier=mock tests=3` and
 `RAN tier=real tests=3`.

@@ -1,15 +1,16 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The UI's mirror of each account: its state, its room-list entries and
-//! the rows of its open timelines, kept up to date from the actor's events
+//! The UI's mirror of each account: its state, its room-list entries, its
+//! space tabs and the browsed tab's rooms, and the rows of its open
+//! timelines, kept up to date from the actor's events
 //! ([architecture.md](../../docs/architecture.md#runtimes-and-threads)).
 //! Views reach an account only through its `AccountHandle`; nothing here
 //! holds a client, a tokio handle or an SDK stream.
 //!
 //! Also the actions of the views that show accounts: the account manager's
-//! password login, the room list's selection and open, the timeline's
-//! composer.
+//! password login, the navigator's rail, tabs, selection and open
+//! (D38), the timeline's composer.
 
 #![expect(
     clippy::unsafe_derive_deserialize,
@@ -23,7 +24,7 @@ use eyeball_im::Vector;
 use gpui::{Action, actions};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState};
 use kyubi_matrix::account::manager::Manager;
-use kyubi_matrix::account::rows::{RoomEntry, RoomKey, TimelineRow};
+use kyubi_matrix::account::rows::{RoomEntry, RoomKey, SpaceTab, TimelineRow};
 use kyubi_matrix::storage::AcctId;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -54,18 +55,6 @@ impl std::fmt::Debug for AddPassword {
 }
 
 actions!(
-    room_list,
-    [
-        /// Select the next room.
-        SelectNext,
-        /// Select the previous room.
-        SelectPrev,
-        /// Open the selected room's timeline in the room list's target.
-        Open,
-    ]
-);
-
-actions!(
     timeline,
     [
         /// Move focus into the timeline's composer.
@@ -86,6 +75,48 @@ pub mod composer {
     );
 }
 
+/// The navigator's actions (D38;
+/// [ui-and-keyboard.md](../../docs/ui-and-keyboard.md#navigator)). Each
+/// acts through the browsed account only.
+pub mod navigator {
+    use gpui::Action;
+    use schemars::JsonSchema;
+    use serde::Deserialize;
+
+    gpui::actions!(
+        navigator,
+        [
+            /// Select the next room of the room tree.
+            SelectNext,
+            /// Select the previous room of the room tree.
+            SelectPrev,
+            /// Browse the next account on the account rail.
+            NextAccount,
+            /// Browse the previous account on the account rail.
+            PrevAccount,
+            /// Show the next space tab's rooms.
+            NextTab,
+            /// Show the previous space tab's rooms.
+            PrevTab,
+            /// Open the selected room's timeline, through the browsed
+            /// account, in the navigator's target.
+            Open,
+            /// Open the selected room in a new group right of the target.
+            OpenRight,
+            /// Open the selected room in a new group below the target.
+            OpenBelow,
+        ]
+    );
+
+    /// Browse one account of the rail, by its position from 1.
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct BrowseAccount {
+        /// The account's position on the rail, from 1 (its `acct:<n>`).
+        pub account: usize,
+    }
+}
+
 /// One account as the UI mirrors it.
 pub struct AccountModel {
     /// The account's `acct-id`.
@@ -103,6 +134,10 @@ pub struct AccountModel {
     pub rooms: Vector<RoomEntry>,
     /// The rows of each open timeline.
     pub timelines: HashMap<RoomKey, Vector<TimelineRow>>,
+    /// Its top-level joined spaces: the navigator's space tabs.
+    pub spaces: Vector<SpaceTab>,
+    /// The rooms of the tab the actor was last asked to browse.
+    pub tab_rooms: Vector<RoomEntry>,
 }
 
 impl AccountModel {
@@ -113,6 +148,16 @@ impl AccountModel {
             AccountEvent::Rooms(diffs) => {
                 for diff in diffs {
                     diff.apply(&mut self.rooms);
+                }
+            }
+            AccountEvent::Spaces(diffs) => {
+                for diff in diffs {
+                    diff.apply(&mut self.spaces);
+                }
+            }
+            AccountEvent::TabRooms(diffs) => {
+                for diff in diffs {
+                    diff.apply(&mut self.tab_rooms);
                 }
             }
             AccountEvent::Timeline { room, diffs } => {

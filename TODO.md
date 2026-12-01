@@ -138,7 +138,21 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       opening through the entry's own account. RL-2, RL-4, RL-5 and RL-9
       describe the superseded merged list. Done when the section states
       the navigator's properties and a verus-prover task has proved
-      them, with a ledger entry.
+      them, with a ledger entry. The minimal navigator built in M3
+      (2026-12-01,
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#navigator)) takes
+      each tab's rooms from an SDK room-list filter set by the account's
+      actor: a space tab lists the space's level-0 `SpaceFilter`
+      descendants, and the pinned tab lists the joined rooms that are no
+      space's descendant at any level and are not spaces. The spec to
+      prove, over plain data per account (the joined rooms with their
+      is-space flag, and each joined space's descendant lists): the
+      pinned tab's entries are exactly the joined, non-space rooms in no
+      list; a space tab's entries are exactly its direct children that
+      are joined; every entry belongs to the browsed account; and the
+      tab order is the pinned tab first, then the top-level spaces in
+      the order given. Until it is proved, the shell's list is the
+      SDK's.
 
 - [ ] Profiles hold accounts
       ([D37](docs/architecture.md#decision-records)): a core property
@@ -146,7 +160,20 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       panel into a window of another profile, and the registry field
       naming each account's profile. Done when the property is in
       verification.md §1 and proved, and moving an account between
-      profiles closes its panels in the old profile's windows.
+      profiles closes its panels in the old profile's windows. The
+      registry field exists since M3 (2026-12-01): each entry has a
+      `profile`, `default` for every account so far.
+
+- [ ] The `auto` account marker colour as a core decision
+      ([accounts-and-crypto.md](docs/accounts-and-crypto.md#account-markers)):
+      `marker_colour(order: u32) -> u8`, ensuring the answer is
+      `order % 8` and below 8, so accounts next to each other in the
+      order never share a colour. The theme tokens `account_1` to
+      `account_8` come with it. Until it is proved, the M3 markers
+      (2026-12-01) draw the account's label as framed text in the
+      theme's accent, the same for every account, and the tag waits on
+      the settings store. Done when the core function is proved with a
+      ledger entry and markers draw the colour it gives.
 
 - [ ] Write property sections for the decisions listed in
   [verification.md](docs/verification.md#decisions-without-a-section-yet),
@@ -187,16 +214,21 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       join, send and wait for a message, and `kyubi-e2e-seed` writes the
       fixture. The CI job `e2e` is written but has not run, as there is
       no remote. Left: Linux CI; continuwuity (Q7, Q91); the E2EE
-      scenarios, the other scenario rooms (DMs, encrypted rooms, a
-      space, the 500-message room, a pending invite) and
-      `e2e/scenarios/*.toml`; JUnit output and the T1b, T2 and T3 tiers;
+      scenarios, the other scenario rooms (DMs, encrypted rooms, the
+      500-message room, a pending invite) and `e2e/scenarios/*.toml`;
+      JUnit output and the T2 and T3 tiers; T1b in Linux CI (Q100);
       peer state between `kyubi-ctl peer` calls (each call logs in as a
       new device). Since M2 (2026-11-30) kyubi's own account actor runs
       in T1a (`kyubi_actor_logs_in_sends_and_a_peer_reads_it`,
       `a_peer_message_reaches_kyubis_timeline_rows`), the mock tier runs
       the D23 wire tests, and each `RAN` line names the tests that
       passed: `just e2e` gave `RAN tier=mock tests=6` and
-      `RAN tier=real tests=6`.
+      `RAN tier=real tests=6`. Since M3 (2026-12-01) the default
+      scenario has a second kyubi account (`kyubi-b`) and a space,
+      `team`, with a child room, `planning`; `just e2e` runs T1b by
+      default (`crates/kyubi-e2e/tests/gui.rs`, through `kyubi-ctl`
+      against the real window), and the run of 2026-12-01 gave
+      `RAN tier=gui tests=1 passed=two_accounts_send_and_read_in_their_own_panels`.
 - [ ] The network-leak harness for D16 and D20: all outbound traffic
       blocked except the SOCKS port, a recording fake SOCKS server, and
       assertions that nothing goes direct and no DNS leaves. Done when
@@ -233,7 +265,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `--unredacted` in a fixture automation session. The live run of
       2026-11-30 launched, logged in kyubi-a, opened `general`, typed
       and sent with `enter`, had peer-a read the message and peer-b
-      reply, and `snapshot --unredacted` showed both. Left: the idle
+      reply, and `snapshot --unredacted` showed both. M3 added
+      (2026-12-01) `--fixture-file` on every subcommand that reads the
+      fixture, the navigator's model in the snapshot (rail, tabs,
+      entries) and each timeline's account label (protocol version 3);
+      the GUI tier drives two accounts through them. Left: the idle
       engine's frame-settled part and `do`'s settle (still a fixed
       150 ms), `find`, `a11y`, `fixture load|remove|reset`, peer
       `react|invite|join|verify` and peer state, `replay`, session
@@ -263,9 +299,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - the timeline's `VectorDiff`-to-`ListState` mapping, selection and
     back-pagination trigger; the timeline panel draws its last 50 rows
     in a plain column and paginates once, 30 events, on open;
-  - the merged room-list order across accounts, and the room list's
-    selection move (a clamp in `kyubi-ui` for now); the room list shows
-    each account's entries in its actor's order;
+  - the navigator's lists (superseding the merged room-list order, D38;
+    the §14 item above) and its selection moves: since M3 (2026-12-01)
+    the room tree's selection, the account rail and the space tabs move
+    with a clamp in `kyubi-ui`, and each tab lists its rooms in the
+    SDK's order;
   - the reveal decision for `snapshot --unredacted` and `logs --show`.
 
   Also left: receipts (none are sent; tracking is off), the composer as

@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk_ui::room_list_service::RoomListItem;
+use matrix_sdk_ui::spaces::SpaceRoom;
 use matrix_sdk_ui::timeline::{EventSendState, TimelineDetails, TimelineItem};
 
 /// A room, as the UI names it: an interned key, never the room ID.
@@ -39,6 +40,31 @@ pub struct RoomEntry {
     pub room: RoomKey,
     /// The room's display name as the SDK computed it.
     pub name: String,
+}
+
+/// One space tab of the navigator: a top-level joined space.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SpaceTab {
+    /// The space's key, from the same interner as rooms.
+    pub space: RoomKey,
+    /// The space's display name as the SDK computed it.
+    pub name: String,
+}
+
+impl std::fmt::Debug for SpaceTab {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpaceTab")
+            .field("space", &self.space)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Converts a joined space.
+pub fn space(keys: &Keys, room: &SpaceRoom) -> SpaceTab {
+    SpaceTab {
+        space: keys.room(&room.room_id),
+        name: room.display_name.clone(),
+    }
 }
 
 /// Where a message the account sent stands.

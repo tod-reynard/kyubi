@@ -1115,6 +1115,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 |---|---|---|---|---|---|
 | Account list | `AccountList` | none | the account registry and each account actor's status | `kyubi-ui` | yes; drives account filters |
 | Space list | `SpaceList` | A set of accounts (all, or one) | `SpaceService::top_level_joined_spaces` per account | `kyubi-ui`, enabled by `kyubi-feature-spaces` | yes; drives space filters |
+| Navigator | `Navigator` | The window's accounts; it browses one at a time ([D38](architecture.md#decision-records)) | per account: `SpaceService` for the space tabs, and a second view of `RoomListService::all_rooms()` under an SDK filter for the chosen tab ([Navigator](#navigator)) | `kyubi-ui` (built M3, 2026-12-01) | yes |
 | Room list | `RoomList` | A set of accounts (all, or one), optionally a space filter per account | `RoomListService::all_rooms()` per account; order, account filter and the folding of shared rooms are `kyubi-core` decisions ([accounts-and-crypto.md](accounts-and-crypto.md#the-merged-room-list)) | `kyubi-ui` | yes |
 | Timeline | `Timeline` | (account, room) | `Timeline` with `TimelineFocus::Live` | `kyubi-ui` | |
 | Thread | `ThreadPanel` around `Timeline` | (account, room) plus the thread root event | `TimelineFocus::Thread { thread_id }` | `kyubi-ui`, enabled by `kyubi-feature-threads` | |
@@ -1387,7 +1388,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `shift-f` | `hint::StartSplit` (open target in a new split) | yes |
 | `?` | `help::Bindings` (all bindings for the focused context) | yes |
 | `secondary-,` | `settings::Open` | |
-| `space o r` / `o s` / `o k` / `o a` | open room list / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the room list wherever it is | yes |
+| `space o r` / `o s` / `o k` / `o a` | open the navigator (D38; the room list before M3) / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the navigator wherever it is | yes |
 | `space o n` / `o t` / `o l` | open notifications / Tor status / log viewer | yes |
 | `space o m` / `o i` / `o h` / `o b` / `o /` | open members / room info / thread list / space browser / search for the focused room | yes |
 | `space d h` / `d l` / `d j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | yes |
@@ -1495,6 +1496,45 @@ space browser for it. In the account list, `l` selects like `enter`, and
 `o` opens the account manager at that account. These bindings sit in
 `AccountList` and `SpaceList`, which are deeper than `Navigation`, so
 they win.
+
+#### Navigator
+
+Context `Navigator`, inside `Navigation`
+([D38](architecture.md#decision-records)).
+*Built, 2026-12-01 (M3), minimal:* the navigator replaces M2's room list
+in the left dock of the default layout. Its context is the set of the
+window's accounts, and it browses one of them at a time; the
+all-accounts item and the pinned tabs other than the first are proposed
+in D38 and not built. The account rail shows one marker per account of
+the window's profile, in the order the accounts were added, which is
+registry order. The space tabs are a pinned tab, "Rooms", for the
+browsed account's joined rooms that are no space's descendant and are
+not spaces, then one tab per top-level space it has joined, in the SDK's
+order. The room tree is flat for now: a space tab lists the space's
+direct children. Each tab's rooms come from an SDK room-list filter that
+the account's actor sets (`new_filter_identifiers` over
+`SpaceFilter.descendants`; for the pinned tab, `new_filter_not` over
+every space's descendants and `new_filter_space`), and nothing is
+requested from the server to browse. Which rooms a tab lists becomes a
+`kyubi-core` decision with verification.md §14's rewrite (TODO.md).
+Every entry carries the browsed account's marker and opens through that
+account alone.
+
+| Keys | Action | Not in text |
+|---|---|---|
+| `j` / `down`, `k` / `up` | next / previous room of the tree (`navigator::SelectNext`, `SelectPrev`) | yes |
+| `a` / `shift-a` | browse the next / previous account on the rail (`navigator::NextAccount`, `PrevAccount`) | yes |
+| `1` … `9` | browse that account of the rail (`navigator::BrowseAccount {account}`) | yes |
+| `]` / `[` | the next / previous space tab (`navigator::NextTab`, `PrevTab`) | yes |
+| `enter`, `o`, `l` | open the selected room through the browsed account (`navigator::Open`) | yes |
+| `v` / `s` | open it in a new group right of / below the target (`navigator::OpenRight`, `OpenBelow`) | yes |
+
+`space o r` opens or focuses the navigator (`workspace::OpenNavigator`).
+A selection move stays within its list, a stand-in in `kyubi-ui` until
+the core's selection decision exists (TODO.md). The rail's markers show
+the account's label as text; the tag (`accounts.marker_tag`) waits on
+the settings store, and the `auto` colour on its core decision
+(TODO.md).
 
 #### RoomList
 
@@ -2529,13 +2569,18 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   `PanelId`. The composer ID is scoped to its panel, rather than being
   one window-wide ID, because a window holds a composer per timeline and
   thread panel. Room-list entries append the per-process interned
-  integer their element IDs already use (`.entry.<k>`). Timeline rows
-  append a per-process interned integer too (`.row.<k>`), not the
-  `TimelineRow` stable ID their element IDs use, because the in-process
-  element ID never leaves the process and this one does. The value
-  leaves the process, so no Matrix identifier, `acct-id` or message text
-  ever appears in it. A change to the scheme is a change to the tests
-  that select on it.
+  integer their element IDs already use (`.entry.<k>`). In the navigator
+  (built M3, 2026-12-01) `<k>` is the interned (account, room) context,
+  so the same room through two accounts gets two IDs; its rail markers
+  are `kyubi.panel.navigator.<p>.account.<n>`, with `<n>` the account's
+  place on the rail, and its tabs
+  `kyubi.panel.navigator.<p>.tab.outside` and `.tab.<k>`, with `<k>` the
+  space's interned key. Timeline rows append a per-process interned
+  integer too (`.row.<k>`), not the `TimelineRow` stable ID their
+  element IDs use, because the in-process element ID never leaves the
+  process and this one does. The value leaves the process, so no Matrix
+  identifier, `acct-id` or message text ever appears in it. A change to
+  the scheme is a change to the tests that select on it.
 - **One accessibility action for every user-facing action.** Each
   palette entry and menu item is an option or menu item with a `Click`
   action that dispatches the same GPUI action as its key; each panel has
