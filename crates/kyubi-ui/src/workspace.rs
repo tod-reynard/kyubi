@@ -265,7 +265,11 @@ impl Workspace {
                             label: started.added.label,
                             order: started.added.order,
                             profile: started.profile,
-                            marker: Marker::default(),
+                            // `auto` until the store is read just below.
+                            marker: Marker::new(
+                                started.added.order,
+                                &kyubi_settings::groups::AccountMarkers::default(),
+                            ),
                             homeserver: started.homeserver,
                             state: AccountState::Starting,
                             rooms: eyeball_im::Vector::new(),
@@ -361,13 +365,16 @@ impl Workspace {
     }
 
     /// Reads each account's marker colour and tag through the settings
-    /// store, after an account starts and after every settings write. An
-    /// account the store cannot resolve keeps its `auto` colour and shows
-    /// its label: a marker is presentation, never a permission.
+    /// store, after an account starts and after every settings write. The
+    /// colour is decided from the registry's `order` value, which is the
+    /// account's position while no account can be removed (TODO.md). A
+    /// marker that cannot be read keeps its last look, and the status line
+    /// says so: a failed read is never replaced by a default.
     pub(crate) fn refresh_markers(&mut self, cx: &mut Context<'_, Self>) {
         let Some(settings) = cx.try_global::<SettingsGlobal>() else {
             return;
         };
+        let mut failed = false;
         for account in &mut self.accounts {
             let acct = account.acct.to_string();
             let read = settings
@@ -377,7 +384,13 @@ impl Workspace {
                     place: kyubi_settings::store::Place::Account,
                 })
                 .and_then(|stack| stack.group::<kyubi_settings::groups::AccountMarkers>());
-            account.marker = Marker::new(account.order, &read.unwrap_or_default());
+            match read {
+                Ok(markers) => account.marker = Marker::new(account.order, &markers),
+                Err(_) => failed = true,
+            }
+        }
+        if failed {
+            self.status = Some("An account marker could not be read from the settings".into());
         }
         self.data_revision += 1;
         cx.notify();

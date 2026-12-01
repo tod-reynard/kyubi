@@ -164,6 +164,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       registry field exists since M3 (2026-12-01): each entry has a
       `profile`, `default` for every account so far.
 
+- [ ] Removing an account, and the marker colour after it
+      ([accounts-and-crypto.md](docs/accounts-and-crypto.md#account-markers)).
+      No account can be removed yet, so each account's registry `order`
+      (ST-7: one more than the greatest in use) is also its position,
+      and `kyubi-ui` passes the `order` value to `marker_colour` (MK-1).
+      Once removal leaves a gap, the two differ: orders 0 and 8 would
+      give neighbours one colour. Done when removal exists and the
+      position comes from a core function over the registry's orders,
+      with its property, or the design says `order` is renumbered on
+      removal.
+
 - [ ] Write property sections for the decisions listed in
   [verification.md](docs/verification.md#decisions-without-a-section-yet),
   roughly 30 of them. Each needs its owning design document read first,
@@ -437,9 +448,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `crates/kyubi-ui/src/settings_editor.rs`, and the GUI tier, which
       edits through the editor with `kyubi-ctl`, checks that the
       application file changed by exactly one value and that the account
-      file holds the tag, and reads the resolved values, their origins,
-      the refusal of `log.filter` in an account file and the tag on the
-      rail from the snapshot. What is left is the open item above.
+      file holds the tag, sees a four-character tag come back from
+      `Settings::write` as its `WriteError` with the file unchanged, and
+      reads the resolved values, their origins, the refusal of
+      `log.filter` in an account file and the tag on the rail from the
+      snapshot. What is left is the open item above.
 - [x] The `auto` account marker colour as a core decision (M3,
       2026-12-01). `kyubi_core::markers::marker_colour` is proved (MK-1,
       ledger entry "Account markers and selection moves"), and
@@ -451,7 +464,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       to NV-5). Evidence: `Marker::new`'s and `move_in`'s unit tests in
       `kyubi-ui`, and the GUI tier, whose rail shows colours 0 and 1 for
       the two fixture accounts. The theme values are provisional until
-      Q117 chooses a design language.
+      Q117 chooses a design language. The shell passes the registry's
+      `order` value, which is the account's position while no account
+      can be removed; the open item on removing accounts covers the
+      rest.
 - [x] `kyubi config check` in the binary (M3, 2026-12-01).
       `kyubi [--data-root <dir>] config check [--format json]
       [--scope <scope>]` loads the store from the configuration

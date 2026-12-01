@@ -326,6 +326,46 @@ fn edit_settings(ctl: &Ctl) {
     let text = std::fs::read_to_string(accounts[0].join("settings.jsonc"))
         .expect("account 1's settings file");
     assert!(text.contains("\"accounts.marker_tag\": \"A1\""), "{text}");
+
+    // A value its type accepts but the schema refuses reaches
+    // `Settings::write` and comes back as its `WriteError`: the file is
+    // untouched and the field stays open with the typed text.
+    let bytes = std::fs::read(accounts[0].join("settings.jsonc")).expect("the file");
+    ctl.act(
+        "settings_editor::Select",
+        Some(json!({ "key": "accounts.marker_tag" })),
+    );
+    ctl.act("settings_editor::Edit", None);
+    ctl.run(&["type", "ABCD"]);
+    ctl.until("the typed tag", Duration::from_secs(10), |s| {
+        (model(s, "settings")?["draft_chars"] == 4).then_some(())
+    });
+    ctl.act("settings_editor::Apply", None);
+    let editor = ctl.until("the write error", Duration::from_secs(10), |s| {
+        model(s, "settings").cloned()
+    });
+    assert_eq!(editor["error"], true, "{editor}");
+    assert_eq!(editor["editing"], true);
+    assert_eq!(
+        editor["message"],
+        "the value does not fit the setting's schema"
+    );
+    assert_eq!(
+        std::fs::read(accounts[0].join("settings.jsonc")).expect("the file"),
+        bytes,
+        "a refused write leaves the file as it was"
+    );
+    // Moving the selection closes the field, so the typed text is never
+    // applied to another setting.
+    ctl.act("settings_editor::SelectNext", None);
+    let editor = ctl.until("the closed field", Duration::from_secs(10), |s| {
+        model(s, "settings").cloned()
+    });
+    assert_eq!(editor["editing"], false);
+    assert_eq!(
+        setting(&editor, "accounts.marker_tag").expect("a row")["value"],
+        "\"A1\""
+    );
     // A setting the account's file may not hold is refused, and the editor
     // says so without opening the value field.
     ctl.act(
