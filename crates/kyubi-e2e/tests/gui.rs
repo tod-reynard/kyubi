@@ -257,6 +257,16 @@ fn two_accounts_send_and_read_in_their_own_panels() {
         .filter_map(|r| r["ref"].as_str())
         .collect();
     assert_eq!(rail, ["acct:1", "acct:2"]);
+    // Each marker's `auto` colour is the core's, from the registry order
+    // (MK-1): neighbours differ. No tag is set yet.
+    let colours: Vec<u64> = nav["rail"]
+        .as_array()
+        .expect("the rail")
+        .iter()
+        .filter_map(|r| r["colour"].as_u64())
+        .collect();
+    assert_eq!(colours, [0, 1]);
+    assert!(nav["rail"][0]["tag"].is_null());
     // The tab keys, through the real keymap with the navigator focused.
     ctl.run(&["keys", "]"]);
     ctl.until(

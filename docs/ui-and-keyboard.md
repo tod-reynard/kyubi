@@ -1530,11 +1530,12 @@ account alone.
 | `v` / `s` | open it in a new group right of / below the target (`navigator::OpenRight`, `OpenBelow`) | yes |
 
 `space o r` opens or focuses the navigator (`workspace::OpenNavigator`).
-A selection move stays within its list, a stand-in in `kyubi-ui` until
-the core's selection decision exists (TODO.md). The rail's markers show
-the account's label as text; the tag (`accounts.marker_tag`) waits on
-the settings store, and the `auto` colour on its core decision
-(TODO.md).
+Every selection move, on the rail, the space tabs and the room tree, is
+the core's `kyubi_core::navigator::move_selection` (NV-1 to NV-5,
+2026-12-01): it stops at the ends without wrapping. The rail's markers
+and each entry's marker show the account's colour and its tag, or its
+label where no tag is set
+([Account identity markers](#account-identity-markers)).
 
 #### RoomList
 
@@ -2491,6 +2492,18 @@ drawn, the tag or the label is drawn beside it as text.
 The markers are local presentation only. They are never sent to a server
 or written into a device name
 ([privacy-and-security.md](privacy-and-security.md)).
+
+*As built (M3, 2026-12-01):* `kyubi-ui` reads `accounts.marker_color`
+and `accounts.marker_tag` through the settings store for each account's
+own context, after the account starts and after every settings write.
+`auto` takes its palette position from the core's `marker_colour` over
+the account's registry `order` (MK-1); a palette name pins its position.
+A marker is a swatch of the theme's `account_1` … `account_8` token at
+that position beside its text: the tag or the label on the rail and on
+entries, the label in timeline and composer headers. The built-in
+themes' eight values are provisional until a design language is chosen
+([Q117](open-questions.md#for-the-user)). The avatar waits on Q73. The
+semantic snapshot's rail carries each account's `colour` and `tag`.
 
 ## Accessibility
 

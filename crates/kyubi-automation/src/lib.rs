@@ -640,6 +640,8 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                 .map(|r| RailSnapshot {
                     reference: format!("acct:{}", r.account),
                     label: shown(&r.label, unredacted),
+                    colour: r.colour,
+                    tag: r.tag.as_deref().map(|tag| shown(tag, unredacted)),
                     selected: r.selected,
                 })
                 .collect(),

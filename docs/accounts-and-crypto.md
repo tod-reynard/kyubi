@@ -621,6 +621,12 @@ every composer, every notification (by default), every verification
 prompt, every invite, and every command-palette entry whose action
 applies to one account.
 
+Built (M3, 2026-12-01): the `auto` colour is the verified
+`kyubi_core::markers::marker_colour` (MK-1), and the navigator, timeline
+headers and composers draw colour, tag and label as
+[ui-and-keyboard.md](ui-and-keyboard.md#account-identity-markers)
+describes. Panel tabs, notifications and the rest come with their views.
+
 ### The merged room list
 
 **Superseded, 2026-12-01, by [D38](architecture.md#decision-records).**

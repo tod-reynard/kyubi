@@ -164,17 +164,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       registry field exists since M3 (2026-12-01): each entry has a
       `profile`, `default` for every account so far.
 
-- [ ] The `auto` account marker colour as a core decision
-      ([accounts-and-crypto.md](docs/accounts-and-crypto.md#account-markers)):
-      `marker_colour(order: u32) -> u8`, ensuring the answer is
-      `order % 8` and below 8, so accounts next to each other in the
-      order never share a colour. The theme tokens `account_1` to
-      `account_8` come with it. Until it is proved, the M3 markers
-      (2026-12-01) draw the account's label as framed text in the
-      theme's accent, the same for every account, and the tag waits on
-      the settings store. Done when the core function is proved with a
-      ledger entry and markers draw the colour it gives.
-
 - [ ] Write property sections for the decisions listed in
   [verification.md](docs/verification.md#decisions-without-a-section-yet),
   roughly 30 of them. Each needs its owning design document read first,
@@ -421,6 +410,18 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] The `auto` account marker colour as a core decision (M3,
+      2026-12-01). `kyubi_core::markers::marker_colour` is proved (MK-1,
+      ledger entry "Account markers and selection moves"), and
+      `kyubi-ui` draws each marker's swatch from the theme's eight
+      account tokens at the position it gives, or at the palette name
+      `accounts.marker_color` pins, beside `accounts.marker_tag` or the
+      label, both read through the settings store. The navigator's three
+      selection moves call `kyubi_core::navigator::move_selection` (NV-1
+      to NV-5). Evidence: `Marker::new`'s and `move_in`'s unit tests in
+      `kyubi-ui`, and the GUI tier, whose rail shows colours 0 and 1 for
+      the two fixture accounts. The theme values are provisional until
+      Q117 chooses a design language.
 - [x] `kyubi config check` in the binary (M3, 2026-12-01).
       `kyubi [--data-root <dir>] config check [--format json]
       [--scope <scope>]` loads the store from the configuration

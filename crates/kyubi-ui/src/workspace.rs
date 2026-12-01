@@ -21,13 +21,15 @@ use kyubi_core::layout::{
     AcctRef, Axis, ContextKey, Dest, Direction, Drawn, EditError, Layout, NodeId, NodeView,
     OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region, Side, Visibility,
 };
+use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::PasswordLogin;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, SendState};
 
-use crate::accounts::{self, AccountModel, AccountsGlobal, composer, navigator};
+use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, composer, navigator};
 use crate::actions::{self, RegionArg};
 use crate::palette::Palette;
+use crate::settings::SettingsGlobal;
 use crate::snapshot::{
     AccountSnap, EntrySnap, ModelSnap, NodeSnap, PanelSnap, RailSnap, RegionSnap, RowSnap, TabSnap,
     WorkspaceSnap,
@@ -47,6 +49,15 @@ const FIRST_TIMELINE_CONTEXT: u64 = 1000;
 /// How many of a timeline's newest rows a panel draws. Scrolling and
 /// back-pagination come with the `ListState` timeline (TODO.md).
 const ROWS_DRAWN: usize = 50;
+
+/// Where a list's selection goes on one step: the core's decision (NV-1 to
+/// NV-5). The shell converts between `usize` and the core's `u32`; a list
+/// longer than `u32::MAX` items is taken as that long.
+pub(crate) fn move_in(current: Option<usize>, len: usize, step: Step) -> Option<usize> {
+    let len = u32::try_from(len).unwrap_or(u32::MAX);
+    let current = current.map(|c| u32::try_from(c).unwrap_or(u32::MAX));
+    kyubi_core::navigator::move_selection(current, len, step).and_then(|i| usize::try_from(i).ok())
+}
 
 /// What a panel shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -221,10 +232,26 @@ impl Workspace {
                 match result {
                     Ok(Ok(started)) => {
                         this.status = None;
+                        // The store resolves the account with its own
+                        // profile and network policy (D37).
+                        if cx.has_global::<SettingsGlobal>() {
+                            cx.update_global::<SettingsGlobal, _>(|g, _| {
+                                g.0.set_account(
+                                    &started.acct.to_string(),
+                                    kyubi_settings::store::AccountInfo {
+                                        profile: started.profile.clone(),
+                                        network: started.network.kind(),
+                                    },
+                                );
+                            });
+                        }
                         this.accounts.push(AccountModel {
                             acct: started.acct,
                             handle: Arc::new(started.handle),
                             label: started.added.label,
+                            order: started.added.order,
+                            profile: started.profile,
+                            marker: Marker::default(),
                             homeserver: started.homeserver,
                             state: AccountState::Starting,
                             rooms: eyeball_im::Vector::new(),
@@ -233,6 +260,7 @@ impl Workspace {
                             tab_rooms: eyeball_im::Vector::new(),
                             tab_rooms_for: None,
                         });
+                        this.refresh_markers(cx);
                         Some((this.accounts.len() - 1, started.events))
                     }
                     Ok(Err(e)) => {
@@ -311,30 +339,42 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Moves along the rail by one account. The move stays within the rail,
-    /// the same stand-in as the room tree's selection (TODO.md, the account
-    /// actor's next steps).
-    fn step_account(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
-        let last = self.accounts.len().saturating_sub(1);
-        let next = if forward {
-            (self.nav.account + 1).min(last)
-        } else {
-            self.nav.account.saturating_sub(1)
+    /// Moves along the rail by one account, where the core says (NV-2).
+    fn step_account(&mut self, step: Step, cx: &mut Context<'_, Self>) {
+        if let Some(next) = move_in(Some(self.nav.account), self.accounts.len(), step) {
+            self.browse_account(next, cx);
+        }
+    }
+
+    /// Reads each account's marker colour and tag through the settings
+    /// store, after an account starts and after every settings write. An
+    /// account the store cannot resolve keeps its `auto` colour and shows
+    /// its label: a marker is presentation, never a permission.
+    pub(crate) fn refresh_markers(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(settings) = cx.try_global::<SettingsGlobal>() else {
+            return;
         };
-        self.browse_account(next, cx);
+        for account in &mut self.accounts {
+            let acct = account.acct.to_string();
+            let read = settings
+                .0
+                .stack(&kyubi_settings::store::Context::Account {
+                    account: &acct,
+                    place: kyubi_settings::store::Place::Account,
+                })
+                .and_then(|stack| stack.group::<kyubi_settings::groups::AccountMarkers>());
+            account.marker = Marker::new(account.order, &read.unwrap_or_default());
+        }
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// Moves to the next or previous space tab and asks the browsed
     /// account's actor for its rooms.
-    fn step_tab(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
+    fn step_tab(&mut self, step: Step, cx: &mut Context<'_, Self>) {
         let tabs = self.nav_tabs();
-        let at = tabs.iter().position(|t| *t == self.nav.tab).unwrap_or(0);
-        let next = if forward {
-            (at + 1).min(tabs.len().saturating_sub(1))
-        } else {
-            at.saturating_sub(1)
-        };
-        let Some(tab) = tabs.get(next).copied() else {
+        let at = tabs.iter().position(|t| *t == self.nav.tab);
+        let Some(tab) = move_in(at, tabs.len(), step).and_then(|i| tabs.get(i).copied()) else {
             return;
         };
         if let Some(model) = self.accounts.get(self.nav.account) {
@@ -346,14 +386,12 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Moves the room tree's selection by one entry, within the list.
-    fn move_room_selection(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
+    /// Moves the room tree's selection by one entry, where the core says
+    /// (NV-2). An empty tree keeps the first place, so the first room is
+    /// selected once rooms arrive.
+    fn move_room_selection(&mut self, step: Step, cx: &mut Context<'_, Self>) {
         let count = self.nav_rooms().len();
-        self.nav.selection = if forward {
-            (self.nav.selection + 1).min(count.saturating_sub(1))
-        } else {
-            self.nav.selection.saturating_sub(1)
-        };
+        self.nav.selection = move_in(Some(self.nav.selection), count, step).unwrap_or(0);
         self.data_revision += 1;
         cx.notify();
     }
@@ -679,6 +717,8 @@ impl Workspace {
                         .map(|(i, a)| RailSnap {
                             account: i + 1,
                             label: a.label.clone(),
+                            colour: a.marker.colour,
+                            tag: a.marker.tag.clone(),
                             selected: i == self.nav.account,
                         })
                         .collect(),
@@ -968,21 +1008,40 @@ impl Workspace {
         group.into_any_element()
     }
 
-    /// An account marker: the account's label in a frame, as text, so the
-    /// marker never rests on colour (WCAG 2.2 SC 1.4.1). The tag
-    /// (`accounts.marker_tag`) is empty by default and settings are not read
-    /// yet, so the label is what it shows. The `auto` colour waits on its
-    /// core decision (TODO.md, "The `auto` account marker colour as a core
-    /// decision").
-    fn marker(&self, label: &str, strong: bool) -> gpui::Div {
+    /// An account marker (accounts-and-crypto.md, Account markers): a
+    /// swatch of the account's palette colour beside `text`, so the marker
+    /// never rests on colour (WCAG 2.2 SC 1.4.1). Tabs, rail markers and
+    /// entries pass the tag where one is set and the label otherwise
+    /// ([`Self::marker_text`]); headers and the composer pass the label.
+    fn marker(&self, marker: &Marker, text: &str, strong: bool) -> gpui::Div {
         let t = &self.tokens;
+        let colour = t
+            .accounts
+            .get(usize::from(marker.colour))
+            .copied()
+            .unwrap_or(t.accent);
         div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1()
             .px_1()
             .border_1()
             .rounded_sm()
-            .border_color(if strong { t.accent } else { t.border })
+            .border_color(if strong { colour } else { t.border })
             .text_color(if strong { t.fg } else { t.muted })
-            .child(label.to_owned())
+            .child(div().size_2().rounded_sm().bg(colour))
+            .child(text.to_owned())
+    }
+
+    /// What a short marker shows: the tag where one is set, the label
+    /// otherwise.
+    fn marker_text(account: &AccountModel) -> String {
+        account
+            .marker
+            .tag
+            .clone()
+            .unwrap_or_else(|| account.label.clone())
     }
 
     /// The navigator (D38): the account rail, the browsed account's space
@@ -1005,7 +1064,7 @@ impl Workspace {
                     .aria_label(format!("{}, {}", a.label, accounts::state_name(a.state)))
                     .aria_selected(selected)
                     .accessibility_id(format!("kyubi.panel.navigator.{p}.account.{}", i + 1))
-                    .child(self.marker(&a.label, selected))
+                    .child(self.marker(&a.marker, &Self::marker_text(a), selected))
                     .into_any_element()
             })
             .collect();
@@ -1043,6 +1102,10 @@ impl Workspace {
             .accounts
             .get(account)
             .map_or_else(String::new, |a| a.label.clone());
+        let (marker, short) = self.accounts.get(account).map_or_else(
+            || (Marker::default(), String::new()),
+            |a| (a.marker.clone(), Self::marker_text(a)),
+        );
         let rooms = self.nav_rooms();
         let count = rooms.len();
         let entries: Vec<AnyElement> = rooms
@@ -1064,7 +1127,7 @@ impl Workspace {
                     .flex_row()
                     .gap_2()
                     .when(selected, |d| d.bg(t.accent_bg))
-                    .child(self.marker(&label, false))
+                    .child(self.marker(&marker, &short, false))
                     .child(name)
                     .into_any_element()
             })
@@ -1193,7 +1256,7 @@ impl Workspace {
                         .gap_2()
                         .text_color(t.muted)
                         .child("Sending as")
-                        .child(self.marker(&model.label, true)),
+                        .child(self.marker(&model.marker, &model.label, true)),
                 )
                 .child(Textarea::new(state))
         });
@@ -1209,7 +1272,7 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .gap_2()
-                    .child(self.marker(&model.label, true))
+                    .child(self.marker(&model.marker, &model.label, true))
                     .child(div().text_color(t.muted).child(room_name.clone())),
             )
             .child(
@@ -1481,25 +1544,25 @@ impl Render for Workspace {
                 this.add_password(a, cx);
             }))
             .on_action(cx.listener(|this, _: &navigator::SelectNext, _, cx| {
-                this.move_room_selection(true, cx);
+                this.move_room_selection(Step::Next, cx);
             }))
             .on_action(cx.listener(|this, _: &navigator::SelectPrev, _, cx| {
-                this.move_room_selection(false, cx);
+                this.move_room_selection(Step::Prev, cx);
             }))
             .on_action(cx.listener(|this, _: &navigator::NextAccount, _, cx| {
-                this.step_account(true, cx);
+                this.step_account(Step::Next, cx);
             }))
             .on_action(cx.listener(|this, _: &navigator::PrevAccount, _, cx| {
-                this.step_account(false, cx);
+                this.step_account(Step::Prev, cx);
             }))
             .on_action(cx.listener(|this, a: &navigator::BrowseAccount, _, cx| {
                 this.browse_account(a.account.checked_sub(1).unwrap_or(usize::MAX), cx);
             }))
             .on_action(cx.listener(|this, _: &navigator::NextTab, _, cx| {
-                this.step_tab(true, cx);
+                this.step_tab(Step::Next, cx);
             }))
             .on_action(cx.listener(|this, _: &navigator::PrevTab, _, cx| {
-                this.step_tab(false, cx);
+                this.step_tab(Step::Prev, cx);
             }))
             .on_action(cx.listener(|this, _: &navigator::Open, w, cx| {
                 this.open_selected_room(OpenKind::Target, w, cx);
@@ -1556,5 +1619,25 @@ impl Render for Workspace {
             )
             .child(self.which_key.clone())
             .children(self.palette.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kyubi_core::navigator::Step;
+
+    use super::move_in;
+
+    /// The shell's conversion around the core's selection move: an empty
+    /// list has no selection, moves stop at the ends, and a place the list
+    /// has outgrown comes back to its last item.
+    #[test]
+    fn selection_moves_go_through_the_core() {
+        assert_eq!(move_in(Some(0), 0, Step::Next), None);
+        assert_eq!(move_in(Some(0), 3, Step::Next), Some(1));
+        assert_eq!(move_in(Some(2), 3, Step::Next), Some(2));
+        assert_eq!(move_in(Some(0), 3, Step::Prev), Some(0));
+        assert_eq!(move_in(None, 3, Step::Prev), Some(2));
+        assert_eq!(move_in(Some(7), 3, Step::Prev), Some(2));
     }
 }

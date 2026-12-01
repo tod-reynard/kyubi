@@ -133,6 +133,10 @@ pub struct RailSnap {
     pub account: usize,
     /// Its label.
     pub label: String,
+    /// Its marker colour's position in the eight-colour palette.
+    pub colour: u8,
+    /// Its marker tag, when one is set.
+    pub tag: Option<String>,
     /// Whether it is the browsed account.
     pub selected: bool,
 }
