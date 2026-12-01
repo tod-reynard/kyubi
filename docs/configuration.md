@@ -1316,6 +1316,11 @@ explicit variant such as `"none"` or `"auto"`.
 
 ### YAML specifics
 
+YAML is read-only in the UI: yaml-edit 0.3.6 failed the lossless test
+([Q8](open-questions.md#settled-by-a-test-or-prototype), answered
+2026-12-01). kyubi reads YAML and writes none, so the rules below about
+edits apply only if a later editor passes the test.
+
 - Anchors, aliases and merge keys (`<<`) are read. An edit whose path
   passes through an alias or a merge key is refused for that edit, and
   the UI offers to open the file. yaml-edit's path API refuses writes
@@ -1326,9 +1331,12 @@ explicit variant such as `"none"` or `"auto"`.
 - Only the first document of a multi-document file is read. Further
   documents produce an error, and edits are refused.
 - Enum values such as `on` and `off` are written quoted (`"on"`), so
-  tools that apply YAML 1.1 rules do not read them as booleans. How the
-  reader types bare `on`, `off`, `yes` and `no` is part of the
-  [Q8](open-questions.md#settled-by-a-test-or-prototype) test.
+  tools that apply YAML 1.1 rules do not read them as booleans. The
+  reader takes YAML 1.2 Core booleans only (serde-saphyr's
+  `strict_booleans`), so bare `on`, `off`, `yes` and `no` are strings
+  (Q8, 2026-12-01). Duplicate keys reach the normaliser and are
+  diagnosed as in JSONC, and a further document is reported with its
+  position.
 
 ## Lossless editing
 
@@ -1364,10 +1372,10 @@ once it is read is decided in `kyubi-core`.
 | | JSONC | TOML | YAML |
 |---|---|---|---|
 | Reader: values and spans | jsonc-parser 0.34.0 `parse_to_ast`; nodes carry `range()` | toml_edit 0.25.21 `Document::parse`, which keeps spans | serde-saphyr 2.2.0, with `Spanned` values and `Budget` limits |
-| Lossless editor | jsonc-parser `cst` feature: `CstRootNode::parse`, `CstObject::{get, append, insert}`, `CstObjectProp::{set_value, remove}` | toml_edit `DocumentMut` | yaml-edit 0.3.6 `Document`, navigated one mapping key at a time (not through `YamlPath` strings) |
-| Parse options | comments and trailing commas on; JSON5 extras off | TOML 1.1 | scalar typing fixed by a test (see [YAML specifics](#yaml-specifics)) |
+| Lossless editor | jsonc-parser `cst` feature: `CstRootNode::parse`, `CstObject::{get, append, insert}`, `CstObjectProp::{set_value, remove}` | toml_edit `DocumentMut` | none: yaml-edit 0.3.6 failed the test ([Q8](open-questions.md#settled-by-a-test-or-prototype)) |
+| Parse options | comments and trailing commas on; JSON5 extras off | TOML 1.1 | YAML 1.2 Core booleans; duplicate keys passed through (see [YAML specifics](#yaml-specifics)) |
 | Default style for new keys | flat dotted keys at the top level | tables (`[privacy]`) | nested mappings |
-| UI editing | editable | editable | editable if the Q8 test passes, else read-only |
+| UI editing | editable | editable | read-only (Q8, answered 2026-12-01) |
 
 Evidence: [research/config.md](research/config.md) §3 for jsonc-parser,
 toml_edit and serde-saphyr. The yaml-edit items were read on
@@ -1376,8 +1384,10 @@ its `YamlPath::{try_set_path, try_remove_path}` take a path string with
 `.` as the separator and return a `PathError`. Room IDs and event types
 contain dots, and the page does not document escaping. The YAML adapter
 therefore navigates one segment at a time through the document's mapping
-API rather than through path strings. The mapping methods it needs were
-not read; confirming them is part of Q8.
+API rather than through path strings. The spike for Q8 read and used the
+mapping methods (`find_entry_by_key`, `get`, `set`, `remove`,
+`MappingEntry::set_value`); `set_value` is where the test failed
+([research/yaml-lossless-editing.md](research/yaml-lossless-editing.md)).
 
 toml_edit loses spans when a `Document` becomes a `DocumentMut`
 (`despan()`), so the TOML adapter parses twice: once with `Document` for
@@ -1460,7 +1470,11 @@ fails, YAML becomes **read-only in the UI** (D9,
 [Q8](open-questions.md#settled-by-a-test-or-prototype)): values still
 load, and the settings UI shows "this file is YAML; edit it in a text
 editor" with an "open file" button. A lossy write is never offered. The
-same fallback applies to any format whose test fails later.
+same fallback applies to any format whose test fails later. YAML took
+it: yaml-edit 0.3.6 failed
+([Q8](open-questions.md#settled-by-a-test-or-prototype), answered
+2026-12-01), and the tests that pin its failing output are the
+`yaml_edit_*` tests in `crates/kyubi-settings/tests/it/yaml.rs`.
 
 **As built for JSONC and TOML** (M3, 2026-12-01). The tests are
 `jsonc_edits_are_lossless` and `toml_edits_are_lossless` in
@@ -1682,8 +1696,9 @@ model belong to [ui-and-keyboard.md](ui-and-keyboard.md). What it shows:
 - **Restricted and security-ordered settings.** Moving one toward its
   unsafe end asks for confirmation and names what will be sent or shown.
 - **Deprecated settings** are hidden unless set, as in VS Code.
-- **YAML read-only fallback.** If YAML editing is off (Q8), the edit
-  target for a YAML scope file shows values read-only with "open file".
+- **YAML read-only.** YAML editing is off (Q8, answered 2026-12-01): the
+  edit target for a YAML scope file shows values read-only with "open
+  file".
 
 ## Keymap files
 
@@ -2035,7 +2050,7 @@ Versions were checked on crates.io on 2026-11-28.
 | `jsonc-parser` | 0.34.0, feature `cst` | JSONC reading (`parse_to_ast`) and lossless editing |
 | `toml_edit` | 0.25.21 | TOML reading (`Document`) and lossless editing (`DocumentMut`) |
 | `serde-saphyr` | 2.2.0 (3.0.0-rc.1 exists; not used) | YAML reading with spans and budgets |
-| `yaml-edit` | 0.3.6 | YAML lossless editing, subject to Q8 |
+| `yaml-edit` | 0.3.6 | none: it failed Q8 (2026-12-01), so YAML is read-only; whether it leaves the manifest is [Q118](open-questions.md#for-the-user) |
 | `notify`, `notify-debouncer-full` | 9.0.0, 0.8.0 | directory watching |
 | `inventory` | 0.3.25 | setting-group registration |
 | `serde_path_to_error` | 0.1.20 | per-key deserialisation errors |
@@ -2050,13 +2065,13 @@ For the user:
 - [Q68](open-questions.md#for-the-user): whether
   `privacy.profile.publish_timezone` is dropped and `m.tz` is never
   published.
+- [Q118](open-questions.md#for-the-user): whether yaml-edit leaves the
+  manifest, and whether `settings.new_file_format` keeps `yaml`.
 
 Settled by a test:
 
 - [Q8](open-questions.md#settled-by-a-test-or-prototype): whether YAML
-  is editable from the UI. This design adds to that test the typing of
-  bare `on`, `off`, `yes` and `no`, segment-wise navigation for keys
-  containing dots, and refusal of edits through aliases and merge keys.
+  is editable from the UI. Answered 2026-12-01: no, YAML is read-only.
 - [Q12](open-questions.md#settled-by-a-test-or-prototype): whether a
   device name an OAuth authorization server derived can be cleared,
   which `privacy.device_name` with no value relies on.

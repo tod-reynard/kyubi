@@ -314,15 +314,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       never written back, and the settings editor shows where it came
       from.
 
-- [ ] Lossless edit adapters for JSONC, TOML and YAML with the property
-      test from [configuration.md](docs/configuration.md). Settles Q8.
-      JSONC and TOML are done (M3, 2026-12-01): readers into a spanned
-      tree, normalisation, the scope answer, schema validation and
-      per-key checks with diagnostics (`kyubi_settings::read`), and the
-      lossless editors (`kyubi_settings::{jsonc, toml}`), tested by
-      `jsonc_edits_are_lossless` and `toml_edits_are_lossless` (256
-      cases each, `just test`). Left: YAML and Q8.
-
 - [ ] Settings registry and schemas: the parts left after the first
       registry (M3, 2026-12-01). Shipped: `#[derive(Setting)]` and
       `#[derive(SafeOrder)]` in `kyubi-settings-macros`, the inventory
@@ -346,6 +337,20 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] Lossless edit adapters for JSONC, TOML and YAML with the property
+      test from [configuration.md](docs/configuration.md) (M3,
+      2026-12-01). JSONC and TOML: readers into a spanned tree,
+      normalisation, the scope answer, schema validation and per-key
+      checks with diagnostics (`kyubi_settings::read`), and lossless
+      editors (`kyubi_settings::{jsonc, toml}`), tested by
+      `jsonc_edits_are_lossless` and `toml_edits_are_lossless` (256
+      cases each, `just test`). YAML: Q8 answered no; yaml-edit 0.3.6
+      re-indents replaced block sequences, so YAML is read-only, with
+      the serde-saphyr reader in `kyubi_settings::yaml` and the failing
+      outputs pinned by the `yaml_edit_*` tests
+      ([research/yaml-lossless-editing.md](docs/research/yaml-lossless-editing.md)).
+      Q118 asks what follows for yaml-edit and
+      `settings.new_file_format`.
 - [x] An account actor against a local homeserver (M2, 2026-11-30):
       password login, simplified sliding sync, a room list and a
       timeline streamed into GPUI, built through kyubi's own
