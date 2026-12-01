@@ -99,9 +99,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     (2026-11-30); ID-9 and ID-11 are left;
   - the key-share policy;
   - device names;
-  - `kyubi-socks`;
   - the smaller decisions.
 
+  `kyubi-socks` (component 7) was verified on 2026-12-01: SX-1 to SX-11,
+  with the per-destination pin as SX-9. The helper's `add_client`
+  message carries only `per_destination`, so it cannot yet tell an
+  account slot from a throwaway one; the helper's protocol needs a slot
+  kind, or a rule that `false` means account.
   Network decisions (component 13) were verified in full on 2026-12-01:
   EG-1 to EG-15, LA-1 to LA-7, NP-1 to NP-7 and RS-1 to RS-6
   (`HelperEvent::Bootstrap` now carries its timestamp).
@@ -180,12 +184,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] Write property sections for the decisions listed in
   [verification.md](docs/verification.md#decisions-without-a-section-yet),
   roughly 30 of them. Each needs its owning design document read first,
-  then numbered properties written in its component's section. Two
-  smaller gaps belong with them:
-  - `kyubi-socks` needs a property for the per-destination pin
-    (privacy-and-security.md's `per_destination` flag).
-
-  Done when the list is empty.
+  then numbered properties written in its component's section. Done
+  when the list is empty.
 
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake, format-to-core
