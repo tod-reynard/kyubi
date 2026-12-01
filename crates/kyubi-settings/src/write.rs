@@ -1,0 +1,517 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The write procedure: one edit of one scope file, through its format's
+//! adapter, checked against the values `kyubi-core` expects before anything
+//! reaches the disk
+//! ([configuration.md, Write procedure](../../../docs/configuration.md#write-procedure)).
+//!
+//! 1. Find the scope file, or the text of a new one with its schema
+//!    reference.
+//! 2. Read its bytes.
+//! 3. Parse it; a file with syntax errors is refused.
+//! 4. Apply the edit through the format's adapter.
+//! 5. Re-read the new text through the whole pipeline. The edited section
+//!    must hold exactly what the core's `expected_after` computes from its
+//!    old values (SR-20), and every other section what it held before.
+//!    Otherwise nothing is written.
+//! 6. Read the file again; if another program changed it, start over once.
+//! 7. Write a temporary file beside it, sync it, and rename it over the
+//!    file (through a symlink to its target), keeping its permissions.
+//! 8. Re-read the file into the store and record the write as the store's
+//!    own, so the watcher can skip it.
+
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use kyubi_core::settings as core;
+use serde_json::Value;
+
+use crate::convert;
+use crate::edit::{EditError, EditOp, SettingEdit};
+use crate::read::{ReadContext, ReadFile, Section, Table, read};
+use crate::schema::{FileFormat, Refusal, Slot, SlotPermit, new_file};
+use crate::store::{FileId, Settings, SettingsError, parse};
+use crate::{Scope, ValueError};
+
+/// Which file section an edit writes.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Target {
+    /// The application file.
+    Application,
+    /// A profile's file.
+    Profile(String),
+    /// An account's file, top level.
+    Account(String),
+    /// A space's table in an account's file.
+    Space {
+        /// The account's `acct-id`.
+        account: String,
+        /// The space's room ID.
+        space: String,
+    },
+    /// A room's table in an account's file.
+    Room {
+        /// The account's `acct-id`.
+        account: String,
+        /// The room ID.
+        room: String,
+    },
+    /// The user's lock file.
+    UserPolicy,
+}
+
+impl Target {
+    fn file(&self) -> FileId {
+        match self {
+            Self::Application => FileId::Application,
+            Self::Profile(name) => FileId::Profile(name.clone()),
+            Self::Account(acct)
+            | Self::Space { account: acct, .. }
+            | Self::Room { account: acct, .. } => FileId::Account(acct.clone()),
+            Self::UserPolicy => FileId::UserPolicy,
+        }
+    }
+
+    fn table(&self) -> Table {
+        match self {
+            Self::Space { space, .. } => Table::Space(space.clone()),
+            Self::Room { room, .. } => Table::Room(room.clone()),
+            _ => Table::Top,
+        }
+    }
+
+    fn scope(&self) -> Scope {
+        match self {
+            Self::Application => Scope::Application,
+            Self::Profile(_) => Scope::Profile,
+            Self::Account(_) => Scope::Account,
+            Self::Space { .. } => Scope::Space,
+            Self::Room { .. } => Scope::Room,
+            Self::UserPolicy => Scope::Policy,
+        }
+    }
+}
+
+/// One edit: set or reset one setting in one file section.
+#[derive(Clone, PartialEq)]
+pub struct Edit {
+    /// The file and table.
+    pub target: Target,
+    /// The condition block's names, or `None` for plain values.
+    pub condition: Option<Vec<String>>,
+    /// The setting.
+    pub key: String,
+    /// Set or reset.
+    pub op: EditOp,
+}
+
+/// Why a write did not happen. The file is left as it was. Messages name
+/// the step, never an identifier or a value, and `Debug` shows no file text.
+#[derive(thiserror::Error)]
+pub enum WriteError {
+    /// No setting has the key.
+    #[error("no setting has this key")]
+    UnknownKey,
+    /// The condition block names a condition kyubi does not know.
+    #[error("the condition block names a condition kyubi does not know")]
+    UnknownCondition,
+    /// The value does not fit the setting's type.
+    #[error("the value does not fit the setting")]
+    Value(#[from] ValueError),
+    /// The section may not hold the setting, or not this value.
+    #[error("this setting cannot be set here")]
+    NotPermitted(Refusal),
+    /// The scope has two files; which one is meant is unknown.
+    #[error("the scope has more than one settings file; remove one first")]
+    TwoFiles,
+    /// The file's adapter refused the edit, for instance because the file
+    /// has syntax errors.
+    #[error("the file cannot be edited: {0}")]
+    Edit(#[from] EditError),
+    /// The edited text does not re-read to what the core expected. This is
+    /// kyubi's bug; both texts are kept for a report the user may export.
+    #[error("the edit did not give the expected values; nothing was written")]
+    Mismatch {
+        /// The file before the edit.
+        old: String,
+        /// The text the adapter produced.
+        new: String,
+    },
+    /// Another program changed the file twice while kyubi was editing it.
+    #[error("the file changed while it was being edited")]
+    Conflict,
+    /// A value or a setting's metadata did not convert for the core.
+    #[error("a value could not be converted for the resolver")]
+    Convert(#[from] convert::ConvertError),
+    /// The target is not a file kyubi writes.
+    #[error("this file is not written by kyubi")]
+    NotWritable,
+    /// The target names no file section kyubi would write: a profile name
+    /// or `acct-id` that is not one, a table that is not keyed by a room
+    /// ID, or a condition block in a policy file.
+    #[error("the edit's target is not a settings section")]
+    InvalidTarget,
+    /// The value does not fit the setting's schema at the target, such as
+    /// a string longer than its type allows.
+    #[error("the value does not fit the setting's schema")]
+    Invalid,
+    /// The store could not find or re-read the file.
+    #[error("the settings store failed")]
+    Store(#[from] SettingsError),
+    /// The file could not be read or written.
+    #[error("settings {step} failed")]
+    Io {
+        /// What was being done.
+        step: &'static str,
+        /// The error.
+        #[source]
+        source: std::io::Error,
+    },
+}
+
+impl std::fmt::Debug for WriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownKey => f.write_str("UnknownKey"),
+            Self::UnknownCondition => f.write_str("UnknownCondition"),
+            Self::Value(_) => f.write_str("Value(..)"),
+            Self::NotPermitted(r) => write!(f, "NotPermitted({r:?})"),
+            Self::TwoFiles => f.write_str("TwoFiles"),
+            Self::Edit(e) => write!(f, "Edit({e:?})"),
+            Self::Mismatch { old, new } => write!(
+                f,
+                "Mismatch {{ old: <{} bytes>, new: <{} bytes> }}",
+                old.len(),
+                new.len()
+            ),
+            Self::Conflict => f.write_str("Conflict"),
+            Self::Convert(e) => write!(f, "Convert({e:?})"),
+            Self::NotWritable => f.write_str("NotWritable"),
+            Self::InvalidTarget => f.write_str("InvalidTarget"),
+            Self::Invalid => f.write_str("Invalid"),
+            Self::Store(e) => write!(f, "Store({e:?})"),
+            Self::Io { step, source } => {
+                write!(f, "Io {{ step: {step:?}, kind: {:?} }}", source.kind())
+            }
+        }
+    }
+}
+
+impl std::fmt::Debug for Target {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Application => f.write_str("Application"),
+            Self::Profile(name) => write!(f, "Profile({name:?})"),
+            Self::Account(acct) => write!(f, "Account({acct:?})"),
+            Self::Space { account, .. } => write!(f, "Space({account:?}, ..)"),
+            Self::Room { account, .. } => write!(f, "Room({account:?}, ..)"),
+            Self::UserPolicy => f.write_str("UserPolicy"),
+        }
+    }
+}
+
+impl std::fmt::Debug for Edit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Edit")
+            .field("target", &self.target)
+            .field("condition", &self.condition)
+            .field("key", &self.key)
+            .field("set", &matches!(self.op, EditOp::Set(_)))
+            .finish()
+    }
+}
+
+/// Whether an `acct-id` is one path component kyubi could have made.
+fn valid_account_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+impl Target {
+    /// Whether the target names a section kyubi writes: a valid profile
+    /// name or `acct-id` (each becomes a directory name) and a room or
+    /// space table keyed by a room ID.
+    fn valid(&self) -> bool {
+        match self {
+            Self::Application | Self::UserPolicy => true,
+            Self::Profile(name) => crate::store::valid_profile_name(name),
+            Self::Account(account) => valid_account_id(account),
+            Self::Space { account, space: id } | Self::Room { account, room: id } => {
+                valid_account_id(account) && id.starts_with('!')
+            }
+        }
+    }
+}
+
+/// The value at its place in the target file's canonical tree, for the
+/// target's scope schema.
+fn instance(section: &Section, key: &str, value: &Value) -> Value {
+    let mut inner = serde_json::Map::new();
+    inner.insert(key.to_owned(), value.clone());
+    let mut node = Value::Object(inner);
+    if let Some(block) = section.condition_key() {
+        let mut wrap = serde_json::Map::new();
+        wrap.insert(block, node);
+        node = Value::Object(wrap);
+    }
+    for segment in section.table.path().into_iter().rev() {
+        let mut wrap = serde_json::Map::new();
+        wrap.insert(segment, node);
+        node = Value::Object(wrap);
+    }
+    node
+}
+
+fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> WriteError {
+    move |source| WriteError::Io { step, source }
+}
+
+fn hash(text: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
+}
+
+/// The file's current text, or `None` if it does not exist.
+fn read_text(path: &Path) -> Result<Option<String>, WriteError> {
+    match std::fs::read(path) {
+        Ok(bytes) => String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|_error| WriteError::Edit(EditError::Syntax)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(io("file read")(e)),
+    }
+}
+
+/// Writes `text` over `path` atomically: a temporary file in the same
+/// directory, synced, then renamed over the target. A symlink's target is
+/// written, and the old file's permissions are kept.
+fn write_atomic(path: &Path, text: &str) -> Result<(), WriteError> {
+    let is_link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
+    let target = if is_link {
+        std::fs::canonicalize(path).map_err(io("symlink resolution"))?
+    } else {
+        path.to_owned()
+    };
+    let dir = target.parent().ok_or(WriteError::Io {
+        step: "file write",
+        source: std::io::Error::from(std::io::ErrorKind::NotFound),
+    })?;
+    let name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("settings");
+    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    let result = (|| {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        if let Ok(old) = std::fs::metadata(&target) {
+            std::fs::set_permissions(&tmp, old.permissions())?;
+        }
+        std::fs::rename(&tmp, &target)
+    })();
+    if result.is_err() {
+        // The temporary file is ours; nothing else uses its name.
+        let _removed = std::fs::remove_file(&tmp);
+    }
+    result.map_err(io("file write"))
+}
+
+/// The values of every section other than `except`.
+fn others(read: &ReadFile, except: &Section) -> BTreeMap<Section, BTreeMap<&'static str, Value>> {
+    read.sections
+        .iter()
+        .filter(|(s, v)| *s != except && !v.is_empty())
+        .map(|(s, v)| (s.clone(), v.clone()))
+        .collect()
+}
+
+impl Settings {
+    /// The core's entries of one section.
+    fn core_entries(
+        &self,
+        read: &ReadFile,
+        section: &Section,
+    ) -> Result<Vec<(String, core::Value)>, WriteError> {
+        let mut out = Vec::new();
+        if let Some(values) = read.sections.get(section) {
+            for (key, value) in values {
+                let meta = self.registry().get(key).ok_or(WriteError::UnknownKey)?;
+                out.push(((*key).to_owned(), convert::to_core(meta, value)?));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Whether `new` holds exactly `expected`, in any order.
+    fn same_entries(expected: &[(String, core::Value)], new: &[(String, core::Value)]) -> bool {
+        expected.len() == new.len()
+            && expected
+                .iter()
+                .all(|(k, v)| new.iter().any(|(nk, nv)| nk == k && nv.same(v)))
+    }
+
+    /// Sets or resets one setting in one scope file (configuration.md's
+    /// write procedure). On success the file holds exactly the old values
+    /// with this edit applied, as the core computes them (SR-20), and the
+    /// store holds the new file.
+    ///
+    /// # Errors
+    ///
+    /// The edit is refused before anything is written: see [`WriteError`].
+    pub fn write(&mut self, edit: &Edit) -> Result<(), WriteError> {
+        let meta = self
+            .registry()
+            .get(&edit.key)
+            .ok_or(WriteError::UnknownKey)?;
+        if let Some(names) = &edit.condition
+            && convert::conditions(names).is_none()
+        {
+            return Err(WriteError::UnknownCondition);
+        }
+        let section = Section {
+            table: edit.target.table(),
+            condition: edit.condition.as_ref().map(|names| {
+                let mut sorted = names.clone();
+                sorted.sort();
+                sorted.dedup();
+                sorted
+            }),
+        };
+        if !edit.target.valid() || (edit.target == Target::UserPolicy && edit.condition.is_some()) {
+            return Err(WriteError::InvalidTarget);
+        }
+        if let EditOp::Set(value) = &edit.op {
+            (meta.check)(value.clone())?;
+            let slot = Slot {
+                scope: edit.target.scope(),
+                condition_block: section.condition.is_some(),
+            };
+            match convert::file_permits(meta, slot) {
+                SlotPermit::Any => {}
+                SlotPermit::EmptyOnly if matches!(value, Value::Array(a) if a.is_empty()) => {}
+                SlotPermit::EmptyOnly => {
+                    return Err(WriteError::NotPermitted(Refusal::NonEmptyScope));
+                }
+                SlotPermit::Never(reason) => return Err(WriteError::NotPermitted(reason)),
+            }
+        }
+        let id = edit.target.file();
+        if let EditOp::Set(value) = &edit.op {
+            let validator = self
+                .validator(id.schema())
+                .ok_or(WriteError::Store(SettingsError::Schema))?;
+            if !validator.is_valid(&instance(&section, meta.key, value)) {
+                return Err(WriteError::Invalid);
+            }
+        }
+        let (path, format) = self.target_path(&id)?;
+        let core_op = match &edit.op {
+            EditOp::Set(value) => core::EditOp::Set(convert::to_core(meta, value)?),
+            EditOp::Remove => core::EditOp::Remove,
+        };
+        let setting_edit = SettingEdit {
+            section: section.clone(),
+            key: meta.key,
+            op: edit.op.clone(),
+        };
+        for _attempt in 0..2 {
+            let current = read_text(&path)?;
+            let old = current
+                .clone()
+                .unwrap_or_else(|| new_file(id.schema(), format));
+            let old_read = self.pipeline(&id, &old, format)?;
+            let new = match format {
+                FileFormat::Jsonc => {
+                    crate::jsonc::edit(&old, id.kind(), self.registry(), &setting_edit)?
+                }
+                FileFormat::Toml => {
+                    crate::toml::edit(&old, id.kind(), self.registry(), &setting_edit)?
+                }
+                FileFormat::Yaml => {
+                    crate::yaml::edit(&old, id.kind(), self.registry(), &setting_edit)?
+                }
+            };
+            let mismatch = || WriteError::Mismatch {
+                old: old.clone(),
+                new: new.clone(),
+            };
+            let new_read = self
+                .pipeline(&id, &new, format)
+                .map_err(|_error| mismatch())?;
+            let expected =
+                core::expected_after(&self.core_entries(&old_read, &section)?, meta.key, &core_op);
+            let got = self.core_entries(&new_read, &section)?;
+            if !Self::same_entries(&expected, &got)
+                || others(&old_read, &section) != others(&new_read, &section)
+                || old_read.extends != new_read.extends
+                || old_read.settings_parents != new_read.settings_parents
+            {
+                return Err(mismatch());
+            }
+            if read_text(&path)? != current {
+                continue;
+            }
+            if current.is_none()
+                && let Some(dir) = path.parent()
+            {
+                std::fs::create_dir_all(dir).map_err(io("directory creation"))?;
+            }
+            write_atomic(&path, &new)?;
+            self.record_write(&id, hash(&new))?;
+            return Ok(());
+        }
+        Err(WriteError::Conflict)
+    }
+
+    /// Where a file of `id` is, or would be created.
+    fn target_path(&self, id: &FileId) -> Result<(PathBuf, FileFormat), WriteError> {
+        let found = self.located(id)?;
+        match found.as_slice() {
+            [one] => Ok(one.clone()),
+            [] => {
+                // Every file kyubi writes has a directory; only the machine
+                // policy, which is never written, may lack one.
+                let dir = self.directory(id).ok_or(WriteError::NotWritable)?;
+                let format = self.new_file_format();
+                let ext = match format {
+                    FileFormat::Jsonc => "jsonc",
+                    FileFormat::Toml => "toml",
+                    FileFormat::Yaml => "yaml",
+                };
+                Ok((dir.join(format!("{}.{ext}", id.stem())), format))
+            }
+            _ => Err(WriteError::TwoFiles),
+        }
+    }
+
+    /// The whole reading pipeline over a text, refusing one that does not
+    /// parse.
+    fn pipeline(
+        &self,
+        id: &FileId,
+        text: &str,
+        format: FileFormat,
+    ) -> Result<ReadFile, WriteError> {
+        let (root, further) = parse(text, format).map_err(|_error| EditError::Syntax)?;
+        if further.is_some() {
+            return Err(WriteError::Edit(EditError::FurtherDocuments));
+        }
+        let validator = self
+            .validator(id.schema())
+            .ok_or(WriteError::Store(SettingsError::Schema))?;
+        let cx = ReadContext {
+            registry: self.registry(),
+            permits: &convert::file_permits,
+            validator,
+        };
+        Ok(read(&root, text, id.kind(), &cx))
+    }
+}

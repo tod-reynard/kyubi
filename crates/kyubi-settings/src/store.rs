@@ -1,0 +1,1317 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The settings store: every scope file read through the pipeline, and the
+//! layer stack of a context built from them for `kyubi-core` to resolve
+//! ([configuration.md, Overview](../../../docs/configuration.md#overview)).
+//!
+//! The store finds, reads and converts; the core decides (D15). For a
+//! context it collects the layers of configuration.md's layer order (the
+//! application file, the profile chain the core computes, the account file
+//! with the tables of the room and of the space chain the core selects, the
+//! session and command-line layers, the two policy files and the derived
+//! policy values), hands them to [`LayerStack::new`](core::LayerStack::new),
+//! which orders them and derives their trust, and asks
+//! [`resolve`](core::resolve) and [`inspect`](core::inspect) for each key.
+//!
+//! What the core cannot state, the store keeps: an account resolves with
+//! the profile it belongs to (D37), which the store holds as data, and a
+//! command-line value lasts for the run, since the store never writes it.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use kyubi_core::egress::NetworkPolicy;
+use kyubi_core::network::EnvFindings;
+use kyubi_core::settings as core;
+use serde_json::Value;
+
+use crate::convert::{self, ConvertError};
+use crate::read::{Diagnostic, FileKind, ReadContext, ReadFile, Section, Severity, Table, read};
+use crate::schema::{FileFormat, Refusal, SchemaFile, SlotPermit, scope_schema};
+use crate::tree::{LineCol, line_col};
+use crate::{Registry, RegistryError, Setting, SettingMeta, ValueError};
+
+/// One scope file kyubi reads.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FileId {
+    /// `<config>/settings.*`.
+    Application,
+    /// `<config>/profiles/<name>/settings.*`.
+    Profile(String),
+    /// `<config>/accounts/<acct-id>/settings.*`.
+    Account(String),
+    /// `<config>/policy.*`, the user's lock file.
+    UserPolicy,
+    /// `policy.*` in the machine policy directory. It is never written.
+    MachinePolicy,
+}
+
+impl FileId {
+    /// The pipeline's kind of file.
+    pub fn kind(&self) -> FileKind {
+        match self {
+            Self::Application => FileKind::Application,
+            Self::Profile(_) => FileKind::Profile,
+            Self::Account(_) => FileKind::Account,
+            Self::UserPolicy | Self::MachinePolicy => FileKind::Policy,
+        }
+    }
+
+    /// The schema the file is checked against.
+    pub fn schema(&self) -> SchemaFile {
+        match self {
+            Self::Application => SchemaFile::Application,
+            Self::Profile(_) => SchemaFile::Profile,
+            Self::Account(_) => SchemaFile::Account,
+            Self::UserPolicy | Self::MachinePolicy => SchemaFile::Policy,
+        }
+    }
+
+    /// The file's name without its extension.
+    pub(crate) fn stem(&self) -> &'static str {
+        match self {
+            Self::UserPolicy | Self::MachinePolicy => "policy",
+            _ => "settings",
+        }
+    }
+}
+
+/// The setting the derived policy values read already resolved.
+const DETECT_ENVIRONMENT: &str = "network.tor.detect_environment";
+
+/// The extensions of the three formats.
+const EXTENSIONS: [(&str, FileFormat); 4] = [
+    ("jsonc", FileFormat::Jsonc),
+    ("yaml", FileFormat::Yaml),
+    ("yml", FileFormat::Yaml),
+    ("toml", FileFormat::Toml),
+];
+
+/// A scope file as the store holds it.
+#[derive(Clone)]
+pub struct ScopeFile {
+    /// Which file.
+    pub id: FileId,
+    /// Where it is; `None` when the scope has no file, or two.
+    pub path: Option<PathBuf>,
+    /// Its format.
+    pub format: Option<FileFormat>,
+    /// Its text as last read.
+    pub text: String,
+    /// What the pipeline read. Empty when the file is missing or does not
+    /// parse.
+    pub read: ReadFile,
+    /// The file's problems: the pipeline's, and those of the file as a
+    /// whole (`syntax`, `two-files`).
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Why the store could not do what it was asked. Messages name the step,
+/// never an identifier.
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    /// The registered groups do not form a registry.
+    #[error("the setting registry is inconsistent")]
+    Registry(#[from] RegistryError),
+    /// A scope schema could not be generated or compiled.
+    #[error("a settings schema could not be built")]
+    Schema,
+    /// A file or directory could not be read or written.
+    #[error("settings {step} failed")]
+    Io {
+        /// What was being done.
+        step: &'static str,
+        /// The error.
+        #[source]
+        source: std::io::Error,
+    },
+    /// No setting has the key.
+    #[error("no setting has this key")]
+    UnknownKey,
+    /// The account was not given to the store with [`Settings::set_account`].
+    #[error("the account is not known to the settings store")]
+    UnknownAccount,
+    /// A value or a setting's metadata did not convert to the core's form.
+    #[error("a value could not be converted for the resolver")]
+    Convert(#[from] ConvertError),
+    /// The core refused the context's layers.
+    #[error("the resolver refused the layers of this context: {0}")]
+    Stack(StackRefusal),
+    /// A resolved value does not deserialize into its setting's type.
+    #[error("a resolved value has the wrong type")]
+    Value(#[from] ValueError),
+    /// The value does not fit the setting's schema, such as a string longer
+    /// than its type allows.
+    #[error("the value does not fit the setting's schema")]
+    Invalid,
+    /// The layer may not hold this setting, or not this value.
+    #[error("this setting cannot be set here")]
+    NotPermitted(Refusal),
+}
+
+/// Why [`LayerStack::new`](core::LayerStack::new) refused a context's layers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum StackRefusal {
+    /// Two layers share scope, chain position, condition and source.
+    #[error("two layers share a place")]
+    DuplicateLayer,
+    /// A layer defines a key twice.
+    #[error("a layer defines a key twice")]
+    RepeatedKey,
+    /// A policy layer holds a condition block.
+    #[error("a policy layer holds a condition block")]
+    PolicyBlock,
+    /// A room or space layer is not the context's.
+    #[error("a room or space table is not the context's")]
+    ChainMismatch,
+    /// A pin the chain followed is not in the layers.
+    #[error("a pin the space chain followed is missing")]
+    PinMismatch,
+}
+
+impl From<core::StackError> for StackRefusal {
+    fn from(e: core::StackError) -> Self {
+        match e {
+            core::StackError::DuplicateLayer => Self::DuplicateLayer,
+            core::StackError::RepeatedKey => Self::RepeatedKey,
+            core::StackError::PolicyBlock => Self::PolicyBlock,
+            core::StackError::ChainMismatch => Self::ChainMismatch,
+            core::StackError::PinMismatch => Self::PinMismatch,
+        }
+    }
+}
+
+/// What the store knows of a local account, from the account registry.
+#[derive(Debug, Clone)]
+pub struct AccountInfo {
+    /// The profile the account belongs to (D37).
+    pub profile: String,
+    /// Its network policy, for the derived policy values.
+    pub network: NetworkPolicy,
+}
+
+/// Where the store reads from.
+#[derive(Debug, Clone)]
+pub struct Options {
+    /// `<config>`.
+    pub config: PathBuf,
+    /// The machine policy directory, if the platform has one.
+    pub machine_policy: Option<PathBuf>,
+    /// The Tails and Whonix markers the shell found at startup.
+    pub env: EnvFindings,
+    /// The format of files kyubi creates, until `settings.new_file_format`
+    /// is registered.
+    pub new_file_format: FileFormat,
+}
+
+/// A context's room or space, as the account sees it.
+#[derive(Clone, Copy)]
+pub enum Place<'a> {
+    /// An account-wide lookup.
+    Account,
+    /// A room.
+    Room {
+        /// The room ID.
+        id: &'a str,
+        /// Its condition facts.
+        facts: core::Facts,
+        /// The account's space facts, from which the core selects the chain.
+        graph: &'a core::SpaceGraph,
+    },
+    /// A space, as an (account, space) context.
+    Space {
+        /// The space's room ID.
+        id: &'a str,
+        /// Its condition facts.
+        facts: core::Facts,
+        /// The account's space facts.
+        graph: &'a core::SpaceGraph,
+    },
+}
+
+/// What a lookup is for (glossary: context).
+#[derive(Debug, Clone, Copy)]
+pub enum Context<'a> {
+    /// A window's view that belongs to no account: its profile's layers only.
+    Window {
+        /// The window's profile.
+        profile: &'a str,
+    },
+    /// An account, and optionally a room or space it sees. The profile is
+    /// the account's own (D37).
+    Account {
+        /// The account's `acct-id`.
+        account: &'a str,
+        /// The room or space.
+        place: Place<'a>,
+    },
+}
+
+/// The facts of a lookup with no room: no condition holds.
+fn no_room_facts() -> core::Facts {
+    core::Facts {
+        direct: false,
+        encrypted: false,
+        join_rule: core::JoinRule::Invite,
+        membership: core::Membership::Join,
+        low_priority: false,
+        favourite: false,
+        thread: false,
+    }
+}
+
+/// Where a layer came from, for the settings editor's "set in" and
+/// "overridden by".
+#[derive(Clone, PartialEq, Eq)]
+pub enum Origin {
+    /// The application file.
+    Application,
+    /// A profile's file.
+    Profile(String),
+    /// The account's file, top level.
+    Account(String),
+    /// A space's table in the account's file.
+    Space(String),
+    /// The room's table in the account's file.
+    Room(String),
+    /// A session toggle.
+    Session,
+    /// `kyubi --set` or `--log-filter`.
+    CommandLine,
+    /// The user's lock file.
+    UserPolicy,
+    /// The machine policy file.
+    MachinePolicy,
+    /// The derived policy values (SR-15).
+    Derived,
+}
+
+/// One layer the store built, beside the core's copy.
+#[derive(Clone)]
+struct Built {
+    key: core::LayerKey,
+    origin: Origin,
+    values: BTreeMap<String, Value>,
+}
+
+/// A resolved setting.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Resolved {
+    /// The effective value.
+    pub value: Value,
+    /// A policy layer set it: the setting is managed.
+    pub locked: bool,
+}
+
+/// The part a layer played, from the core's report (SR-8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// The value came from this layer.
+    Winner,
+    /// The layer's value was met with the result.
+    Met {
+        /// It made the result safer ("Limited by").
+        tightened: bool,
+        /// It would have loosened the result and was not applied in full.
+        clamped: bool,
+    },
+    /// The layer's value was merged in.
+    Merged,
+    /// A later layer replaced it ("Overridden by").
+    Overridden,
+    /// The layer may not set the setting.
+    Ignored(Refusal),
+    /// The layer is a condition block that does not hold here.
+    Inactive,
+}
+
+/// What one layer did for a key.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayerReport {
+    /// Where the layer came from.
+    pub origin: Origin,
+    /// Its condition block's names, empty for plain values.
+    pub conditions: Vec<&'static str>,
+    /// Whether the core trusts it.
+    pub trusted: bool,
+    /// What it did.
+    pub role: Role,
+    /// Its value for the key.
+    pub value: Option<Value>,
+}
+
+/// Where a value came from: `inspect`'s answer (configuration.md,
+/// *Inspecting a setting*).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Inspection {
+    /// The effective value, equal to [`ContextStack::get`]'s.
+    pub value: Value,
+    /// A policy layer set it.
+    pub locked: bool,
+    /// The default the fold started from.
+    pub default: Value,
+    /// Every layer that defines the key, in application order.
+    pub layers: Vec<LayerReport>,
+}
+
+/// The settings of every scope, read from `<config>`.
+pub struct Settings {
+    registry: Registry,
+    options: Options,
+    files: BTreeMap<FileId, ScopeFile>,
+    accounts: BTreeMap<String, AccountInfo>,
+    session: BTreeMap<&'static str, Value>,
+    command_line: BTreeMap<&'static str, Value>,
+    validators: BTreeMap<SchemaKey, jsonschema::Validator>,
+    /// The hash of each file's text as the store last wrote it, so a
+    /// watcher can skip the change event of its own write.
+    own_writes: BTreeMap<FileId, u64>,
+}
+
+impl Settings {
+    /// `<config>`.
+    pub fn config_dir(&self) -> &Path {
+        &self.options.config
+    }
+
+    /// The machine policy directory, if there is one.
+    pub fn machine_dir(&self) -> Option<&Path> {
+        self.options.machine_policy.as_deref()
+    }
+
+    /// The format of files kyubi creates.
+    pub fn new_file_format(&self) -> FileFormat {
+        self.options.new_file_format
+    }
+
+    /// The compiled schema of a scope file.
+    pub(crate) fn validator(&self, file: SchemaFile) -> Option<&jsonschema::Validator> {
+        self.validators.get(&schema_key(file))
+    }
+
+    /// The hash of a file's text as the store last wrote it.
+    pub fn own_write(&self, id: &FileId) -> Option<u64> {
+        self.own_writes.get(id).copied()
+    }
+
+    /// Re-reads one file after the store wrote it, and records the write.
+    pub(crate) fn record_write(&mut self, id: &FileId, hash: u64) -> Result<(), SettingsError> {
+        let file = self.read_file(id)?;
+        self.files.insert(id.clone(), file);
+        self.own_writes.insert(id.clone(), hash);
+        Ok(())
+    }
+}
+
+/// A schema file as a map key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum SchemaKey {
+    Application,
+    Profile,
+    Account,
+    Policy,
+}
+
+fn schema_key(file: SchemaFile) -> SchemaKey {
+    match file {
+        SchemaFile::Application => SchemaKey::Application,
+        SchemaFile::Profile => SchemaKey::Profile,
+        SchemaFile::Account => SchemaKey::Account,
+        SchemaFile::Policy => SchemaKey::Policy,
+    }
+}
+
+/// A file-level diagnostic at `range`.
+fn file_diagnostic(
+    text: &str,
+    range: std::ops::Range<usize>,
+    code: &'static str,
+    message: &str,
+) -> Diagnostic {
+    Diagnostic {
+        start: if text.is_empty() {
+            LineCol { line: 1, column: 1 }
+        } else {
+            line_col(text, range.start)
+        },
+        range,
+        severity: Severity::Error,
+        code,
+        key: None,
+        message: message.to_owned(),
+    }
+}
+
+/// Parses a file's text in its format.
+pub fn parse(
+    text: &str,
+    format: FileFormat,
+) -> Result<(crate::tree::Node, Option<crate::jsonc::SyntaxError>), crate::jsonc::SyntaxError> {
+    match format {
+        FileFormat::Jsonc => crate::jsonc::parse(text).map(|n| (n, None)),
+        FileFormat::Toml => crate::toml::parse(text).map(|n| (n, None)),
+        FileFormat::Yaml => crate::yaml::parse(text).map(|p| (p.root, p.further_documents)),
+    }
+}
+
+/// A profile name as configuration.md allows it: `[a-z0-9][a-z0-9_-]{0,31}`.
+pub(crate) fn valid_profile_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && name.len() <= 32
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> SettingsError {
+    move |source| SettingsError::Io { step, source }
+}
+
+/// The names of the subdirectories of `dir`, sorted; none if it is missing.
+fn subdirectories(dir: &Path) -> Result<Vec<String>, SettingsError> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(io("directory listing")(e)),
+    };
+    let mut names = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(io("directory listing"))?;
+        if entry.file_type().map_err(io("directory listing"))?.is_dir()
+            && let Some(name) = entry.file_name().to_str()
+        {
+            names.push(name.to_owned());
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+impl Settings {
+    /// Reads every scope file under `options.config` and the machine policy
+    /// directory. A file that does not parse leaves its scope empty, with a
+    /// `syntax` diagnostic.
+    ///
+    /// # Errors
+    ///
+    /// The registry or a schema is inconsistent, or a directory cannot be
+    /// listed.
+    pub fn load(options: Options) -> Result<Self, SettingsError> {
+        let registry = Registry::collect()?;
+        Self::load_with(registry, options)
+    }
+
+    /// [`Settings::load`] with a given registry, for tests and tools.
+    ///
+    /// # Errors
+    ///
+    /// As [`Settings::load`].
+    pub fn load_with(registry: Registry, options: Options) -> Result<Self, SettingsError> {
+        let mut validators = BTreeMap::new();
+        for file in [
+            SchemaFile::Application,
+            SchemaFile::Profile,
+            SchemaFile::Account,
+            SchemaFile::Policy,
+        ] {
+            let schema = scope_schema(&registry, file, &convert::file_permits)
+                .map_err(|_error| SettingsError::Schema)?;
+            let validator =
+                jsonschema::validator_for(&schema).map_err(|_error| SettingsError::Schema)?;
+            validators.insert(schema_key(file), validator);
+        }
+        let mut settings = Self {
+            registry,
+            options,
+            files: BTreeMap::new(),
+            accounts: BTreeMap::new(),
+            session: BTreeMap::new(),
+            command_line: BTreeMap::new(),
+            validators,
+            own_writes: BTreeMap::new(),
+        };
+        settings.reload()?;
+        Ok(settings)
+    }
+
+    /// Reads every scope file again. A file that no longer parses keeps the
+    /// values of its last good read, with a `syntax` diagnostic.
+    ///
+    /// # Errors
+    ///
+    /// A directory cannot be listed.
+    pub fn reload(&mut self) -> Result<(), SettingsError> {
+        let mut ids = vec![FileId::Application, FileId::UserPolicy];
+        if self.options.machine_policy.is_some() {
+            ids.push(FileId::MachinePolicy);
+        }
+        let config = self.options.config.clone();
+        ids.extend(
+            subdirectories(&config.join("profiles"))?
+                .into_iter()
+                .filter(|n| valid_profile_name(n))
+                .map(FileId::Profile),
+        );
+        ids.extend(
+            subdirectories(&config.join("accounts"))?
+                .into_iter()
+                .map(FileId::Account),
+        );
+        let mut files = BTreeMap::new();
+        for id in ids {
+            let file = self.read_file(&id)?;
+            files.insert(id, file);
+        }
+        self.files = files;
+        Ok(())
+    }
+
+    /// The directory a file of `id` lives in.
+    pub fn directory(&self, id: &FileId) -> Option<PathBuf> {
+        let config = &self.options.config;
+        match id {
+            FileId::Application | FileId::UserPolicy => Some(config.clone()),
+            FileId::Profile(name) => Some(config.join("profiles").join(name)),
+            FileId::Account(acct) => Some(config.join("accounts").join(acct)),
+            FileId::MachinePolicy => self.options.machine_policy.clone(),
+        }
+    }
+
+    /// The scope file's path and format, or the paths that compete for it.
+    pub(crate) fn located(&self, id: &FileId) -> Result<Vec<(PathBuf, FileFormat)>, SettingsError> {
+        let Some(dir) = self.directory(id) else {
+            return Ok(Vec::new());
+        };
+        let mut found = Vec::new();
+        for (ext, format) in EXTENSIONS {
+            let path = dir.join(format!("{}.{ext}", id.stem()));
+            match std::fs::metadata(&path) {
+                Ok(m) if m.is_file() => found.push((path, format)),
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(io("file lookup")(e)),
+            }
+        }
+        Ok(found)
+    }
+
+    fn read_file(&self, id: &FileId) -> Result<ScopeFile, SettingsError> {
+        let previous = self.files.get(id);
+        let mut file = ScopeFile {
+            id: id.clone(),
+            path: None,
+            format: None,
+            text: String::new(),
+            read: ReadFile::default(),
+            diagnostics: Vec::new(),
+        };
+        let found = self.located(id)?;
+        let (path, format) = match found.as_slice() {
+            [] => return Ok(file),
+            [one] => one.clone(),
+            [..] => {
+                file.diagnostics.push(file_diagnostic(
+                    "",
+                    0..0,
+                    "two-files",
+                    "this scope has more than one settings file; neither is used",
+                ));
+                return Ok(file);
+            }
+        };
+        file.path = Some(path.clone());
+        file.format = Some(format);
+        let bytes = std::fs::read(&path).map_err(io("file read"))?;
+        let Ok(text) = String::from_utf8(bytes) else {
+            file.diagnostics.push(file_diagnostic(
+                "",
+                0..0,
+                "syntax",
+                "the file is not UTF-8 text",
+            ));
+            return Ok(file);
+        };
+        file.text = text;
+        let (root, further) = match parse(&file.text, format) {
+            Ok(parsed) => parsed,
+            Err(e) => {
+                file.diagnostics.push(file_diagnostic(
+                    &file.text,
+                    e.range.clone(),
+                    "syntax",
+                    &e.message,
+                ));
+                // A half-saved file does not reset the scope.
+                if let Some(previous) = previous {
+                    file.read = previous.read.clone();
+                }
+                return Ok(file);
+            }
+        };
+        let validator = self
+            .validators
+            .get(&schema_key(id.schema()))
+            .ok_or(SettingsError::Schema)?;
+        let cx = ReadContext {
+            registry: &self.registry,
+            permits: &convert::file_permits,
+            validator,
+        };
+        file.read = read(&root, &file.text, id.kind(), &cx);
+        file.diagnostics.clone_from(&file.read.diagnostics);
+        if let Some(e) = further {
+            file.diagnostics
+                .push(file_diagnostic(&file.text, e.range, "syntax", &e.message));
+        }
+        // A condition block whose names the core does not know never
+        // applies; the file says so.
+        for (section, paths) in &file.read.block_paths {
+            if let Some(names) = &section.condition
+                && convert::conditions(names).is_none()
+            {
+                let range = file
+                    .read
+                    .occurrences
+                    .iter()
+                    .find(|((s, _), _)| s == section)
+                    .and_then(|(_, o)| o.first())
+                    .map_or(0..0, |o| o.key_span.clone());
+                let written = paths
+                    .first()
+                    .and_then(|p| p.last())
+                    .cloned()
+                    .unwrap_or_default();
+                file.diagnostics.push(Diagnostic {
+                    start: line_col(&file.text, range.start),
+                    range,
+                    severity: Severity::Warning,
+                    code: "unknown-key",
+                    key: None,
+                    message: format!("`{written}` names a condition kyubi does not know"),
+                });
+            }
+        }
+        file.diagnostics
+            .sort_by_key(|d| (d.range.start, d.range.end));
+        Ok(file)
+    }
+
+    /// The registry.
+    pub fn registry(&self) -> &Registry {
+        &self.registry
+    }
+
+    /// Every scope file the store read.
+    pub fn files(&self) -> impl Iterator<Item = &ScopeFile> {
+        self.files.values()
+    }
+
+    /// One scope file.
+    pub fn file(&self, id: &FileId) -> Option<&ScopeFile> {
+        self.files.get(id)
+    }
+
+    /// Records an account from the account registry: the profile it belongs
+    /// to and its network policy.
+    pub fn set_account(&mut self, account: &str, info: AccountInfo) {
+        self.accounts.insert(account.to_owned(), info);
+    }
+
+    /// Every file section that sets `key`: the "also set in" line.
+    pub fn occurrences(&self, key: &str) -> Vec<(FileId, Section)> {
+        let mut out = Vec::new();
+        for (id, file) in &self.files {
+            for (section, values) in &file.read.sections {
+                if values.contains_key(key) {
+                    out.push((id.clone(), section.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    fn meta_of(&self, key: &str) -> Result<&'static SettingMeta, SettingsError> {
+        self.registry.get(key).ok_or(SettingsError::UnknownKey)
+    }
+
+    /// Checks a value against the setting's schema as the application file
+    /// would hold it: the bounds a type's `serde` form does not check, such
+    /// as a string's length.
+    pub(crate) fn fits_schema(
+        &self,
+        meta: &SettingMeta,
+        value: &Value,
+    ) -> Result<(), SettingsError> {
+        let validator = self
+            .validator(SchemaFile::Application)
+            .ok_or(SettingsError::Schema)?;
+        let mut instance = serde_json::Map::new();
+        instance.insert(meta.key.to_owned(), value.clone());
+        if validator.is_valid(&Value::Object(instance)) {
+            Ok(())
+        } else {
+            Err(SettingsError::Invalid)
+        }
+    }
+
+    /// Sets a session toggle, which lasts until kyubi exits.
+    ///
+    /// # Errors
+    ///
+    /// The key is unknown, the value has the wrong type, or the setting may
+    /// not be set from the session (no `session` flag, or `restricted`).
+    pub fn set_session(&mut self, key: &str, value: Value) -> Result<(), SettingsError> {
+        let meta = self.meta_of(key)?;
+        admit(meta, &value, &session_key(core::Source::Session))?;
+        self.fits_schema(meta, &value)?;
+        self.session.insert(meta.key, value);
+        Ok(())
+    }
+
+    /// Ends a session toggle.
+    pub fn clear_session(&mut self, key: &str) {
+        self.session.retain(|k, _| *k != key);
+    }
+
+    /// Sets a value from the command line (`kyubi --set key=value`) for this
+    /// run (SR-22). It is never written to a file.
+    ///
+    /// # Errors
+    ///
+    /// The key is unknown, the value has the wrong type, or the setting is
+    /// `restricted`.
+    pub fn set_command_line(&mut self, key: &str, value: Value) -> Result<(), SettingsError> {
+        let meta = self.meta_of(key)?;
+        admit(meta, &value, &session_key(core::Source::CommandLine))?;
+        self.fits_schema(meta, &value)?;
+        self.command_line.insert(meta.key, value);
+        Ok(())
+    }
+
+    /// The layers of one file table, as the core's layers beside the
+    /// store's record of them.
+    fn table_layers(
+        &self,
+        id: &FileId,
+        table: &Table,
+        place: core::LayerKey,
+        origin: &Origin,
+        out: &mut Vec<(core::Layer, Built)>,
+    ) -> Result<(), SettingsError> {
+        let Some(file) = self.files.get(id) else {
+            return Ok(());
+        };
+        let table_id = match table {
+            Table::Top => None,
+            Table::Room(id) | Table::Space(id) => Some(id.as_bytes().to_vec()),
+        };
+        let pin = file.read.settings_parents.get(table);
+        let mut plain_seen = false;
+        for (section, values) in &file.read.sections {
+            if section.table != *table {
+                continue;
+            }
+            let condition = match &section.condition {
+                None => None,
+                Some(names) => match convert::conditions(names) {
+                    Some(set) => Some(set),
+                    None => continue,
+                },
+            };
+            let mut entries = Vec::new();
+            for (key, value) in values {
+                let meta = self.meta_of(key)?;
+                entries.push(((*key).to_owned(), convert::to_core(meta, value)?));
+            }
+            let key = core::LayerKey { condition, ..place };
+            plain_seen |= condition.is_none();
+            out.push((
+                core::Layer {
+                    key,
+                    table: table_id.clone(),
+                    settings_parent: if condition.is_none() {
+                        pin.map(|p| p.as_bytes().to_vec())
+                    } else {
+                        None
+                    },
+                    entries,
+                },
+                Built {
+                    key,
+                    origin: origin.clone(),
+                    values: values
+                        .iter()
+                        .map(|(k, v)| ((*k).to_owned(), v.clone()))
+                        .collect(),
+                },
+            ));
+        }
+        // A table that only pins its parent still brings its pin.
+        if !plain_seen && let Some(pin) = pin {
+            let key = core::LayerKey {
+                condition: None,
+                ..place
+            };
+            out.push((
+                core::Layer {
+                    key,
+                    table: table_id,
+                    settings_parent: Some(pin.as_bytes().to_vec()),
+                    entries: Vec::new(),
+                },
+                Built {
+                    key,
+                    origin: origin.clone(),
+                    values: BTreeMap::new(),
+                },
+            ));
+        }
+        Ok(())
+    }
+
+    /// A layer of values held in memory.
+    fn memory_layer(
+        &self,
+        values: &BTreeMap<&'static str, Value>,
+        key: core::LayerKey,
+        origin: Origin,
+        out: &mut Vec<(core::Layer, Built)>,
+    ) -> Result<(), SettingsError> {
+        if values.is_empty() {
+            return Ok(());
+        }
+        let mut entries = Vec::new();
+        for (k, v) in values {
+            entries.push(((*k).to_owned(), convert::to_core(self.meta_of(k)?, v)?));
+        }
+        out.push((
+            core::Layer {
+                key,
+                table: None,
+                settings_parent: None,
+                entries,
+            },
+            Built {
+                key,
+                origin,
+                values: values
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), v.clone()))
+                    .collect(),
+            },
+        ));
+        Ok(())
+    }
+
+    /// The account's space facts with the pins of its file filled in, each
+    /// from the table whose layers the context uses: the context's own room
+    /// from its `rooms` table (its own space, for a space context, from
+    /// `spaces`), and every space above it from its `spaces` table.
+    fn pinned_graph(
+        &self,
+        account: &str,
+        graph: &core::SpaceGraph,
+        start: &str,
+        kind: core::StartKind,
+    ) -> core::SpaceGraph {
+        let file = self.files.get(&FileId::Account(account.to_owned()));
+        let pin = |id: &[u8]| -> Option<Vec<u8>> {
+            let id = std::str::from_utf8(id).ok()?.to_owned();
+            let parents = &file?.read.settings_parents;
+            let table = if id == start && kind == core::StartKind::Room {
+                Table::Room(id)
+            } else {
+                Table::Space(id)
+            };
+            parents.get(&table).map(|p| p.as_bytes().to_vec())
+        };
+        core::SpaceGraph {
+            rooms: graph
+                .rooms
+                .iter()
+                .map(|r| core::RoomFacts {
+                    id: r.id.clone(),
+                    joined_space: r.joined_space,
+                    children: r.children.clone(),
+                    child_level: r.child_level,
+                    parents: r
+                        .parents
+                        .iter()
+                        .map(|p| core::ParentEvent {
+                            parent: p.parent.clone(),
+                            canonical: p.canonical,
+                            sender_level: p.sender_level,
+                        })
+                        .collect(),
+                    settings_parent: pin(&r.id),
+                })
+                .collect(),
+        }
+    }
+
+    /// The profile chain of `active`, root first (SR-16): the core computes
+    /// it from each profile file's `extends`.
+    pub fn profile_chain(&self, active: &str) -> Vec<String> {
+        let mut decls: Vec<core::ProfileDecl> = self
+            .files
+            .values()
+            .filter_map(|f| match &f.id {
+                FileId::Profile(name) => Some(core::ProfileDecl {
+                    name: name.clone(),
+                    extends: f.read.extends.clone(),
+                }),
+                _ => None,
+            })
+            .collect();
+        if !decls.iter().any(|d| d.name == core::DEFAULT_PROFILE) {
+            decls.push(core::ProfileDecl {
+                name: core::DEFAULT_PROFILE.to_owned(),
+                extends: None,
+            });
+        }
+        core::profile_chain(&decls, active)
+    }
+
+    /// The layer stack of a context, ready to resolve any key.
+    ///
+    /// # Errors
+    ///
+    /// The account is unknown, a value does not convert, or the core
+    /// refuses the layers.
+    pub fn stack(&self, cx: &Context<'_>) -> Result<ContextStack<'_>, SettingsError> {
+        let mut layers: Vec<(core::Layer, Built)> = Vec::new();
+        let file = core::Source::File;
+        self.table_layers(
+            &FileId::Application,
+            &Table::Top,
+            layer_at(core::Scope::Application, 0, file),
+            &Origin::Application,
+            &mut layers,
+        )?;
+        let (profile, account) = match cx {
+            Context::Window { profile } => ((*profile).to_owned(), None),
+            Context::Account { account, place } => {
+                let info = self
+                    .accounts
+                    .get(*account)
+                    .ok_or(SettingsError::UnknownAccount)?;
+                (info.profile.clone(), Some((*account, info, *place)))
+            }
+        };
+        for (depth, name) in self.profile_chain(&profile).into_iter().enumerate() {
+            let depth = u8::try_from(depth).map_err(|_error| ConvertError::Unrepresentable)?;
+            let origin = Origin::Profile(name.clone());
+            self.table_layers(
+                &FileId::Profile(name),
+                &Table::Top,
+                layer_at(core::Scope::Profile, depth, file),
+                &origin,
+                &mut layers,
+            )?;
+        }
+        let mut facts = no_room_facts();
+        let mut chain = core::SpaceChain::none();
+        let mut network = None;
+        if let Some((account, info, place)) = account {
+            network = Some(info.network);
+            let id = FileId::Account(account.to_owned());
+            self.table_layers(
+                &id,
+                &Table::Top,
+                layer_at(core::Scope::Account, 0, file),
+                &Origin::Account(account.to_owned()),
+                &mut layers,
+            )?;
+            let (start, kind, room_facts, graph) = match place {
+                Place::Account => (None, core::StartKind::Room, None, None),
+                Place::Room { id, facts, graph } => {
+                    (Some(id), core::StartKind::Room, Some(facts), Some(graph))
+                }
+                Place::Space { id, facts, graph } => {
+                    (Some(id), core::StartKind::Space, Some(facts), Some(graph))
+                }
+            };
+            if let (Some(start), Some(graph)) = (start, graph) {
+                chain = core::space_chain(
+                    &self.pinned_graph(account, graph, start, kind),
+                    start.as_bytes(),
+                    kind,
+                );
+                for depth in 0..chain.len() {
+                    let Some(space) = chain.space(depth).and_then(|s| std::str::from_utf8(s).ok())
+                    else {
+                        continue;
+                    };
+                    let depth =
+                        u8::try_from(depth).map_err(|_error| ConvertError::Unrepresentable)?;
+                    self.table_layers(
+                        &id,
+                        &Table::Space(space.to_owned()),
+                        layer_at(core::Scope::Space, depth, file),
+                        &Origin::Space(space.to_owned()),
+                        &mut layers,
+                    )?;
+                }
+                if kind == core::StartKind::Room {
+                    self.table_layers(
+                        &id,
+                        &Table::Room(start.to_owned()),
+                        layer_at(core::Scope::Room, 0, file),
+                        &Origin::Room(start.to_owned()),
+                        &mut layers,
+                    )?;
+                }
+            }
+            if let Some(f) = room_facts {
+                facts = f;
+            }
+        }
+        self.memory_layer(
+            &self.command_line,
+            session_key(core::Source::CommandLine),
+            Origin::CommandLine,
+            &mut layers,
+        )?;
+        self.memory_layer(
+            &self.session,
+            session_key(core::Source::Session),
+            Origin::Session,
+            &mut layers,
+        )?;
+        self.table_layers(
+            &FileId::UserPolicy,
+            &Table::Top,
+            layer_at(core::Scope::Policy, 0, file),
+            &Origin::UserPolicy,
+            &mut layers,
+        )?;
+        self.table_layers(
+            &FileId::MachinePolicy,
+            &Table::Top,
+            layer_at(core::Scope::Policy, 0, core::Source::MachinePolicy),
+            &Origin::MachinePolicy,
+            &mut layers,
+        )?;
+        // The derived policy values read `network.tor.detect_environment`
+        // resolved without them, which no rule sets (configuration.md).
+        let detect = {
+            let without = self.build(&layers, &chain, facts)?;
+            match without.get(DETECT_ENVIRONMENT) {
+                Ok(r) => r.value.as_bool().unwrap_or(true),
+                Err(SettingsError::UnknownKey) => true,
+                Err(e) => return Err(e),
+            }
+        };
+        let derived = core::derived_policy(self.options.env, detect, network);
+        let mut values = BTreeMap::new();
+        for (k, v) in &derived.entries {
+            if let Some(meta) = self.registry.get(k) {
+                values.insert(k.clone(), convert::from_core(meta, v)?);
+            }
+        }
+        let key = derived.key;
+        layers.push((
+            derived,
+            Built {
+                key,
+                origin: Origin::Derived,
+                values,
+            },
+        ));
+        self.build(&layers, &chain, facts)
+    }
+
+    fn build(
+        &self,
+        layers: &[(core::Layer, Built)],
+        chain: &core::SpaceChain,
+        facts: core::Facts,
+    ) -> Result<ContextStack<'_>, SettingsError> {
+        let core_layers: Vec<core::Layer> = layers.iter().map(|(l, _)| l.duplicate()).collect();
+        let stack = core::LayerStack::new(core_layers, chain)
+            .map_err(|e| SettingsError::Stack(e.into()))?;
+        Ok(ContextStack {
+            settings: self,
+            stack,
+            facts,
+            built: layers.iter().map(|(_, b)| b.clone()).collect(),
+        })
+    }
+}
+
+/// Checks a value against its setting's type and the core's `permits`
+/// for a layer.
+fn admit(meta: &SettingMeta, value: &Value, key: &core::LayerKey) -> Result<(), SettingsError> {
+    (meta.check)(value.clone())?;
+    let core_meta = convert::meta(meta)?;
+    match convert::permit(&core_meta, key) {
+        SlotPermit::Any => Ok(()),
+        SlotPermit::EmptyOnly if is_empty(value) => Ok(()),
+        SlotPermit::EmptyOnly => Err(SettingsError::NotPermitted(Refusal::NonEmptyScope)),
+        SlotPermit::Never(reason) => Err(SettingsError::NotPermitted(reason)),
+    }
+}
+
+// `Debug` by hand: file text, room IDs and setting values stay out of
+// panics and logs (AGENTS.md, no identifiers where they do not belong).
+
+impl std::fmt::Debug for ScopeFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScopeFile")
+            .field("id", &self.id)
+            .field("format", &self.format)
+            .field("bytes", &self.text.len())
+            .field("diagnostics", &self.diagnostics.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for Place<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Account => "Account",
+            Self::Room { .. } => "Room(..)",
+            Self::Space { .. } => "Space(..)",
+        })
+    }
+}
+
+impl std::fmt::Debug for Origin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Application => f.write_str("Application"),
+            Self::Profile(name) => write!(f, "Profile({name:?})"),
+            Self::Account(acct) => write!(f, "Account({acct:?})"),
+            Self::Space(_) => f.write_str("Space(..)"),
+            Self::Room(_) => f.write_str("Room(..)"),
+            Self::Session => f.write_str("Session"),
+            Self::CommandLine => f.write_str("CommandLine"),
+            Self::UserPolicy => f.write_str("UserPolicy"),
+            Self::MachinePolicy => f.write_str("MachinePolicy"),
+            Self::Derived => f.write_str("Derived"),
+        }
+    }
+}
+
+impl std::fmt::Debug for Settings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Settings")
+            .field("files", &self.files.len())
+            .field("accounts", &self.accounts.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for ContextStack<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ContextStack")
+            .field("layers", &self.built.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The key of a file table's plain layer.
+fn layer_at(scope: core::Scope, depth: u8, source: core::Source) -> core::LayerKey {
+    core::LayerKey {
+        scope,
+        depth,
+        condition: None,
+        source,
+    }
+}
+
+/// The key of a session-scope layer from `source`.
+fn session_key(source: core::Source) -> core::LayerKey {
+    core::LayerKey {
+        scope: core::Scope::Session,
+        depth: 0,
+        condition: None,
+        source,
+    }
+}
+
+fn is_empty(value: &Value) -> bool {
+    matches!(value, Value::Array(a) if a.is_empty())
+}
+
+/// The layers of one context, ordered and with their trust derived by the
+/// core.
+pub struct ContextStack<'s> {
+    settings: &'s Settings,
+    stack: core::LayerStack,
+    facts: core::Facts,
+    built: Vec<Built>,
+}
+
+impl ContextStack<'_> {
+    /// The effective value of a setting in this context (SR-1 to SR-22).
+    ///
+    /// # Errors
+    ///
+    /// No setting has the key, or its metadata does not convert.
+    pub fn get(&self, key: &str) -> Result<Resolved, SettingsError> {
+        let meta = self.settings.meta_of(key)?;
+        let core_meta = convert::meta(meta)?;
+        let r = core::resolve(&self.stack, meta.key, &core_meta, self.facts);
+        Ok(Resolved {
+            value: convert::from_core(meta, &r.value)?,
+            locked: r.locked,
+        })
+    }
+
+    /// Where a setting's value came from: every layer that defines it and
+    /// what it did (SR-8).
+    ///
+    /// # Errors
+    ///
+    /// As [`ContextStack::get`].
+    pub fn inspect(&self, key: &str) -> Result<Inspection, SettingsError> {
+        let meta = self.settings.meta_of(key)?;
+        let core_meta = convert::meta(meta)?;
+        let i = core::inspect(&self.stack, meta.key, &core_meta, self.facts);
+        let mut layers = Vec::new();
+        for report in &i.layers {
+            let built = self.built.iter().find(|b| b.key == report.key);
+            layers.push(LayerReport {
+                origin: built.map_or(Origin::Derived, |b| b.origin.clone()),
+                conditions: report
+                    .key
+                    .condition
+                    .map_or_else(Vec::new, convert::condition_names),
+                trusted: report.trust == core::Trust::Trusted,
+                role: role(report.role),
+                value: built.and_then(|b| b.values.get(meta.key).cloned()),
+            });
+        }
+        Ok(Inspection {
+            value: convert::from_core(meta, &i.value)?,
+            locked: i.locked,
+            default: convert::from_core(meta, &core_meta.default)?,
+            layers,
+        })
+    }
+
+    /// A whole setting group, typed.
+    ///
+    /// # Errors
+    ///
+    /// A resolved value does not deserialize into the group's field type.
+    pub fn group<T: Setting>(&self) -> Result<T, SettingsError> {
+        Ok(T::from_values(&mut |key| {
+            self.get(key).ok().map(|r| r.value)
+        })?)
+    }
+}
+
+fn role(role: core::Role) -> Role {
+    match role {
+        core::Role::Winner => Role::Winner,
+        core::Role::Met { tightened, clamped } => Role::Met { tightened, clamped },
+        core::Role::Merged => Role::Merged,
+        core::Role::Overridden => Role::Overridden,
+        core::Role::Ignored(reason) => Role::Ignored(convert::refusal(reason)),
+        core::Role::Inactive => Role::Inactive,
+    }
+}

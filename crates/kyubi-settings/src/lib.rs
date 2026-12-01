@@ -16,14 +16,17 @@
 // line makes valid inside the crate too.
 extern crate self as kyubi_settings;
 
+pub mod convert;
 pub mod edit;
 pub mod groups;
 pub mod jsonc;
 pub mod read;
 mod registry;
 pub mod schema;
+pub mod store;
 pub mod toml;
 pub mod tree;
+pub mod write;
 pub mod yaml;
 
 pub use kyubi_settings_macros::{SafeOrder, Setting};

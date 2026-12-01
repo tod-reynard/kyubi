@@ -99,8 +99,42 @@ pub enum SlotPermit {
     Any,
     /// Only the empty set (`nonempty_scopes`).
     EmptyOnly,
-    /// Not at all.
-    Never,
+    /// Not at all, for the core's reason.
+    Never(Refusal),
+}
+
+/// Why the core's `permits` refuses a layer a setting: its `Ignored`
+/// reasons, which pick the diagnostic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The scope is narrower than the setting's max scope (`max-scope`).
+    MaxScope,
+    /// A condition block may hold only room settings
+    /// (`condition-content`).
+    BlockContent,
+    /// The setting lives on the homeserver (`stored-on-homeserver`).
+    OnHomeserver,
+    /// A session value needs the setting's `session` flag.
+    SessionFlag,
+    /// A `restricted` setting comes only from local files and policy.
+    Restricted,
+    /// A non-empty set outside the setting's `nonempty_scopes`
+    /// (`nonempty-scope`).
+    NonEmptyScope,
+}
+
+impl Refusal {
+    /// The diagnostic code configuration.md gives the reason.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::MaxScope => "max-scope",
+            Self::BlockContent => "condition-content",
+            Self::OnHomeserver => "stored-on-homeserver",
+            Self::SessionFlag => "session-flag",
+            Self::Restricted => "restricted",
+            Self::NonEmptyScope => "nonempty-scope",
+        }
+    }
 }
 
 /// The `permits` answer the generator renders.
@@ -325,7 +359,7 @@ fn section(
     let mut nested = Nested::default();
     for meta in registry.settings() {
         let permit = permits(meta, slot);
-        if permit == SlotPermit::Never {
+        if matches!(permit, SlotPermit::Never(_)) {
             continue;
         }
         let schema = property_schema(meta, generator, permit)?;
