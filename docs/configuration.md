@@ -1646,12 +1646,15 @@ Initial codes: `syntax`, `two-files`, `duplicate`, `null`, `unknown-key`
 - **Problems panel.** A view listing every diagnostic of every scope
   file, grouped by file, with jump-to-location and quick fixes. Its
   badge counts errors.
+
 - **Settings text view.** The raw-file view of a scope file, a text
   editor in the settings view, draws squiggles from the same diagnostics
   and shows them on hover. It re-runs the pipeline as the user types, on
   the background executor, without writing.
+
 - **Settings UI rows.** A setting whose value in the edited scope is
   invalid shows the message under its control and offers "open file".
+
 - **`kyubi config check`.** A CLI subcommand of the `kyubi` binary. It
   runs the pipeline over every scope file without starting the GUI,
   accounts or network, prints diagnostics (rendered with miette), and
@@ -1660,6 +1663,14 @@ Initial codes: `syntax`, `two-files`, `duplicate`, `null`, `unknown-key`
   limits it. Siblings: `kyubi config schema` writes the schemas,
   `kyubi config defaults` prints the defaults, `kyubi config path`
   prints the scope file paths.
+
+  As built (M3, 2026-12-01): the library half is
+  `kyubi_settings::check`, whose `report` collects every scope file's
+  diagnostics from the store, limited by `--scope`, and prints them as
+  `file:line:column: severity[code]: message` lines or as JSON, with
+  paths relative to `<config>` and the machine file as `<machine>/`. The
+  subcommand in the `kyubi` binary and miette rendering are not wired
+  yet ([TODO.md](../TODO.md)).
 
 ## Inspecting a setting
 
