@@ -316,6 +316,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 - [ ] Lossless edit adapters for JSONC, TOML and YAML with the property
       test from [configuration.md](docs/configuration.md). Settles Q8.
+      JSONC and TOML are done (M3, 2026-12-01): readers into a spanned
+      tree, normalisation, the scope answer, schema validation and
+      per-key checks with diagnostics (`kyubi_settings::read`), and the
+      lossless editors (`kyubi_settings::{jsonc, toml}`), tested by
+      `jsonc_edits_are_lossless` and `toml_edits_are_lossless` (256
+      cases each, `just test`). Left: YAML and Q8.
 
 - [ ] Settings registry and schemas: the parts left after the first
       registry (M3, 2026-12-01). Shipped: `#[derive(Setting)]` and

@@ -1,0 +1,210 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The reading pipeline over parsed files: normalisation, the scope answer,
+//! schema validation and per-key checks, with their diagnostics. The scope
+//! answer is a fixed test table, because the real one is `kyubi-core`'s.
+
+use kyubi_settings::read::{FileKind, ReadContext, Section, Severity, Table, read};
+use kyubi_settings::schema::{SchemaFile, Slot, SlotPermit, scope_schema};
+use kyubi_settings::{Scope, SettingMeta};
+use serde_json::json;
+
+use crate::lossless::registry;
+
+/// A fixed answer standing in for the core's `permits`.
+fn table(meta: &SettingMeta, slot: Slot) -> SlotPermit {
+    let order = |s: Scope| match s {
+        Scope::Profile => 1,
+        Scope::Account => 2,
+        Scope::Space => 3,
+        Scope::Room => 4,
+        _ => 0, // application, and the scopes a file never holds
+    };
+    if slot.condition_block && meta.max_scope != Scope::Room {
+        return SlotPermit::Never;
+    }
+    if slot.scope != Scope::Policy && order(slot.scope) > order(meta.max_scope) {
+        return SlotPermit::Never;
+    }
+    match meta.nonempty_scopes {
+        Some(scopes) if !scopes.contains(&slot.scope) => SlotPermit::EmptyOnly,
+        _ => SlotPermit::Any,
+    }
+}
+
+fn read_jsonc(text: &str, kind: FileKind) -> kyubi_settings::read::ReadFile {
+    let registry = registry();
+    let file = match kind {
+        FileKind::Application => SchemaFile::Application,
+        FileKind::Profile => SchemaFile::Profile,
+        FileKind::Account => SchemaFile::Account,
+        FileKind::Policy => SchemaFile::Policy,
+    };
+    let schema = scope_schema(&registry, file, &table).expect("schema");
+    let validator = jsonschema::validator_for(&schema).expect("compiles");
+    let root = kyubi_settings::jsonc::parse(text).expect("parses");
+    let cx = ReadContext {
+        registry: &registry,
+        permits: &table,
+        validator: &validator,
+    };
+    read(&root, text, kind, &cx)
+}
+
+fn codes(read: &kyubi_settings::read::ReadFile) -> Vec<&'static str> {
+    read.diagnostics.iter().map(|d| d.code).collect()
+}
+
+#[test]
+fn flat_nested_and_mixed_keys_read_the_same() {
+    for text in [
+        r#"{ "privacy.receipts.public": true }"#,
+        r#"{ "privacy": { "receipts": { "public": true } } }"#,
+        r#"{ "privacy": { "receipts.public": true } }"#,
+    ] {
+        let read = read_jsonc(text, FileKind::Application);
+        assert!(
+            read.diagnostics.is_empty(),
+            "{text}: {:?}",
+            read.diagnostics
+        );
+        assert_eq!(
+            read.top().and_then(|t| t.get("privacy.receipts.public")),
+            Some(&json!(true))
+        );
+    }
+}
+
+#[test]
+fn a_duplicate_is_an_error_on_every_occurrence_and_unsets_the_key() {
+    let read = read_jsonc(
+        r#"{ "log.filter": "info", "log": { "filter": "warn" }, "appearance.mode": "dark" }"#,
+        FileKind::Application,
+    );
+    assert_eq!(codes(&read), ["duplicate", "duplicate"]);
+    let top = read.top().expect("top");
+    assert!(!top.contains_key("log.filter"));
+    assert_eq!(top.get("appearance.mode"), Some(&json!("dark")));
+}
+
+#[test]
+fn null_unknown_and_wrong_types_drop_only_their_key() {
+    let read = read_jsonc(
+        r#"{ "log.filter": null, "no.such": 1, "appearance.mode": "purple", "keymap.preset": "standard" }"#,
+        FileKind::Application,
+    );
+    let mut got = codes(&read);
+    got.sort_unstable();
+    assert_eq!(got, ["null", "type", "unknown-key"]);
+    let top = read.top().expect("top");
+    assert_eq!(top.len(), 1);
+    assert_eq!(top.get("keymap.preset"), Some(&json!("standard")));
+    let type_error = read
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "type")
+        .expect("type");
+    assert_eq!(type_error.key, Some("appearance.mode"));
+    assert_eq!(type_error.severity, Severity::Error);
+    assert_eq!(type_error.start.line, 1);
+}
+
+#[test]
+fn the_scope_answer_drops_keys_with_one_warning_each() {
+    let text = r#"{
+  "log.filter": "debug",
+  "[dm]": { "accounts.marker_tag": "x", "composer.send_key": "ctrl-enter" },
+  "key_share.share_with": ["acct-1"],
+  "rooms": { "!r:example.org": { "key_share.share_with": ["acct-1"], "accounts.marker_color": "teal" } }
+}"#;
+    let read = read_jsonc(text, FileKind::Account);
+    let mut got = codes(&read);
+    got.sort_unstable();
+    assert_eq!(
+        got,
+        [
+            "condition-content",
+            "max-scope",
+            "max-scope",
+            "nonempty-scope"
+        ]
+    );
+    let room = Section {
+        table: Table::Room("!r:example.org".to_owned()),
+        condition: None,
+    };
+    assert_eq!(
+        read.sections
+            .get(&room)
+            .and_then(|s| s.get("key_share.share_with")),
+        Some(&json!(["acct-1"]))
+    );
+    let dm = Section {
+        table: Table::Top,
+        condition: Some(vec!["dm".to_owned()]),
+    };
+    assert_eq!(
+        read.sections.get(&dm).map(std::collections::BTreeMap::len),
+        Some(1)
+    );
+}
+
+#[test]
+fn condition_blocks_are_normalised_and_duplicates_cancel() {
+    let read = read_jsonc(
+        r#"{ "[encrypted][dm]": { "composer.send_key": "enter" }, "[dm][encrypted]": { "composer.send_key": "ctrl-enter" }, "[thread]": { "composer.send_key": "enter" } }"#,
+        FileKind::Application,
+    );
+    assert_eq!(codes(&read), ["duplicate", "duplicate"]);
+    let thread = Section {
+        table: Table::Top,
+        condition: Some(vec!["thread".to_owned()]),
+    };
+    assert!(read.sections.contains_key(&thread));
+    assert_eq!(read.sections.len(), 1);
+}
+
+#[test]
+fn reserved_keys_and_aliases_are_diagnosed() {
+    let read = read_jsonc(
+        r##"{ "rooms": { "#alias:example.org": {} }, "extends": "x", "$schema": "./schemas/account.schema.json" }"##,
+        FileKind::Account,
+    );
+    assert_eq!(codes(&read), ["alias-key", "reserved-key"]);
+    let profile = read_jsonc(
+        r#"{ "extends": "private", "[dm]": { "composer.send_key": "enter" } }"#,
+        FileKind::Profile,
+    );
+    assert!(profile.diagnostics.is_empty(), "{:?}", profile.diagnostics);
+    assert_eq!(profile.extends.as_deref(), Some("private"));
+    let policy = read_jsonc(r#"{ "[dm]": {} }"#, FileKind::Policy);
+    assert_eq!(codes(&policy), ["reserved-key"]);
+}
+
+#[test]
+fn settings_parent_is_read_per_table() {
+    let read = read_jsonc(
+        r#"{ "rooms": { "!r:example.org": { "settings_parent": "!s:example.org" } } }"#,
+        FileKind::Account,
+    );
+    assert!(read.diagnostics.is_empty(), "{:?}", read.diagnostics);
+    assert_eq!(
+        read.settings_parents
+            .get(&Table::Room("!r:example.org".to_owned()))
+            .map(String::as_str),
+        Some("!s:example.org")
+    );
+}
+
+#[test]
+fn diagnostics_have_lines_and_character_columns() {
+    let read = read_jsonc(
+        "{\n  \"accounts.marker_tag\": \"狐\", \"no.such\": 1\n}",
+        FileKind::Account,
+    );
+    let d = read.diagnostics.first().expect("one");
+    assert_eq!(d.code, "unknown-key");
+    // Column 31 in characters; in bytes it would be 33, after the three bytes of 狐.
+    assert_eq!((d.start.line, d.start.column), (2, 31));
+}

@@ -27,3 +27,6 @@ thiserror.workspace = true
 toml_edit.workspace = true
 tracing.workspace = true
 yaml-edit.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

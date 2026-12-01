@@ -1,0 +1,213 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The JSONC adapter: jsonc-parser's AST as the reader, its CST as the
+//! lossless editor
+//! ([configuration.md, Format adapters](../../../docs/configuration.md#format-adapters)).
+//! Comments and trailing commas are allowed; JSON5's extras are not, and the
+//! reader and the editor parse with the same options.
+
+use jsonc_parser::ast::{ObjectPropName, Value as Ast};
+use jsonc_parser::common::Ranged;
+use jsonc_parser::cst::{CstInputValue, CstObject, CstRootNode};
+use jsonc_parser::{CollectOptions, CommentCollectionStrategy, ParseOptions, parse_to_ast};
+use serde_json::Value;
+
+use crate::Registry;
+use crate::edit::{
+    DefaultStyle, EditError, Format, Plan, SettingEdit, plan, remove_lines, split_bom,
+};
+use crate::read::FileKind;
+use crate::tree::{Entry, Node, NodeValue};
+
+/// A file that does not parse.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct SyntaxError {
+    /// Bytes, from the start of the file.
+    pub range: std::ops::Range<usize>,
+    /// The parser's message.
+    pub message: String,
+}
+
+/// JSONC writes new keys flat and comments with `//` and `/*`.
+const FORMAT: Format = Format {
+    style: DefaultStyle::Flat,
+    comment_markers: &["//", "/*"],
+};
+
+fn options() -> ParseOptions {
+    ParseOptions {
+        allow_comments: true,
+        allow_trailing_commas: true,
+        allow_loose_object_property_names: false,
+        allow_missing_commas: false,
+        allow_single_quoted_strings: false,
+        allow_hexadecimal_numbers: false,
+        allow_unary_plus_numbers: false,
+        allow_bare_decimal_point_numbers: false,
+        allow_non_finite_numbers: false,
+        allow_extended_string_escapes: false,
+    }
+}
+
+fn span(range: jsonc_parser::common::Range, offset: usize) -> std::ops::Range<usize> {
+    range.start + offset..range.end + offset
+}
+
+fn node(value: Ast<'_>, offset: usize) -> Result<Node, SyntaxError> {
+    let range = span(value.range(), offset);
+    let value = match value {
+        Ast::NullKeyword(_) => NodeValue::Null,
+        Ast::BooleanLit(b) => NodeValue::Bool(b.value),
+        Ast::StringLit(s) => NodeValue::String(s.value.into_owned()),
+        Ast::NumberLit(n) => {
+            NodeValue::Number(serde_json::from_str(n.value).map_err(|e| SyntaxError {
+                range: range.clone(),
+                message: format!("not a number: {e}"),
+            })?)
+        }
+        Ast::Array(a) => NodeValue::Array(
+            a.elements
+                .into_iter()
+                .map(|v| node(v, offset))
+                .collect::<Result<_, _>>()?,
+        ),
+        Ast::Object(o) => NodeValue::Object(
+            o.properties
+                .into_iter()
+                .map(|p| {
+                    let key_span = span(p.name.range(), offset);
+                    let key = match p.name {
+                        ObjectPropName::String(s) => s.value.into_owned(),
+                        ObjectPropName::Word(w) => w.value.to_owned(),
+                    };
+                    Ok(Entry {
+                        key,
+                        key_span,
+                        value: node(p.value, offset)?,
+                    })
+                })
+                .collect::<Result<_, _>>()?,
+        ),
+    };
+    Ok(Node { span: range, value })
+}
+
+/// Reads a JSONC file into the reader's tree. Spans are byte offsets into
+/// `text`, a byte-order mark included.
+pub fn parse(text: &str) -> Result<Node, SyntaxError> {
+    let (bom, body) = split_bom(text);
+    let collect = CollectOptions {
+        comments: CommentCollectionStrategy::Off,
+        tokens: false,
+    };
+    let parsed = parse_to_ast(body, &collect, &options()).map_err(|e| SyntaxError {
+        range: span(e.range(), bom.len()),
+        message: e.kind().to_string(),
+    })?;
+    match parsed.value {
+        Some(value) => node(value, bom.len()),
+        None => Ok(Node {
+            span: text.len()..text.len(),
+            value: NodeValue::Object(Vec::new()),
+        }),
+    }
+}
+
+fn input(value: &Value) -> CstInputValue {
+    match value {
+        Value::Null => CstInputValue::Null,
+        Value::Bool(b) => CstInputValue::Bool(*b),
+        Value::Number(n) => CstInputValue::Number(n.to_string()),
+        Value::String(s) => CstInputValue::String(s.clone()),
+        Value::Array(items) => CstInputValue::Array(items.iter().map(input).collect()),
+        Value::Object(map) => {
+            CstInputValue::Object(map.iter().map(|(k, v)| (k.clone(), input(v))).collect())
+        }
+    }
+}
+
+fn nest(keys: &[String], value: &Value) -> CstInputValue {
+    match keys.split_first() {
+        None => input(value),
+        Some((first, rest)) => CstInputValue::Object(vec![(first.clone(), nest(rest, value))]),
+    }
+}
+
+fn object_at(root: &CstRootNode, path: &[usize]) -> Result<CstObject, EditError> {
+    let mut obj = root.object_value().ok_or(EditError::Ambiguous)?;
+    for &i in path {
+        let prop = obj
+            .properties()
+            .into_iter()
+            .nth(i)
+            .ok_or(EditError::Ambiguous)?;
+        obj = prop.object_value().ok_or(EditError::Ambiguous)?;
+    }
+    Ok(obj)
+}
+
+/// Applies one edit to a JSONC file, keeping every byte outside the edited
+/// entry. Refuses a file with syntax errors.
+pub fn edit(
+    text: &str,
+    kind: FileKind,
+    registry: &Registry,
+    edit: &SettingEdit,
+) -> Result<String, EditError> {
+    let tree = parse(text).map_err(|_syntax| EditError::Syntax)?;
+    let plan = plan(&tree, text, kind, registry, edit, FORMAT)?;
+    if let Plan::Remove { at, prune } = &plan
+        && let Some(out) = remove_lines(text, &tree, at, *prune, FORMAT)
+    {
+        parse(&out).map_err(|_reparse| EditError::Library)?;
+        return Ok(out);
+    }
+    let (bom, body) = split_bom(text);
+    let root = CstRootNode::parse(body, &options()).map_err(|_syntax| EditError::Syntax)?;
+    match plan {
+        Plan::Unchanged => return Ok(text.to_owned()),
+        Plan::Replace { at, value } => {
+            let (last, parents) = at.split_last().ok_or(EditError::Ambiguous)?;
+            let obj = object_at(&root, parents)?;
+            let prop = obj
+                .properties()
+                .into_iter()
+                .nth(*last)
+                .ok_or(EditError::Ambiguous)?;
+            prop.set_value(input(&value));
+        }
+        Plan::Remove { at, prune } => {
+            // The outermost container the removal empties goes, and the
+            // entry with it.
+            let depth = at
+                .len()
+                .checked_sub(1 + prune)
+                .ok_or(EditError::Ambiguous)?;
+            let obj = object_at(&root, at.get(..depth).unwrap_or_default())?;
+            let index = *at.get(depth).ok_or(EditError::Ambiguous)?;
+            let prop = obj
+                .properties()
+                .into_iter()
+                .nth(index)
+                .ok_or(EditError::Ambiguous)?;
+            prop.remove();
+        }
+        Plan::Insert {
+            container,
+            keys,
+            value,
+            ..
+        } => {
+            let obj = if container.is_empty() && root.value().is_none() {
+                root.object_value_or_set()
+            } else {
+                object_at(&root, &container)?
+            };
+            let (first, rest) = keys.split_first().ok_or(EditError::Ambiguous)?;
+            obj.append(first, nest(rest, &value));
+        }
+    }
+    Ok(format!("{bom}{root}"))
+}

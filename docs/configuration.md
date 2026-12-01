@@ -1462,6 +1462,36 @@ load, and the settings UI shows "this file is YAML; edit it in a text
 editor" with an "open file" button. A lossy write is never offered. The
 same fallback applies to any format whose test fails later.
 
+**As built for JSONC and TOML** (M3, 2026-12-01). The tests are
+`jsonc_edits_are_lossless` and `toml_edits_are_lossless` in
+`crates/kyubi-settings/tests/it/`, 256 cases each, one to four edits per
+case, over account files with a top level, a condition block, a room
+table with a block and a space table. Generated files vary line endings,
+BOM, final newline, indentation, trailing commas (JSONC) and flat,
+nested, dotted and `[table]` keys (TOML), with numbered comments in
+every position the format allows. The definition of lossless they check
+is stricter than comments alone: every byte outside the edit survives,
+in order.
+
+- A `Set` of an existing key may change only the bytes of its old value.
+- A `Remove` may change only the full lines of the removed entry (its
+  own comments on those lines included), the separator comma before it
+  when it was the last entry, and the full lines of each container the
+  removal empties. A container goes only if it holds nothing else and no
+  comment is written on its lines outside the removed entry's lines.
+- A new key may only insert: the old text is a subsequence of the new,
+  in at most four inserted runs.
+
+Two library behaviours shaped the adapters. jsonc-parser's `remove`
+collapses an emptied `{ … }` onto one line, and toml_edit's removal of a
+key takes the comment lines above it, which it stores in the key's
+decor; so both adapters remove entries by deleting exactly those lines
+of text, located from the reader's spans, and use the library only when
+another entry or a brace shares the lines. toml_edit 0.25.21 writes
+every line break as LF, even with no edit; the TOML adapter edits an LF
+copy of a CRLF file and restores CRLF after, and refuses a file that
+mixes the two (`MixedLineEndings`).
+
 ## Watching files
 
 - `notify` 9.0.0 with `notify-debouncer-full` 0.8.0 watches
