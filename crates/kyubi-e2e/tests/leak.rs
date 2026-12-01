@@ -123,6 +123,9 @@ fn verdict(run: Run, seen: &Observed) -> Vec<String> {
         if !seen.attempts.is_empty() {
             findings.push("the stopped SOCKS server recorded a connection".to_owned());
         }
+        if !report.errors.iter().any(|e| e.starts_with("login:")) {
+            findings.push("no login was attempted, so nothing was tested".to_owned());
+        }
         return findings;
     }
     if report.logins_ok != run.accounts {
@@ -191,6 +194,26 @@ fn verdict(run: Run, seen: &Observed) -> Vec<String> {
             {
                 findings.push(format!("the {host} request never reached the proxy"));
             }
+        }
+        // The redirect: the allowlisted `redirect.test` was reached through
+        // the proxy, and its hop to the plain listener went to the proxy
+        // too, as a second IPv4-literal CONNECT besides the direct shape's.
+        if !seen
+            .attempts
+            .iter()
+            .any(|a| a.forwarded && a.host == REDIRECT)
+        {
+            findings.push("the redirect request never reached redirect.test".to_owned());
+        }
+        let literal_v4 = seen
+            .attempts
+            .iter()
+            .filter(|a| a.atyp == AddrType::Ipv4 && a.host == "127.0.0.1")
+            .count();
+        if literal_v4 < 2 {
+            findings.push(format!(
+                "the redirect's hop to the plain listener never reached the proxy ({literal_v4} IPv4 CONNECTs)"
+            ));
         }
     } else {
         for attempt in &seen.attempts {

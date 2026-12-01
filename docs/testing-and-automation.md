@@ -805,22 +805,29 @@ are the fake SOCKS5 recorder (`kyubi_e2e_peer::leak::Recorder`, written
 for the harness instead of fast-socks5, which is not used), a plain
 listener and an environment-proxy listener (`Sentinel`, on `127.0.0.1`
 and `[::1]`), and the tripwire resolver, which the `leak-harness`
-feature installs on Tor clients and which records a trip and panics. The
-`tor` run starts `kyubi-fake-tor`, which prints the helper protocol's
-`listening` event with the recorder's port and a ready `bootstrap` event
-and exits on EOF; no supervisor exists yet, so the probe reads the port
-itself, and the `tor` run covers kyubi-net's route from that port on,
-not the supervisor. One function, `verdict`, judges every run. The runs
-are: `direct` under the hostile environment, two `tor-external`
-accounts, a `tor` account with the fake helper, every URL shape through
-a Tor client (the plain listener by IPv4 and IPv6 literal, a `.onion`
-name, `https` on a non-default port, and a redirect from an allowlisted
-host to the plain listener), a fresh account with the SOCKS server
-stopped, and the same `tor-external` run with one deliberately injected
-direct request, which must FAIL. Not built: the downgrade-redirect
-refusal, which waits on the core's hop rule (property 7, proposed); the
-`proxy` policy, whose route is not wired; and the OS-level tier, which
-`just leak-test --os` reports as
+feature installs on Tor clients and which records a trip and panics.
+Only `kyubi-e2e` enables that feature:
+`cargo tree -p kyubi -e features`, with and without
+`--features automation`, shows no `leak-harness` (2026-12-01). That an
+environment proxy would intercept the `direct` run's loopback homeserver
+rests on reading hyper-util 0.1.21's matcher, which exempts only
+`NO_PROXY` hosts; it is not tested. The `tor` run starts
+`kyubi-fake-tor`, which prints the helper protocol's `listening` event
+with the recorder's port and a ready `bootstrap` event and exits on EOF;
+no supervisor exists yet, so the probe reads the port itself, and the
+`tor` run covers kyubi-net's route from that port on, not the
+supervisor. One function, `verdict`, judges every run. The runs are:
+`direct` under the hostile environment, two `tor-external` accounts, a
+`tor` account with the fake helper, every URL shape through a Tor client
+(the plain listener by IPv4 and IPv6 literal, a `.onion` name, `https`
+on a non-default port, and a redirect from the allowlisted
+`redirect.test` to the plain listener, whose hop the verdict requires at
+the proxy), a fresh account with the SOCKS server stopped, which must
+fail its login, and the same `tor-external` run with one deliberately
+injected direct request, which must FAIL. Not built: the
+downgrade-redirect refusal, which waits on the core's hop rule (property
+7, proposed); the `proxy` policy, whose route is not wired; and the
+OS-level tier, which `just leak-test --os` reports as
 `SKIPPED tier=leak-os reason=not-elevated` without administrator or root
 rights and `reason=not-built-yet` with them
 ([Q90](open-questions.md#settled-by-a-test-or-prototype)).
