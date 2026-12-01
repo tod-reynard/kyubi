@@ -33,6 +33,12 @@ pub struct Tokens {
     pub tab_bar_focused: Hsla,
     /// Overlay background (palette, which-key).
     pub overlay: Hsla,
+    /// The account marker palette, `account_1` to `account_8`: blue,
+    /// orange, teal, magenta, green, purple, gold and slate, in palette
+    /// order (accounts-and-crypto.md, Account markers). The values are
+    /// provisional until a design language is chosen (Q117); each is a
+    /// hue GitHub's Primer palette uses for that colour name.
+    pub accounts: [Hsla; 8],
 }
 
 impl Tokens {
@@ -51,6 +57,16 @@ impl Tokens {
                 tab_bar: rgb(0x00f6_f8fa).into(),
                 tab_bar_focused: rgb(0x00ee_f4fb).into(),
                 overlay: rgb(0x00ff_ffff).into(),
+                accounts: [
+                    rgb(0x0009_69da).into(),
+                    rgb(0x00bc_4c00).into(),
+                    rgb(0x001b_7c83).into(),
+                    rgb(0x00bf_3989).into(),
+                    rgb(0x001a_7f37).into(),
+                    rgb(0x0082_50df).into(),
+                    rgb(0x009a_6700).into(),
+                    rgb(0x0057_606a).into(),
+                ],
             },
             ThemeMode::Dark => Self {
                 bg: rgb(0x0016_181d).into(),
@@ -64,6 +80,16 @@ impl Tokens {
                 tab_bar: rgb(0x001c_2128).into(),
                 tab_bar_focused: rgb(0x001f_2a3a).into(),
                 overlay: rgb(0x0022_272e).into(),
+                accounts: [
+                    rgb(0x0044_93f8).into(),
+                    rgb(0x00f0_883e).into(),
+                    rgb(0x0039_c5cf).into(),
+                    rgb(0x00db_61a2).into(),
+                    rgb(0x003f_b950).into(),
+                    rgb(0x00ab_7df8).into(),
+                    rgb(0x00d2_9922).into(),
+                    rgb(0x008b_949e).into(),
+                ],
             },
         }
     }

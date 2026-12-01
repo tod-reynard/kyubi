@@ -125,6 +125,14 @@ pub struct AccountModel {
     pub handle: Arc<dyn AccountHandle>,
     /// The label the registry gave it ("Account N"), shown in its marker.
     pub label: String,
+    /// Its position in the registry order, from 0: what its `auto` marker
+    /// colour is decided from (MK-1).
+    pub order: u32,
+    /// The profile it belongs to (D37), whose layers its settings resolve
+    /// with.
+    pub profile: String,
+    /// Its marker's colour and tag, from its settings.
+    pub marker: Marker,
     /// The homeserver it was added on, for the automation endpoint's
     /// fixture-session check.
     pub homeserver: String,
@@ -183,7 +191,69 @@ impl AccountModel {
     }
 }
 
+/// An account marker's look (accounts-and-crypto.md, Account markers):
+/// the palette position of its colour, and its tag, if one is set.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Marker {
+    /// The position of its colour in the eight-colour palette.
+    pub colour: u8,
+    /// Its tag (`accounts.marker_tag`), when not empty.
+    pub tag: Option<String>,
+}
+
+impl Marker {
+    /// The marker of an account at `order` in the registry, from its
+    /// `accounts.marker_color` and `accounts.marker_tag`. `auto` is the
+    /// core's decision (MK-1); a palette name pins its position and never
+    /// reaches the core, as accounts-and-crypto.md says.
+    pub fn new(order: u32, markers: &kyubi_settings::groups::AccountMarkers) -> Self {
+        use kyubi_settings::groups::MarkerColor;
+        let colour = match markers.marker_color {
+            MarkerColor::Auto => kyubi_core::markers::marker_colour(order),
+            MarkerColor::Blue => 0,
+            MarkerColor::Orange => 1,
+            MarkerColor::Teal => 2,
+            MarkerColor::Magenta => 3,
+            MarkerColor::Green => 4,
+            MarkerColor::Purple => 5,
+            MarkerColor::Gold => 6,
+            MarkerColor::Slate => 7,
+        };
+        let tag = (!markers.marker_tag.0.is_empty()).then(|| markers.marker_tag.0.clone());
+        Self { colour, tag }
+    }
+}
+
 /// The state as snapshots and the account manager name it.
 pub fn state_name(state: AccountState) -> &'static str {
     state.name()
+}
+
+#[cfg(test)]
+mod tests {
+    use kyubi_settings::groups::{AccountMarkers, MarkerColor, MarkerTag};
+
+    use super::Marker;
+
+    /// `auto` takes the core's palette position from the registry order
+    /// (MK-1); a palette name pins its own position; an empty tag is none.
+    #[test]
+    fn marker_colour_and_tag() {
+        let auto = AccountMarkers::default();
+        assert_eq!(Marker::new(0, &auto).colour, 0);
+        assert_eq!(Marker::new(1, &auto).colour, 1);
+        assert_eq!(Marker::new(9, &auto).colour, 1);
+        assert_eq!(Marker::new(0, &auto).tag, None);
+        let pinned = AccountMarkers {
+            marker_color: MarkerColor::Slate,
+            marker_tag: MarkerTag("W".to_owned()),
+        };
+        assert_eq!(
+            Marker::new(3, &pinned),
+            Marker {
+                colour: 7,
+                tag: Some("W".to_owned())
+            }
+        );
+    }
 }

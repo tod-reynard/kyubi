@@ -58,6 +58,8 @@ pub struct Started {
     pub added: Added,
     /// The profile it belongs to.
     pub profile: String,
+    /// Its network policy, as the registry records it.
+    pub network: NetworkPolicy,
 }
 
 /// Why an account was not added. Messages name the step only.
@@ -224,12 +226,12 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
     // session would be a locked account (accounts-and-crypto.md, States).
     let profile = login.profile.clone();
     let homeserver = login.homeserver.clone();
-    let added = tokio::task::spawn_blocking(move || {
-        book.add(acct, &homeserver, NetworkPolicy::Direct, &profile)
-    })
-    .await
-    .map_err(|_join| AddError::Dropped)?
-    .map_err(AddError::Registry)?;
+    let recorded = network.clone();
+    let added =
+        tokio::task::spawn_blocking(move || book.add(acct, &homeserver, recorded, &profile))
+            .await
+            .map_err(|_join| AddError::Dropped)?
+            .map_err(AddError::Registry)?;
     let writer = SessionWriter {
         store,
         data,
@@ -246,5 +248,6 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         homeserver: login.homeserver,
         added,
         profile: login.profile,
+        network,
     })
 }
