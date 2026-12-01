@@ -1387,7 +1387,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `f` | `hint::Start` (activate target) | yes |
 | `shift-f` | `hint::StartSplit` (open target in a new split) | yes |
 | `?` | `help::Bindings` (all bindings for the focused context) | yes |
-| `secondary-,` | `settings::Open` | |
+| `secondary-,` | `workspace::OpenSettings`, the settings editor for the focused panel's context ([SettingsEditor](#settingseditor)) | |
 | `space o r` / `o s` / `o k` / `o a` | open the navigator (D38; the room list before M3) / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the navigator wherever it is | yes |
 | `space o n` / `o t` / `o l` | open notifications / Tor status / log viewer | yes |
 | `space o m` / `o i` / `o h` / `o b` / `o /` | open members / room info / thread list / space browser / search for the focused room | yes |
@@ -1557,7 +1557,8 @@ came from, the edited scope's own value (a bar), and "overridden by",
 names the step and never the value. A YAML file being edited shows D40's
 style notice. The value field reads its text as JSON where the setting's
 type takes that and as a string otherwise. Row and scope moves are the
-core's `move_selection`.
+core's `move_selection`, and a move closes the value field, so text
+typed for one setting is never applied to another.
 
 | Keys | Action | Not in text |
 |---|---|---|

@@ -648,8 +648,11 @@ pub fn act(
     let keys: Vec<&'static str> = ordered(settings).iter().map(|m| m.key).collect();
     let targets = subject.targets();
     match action {
+        // A move closes the value field, so the text typed for one setting
+        // is never applied to another.
         EditorAction::Step(step) => {
             state.selection = move_in(Some(state.selection), keys.len(), step).unwrap_or(0);
+            state.editing = false;
             false
         }
         EditorAction::Select(key) => {
@@ -661,6 +664,7 @@ pub fn act(
                         Step::To(u32::try_from(i).unwrap_or(u32::MAX)),
                     )
                     .unwrap_or(0);
+                    state.editing = false;
                     state.message = None;
                 }
                 None => state.message = Some(error("No setting has this key")),
