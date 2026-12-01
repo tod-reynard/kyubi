@@ -4033,3 +4033,363 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     unchanged. It ended three minutes before the real gate began. The
     focused run, the plants and the real gate all ran on the same bytes,
     compared by SHA-256, and the formatter changed nothing in them.
+
+### 2026-12-01, kyubi-socks, verified
+
+- **Component and properties**:
+  [7. kyubi-socks](verification.md#7-kyubi-socks), in the three new
+  modules `kyubi-socks::host`, `kyubi-socks::creds` and
+  `kyubi-socks::handshake` of the `tor/` workspace. Attempted and
+  proved: SX-1 to SX-8, each under the readings listed under
+  *Spec review*, and three properties this task proposes, SX-9 to SX-11,
+  whose texts are in the task's report for the parent to add to
+  verification.md. Not proved: none of what was attempted.
+
+  The parser is a pull parser with thirteen phases. Each `feed` takes
+  one field: a fixed header, or the bytes whose length the byte before
+  declared. `Handshake::feed` is proved to compute `spec_feed`, a pure
+  function from (the handshake's model, the slice, the registered
+  credentials, the pins) to (the next model, the step, the pins). The
+  model holds the phase, the fields kept, and as ghost state every byte
+  consumed, in three sections, and every byte the steps said to write.
+  The lemmas state each property over `spec_feed` and the invariant
+  `spec_inv`, which holds of a new handshake and which every `feed`
+  keeps. `feed`'s own `ensures` repeats, in plain terms, the clauses a
+  caller relies on.
+
+  What carries each property:
+  - SX-1: `Handshake::need` and `feed`;
+    `lemma_sx1_need_is_a_header_size_or_a_declared_length` (each read is
+    2, 1, 4, 6 or 18 bytes, or the value of the byte consumed just
+    before it, which is `NMETHODS`, `ULEN`, `PLEN` or the domain length
+    octet), `lemma_sx1_wrong_length_closes_unread` (the outcome is the
+    same for every slice of a wrong length, and nothing is consumed) and
+    `lemma_sx1_feed_consumes_exactly_the_slice` (the bytes consumed grow
+    by exactly the slice, the bytes written by exactly what the step
+    returns).
+  - SX-2: `feed`; `lemma_sx2_a_handshake_consumes_at_most_1032_bytes`,
+    with the three sections bounded by 257, 513 and 262. The invariant
+    is carried by `lemma_sx2_start_satisfies_the_invariant`,
+    `lemma_sx2_feed_keeps_the_invariant` and
+    `lemma_sx2_every_handshake_satisfies_the_invariant`.
+  - SX-3: `feed`, against the map passed to the call that returns
+    `Connect`; `lemma_sx3_connect_only_for_a_registered_credential`,
+    `lemma_sx3_a_request_ends_in_connect_or_a_reply` (the three ways a
+    request ends, and that `Connect` is returned exactly when the pair
+    is registered and its slot is not pinned elsewhere),
+    `lemma_sx3_auth_bytes_carry_the_credentials` (the username and
+    password held are the bytes the authentication message carried),
+    `lemma_sx3_status_00_only_for_a_registered_credential`, and the type
+    invariant of the token `Authorized`, read out by
+    `lemma_sx3_a_token_was_issued_for_a_registered_credential`.
+  - SX-4: `CredentialMap::new`, whose `ensures` is an equivalence with
+    `spec_well_formed` and says what the map then holds;
+    `lemma_sx4_well_formed_means`, `lemma_sx4_terms_mean` and
+    `lemma_sx4_one_slot_per_credential`.
+  - SX-5: `feed`;
+    `lemma_sx5_connect_only_after_method_02_and_status_00`,
+    `lemma_sx5_method_reply_is_02_or_ff` and
+    `lemma_sx5_no_path_through_no_authentication`.
+  - SX-6: `lemma_sx6_request_rejections`,
+    `lemma_sx6_greeting_and_authentication_rejections`,
+    `lemma_sx6_reply_format` and `lemma_sx6_a_close_ends_the_handshake`.
+  - SX-7: `feed`; `lemma_sx7_target_is_the_bytes_received` (the request
+    consumed is the encoding of exactly the host and port granted),
+    `lemma_sx7_request_bytes_carry_the_target` and
+    `lemma_sx7_port_is_big_endian`.
+  - SX-8: `feed` states the rank; `lemma_sx8_feed_ends_or_descends`,
+    `lemma_sx8_a_handshake_ends_within_its_rank` and
+    `lemma_sx8_every_handshake_ends_within_ten_feeds`, over any ten
+    slices and any map at each. Totality has no clause of its own: no
+    public function has a `requires`, and Verus checks the rest.
+  - SX-9 (proposed, the destination pin): `feed`, `insert` and `remove`;
+    `lemma_sx9_connect_respects_and_sets_the_pin`,
+    `lemma_sx9_refused_exactly_when_pinned_elsewhere`,
+    `lemma_sx9_a_pinned_slot_connects_only_to_its_host`,
+    `lemma_sx9_feeds_keep_every_pin` (over any run of feeds of any
+    handshakes), `lemma_sx9_two_connects_on_a_slot_name_one_host`,
+    `lemma_sx9_only_per_destination_slots_are_pinned` and
+    `lemma_sx9_pins_kept_composes`.
+  - SX-10 (proposed, map edits): `CredentialMap::insert` and
+    `CredentialMap::remove`.
+  - SX-11 (proposed, the reply after the stream was tried):
+    `connect_reply`.
+
+  Every lemma carries a property's ID in its name, the private helpers
+  included.
+
+- **Kind**: core (`kyubi-socks`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as the verus-prover
+  in a T3 Code child task (Claude Code harness) in a git worktree. No
+  switch of model. The harness's advisor tool, a reviewer model whose ID
+  the session does not show, was called after the reading and before any
+  code, and again at the end. The first call accepted the plan (a spec
+  machine that `feed` refines) and added to it: bind the ghost history
+  to real I/O with frame equations for the bytes consumed and written;
+  state SX-3 against the map of the call that returns `Connect`; give
+  the pin its frame conditions and a lemma that two `Connect`s on one
+  slot name one host; state SX-8 as a rank; check how many planted
+  failures Verus reports in one run; gate the map module with clippy and
+  rustdoc before writing the parser; and report that the helper's
+  protocol carries only a `per_destination` flag, not a slot kind. All
+  of it was followed. The last call found the gate evidence sound and
+  asked for one more pass over the sources: a lemma that says how a
+  request ends, because the reading "credentials removed since the
+  status reply get `X'01'`" was stated in no `ensures`, and nothing said
+  when `Connect` *is* returned; dropping a clause of `feed` that was
+  trivially true, `spec_rank(..) <= 10`; narrowing the hypothesis of the
+  two-connects lemma from "every pin was kept" to "this slot's pin is
+  still there", which is what the proposed SX-9 says; and property IDs
+  in two doc comments. All four were done, and the vacuity check and the
+  whole gate were run again on the result.
+
+- **Size**: 708 exec lines and 2,078 proof lines (571 spec, 1,507
+  proof), ratio 2.9. `host.rs` has 65 exec and 45 proof lines (23 spec,
+  22 proof), `creds.rs` 251 and 816 (117 spec, 699 proof), and
+  `handshake.rs` 392 and 1,217 (431 spec, 786 proof). Counted by the
+  definition the first entry of 2026-11-29 gives. The script was written
+  again, and before it was used it reproduced the figures of
+  `appearance.rs`, `markers.rs`, `navigator.rs` and `dirs.rs` exactly.
+  The lines added to `lib.rs` (three module declarations, `mod fmt;` and
+  the crate's documentation) and the 169 lines of `fmt.rs`, outside
+  `verus!`, are not counted. There are 47 lemmas, 35 public and 12
+  private helpers in `creds.rs`, and 103 single-statement hints (plain
+  asserts and lemma calls), 79 of them in `creds.rs`. The `ensures` of
+  `feed` is 66 lines.
+
+- **Effort**: one agent task on 2026-12-01, from about 16:25 to about
+  19:30 UTC. The start is an estimate: the first timestamp, 16:48, was
+  taken after the reading. About 25 minutes were reading, and about 50
+  writing the three modules and `fmt.rs`. The rest was builds, runs and
+  the checks below.
+  - The map and the host module went through on their fourth run: one
+    stopped on the `tracked` parameter, one on the `no_unwind` rule
+    (both under *Unsupported features met*), and one on a missing
+    instantiation in `CredentialMap::new`.
+  - The parser went through on its fourth run too: one stopped on `nat`
+    against `int` in a lemma, and two on statements the agent had
+    written too strongly (under *Spec review*) and on one lemma called
+    outside its precondition. No proof needed a second idea.
+  - A scripted trim then took each of the 235 single-statement hints out
+    in turn, one per function per run. It tried 233 and removed 142. It
+    ran 40 minutes in the background and was stopped by its time limit
+    two hints short, in `lemma_sx10_remove_entry`; those two are kept
+    untested. The blocks and bindings the trim had left empty or unused
+    were removed by hand, 25 edits verified together, and a helper lemma
+    nothing called any more was deleted.
+  - The trim had removed all nine lemma calls from `feed`. Verus proves
+    `feed`'s clauses without them, by unfolding `spec_feed`, but at 18.7
+    million rlimit units against 1.2 million. The calls were put back.
+  - The lemma added after the last advisor call (under
+    *Model and effort*) verified on its first run, with an empty body.
+  - Verification of the final sources, by `--time` on a focused run
+    while another task's builds ran on the machine: 35.7 s in all, with
+    37.1 s of solver time summed over three threads and 32.8 million
+    rlimit units. The costliest functions are `lemma_sx10_remove_entry`
+    (7.2 million), `lemma_sx1_feed_consumes_exactly_the_slice` (5.3
+    million) and `advance` (5.1 million). No function has a raised
+    rlimit. The gate run of `kyubi-socks` took 45 seconds by cargo's
+    clock. `just verify` does not pass `--time`, so there is no solver
+    total for it.
+  - The baseline gate run on the empty crate took 8 minutes 14 seconds,
+    nearly all of it building `vstd`.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma. verification.md expected none for this
+  component.
+
+- **Unsupported features met**:
+  - **A call that may unwind cannot take a field of a type with a type
+    invariant.** `self.entries.push(entry)` on the map is refused: "this
+    function call takes a mutable reference to a field of a datatype
+    with a user-defined type invariant; thus, this function should be
+    marked `no_unwind`". The map's entries and the handshake's state are
+    swapped out with `core::mem::swap`, changed, and swapped back, as
+    `kyubi-core::layout` does.
+  - **A proof function that reads a type invariant** needs its parameter
+    `tracked`; a plain one fails with "expression has mode spec,
+    expected mode proof".
+  - **`Vec::remove` has a precondition**, so the API-safety check
+    refuses it (gotcha 9). `remove_at` pops the tail into a second
+    vector, truncates and pushes the tail back.
+  - **The erased build sees no spec function.** A `use` of one needs
+    `#[cfg(verus_only)]`, and rustdoc cannot resolve a link to a spec or
+    proof function from the documentation of an exec item, so those are
+    written in code font without a link.
+  - **Clippy reaches the code inside `verus!`.** `single_match_else`,
+    `match_same_arms`, `len_zero`, `redundant_pattern_matching`,
+    `assign_op_pattern` and `cast_lossless` asked for rewrites, all
+    made; `u16::from` on a `u8` has a `vstd` specification.
+    `semicolon_if_nothing_returned` (in `creds`),
+    `used_underscore_binding` (the ghost trace), `vec_init_then_push`
+    and `new_without_default` are expected, each with its reason, as
+    `kyubi-core` expects the first three.
+  - **`cargo verus focus` and `cargo verus verify` do not share `vstd`'s
+    build.** The first focused run after the baseline gate run rebuilt
+    `vstd`, 6 minutes 38 seconds. After that each kept its own copy: the
+    final `just verify` did not build `vstd` again.
+  - **A guard on a `_` arm verifies.** `_ if cond => ..` is accepted;
+    gotcha 11's refusal is of a guard on an or-pattern.
+  - **A focused run on one function cost as much as a run on the crate**,
+    48 to 72 seconds against about 60, while another task's builds held
+    Cargo's package-cache lock. Runs were therefore made on the whole
+    crate.
+  - What worked without help: `by (bit_vector)` for the three facts of
+    the XOR comparison, an array literal for an IPv4 and an IPv6 address
+    with `=~=` against `bytes@.take(4)` and `take(16)`, and
+    `-V check-api-safety` on focused runs.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. The proofs lean
+  on `vstd`'s own specifications of `Vec::new`, `push`, `pop`,
+  `truncate`, `as_slice`, `as_mut_slice` and `len`, slice `len`,
+  `is_empty` and indexing, array `as_slice`, `Option::is_some`,
+  `u16::from` and `core::mem::swap`.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each spec function and each `ensures` with SX-1 to SX-8 as
+    verification.md states them, with the SOCKS5 subset table and the
+    helper's messages in privacy-and-security.md, and with RFC 1928 and
+    RFC 1929 as fetched from rfc-editor.org on 2026-12-01;
+  - planted `assert(false)` at the end of each of the 47 lemmas and
+    before each of the 97 exits of the 38 exec functions (every
+    `return`, every tail expression of a block and every match arm,
+    placed by a script), on the formatted final source, and ran Verus
+    with `--multiple-errors 60`. It rejected all 144, at the 144 planted
+    lines, with no other error. The first such run, on the source as it
+    then was, rejected 143 of 144. The one it accepted was a
+    `Phase::Done` arm at the end of `advance`'s `match` that no path
+    reached, because the function had already returned for a handshake
+    that has ended. `advance` was rewritten with a guard arm, so that no
+    arm is dead, and the check was repeated, then repeated again after
+    the last edits. Each time the sources were restored from a copy and
+    compared byte for byte and by SHA-256, and the gate ran on the
+    restored sources;
+  - ran a scratch program outside the repository, not committed, against
+    the erased build: 96 checks written by hand from the RFCs and
+    section 7, driving the handshake the way the helper's bridge will.
+    They cover a domain, an IPv4 and an IPv6 request; each rejection
+    with its reply bytes; the reads of a handshake (2, `NMETHODS`, 2,
+    `ULEN`, 1, `PLEN`, 4, 1, the domain's length, 2); the longest
+    handshake, 1,032 bytes in ten feeds; the pin on a domain and on an
+    IPv4 address, with other slots unaffected; `insert` and `remove`,
+    and credentials removed in the middle of a handshake; map
+    construction and each refusal; `connect_reply`; and that no `Debug`
+    output holds a username, a password or a host. 200,000 handshakes
+    over random slices ended within ten feeds and 1,032 bytes without a
+    panic.
+  - Verus corrected two statements the agent had written too strongly: a
+    connect request is 8 to 262 bytes, not 10 to 262 (a one-byte domain
+    name), and the request section of a handshake that has ended is at
+    most 262 bytes, not 260.
+
+  Readings, where section 7 leaves a choice, for the parent to record:
+  - **`feed` takes `&mut CredentialMap`**, where the sketch has
+    `&CredentialMap`: the pin is written by the `feed` that returns
+    `Connect`, so that no `Connect` exists without its pin.
+  - **`Reply` does not say what to read next.** `Handshake::need` does,
+    before the first `feed` too. After a `Need(n)`, `need()` is `n`.
+  - **One field to a read.** An IPv4 or IPv6 address is read with its
+    port, 6 or 18 bytes, both fixed sizes. A domain name is read alone
+    and its port after it.
+  - **A slice of the wrong length** closes with nothing to write, ends
+    the handshake and is not consumed. A `feed` after the end does the
+    same and changes nothing.
+  - **A rejected method selection** (a version other than 5, no methods,
+    or no `X'02'`) is answered `05 FF`, as privacy-and-security.md's
+    table has it. A greeting with a wrong version is refused after its
+    two bytes; its methods are not read.
+  - **Every failed subnegotiation** (a version other than 1, an empty
+    username, an empty password, a pair that is not registered) is
+    answered `01 01`. RFC 1929 asks only that the status is not zero.
+  - **The first field of a request that is not acceptable, in wire
+    order, decides the reply**: `VER` gives `X'01'`, then `CMD` gives
+    `X'07'`, then `RSV` gives `X'01'`, then `ATYP` gives `X'08'`. So
+    `BIND` with an unknown address type is `X'07'`. Section 7 names no
+    code for a wrong version or a non-zero `RSV`; `X'01'` is general
+    failure.
+  - **An empty domain name** is refused with `X'01'`.
+  - **The credentials are checked twice**: when the password arrives,
+    for the status reply, and again against the map given to the `feed`
+    that ends the request. A pair removed in between gets `X'01'`. The
+    handshake therefore holds the username and password until it ends,
+    and drops them then.
+  - **A slot is an ID and a kind**, `Slot { id: u64, kind }`, and
+    "accounts are pairwise distinct" is read as slot IDs pairwise
+    distinct. Passwords may repeat. The `u64` is this task's choice:
+    privacy-and-security.md says only "a random slot ID".
+  - **Three kinds, one bit on the wire.** The brief names an account's
+    client, a throwaway client and a per-destination one, so `SlotKind`
+    has three variants. The helper's `add_client` carries only
+    `per_destination`, so the helper cannot tell the first two apart,
+    and nothing here treats them differently. The parent decides whether
+    the message gains a kind or `false` maps to `Account`.
+  - **The pin compares bytes**: the same address type and the same
+    bytes, with no case folding, so `A.example` is another host than
+    `a.example`. It is on the host alone, not the port, and it is set
+    when `Connect` is returned, before the stream is opened.
+  - **Replies to a request** are ten bytes, with address type `X'01'`
+    and a bound address and port of zeros.
+  - **`CredentialMap::new` takes a slice and copies it**; `insert` takes
+    its credential by value.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**:
+  - Timing. `ct_same` reads every byte of a registered username and
+    password whatever the peer sent, and `find` compares against every
+    entry. Verus proves the result. Nothing proves the compiler keeps
+    the shape, and a username's or password's length shows in the time.
+  - Wiping. The crate depends on `vstd` alone, so the map's and the
+    handshake's copies of the credentials are dropped, not zeroed.
+  - The `Debug`, `Display` and `Error` impls in `fmt.rs`, outside
+    `verus!` (D30). They decide nothing; the scratch program checked
+    that they print no credential and no host.
+  - Everything the helper does around the parser, in `kyubi-tor` when it
+    is written. Reading exactly `need()` bytes, writing a step's bytes
+    before going on or closing, holding one map and passing it to every
+    `feed`, taking the token by value in its connect function and
+    turning a `Host` into an address without resolving it are I/O and
+    conversion that decide nothing, so they fall under no class. The
+    read deadline, the connection cap and the order of the awaits are
+    EX-4. Parsing `add_client` and `remove_client` is EX-5. Which of a
+    library's connect errors count as "host unreachable" is a choice
+    over a library type, which the helper's task has to place: this
+    crate takes the answer as a `ConnectOutcome`.
+  - The property tests of this component. verification.md's table puts
+    them in `kyubi-tor` (handshake bytes recorded from reqwest's SOCKS5
+    client, random and truncated inputs, a fuzz target on `feed`), which
+    is empty, and the brief had this task edit no other crate. Until
+    they exist, the spec's only check against intent is the scratch
+    program under *Spec review*.
+
+- **Notes**:
+  - Public items and their signatures are in the task's report.
+  - The spec functions are `closed`, under rule 16 of Proof maintenance,
+    except five that another module unfolds: `spec_valid_host` and
+    `spec_wire_addr` in `host`, and `spec_pinned_elsewhere`,
+    `spec_pins_after` and `spec_pins_kept` in `creds`.
+  - `Authorized` and `Step` have no `Clone`. `Slot`, `SlotKind`,
+    `MapError`, `Phase` and `ConnectOutcome` derive `Clone`, `Copy`,
+    `PartialEq` and `Eq`.
+  - verification.md estimated 200 to 300 exec lines and 600 to 1,500
+    proof lines for this component. Measured: 708 and 2,078. The exec
+    count by this ledger's method includes type definitions, constants
+    and `use` lines, and the estimate does not cover the pin, `insert`,
+    `remove` or `connect_reply`.
+  - `CredentialMap` has a crate-private method named `permit`. It was
+    first called `admit`, which an audit grep for Verus's `admit` would
+    have matched.
+  - Nothing outside `tor/kyubi-socks/src/` and this file was touched.
+    The final `just verify` printed
+    `verification results:: 124 verified, 0 errors` for `kyubi-socks`.
+    `kyubi-core` was a cache hit there and printed no line. Its own run
+    in this worktree, by the same command, had exited 0, but its result
+    line was not kept. `just erasure`, clippy and rustdoc on
+    `kyubi-socks` with warnings denied, and `cargo verus fmt --check`
+    passed on the same sources. The baseline run on the empty crate had
+    printed `0 verified, 0 errors`.

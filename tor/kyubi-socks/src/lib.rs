@@ -5,12 +5,32 @@
 //! [verification.md, 7](../../docs/verification.md#7-kyubi-socks). It depends on
 //! `vstd` alone and does no I/O.
 //!
-//! No component is written yet. The first is the workspace layout, the first
-//! item of TODO.md, *Verified core*.
+//! The helper's bridge drives it like this, once per accepted connection:
+//!
+//! 1. make a [`handshake::Handshake`];
+//! 2. read exactly [`handshake::Handshake::need`] bytes from the peer;
+//! 3. pass them to [`handshake::Handshake::feed`] with the helper's one
+//!    [`creds::CredentialMap`], and do what the returned
+//!    [`handshake::Step`] says: read on, write a reply and read on, write a
+//!    reply and close, or open the stream the [`handshake::Authorized`]
+//!    names;
+//! 4. after opening the stream, or failing to, write
+//!    [`handshake::connect_reply`]'s bytes.
+//!
+//! The map is built with [`creds::CredentialMap::new`] and kept current with
+//! [`creds::CredentialMap::insert`] and [`creds::CredentialMap::remove`] as
+//! the supervisor adds and removes clients.
+//!
+//! The modules: [`host`] is a request's destination, [`creds`] the map and
+//! the destination pin, [`handshake`] the parser. The `fmt` module holds the
+//! `Debug` and `Display` impls, outside `verus!`; they print no credential
+//! and no host.
 #![forbid(unsafe_code)]
 #![warn(missing_docs, clippy::missing_errors_doc)]
 
 use vstd::prelude::*;
+
+mod fmt;
 
 verus! {
 
@@ -18,5 +38,11 @@ verus! {
 // (docs/verification.md, One trusted module per verified crate).
 #[verus::trusted]
 mod trusted;
+
+pub mod creds;
+
+pub mod handshake;
+
+pub mod host;
 
 } // verus!

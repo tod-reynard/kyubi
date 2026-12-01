@@ -86,7 +86,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-11 | Accepted exactly when the spec grammar holds; round-trip |
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-8 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)) |
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
-| 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-8 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
+| 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-11 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-7 | A feature module is active only when all four checks pass ([D10](architecture.md#decision-records)) |
 | 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-8 | Receipts and typing notices come only from the focused panel's account; a message is sent only by the account bound to its context ([D11](architecture.md#decision-records)) |
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-8 | A notification is shown only when the resolved settings allow it, and reveals no more than they allow |
@@ -2837,7 +2837,7 @@ pub enum Step {
 
 impl Handshake {
     pub fn new() -> Self;
-    pub fn feed(&mut self, bytes: &[u8], creds: &CredentialMap) -> Step;
+    pub fn feed(&mut self, bytes: &[u8], creds: &mut CredentialMap) -> Step;
 }
 ```
 
@@ -2878,6 +2878,48 @@ plus the sequence of bytes consumed so far. `CredentialMap` views as
 
 Credential comparison is written to touch every byte regardless of where
 a mismatch occurs. Verus proves the comparison's result, not its timing.
+
+- SX-9. Destination pin (2026-12-01). A slot registered as
+  per-destination has at most one pinned host. `Connect(a)` is returned
+  for such a slot only if the slot has no pin or its pin is `a.host`,
+  and it pins the slot to `a.host`. A request that would end on a
+  per-destination slot pinned to another host closes with reply code
+  `X'02'`, and nothing else is refused that way. Two hosts are the same
+  when their address types and bytes are the same; a domain name is
+  compared as bytes, without case folding, and the port is not part of
+  the pin. No `feed` changes or removes an existing pin, pins a slot of
+  another kind, or changes the registered credentials. `insert` leaves
+  every pin alone and starts its slot unpinned; `remove` clears the pin
+  of the slot it removes and no other.
+- SX-10. Map edits (2026-12-01). `insert(credential)` returns `Ok`
+  exactly when SX-4's conditions hold for the map with the credential
+  added; the map then holds it too, unpinned, and is otherwise
+  unchanged. `remove(slot)` removes exactly the credential of that slot
+  and says whether there was one.
+- SX-11. Outcome reply (2026-12-01). `connect_reply(outcome)` is the
+  ten-byte reply of RFC 1928, section 6: `VER` 5, the reply code, `RSV`
+  0, `ATYP` `X'01'`, and a zero bound address and port. The code is
+  `X'00'` for an open stream, `X'04'` for an unreachable host, and
+  `X'01'` for any other failure.
+
+Readings fixed by proof (2026-12-01, ledger entry "kyubi-socks", which
+proves SX-1 to SX-11):
+
+- `feed` takes `&mut CredentialMap`, because the `feed` that returns
+  `Connect` writes the pin. `Handshake::need()` says how many bytes the
+  next `feed` takes; IPv4 and IPv6 addresses are read with their port,
+  and a domain name before its port. A wrong-length slice, or a `feed`
+  after the end, closes with no bytes.
+- Rejected method selection replies `05 FF`; every failed subnegotiation
+  replies `01 01`; a request is rejected by its first bad field in wire
+  order (`VER` and `RSV` with `X'01'`, `CMD` with `X'07'`, `ATYP` with
+  `X'08'`), and an empty domain name with `X'01'`. Credentials are
+  checked at the password and again at the end of the request, so a pair
+  removed in between gets `X'01'`.
+- A slot is `{ id: u64, kind }`, and slot IDs are pairwise distinct;
+  passwords may repeat. The helper's `add_client` message carries only
+  `per_destination`, so it cannot yet tell an account slot from a
+  throwaway one (TODO.md).
 
 **Not proved.** Timing side channels; that the listener binds only to
 loopback; the async I/O and `copy_bidirectional` in `kyubi-tor`; arti's
@@ -4258,7 +4300,7 @@ flowchart LR
     ks["5. Key-share policy<br/>KS-0 to KS-16"]
     dn["6. Device names<br/>DN-1 to DN-8"]
     lr["7. Log redactor<br/>LR-1 to LR-7"]
-    sx["8. kyubi-socks<br/>SX-1 to SX-8"]
+    sx["8. kyubi-socks<br/>SX-1 to SX-11"]
     small["9. Smaller decisions<br/>GT, SA, NT, TM, AP,<br/>RL, KT, HS, AT, AS"]
     isl["10. Verified islands<br/>once their shell code exists"]
     p0 --> lt
