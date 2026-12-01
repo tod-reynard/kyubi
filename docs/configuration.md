@@ -24,11 +24,12 @@ What [D9](architecture.md#decision-records) already decides:
   metadata.
 - The resolver that combines scopes lives in `kyubi-core` and is
   verified.
-- JSONC, YAML and TOML are equal citizens. UI edits preserve comments
-  and formatting in all three.
-- A format whose round-trip proves unsound becomes read-only in the UI
-  instead of lossy
-  ([Q8](open-questions.md#settled-by-a-test-or-prototype)).
+- JSONC, YAML and TOML are equal citizens, and all three are edited from
+  the UI. JSONC and TOML edits preserve comments and formatting. YAML
+  edits preserve the file's meaning and every byte outside the edited
+  entry, comments included, but a replaced value may not keep the file's
+  indentation or flow style ([D40](architecture.md#decision-records),
+  2026-12-01; Q8).
 
 Everything else in this document is **proposed** unless marked
 otherwise.
@@ -1321,10 +1322,14 @@ explicit variant such as `"none"` or `"auto"`.
 
 ### YAML specifics
 
-YAML is read-only in the UI: yaml-edit 0.3.6 failed the lossless test
-([Q8](open-questions.md#settled-by-a-test-or-prototype), answered
-2026-12-01). kyubi reads YAML and writes none, so the rules below about
-edits apply only if a later editor passes the test.
+YAML is edited from the UI under [D40](architecture.md#decision-records)
+(2026-12-01): an edit keeps the file's meaning and every byte outside
+the edited entry, comments included, but a replaced value may not keep
+the file's indentation unit or flow style, because yaml-edit 0.3.6
+writes block values in its own style
+([Q8](open-questions.md#settled-by-a-test-or-prototype)). Kyubi writes
+the replacement value's text itself, matching the file where it can. The
+settings editor and the docs say so.
 
 - Anchors, aliases and merge keys (`<<`) are read. An edit whose path
   passes through an alias or a merge key is refused for that edit, and
@@ -1377,10 +1382,10 @@ once it is read is decided in `kyubi-core`.
 | | JSONC | TOML | YAML |
 |---|---|---|---|
 | Reader: values and spans | jsonc-parser 0.34.0 `parse_to_ast`; nodes carry `range()` | toml_edit 0.25.21 `Document::parse`, which keeps spans | serde-saphyr 2.2.0, with `Spanned` values and `Budget` limits |
-| Lossless editor | jsonc-parser `cst` feature: `CstRootNode::parse`, `CstObject::{get, append, insert}`, `CstObjectProp::{set_value, remove}` | toml_edit `DocumentMut` | none: yaml-edit 0.3.6 failed the test ([Q8](open-questions.md#settled-by-a-test-or-prototype)) |
+| Lossless editor | jsonc-parser `cst` feature: `CstRootNode::parse`, `CstObject::{get, append, insert}`, `CstObjectProp::{set_value, remove}` | toml_edit `DocumentMut` | yaml-edit 0.3.6 to locate entries; kyubi writes the value text (D40) |
 | Parse options | comments and trailing commas on; JSON5 extras off | TOML 1.1 | YAML 1.2 Core booleans; duplicate keys passed through (see [YAML specifics](#yaml-specifics)) |
 | Default style for new keys | flat dotted keys at the top level | tables (`[privacy]`) | nested mappings |
-| UI editing | editable | editable | read-only (Q8, answered 2026-12-01) |
+| UI editing | editable | editable | editable; style of a replaced value not guaranteed (D40) |
 
 Evidence: [research/config.md](research/config.md) §3 for jsonc-parser,
 toml_edit and serde-saphyr. The yaml-edit items were read on
@@ -1470,16 +1475,17 @@ check that
 - every comment token outside the edited key's span survives byte for
   byte.
 
-YAML runs this over nested mappings, flow style and anchors. If it
-fails, YAML becomes **read-only in the UI** (D9,
-[Q8](open-questions.md#settled-by-a-test-or-prototype)): values still
-load, and the settings UI shows "this file is YAML; edit it in a text
-editor" with an "open file" button. A lossy write is never offered. The
-same fallback applies to any format whose test fails later. YAML took
-it: yaml-edit 0.3.6 failed
-([Q8](open-questions.md#settled-by-a-test-or-prototype), answered
-2026-12-01), and the tests that pin its failing output are the
-`yaml_edit_*` tests in `crates/kyubi-settings/tests/it/yaml.rs`.
+YAML has its own property test with the weaker guarantee of
+[D40](architecture.md#decision-records): the reparsed values equal the
+expected ones, and every byte outside the edited entry survives, but the
+edited value's own indentation and style are not checked. yaml-edit
+0.3.6 failed the full test
+([Q8](open-questions.md#settled-by-a-test-or-prototype), 2026-12-01);
+the `yaml_edit_*` tests in `crates/kyubi-settings/tests/it/yaml.rs` pin
+its output. A format whose test fails for the file's meaning, rather
+than its style, becomes **read-only in the UI**: values still load, and
+the settings UI shows "edit this file in a text editor" with an "open
+file" button. A write that changes meaning is never offered.
 
 **As built for JSONC and TOML** (M3, 2026-12-01). The tests are
 `jsonc_edits_are_lossless` and `toml_edits_are_lossless` in
@@ -1701,9 +1707,9 @@ model belong to [ui-and-keyboard.md](ui-and-keyboard.md). What it shows:
 - **Restricted and security-ordered settings.** Moving one toward its
   unsafe end asks for confirmation and names what will be sent or shown.
 - **Deprecated settings** are hidden unless set, as in VS Code.
-- **YAML read-only.** YAML editing is off (Q8, answered 2026-12-01): the
-  edit target for a YAML scope file shows values read-only with "open
-  file".
+- **YAML edits keep meaning, not always style** (D40, 2026-12-01). When
+  the edit target is a YAML file, the settings editor says that a
+  changed value may be re-indented or rewritten in block style.
 
 ## Keymap files
 
@@ -2055,7 +2061,7 @@ Versions were checked on crates.io on 2026-11-28.
 | `jsonc-parser` | 0.34.0, feature `cst` | JSONC reading (`parse_to_ast`) and lossless editing |
 | `toml_edit` | 0.25.21 | TOML reading (`Document`) and lossless editing (`DocumentMut`) |
 | `serde-saphyr` | 2.2.0 (3.0.0-rc.1 exists; not used) | YAML reading with spans and budgets |
-| `yaml-edit` | 0.3.6 | none: it failed Q8 (2026-12-01), so YAML is read-only; whether it leaves the manifest is [Q118](open-questions.md#for-the-user) |
+| `yaml-edit` | 0.3.6 | locating YAML entries for edits (D40) |
 | `notify`, `notify-debouncer-full` | 9.0.0, 0.8.0 | directory watching |
 | `inventory` | 0.3.25 | setting-group registration |
 | `serde_path_to_error` | 0.1.20 | per-key deserialisation errors |
@@ -2070,13 +2076,12 @@ For the user:
 - [Q68](open-questions.md#for-the-user): whether
   `privacy.profile.publish_timezone` is dropped and `m.tz` is never
   published.
-- [Q118](open-questions.md#for-the-user): whether yaml-edit leaves the
-  manifest, and whether `settings.new_file_format` keeps `yaml`.
 
 Settled by a test:
 
 - [Q8](open-questions.md#settled-by-a-test-or-prototype): whether YAML
-  is editable from the UI. Answered 2026-12-01: no, YAML is read-only.
+  is editable from the UI. Answered 2026-12-01: not losslessly; the
+  owner made it editable anyway under D40's weaker guarantee.
 - [Q12](open-questions.md#settled-by-a-test-or-prototype): whether a
   device name an OAuth authorization server derived can be cleared,
   which `privacy.device_name` with no value relies on.

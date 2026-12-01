@@ -282,7 +282,11 @@ document in brackets at the end of an entry is the one that raised it.
   value, when a scope file kyubi creates in YAML could then never be
   edited from the UI? The options for the second are dropping `yaml`,
   keeping it with a warning in the settings UI, or keeping it as it is.
-  [configuration.md]
+  [configuration.md] *Answered by the user, 2026-12-01:* keep both. YAML
+  is editable from the UI, documented as preserving meaning and comments
+  but not always style as fully as JSONC and TOML. `yaml-edit` stays and
+  `settings.new_file_format` keeps `yaml`. Recorded as D40, which
+  supersedes D9's read-only fallback for YAML.
 
 ## Settled by a test or prototype
 
@@ -327,6 +331,9 @@ document in brackets at the end of an entry is the one that raised it.
   `off`, `yes` and `no` are strings. Reader and editor agreement no
   longer matters and was not tested systematically. What follows for the
   manifest and for `settings.new_file_format` is Q118.
+  *Revised by the owner, 2026-12-01 (D40):* the failures change
+  formatting, not meaning, so YAML is editable after all, under a weaker
+  guarantee that its own property test checks.
 - **Q9. Imported keys and server-side backup.**
   *Partly answered from source, 2026-11-28, untested:*
   `Client::import_room_keys` passes no backup version, so imported

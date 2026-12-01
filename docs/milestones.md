@@ -280,7 +280,9 @@ turns.
 - **The verified settings resolver**, its properties and its ledger
   entry.
 - **Settings files** in JSONC and TOML, with lossless editing and
-  validation. YAML is read-only: Q8 was answered no on 2026-12-01.
+  validation. YAML is editable too, keeping meaning and comments but not
+  always style ([D40](architecture.md#decision-records), 2026-12-01),
+  with its own round-trip property test.
 - **The settings editor.**
 
 **Closes:**

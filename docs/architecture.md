@@ -411,7 +411,7 @@ moves are computed on the tree's own integer geometry, not on pixels.
 gpui-component's dock widgets are not the source of truth
 ([ui-and-keyboard.md](ui-and-keyboard.md#the-layout-tree)).
 
-### D9. Settings: Rust types are the single source of truth; files are lossless (accepted)
+### D9. Settings: Rust types are the single source of truth; files are lossless (accepted; YAML clause superseded by D40 on 2026-12-01)
 
 Each setting group is a Rust struct with `#[derive(Setting)]`. It
 generates the schema, with doc comments as descriptions, and the
@@ -1348,3 +1348,34 @@ only when OAuth login is built.
 
 Reason: a namespace kyubi does not control could collide with another
 product's, and moving synced data to a new name later is costly.
+
+### D40. YAML is editable from the UI, keeping meaning and comments but not always style (accepted)
+
+The owner chose it on 2026-12-01 (Q118, after Q8). It supersedes D9's
+rule that a format failing the lossless round-trip becomes read-only.
+YAML files are edited from the UI, and the documentation says plainly
+that YAML edits do not preserve style as fully as JSONC and TOML edits
+do.
+
+What a YAML edit still guarantees, checked by its own property test in
+`just test`:
+
+- re-reading the file gives exactly the expected values, the old ones
+  plus the edit;
+- every byte outside the edited entry is unchanged, comments included.
+
+What it does not guarantee: that a replaced or new value uses the file's
+indentation unit and its flow or block style. Q8's spike showed that
+yaml-edit 0.3.6 writes block values with its own two-space indent and as
+block style. Kyubi writes the replacement value's text itself, matching
+the file's indentation and style where it can, and uses the library to
+find the entry. An edit through an anchor, an alias or a merge key is
+refused, as before. `yaml-edit` stays a dependency, and
+`settings.new_file_format` keeps `yaml`.
+
+JSONC and TOML keep D9's full guarantee.
+
+Reason: the owner judged that formatting differences inside the edited
+value matter less than being able to edit settings in the format they
+chose. The file's meaning and its comments, the parts that would hurt to
+lose, stay guaranteed.

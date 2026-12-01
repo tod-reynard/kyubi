@@ -2703,8 +2703,8 @@ the test boundary in
   ([Q58](open-questions.md#settled-by-a-test-or-prototype)).
 - **Keymap.** The conflict checker test over defaults and every module;
   a snapshot of the generated keymap schema; round trips of user keymap
-  edits in JSONC and TOML (YAML is read-only,
-  [Q8](open-questions.md#settled-by-a-test-or-prototype)); a test that
+  edits in JSONC and TOML, and in YAML under D40's weaker guarantee
+  ([Q8](open-questions.md#settled-by-a-test-or-prototype)); a test that
   the snapshot of component bindings survives a reload
   ([Q60](open-questions.md#settled-by-a-test-or-prototype)).
 - **Accessibility.** The in-process accessibility contract test renders
@@ -2735,7 +2735,7 @@ Questions this document depends on, all held in
 
 - [Q8](open-questions.md#settled-by-a-test-or-prototype): lossless YAML
   editing, for the keymap editor and named layouts in YAML. Answered
-  2026-12-01: no; YAML is read-only.
+  2026-12-01: not losslessly; YAML is editable under D40 anyway.
 - [Q11](open-questions.md#settled-by-a-test-or-prototype): screen
   readers and the virtualized timeline.
 - [Q12](open-questions.md#settled-by-a-test-or-prototype): whether a
