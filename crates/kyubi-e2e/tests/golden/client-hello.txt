@@ -1,0 +1,29 @@
+[direct]
+ja4: t13d1011h2_61a7ad8aa9b6_0d308c48d2a3
+legacy_version: 0303
+supported_versions: 0304,0303
+cipher_suites: 1302,1301,1303,c02c,c02b,cca9,c030,c02f,cca8,00ff
+compression: [00]
+extensions_sorted: 0000,0005,000a,000b,000d,0010,0017,0023,002b,002d,0033
+sni: sent
+supported_groups: 001d,0017,0018,11ec
+key_share_groups: 001d
+signature_algorithms: 0503,0403,0603,0807,0806,0805,0804,0601,0501,0401,0904,0905,0906
+alpn: h2,http/1.1
+ec_point_formats: [00]
+psk_modes: [01]
+
+[tor-external]
+ja4: t13d1011h2_61a7ad8aa9b6_0d308c48d2a3
+legacy_version: 0303
+supported_versions: 0304,0303
+cipher_suites: 1302,1301,1303,c02c,c02b,cca9,c030,c02f,cca8,00ff
+compression: [00]
+extensions_sorted: 0000,0005,000a,000b,000d,0010,0017,0023,002b,002d,0033
+sni: sent
+supported_groups: 001d,0017,0018,11ec
+key_share_groups: 001d
+signature_algorithms: 0503,0403,0603,0807,0806,0805,0804,0601,0501,0401,0904,0905,0906
+alpn: h2,http/1.1
+ec_point_formats: [00]
+psk_modes: [01]

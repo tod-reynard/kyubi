@@ -1853,12 +1853,13 @@ kyubi able and unable to change:
   platform verifier reports the provider's signature schemes on every
   OS, so the OS does not leak through `signature_algorithms`. That the
   WebPKI verifier, which `tls_certs_only` selects for Tor and proxy
-  accounts, reports the same list is inferred; the golden test below
-  checks it under each policy.
-- **Open:** whether the extension order is seeded per connection or per
-  client configuration. If per configuration, one account's
-  reconnections could be linked across Tor circuits
-  ([Q79](open-questions.md#settled-by-a-test-or-prototype)).
+  accounts, reports the same list was inferred and is now tested: the
+  `tor-external` client, on the bundled roots, sends the same
+  ClientHello as the `direct` client (2026-12-01, below).
+- **The extension order is drawn per connection** (tested, 2026-12-01,
+  [Q79](open-questions.md#settled-by-a-test-or-prototype)): rustls
+  0.23.46 draws a new seed for every handshake, so the order does not
+  link an account's reconnections across Tor circuits.
 
 **Test (decided by D23; details proposed).** A `kyubi-net` test captures
 the ClientHello and the request headers against a local server, under
@@ -1870,6 +1871,22 @@ fingerprint above, the header names `authorization`, `content-type`,
 compares `SDK_DEFAULT_USER_AGENT` with the literal in the pinned
 matrix-sdk source. `cargo tree -e features -i rustls` and `-i reqwest`
 assertions fail on unexpected features.
+
+*Built, 2026-12-01 (M4).* `crates/kyubi-e2e/tests/tls.rs` reads the
+first TLS record on a loopback listener and compares JA4 and the parsed
+lists with `tests/golden/client-hello.txt`, for a `direct` client
+connecting to `localhost` and a `tor-external` client reaching
+`tls.test` through the fake SOCKS recorder, both built by
+`kyubi_matrix::account::build_client`. Both gave JA4
+`t13d1011h2_61a7ad8aa9b6_0d308c48d2a3`, the research value: TLS 1.3 and
+1.2; ten cipher suites ending with the renegotiation SCSV `00ff`; eleven
+extensions; groups X25519, secp256r1, secp384r1, X25519MLKEM768; a key
+share for X25519 only, so `prefer-post-quantum` is off; ALPN `h2`,
+`http/1.1`; thirteen signature schemes. JA4 is computed in the test with
+`sha2`. The headers of a media upload are in
+`crates/kyubi-e2e/tests/golden/login-headers.txt` beside the GET and the
+login (testing-and-automation.md, layer 12). The Akamai HTTP/2
+fingerprint and the `cargo tree` feature assertions are not built.
 
 ### OAuth client metadata
 

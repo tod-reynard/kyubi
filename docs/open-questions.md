@@ -796,6 +796,17 @@ document in brackets at the end of an entry is the one that raised it.
   per configuration, a stable order could link an account's
   reconnections across Tor circuits.
   [research/privacy-fingerprinting.md]
+  *Answered by a test and the source, 2026-12-01 (M4):* per connection.
+  rustls 0.23.46 draws the seed with
+  `random_u16(config.provider.secure_random)` each time it starts a
+  handshake (`src/client/hs.rs` L127) and sorts the order-insensitive
+  extensions by a hash of that seed (`src/msgs/handshake.rs`,
+  `order_insensitive_extensions_in_random_order`). The test
+  `direct_client_hello_matches_the_golden_fingerprint` in
+  `crates/kyubi-e2e/tests/tls.rs` saw 9 distinct extension orders over 9
+  ClientHellos from three clients, three connections each, and asserts
+  that the order changes. The order does not link an account's
+  reconnections; JA4, which sorts extensions, stays the same.
 - **Q86.** Does `Window::render_to_image()` work on a live Windows
   window, including hidden, minimized, occluded and rescaled windows,
   and on macOS? [testing-and-automation.md]
