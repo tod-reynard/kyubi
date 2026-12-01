@@ -96,6 +96,9 @@ pub struct ClientSpec<'a> {
     /// The embedded `kyubi-tor` helper's SOCKS port, from its `listening`
     /// event, for `tor`. A `tor` account without it builds no client.
     pub tor_helper_port: Option<u16>,
+    /// The resolved `network.direct.ipv4_only` (D43): an input of the core's
+    /// egress decision, which then binds a `direct` client to IPv4 (EG-15).
+    pub ipv4_only: bool,
 }
 
 /// Why no client was built. Messages name the step, never the server.
@@ -182,9 +185,7 @@ fn admit(spec: &ClientSpec<'_>) -> Result<Admitted, BuildError> {
     let settings = EgressSettings {
         third_party_on: false,
         require_tor: REQUIRE_TOR_DEFAULT,
-        // `network.direct.ipv4_only` (D43) defaults to off. Reading it from
-        // the settings store belongs to the TODO.md item on D43's binding.
-        ipv4_only: false,
+        ipv4_only: spec.ipv4_only,
     };
     let permit = kyubi_core::egress::route(
         policy,

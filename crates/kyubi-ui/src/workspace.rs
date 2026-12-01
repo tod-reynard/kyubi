@@ -28,6 +28,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowContent, SendState};
 
 use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, composer, navigator};
 use crate::actions::{self, RegionArg};
+use crate::capture::{self, Capture};
 use crate::palette::Palette;
 use crate::settings::SettingsGlobal;
 use crate::settings_editor::{self, EditorState, Subject};
@@ -46,6 +47,11 @@ const RESIZE_STEP: u32 = 500;
 /// The first context key interned for a timeline or an account's settings
 /// editor; keys below it are the single-context views' ([`ViewKind::key`]).
 const FIRST_INTERNED_CONTEXT: u64 = 1000;
+
+/// Whether this process has shown the screen-capture notice (D42). Nothing
+/// keeps it between runs yet: the window state file of D32 does not exist.
+static CAPTURE_NOTICE_SHOWN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// How many of a timeline's newest rows a panel draws. Scrolling and
 /// back-pagination come with the `ListState` timeline (TODO.md).
@@ -162,8 +168,47 @@ impl Workspace {
             _subscriptions: vec![appearance],
         };
         this.apply_appearance(window, cx);
+        this.apply_capture(window, cx);
         this.sync_focus(window, cx);
         this
+    }
+
+    /// Applies `privacy.screen_capture.exclude` for the window's profile
+    /// (D42): the resolver decides the value, `capture::apply` carries it
+    /// out. A failed read keeps the window hidden, the safer of the two, and
+    /// says so; the first window hidden in this process shows the notice.
+    fn apply_capture(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+        let read = cx.try_global::<SettingsGlobal>().map(|settings| {
+            settings
+                .0
+                .stack(&kyubi_settings::store::Context::Window {
+                    profile: kyubi_core::settings::DEFAULT_PROFILE,
+                })
+                .and_then(|stack| stack.group::<kyubi_settings::groups::ScreenCapture>())
+        });
+        let exclude = match read {
+            Some(Ok(group)) => group.exclude,
+            Some(Err(_)) => {
+                self.status = Some(
+                    "The screen-capture setting could not be read; the window stays hidden from capture"
+                        .into(),
+                );
+                true
+            }
+            None => kyubi_settings::groups::ScreenCapture::default().exclude,
+        };
+        match capture::apply(window, exclude) {
+            Ok(Capture::Excluded) => {
+                if !CAPTURE_NOTICE_SHOWN.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    self.status = Some(capture::NOTICE.into());
+                }
+            }
+            Ok(Capture::Shown | Capture::Unsupported) => {}
+            Err(_) => {
+                self.status = Some("The window could not be hidden from screen capture".into());
+            }
+        }
+        cx.notify();
     }
 
     /// Asks the core which theme mode to use and applies it (AP-1). The
@@ -670,6 +715,7 @@ impl Workspace {
         let editing = state.editing;
         if wrote {
             self.refresh_markers(cx);
+            self.apply_capture(window, cx);
         }
         if !editing {
             self.sync_focus(window, cx);

@@ -44,8 +44,9 @@ pub mod leak_harness;
 mod socks;
 
 use std::fmt;
+use std::net::{IpAddr, Ipv4Addr};
 
-use kyubi_core::egress::{Destination, EgressPermit, OsFetch, Route, Slot};
+use kyubi_core::egress::{AddressFamily, Destination, EgressPermit, OsFetch, Route, Slot};
 use kyubi_core::network::{EnvFindings, Environment};
 
 pub use socks::{RandomError, SocksCredentials, SocksEndpoint, SocksSlots, TorAccess};
@@ -174,6 +175,11 @@ pub enum ClientError {
 ///   the credentials of that slot; `Tor(PerDestination)` is not wired;
 /// - `UserProxy`: [`ClientError::RouteNotWired`].
 ///
+/// The address family comes from `permit.facts().family` alone: an
+/// `Ipv4` permit, which the core issues only for `direct` with
+/// `network.direct.ipv4_only` on (EG-15, D43), binds every connection to
+/// the IPv4 wildcard, so the client connects over IPv4 or not at all.
+///
 /// Every client sends [`SDK_DEFAULT_USER_AGENT`], requires TLS 1.2 or later
 /// (as matrix-sdk's own client does), sends no `Referer`, and uses rustls,
 /// the only TLS backend the workspace enables. No client-wide timeout is
@@ -238,6 +244,15 @@ pub fn make_http_client(
     let builder = match verifier {
         Verifier::Platform => builder,
         Verifier::BundledRoots => builder.tls_certs_only(bundled_roots()?),
+    };
+    // EG-15, D43: an IPv4 permit binds every socket to the IPv4 wildcard.
+    // With only an IPv4 local address, hyper-util 0.1.21 keeps only IPv4
+    // destinations (`SocketAddrs::split_by_preference` in
+    // `client/legacy/connect/dns.rs`), so an IPv6-only host fails instead of
+    // leaving over IPv6.
+    let builder = match facts.family {
+        AddressFamily::Ipv4 => builder.local_address(IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
+        AddressFamily::Any => builder,
     };
     let inner = builder.build().map_err(ClientError::Build)?;
     Ok(HttpClient {

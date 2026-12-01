@@ -177,6 +177,7 @@ impl Kyubi {
             store_key: &key,
             socks: None,
             tor_helper_port: None,
+            ipv4_only: false,
         };
         let (client, session) = login_password(&spec, &user.localpart, &user.password)
             .await

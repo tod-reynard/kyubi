@@ -1587,9 +1587,10 @@ the pair.
 Recall (row 25) honours the capture-exclusion flag. Microsoft's
 *Manage Recall* page says that with `WDA_EXCLUDEFROMCAPTURE` "the window
 content won't show up in Recall or any other screenshot application"
-(checked in the research record). With the current default of
-`privacy.screen_capture.exclude = false`, kyubi's window appears in
-Recall snapshots ([Screen capture](#screen-capture)).
+(checked in the research record). With the default on Windows,
+`privacy.screen_capture.exclude = true` (D42), kyubi's window stays out
+of Recall snapshots ([Screen capture](#screen-capture)); a user who
+turns it off is in them.
 
 <a id="saved-files"></a>**Saved files and data directories (proposed).**
 The sender chooses an inbound file's name and extension, so "Save as"
@@ -1640,7 +1641,7 @@ kyubi does about it (**proposed** unless marked):
 | WebRTC ICE candidates: host candidates carry LAN and global IPv6 addresses, server-reflexive candidates the public address a STUN server saw | No calls on Tor accounts (decided by D6 and D16; mechanisms proposed). Any calls module uses relay-only ICE over TURN-TLS or TCP ([Calls](#calls)). libwebrtc, as LiveKit ships it, does no mDNS obfuscation of host candidates (`GetMdnsResponder()` returns null) |
 | UDP of any kind under a Tor policy | Refused by the egress decision (D16). `kyubi-socks` rejects `UDP ASSOCIATE`. A test fails if any UDP socket opens under a Tor policy |
 | DNS sent to the local resolver | kyubi's own names resolve at the proxy (`socks5h`, [DNS](#dns)). The OS's own lookups are outside kyubi |
-| IPv6 outside an IPv4-only VPN | Under `tor`, `tor-external` and `proxy`, kyubi connects only to the configured endpoint. A `direct` account follows the OS's routing, so its connections can leave over IPv6 from the real address, unless the opt-in IPv4-only setting is on: then the egress permit restricts `direct` clients to IPv4 ([D43](architecture.md#decision-records), from [Q104](open-questions.md#for-the-user)) |
+| IPv6 outside an IPv4-only VPN | Under `tor`, `tor-external` and `proxy`, kyubi connects only to the configured endpoint. A `direct` account follows the OS's routing, so its connections can leave over IPv6 from the real address, unless the opt-in IPv4-only setting is on: then the egress permit restricts `direct` clients to IPv4 ([D43](architecture.md#decision-records), from [Q104](open-questions.md#for-the-user)). Built (M4, 2026-12-01): an `Ipv4` permit (EG-15) makes `make_http_client` bind to `0.0.0.0`, and hyper-util then keeps only IPv4 destinations; `crates/kyubi-net/tests/family.rs` shows such a client refuses `[::1]` and reaches `localhost` over IPv4 only, while an unbound client reaches `[::1]`. The setting is read once at startup |
 | Split tunnelling and per-application VPN exclusions | Not preventable from inside kyubi. The documentation says that `direct` means whatever route the OS picks |
 | Fetches delegated to the OS: certificate revocation, the browser, `ShellExecute` of a link, notification images, webviews | Never delegated without a decision: local roots for Tor and proxy accounts (Q76), copy-only links on Tor accounts, no notification images, no webview |
 | OS connectivity checks, time sync, updates | Not preventable; out of scope |
@@ -2680,6 +2681,24 @@ for `Window`. That impl was read on Zed `main`, not in the pinned
 binding crate is `windows` ([D35](architecture.md#decision-records));
 the call stays in `kyubi-ui`, which holds the window.
 
+*Built on Windows, 2026-12-01 (M4).* `privacy.screen_capture.exclude` is
+registered with `max_scope = "profile"` and the default `cfg!(windows)`.
+The workspace resolves it for the window's profile (`Context::Window`,
+`default` until windows choose a profile) when the window opens and
+after every settings write, and `kyubi_ui::capture::apply` sets
+`WDA_EXCLUDEFROMCAPTURE` or `WDA_NONE`. A failed read keeps the window
+hidden and says so in the status line. The first window hidden in a
+process shows the notice in the status line: "This window is hidden from
+screenshots, screen sharing and Windows Recall. To show it, set
+privacy.screen_capture.exclude to false." Whether it was shown is kept
+for the process only, because the window state file of D32 does not
+exist yet, so the notice returns on every start (TODO.md). Evidence, on
+Windows 11: `GetWindowDisplayAffinity` on the running window returned
+`0x11`, and `kyubi-ctl screenshot` of the same window still wrote the
+full 1200 by 780 frame, notice included, because automation screenshots
+render GPUI's scene offscreen (D25). macOS (`NSWindow.sharingType`) is
+not built.
+
 ### Clipboard
 
 **Proposed.** Copying a recovery key, a security key or an exported-key
@@ -2765,7 +2784,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.at_rest.key_storage` | `keyring`, with automatic passphrase fallback | application | replace | D14 (details P) |
 | `privacy.logs.to_file` | `false`; when `true`, JSON Lines files under `<cache>/logs/` | application | replace | D22 (P) |
 | Fixed: log redaction | Always on. Every string value passes the verified redactor before a record is stored, so the former `privacy.logs.redact` switch is dropped; `kyubi logs` shows names and types, and values only by name with permission | n/a | n/a | D22 (P) |
-| `privacy.screen_capture.exclude` | `false`; `true` in the built-in "private" profile | profile | replace | P |
+| `privacy.screen_capture.exclude` | `true` on Windows, `false` elsewhere; `true` in the built-in "private" profile | profile | replace | D42 |
 | `privacy.clipboard.mark_messages` | `false`; secrets are always marked | room | replace\* | P |
 | `privacy.clipboard.secret_clear_secs` | `45` | application | replace | P |
 | `privacy.attachments.strip` | `true`: images re-encoded with orientation applied and colour converted to sRGB | room | replace\* | P |

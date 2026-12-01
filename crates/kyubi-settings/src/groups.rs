@@ -279,6 +279,28 @@ pub struct Attachments {
     pub unstrippable: Unstrippable,
 }
 
+/// # Screen capture
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "privacy.screen_capture", order = 630)]
+pub struct ScreenCapture {
+    /// Hide kyubi's windows from screenshots, screen recording, screen
+    /// sharing and Windows Recall. While it is on, the window is blank in
+    /// screen shares and screenshots you take on purpose too. Best effort:
+    /// Windows 10 version 2004 and later honour it; it has no effect on
+    /// current macOS or on Linux.
+    #[setting(max_scope = "profile", tags = ["privacy"], keywords = ["recall", "screenshot", "screen share"])]
+    pub exclude: bool,
+}
+
+impl Default for ScreenCapture {
+    /// On by default on Windows, off elsewhere (D42).
+    fn default() -> Self {
+        Self {
+            exclude: cfg!(windows),
+        }
+    }
+}
+
 /// # Key sharing
 /// Copying room keys between your own accounts on this machine. Never over
 /// Matrix.
@@ -299,6 +321,18 @@ pub struct Network {
     /// start while this is on.
     #[setting(max_scope = "application", merge = "tighten-only", safe = true, tags = ["network", "security", "privacy"], keywords = ["tor", "anonymity"])]
     pub require_tor: bool,
+}
+
+/// # Direct connections
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "network.direct", order = 805)]
+pub struct NetworkDirect {
+    /// Connect "Direct" accounts over IPv4 only. Turn this on if your VPN
+    /// tunnels only IPv4: otherwise a direct account can leave over IPv6
+    /// from your real address, outside the VPN. Tor and proxy accounts only
+    /// ever connect to their own endpoint and are unaffected.
+    #[setting(max_scope = "application", tags = ["network", "privacy"], keywords = ["vpn", "ipv6", "ipv4"])]
+    pub ipv4_only: bool,
 }
 
 /// # Tor
