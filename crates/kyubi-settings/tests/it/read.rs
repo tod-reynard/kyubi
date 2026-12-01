@@ -34,6 +34,17 @@ fn table(meta: &SettingMeta, slot: Slot) -> SlotPermit {
 }
 
 fn read_jsonc(text: &str, kind: FileKind) -> kyubi_settings::read::ReadFile {
+    let root = kyubi_settings::jsonc::parse(text).expect("parses");
+    read_root(&root, text, kind)
+}
+
+/// The whole reading pipeline over a parsed file, with the scope schema
+/// generated from the test table.
+fn read_root(
+    root: &kyubi_settings::tree::Node,
+    text: &str,
+    kind: FileKind,
+) -> kyubi_settings::read::ReadFile {
     let registry = registry();
     let file = match kind {
         FileKind::Application => SchemaFile::Application,
@@ -43,13 +54,12 @@ fn read_jsonc(text: &str, kind: FileKind) -> kyubi_settings::read::ReadFile {
     };
     let schema = scope_schema(&registry, file, &table).expect("schema");
     let validator = jsonschema::validator_for(&schema).expect("compiles");
-    let root = kyubi_settings::jsonc::parse(text).expect("parses");
     let cx = ReadContext {
         registry: &registry,
         permits: &table,
         validator: &validator,
     };
-    read(&root, text, kind, &cx)
+    read(root, text, kind, &cx)
 }
 
 fn codes(read: &kyubi_settings::read::ReadFile) -> Vec<&'static str> {
@@ -257,4 +267,31 @@ fn new_files_reference_their_schema_relative_to_themselves() {
         edited.starts_with("#:schema ../../schemas/account.schema.json\n"),
         "{edited}"
     );
+}
+
+#[test]
+fn toml_and_yaml_files_go_through_the_same_pipeline_with_positions() {
+    let toml = "[accounts]\nmarker_tag = 3\n\n[rooms.\"!r:example.org\"]\naccounts.marker_color = \"teal\"\n";
+    let root = kyubi_settings::toml::parse(toml).expect("parses");
+    let read = read_root(&root, toml, FileKind::Account);
+    let mut found: Vec<(&str, usize, usize)> = read
+        .diagnostics
+        .iter()
+        .map(|d| (d.code, d.start.line, d.start.column))
+        .collect();
+    found.sort_unstable();
+    // `marker_tag = 3` is not a string; the marker colour may not be set in a
+    // room. A dotted key is reported at its last segment.
+    assert_eq!(found, [("max-scope", 5, 10), ("type", 2, 14)]);
+
+    let yaml = "accounts:\n  marker_tag: 3\nrooms:\n  \"!r:example.org\":\n    accounts.marker_color: teal\n";
+    let parsed = kyubi_settings::yaml::parse(yaml).expect("parses");
+    let read = read_root(&parsed.root, yaml, FileKind::Account);
+    let mut found: Vec<(&str, usize, usize)> = read
+        .diagnostics
+        .iter()
+        .map(|d| (d.code, d.start.line, d.start.column))
+        .collect();
+    found.sort_unstable();
+    assert_eq!(found, [("max-scope", 5, 5), ("type", 2, 15)]);
 }

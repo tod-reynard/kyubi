@@ -291,7 +291,12 @@ pub fn edit(
                 .then(|| doc.trailing().as_str().map(str::to_owned))
                 .flatten()
                 .filter(|t| !t.is_empty());
-            if let Some(text) = &leading {
+            if let Some(mut text) = leading {
+                // The entry starts on a line of its own.
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                let text = &text;
                 doc.set_trailing("");
                 if !set_leading(&mut item, text) {
                     doc.as_table_mut().insert(first, item);

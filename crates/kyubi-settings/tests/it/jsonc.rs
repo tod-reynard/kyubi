@@ -283,3 +283,18 @@ fn a_flat_key_into_a_map_setting_is_an_error_and_map_keys_stay_literal() {
     );
     assert!(read.diagnostics.iter().any(|d| d.code == "unknown-key"));
 }
+
+#[test]
+fn a_first_key_in_an_empty_or_comment_only_file() {
+    let edit = set(Section::top(), "accounts.marker_tag", json!("W"));
+    for (text, expected) in [
+        ("", "{\n  \"accounts.marker_tag\": \"W\"\n}\n"),
+        ("// x", "// x\n{\n  \"accounts.marker_tag\": \"W\"\n}\n"),
+        (
+            "// x\n{ // y\n}",
+            "// x\n{ // y\n  \"accounts.marker_tag\": \"W\"\n}",
+        ),
+    ] {
+        assert_eq!(apply(text, &edit).expect("edits"), expected, "{text:?}");
+    }
+}
