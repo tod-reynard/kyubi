@@ -384,6 +384,20 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       and the GUI's and actors' use of the store. Done when a file
       edited outside kyubi re-resolves its contexts.
 
+- [ ] `kyubi config check` in the binary (M3). The report exists:
+      `kyubi_settings::check::report` collects the store's diagnostics,
+      `--scope` filters them, and `Report::{text, json, has_errors}`
+      print them (`crates/kyubi-settings/tests/check.rs`). Left: the
+      `config check [--format json] [--scope <scope>]` subcommand in
+      `crates/kyubi/src/main.rs`, which loads the store from the
+      configuration directory `kyubi_core::dirs::choose_root` picks,
+      without the GUI, accounts or network; miette rendering; and the
+      sibling subcommands `config schema`, `config defaults` and
+      `config path`
+      ([configuration.md](docs/configuration.md#where-diagnostics-appear)).
+      Done when `kyubi config check` exits non-zero on a file with an
+      error and prints its position.
+
 - [ ] Settings registry and schemas: the parts left after the first
       registry (M3, 2026-12-01). Shipped: `#[derive(Setting)]` and
       `#[derive(SafeOrder)]` in `kyubi-settings-macros`, the inventory
