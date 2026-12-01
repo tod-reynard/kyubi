@@ -1253,13 +1253,18 @@ reveal a username.
 
 | Format | Reference | Source |
 |---|---|---|
-| JSONC | top-level `"$schema": "./schemas/application.schema.json"` (the reader ignores the key) | JSON Schema convention; whether editors resolve a relative path from the file's location is [Q46](open-questions.md#settled-by-a-test-or-prototype) |
+| JSONC | top-level `"$schema": "./schemas/application.schema.json"` (the reader ignores the key) | JSON Schema convention; VS Code's JSON language server resolves a relative path from the file's own directory ([Q46](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-01); other editors depend on their host |
 | YAML | first-line modeline `# yaml-language-server: $schema=./schemas/application.schema.json` | [yaml-language-server README](https://github.com/redhat-developer/yaml-language-server#using-a-modeline): relative paths resolve from the file's location |
 | TOML | header directive `#:schema ./schemas/application.schema.json` | [Taplo directives](https://github.com/tamasfe/taplo/blob/master/site/site/configuration/directives.md): relative paths resolve from the document |
 
 kyubi adds the reference when it creates a file. It never adds one to an
 existing file unless the user runs "add schema reference" in the
-settings text view.
+settings text view. The path is relative to the scope file:
+`./schemas/application.schema.json` and `./schemas/policy.schema.json`
+at the top of `<config>`, `../../schemas/profile.schema.json` and
+`../../schemas/account.schema.json` two directories down
+(`kyubi_settings::schema::new_file`, M3, 2026-12-01). In TOML the
+`#:schema` line stays the first line when the first key is added.
 
 ## Files and formats
 
@@ -2076,7 +2081,8 @@ Settled by a test:
   device name an OAuth authorization server derived can be cleared,
   which `privacy.device_name` with no value relies on.
 - [Q46](open-questions.md#settled-by-a-test-or-prototype): whether
-  editors resolve a relative `"$schema"` path in a JSONC file.
+  editors resolve a relative `"$schema"` path in a JSONC file. Answered
+  2026-12-01: VS Code does, from the file's own directory.
 - [Q107](open-questions.md#settled-by-a-test-or-prototype): whether
   ffmpeg's whitelists stop all network access, which decides whether
   `privacy.attachments.ffmpeg_path` may apply to `tor` and

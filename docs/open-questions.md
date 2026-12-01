@@ -495,7 +495,19 @@ document in brackets at the end of an entry is the one that raised it.
   service in particular) resolve a relative `"$schema"` path in a JSONC
   file from the file's own location? Kyubi writes relative paths so no
   file carries an absolute path containing a username.
-  [configuration.md]
+  [configuration.md] *Answered by a test, 2026-12-01:* yes, in VS Code.
+  The `vscode-json-languageservice` library resolves a relative
+  `$schema` against the document's URI only through a `workspaceContext`
+  its host supplies, and VS Code's JSON server supplies one that
+  resolves from the document's directory. With that function,
+  `./schemas/x`, a bare `schemas/x` and `../../schemas/x` all loaded the
+  schema and applied it; without a context the path did not resolve.
+  Tested with the library's npm `latest` (6.0.0-next.3) under Node on
+  synthetic `file:` URIs, not in the editor; other editors depend on
+  their host and were not checked
+  ([research/json-schema-relative-paths.md](research/json-schema-relative-paths.md)).
+  kyubi writes `./schemas/...` in `<config>` and `../../schemas/...` in
+  profile and account directories (`kyubi_settings::schema::new_file`).
 - **Q47. Reopening a timeline after a gate change.** When a gate change
   alters a timeline's composed event filter, what does reopening it cost
   (re-pagination, event-cache reads), and can the scroll position be

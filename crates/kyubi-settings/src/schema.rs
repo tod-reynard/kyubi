@@ -42,6 +42,43 @@ impl SchemaFile {
     }
 }
 
+/// The format of a scope file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileFormat {
+    /// `.jsonc`.
+    Jsonc,
+    /// `.toml`.
+    Toml,
+    /// `.yaml` or `.yml`; read-only in the UI (Q8).
+    Yaml,
+}
+
+impl SchemaFile {
+    /// The path of the schema relative to the scope file that uses it, so no
+    /// file carries an absolute path that could reveal a username. VS Code's
+    /// JSON language server resolves it from the file's own directory (Q46).
+    pub fn reference(self) -> &'static str {
+        match self {
+            Self::Application => "./schemas/application.schema.json",
+            Self::Policy => "./schemas/policy.schema.json",
+            Self::Profile => "../../schemas/profile.schema.json",
+            Self::Account => "../../schemas/account.schema.json",
+        }
+    }
+}
+
+/// The text of a scope file kyubi creates: empty but for the reference to
+/// its schema, in the form each format's editors read
+/// ([configuration.md, How each format references its schema](../../../docs/configuration.md#how-each-format-references-its-schema)).
+pub fn new_file(file: SchemaFile, format: FileFormat) -> String {
+    let path = file.reference();
+    match format {
+        FileFormat::Jsonc => format!("{{\n  \"$schema\": \"{path}\"\n}}\n"),
+        FileFormat::Toml => format!("#:schema {path}\n"),
+        FileFormat::Yaml => format!("# yaml-language-server: $schema={path}\n"),
+    }
+}
+
 /// One kind of file section: the scope its values feed and whether it is a
 /// condition block. It is what the core's `permits` reads from a layer key
 /// when the layer comes from a file.

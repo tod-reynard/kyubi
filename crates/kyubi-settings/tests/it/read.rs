@@ -208,3 +208,53 @@ fn diagnostics_have_lines_and_character_columns() {
     // Column 31 in characters; in bytes it would be 33, after the three bytes of 狐.
     assert_eq!((d.start.line, d.start.column), (2, 31));
 }
+
+#[test]
+fn new_files_reference_their_schema_relative_to_themselves() {
+    use kyubi_settings::edit::{EditOp, SettingEdit};
+    use kyubi_settings::schema::{FileFormat, new_file};
+
+    assert_eq!(
+        new_file(SchemaFile::Application, FileFormat::Jsonc),
+        "{\n  \"$schema\": \"./schemas/application.schema.json\"\n}\n"
+    );
+    assert_eq!(
+        new_file(SchemaFile::Profile, FileFormat::Toml),
+        "#:schema ../../schemas/profile.schema.json\n"
+    );
+    assert_eq!(
+        new_file(SchemaFile::Account, FileFormat::Yaml),
+        "# yaml-language-server: $schema=../../schemas/account.schema.json\n"
+    );
+    assert_eq!(
+        new_file(SchemaFile::Policy, FileFormat::Jsonc)
+            .matches("./schemas/policy.schema.json")
+            .count(),
+        1
+    );
+
+    // A new file reads clean, and the first edit keeps the reference.
+    let edit = SettingEdit {
+        section: Section::top(),
+        key: "accounts.marker_tag",
+        op: EditOp::Set(json!("W")),
+    };
+    let jsonc = new_file(SchemaFile::Account, FileFormat::Jsonc);
+    let fresh = read_jsonc(&jsonc, FileKind::Account);
+    assert!(fresh.diagnostics.is_empty(), "{:?}", fresh.diagnostics);
+    let edited =
+        kyubi_settings::jsonc::edit(&jsonc, FileKind::Account, &registry(), &edit).expect("edits");
+    assert!(
+        edited.contains("\"$schema\": \"../../schemas/account.schema.json\""),
+        "{edited}"
+    );
+    let read = read_jsonc(&edited, FileKind::Account);
+    assert!(read.diagnostics.is_empty(), "{:?}", read.diagnostics);
+    let toml = new_file(SchemaFile::Account, FileFormat::Toml);
+    let edited =
+        kyubi_settings::toml::edit(&toml, FileKind::Account, &registry(), &edit).expect("edits");
+    assert!(
+        edited.starts_with("#:schema ../../schemas/account.schema.json\n"),
+        "{edited}"
+    );
+}

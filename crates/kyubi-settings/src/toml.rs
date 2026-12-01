@@ -282,15 +282,57 @@ pub fn edit(
             } else {
                 0
             };
-            let item = build(&keys, 0, headers, &value, in_inline)?;
-            let table = table_at(doc.as_table_mut(), &container)?;
+            let mut item = build(&keys, 0, headers, &value, in_inline)?;
             let first = keys.first().ok_or(EditError::Ambiguous)?;
+            // A file of comments only, such as a new file's `#:schema` line,
+            // holds them as the document's trailing text, which toml_edit
+            // prints after every table. They lead the first entry instead.
+            let leading = (doc.as_table().is_empty())
+                .then(|| doc.trailing().as_str().map(str::to_owned))
+                .flatten()
+                .filter(|t| !t.is_empty());
+            if let Some(text) = &leading {
+                doc.set_trailing("");
+                if !set_leading(&mut item, text) {
+                    doc.as_table_mut().insert(first, item);
+                    let mut key = doc
+                        .as_table_mut()
+                        .key_mut(first)
+                        .ok_or(EditError::Library)?;
+                    key.leaf_decor_mut().set_prefix(text.as_str());
+                    return Ok(finish(&doc, crlf, bom));
+                }
+            }
+            let table = table_at(doc.as_table_mut(), &container)?;
             table.insert(first, item);
         }
     }
+    Ok(finish(&doc, crlf, bom))
+}
+
+/// Puts `text` before the first header a new item writes; `false` if it
+/// writes no header, so the text must go before its key instead.
+fn set_leading(item: &mut Item, text: &str) -> bool {
+    let Item::Table(table) = item else {
+        return false;
+    };
+    if table.is_dotted() {
+        return false;
+    }
+    if !table.is_implicit() {
+        table.decor_mut().set_prefix(text);
+        return true;
+    }
+    table
+        .iter_mut()
+        .next()
+        .is_some_and(|(_, child)| set_leading(child, text))
+}
+
+fn finish(doc: &DocumentMut, crlf: bool, bom: &str) -> String {
     let out = doc.to_string();
     let out = if crlf { out.replace('\n', "\r\n") } else { out };
-    Ok(format!("{bom}{out}"))
+    format!("{bom}{out}")
 }
 
 fn container_is_inline(root: &mut dyn TableLike, path: &[usize]) -> Result<bool, EditError> {
