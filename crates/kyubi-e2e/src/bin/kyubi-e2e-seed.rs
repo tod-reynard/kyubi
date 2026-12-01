@@ -118,12 +118,13 @@ fn seed(
 
 /// The roles of the default scenario, in registration order: tuwunel makes
 /// the first user registered a server admin, so a peer goes first and
-/// `kyubi-a`, the account kyubi's own actor logs in to, stays an ordinary
-/// user. The peers are scripted users.
-const ROLES: [&str; 3] = ["peer-a", "peer-b", "kyubi-a"];
+/// `kyubi-a` and `kyubi-b`, the accounts kyubi logs in to, stay ordinary
+/// users. The peers are scripted users.
+const ROLES: [&str; 4] = ["peer-a", "peer-b", "kyubi-a", "kyubi-b"];
 
-/// The default scenario: three users and one unencrypted room, `general`,
-/// that all three have joined. Every seeding session logs out afterwards,
+/// The default scenario: four users and one unencrypted room, `general`,
+/// that all four have joined, so two kyubi accounts share a room with the
+/// scripted peers. Every seeding session logs out afterwards,
 /// so no user is left with a device.
 async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Result<Fixture> {
     let mut users = BTreeMap::new();
@@ -157,12 +158,12 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
             .with_context(|| format!("no {role} user was registered"))
     };
 
-    let invite = [user_id("peer-b")?, user_id("kyubi-a")?];
+    let invite = [user_id("peer-b")?, user_id("kyubi-a")?, user_id("kyubi-b")?];
     let general = get("peer-a")?
         .create_room("general", &invite)
         .await
         .context("could not create the general room")?;
-    for role in ["peer-b", "kyubi-a"] {
+    for role in ["peer-b", "kyubi-a", "kyubi-b"] {
         get(role)?
             .join(&general)
             .await

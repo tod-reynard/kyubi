@@ -128,6 +128,7 @@ user typed lives on the homeserver and is read from it.
 | `network.*` | The account's network policy (`network.policy`: `tor`, `tor-external`, `proxy` or `direct`, [D6][dr]) and its fields `network.tor.external_socks` (for `tor-external`) and `network.proxy.url` (for `proxy`). A `proxy` account always uses the URL the user entered. kyubi never takes a proxy from the OS or the environment ([D20][dr]): there is no field or setting for a system proxy, and `kyubi-net` gives every client either one explicit `Proxy::all` or `no_proxy()` ([privacy-and-security.md](privacy-and-security.md#network-policies)). These are registry fields, not settings. | decided (spine, [D6][dr], [D20][dr]); the field names are provisional |
 | `order` | Position in account lists and filters. | proposed; in the spine's layout |
 | `enabled` | `false` pauses the account: its actor is not started and nothing is sent. | proposed; in the spine's layout |
+| `profile` | The profile the account belongs to ([D37](architecture.md#decision-records)); `default` until profiles can be chosen. | decided (D37) |
 
 The user ID, device ID and tokens are not in the registry. They live in
 the serialized session in the OS keyring, under the `acct-id`, or in
@@ -139,13 +140,28 @@ account ([States](#states)).
 *Built, 2026-11-30 (M2):* `kyubi_matrix::storage::Registry`, sealed as
 [privacy-and-security.md](privacy-and-security.md#kyubis-state-files)
 describes. The document is JSON:
-`{"version": 1, "accounts": [{"acct", "label", "homeserver", "network": {"policy": ...}, "order", "enabled"}]}`.
+`{"version": 1, "accounts": [{"acct", "label", "homeserver", "network": {"policy": ...}, "order", "enabled", "profile"}]}`.
 `network` holds the policy as `direct`, `proxy` with `url`, `tor`, or
 `tor-external` with `external_socks`. `AcctId` (in
 `kyubi_matrix::storage`) displays as `acct-` and a hyphenated v4 UUID.
 The module reads and writes the registry and decides nothing: allocating
 labels and order, and what to do with an unreadable file, are left to
 the caller.
+
+*Written, 2026-12-01 (M3):* `kyubi_matrix::storage::AccountBook` opens
+the state key and the registry at startup as the core's
+`state_key_action` answers (ST-8). A registry whose key is gone is
+renamed to `accounts.enc.set-aside-<n>` untouched and a fresh one is
+started; a registry that does not open under its own key stops startup
+instead of being replaced. Every password login records its account once
+the session is stored, labelled "Account N" with N from
+`next_account_label` (ST-6), ordered by `next_order` (ST-7), and in the
+profile of the window it was added from (D37). One lock serializes the
+writes. `profile` was added without a version bump: a registry written
+before it reads every account into `default`. `kyubi` passes the
+registry's homeservers to the automation gate as the root's stored
+accounts (AG-1). Accounts are not restored at startup yet
+([Restoring at startup](#restoring-at-startup)).
 
 ### What each account owns
 

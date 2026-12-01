@@ -1215,10 +1215,11 @@ fixture as above, with three differences from the plan:
 
 - **The scenario is in code.** The only scenario so far, `default`, is
   written in the seeder rather than in `e2e/scenarios/default.toml`. It
-  has the users `peer-a`, `peer-b` and `kyubi-a` and one unencrypted
-  room, `general`, that all three have joined. The users are registered
+  has the users `peer-a`, `peer-b`, `kyubi-a` and `kyubi-b` (since M3,
+  2026-12-01, so two kyubi accounts share a room) and one unencrypted
+  room, `general`, that all four have joined. The users are registered
   in that order, because tuwunel makes the first user a server admin and
-  kyubi's account should be an ordinary user.
+  kyubi's accounts should be ordinary users.
 - **No fixture user has a device.** Every seeding session logs out
   afterwards.
 - **The fixture carries the registration token,** so tests can register

@@ -9,8 +9,9 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use kyubi_matrix::storage::{
-    AcctId, FileStore, NetworkPolicy, Registry, RegistryEntry, RegistryError, SecretName,
-    SecretStore, SessionPlace, StateKey, StoreError, StoreKey, StoredSession, session,
+    AccountBook, AcctId, BookError, DEFAULT_PROFILE, FileStore, NetworkPolicy, Registry,
+    RegistryEntry, RegistryError, SecretName, SecretStore, SessionPlace, StateKey, StoreError,
+    StoreKey, StoredSession, session,
 };
 use matrix_sdk::SessionMeta;
 use matrix_sdk::authentication::SessionTokens;
@@ -133,6 +134,7 @@ fn the_registry_round_trips_sealed_and_never_in_plain_text() {
             },
             order: 0,
             enabled: true,
+            profile: "default".to_owned(),
         }],
     };
     registry.save(&dir, &key).unwrap();
@@ -206,4 +208,93 @@ fn stored_sessions_carry_a_kind_tag_and_hide_tokens_from_debug() {
         format!("{:?}", session_with_token(16)),
         "StoredSession::Matrix(..)"
     );
+}
+
+/// The book a first start opens creates the state key; accounts added to
+/// it get the core's labels and orders, in the window's profile, and are
+/// in the sealed file when `add` returns (ST-6, ST-7, ST-8).
+#[test]
+fn the_account_book_labels_orders_and_seals_new_accounts() {
+    let dir = scratch("book");
+    let store = FileStore::new(&dir.join("credentials")).unwrap();
+    let book = AccountBook::open(&store, &dir).unwrap();
+    assert!(book.set_aside().is_none());
+    assert!(StateKey::read(&store).unwrap().is_some());
+    let (a, b) = (AcctId::new_random(), AcctId::new_random());
+    let first = book
+        .add(
+            a,
+            "http://127.0.0.1:1",
+            NetworkPolicy::Direct,
+            DEFAULT_PROFILE,
+        )
+        .unwrap();
+    let second = book
+        .add(
+            b,
+            "http://127.0.0.1:1",
+            NetworkPolicy::Direct,
+            DEFAULT_PROFILE,
+        )
+        .unwrap();
+    assert_eq!((first.label.as_str(), first.order), ("Account 1", 0));
+    assert_eq!((second.label.as_str(), second.order), ("Account 2", 1));
+
+    // Reopened with the same key, the registry holds both, in their profile.
+    let reopened = AccountBook::open(&store, &dir).unwrap();
+    let registry = reopened.registry().unwrap();
+    assert_eq!(registry.accounts.len(), 2);
+    assert!(registry.accounts.iter().all(|e| e.profile == "default"));
+    assert_eq!(registry.accounts[0].acct, a);
+
+    // A third account takes the next free number and order.
+    let third = reopened
+        .add(
+            AcctId::new_random(),
+            "http://127.0.0.1:1",
+            NetworkPolicy::Direct,
+            "default",
+        )
+        .unwrap();
+    assert_eq!((third.label.as_str(), third.order), ("Account 3", 2));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Without its state key, an existing registry is set aside untouched and
+/// a fresh one started, never silently dropped (ST-8). A registry that is
+/// there with its key but does not open is an error, never replaced.
+#[test]
+fn a_registry_without_its_key_is_set_aside_and_a_broken_one_is_refused() {
+    let dir = scratch("book-aside");
+    let store = FileStore::new(&dir.join("credentials")).unwrap();
+    let book = AccountBook::open(&store, &dir).unwrap();
+    book.add(
+        AcctId::new_random(),
+        "http://127.0.0.1:1",
+        NetworkPolicy::Direct,
+        "default",
+    )
+    .unwrap();
+    let sealed = std::fs::read(dir.join("accounts.enc")).unwrap();
+
+    let other = FileStore::new(&dir.join("other-credentials")).unwrap();
+    let fresh = AccountBook::open(&other, &dir).unwrap();
+    let aside = fresh.set_aside().expect("the old registry is set aside");
+    assert_eq!(std::fs::read(aside).unwrap(), sealed);
+    assert_eq!(fresh.registry().unwrap().accounts, Vec::new());
+
+    // The original key now meets a registry sealed under the other key.
+    fresh
+        .add(
+            AcctId::new_random(),
+            "http://127.0.0.1:1",
+            NetworkPolicy::Direct,
+            "default",
+        )
+        .unwrap();
+    assert!(matches!(
+        AccountBook::open(&store, &dir),
+        Err(BookError::Registry(RegistryError::Unreadable))
+    ));
+    std::fs::remove_dir_all(dir).unwrap();
 }

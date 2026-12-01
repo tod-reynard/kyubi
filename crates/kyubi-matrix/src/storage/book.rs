@@ -1,0 +1,202 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The account book: the installation's state key and the sealed account
+//! registry, opened once at startup and written whenever an account is
+//! added (D32;
+//! [accounts-and-crypto.md](../../../docs/accounts-and-crypto.md#the-account-registry-and-acct-ids)).
+//!
+//! What to do about the state key at startup is the core's
+//! `state_key_action` (ST-8); a new account's label number and order are
+//! the core's `next_account_label` (ST-6) and `next_order` (ST-7). This
+//! module reads the facts, asks, and carries out the answers. Writes are
+//! serialized by one lock, held from reading the registry in memory to
+//! the atomic rename of the sealed file, so two logins that finish at
+//! once never lose an entry.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use kyubi_core::storage::StateKeyAction;
+
+use super::keys::StateKey;
+use super::registry::{NetworkPolicy, REGISTRY_FILE, Registry, RegistryEntry, RegistryError};
+use super::secrets::{AcctId, SecretStore, StoreError};
+
+/// The prefix of a default label; the number after it is the core's.
+const LABEL_PREFIX: &str = "Account ";
+
+/// Opening the book or adding an account to it failed. Messages name the
+/// step, never an account.
+#[derive(Debug, thiserror::Error)]
+pub enum BookError {
+    /// The secret store could not be read or written.
+    #[error("the state key could not be read or stored")]
+    Key(#[source] StoreError),
+    /// The registry could not be read, sealed or written.
+    #[error("the account registry could not be read or written")]
+    Registry(#[source] RegistryError),
+    /// A registry that only a lost key opened could not be set aside.
+    #[error("the unreadable account registry could not be set aside")]
+    SetAside(#[source] std::io::Error),
+    /// Every label number or every order is taken (ST-6, ST-7).
+    #[error("no label number or order is left for a new account")]
+    Exhausted,
+    /// The lock was poisoned by a panic in another writer.
+    #[error("the account registry lock was poisoned")]
+    Poisoned,
+}
+
+/// What an added account was given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Added {
+    /// The default label, "Account N".
+    pub label: String,
+    /// Its position in account lists.
+    pub order: u32,
+}
+
+/// The state key and the registry of one data directory.
+pub struct AccountBook {
+    data: PathBuf,
+    key: StateKey,
+    registry: Mutex<Registry>,
+    set_aside: Option<PathBuf>,
+}
+
+impl std::fmt::Debug for AccountBook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AccountBook")
+            .field("set_aside", &self.set_aside.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl AccountBook {
+    /// Opens the book of `data`: asks the core what to do about the state
+    /// key, given whether the store holds one and whether a registry file
+    /// exists, and does it. A registry that only a lost key opened is
+    /// renamed aside untouched (`accounts.enc.set-aside-<n>`) and a fresh
+    /// one started; [`Self::set_aside`] then names it, so the caller can
+    /// tell the user.
+    ///
+    /// # Errors
+    ///
+    /// When the store or the file system fails, or when the registry is
+    /// there with its key but does not open, which this module never
+    /// replaces.
+    pub fn open(store: &dyn SecretStore, data: &Path) -> Result<Self, BookError> {
+        let key = StateKey::read(store).map_err(BookError::Key)?;
+        let file = data.join(REGISTRY_FILE);
+        let exists = file.exists();
+        let (key, registry, set_aside) =
+            match kyubi_core::storage::state_key_action(key.is_some(), exists) {
+                StateKeyAction::UseExisting => {
+                    let key = key.ok_or(BookError::Key(StoreError::BadName))?;
+                    let registry = Registry::load(data, &key)
+                        .map_err(BookError::Registry)?
+                        .unwrap_or_default();
+                    (key, registry, None)
+                }
+                StateKeyAction::CreateFresh => (
+                    StateKey::create(store).map_err(BookError::Key)?,
+                    Registry::default(),
+                    None,
+                ),
+                StateKeyAction::SetAsideRegistry => {
+                    let aside = free_aside_name(data);
+                    std::fs::rename(&file, &aside).map_err(BookError::SetAside)?;
+                    (
+                        StateKey::create(store).map_err(BookError::Key)?,
+                        Registry::default(),
+                        Some(aside),
+                    )
+                }
+            };
+        Ok(Self {
+            data: data.to_owned(),
+            key,
+            registry: Mutex::new(registry),
+            set_aside,
+        })
+    }
+
+    /// The file an unreadable registry was moved to at opening, if one was.
+    #[must_use]
+    pub fn set_aside(&self) -> Option<&Path> {
+        self.set_aside.as_deref()
+    }
+
+    /// A copy of the registry as it stands.
+    ///
+    /// # Errors
+    ///
+    /// [`BookError::Poisoned`] when a writer panicked.
+    pub fn registry(&self) -> Result<Registry, BookError> {
+        Ok(self
+            .registry
+            .lock()
+            .map_err(|_poison| BookError::Poisoned)?
+            .clone())
+    }
+
+    /// Records a new account in `profile`, enabled, with the label number
+    /// and order the core gives, and writes the sealed registry before
+    /// returning. Blocking: call it from `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// [`BookError::Exhausted`] when the core has no number or order left;
+    /// otherwise when the registry cannot be written, in which case the
+    /// entry is not kept in memory either.
+    pub fn add(
+        &self,
+        acct: AcctId,
+        homeserver: &str,
+        network: NetworkPolicy,
+        profile: &str,
+    ) -> Result<Added, BookError> {
+        let mut registry = self
+            .registry
+            .lock()
+            .map_err(|_poison| BookError::Poisoned)?;
+        let used: Vec<u32> = registry
+            .accounts
+            .iter()
+            .filter_map(|e| e.label.strip_prefix(LABEL_PREFIX)?.parse().ok())
+            .collect();
+        let orders: Vec<u32> = registry.accounts.iter().map(|e| e.order).collect();
+        let number = kyubi_core::storage::next_account_label(&used);
+        let order = kyubi_core::storage::next_order(&orders).ok_or(BookError::Exhausted)?;
+        if number == 0 {
+            return Err(BookError::Exhausted);
+        }
+        let label = format!("{LABEL_PREFIX}{number}");
+        let mut next = registry.clone();
+        next.accounts.push(RegistryEntry {
+            acct,
+            label: label.clone(),
+            homeserver: homeserver.to_owned(),
+            network,
+            order,
+            enabled: true,
+            profile: profile.to_owned(),
+        });
+        next.save(&self.data, &self.key)
+            .map_err(BookError::Registry)?;
+        *registry = next;
+        Ok(Added { label, order })
+    }
+}
+
+/// `accounts.enc.set-aside-<n>` for the least `n` from 1 not yet used.
+fn free_aside_name(data: &Path) -> PathBuf {
+    let mut n: u32 = 1;
+    loop {
+        let candidate = data.join(format!("{REGISTRY_FILE}.set-aside-{n}"));
+        if !candidate.exists() || n == u32::MAX {
+            return candidate;
+        }
+        n += 1;
+    }
+}

@@ -12,6 +12,8 @@
 //!   installation's state key;
 //! - [`sealed`]: the XChaCha20-Poly1305 seal of kyubi's own state files;
 //! - [`registry`]: the sealed account registry, `<data>/accounts.enc`;
+//! - [`book`]: the state key and the registry opened at startup, written
+//!   when an account is added;
 //! - [`session`]: the serialized session, in the keyring or, when it does
 //!   not fit, in `<data>/accounts/<acct-id>/session.enc`.
 //!
@@ -20,14 +22,16 @@
 //! the choices are `kyubi-core` decisions (D15). Keyring calls block; an
 //! account actor makes them through `spawn_blocking`.
 
+pub mod book;
 pub mod keys;
 pub mod registry;
 pub mod sealed;
 pub mod secrets;
 pub mod session;
 
+pub use book::{AccountBook, Added, BookError};
 pub use keys::{StateKey, StoreKey};
-pub use registry::{NetworkPolicy, Registry, RegistryEntry, RegistryError};
+pub use registry::{DEFAULT_PROFILE, NetworkPolicy, Registry, RegistryEntry, RegistryError};
 pub use sealed::{Purpose, SealError};
 #[cfg(debug_assertions)]
 pub use secrets::FileStore;

@@ -191,8 +191,10 @@ impl Workspace {
             homeserver: login.homeserver.clone(),
             user: login.user.clone(),
             password: login.password.clone(),
+            // The window's profile; one profile exists until profiles can be
+            // chosen (D37).
+            profile: kyubi_matrix::storage::DEFAULT_PROFILE.to_owned(),
         });
-        let label = login.user.clone();
         self.pending_logins += 1;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -207,7 +209,7 @@ impl Workspace {
                         this.accounts.push(AccountModel {
                             acct: started.acct,
                             handle: Arc::new(started.handle),
-                            label,
+                            label: started.added.label,
                             homeserver: started.homeserver,
                             state: AccountState::Starting,
                             rooms: eyeball_im::Vector::new(),
