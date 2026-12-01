@@ -16,9 +16,14 @@
 // line makes valid inside the crate too.
 extern crate self as kyubi_settings;
 
+pub mod edit;
 pub mod groups;
+pub mod jsonc;
+pub mod read;
 mod registry;
 pub mod schema;
+pub mod toml;
+pub mod tree;
 
 pub use kyubi_settings_macros::{SafeOrder, Setting};
 pub use registry::{
@@ -26,13 +31,10 @@ pub use registry::{
     Scope, Setting, SettingGroup, SettingMeta, Storage, SyncMode, Tag, ValueError,
 };
 
-use jsonc_parser as _;
-use jsonschema as _;
 use kyubi_core as _;
 use notify as _;
 use notify_debouncer_full as _;
 use serde_saphyr as _;
-use toml_edit as _;
 use tracing as _;
 use yaml_edit as _;
 

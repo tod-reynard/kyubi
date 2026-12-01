@@ -5294,6 +5294,7 @@ dependencies = [
  "kyubi-settings-macros",
  "notify 9.0.0",
  "notify-debouncer-full",
+ "proptest",
  "schemars",
  "serde",
  "serde-saphyr 2.2.0",
