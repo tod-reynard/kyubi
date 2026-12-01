@@ -101,8 +101,9 @@ are listed there. Every attempt, successful or not, is recorded in
 | 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-4 | An override always shows the portable indicator, the environment never redirects a release build, and the automation endpoint never starts outside an isolated harness root |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-10 | ACLs are accepted only when owner-only; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry |
 | 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
+| 22 | Account markers and selection moves | `kyubi-core::markers`, `kyubi-core::navigator` | MK-1, NV-1 to NV-5 | An `auto` marker colour is the registry position mod 8; a navigator list's selection stays in the list, moves by one and clamps without wrapping |
 
-Components 8 to 21 are decisions that
+Components 8 to 22 are decisions that
 [D15](architecture.md#decision-records) moves into the core
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
@@ -349,6 +350,7 @@ existing one:
 | Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
 | The `UnknownToken` transition to a signed-out state | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
 | Where a run's log filter comes from | [21. Log filter source](#21-log-filter-source) | [architecture.md, D34](architecture.md#decision-records) |
+| The `auto` account marker colour; moving a navigator list's selection | [22. Account markers and selection moves](#22-account-markers-and-selection-moves) | [accounts-and-crypto.md](accounts-and-crypto.md#account-markers), [D38](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -4135,6 +4137,57 @@ truthfully and builds the filter from the source named; what counts as
 what happens when the chosen source's directives do not parse; and that
 no source of the filter turns the redactor off (D22, D34), which belongs
 to the logging layer and the redactor.
+
+### 22. Account markers and selection moves
+
+**Purpose.** Two small decisions over plain data, core decisions under
+D15. `kyubi-core::markers` resolves an `auto` account marker colour
+([accounts-and-crypto.md](accounts-and-crypto.md#account-markers)).
+`kyubi-core::navigator` moves the selection of one of the navigator's
+lists: the account rail, the space tabs or the room tree
+([D38](architecture.md#decision-records)). Verified 2026-12-01 (ledger
+entry "Account markers and selection moves").
+
+*Sketch (as verified):*
+
+```rust
+pub fn marker_colour(order: u32) -> (r: u8);
+
+pub enum Step { Next, Prev, First, Last, To(u32) }
+pub fn move_selection(current: Option<u32>, len: u32, step: Step) -> (r: Option<u32>);
+```
+
+`order` is the account's position in the registry order, counting from
+0, and the answer is a position in the eight-colour palette. `current`
+is a list's selection, an index counting from 0 or `None`, and `len` is
+the list's length.
+
+- MK-1. Auto colour. `marker_colour(order)` is `order % 8`, and so is
+  below 8. Two different positions fewer than eight apart get different
+  colours, so the first eight accounts get eight different colours and
+  neighbours in the order always differ.
+- NV-1. In the list. The result is `None` exactly when `len` is 0, and
+  otherwise is below `len`, whatever `current` and `step` are.
+- NV-2. Next and previous. From an item of the list, `Next` gives the
+  item after it and `Prev` the item before it. The last item stays under
+  `Next` and the first under `Prev`: neither wraps. From an index past
+  the end of a list that has an item, both give the last item.
+- NV-3. Ends. In a list that has an item, `First` gives 0 and `Last`
+  gives `len - 1`.
+- NV-4. Go to. `To(i)` gives `i` when `i < len`. Otherwise it keeps the
+  selection, brought into range: an item of the list is unchanged, an
+  index past the end becomes the last item, and no selection becomes the
+  first item, since NV-1 allows no `None` in a list that has an item.
+- NV-5. From no selection. With `len > 0`, `Next` gives 0 and `Prev`
+  gives `len - 1`.
+
+Both functions have no precondition and never panic.
+
+**Not proved.** That the shell passes the account's true position in the
+registry order and the list's true length, and stores the answer; the
+conversion of `usize` lengths to `u32`; the theme token a palette
+position is drawn with; that a pinned colour never reaches
+`marker_colour`.
 
 ## Order of work
 

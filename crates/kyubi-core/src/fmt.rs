@@ -440,6 +440,19 @@ debug_variants!(crate::logs::FilterSource {
     Setting
 });
 
+// A step's index is a place in a list, not an identifier.
+impl fmt::Debug for crate::navigator::Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Next => f.write_str("Next"),
+            Self::Prev => f.write_str("Prev"),
+            Self::First => f.write_str("First"),
+            Self::Last => f.write_str("Last"),
+            Self::To(index) => f.debug_tuple("To").field(index).finish(),
+        }
+    }
+}
+
 impl fmt::Debug for crate::keys::EntryLabel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

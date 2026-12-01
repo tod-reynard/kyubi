@@ -3404,3 +3404,214 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - `resolve` and `inspect` copy values as they fold, and `edited`
     copies the stack, which a type invariant forces as it did for the
     layout.
+
+### 2026-12-01, Account markers and selection moves, verified
+
+- **Component and properties**: *Account markers and selection moves*,
+  two small decisions. The `auto` account marker colour of
+  [accounts-and-crypto.md](accounts-and-crypto.md#account-markers) is in
+  the new module `kyubi-core::markers`. The selection moves of the
+  navigator's lists ([D38](architecture.md#decision-records)), which are
+  the account rail, the space tabs and the room tree, are in the new
+  module `kyubi-core::navigator`. verification.md had no section for
+  either when this was written. The parent task adds it, with MK-1 and
+  NV-1 to NV-5 as this task reported them, in the same commit, so this
+  entry links none. Attempted and proved: MK-1 and NV-1 to NV-5. Not
+  proved: none.
+
+  `marker_colour(order)` states MK-1 in its `ensures`, as
+  `r as int == order as int % 8` and `r < 8`, beside
+  `r == spec_marker_colour(order)`. `move_selection(current, len, step)`
+  states NV-1 to NV-5 clause by clause, beside
+  `r == spec_move_selection(current, len, step)`. The clauses fix the
+  answer for every input. Over the spec models:
+  - MK-1: `lemma_mk1_auto_colour_is_order_mod_eight`, and
+    `lemma_mk1_positions_fewer_than_eight_apart_differ`, which proves
+    what accounts-and-crypto.md draws from the rule: the first eight
+    accounts get eight different colours, and neighbours in the order
+    always differ.
+  - NV-1: `lemma_nv1_selection_exactly_in_a_nonempty_list`.
+  - NV-2: `lemma_nv2_next_and_prev_move_by_one_and_clamp`, from an item
+    of the list, and `lemma_nv2_past_the_end_goes_to_the_last_item`.
+  - NV-3: `lemma_nv3_first_and_last_go_to_the_ends`.
+  - NV-4: `lemma_nv4_to_goes_there_or_keeps_the_selection`, and
+    `lemma_nv4_clamp_keeps_an_item_and_fills_a_gap`, which says what
+    "brought into range" means.
+  - NV-5: `lemma_nv5_from_no_selection_next_and_prev_enter_at_the_ends`.
+  - Totality has no ID in the brief and no clause of its own: both are
+    public exec functions with no `requires`, and Verus checks the rest,
+    here that `c + 1`, `c - 1` and `len - 1` stay in `u32`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as the verus-prover
+  in a T3 Code child task (Claude Code harness) in a git worktree. No
+  switch of model. The harness's advisor tool, a reviewer model whose ID
+  the session does not show, was called after the reading and before any
+  code, and again at the end. The first call accepted the plan and added
+  to it: declare the modules only after the baseline gate run had
+  printed its result for `kyubi-core`; since the spec functions are
+  closed, pin every input of `move_selection` with a clause a reader can
+  use without unfolding them; state the two corners this task chose
+  (under *Spec review*) as clauses and in the property text; and format
+  this file alone, not with `just fmt`. All of it was followed. The last
+  call asked for no change to the sources and no further gate run. It
+  had the note on verusfmt tested instead of asserted (under
+  *Unsupported features met*), and it listed what the report to the
+  parent must carry: the result line of each run, that the two new files
+  are untracked, and the documents the parent has to update.
+
+- **Size**: 59 exec lines and 168 proof lines (51 spec, 117 proof),
+  ratio 2.8. `markers.rs` has 7 exec and 21 proof lines (3 spec, 18
+  proof), and `navigator.rs` 52 exec and 147 proof lines (48 spec, 99
+  proof). Counted by the definition the first entry of 2026-11-29 gives.
+  The script was written again, and before it was used it reproduced the
+  figures of `appearance.rs` and `logs.rs` exactly. The two lines of
+  `lib.rs` that declare the modules and the 13 lines added to `fmt.rs`,
+  outside `verus!`, are not counted. No line is a hint. Of the 99 proof
+  lines of `navigator.rs`, 26 are the `ensures` of `move_selection` and
+  73 are the seven lemmas, which state the properties a second time over
+  the model.
+
+- **Effort**: one agent task on 2026-12-01, from about 05:10 to 05:55
+  UTC. The start is an estimate: the first timestamp, 05:19, was taken
+  after the reading. About 15 minutes were writing. The rest was reading
+  and builds. The baseline gate run on an empty `target` took 8 minutes
+  14 seconds for the two crates. Each module verified on its first
+  focused run. No hint was ever added, so there was nothing to trim: the
+  nine lemma bodies are empty. The `ensures` of `move_selection` was
+  written three times: one implication for each property with nested
+  `if`s, then one implication for each case, then the `&&&` blocks that
+  are there now (see *Unsupported features met*). The first and the last
+  verified, each on its first run. The second was replaced before it was
+  run. The crate went from 1,648 to 1,660 verified obligations, 3 in
+  `markers` and 9 in `navigator`. Verification of the modules, by
+  `--time` on focused runs: `markers` 445 ms, of which 11 ms in the
+  solver, 11,248 rlimit units; `navigator` 620 ms, of which 105 ms in
+  the solver, 134,959 rlimit units. No function has a raised rlimit. The
+  gate run of `kyubi-core` took 3 minutes 1 second by cargo's clock.
+  `just verify` does not pass `--time`, so there is no solver total for
+  it.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma.
+
+- **Unsupported features met**: none in Verus. Three things about the
+  tools:
+  - verusfmt 0.7.4 breaks a chain of `==>` that is over 100 columns
+    inside an operand, leaving `i == c` on one line and `+ 1` on the
+    next, or `Some(` and `i,` and `)` on three. A second pass keeps
+    those breaks. Seen on a scratch file outside the repository, with
+    each clause of the second version on one line. The clauses were
+    rewritten as `&&&` blocks under one `matches`, as `ids.rs` and
+    `keys.rs` write theirs, and it leaves those one case to a line.
+  - Gotcha 10 of the companion happened: the second focused run changed
+    only `--verify-only-module`, was a cache hit and printed no result
+    line until a source file was touched.
+  - `--multiple-errors 30` reported all 14 planted exits of
+    `move_selection` in one run.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. It calls no
+  `vstd` exec function.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each spec function and each `ensures` with MK-1 and NV-1 to
+    NV-5 as the brief states them, with *Account markers* in
+    accounts-and-crypto.md and with D38;
+  - walked the inputs of `move_selection` as a table (the list empty or
+    not; the selection none, an item, or past the end; each step, with
+    `To` inside and outside the list) and checked that a clause fixes
+    each row;
+  - planted `assert(false)` at the end of each of the nine lemmas,
+    before the one exit of `marker_colour` and before each of the 14
+    exits of `move_selection`, on the formatted final source: Verus
+    rejected all 24, at the 24 planted lines. The sources were then
+    restored from a copy, compared byte for byte and by SHA-256, and the
+    gate ran on them;
+  - ran a scratch program outside the repository, not committed, against
+    the erased build. `marker_colour` agrees with `order % 8` on the
+    200,002 orders nearest 0 and `u32::MAX`. `move_selection` agrees on
+    5,440 inputs with a model written by hand in wide signed arithmetic,
+    and with NV-1 to NV-5 written as plain assertions: lengths and
+    indices 0 to 12 and the three nearest `u32::MAX`, with and without a
+    selection, under every step. The `Debug` output of `Step` is as
+    expected.
+
+  Readings and gaps, for the parent to record:
+  - **The palette has eight colours** in accounts-and-crypto.md, as in
+    the brief. There is no difference to report.
+  - **MK-1 says more than the brief did.** The brief's MK-1 is the value
+    and its bound. The second lemma adds that two different positions
+    fewer than eight apart differ, which is the reason the document
+    gives for the rule. The property text reported to the parent carries
+    the sentence.
+  - **NV-1 decides a corner of NV-4.** `To(i)` with `i >= len` "leaves
+    the selection unchanged, clamped into range". From no selection in a
+    list that has an item, unchanged would be `None`, and NV-1 forbids
+    that. The core answers the first item. The clause, the lemma and the
+    property text say so.
+  - **A selection past the end.** NV-2 as briefed speaks of items of the
+    list. For `Some(c)` with `c >= len > 0` the core moves and then
+    clamps, so `Next` and `Prev` both give the last item. Clamping first
+    would make `Prev` give `len - 2`. There are two reasons for the
+    choice. `kyubi-ui` draws no row as selected for such an index, so
+    the user sees no selection, and from no selection `Prev` gives the
+    last item (NV-5). And it is what the shell's stand-in gives for
+    `c == len`.
+  - **The stand-in in `kyubi-ui`.** The three clamps in `workspace.rs`
+    (`step_account`, `step_tab` and `move_room_selection`) do not wrap,
+    and NV-2 follows them. The command palette's `step` wraps; it is
+    another list, and NV-2 does not describe it. The scratch program
+    compared the stand-in's two formulas with the core for `Some(c)`
+    under `Next` and `Prev`, on the same 16 values of `c` and of `len`.
+    In 375 of the 512 cases the stand-in's answer is in the list and the
+    core gives the same. They differ in three ways. For an empty list
+    the stand-in keeps an index and the core answers `None` (32 cases).
+    The stand-in's previous-step from more than one past the end stays
+    past the end, at `c - 1`, where the core gives the last item (105
+    cases). And `step_tab` reads a browsed tab that is no longer listed
+    as position 0, so its next-step gives position 1, where `Next` from
+    `None` gives 0 (NV-5). Which of `None` and `Some(0)` the shell
+    passes there is the parent's choice.
+  - **No step only clamps.** A shell that wants to bring a selection
+    into range after its list shrank, without moving it, has only `To`
+    with an index the list does not hold. If the shell needs more, a
+    sixth step or a second function is a change to the property list.
+  - **Indices are `u32`.** The shell holds `usize` lengths. Converting
+    them, and what to do with a list longer than `u32::MAX`, is the
+    shell's.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: converting the registry order and a list's length
+  to `u32`, turning a palette position into a theme token (`account_1`
+  to `account_8`), storing the answer, and the `Debug` impl of `Step` in
+  `fmt.rs`. They decide nothing, so they fall under no exception class.
+  One thing still decides in the shell: nothing calls `marker_colour` or
+  `move_selection` yet, and the three clamps of `kyubi-ui` are still
+  there, since the brief had this task edit no other crate. Until the
+  shell calls the core, that is a gap under D15, in no exception class,
+  which TODO.md records. No test checks that the shell obeys either
+  answer.
+
+- **Notes**:
+  - Public items and their signatures are in the task's report.
+  - `Step` derives `Clone`, `Copy`, `PartialEq` and `Eq`, and its
+    `Debug` impl is in `fmt.rs` (D30). It prints the index of `To`,
+    which is a place in a list and no identifier.
+  - `settings::Step`, a ghost type of the settings resolver's model, has
+    the same name in another module. `fmt.rs` names both by their full
+    paths.
+  - The three spec functions (`spec_marker_colour`,
+    `spec_move_selection` and `spec_clamp_selection`) are `closed`,
+    under rule 16 of Proof maintenance.
+  - Nothing under `tor/` was touched. The baseline gate run printed the
+    line of `kyubi-socks`, `0 verified, 0 errors`. In the final gate run
+    `kyubi-socks` was a cache hit and printed none.
+  - The brief asked for no tests in `kyubi-core`, and none were added
+    elsewhere: verification.md's table of property tests in the shell
+    has no row for MK or NV.

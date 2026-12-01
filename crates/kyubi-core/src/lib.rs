@@ -8,8 +8,9 @@
 //! The components so far: the workspace layout ([`layout`]), the settings
 //! resolver ([`settings`]), the appearance, data-root and keyboard decisions,
 //! the egress route ([`egress`]) and account policy ([`network`]), the
-//! identifier parsers ([`ids`]) and the log redactor ([`redact`]). The `fmt`
-//! module
+//! identifier parsers ([`ids`]), the log redactor ([`redact`]), the `auto`
+//! account marker colour ([`markers`]) and the navigator's selection moves
+//! ([`navigator`]). The `fmt` module
 //! holds the `Debug` and `Display` impls of the core's types, outside
 //! `verus!` (D30).
 #![forbid(unsafe_code)]
@@ -39,6 +40,10 @@ pub mod ids;
 pub mod keys;
 
 pub mod logs;
+
+pub mod markers;
+
+pub mod navigator;
 
 pub mod network;
 
