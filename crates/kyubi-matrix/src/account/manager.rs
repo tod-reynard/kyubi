@@ -105,6 +105,7 @@ struct Shared {
     env: Environment,
     book: Arc<AccountBook>,
     known_servers: Option<KnownServerHook>,
+    ipv4_only: bool,
 }
 
 impl std::fmt::Debug for Manager {
@@ -137,8 +138,18 @@ impl Manager {
                 env,
                 book,
                 known_servers: None,
+                ipv4_only: false,
             },
         }
+    }
+
+    /// Applies the resolved `network.direct.ipv4_only` (D43) to the accounts
+    /// this manager adds: the core then binds their `direct` clients to
+    /// IPv4 (EG-15). The value is read once, when the manager is built.
+    #[must_use]
+    pub fn with_ipv4_only(mut self, ipv4_only: bool) -> Self {
+        self.shared.ipv4_only = ipv4_only;
+        self
     }
 
     /// Calls `hook` with the server names of every account added.
@@ -175,6 +186,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         env,
         book,
         known_servers: known,
+        ipv4_only,
     } = shared;
     let harness: &[UrlParts] = &harness;
     let acct = AcctId::new_random();
@@ -196,6 +208,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         store_key: &key,
         socks: None,
         tor_helper_port: None,
+        ipv4_only,
     };
     let (client, session) = login_password(&spec, &login.user, &login.password)
         .await

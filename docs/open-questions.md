@@ -458,7 +458,15 @@ document in brackets at the end of an entry is the one that raised it.
   implements `raw_window_handle::HasWindowHandle for Window`
   (`src/window.rs`, line 8112), so the screen-capture call needs no
   change to GPUI. Calling it waits on Q28 and the setting, and is
-  untested.
+  untested. *Tested on Windows, 2026-12-01 (M4):* gpui-pre-windows
+  0.3.14 answers with a `Win32WindowHandle` holding the `HWND`
+  (`src/window.rs`, `impl rwh::HasWindowHandle for WindowsWindow`).
+  `kyubi_ui::capture::apply` passes it to `SetWindowDisplayAffinity`,
+  and `GetWindowDisplayAffinity` on the running window, read from
+  outside the process, returned `0x11` (`WDA_EXCLUDEFROMCAPTURE`).
+  GPUI's `Window` also has an inherent `window_handle()` returning its
+  own `AnyWindowHandle`, so the trait method must be called by its path.
+  macOS is untested.
 - **Q40. Clipboard formats in the pinned GPUI.** Can `gpui-pre` 0.3.14's
   clipboard write custom formats (Windows registered formats,
   `org.nspasteboard.ConcealedType`, `x-kde-passwordManagerHint`)? If

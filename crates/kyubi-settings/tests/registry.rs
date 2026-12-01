@@ -39,8 +39,10 @@ fn inventory_collects_every_first_setting() {
         "timeline.event_visibility",
         "privacy.receipts.public",
         "privacy.attachments.unstrippable",
+        "privacy.screen_capture.exclude",
         "key_share.share_with",
         "network.require_tor",
+        "network.direct.ipv4_only",
         "network.tor.detect_environment",
         "notifications.enabled",
     ] {
@@ -69,8 +71,10 @@ fn defaults_are_the_documented_ones() {
         ("timeline.event_visibility", json!({})),
         ("privacy.receipts.public", json!(false)),
         ("privacy.attachments.unstrippable", json!("ask")),
+        ("privacy.screen_capture.exclude", json!(cfg!(windows))),
         ("key_share.share_with", json!([])),
         ("network.require_tor", json!(false)),
+        ("network.direct.ipv4_only", json!(false)),
         ("network.tor.detect_environment", json!(true)),
         ("notifications.enabled", json!(true)),
     ];
@@ -89,6 +93,7 @@ fn documented_scopes_and_merge_kinds() {
         "keymap.preset",
         "window.default_profile",
         "network.require_tor",
+        "network.direct.ipv4_only",
         "network.tor.detect_environment",
     ] {
         assert_eq!(meta(key).max_scope, Scope::Application, "{key}");
@@ -96,6 +101,10 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(meta("accounts.marker_color").max_scope, Scope::Account);
     assert_eq!(meta("accounts.marker_tag").max_scope, Scope::Account);
     assert_eq!(meta("composer.send_key").max_scope, Scope::Room);
+    assert_eq!(
+        meta("privacy.screen_capture.exclude").max_scope,
+        Scope::Profile
+    );
     assert_eq!(
         meta("composer.spellcheck.languages").merge,
         MergeKind::Union

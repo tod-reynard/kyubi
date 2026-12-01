@@ -46,6 +46,9 @@ use tracing as _;
 /// The setting `--log-filter` is the shorthand for (D34).
 const LOG_FILTER: &str = "log.filter";
 
+/// The D43 setting the account manager passes to the egress decision.
+const IPV4_ONLY: &str = "network.direct.ipv4_only";
+
 /// The command line.
 #[derive(Debug, Default)]
 struct Args {
@@ -251,6 +254,22 @@ fn resolved_log_filter(settings: &Settings) -> Result<String, String> {
         .as_str()
         .map(str::to_owned)
         .ok_or_else(|| "log.filter is not text".to_owned())
+}
+
+/// `network.direct.ipv4_only` as the store resolves it (D43). A value that
+/// does not resolve stops the start: the setting decides whether a direct
+/// account may leave over IPv6, so it is never guessed.
+fn resolved_ipv4_only(settings: &Settings) -> Result<bool, String> {
+    let resolved = settings
+        .stack(&Context::Window {
+            profile: kyubi_core::settings::DEFAULT_PROFILE,
+        })
+        .and_then(|stack| stack.get(IPV4_ONLY))
+        .map_err(|e| format!("network.direct.ipv4_only did not resolve: {e}"))?;
+    resolved
+        .value
+        .as_bool()
+        .ok_or_else(|| "network.direct.ipv4_only is not a boolean".to_owned())
 }
 
 /// Reports a startup refusal on stderr, which `kyubi-ctl launch` reads, and
@@ -517,7 +536,13 @@ fn main() -> ExitCode {
         Err(e) => return refuse(&format!("could not start the async runtime: {e}")),
     };
     let handle = runtime.handle().clone();
-    let manager = Arc::new(account_manager(accounts, &dirs, handle.clone(), &redactor));
+    let ipv4_only = match resolved_ipv4_only(&settings) {
+        Ok(value) => value,
+        Err(reason) => return refuse(&reason),
+    };
+    let manager = Arc::new(
+        account_manager(accounts, &dirs, handle.clone(), &redactor).with_ipv4_only(ipv4_only),
+    );
     let failed = std::rc::Rc::new(std::cell::Cell::new(false));
     let failed_in_app = std::rc::Rc::clone(&failed);
     let mut settings = Some(settings);
@@ -694,6 +719,18 @@ mod tests {
         let filter = resolved_log_filter(&settings).expect("it resolves");
         assert_eq!(filter, "warn,kyubi=info");
         let _parsed = tracing_subscriber::filter::Targets::from_str(&filter).expect("it parses");
+    }
+
+    /// D43: `network.direct.ipv4_only` resolves to `false` by default, and
+    /// `--set` turns it on for the account manager.
+    #[test]
+    fn the_ipv4_only_setting_resolves() {
+        let dir = std::env::temp_dir().join(format!("kyubi-ipv4-{}", std::process::id()));
+        let mut settings = load_settings(&dir).expect("an empty config loads");
+        assert_eq!(resolved_ipv4_only(&settings), Ok(false));
+        apply_sets(&mut settings, &[(IPV4_ONLY.to_owned(), "true".to_owned())])
+            .expect("the set applies");
+        assert_eq!(resolved_ipv4_only(&settings), Ok(true));
     }
 
     /// `config` takes `--data-root` before or after its subcommand.

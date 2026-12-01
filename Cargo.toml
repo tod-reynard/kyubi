@@ -130,6 +130,8 @@ widestring = "1.2.1"
 
 # Platform calls (D35): GPUI's major, so the crate is shared and features unify.
 windows = "0.62.2"
+# The window handle GPUI hands out, for the one platform call kyubi-ui makes (D35, D42).
+raw-window-handle = "0.6.2"
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }  # elided_lifetimes_in_paths and friends

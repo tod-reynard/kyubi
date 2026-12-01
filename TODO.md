@@ -105,13 +105,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   with the per-destination pin as SX-9. The helper's `add_client`
   message carries only `per_destination`, so it cannot yet tell an
   account slot from a throwaway one; the helper's protocol needs a slot
-  kind, or a rule that `false` means account.
-  Network decisions (component 13) were verified in full on 2026-12-01:
-  EG-1 to EG-15, LA-1 to LA-7, NP-1 to NP-7 and RS-1 to RS-6
-  (`HelperEvent::Bootstrap` now carries its timestamp).
-  Each one gets its ledger entry. The log redactor was verified on
-  2026-11-30 (LR-1 to LR-8, under D36), and the settings resolver on
-  2026-12-01 (SR-0 to SR-22).
+  kind, or a rule that `false` means account. Network decisions
+  (component 13) were verified in full on 2026-12-01: EG-1 to EG-15,
+  LA-1 to LA-7, NP-1 to NP-7 and RS-1 to RS-6 (`HelperEvent::Bootstrap`
+  now carries its timestamp). Each one gets its ledger entry. The log
+  redactor was verified on 2026-11-30 (LR-1 to LR-8, under D36), and the
+  settings resolver on 2026-12-01 (SR-0 to SR-22).
 
 - [ ] Network decisions: what is left after the fail-open readings were
   closed on 2026-11-30 (trailing dots, harness schemes, revocation
@@ -182,10 +181,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       removal.
 
 - [ ] Write property sections for the decisions listed in
-  [verification.md](docs/verification.md#decisions-without-a-section-yet),
-  roughly 30 of them. Each needs its owning design document read first,
-  then numbered properties written in its component's section. Done
-  when the list is empty.
+      [verification.md](docs/verification.md#decisions-without-a-section-yet),
+      roughly 30 of them. Each needs its owning design document read
+      first, then numbered properties written in its component's
+      section. Done when the list is empty.
 
 - [ ] Verified islands in the shell crates (D18): timeline merging and
       local-echo reconciliation, the SOCKS handshake, format-to-core
@@ -353,6 +352,24 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       matrix-sdk client logging in through it, including an onion
       homeserver (Q14).
 
+- [ ] IPv4-only `direct` clients, what is left
+      ([D43](docs/architecture.md#decision-records)): a change to
+      `network.direct.ipv4_only` applies only to accounts added after
+      the next start, because the binary reads it once for the account
+      manager; and the leak harness has no `direct` run with it on. Done
+      when a settings write rebuilds the `direct` accounts' clients and
+      `just leak-test` covers the IPv4 binding.
+
+- [ ] The screen-capture exclusion beyond its first form
+      ([D42](docs/architecture.md#decision-records)). Built (M4,
+      2026-12-01): the setting, `SetWindowDisplayAffinity` on Windows
+      and a status-line notice
+      ([privacy-and-security.md](docs/privacy-and-security.md#screen-capture)).
+      Left: keeping "notice shown" across runs, which waits on D32's
+      window state file, so the notice now returns on every start; the
+      built-in `private` profile; `NSWindow.sharingType` on macOS and
+      the "no effect" label on Linux.
+
 - [ ] The settings editor beyond its first form (M3, 2026-12-01). Built:
       `kyubi_ui::settings_editor`, opened by `workspace::OpenSettings`
       for the focused panel's context, editing the application, profile
@@ -428,6 +445,18 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] IPv4-only `direct` clients
+      ([D43](docs/architecture.md#decision-records), M4, 2026-12-01).
+      `network.direct.ipv4_only` is registered (application scope,
+      default `false`); `kyubi` resolves it at startup and refuses to
+      start if it does not resolve; `Manager::with_ipv4_only` and
+      `ClientSpec::ipv4_only` pass it to the core's `route` (EG-15); and
+      `make_http_client` binds an `Ipv4` permit's client to `0.0.0.0`.
+      Evidence: `crates/kyubi-net/tests/family.rs` (the bound client
+      refuses `[::1]` and reaches `localhost` over IPv4 only; the
+      unbound control reaches `[::1]`) and
+      `the_ipv4_only_setting_resolves` in `crates/kyubi/src/main.rs`.
+      What is left is the open item above.
 - [x] A `--set <key>=<value>` launch flag that overrides any setting for
       one run (M3, 2026-12-01;
       [D34](docs/architecture.md#decision-records)). `kyubi --set`

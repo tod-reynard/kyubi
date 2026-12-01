@@ -26,5 +26,10 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 
+# SetWindowDisplayAffinity on the window kyubi-ui holds (D35, D42).
+[target.'cfg(windows)'.dependencies]
+raw-window-handle.workspace = true
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
 [dev-dependencies]
 proptest.workspace = true

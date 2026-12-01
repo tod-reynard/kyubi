@@ -85,6 +85,7 @@ impl Account {
             store_key: &self.key,
             socks: None,
             tor_helper_port: None,
+            ipv4_only: false,
         }
     }
 }

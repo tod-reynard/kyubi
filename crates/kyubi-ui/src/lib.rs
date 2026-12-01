@@ -9,6 +9,7 @@
 
 pub mod accounts;
 pub mod actions;
+pub mod capture;
 pub mod keymap;
 pub mod logs;
 pub mod palette;
