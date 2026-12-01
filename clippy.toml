@@ -38,6 +38,10 @@ disallowed-methods = [
   { path = "reqwest::blocking::Client::new", reason = "blocking client outside kyubi-net", allow-invalid = true },
   { path = "reqwest::blocking::Client::builder", reason = "blocking client outside kyubi-net", allow-invalid = true },
   { path = "reqwest::blocking::get", reason = "blocking client outside kyubi-net", allow-invalid = true },
+  # Proxies: exactly one explicit Proxy::all per client (D20, fail-closed rules 1 and 2).
+  { path = "reqwest::Proxy::custom", reason = "a closure answering None sends the request direct (fail-closed rules)" },
+  { path = "reqwest::Proxy::no_proxy", reason = "a NoProxy list routes some hosts around a Tor proxy (fail-closed rule 1)" },
+  { path = "reqwest::NoProxy::from_env", reason = "takes a routing rule from the environment (D20)" },
   # No sockets or local name resolution outside kyubi-net: Tor fails closed (D6).
   { path = "std::net::TcpStream::connect", reason = "no sockets outside kyubi-net (D6)" },
   { path = "tokio::net::TcpStream::connect", reason = "no sockets outside kyubi-net (D6)" },
@@ -68,6 +72,7 @@ disallowed-methods = [
 disallowed-types = [
   { path = "reqwest::Client", reason = "only kyubi-net names it; Default::default() bypasses the method list" },
   { path = "reqwest::ClientBuilder", reason = "only kyubi-net names it; it implements Default" },
+  { path = "reqwest::Proxy", reason = "only kyubi-net configures a proxy, from the core's permit (D20)" },
   { path = "std::net::UdpSocket", reason = "UDP bypasses a SOCKS proxy (D6)" },
   { path = "tokio::net::UdpSocket", reason = "UDP bypasses a SOCKS proxy (D6)" },
   { path = "tokio::net::TcpSocket", reason = "no sockets outside kyubi-net (D6)" },

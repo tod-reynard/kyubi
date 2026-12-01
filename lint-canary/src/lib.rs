@@ -11,6 +11,8 @@ pub fn canary() {
     let _built = reqwest::Client::new();
     let _builder = reqwest::Client::builder();
     let _named: Option<reqwest::Client> = None;
+    let _custom = reqwest::Proxy::custom(|_url| None::<String>);
+    let _proxy_type: Option<reqwest::Proxy> = None;
     let _socket = std::net::TcpStream::connect("127.0.0.1:9");
     let _udp: Option<std::net::UdpSocket> = None;
     std::thread::sleep(std::time::Duration::from_millis(0));

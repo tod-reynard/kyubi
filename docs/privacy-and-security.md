@@ -68,6 +68,7 @@ convert inputs and carry out the answer.
 - [Egress inventory](#egress-inventory)
   - [The egress decision](#the-egress-decision)
   - [The inventory](#the-inventory)
+  - [Rows with a code path](#rows-with-a-code-path)
   - [Real-address leaks behind a VPN or Tor](#real-address-leaks-behind-a-vpn-or-tor)
 - [Third-party egress review](#third-party-egress-review)
 - [Fingerprinting](#fingerprinting)
@@ -518,6 +519,7 @@ strips `Authorization` and `Cookie` on cross-host hops
 |---|---|
 | `reqwest::Client::new`, `reqwest::Client::builder`, `reqwest::ClientBuilder::new`, `reqwest::get` | Builds a client outside `kyubi-net` |
 | `reqwest::blocking::Client::new`, `reqwest::blocking::Client::builder`, `reqwest::blocking::get` | Same, blocking API |
+| `reqwest::Proxy::custom`, `reqwest::Proxy::no_proxy`, `reqwest::NoProxy::from_env`, and the type `reqwest::Proxy` (M4) | A dynamic proxy goes direct when its closure answers `None`, a `NoProxy` list routes hosts around the proxy, and only `kyubi-net` configures a proxy ([fail-closed rules](#fail-closed-rules)) |
 | `reqwest::ClientBuilder::unix_socket`, `reqwest::ClientBuilder::windows_named_pipe` | reqwest clears every proxy when either is set (checked in `src/connect.rs` of 0.13.5) |
 | `matrix_sdk::Client::new`, `matrix_sdk::Client::builder` | Without `.http_client(..)`, matrix-sdk builds its own reqwest client inside the dependency, where the reqwest entries cannot see it |
 | `matrix_sdk::ClientBuilder::proxy`, `matrix_sdk::ClientBuilder::user_agent` | Ignored when `http_client` is set; their presence would mislead a reader |
@@ -1629,6 +1631,26 @@ never takes them as given:
   Which directories are used is a `kyubi-core` decision over the
   platform defaults, the flag, the environment value where allowed, and
   the build kind (D15, D26).
+
+### Rows with a code path
+
+The rows that kyubi's own code carries out today, and the functions that
+do it (**built**, M4, 2026-12-01). `crates/kyubi-e2e/tests/inventory.rs`
+checks that each function named here exists, that the two shipping
+client constructors are named, and that every exception to the
+disallowed-path lints is a sanctioned site
+([implementation/rust.md](implementation/rust.md#sanctioned-sites)).
+Rows not listed have no code yet. Rows 31 to 39 and 41 travel inside row
+1's client, so their requests are matrix-sdk's own calls on it.
+
+| Row | Code path |
+|---|---|
+| 1 | `kyubi_matrix::account::build_client`, `kyubi_net::make_http_client`, `kyubi_matrix::account::actor::start` |
+| 2 | `kyubi_matrix::account::login_password`, `kyubi_matrix::account::build_client` |
+| 3 | `kyubi_matrix::account::build_client` (media travels on the account's client) |
+| 8 | `kyubi_matrix::account::admit` (the core's revocation answer), `kyubi_net::make_http_client` (platform verifier or bundled roots) |
+| 30 | `kyubi_automation::listen` |
+| 41 | `kyubi_matrix::account::login_password` (no `initial_device_display_name`) |
 
 ### Real-address leaks behind a VPN or Tor
 
