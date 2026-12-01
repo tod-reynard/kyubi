@@ -398,6 +398,18 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] YAML edits from the UI under D40 (M3, 2026-12-01). kyubi's own
+      editor, `kyubi_settings::yaml::edit`, writes each value's text,
+      bounds values with yaml-edit's lexer, deletes exactly a removed
+      entry's lines, writes `{}` where a kept container would read as
+      null, and refuses edits through anchors, aliases and merge keys
+      and files with further documents. Evidence:
+      `yaml_edits_keep_meaning_and_comments` (256 cases, `just test`;
+      run 8 times in a row without a failure, and it caught a mutation
+      that dropped the `{}` and one that ignored the file's indentation
+      unit) and the fixed cases in
+      `crates/kyubi-settings/tests/it/yaml_d40.rs`
+      ([configuration.md](docs/configuration.md#property-tests-and-the-yaml-fallback)).
 - [x] Lossless edit adapters for JSONC, TOML and YAML with the property
       test from [configuration.md](docs/configuration.md) (M3,
       2026-12-01). JSONC and TOML: readers into a spanned tree,
