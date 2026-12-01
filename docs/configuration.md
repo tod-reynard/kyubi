@@ -1776,6 +1776,22 @@ model belong to [ui-and-keyboard.md](ui-and-keyboard.md). What it shows:
   the edit target is a YAML file, the settings editor says that a
   changed value may be re-indented or rewritten in block style.
 
+*As built (M3, 2026-12-01), minimal:* `kyubi_ui::settings_editor`. The
+editor's context is the focused panel's: an account, account-wide, or a
+window and its profile. Its edit targets are the application file, the
+profile's file and, for an account, the account's file. Each row shows
+the value in the context, its origin (a layer's name or `default`), the
+target's own value, and "overridden by", "limited by", "managed by" and
+"also set in", from `inspect` and `occurrences`, without an `acct-id` or
+room ID; a value from `kyubi --set` shows the origin `command-line`. A
+setting the target may not hold is marked with the core's reason and
+cannot be edited there. Edits and resets go through `Settings::write`,
+synchronously on the UI thread, and a `WriteError` is shown by its own
+text. The editor reads the store as it is; with no watcher yet, a file
+edited outside kyubi is seen at the next start ([TODO.md](../TODO.md)).
+The keys are in
+[ui-and-keyboard.md](ui-and-keyboard.md#settingseditor).
+
 ## Keymap files
 
 The user keymap `<config>/keymap.{jsonc,yaml,toml}` is application-wide

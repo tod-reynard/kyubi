@@ -124,6 +124,50 @@ pub enum ModelSnap {
         /// How many characters the draft holds.
         draft_chars: usize,
     },
+    /// A settings editor: its context, its edited scope and its rows.
+    Settings {
+        /// The account's position, from 1; none for a window's editor.
+        account: Option<usize>,
+        /// Each scope it can edit, by name, and whether it is the edited one.
+        targets: Vec<(String, bool)>,
+        /// The edited file's format: `jsonc`, `toml` or `yaml`.
+        format: &'static str,
+        /// The YAML style notice (D40), while the edited file is YAML.
+        notice: Option<String>,
+        /// Whether the value field is open.
+        editing: bool,
+        /// How many characters the value field holds.
+        draft_chars: usize,
+        /// The editor's last message, and whether it reports a failure.
+        message: Option<(String, bool)>,
+        /// Every setting, in the editor's order.
+        rows: Vec<SettingRowSnap>,
+    },
+}
+
+/// One row of a settings editor.
+#[derive(Debug)]
+pub struct SettingRowSnap {
+    /// The setting's key.
+    pub key: &'static str,
+    /// Its effective value in the editor's context, as JSON.
+    pub value: String,
+    /// Where the value came from: a layer origin's name, or `default`.
+    pub origin: String,
+    /// The edited scope's own value, as JSON, when it sets one.
+    pub here: Option<String>,
+    /// Why the edited scope may not hold it, as the core's reason code.
+    pub refusal: Option<&'static str>,
+    /// Later layers that win over the edited scope's value.
+    pub overridden_by: Vec<String>,
+    /// Layers that made the value safer or clamped it.
+    pub limited_by: Vec<String>,
+    /// The policy layer that pins it.
+    pub managed_by: Option<String>,
+    /// Other file sections that set it.
+    pub also_set_in: Vec<String>,
+    /// Whether it is selected.
+    pub selected: bool,
 }
 
 /// One marker of the navigator's account rail.

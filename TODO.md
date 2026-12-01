@@ -341,20 +341,25 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       matrix-sdk client logging in through it, including an onion
       homeserver (Q14).
 
-- [ ] A `--set <key>=<value>` launch flag that overrides any setting for
-      one run, which the owner asked for with Q27
-      ([D34](docs/architecture.md#decision-records)); `--log-filter`
-      becomes its shorthand. Belongs with the settings work (M3). The
-      store's half exists: `Settings::set_command_line` adds a
-      command-line layer (SR-22) that is checked against `permits` and
-      the schema, beats every file and loses to policy
-      (`tests/resolve.rs`). The binary's half exists (2026-12-01):
-      `kyubi --set <key>=<value>` repeats, `--log-filter` is its
-      shorthand, and `log.filter` is read from the store
-      (`crates/kyubi/src/main.rs`, its unit tests). Left: the settings
-      editor showing where a value came from. Done when a flag-set value
-      wins over every file scope for that run, is never written back,
-      and the settings editor shows where it came from.
+- [ ] The settings editor beyond its first form (M3, 2026-12-01). Built:
+      `kyubi_ui::settings_editor`, opened by `workspace::OpenSettings`
+      for the focused panel's context, editing the application, profile
+      and account files through `Settings::write`
+      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#settingseditor)).
+      Left, from
+      [configuration.md](docs/configuration.md#the-settings-ui): search
+      and its `@` filters; a widget per type (toggle, dropdown with
+      per-variant descriptions, bounded number, list and map editors) in
+      place of the JSON text field; the row menu (copy ID, copy as
+      JSONC, YAML or TOML, open in file); space, room and
+      condition-block targets and the user's lock file; fan-out to all
+      accounts in a room; the confirmation before moving a
+      security-ordered setting toward its unsafe end; hiding deprecated
+      settings; mouse affordances with their actions (D25); the settings
+      text view and the Problems panel; and writes off the UI thread. A
+      file edited outside kyubi is seen only at the next start until the
+      watcher exists (the settings store item below). Done when each is
+      built or dropped from configuration.md.
 
 - [ ] The settings store over the core's layer model (M3). Shipped
       (2026-12-01): `kyubi_settings::store::Settings` reads every scope
@@ -373,8 +378,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       it); the `extends-chain` diagnostic and the rule that `default`
       has no `extends`, which wait on a core answer for whether the
       profile chain was cut; built-in profiles and conditional defaults;
-      and the GUI's and actors' use of the store. Done when a file
-      edited outside kyubi re-resolves its contexts.
+      and the actors' use of the store (the GUI's began 2026-12-01: the
+      settings editor and account markers). Done when a file edited
+      outside kyubi re-resolves its contexts.
 
 - [ ] `kyubi config`: the parts left after the first subcommands (M3,
       2026-12-01). Built: `check`, `path`, `defaults`, `schema` and
@@ -410,6 +416,30 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] A `--set <key>=<value>` launch flag that overrides any setting for
+      one run (M3, 2026-12-01;
+      [D34](docs/architecture.md#decision-records)). `kyubi --set`
+      repeats and fills the store's command-line layer (SR-22),
+      `--log-filter` is its shorthand, nothing writes it back, and the
+      settings editor shows such a value's origin as `command-line`,
+      with "overridden by command-line" on the scope it beats. Evidence:
+      `crates/kyubi/src/main.rs`'s unit tests, `tests/resolve.rs` in
+      kyubi-settings, and `rows_show_values_origins_and_indicators` in
+      `crates/kyubi-ui/src/settings_editor.rs`.
+- [x] The settings editor's first form (M3, 2026-12-01): a panel per
+      context (D11), opened by `workspace::OpenSettings` (`secondary-,`,
+      `space o s`), listing every registered setting with its value,
+      origin and indicators from `inspect`, editing and resetting in the
+      application, profile or account file through `Settings::write`,
+      showing `WriteError`s and D40's YAML notice, with roles, labels
+      and accessibility IDs on every control and a `settings` model in
+      the semantic snapshot. Evidence: the view's unit tests in
+      `crates/kyubi-ui/src/settings_editor.rs`, and the GUI tier, which
+      edits through the editor with `kyubi-ctl`, checks that the
+      application file changed by exactly one value and that the account
+      file holds the tag, and reads the resolved values, their origins,
+      the refusal of `log.filter` in an account file and the tag on the
+      rail from the snapshot. What is left is the open item above.
 - [x] The `auto` account marker colour as a core decision (M3,
       2026-12-01). `kyubi_core::markers::marker_colour` is proved (MK-1,
       ledger entry "Account markers and selection moves"), and
