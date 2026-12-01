@@ -3,34 +3,18 @@
 
 //! The reading pipeline over parsed files: normalisation, the scope answer,
 //! schema validation and per-key checks, with their diagnostics. The scope
-//! answer is a fixed test table, because the real one is `kyubi-core`'s.
+//! answer is `kyubi-core`'s `permits`, as the store passes it.
 
+use kyubi_settings::SettingMeta;
 use kyubi_settings::read::{FileKind, ReadContext, Section, Severity, Table, read};
 use kyubi_settings::schema::{SchemaFile, Slot, SlotPermit, scope_schema};
-use kyubi_settings::{Scope, SettingMeta};
 use serde_json::json;
 
 use crate::lossless::registry;
 
-/// A fixed answer standing in for the core's `permits`.
+/// The core's `permits` answer, which the store passes too.
 fn table(meta: &SettingMeta, slot: Slot) -> SlotPermit {
-    let order = |s: Scope| match s {
-        Scope::Profile => 1,
-        Scope::Account => 2,
-        Scope::Space => 3,
-        Scope::Room => 4,
-        _ => 0, // application, and the scopes a file never holds
-    };
-    if slot.condition_block && meta.max_scope != Scope::Room {
-        return SlotPermit::Never;
-    }
-    if slot.scope != Scope::Policy && order(slot.scope) > order(meta.max_scope) {
-        return SlotPermit::Never;
-    }
-    match meta.nonempty_scopes {
-        Some(scopes) if !scopes.contains(&slot.scope) => SlotPermit::EmptyOnly,
-        _ => SlotPermit::Any,
-    }
+    kyubi_settings::convert::file_permits(meta, slot)
 }
 
 fn read_jsonc(text: &str, kind: FileKind) -> kyubi_settings::read::ReadFile {

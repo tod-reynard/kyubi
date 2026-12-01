@@ -355,25 +355,34 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] A `--set <key>=<value>` launch flag that overrides any setting for
       one run, which the owner asked for with Q27
       ([D34](docs/architecture.md#decision-records)); `--log-filter`
-      becomes its shorthand. Belongs with the settings work (M3). Done
-      when a flag-set value wins over every file scope for that run, is
-      never written back, and the settings editor shows where it came
-      from.
+      becomes its shorthand. Belongs with the settings work (M3). The
+      store's half exists: `Settings::set_command_line` adds a
+      command-line layer (SR-22) that is checked against `permits` and
+      the schema, beats every file and loses to policy
+      (`tests/resolve.rs`). Left: parsing the flag in the `kyubi`
+      binary. Done when a flag-set value wins over every file scope for
+      that run, is never written back, and the settings editor shows
+      where it came from.
 
-- [ ] The settings store over the core's layer model (M3). The readers,
-      the reading pipeline and the lossless editors exist
-      (`kyubi_settings::{read, jsonc, toml, yaml}`); what joins them to
-      `kyubi-core::settings` does not. Left: converting each file's
-      sections into the core's layers (scope, depth, condition, source)
-      once `kyubi-core::settings` lands; passing the core's `permits` to
-      `read` and taking each diagnostic's code from its `Never` reason
-      instead of from the slot; replacing the stand-in permit tables in
-      `crates/kyubi-settings/tests/`; the write procedure of
-      [configuration.md](docs/configuration.md#write-procedure) (hash,
-      verify the re-read text against the core's expected values, SR-20,
-      atomic rename); the watcher; and `kyubi config check`. Done when a
-      file edited outside kyubi re-resolves its contexts and an edit
-      from the store writes only what the core expected.
+- [ ] The settings store over the core's layer model (M3). Shipped
+      (2026-12-01): `kyubi_settings::store::Settings` reads every scope
+      file with the core's `permits` (diagnostics take their code from
+      its reason), builds a context's layers (application, the core's
+      profile chain, the account file with the room's and the core's
+      space chain's tables, session, command line, both policy files,
+      derived policy values) for `LayerStack::new`, and answers `get`,
+      `inspect` and typed groups; `Settings::write` is the write
+      procedure, confirmed against `expected_after` (SR-20), with an
+      atomic rename. Evidence: `crates/kyubi-settings/tests/resolve.rs`
+      (configuration.md's worked examples 1 to 6 from files on disk),
+      `tests/write.rs` and `tests/convert.rs`
+      ([configuration.md](docs/configuration.md#as-built-in-kyubi-settings)).
+      Left: the watcher (the store records its own writes' hashes for
+      it); the `extends-chain` diagnostic and the rule that `default`
+      has no `extends`, which wait on a core answer for whether the
+      profile chain was cut; built-in profiles and conditional defaults;
+      and the GUI's and actors' use of the store. Done when a file
+      edited outside kyubi re-resolves its contexts.
 
 - [ ] Settings registry and schemas: the parts left after the first
       registry (M3, 2026-12-01). Shipped: `#[derive(Setting)]` and
@@ -381,12 +390,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       registry and the first sixteen keys in
       `crates/kyubi-settings/src/groups.rs`, and
       `kyubi_settings::schema::scope_schema`, which renders a `permits`
-      answer it is given (`crates/kyubi-settings/tests/`). Left: pass
-      `kyubi-core`'s `permits` to the generator once
-      `kyubi-core::settings` lands (D15; until then no real schema file
-      is written), write `<config>/schemas/` at startup when the
-      registry's hash changes and on `kyubi config schema`, the keymap
-      and theme schemas, conditional defaults, runtime enums
+      answer it is given (`crates/kyubi-settings/tests/`), now the
+      core's (`kyubi_settings::convert::file_permits`, 2026-12-01).
+      Left: write `<config>/schemas/` at startup when the registry's
+      hash changes and on `kyubi config schema`, the keymap and theme
+      schemas, conditional defaults, runtime enums
       (`replace_subschema`), and the registry test that inline code
       spans in descriptions name registered keys. Done when
       `kyubi config schema` writes the four scope schemas from the

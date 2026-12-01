@@ -14,7 +14,7 @@ use std::ops::Range;
 
 use serde_json::{Map, Value};
 
-use crate::schema::{PermitFn, Slot, SlotPermit};
+use crate::schema::{PermitFn, Refusal, Slot, SlotPermit};
 use crate::tree::{Entry, LineCol, Node, NodeValue, line_col};
 use crate::{Registry, Scope, SettingMeta};
 
@@ -673,21 +673,13 @@ pub fn read(root: &Node, text: &str, kind: FileKind, cx: &ReadContext<'_>) -> Re
                 SlotPermit::Any => continue,
                 SlotPermit::EmptyOnly if is_empty_value(value) => continue,
                 SlotPermit::EmptyOnly => (
-                    "nonempty-scope",
+                    Refusal::NonEmptyScope.code(),
                     format!("`{key}` may only be empty here; it takes effect in a narrower scope"),
                 ),
-                SlotPermit::Never if slot.condition_block => (
-                    "condition-content",
-                    format!("`{key}` cannot be set in a condition block"),
-                ),
-                SlotPermit::Never => (
-                    "max-scope",
-                    format!(
-                        "`{key}` cannot be set at {} scope; its narrowest scope is {}",
-                        slot.scope.as_str(),
-                        meta.max_scope.as_str()
-                    ),
-                ),
+                // The diagnostic's code is the core's reason.
+                SlotPermit::Never(reason) => {
+                    (reason.code(), refusal_message(reason, key, meta, slot))
+                }
             };
             dropped.push((section.clone(), meta, reason));
         }
@@ -766,6 +758,26 @@ pub fn read(root: &Node, text: &str, kind: FileKind, cx: &ReadContext<'_>) -> Re
         .sort_by_key(|d| (d.range.start, d.range.end));
     reader.out.sections.retain(|_, v| !v.is_empty());
     reader.out
+}
+
+/// What a refused key's diagnostic says.
+fn refusal_message(reason: Refusal, key: &str, meta: &SettingMeta, slot: Slot) -> String {
+    match reason {
+        Refusal::BlockContent => format!(
+            "`{key}` cannot be set in a condition block; blocks hold only settings a room may set"
+        ),
+        Refusal::OnHomeserver => {
+            format!("`{key}` is stored on your homeserver, not in a settings file")
+        }
+        Refusal::MaxScope => format!(
+            "`{key}` cannot be set at {} scope; its narrowest scope is {}",
+            slot.scope.as_str(),
+            meta.max_scope.as_str()
+        ),
+        Refusal::SessionFlag | Refusal::Restricted | Refusal::NonEmptyScope => {
+            format!("`{key}` cannot be set here")
+        }
+    }
 }
 
 fn remove_value(reader: &mut Reader<'_, '_>, section: &Section, meta: &SettingMeta) {

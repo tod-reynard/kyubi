@@ -1,29 +1,20 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The schema generator's rendering. Which section may set which key is the
-//! core's `permits` decision, not yet available; these tests pass a
-//! hand-written table so they check only what the generator does with an
-//! answer, never the answer itself.
+//! The schema generator's rendering of the core's `permits` answer: which
+//! section may set which key, and where only the empty set is allowed.
 
 use kyubi_settings::schema::{SchemaFile, Slot, SlotPermit, plain_text, scope_schema};
-use kyubi_settings::{Registry, Scope, SettingMeta};
+use kyubi_settings::{Registry, SettingMeta};
 use serde_json::{Value, json};
 
 fn registry() -> Registry {
     Registry::collect().expect("the registered groups should form a registry")
 }
 
-/// A fixed table standing in for the core's answer: by key, for each slot.
+/// The core's `permits` answer, as the store passes it.
 fn table(meta: &SettingMeta, slot: Slot) -> SlotPermit {
-    match (meta.key, slot.scope, slot.condition_block) {
-        ("key_share.share_with", Scope::Space | Scope::Room, false) => SlotPermit::Any,
-        ("key_share.share_with", _, false) => SlotPermit::EmptyOnly,
-        (_, _, true) if meta.max_scope != Scope::Room => SlotPermit::Never,
-        ("accounts.marker_color", Scope::Space | Scope::Room, _) => SlotPermit::Never,
-        ("log.filter", s, _) if s != Scope::Application && s != Scope::Policy => SlotPermit::Never,
-        _ => SlotPermit::Any,
-    }
+    kyubi_settings::convert::file_permits(meta, slot)
 }
 
 fn schema(file: SchemaFile) -> Value {

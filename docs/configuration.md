@@ -2079,6 +2079,50 @@ after an edit, and the sync padding and upload delays.
     holds no untrusted condition. No input other than the layer's key
     and the facts' chain affects it.
 
+### As built in kyubi-settings
+
+M3, 2026-12-01. The store is `kyubi_settings::store::Settings`. It reads
+every scope file through the pipeline with the core's `permits`
+(`kyubi_settings::convert::file_permits`), so each `max-scope`,
+`condition-content`, `nonempty-scope` and `stored-on-homeserver`
+diagnostic carries the core's reason, and the schema generator renders
+the same answer. For a context (a window's profile, or an account with
+an optional room or space) it builds the layers of the
+[layer order](#layer-order) and hands them to `LayerStack::new`, which
+sorts them and derives their trust; `ContextStack::get` calls `resolve`
+and `ContextStack::inspect` calls `inspect`. The space chain is the
+core's `space_chain` over the account's space facts with the file's
+`settings_parent` pins filled in; the profile chain is the core's
+`profile_chain` over every profile file's `extends`. The derived policy
+values come from `derived_policy`, with `network.tor.detect_environment`
+resolved first without them.
+
+- **Conversion.** A value of an enumeration with a safety order becomes
+  its position, safest first; every other value keeps its shape, text as
+  text, and maps in key order. A test checks that every security-ordered
+  default has its order's shape, because a value of the wrong shape
+  counts as the least safe.
+- **What the store holds as data.** Each account's profile and network
+  policy, given by the shell from the account registry, so an account
+  always resolves with its own profile (D37). The command-line layer
+  (`set_command_line`, SR-22) and session toggles (`set_session`) live
+  in memory and are checked against `permits` and the schema.
+- **Writes.** `Settings::write` follows the
+  [write procedure](#write-procedure): it refuses a target that names no
+  section (an invalid profile name or `acct-id`, a table not keyed by a
+  room ID, a block in a policy file), a value `permits` or the schema
+  refuses, and a file with syntax errors; it applies the edit through
+  the format's adapter, re-reads the text through the whole pipeline,
+  and writes only when the edited section holds exactly what the core's
+  `expected_after` computes (SR-20) and nothing else changed, `extends`
+  and `settings_parent` included. A file kyubi creates uses the format
+  the store is given (`Options::new_file_format`) until
+  `settings.new_file_format` is registered.
+- **With no room** (an account-wide or window lookup) the store passes
+  facts under which no condition holds.
+- Not built yet: the watcher, the `extends-chain` diagnostic, built-in
+  profiles and conditional defaults ([TODO.md](../TODO.md)).
+
 ### What is not verified
 
 The format readers and editors, schema generation, the `jsonschema`
@@ -2100,7 +2144,7 @@ Versions were checked on crates.io on 2026-11-28.
 | `jsonc-parser` | 0.34.0, feature `cst` | JSONC reading (`parse_to_ast`) and lossless editing |
 | `toml_edit` | 0.25.21 | TOML reading (`Document`) and lossless editing (`DocumentMut`) |
 | `serde-saphyr` | 2.2.0 (3.0.0-rc.1 exists; not used) | YAML reading with spans and budgets |
-| `yaml-edit` | 0.3.6 | locating YAML entries for edits (D40) |
+| `yaml-edit` | 0.3.6 | its lexer bounds YAML values for kyubi's own editor (D40) |
 | `notify`, `notify-debouncer-full` | 9.0.0, 0.8.0 | directory watching |
 | `inventory` | 0.3.25 | setting-group registration |
 | `serde_path_to_error` | 0.1.20 | per-key deserialisation errors |
