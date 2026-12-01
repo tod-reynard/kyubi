@@ -2975,3 +2975,432 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     made no `target/debug/deps`. The scratch program was compiled with
     `rustc` directly against `target/debug/libkyubi_core.rlib`, with one
     `-L dependency=` for each of those directories.
+
+### 2026-12-01, Settings resolver, verified
+
+- **Component and properties**:
+  [2. Settings resolver](verification.md#2-settings-resolver), in the
+  new module `kyubi-core::settings` and its fifteen submodules.
+  Attempted: SR-0 to SR-22. Proved: SR-0 to SR-9 and SR-11 to SR-22,
+  each under the readings listed under *Spec review*. SR-10 (totality)
+  has no clause and no lemma of its own: every public function is
+  without a `requires`, and Verus checks that the recursions over a
+  value (`Value::same`, `Value::duplicate`, the deep merge) and every
+  loop end. Not proved: none of what was attempted.
+
+  What carries each property. The exec functions state it in their
+  `ensures` against the spec model, and the lemmas state it over the
+  model:
+  - SR-0: `LayerStack::new`, whose `ensures` is an equivalence with
+    `first_error` being `None` and names the error otherwise;
+    `lemma_sr0_accepted_exactly_when_the_checks_pass`.
+  - SR-1: `resolve`; `lemma_sr1_default_when_no_layer_sets_the_key`,
+    `lemma_sr1_replace_takes_the_highest_layer`,
+    `lemma_sr1_union_is_the_union_of_every_layer`, and for `deep-merge`
+    `lemma_sr1_deep_merge_by_path`,
+    `lemma_sr1_deep_merge_takes_the_highest_layer_at_each_path` and
+    `lemma_sr1_deep_merge_keeps_the_default_elsewhere`.
+  - SR-2: `lemma_sr2_scope_non_interference`,
+    `lemma_sr2_blocks_and_facts_cannot_reach_broader_settings`,
+    `lemma_sr2_space_and_room_layers_are_narrower`.
+  - SR-3: `lemma_sr3_tighten_only`.
+  - SR-4: `lemma_sr4_policy_dominance`,
+    `lemma_sr4_locked_means_a_policy_layer_set_it`,
+    `lemma_sr4_policy_sources_rank`.
+  - SR-5: `edited`; `lemma_sr5_set_gives_the_value`,
+    `lemma_sr5_remove_deletes_the_entry`,
+    `lemma_sr5_other_keys_keep_their_result`.
+  - SR-6: `space_chain`, whose result is `spec_space_chain` of the
+    graph's facts; `lemma_sr6_chain_has_at_most_eight_entries`,
+    `lemma_sr6_chain_has_no_duplicates_and_not_the_room`,
+    `lemma_sr6_each_entry_is_the_primary_parent`,
+    `lemma_sr6_primary_parent_rule`,
+    `lemma_sr6_no_pin_and_no_canonical_parent_means_no_chain`,
+    `lemma_sr6_chain_depends_on_the_facts_alone`,
+    `lemma_sr6_listing_order_changes_no_fact`.
+  - SR-7: `lemma_sr7_scope_major`, `lemma_sr7_chains_apply_in_order`,
+    `lemma_sr7_sources_apply_in_order`,
+    `lemma_sr7_plain_then_blocks_fewest_first`,
+    `lemma_sr7_ties_break_by_the_sorted_name_lists`,
+    `lemma_sr7_stack_applies_scope_major`.
+  - SR-8: `inspect`; `lemma_sr8_trace_explains_the_result`,
+    `lemma_sr8_every_defining_layer_is_reported`.
+  - SR-9: `lemma_sr9_storage_order_independent`,
+    `lemma_sr9_refusal_ignores_the_listing_order`.
+  - SR-11: `lemma_sr11_untrusted_layers_never_loosen`.
+  - SR-12: `lemma_sr12_profile_locality`,
+    `lemma_sr12_application_settings_ignore_the_profile`.
+  - SR-13: `LayerStack::new` and `SpaceChain::pinned_through`;
+    `lemma_sr13_trust_is_derived`,
+    `lemma_sr13_one_unpinned_hop_breaks_the_rest`.
+  - SR-14: `permits`; `lemma_sr14_reasons`,
+    `lemma_sr14_defaults_and_policy_are_never_refused`,
+    `lemma_sr14_unpermitted_layers_never_affect_the_result`,
+    `lemma_sr14_inspect_names_the_reason`.
+  - SR-15: `derived_policy`;
+    `lemma_sr15_derived_policy_holds_exactly_its_rules`,
+    `lemma_sr15_derived_values_are_safe_ends`,
+    `lemma_sr15_safe_end_policy_only_tightens`,
+    `lemma_sr15_derived_values_only_tighten`.
+  - SR-16: `profile_chain`, `pick_profile`; `lemma_sr16_profile_chain`,
+    `lemma_sr16_pick_takes_the_first_present`.
+  - SR-17: `sync_merge`, `may_upload`, `padded_size`;
+    `lemma_sr17_remote_taken_only_over_an_unchanged_key`,
+    `lemma_sr17_conflict_exactly_when_both_sides_changed`,
+    `lemma_sr17_upload_set`, `lemma_sr17_padded_size_is_the_smallest`.
+  - SR-18: `block_applies`; `lemma_sr18_conditions_follow_the_table`,
+    `lemma_sr18_combined_block_needs_every_condition`,
+    `lemma_sr18_public_reads_the_join_rule`.
+  - SR-19: `homeserver_previews`, `homeserver_invite_avatars`,
+    `effective_autoload`; `lemma_sr19_room_then_global_then_on`,
+    `lemma_sr19_unrecognised_values_are_off`,
+    `lemma_sr19_autoload_is_met_with_the_constraint`.
+  - SR-20: `expected_after`; `lemma_sr20_edit_changes_one_key`.
+  - SR-21: `lemma_sr21_nonempty_needs_a_trusted_layer_in_scope`,
+    `lemma_sr21_layers_outside_the_scopes_cannot_grant`.
+  - SR-22: `lemma_sr22_command_line_is_refused_only_when_restricted`,
+    `lemma_sr22_command_line_outranks_files_and_not_policy`,
+    `lemma_sr22_command_line_is_trusted`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as the verus-prover
+  in a T3 Code child task (Claude Code harness) in a git worktree. No
+  switch of model. The advisor tool of the harness, a reviewer model
+  whose ID the session does not show, was called twice: after the
+  reading and before any code, and at the end.
+
+  The first call accepted the plan (one list of steps for each key,
+  folded) and added to it. These points were followed:
+  - a baseline gate run before the module was declared;
+  - a probe of the recursive value type under the API-safety flag;
+  - the whole spec model before any proof, and the exec bodies before
+    the lemmas;
+  - the fold by recursion on `drop_last`;
+  - the small algebra of the safety orders first;
+  - no hypothesis on the merge kind in SR-11;
+  - space layers bound to their hop by the space's identity, checked in
+    `new`, so that the `depth` the shell picks cannot pick trust;
+  - room IDs compared as bytes in the core;
+  - positions sorted, not layers;
+  - conditions as a closed set.
+
+  Three points were not followed as given. The spec model, the exec
+  bodies and the lemmas were written module by module, not the whole
+  spec model first and every lemma last. The `assert(false)` pass ran
+  over all the files at the end, not file by file as each one gated. And
+  `pub open(crate)` was never tried: the spec functions are `pub open`.
+
+  The last call was made with the sources, the gate and this entry
+  finished. It asked for no change to the sources. It had this entry
+  corrected where it said that all of the first call's advice had been
+  followed. It had the entry name SR-10's missing lemma, what SR-8's
+  lemma does and does not show, the sentences of SR-12, SR-16 and SR-22
+  that no theorem carries, the readings on `depth`, on the policy
+  exemption and on `Inspection`, and the reach of the plants. And it
+  listed what the report to the parent must say of the public surface.
+
+- **Size**: 2,057 exec lines and 6,629 proof lines (1,431 spec, 5,198
+  proof), ratio 3.2, in `settings.rs` and the fifteen files under
+  `settings/` (10,582 lines with comments and blanks). Counted by the
+  definition the first entry of 2026-11-29 gives. The counting script
+  was written again; before it was used it reproduced the published
+  counts of `appearance.rs`, `logs.rs` and `storage.rs` exactly, and of
+  `dirs.rs` to within one line (137 exec and 81 spec against 136 and
+  82). The 375 lines added to `fmt.rs`, outside `verus!`, and the two
+  lines changed in `lib.rs` are not counted. verification.md's estimate
+  was 650 to 1,050 exec lines and 2,500 to 4,800 proof lines.
+
+- **Effort**: one agent task of about 2 hours 40 minutes, from about
+  00:20 to 03:00 UTC; the first recorded timestamp, 00:34, was taken
+  after the reading. verification.md's estimate was 5 to 7 weeks.
+  - A baseline gate run on the untouched sources: 1,307 verified, 0
+    errors in `kyubi-core`, in 4 minutes 54 seconds on an empty
+    `target`.
+  - `seqs`, `value` and `order`, the probe: 58 verified and 4 errors on
+    the first focused run, 63 and 0 on the second.
+  - `layer` and `chain`: 79 verified and 6 errors, four of them the
+    resource limit; one run stopped on the placement of a `hide`; 92 and
+    0 on the third run.
+  - `fold`, `stack` and `resolve`: 79 verified and 2 errors (the
+    resource limit in the sort's loop, and an index that needed
+    `input.len() <= usize::MAX`), then 0 errors.
+  - `props`: its 37 lemmas verified on their first run. Two of them,
+    `lemma_profile_layers_are_one_block` and
+    `lemma_same_layers_same_positions`, failed later, after changes to
+    other items of the module; the second was split into four lemmas.
+  - `profile` and `edit`: 96 verified and 2 errors on the first run.
+  - `derived`, `sync` and `media`: 28 verified, 0 errors on the first
+    run.
+  - `paths`, the `deep-merge` clause of SR-1: one type error, then one
+    failing lemma, then 11 verified.
+  - The last sentence of SR-7, added at the end: the lemma went over the
+    resource limit with `reveal_with_fuel(.., 8)` and passed once the
+    seven unfoldings were asserted one by one.
+  - The erased build first failed with 32 errors, all unresolved imports
+    of spec functions and lemmas, and clippy had 25 findings; both were
+    fixed without a change to a specification.
+  - No trimming pass was run: the hints are those the proofs were first
+    written with, so some may be unnecessary.
+  - The final gate on the final sources: `just verify` exits 0, with
+    1,648 verified and 0 errors in `kyubi-core` (341 more than the
+    baseline) and 0 verified, 0 errors in `kyubi-socks`. `just erasure`,
+    clippy, rustdoc and `cargo verus fmt --check` pass.
+
+  Verification of the component: 62.3 s of wall-clock on 7 threads, 53.0
+  s of it in the solver, 39.9 million rlimit units (`--time-expanded` on
+  a focused run of the fifteen modules, taken before the last five
+  lemmas, at 333 of the 341 obligations). The costliest function,
+  `cond_rank_of`, takes 5.1 million units. No function has a raised
+  rlimit. This is over the budget of rule 8 of Proof maintenance, which
+  wants all of `kyubi-core` under a minute: the gate's cargo run for the
+  crate took between 1 minute 56 seconds and 3 minutes 36 seconds on a
+  warm `target`.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma. SR-2, SR-9, SR-11 and SR-12, the relational
+  properties for which verification.md expects a human-written skeleton
+  (rule 6), went through without one.
+
+- **Unsupported features met**:
+  - **A recursive `View::view` did not unfold.** With the recursion
+    written in the trait method, `Value::List(items)@` stayed opaque in
+    proofs ("datatype is opaque here"). The view is now a free recursive
+    spec function, `value_model`, that the method calls.
+  - **Recursion through a `Vec` ends by an ambient axiom**,
+    `axiom_vec_index_decreases`, but only where the measure is in scope.
+    A recursive call inside a loop in a `match` arm failed ("could not
+    prove termination"), because the loop body no longer knew that the
+    vector was a field of the argument. Each vector is walked by a
+    helper whose own parameter is the measure (`list_same`,
+    `merge_entries`).
+  - **`hide(f)` must be the first statement of a lemma**, also when a
+    lemma call was meant to come before it. With `chosen` and
+    `primary_parent` hidden where only their values are read, three
+    lemmas of `chain` went from the resource limit to a pass.
+  - **An open spec function used as an order is costly.** With
+    `key_rank` open, the sort's loop went over the resource limit. It is
+    `#[verifier::opaque]` now and revealed in the six places that read
+    its body.
+  - **Injectivity of a packed rank needs the radix steps spelled out.**
+    One lemma over the whole rank went over the resource limit;
+    `lemma_radix`, from `vstd`'s `lemma_fundamental_div_mod_converse`,
+    is called once for each digit.
+  - **A trigger in the second disjunct is not seen**, as an earlier
+    entry found for a conjunct. A quantified postcondition triggered on
+    `named_by_parent` failed and passed with the trigger on its
+    antecedent, `candidate`.
+  - **A proof can fail after an unrelated change**, as earlier entries
+    found: twice in `props`.
+  - **Ghost types survive erasure, and so does the associated type of a
+    `View` impl.** Their types need unconditional imports, while spec
+    functions and lemmas need `cfg(verus_only)` imports. An exec
+    parameter that only a specification reads became a `Ghost`.
+  - **`vstd` at this pin**: distinct string literals have distinct views
+    by an ambient axiom, and there is no `reveal_strlit`;
+    `u32::from(u8)` and `Option::as_ref` have specifications and
+    `u32::from(bool)` has none.
+  - **The API-safety check** allowed everything the earlier entries list
+    as allowed. The sort inserts into a fresh vector, since
+    `Vec::insert` is refused.
+  - **verusfmt puts continuation lines of a long boolean expression at
+    statement indentation.** The script that plants `assert(false)` took
+    one for a statement and broke the syntax; it now also checks that
+    the line before closes a statement.
+  - **A planted `assert(false)` can exhaust the resource limit.** In the
+    planted run one lemma reported both its plant and the limit.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched. The
+  new code has no `assume`, `admit`, `external_body` or
+  `assume_specification`, no raised rlimit, no `spinoff_prover` and no
+  `loop_isolation(false)`.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each `ensures` and spec function with SR-0 to SR-22 and
+    with configuration.md's layer order, layer trust, resolution fold,
+    initial set of conditions and primary-parent rule;
+  - planted `assert(false)` as the last statement of each of the 147
+    lemmas and before each `return` and each tail expression of the 97
+    exec functions, 285 plants in all, on the formatted final sources.
+    Verus rejected all 285 at the 285 planted lines, with no assertion
+    failure elsewhere. A plant before a tail `match` or `if` stands for
+    all its arms, and a loop body carries no plant of its own. The files
+    were restored from copies and compared by SHA-256, and the gate ran
+    after;
+  - ran a scratch program outside the repository, not committed, against
+    the erased build: the six worked examples of configuration.md's
+    resolution fold with their variants, the roles `inspect` gives in
+    example 3, each of the five refusals of `new`, five rotations of one
+    list of layers, three edits, the space chain (the lowest of three
+    canonical parents, a pin over them, the listing reversed, a loop of
+    two spaces, a line of twelve cut at eight, a space's own chain), the
+    profile chain (a cycle, a missing base, an undeclared profile,
+    thirteen profiles cut at eight), the pick, the sync merge, the
+    padded sizes and the media constraint. Every check passed on its
+    first run.
+
+  What the lemmas do not say:
+  - **SR-10 has no lemma**, so the rule that every property's lemma
+    carries its ID is unmet for it.
+  - **SR-8's "exactly".** Which layers are met, merged or overridden is
+    the definition of the fold's record (`tstep`, `active_role`).
+    `lemma_sr8_trace_explains_the_result` shows that the layers it lists
+    contribute and come after the winner, and that the result is the
+    winner's value when nothing limited it or was merged in. It does not
+    restate "exactly".
+  - **Facts of the shell.** No theorem carries SR-12's sentence that an
+    account's contexts resolve with the profile the account belongs to,
+    SR-16's that an account's profile is the one the registry names, or
+    SR-22's that a command-line value lasts for the run. Of the first
+    the core says only that `resolve` has no window among its inputs.
+  - **"Differ only in"** (SR-2, SR-11, SR-12, SR-14) is written with
+    `keep`: two stacks are equal once the layers of a kind are dropped.
+    SR-9 assumes that the two lists hold the same set of layers, and its
+    lemma on refusals a two-way rearrangement.
+
+  Readings, for the parent to record. Where §2 leaves a choice open or
+  differs from configuration.md, the code takes these:
+  - **Condition names are positions** in their alphabetical order (`dm`,
+    `encrypted`, `favourite`, `invite`, `low_priority`, `public`,
+    `thread`), and a block is the set of its conditions, so
+    `"[encrypted][dm]"` and `"[dm][encrypted]"` are one value. A block
+    with no condition is a block that always holds.
+  - **The order within a scope** is chain position, then source, then
+    plain values before blocks. So a file section is a scope, a chain
+    position and a source. The sources apply in the order `BuiltIn`,
+    `File`, `Sync`, `CommandLine`, `Session`, `MachinePolicy`,
+    `Derived`: a UI toggle wins over the command line, and a synced
+    value over the file's.
+  - **A `BuiltIn` source** is added, for conditional defaults and
+    built-in profiles, so that a built-in profile and the user's file of
+    the same name are two layers at one chain position.
+  - **A space layer's `depth` counts hops from the context**, nearest
+    first, and space layers apply in decreasing depth. A profile layer's
+    depth counts from the chain's root.
+  - **The plain default is `meta.default`**, not a layer. A plain layer
+    of scope `default`, if the shell supplies one, is an ordinary
+    trusted layer and would anchor a `tighten-only` setting.
+  - **The content rule binds every block**, conditional defaults
+    included: SR-2's second half needs it. "The default layer and policy
+    layers are never `Never`" is read of their plain layers.
+  - **The reasons of `permits`** are tried in this order: block content,
+    then the exemption of `default` and `policy`, then `on_homeserver`
+    at every file scope whatever the source, max scope, the `session`
+    flag, `restricted`. `restricted` refuses the session scope and the
+    sources `Sync`, `Session` and `CommandLine`. `on_homeserver` is in
+    SR-14 and absent from §2's `permitted`.
+  - **The exemption of `default` and `policy` in `permits` is by scope
+    alone.** A policy-scope layer whose source is `Sync` or
+    `CommandLine` is not refused for a `restricted` setting. The shell
+    builds no such layer.
+  - **`depth` is part of every key.** `new` accepts any depth at a scope
+    without a chain, and two layers of such a scope order by depth
+    before source. So SR-4's ranking of the three policy sources is
+    stated at equal depth. The shell uses 0.
+  - **`max_scope` may hold any scope.** A scope is narrower than it when
+    it is a file scope ranked after it.
+  - **A value of the wrong shape for a safety order is the least safe
+    value.** Meeting it changes nothing, and a result of the wrong shape
+    gives way to a value of the right one. §2 says nothing of such
+    values.
+  - **The fold's merge kind.** A security-ordered setting whose kind is
+    `deep-merge` or `union` is read as `replace`, and `tighten-only`
+    without an order as `replace`. The registry forbids both. With it
+    SR-11 holds for any merge kind with no hypothesis.
+  - **Sets and maps.** A set is a list, compared element by element in
+    order, repeats allowed; the empty set is the empty list, and no
+    other value is. A map is its entries in order: a key is looked up by
+    its first entry, two maps are equal only in the same order, and a
+    merge keeps the base's order and appends new keys.
+  - **`clamped_by`.** SR-3 lists there the layers whose value would
+    loosen, SR-8 the layers whose meet changed the result. `inspect`
+    reports both, as `Role::Met { tightened, clamped }`. It returns one
+    report for each layer that defines the key, with a `Role`, in place
+    of four lists; a block that does not hold is `Inactive`, and a layer
+    that is both refused and inactive is `Ignored`. `Inspection` has
+    `value`, `locked` and the reports. configuration.md's `default`,
+    `homeserver` and `policy` fields are not there, and SR-19's two
+    halves are functions of their own that `inspect` does not call.
+  - **`settings_parent` is a field** of a layer and of a room's facts,
+    not an entry. A pin is read from the plain file layer only. A pinned
+    hop must be confirmed by the layers; an unpinned hop is not checked.
+  - **SR-0 has two more refusals than its text.** `ChainMismatch`: a
+    space layer's table is not the space of the chain entry its depth
+    names, or a room layer's table is not the chain's room.
+    `PinMismatch` is SR-13's. The reason does not depend on the listing
+    order.
+  - **An (account, space) context** has the space itself as entry 0 of
+    its chain, marked `Own` and counted among the 8. SR-6's "never the
+    room itself" holds for a room's chain.
+  - **Each chain entry records what selected it**, and trust is the
+    conjunction up to the entry, as verification.md says.
+    configuration.md's Interface returns entries above an unpinned hop
+    as unpinned.
+  - **The space graph.** A room is named by its ID as UTF-8 bytes, and
+    the lowest is the least in byte order. A fact holds when any entry
+    of a room states it, so entries may repeat. `joined_space` is one
+    flag. A parent event's sender may send `m.space.child` when its
+    level is at least the level an entry of the parent states.
+  - **The profile chain.** A profile declared twice is read from its
+    first declaration. An undeclared active profile has a chain of
+    itself. In the pick, "present" means the input was given;
+    `pick_profile` names the input and not the profile.
+  - **Sync.** The remote value is taken only if it also differs from the
+    local one and sync carries the key. The conflict rule is SR-17's as
+    written. The upload set is the account's file, which holds its
+    account, space and room scopes, where SR-17 says "account-scope
+    keys". The padded size of 0 is 0.
+  - **Media.** A property resolves from the first present of the room
+    event's stable type, its unstable type, the global event's stable
+    type and its unstable type. Only `on` and `private` are recognised,
+    by exact text.
+  - **Edits.** `edited` names the layer by its key. `Set` on an absent
+    key appends it and `Remove` of an absent key changes nothing. SR-5's
+    "no later untrusted layer that clamps it" is the same condition as
+    "no later layer contributes".
+  - **Hypotheses the lemmas take.** SR-1's replace lemma and SR-5: for a
+    security-ordered setting, that the top layer is trusted, where SR-1
+    says every layer that defines it. SR-1's union lemma: list values
+    and no policy layer. SR-3: an order. SR-4: a stack `new` accepted.
+    SR-15: the two keys have the orders its rules name, which the
+    registry test checks. SR-21: a `subset` order and an empty default,
+    the registry rule SR-21 names.
+  - **Keys are strings**, as §2 has them; configuration.md's Interface
+    has interned IDs. `Facts` is passed by value.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: what §2's *Not proved* paragraph lists, in
+  `kyubi-settings` and `kyubi-matrix`. In the core: the `Debug` and
+  `Display` impls in `fmt.rs`, which decide nothing. Nothing in a shell
+  crate calls the module yet, and the brief asked for no tests, so none
+  of the property tests verification.md plans for SR exists. That the
+  shell gives each layer the right key, table and source, and passes a
+  chain walked for the same context, is its own; `new` checks the tables
+  and pins it can see.
+
+- **Notes**:
+  - Public items and their signatures are in the task's report.
+  - The spec functions and the SR lemmas are in private submodules and
+    are not re-exported, though public `ensures` clauses name them. A
+    later module of the core that wants `spec_resolve` or `well_formed`
+    needs a `cfg(verus_only)` re-export and a gate run. Almost every
+    spec function is `pub open`, under rule 16 of Proof maintenance,
+    because the fifteen submodules unfold each other.
+  - `tor/kyubi-socks/src/lib.rs` was touched, its modification time
+    only, so that the gate printed a result line for `kyubi-socks`.
+  - `Value`, `Layer`, `SettingMeta`, `RoomFacts` and the other inputs
+    have public fields, since the shell builds them. `SpaceChain` and
+    `LayerStack` have private fields: only `space_chain`,
+    `SpaceChain::none`, `LayerStack::new` and `edited` make them.
+  - `Value` has no `Clone` and no `PartialEq`: `Value::duplicate` and
+    `Value::same` are verified. A derived `PartialEq` would call
+    `String`'s `==`, which panics Verus under the API-safety check.
+  - A value's `Debug` prints its shape and a length, never its content;
+    a layer's prints counts; a room ID is never printed.
+  - `resolve` and `inspect` copy values as they fold, and `edited`
+    copies the stack, which a type invariant forces as it did for the
+    layout.

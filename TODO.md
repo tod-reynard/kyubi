@@ -98,7 +98,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - network decisions: the egress route and account policy are verified
     (2026-11-30); link actions (LA-1 to LA-7) and the Tor helper restart
     rule (RS-1 to RS-6) are left;
-  - the settings resolver;
   - identifier parsers: every kind but `matrix:` URIs is verified
     (2026-11-30); ID-9 and ID-11 are left;
   - the key-share policy;
@@ -107,7 +106,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - the smaller decisions.
 
   Each one gets its ledger entry. The log redactor was verified on
-  2026-11-30 (LR-1 to LR-8, under D36).
+  2026-11-30 (LR-1 to LR-8, under D36), and the settings resolver on
+  2026-12-01 (SR-0 to SR-22).
 
 - [ ] Network decisions: what is left after the fail-open readings were
   closed on 2026-11-30 (trailing dots, harness schemes, revocation

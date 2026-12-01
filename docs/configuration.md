@@ -1205,7 +1205,7 @@ squiggles.
 | File | Contains |
 |---|---|
 | `<config>/schemas/application.schema.json` | Every file-stored setting; condition blocks |
-| `<config>/schemas/profile.schema.json` | Settings with max scope `profile` or narrower and `effect = view`; `extends`; condition blocks |
+| `<config>/schemas/profile.schema.json` | Settings with max scope `profile` or narrower; `extends`; condition blocks |
 | `<config>/schemas/account.schema.json` | Settings with max scope `account` or narrower; `spaces` and `rooms` tables, whose values use the space and room sub-schemas in `$defs`; condition blocks |
 | `<config>/schemas/policy.schema.json` | Every file-stored setting, plain values only |
 | `<config>/schemas/keymap.schema.json` | The [keymap file](#keymap-files) |
@@ -1592,9 +1592,9 @@ pub struct Diagnostic {
 Initial codes: `syntax`, `two-files`, `duplicate`, `null`, `unknown-key`
 (with a "did you mean"), `module-absent` (info: a `features.<id>` or
 `<id>.*` key for a module not in this build), `max-scope`,
-`condition-content`, `nonempty-scope`, `profile-account-effect`,
-`stored-on-homeserver`, `alias-key`, `reserved-key`, `type` (from the
-schema), `deprecated`, `extends-chain`, `restricted-from-sync`.
+`condition-content`, `nonempty-scope`, `stored-on-homeserver`,
+`alias-key`, `reserved-key`, `type` (from the schema), `deprecated`,
+`extends-chain`, `restricted-from-sync`.
 
 ### Where diagnostics appear
 
