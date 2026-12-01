@@ -197,10 +197,12 @@ fn open_general(ctl: &Ctl, n: usize, open: &str) {
     ctl.act("workspace::OpenNavigator", None);
     ctl.act("navigator::BrowseAccount", Some(json!({ "account": n })));
     // The pinned tab lists the rooms outside any space: `general` alone.
-    let names = ctl.until("the rooms outside spaces", Duration::from_secs(30), |s| {
-        entry_names(s, &account)
-    });
-    assert_eq!(names, ["general"], "the pinned tab holds general only");
+    // Polled until it equals that, never taken from the first list seen.
+    ctl.until(
+        "general alone in the pinned tab",
+        Duration::from_secs(30),
+        |s| (entry_names(s, &account)? == ["general"]).then_some(()),
+    );
     ctl.act(open, None);
 }
 
@@ -255,15 +257,18 @@ fn two_accounts_send_and_read_in_their_own_panels() {
         .filter_map(|r| r["ref"].as_str())
         .collect();
     assert_eq!(rail, ["acct:1", "acct:2"]);
-    ctl.act("navigator::NextTab", None);
-    let names = ctl.until("the team tab's rooms", Duration::from_secs(30), |s| {
-        let nav = model(s, "navigator")?;
-        (nav["tabs"][1]["selected"] == true)
-            .then(|| entry_names(s, "acct:1"))
-            .flatten()
-    });
-    assert_eq!(names, ["planning"], "the team tab holds its child room");
-    ctl.act("navigator::PrevTab", None);
+    // The tab keys, through the real keymap with the navigator focused.
+    ctl.run(&["keys", "]"]);
+    ctl.until(
+        "planning alone in the team tab",
+        Duration::from_secs(30),
+        |s| {
+            let nav = model(s, "navigator")?;
+            (nav["tabs"][1]["selected"] == true && entry_names(s, "acct:1")? == ["planning"])
+                .then_some(())
+        },
+    );
+    ctl.run(&["keys", "["]);
 
     // `general` through each account, the second beside the first.
     open_general(&ctl, 1, "navigator::Open");

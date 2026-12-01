@@ -233,7 +233,9 @@ impl Kyubi {
                         diff.apply(&mut self.rows);
                     }
                 }
-                AccountEvent::State(_) | AccountEvent::Spaces(_) | AccountEvent::TabRooms(_) => {}
+                AccountEvent::State(_)
+                | AccountEvent::Spaces(_)
+                | AccountEvent::TabRooms { .. } => {}
             }
         }
     }

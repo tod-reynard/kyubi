@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use eyeball_im::Vector;
 use gpui::{Action, actions};
-use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState};
+use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Tab};
 use kyubi_matrix::account::manager::Manager;
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey, SpaceTab, TimelineRow};
 use kyubi_matrix::storage::AcctId;
@@ -136,8 +136,10 @@ pub struct AccountModel {
     pub timelines: HashMap<RoomKey, Vector<TimelineRow>>,
     /// Its top-level joined spaces: the navigator's space tabs.
     pub spaces: Vector<SpaceTab>,
-    /// The rooms of the tab the actor was last asked to browse.
+    /// The rooms of the tab the actor last sent changes for.
     pub tab_rooms: Vector<RoomEntry>,
+    /// Which tab [`Self::tab_rooms`] belongs to; none before the first.
+    pub tab_rooms_for: Option<Tab>,
 }
 
 impl AccountModel {
@@ -155,10 +157,13 @@ impl AccountModel {
                     diff.apply(&mut self.spaces);
                 }
             }
-            AccountEvent::TabRooms(diffs) => {
+            AccountEvent::TabRooms { tab, diffs } => {
+                // Every batch applies, so the mirror stays in step with the
+                // actor's list; which tab it belongs to is noted beside it.
                 for diff in diffs {
                     diff.apply(&mut self.tab_rooms);
                 }
+                self.tab_rooms_for = Some(tab);
             }
             AccountEvent::Timeline { room, diffs } => {
                 let rows = self.timelines.entry(room).or_default();
