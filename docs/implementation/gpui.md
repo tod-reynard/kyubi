@@ -193,7 +193,7 @@ failing item. Never write a stand-in in the view to be moved later.
 
 A panel is created with its context and keeps it for life. The context
 is (account, room), (account, space), (account, room, thread root), or a
-set of accounts for views such as a merged room list
+set of accounts for views such as the navigator's all-accounts view
 ([glossary](../architecture.md#glossary)). Actions, settings lookups,
 receipts and typing resolve their account from the focused panel's
 context. There is no "current account" global

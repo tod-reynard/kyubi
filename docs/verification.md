@@ -1890,14 +1890,13 @@ untrusted layer can only tighten a setting that has a safety order.
 ```rust
 pub enum Scope { Default, Application, Profile, Account, Space, Room, Session, Policy }
 pub enum MergeKind { Replace, DeepMerge, Union, TightenOnly }
-pub enum Source { File, Sync, Session, MachinePolicy, Derived }
+pub enum Source { File, Sync, Session, CommandLine, MachinePolicy, Derived }
 pub enum Value { Bool(bool), Int(i64), Enum(u16), Str(String), List(Vec<Value>), Map(Vec<(String, Value)>) }
 
 pub struct SettingMeta {
     max_scope: Scope,
     merge: MergeKind,
     order: Option<SafeOrder>,   // the safety order; Some = security-ordered
-    effect_account: bool,       // effect = account: the profile layer is skipped
     session: bool,              // may be set at session scope
     restricted: bool,           // never from settings sync or session
     on_homeserver: bool,        // storage = homeserver(...): no file layers
@@ -1944,12 +1943,13 @@ functions encode rules that configuration.md owns:
   `Any`, `EmptyOnly` or `Never(reason)`; `permitted` holds when the
   answer is `Any`, or `EmptyOnly` and `v` is the empty set. The answer
   is `Never` for an `application` to `room` layer whose scope is
-  narrower than `meta.max_scope`; a profile layer when
-  `meta.effect_account` is true; a condition block when `meta.max_scope`
-  is not `room` ([content rule](configuration.md#syntax-and-content)); a
-  layer from settings sync when `meta.restricted` is true; a session
-  layer unless `meta.session` is true and `meta.restricted` is false
-  ([session](configuration.md#session)). The `default` layer and policy
+  narrower than `meta.max_scope`; a condition block when
+  `meta.max_scope` is not `room`
+  ([content rule](configuration.md#syntax-and-content)); a layer from
+  settings sync when `meta.restricted` is true; a session layer from the
+  UI unless `meta.session` is true and `meta.restricted` is false
+  ([session](configuration.md#session)); a command-line layer when
+  `meta.restricted` is true (SR-22). The `default` layer and policy
   layers are never `Never`. Otherwise the answer is `EmptyOnly` when the
   layer's scope is not in `meta.nonempty_scopes`, policy layers and the
   derived policy values included, and `Any` when it is
@@ -2027,21 +2027,23 @@ document places in `kyubi-core`.
   `m.space.parent` edges, the account's memberships, the `canonical`
   flags, each parent event's sender power level and the level the space
   requires for `m.space.child`, the `settings_parent` pins and the
-  account's sidebar ranks), `space_chain` decides candidacy and
-  parent-event validity itself: a candidate is a joined space that lists
-  the room as a child or is named by a valid parent event, and a parent
-  event is valid exactly when a matching child event exists or its
-  sender may send `m.space.child` in the parent
+  account's pins), `space_chain` decides candidacy and parent-event
+  validity itself: a candidate is a joined space that lists the room as
+  a child or is named by a valid parent event, and a parent event is
+  valid exactly when a matching child event exists or its sender may
+  send `m.space.child` in the parent
   ([facts from the spec](configuration.md#facts-from-the-spec)). It then
   returns the chain of spaces whose layers apply, using the
   [primary-parent rule](configuration.md#the-primary-parent-rule): the
-  pinned parent, then valid canonical parents by lowest room ID, then
-  sidebar order, then lowest room ID. It terminates; it is a function of
-  the graph alone and does not depend on the order candidates are listed
-  in; it contains no duplicates and never the room itself; its length is
-  at most 8; each element is the primary parent of the element before
-  it; and each hop records whether a pin selected it. Where the sidebar
-  order comes from is [Q31](open-questions.md#for-the-user).
+  pinned parent, then valid canonical parents by lowest room ID, and
+  otherwise no primary parent, so the chain ends there (answered
+  2026-12-01, [Q31](open-questions.md#for-the-user)). It terminates; it
+  is a function of the graph alone and does not depend on the order
+  candidates are listed in; it contains no duplicates and never the room
+  itself; its length is at most 8; each element is the primary parent of
+  the element before it; each hop records whether a pin selected it; and
+  a room with candidates but no pin and no valid canonical candidate has
+  an empty chain, so no space layer applies to it.
 - SR-7. Condition-block ordering. Layers apply scope-major: every layer
   of a scope precedes every layer of a higher-precedence scope. Within a
   scope, plain values apply first, then blocks by their number of
@@ -2064,10 +2066,12 @@ document places in `kyubi-core`.
   of any merge kind, removing any set of untrusted layers from a stack
   gives a result at least as unsafe: `resolve(with) ⊑ resolve(without)`
   in the setting's safety order.
-- SR-12. Profile locality. Changing the window's profile changes a
-  setting's result only if the two profiles' layers differ for that key.
-  A setting with `effect = account` or max scope `application` gives the
-  same result under every profile.
+- SR-12. Profile locality. Changing the profile a context resolves with
+  changes a setting's result only if the two profiles' layers differ for
+  that key. A setting with max scope `application` gives the same result
+  under every profile. An account's contexts resolve with the profile
+  the account belongs to ([D37](architecture.md#decision-records)), so
+  one account has one result for every setting whatever window shows it.
 - SR-13. Trust is derived. A layer's trust is `trusted(layer, chain)`,
   computed by `LayerStack::new`; no input field lets the shell mark a
   layer trusted. A space layer is trusted exactly when every hop from
@@ -2076,14 +2080,14 @@ document places in `kyubi-core`.
   entry in the layers it holds.
 - SR-14. Permission. A layer that is not `permitted` for a setting
   (narrower than its max scope, a condition block for a setting whose
-  max scope is not `room`, a session value without the `session` flag, a
-  `restricted` setting from settings sync or session, a profile value of
-  an `effect = account` setting, a file value of an `on_homeserver`
-  setting, a non-empty value outside the setting's `nonempty_scopes`)
-  never affects the result, and `inspect` lists it in `ignored` with
-  that reason. The diagnostics and the schemas call the same `permits`
-  function: `EmptyOnly` is the diagnostic `nonempty-scope` and the
-  schema's `maxItems: 0` ([Interface](configuration.md#interface)).
+  max scope is not `room`, a session value from the UI without the
+  `session` flag, a `restricted` setting from settings sync, a session
+  or the command line, a file value of an `on_homeserver` setting, a
+  non-empty value outside the setting's `nonempty_scopes`) never affects
+  the result, and `inspect` lists it in `ignored` with that reason. The
+  diagnostics and the schemas call the same `permits` function:
+  `EmptyOnly` is the diagnostic `nonempty-scope` and the schema's
+  `maxItems: 0` ([Interface](configuration.md#interface)).
 - SR-15. Derived values only tighten (configuration.md's 12).
   `derived_policy(env, detect_environment, account)` returns a policy
   layer whose every value is the safe end of its key's safety order, so
@@ -2101,6 +2105,9 @@ document places in `kyubi-core`.
   only), the name saved with the window, `window.default_profile`, then
   `default`
   ([How a window picks its profile](configuration.md#how-a-window-picks-its-profile)).
+  An account's profile is the one the registry names for it (D37), not
+  the window's; a window shows only its profile's accounts, so the two
+  agree wherever an account is shown.
 - SR-17. Sync merge (configuration.md's 14). Per key, the three-way
   merge takes the remote value only when the local value equals the base
   and the key is not `restricted`; it keeps the local value otherwise.
@@ -2144,6 +2151,14 @@ document places in `kyubi-core`.
   example 6). That the derive allows `nonempty_scopes` only on `subset`
   sets with an empty default and `session = false` is a registry rule
   and is not proved here.
+- SR-22. Command-line layers ([D34](architecture.md#decision-records),
+  2026-12-01). A value from `kyubi --set <key>=<value>` or
+  `--log-filter` is one layer of scope `session` and source
+  `CommandLine`. It is trusted, it lasts for the run, and it is
+  permitted for every setting that is not `restricted`, whatever
+  `meta.session` says. Being session scope, it outranks every file scope
+  and never a policy layer, so SR-4 holds unchanged: a policy lock beats
+  the command line.
 
 *Unchecked sketch* of the non-interference lemma:
 
@@ -3546,6 +3561,16 @@ weeks (raised on 2026-11-29 from 330 to 600 and 900 to 2,100 for EG-11
 to EG-13 and the link actions).
 
 ### 14. Room list
+
+**Superseded in part, 2026-12-01.**
+[D38](architecture.md#decision-records) replaces the merged
+cross-account room list with the navigator: an account rail, space tabs
+and a room tree. The merged order, the folding of shared rooms (RL-2,
+RL-4, RL-5) and the account-filter override (RL-9) no longer describe a
+view kyubi builds. RL-1, RL-3, RL-6 to RL-8 carry over to the
+navigator's all-accounts view, where each entry is one (account, room)
+context. This section is to be rewritten for the navigator before it is
+proved (TODO.md).
 
 **Purpose.** The room-list view merges the room lists of every syncing
 account. The combined order, the account filter, the folding of a room

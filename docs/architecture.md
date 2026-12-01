@@ -266,14 +266,18 @@ implementation document.
 |---|---|
 | **local account**, **account** | One logged-in Matrix session on this machine: one user ID on one homeserver, one device, one `matrix_sdk::Client`, identified locally by its `acct-id`. Two accounts may have the same user ID only if the user deliberately logs in twice. |
 | **account actor** | The tokio task that owns one account's `Client` and services and talks to the UI over channels. |
-| **context** | What a panel, a setting lookup or an action applies to: (account, room), (account, space), (account, room, thread root), or a set of accounts for views such as a merged room list. Rooms are always seen *through* an account. |
-| **window** | One OS window. It has one active **profile** and one **workspace**. |
+| **context** | What a panel, a setting lookup or an action applies to: (account, room), (account, space), (account, room, thread root), or a set of accounts for views such as the navigator's all-accounts view (D38). Rooms are always seen *through* an account. |
+| **window** | One OS window. It belongs to one **profile**, shows only that profile's accounts (D37), and has one **workspace**. |
 | **workspace** | A window's regions (the centre and three docks), the layout tree in each, the panels in them and the links between them (D17). |
 | **region** | One part of a workspace: the **centre**, a free tiling layout tree, or one of the three **docks** (left, right, bottom), edge regions with their own size in text units that centre-wide operations leave alone (D17). |
 | **layout tree** | The verified data structure in `kyubi-core::layout` that each region holds. Its interior nodes are **splits** (an axis, two or more children, integer weights). Its other nodes are **tab groups** (an ordered list of panels, one active). Every panel lives in exactly one tab group of exactly one region. |
 | **panel** | A leaf of the workspace: one view instance with its context, for example the timeline of (account A, room R) or a thread of it. |
 | **view** | A kind of panel: account list, space list, room list, timeline, thread, thread list, members, space browser, settings, log, account manager, and the rest. Any view may be placed in a dock or in the centre (D17). |
 | **navigation panel** | A panel whose view lists things to open: account list, space list, space browser, room list, thread list, member list, notifications, search results. It may have a target link and filter links (D17). |
+| **navigator** | The navigation panel kyubi browses rooms with (D38): an account rail, space tabs and a room tree, for one account or for every account of the window's profile. |
+| **account rail** | The navigator's edge strip of account markers, one per account of the profile; choosing one browses that account (D38). |
+| **space tabs** | The navigator's tab bar, one tab per space the browsed account has joined (D38). |
+| **room tree** | The navigator's tree of the chosen space's rooms and subspaces; a room in several spaces appears under each (D38). |
 | **link** | A relation between panels in a workspace. A *target link* says which tab group a panel opens things into: a navigation panel has at most one, and uses the default target (the most recently focused centre tab group) when it has none; a timeline has one for its threads (its **thread place**). A *filter link* says which panel's selection filters another's contents, such as a space list filtering a room list. Links are data in the workspace, decided by `kyubi-core` (D17). |
 | **preview panel** | A panel opened in passing. The next open into the same tab group from the same source replaces it. It becomes an ordinary panel when focus enters it, when it is pinned or moved, or when its navigation panel's target link changes; [ui-and-keyboard.md](ui-and-keyboard.md) has the exact rules. |
 | **collapsed group** | A tab group shrunk to a strip at the edge of its split, its weight kept, restored by a key. |
@@ -1254,3 +1258,93 @@ Reason: the owner required LR-4; these are the smallest changes under
 which it holds. A simpler alternative for the first counterexample,
 making every `@` and `#` a span, was not taken because it redacts more
 ordinary text.
+
+### D37. Accounts belong to profiles (accepted)
+
+The owner chose it on 2026-12-01 (the follow-up to Q5 and Q23). Each
+account belongs to exactly one **profile**, recorded in the account
+registry. Several profiles may run at once in one process, each with its
+own windows. A window belongs to one profile and shows only that
+profile's accounts; "all accounts" anywhere in a window means all
+accounts of its profile.
+
+This replaces configuration.md's earlier model, in which a window chose
+a profile and could show any account. Consequences:
+
+- An account's settings resolve with its own profile's layers. The
+  special case of account-effect settings that skip the profile layer
+  (presence, notification delivery, timezone) is dropped, because an
+  account can no longer be seen under two profiles at once. Q23 does not
+  arise.
+- Q5 (whether an account names its own default profile) is answered by
+  construction: the account's profile is the one it belongs to.
+- Moving an account to another profile is an explicit registry edit. Its
+  panels close in the old profile's windows.
+- Edits that carry panels between windows (`open`, `transfer`) must not
+  carry an account's panel into a window of another profile. The shell
+  holds `AccountHandle`s per profile, so a window cannot address another
+  profile's account. A core property stating this for the layout's
+  `transfer` is open (TODO.md).
+- The profile scope keeps its place in the precedence order (D9,
+  configuration.md's scopes).
+
+Reason: the owner's model. An account seen through one profile has one
+value for every setting, and accounts kept in different profiles never
+share a window, which helps keep them unlinked (D11).
+
+### D38. Navigation: an account rail, space tabs and a room tree (accepted in part)
+
+The owner described it on 2026-12-01 (the follow-up to Q16). It replaces
+the merged cross-account room list as the default way to browse.
+
+**Accepted:**
+
+- **The navigator** is one navigation panel, in the left dock by
+  default. Its context is one account, or the set of all accounts of the
+  window's profile (D37).
+- **The account rail** at its edge shows one marker per account of the
+  profile. Choosing one browses that account.
+- **The space tabs** across its top hold one tab per space the browsed
+  account has joined, like a web browser's tab bar.
+- **The room tree** below lists the chosen space's rooms and subspaces
+  as a tree, like a code editor's file tree. A room in several spaces
+  appears under each of them. Where a room is listed is independent of
+  which space's settings it inherits (D15, SR-6).
+- **Every room entry and every composer names its account.** A room is
+  always opened, and a message always sent, through that entry's own
+  (account, room) context, so which account is acting is never in doubt
+  (D11).
+
+**Proposed** (the owner's "perhaps"):
+
+- Pinned tabs, fixed at the left with an icon and no text: rooms outside
+  any space, direct messages, and one listing every space.
+- An "all accounts" item on the rail, whose tabs are every space of
+  every account in the profile. A room joined by two accounts is listed
+  once per account, and every entry carries its account's marker.
+- Customization beyond this, in the long run.
+
+**In M3**, an account is shown by its marker (colour and tag,
+accounts-and-crypto.md), not its avatar. Avatars need the authenticated
+media fetcher, Q73.
+
+The merged room list, its folding of shared rooms
+(`room_list.merge_shared_rooms`) and the room-list order across accounts
+(verification.md §14, RL-1 to RL-9) are superseded by this record. The
+layout's filter links (D17, LT-17, LT-24) stay for other navigation
+panels; the navigator needs none inside itself.
+
+Reason: the owner found a list of rooms independent of account messy,
+and wants the acting account to be unmistakable, because acting as the
+wrong account can link accounts.
+
+### D39. No account data and no settings sync until kyubi has a domain (accepted)
+
+The owner chose it on 2026-12-01 (Q18). Kyubi writes no account data of
+its own, and settings sync stays unbuilt until the project controls a
+domain to put its namespace under. Settings live in local files only.
+The OAuth `client_uri` host, which also waits on a domain, is needed
+only when OAuth login is built.
+
+Reason: a namespace kyubi does not control could collide with another
+product's, and moving synced data to a new name later is costly.

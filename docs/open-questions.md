@@ -43,11 +43,18 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q5. Profiles per window or per account.** A window has one active
   profile in the current design. Should an account be able to name its
   own default profile when several accounts share a window?
-  [configuration.md]
+  [configuration.md] *Answered by the user, 2026-12-01:* per window
+  only; then superseded the same day by D37, under which each account
+  belongs to one profile and a window shows only its profile's accounts,
+  so an account's profile is the one it belongs to.
 - **Q16. A room joined by two local accounts in the room list.** One
   merged row with a chip per account, opening through the account last
   used for it, or one row per (account, room) context?
-  [accounts-and-crypto.md]
+  [accounts-and-crypto.md] *Answered by the user, 2026-12-01:* neither
+  as such. Kyubi browses with a navigator (D38): an account rail, space
+  tabs and a room tree. In an all-accounts view a room joined by two
+  accounts is listed once per account, each entry marked with its
+  account, and the acting account is always unmistakable.
 - **Q17. The default keymap preset.** Ship the vim-like preset (bare
   keys such as `j`, `k`, `r`, `e`, `space`, `f` on non-text elements) as
   the default, or a chord-only "standard" preset, with the other opt-in?
@@ -58,7 +65,9 @@ document in brackets at the end of an entry is the one that raised it.
   settings-sync account-data type and its secret-storage name need a
   reversed-domain namespace. The project has no domain, and `kyubi.dev`
   belongs to an unrelated product, so `dev.kyubi.*` should not be used.
-  [configuration.md]
+  [configuration.md] *Answered by the user, 2026-12-01:* defer. Kyubi
+  writes no account data and settings sync stays unbuilt until the
+  project controls a domain. Recorded as D39.
 - **Q19. Calls on proxy accounts.** MatrixRTC media over WebRTC bypasses
   a user's HTTP proxy and reveals the real IP to the media server. The
   design disables calls for `tor` and `tor-external` and defaults them
@@ -93,6 +102,9 @@ document in brackets at the end of an entry is the one that raised it.
   value. Should a profile such as "private" be able to tighten them
   process-wide, for example by taking the safest value across all open
   windows' profiles? [configuration.md]
+  *Answered by the user, 2026-12-01:* it does not arise. The owner's
+  model is that accounts live inside profiles (D37), so an account is
+  never shown under two profiles.
 - **Q24. A centre with no panels.** A centre tab group with nothing open
   shows a start panel (recent contexts and the main keys), so the
   workspace is never empty. Should an explicitly empty centre be allowed
@@ -143,7 +155,11 @@ document in brackets at the end of an entry is the one that raised it.
   [privacy-and-security.md]
 - **Q31. The space order behind the primary-parent tie-break.** Kyubi's
   own local order per account, or a synced ordering such as MSC3230 (not
-  yet checked)? [configuration.md]
+  yet checked)? [configuration.md] *Answered by the user, 2026-12-01:*
+  neither. With no `settings_parent` pin and no joined canonical parent,
+  a room inherits no space settings, and its settings view offers to
+  pick one. Where a room is listed is separate: the room tree lists it
+  under every space it is in (D38).
 - **Q32. Verification conventions proposed by the verus skill.** Adopt
   as rules: `loop_isolation` left at its default; never
   `exec_allows_no_decreases_clause` or

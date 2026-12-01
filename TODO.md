@@ -131,6 +131,23 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   Done when each is decided and, where it changes the core, re-proved
   with a ledger entry.
 
+- [ ] Rewrite verification.md §14 for the navigator
+      ([D38](docs/architecture.md#decision-records), 2026-12-01): the
+      room tree's contents per space, the all-accounts view (one entry
+      per account and room, each marked), counts per account, and
+      opening through the entry's own account. RL-2, RL-4, RL-5 and RL-9
+      describe the superseded merged list. Done when the section states
+      the navigator's properties and a verus-prover task has proved
+      them, with a ledger entry.
+
+- [ ] Profiles hold accounts
+      ([D37](docs/architecture.md#decision-records)): a core property
+      that the layout's `transfer` and `open` never carry an account's
+      panel into a window of another profile, and the registry field
+      naming each account's profile. Done when the property is in
+      verification.md §1 and proved, and moving an account between
+      profiles closes its panels in the old profile's windows.
+
 - [ ] Write property sections for the decisions listed in
   [verification.md](docs/verification.md#decisions-without-a-section-yet),
   roughly 30 of them. Each needs its owning design document read first,

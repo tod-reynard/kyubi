@@ -1143,20 +1143,16 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 - **Every view works in every region** (D17). A view lays itself out for
   its panel's size, not for its region: a timeline in a 28 em dock wraps
   as it would in a narrow centre group.
-- **Room-list entries across accounts.** A room that two local accounts
-  have both joined appears as one entry with a chip per account,
-  carrying that account's marker and its own unread and highlight
-  counts, while `room_list.merge_shared_rooms` is on (proposed default
-  `true`); with it off, each (account, room) context has its own entry
+- **Room entries across accounts.** Kyubi browses rooms with the
+  navigator ([D38](architecture.md#decision-records)): an account rail,
+  space tabs and a room tree. In its all-accounts view a room that two
+  local accounts have joined is listed once per (account, room) context,
+  each entry with its account's marker and its own unread and highlight
+  counts
   ([accounts-and-crypto.md](accounts-and-crypto.md#a-room-joined-by-two-local-accounts);
-  RL-2 and RL-3 in [verification.md](verification.md#14-room-list)).
-  Which should be the default is [Q16](open-questions.md#for-the-user).
-  Receipts, typing and sending still go through one account, so every
-  binding on a shared entry acts through one account: the one
-  `room_list::OpenAs` names, or else the entry's account with the latest
-  last-use time for that room, or else the first of its accounts in
-  registry order (RL-5). No binding acts through every chip at once
-  (D11).
+  RL-3 in [verification.md](verification.md#14-room-list)). Every
+  binding on an entry acts through that entry's own account, and no
+  binding acts through several accounts at once (D11).
 - **What navigation panels open.** Every navigation panel opens through
   the rules in [Where an open lands](#where-an-open-lands), so `p`, `v`
   and `s` work in each. Opening a member opens the direct-message room
@@ -1692,14 +1688,11 @@ binding.
 lists the rooms and spaces of every account, plus the open panels:
 
 - Each entry shows the room's name, canonical alias or DM partner, and
-  its account marker. A room joined by two accounts follows the room
-  list: one entry with a chip per account while
-  `room_list.merge_shared_rooms` is on, one entry per context while it
-  is off ([Q16](open-questions.md#for-the-user)). A shared entry opens
-  through the account the room list would pick (RL-5); opening it
-  through another account is `room_list::OpenAs` in a room list.
-- Matching is local, over the merged room lists. Nothing is sent to a
-  server while typing.
+  its account marker. A room joined by two accounts has one entry per
+  (account, room) context ([D38](architecture.md#decision-records)), and
+  each opens through its own account.
+- Matching is local, over every room list of the window's profile.
+  Nothing is sent to a server while typing.
 - `enter` opens the room by the rules in
   [Where an open lands](#where-an-open-lands): if it is open anywhere in
   the window, its panel is focused; otherwise it opens as a tab in the
@@ -1792,13 +1785,13 @@ below lists the ones that most often lack one.
   visible. Whether a receipt or notice may be sent, and from which
   account, is a `kyubi-core` decision (D15). `kyubi-ui` passes it the
   focus, composer and tail state and sends only what it allows.
-- **Panels without one account.** A focused merged room list,
-  notifications view or any panel whose context spans accounts sends no
-  receipts and no typing notices. Explicit commands on one entry, such
-  as `shift-r` (mark read) in the room list, act through one account
-  alone, the entry's account as [Views](#views) picks it for a shared
-  entry. D11 restricts automatic sending and fan-out, and a deliberate
-  action on one account is neither.
+- **Panels without one account.** A focused navigator in its
+  all-accounts view, notifications view or any panel whose context spans
+  accounts sends no receipts and no typing notices. Explicit commands on
+  one entry, such as `shift-r` (mark read) in the room list, act through
+  one account alone, the entry's account as [Views](#views) picks it for
+  a shared entry. D11 restricts automatic sending and fan-out, and a
+  deliberate action on one account is neither.
 - **Previews and unfocused panels** send nothing automatically. A
   preview never has focus until it stops being a preview, so peeking at
   a room with `p` sends no receipt ([Preview panels](#preview-panels)),
@@ -2693,9 +2686,6 @@ the test boundary in
 Questions this document depends on, all held in
 [open-questions.md](open-questions.md):
 
-- [Q5](open-questions.md#for-the-user): profiles per window or per
-  account, which decides whether `appearance.mode` and the keymap could
-  ever differ per account.
 - [Q8](open-questions.md#settled-by-a-test-or-prototype): lossless YAML
   editing, for the keymap editor and named layouts in YAML.
 - [Q11](open-questions.md#settled-by-a-test-or-prototype): screen
@@ -2703,12 +2693,6 @@ Questions this document depends on, all held in
 - [Q12](open-questions.md#settled-by-a-test-or-prototype): whether a
   device name an OAuth authorization server derived can be cleared, for
   the account manager's device names.
-- [Q16](open-questions.md#for-the-user): whether
-  `room_list.merge_shared_rooms` defaults to one merged entry with a
-  chip per account (proposed) or one room-list entry per (account, room)
-  context.
-- [Q18](open-questions.md#for-the-user): the namespace for kyubi's own
-  Matrix identifiers, which settings sync writes.
 - [Q43](open-questions.md#settled-by-a-test-or-prototype):
   `ctrl-letter` and `key_char` on macOS and Linux, and `escape` during a
   pending sequence.

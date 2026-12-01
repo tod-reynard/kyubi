@@ -500,8 +500,8 @@ everything kyubi holds for the account.
    ([ui-and-keyboard.md, Edit operations](ui-and-keyboard.md#edit-operations);
    property LT-32 in
    [verification.md](verification.md#1-workspace-and-layout-tree)).
-   Panels that show all accounts, such as a merged room list, stay and
-   drop the account's entries.
+   Panels that show all accounts, such as the navigator's all-accounts
+   view, stay and drop the account's entries.
 4. Stop the actor and close the `Client`.
 5. Delete `<data>/accounts/<acct-id>/` (stores, caches, key-share ledger
    and `session.enc`), `<cache>/accounts/<acct-id>/`, and the account's
@@ -603,6 +603,13 @@ applies to one account.
 
 ### The merged room list
 
+**Superseded, 2026-12-01, by [D38](architecture.md#decision-records).**
+Kyubi browses rooms with the navigator: an account rail, space tabs and
+a room tree, for one account or for every account of the profile. In the
+all-accounts view a room joined by two accounts is listed once per
+account, each entry carrying its account's marker; nothing is folded.
+The text below is kept as the earlier design's record.
+
 **Status: proposed.** The room-list view merges the `RoomListService`
 streams of all syncing accounts. Each account's stream stays separate in
 `kyubi-matrix`. `kyubi-ui` applies each account's `VectorDiff`s to its
@@ -649,9 +656,8 @@ entry opens the context of the account most recently used for that room
 on this machine, which `kyubi-core` picks from the per-account last-use
 times. Those times are kept in session state, not in config files. A
 modifier on open, or the `room_list::OpenAs` action, picks the account
-explicitly. The setting `room_list.merge_shared_rooms: false` shows one
-entry per context instead. Which should be the default is
-[Q16](open-questions.md#for-the-user).
+explicitly. D38 replaced this with one entry per (account, room) context
+([Q16](open-questions.md#for-the-user), answered 2026-12-01).
 
 Each account's timeline of the shared room is its own. The two may
 differ: membership history, what each can decrypt, and the receipts each
@@ -1767,7 +1773,6 @@ delay is `privacy.timing.startup_delay_max_secs`, defined in
 | `accounts.marker_tag` | account | replace | empty: the marker shows the label |
 | `accounts.store_profile` | application | replace | `low-memory` |
 | `accounts.cross_verify` | application | replace | `[]` |
-| `room_list.merge_shared_rooms` | profile | replace | `true` ([Q16](open-questions.md#for-the-user)) |
 | `composer.confirm_send` | room | replace | `never` |
 | `notifications.show_account` | account | replace | `true` |
 | `notifications.from_own_accounts` | room | replace | `false` |
@@ -1786,12 +1791,6 @@ document:
 - For the user:
   - [Q1](open-questions.md#for-the-user): what "sharing session keys"
     means.
-  - [Q5](open-questions.md#for-the-user): profiles per window or per
-    account.
-  - [Q16](open-questions.md#for-the-user): one room-list entry or one
-    per context for a room two accounts joined.
-  - [Q18](open-questions.md#for-the-user): the namespace for settings
-    sync, and the host of the OAuth `client_uri`.
   - [Q21](open-questions.md#for-the-user): the shape of a key-share
     opt-in: direction, the Tor rule, space bindings.
   - [Q70](open-questions.md#for-the-user): what kyubi offers when a

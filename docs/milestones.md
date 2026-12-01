@@ -271,9 +271,12 @@ turns.
 **Delivers.**
 
 - **Several accounts live in one window**
-  ([accounts-and-crypto.md](accounts-and-crypto.md)): the merged room
-  list with the account filter, panels bound to contexts, and account
-  markers.
+  ([accounts-and-crypto.md](accounts-and-crypto.md)): the navigator
+  ([D38](architecture.md#decision-records)) with its account rail, space
+  tabs and room tree, panels bound to contexts, and account markers. The
+  owner replaced the merged room list this line first promised on
+  2026-12-01, and accounts belong to profiles
+  ([D37](architecture.md#decision-records)).
 - **The verified settings resolver**, its properties and its ledger
   entry.
 - **Settings files** in JSONC and TOML, with lossless editing and

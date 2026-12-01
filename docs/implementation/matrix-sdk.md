@@ -90,7 +90,7 @@ is. As recorded there (checked 2026-11-28 and 2026-11-29):
 
 | Area | Authority |
 |---|---|
-| Building, restoring and removing a `Client`; sessions; account states; the merged room list; encryption per account; key sharing; timing linkage | [accounts-and-crypto.md](../accounts-and-crypto.md) |
+| Building, restoring and removing a `Client`; sessions; account states; the navigator (D38); encryption per account; key sharing; timing linkage | [accounts-and-crypto.md](../accounts-and-crypto.md) |
 | Network policies, the one HTTP client constructor, fail-closed rules, the `kyubi-tor` helper, login without leaving Tor, Matrix leak controls, the egress inventory and review, fingerprinting, clipboard | [privacy-and-security.md](../privacy-and-security.md) |
 | Feature modules, the gate and its tiers, event types and identifier tiers, the timeline filter, renderers, threads, spaces, the MSC roadmap | [features-and-mscs.md](../features-and-mscs.md) |
 | Setting keys, their scopes, merge kinds and safety orders | [configuration.md](../configuration.md#initial-registry-outline) |
@@ -177,7 +177,7 @@ function. For Matrix code, the decisions are:
 | Which account may send a receipt or typing notice (focus) | `ReceiptPermit`, one `acct-id` or none | [No side effects across accounts](../accounts-and-crypto.md#no-side-effects-across-accounts) |
 | Gate evaluation, and which identifier the resolved tier sends | a resolution and a type string | [The gate](../features-and-mscs.md#the-gate), [How the tier selects identifiers](../features-and-mscs.md#how-the-tier-selects-identifiers) |
 | Whether a notification is shown, its content, deduplication | plain values | [Notifications and unread counts](../accounts-and-crypto.md#notifications-and-unread-counts) |
-| Room-list order, account filter, folding of shared rooms | an order over entry keys | [The merged room list](../accounts-and-crypto.md#the-merged-room-list) |
+| The navigator's lists (D38; the merged order and folding are superseded) | an order over entry keys | [verification.md, 14](../verification.md#14-room-list) |
 | Start order and per-account delays; jitter for explicit multi-account actions | delays from a seed the shell supplies | [Timing linkage](../accounts-and-crypto.md#timing-linkage-d11) |
 | Account state after `UnknownToken` | `after_unknown_token` | [Token refresh and server-side sign-out](../accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
 | Whether a request may leave and by which route; each redirect hop | `EgressPermit`; allow or refuse | [The egress decision](../privacy-and-security.md#the-egress-decision) |
@@ -277,8 +277,8 @@ the routes. What an implementer must carry:
 - **OAuth.** `ClientMetadata` is the minimum the server accepts: no
   `client_name`, never `logo_uri`, `policy_uri` or `tos_uri` only if a
   server requires one; the required `client_uri` is the residual
-  fingerprint, inventory row 40, and its host depends on [Q18][qu]
-  ([D23][dr];
+  fingerprint, inventory row 40, and its host waits on a domain
+  ([Q18][qu], [D39][dr]; [D23][dr];
   [OAuth client metadata](../privacy-and-security.md#oauth-client-metadata),
   where keeping the metadata byte-identical across installs is
   proposed). For `tor` and `tor-external` accounts kyubi never opens the
@@ -335,16 +335,15 @@ make kyubi stand out among SDK clients; privacy wins there
   [Q72][qt].
 - **Spans.** The `SyncService` span, like every actor span, carries the
   `acct-id` only.
-- **Room list**
-  ([The merged room list](../accounts-and-crypto.md#the-merged-room-list),
-  proposed). Each account's stream stays separate in `kyubi-matrix`,
-  tagged with its `acct-id`; the merged order is the core's and
-  `kyubi-ui` renders it. Unread, DM, favourite, space and name filters
-  are the SDK's room-list filters, run per account before the merge.
-  Space filtering uses `new_filter_identifiers` over that account's
-  `SpaceFilter.descendants` ([Spaces](../features-and-mscs.md#spaces)).
-  The default for a room two accounts share is [Q16][qu]
-  (`room_list.merge_shared_rooms`).
+- **Room list** (the navigator,
+  [D38](../architecture.md#decision-records), 2026-12-01). Each
+  account's stream stays separate in `kyubi-matrix`, tagged with its
+  `acct-id`; the navigator shows one account's rooms, or every account's
+  rooms with each entry marked by its account, never folded. Unread, DM,
+  favourite, space and name filters are the SDK's room-list filters, run
+  per account before the merge. Space filtering uses
+  `new_filter_identifiers` over that account's `SpaceFilter.descendants`
+  ([Spaces](../features-and-mscs.md#spaces)).
 - **Send queue.** The send path takes the `SendPermit` by value. When
   the queue disables itself (skill gotcha 13), the actor re-enables it
   with `set_enabled(true)` once sync is `Running` again (proposed).
@@ -461,7 +460,8 @@ checklist to follow for a new module.
   or unstable identifier; a feature that needs one is off by default and
   says in the UI, when turned on, that the homeserver will learn the
   client's name ([D23][dr]). Settings sync (`accounts.settings_sync`,
-  default `false`) is the current case; its namespace is [Q18][qu].
+  default `false`) is the current case, and is not built until kyubi has
+  a domain ([Q18][qu], [D39][dr]).
 - **Sending** goes through `kyubi-matrix`, whose send path takes the
   `SendPermit` by value. Custom types use
   `RoomSendQueue::send_raw(content, event_type)` (skill gotcha 12).
@@ -805,8 +805,7 @@ Each question that bears on Matrix code, and where above it applies:
 | [Q12][qt] | clearing an OAuth-derived device name | [Onboarding](#onboarding-login-and-sessions) |
 | [Q14][qt] | onion homeservers end to end | [Transport and Tor](#transport-and-tor) |
 | [Q15][qw], [Q61][qw] | in-memory key export; deleting imported sessions | [Encryption and key sharing](#encryption-and-key-sharing) |
-| [Q16][qu] | a room joined by two local accounts | [Sync, room list and send queue](#sync-room-list-and-send-queue) |
-| [Q18][qu] | namespace for kyubi's own identifiers | [Custom events](#custom-events-and-feature-modules), [Onboarding](#onboarding-login-and-sessions) |
+| [Q18][qu] | namespace for kyubi's own identifiers (answered: none until a domain, D39) | [Custom events](#custom-events-and-feature-modules), [Onboarding](#onboarding-login-and-sessions) |
 | [Q33][qt] | memory per account, low-memory store config | [Building a Client](#building-a-client) |
 | [Q37][qt] | sessions and the keyring size limit | [Paths and identifiers](#paths-and-identifiers) |
 | [Q41][qt] | timeouts with a custom client | [Transport and Tor](#transport-and-tor) |

@@ -480,15 +480,16 @@ general values.
   generated schemas. Switching profiles never changes them. In
   particular a profile cannot turn Tor on or off for an account.
 - **Per profile**: every setting whose max scope is `profile` or
-  narrower, unless its metadata says `effect = "account"`.
-- **Account-effect settings** (proposed). Some settings act on an
-  account rather than on a view: presence, desktop notification
-  delivery, publishing the timezone. Two windows with different profiles
-  may show the same account, and such a setting must still have one
-  value. These settings skip the profile layer: the profile schema
-  leaves them out, and a value written in a profile file is ignored with
-  a diagnostic. Whether a profile may still tighten them process-wide is
-  [Q23](open-questions.md#for-the-user).
+  narrower.
+- **Accounts belong to profiles**
+  ([D37](architecture.md#decision-records), 2026-12-01). Each account
+  belongs to one profile, named in the registry, and a window shows only
+  its profile's accounts. An account's settings therefore always resolve
+  with its own profile's layers, so settings that act on an account
+  rather than on a view (presence, desktop notification delivery,
+  publishing the timezone) have one value without any special case. The
+  earlier rule that such settings skip the profile layer is dropped, and
+  so is Q23, which it raised.
 
 #### How a window picks its profile
 
@@ -500,14 +501,15 @@ general values.
 
 The `kyubi` binary and `kyubi-ui` read these four inputs; `kyubi-core`
 picks the profile from them. A new window opened from an existing one
-inherits that window's profile. The action `profile::Switch { name }`
-changes the active window's profile. Every panel in the window then
-re-resolves its subscriptions, and only results whose profile layers
-differ change (property 10 under
-[properties](#properties-verificationmd-proves)).
-
-Whether an account may name its own default profile when several
-accounts share a window is [Q5](open-questions.md#for-the-user).
+inherits that window's profile. A window shows only its profile's
+accounts ([D37](architecture.md#decision-records)). The action
+`profile::Switch { name }` changes the active window's profile; panels
+bound to accounts of the old profile close, and every other panel
+re-resolves its subscriptions, of which only results whose profile
+layers differ change (property 10 under
+[properties](#properties-verificationmd-proves)). An account names no
+default profile of its own (Q5): the profile it belongs to is its
+profile.
 
 ## Condition blocks
 
@@ -637,9 +639,11 @@ candidates, because A cannot check their state.
    candidate, that candidate is the primary parent.
 2. Otherwise, among candidates named by a valid `canonical: true` parent
    event, the lowest room ID.
-3. Otherwise, the candidate that comes first in kyubi's space sidebar
-   order for account A.
-4. Otherwise, the lowest room ID.
+3. Otherwise R has no primary parent, and no space layer applies to it:
+   it takes its account's settings and its own. The room's settings view
+   says how many spaces list it and offers "use this space for
+   settings", which writes `settings_parent`
+   ([Q31](open-questions.md#for-the-user), answered 2026-12-01).
 
 The walk repeats the rule from each space upward. It keeps a visited
 set, stops at a space already visited, and stops after 8 spaces. The
@@ -654,11 +658,11 @@ everything it rests on: which spaces are candidates and whether each
 `m.space.parent` event is valid. `kyubi-matrix` supplies only plain
 facts: the child and parent edges, the account's memberships, the
 `canonical` flags, each parent event's sender power level and the level
-the space requires for `m.space.child`, the pins and the sidebar ranks.
+the space requires for `m.space.child`, and the pins.
 
-Where the sidebar order in step 3 comes from is
-[Q31](open-questions.md#for-the-user). The rule needs only some total
-order that the account fixes.
+The rule needs no space order. Where a room is listed is a separate
+matter: the navigator's room tree lists it under every space it is in
+([D38](architecture.md#decision-records)).
 
 ### Trust consequence for space-scoped settings
 
@@ -848,7 +852,7 @@ configuration contribution fields where they mean the same thing
 | `max_scope` | `application`, `profile`, `account`, `space`, `room` | `room` | Narrowest scope that may set it ([max scope](#max-scope)) |
 | `merge` | `replace`, `deep-merge`, `union`, `tighten-only` | `replace` | [Merge kind](#the-four-merge-kinds) |
 | safety order | on the value type or the field | none | Makes the setting security-ordered |
-| `effect` | `view`, `account` | `view` | `account` skips the profile layer (proposed, see [Profiles](#what-is-per-profile-and-what-is-application-wide)) |
+| `effect` | `view`, `account` | `view` | `account` marks a setting that acts on the account, for the settings editor; since [D37](architecture.md#decision-records) it changes nothing in resolution |
 | `session` | bool | `false` | May be set at session scope |
 | `restricted` | bool | `false` | Accepted only from local files and policy, never from settings sync or session; the UI asks before loosening it |
 | `nonempty_scopes` | list of scopes | every scope | For a set whose safe end is the empty set: the scopes at which a non-empty value counts. At any other scope, policy included, only the empty value is accepted, and a non-empty one is ignored with a diagnostic. The resolver enforces it through `permits` (proposed) |
@@ -1064,10 +1068,9 @@ security-ordered, with the safe end first.
 | `composer.aliases` | map: alias to command | account | deep-merge | |
 | `accounts.marker_color` | **`auto`**, or a palette colour name | account | replace | the marker's colour on panels, tabs and composers; the palette is [accounts-and-crypto.md](accounts-and-crypto.md#account-markers)'s. `auto` is a `kyubi-core` palette assignment (proposed): the account at position *i* in the registry's `order` (counting from 0) gets palette colour *i* mod *n*, for a palette of *n* colours (8 in that palette). Its only inputs are the registry order and the palette. Among accounts left on `auto`, two next to each other in the order differ in colour, and each has its own colour while there are no more accounts than colours; an explicitly chosen colour may still match an `auto` one. Whether an account starts at launch is the registry's `enabled` flag, not a setting |
 | `accounts.marker_tag` | text of up to 3 characters, default empty | account | replace | the marker's short tag, shown beside the colour so colour is never the only signal. Empty shows the `label` instead ([accounts-and-crypto.md](accounts-and-crypto.md#account-markers)) |
-| `accounts.settings_sync` | **`false`**, `true` | account | replace | restricted; never synced itself. `true` writes account data in kyubi's namespace ([Q18](open-questions.md#for-the-user)), which tells the homeserver the client's name, so it stays off by default and the UI says so when it is turned on ([D23](architecture.md#decision-records)) |
+| `accounts.settings_sync` | **`false`**, `true` | account | replace | not built: kyubi writes no account data until it has a domain ([D39](architecture.md#decision-records)). restricted; never synced itself. `true` writes account data in kyubi's namespace ([Q18](open-questions.md#for-the-user)), which tells the homeserver the client's name, so it stays off by default and the UI says so when it is turned on ([D23](architecture.md#decision-records)) |
 | `accounts.store_profile` | **`low-memory`**, `default` | application | replace | |
 | `accounts.cross_verify` | list of `acct-id` pairs, default empty | application | replace | |
-| `room_list.merge_shared_rooms` | **`true`**, `false` | profile | replace | the default is [Q16](open-questions.md#for-the-user) |
 | `encryption.send_to` | `verified-devices`, **`cross-signed-devices`**, `all-devices` | account | tighten-only | ordered |
 | `encryption.receive_from` | `cross-signed`, **`cross-signed-or-legacy`**, `any-device` | account | tighten-only | ordered |
 | `encryption.strict_shields` | **`false`**, `true` | account | tighten-only | ordered `true` ⊑ `false` |
@@ -1749,6 +1752,10 @@ kyubi handles the event as follows (proposed):
 
 ### Optional settings sync: one encrypted blob
 
+Not built ([D39](architecture.md#decision-records), 2026-12-01): kyubi
+writes no account data of its own until the project controls a domain
+for its namespace. The design below waits for that.
+
 Settings sync is **off by default**, per account
 (`accounts.settings_sync`, restricted). Its account-data event type and
 secret name sit in kyubi's own namespace, so a homeserver that stores
@@ -1824,7 +1831,6 @@ pub struct SettingMeta {
     pub max_scope: Scope,
     pub merge: MergeKind,
     pub order: Option<SafeOrder>,   // lattice description; Some = security-ordered
-    pub effect_account: bool,
     pub session: bool,
     pub restricted: bool,
     pub on_homeserver: bool,        // storage = homeserver(...): no file layers
@@ -1993,17 +1999,7 @@ Versions were checked on crates.io on 2026-11-28.
 
 For the user:
 
-- [Q5](open-questions.md#for-the-user): whether an account may name its
-  own default profile in a shared window.
-- [Q16](open-questions.md#for-the-user): the default of
-  `room_list.merge_shared_rooms`.
-- [Q18](open-questions.md#for-the-user): the namespace for kyubi's own
-  account-data type and secret name.
 - [Q19](open-questions.md#for-the-user): calls on `proxy` accounts.
-- [Q23](open-questions.md#for-the-user): whether a profile may tighten
-  account-effect settings across windows.
-- [Q31](open-questions.md#for-the-user): the space order behind the
-  primary-parent tie-break.
 - [Q68](open-questions.md#for-the-user): whether
   `privacy.profile.publish_timezone` is dropped and `m.tz` is never
   published.
