@@ -242,7 +242,7 @@ impl Target {
             Self::Profile(name) => crate::store::valid_profile_name(name),
             Self::Account(account) => valid_account_id(account),
             Self::Space { account, space: id } | Self::Room { account, room: id } => {
-                valid_account_id(account) && id.starts_with('!')
+                valid_account_id(account) && kyubi_core::ids::RoomId::parse(id).is_ok()
             }
         }
     }
@@ -396,7 +396,7 @@ impl Settings {
             };
             match convert::file_permits(meta, slot) {
                 SlotPermit::Any => {}
-                SlotPermit::EmptyOnly if matches!(value, Value::Array(a) if a.is_empty()) => {}
+                SlotPermit::EmptyOnly if convert::to_core(meta, value)?.is_empty_set() => {}
                 SlotPermit::EmptyOnly => {
                     return Err(WriteError::NotPermitted(Refusal::NonEmptyScope));
                 }
@@ -458,6 +458,11 @@ impl Settings {
             }
             if read_text(&path)? != current {
                 continue;
+            }
+            // Nothing to write: a reset of a key the section does not set.
+            // The comparison above has already checked the adapter's text.
+            if new == old {
+                return Ok(());
             }
             if current.is_none()
                 && let Some(dir) = path.parent()

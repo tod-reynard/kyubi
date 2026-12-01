@@ -871,3 +871,28 @@ fn a_file_with_a_second_document_is_refused() {
         Err(EditError::FurtherDocuments)
     );
 }
+
+/// An explicit key in a mapping that also merges another: removing or
+/// changing it could let the merged value show through, so it is refused.
+#[test]
+fn an_explicit_key_beside_a_merge_key_is_refused() {
+    let text = "base: &b\n  spellcheck:\n    languages: [en]\ncomposer:\n  <<: *b\n  send_key: ctrl-enter\n";
+    assert_eq!(
+        apply(text, &remove(Section::top(), "composer.send_key")),
+        Err(EditError::Alias)
+    );
+}
+
+/// A key YAML writes as an explicit `? ` key is not one the editor handles.
+#[test]
+fn an_explicit_key_form_is_unsupported() {
+    let text = "? log.filter\n: info\n";
+    assert_eq!(
+        read(text).top().and_then(|t| t.get("log.filter")),
+        Some(&json!("info"))
+    );
+    assert_eq!(
+        apply(text, &set(Section::top(), "log.filter", json!("warn"))),
+        Err(EditError::Unsupported)
+    );
+}
