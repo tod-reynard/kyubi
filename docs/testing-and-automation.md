@@ -1311,8 +1311,9 @@ and stop the stack alone, for live automation sessions.
   other, and that the snapshot names each panel's account. It ends with
   a screenshot in `target/e2e/artifacts/`. Without the runtime the tier
   is `SKIPPED reason=no-homeserver-runtime`, and on Linux without a
-  display `SKIPPED reason=no-display`. The real tier now selects its own
-  test binary (`binary(real)`), so it never runs the GUI test.
+  display `SKIPPED reason=no-display`. The real tier excludes the GUI
+  tier's test binary (`not binary(gui)`), so it never runs the GUI test
+  and still runs the ignored T1a tests of every other binary.
 
 On 2026-11-30 the run on Windows passed: `RAN tier=mock tests=3` and
 `RAN tier=real tests=3`.

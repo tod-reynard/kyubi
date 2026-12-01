@@ -245,7 +245,7 @@ tier_real() {
         return 0
     fi
     with_server real -p kyubi-e2e --run-ignored only \
-        -E 'binary(real) & not test(real_keyring_q37)'
+        -E 'not binary(gui) & not test(real_keyring_q37)'
 }
 
 # T1b: the automation build in a live window, driven by kyubi-ctl. It
