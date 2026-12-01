@@ -7,8 +7,9 @@
 //! - the User-Agent `kyubi-net` pins equals the literal in the matrix-sdk
 //!   source that `cargo metadata` resolves, and equals what a plain
 //!   matrix-sdk client sends to the same `MatrixMockServer`;
-//! - against a raw loopback TCP listener, kyubi's discovery GET and
-//!   password-login POST carry exactly the headers, in the same order and
+//! - against a raw loopback TCP listener, kyubi's discovery GET,
+//!   password-login POST and media upload carry exactly the headers, in
+//!   the same order and
 //!   with the same values, as a plain matrix-sdk client's (the scripted
 //!   peer's), and match the checked-in golden file;
 //! - the login body carries no `initial_device_display_name`.
@@ -266,7 +267,8 @@ async fn serve(mut socket: TcpStream, record: Arc<Mutex<Vec<Captured>>>) {
         }
         let body = buf[end + 4..end + 4 + length].to_vec();
         buf.drain(..end + 4 + length);
-        let (status, answer) = match (method.as_str(), path.as_str()) {
+        let route = path.split('?').next().unwrap_or_default();
+        let (status, answer) = match (method.as_str(), route) {
             ("GET", "/_matrix/client/versions") => (
                 "200 OK",
                 r#"{"versions":["v1.11"],"unstable_features":{"org.matrix.simplified_msc3575":true}}"#,
@@ -275,6 +277,12 @@ async fn serve(mut socket: TcpStream, record: Arc<Mutex<Vec<Captured>>>) {
                 "200 OK",
                 r#"{"user_id":"@wire:hs.test","access_token":"wire-token","device_id":"WIREDEVICE"}"#,
             ),
+            ("GET", "/_matrix/client/v1/media/config") => {
+                ("200 OK", r#"{"m.upload.size":52428800}"#)
+            }
+            ("POST", "/_matrix/media/v3/upload") => {
+                ("200 OK", r#"{"content_uri":"mxc://hs.test/wire"}"#)
+            }
             _ => (
                 "404 Not Found",
                 r#"{"errcode":"M_UNRECOGNIZED","error":"not here"}"#,
@@ -306,26 +314,43 @@ fn first_of_each(seen: &[Captured]) -> BTreeMap<String, Captured> {
     out
 }
 
-/// D23: kyubi's discovery GET and login POST carry the same header set as a
+/// D23: kyubi's discovery GET, login POST and media upload carry the same
+/// header set as a
 /// plain matrix-sdk client's, in the same order, and the golden file pins
 /// it; neither login body names a device.
 #[tokio::test]
 async fn login_requests_match_a_plain_sdk_client_and_the_golden_headers() {
     let (kyubi_url, kyubi_seen) = raw_server().await;
     let account = Account::new("login", &kyubi_url);
-    login_password(&account.spec(), "wire", "synthetic-password")
+    let (client, _session) = login_password(&account.spec(), "wire", "synthetic-password")
         .await
         .expect("kyubi logs in against the raw server");
+    let png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    client
+        .media()
+        .upload(
+            &"image/png".parse().expect("a MIME type"),
+            png.clone(),
+            None,
+        )
+        .await
+        .expect("kyubi uploads to the raw server");
     let (plain_url, plain_seen) = raw_server().await;
-    Peer::login(&plain_url, "wire", "synthetic-password", None)
+    let peer = Peer::login(&plain_url, "wire", "synthetic-password", None)
         .await
         .expect("the plain client logs in against the raw server");
+    peer.client()
+        .media()
+        .upload(&"image/png".parse().expect("a MIME type"), png, None)
+        .await
+        .expect("the plain client uploads to the raw server");
 
     let kyubi = first_of_each(&kyubi_seen.lock().unwrap());
     let plain = first_of_each(&plain_seen.lock().unwrap());
     let compared = [
         "GET /_matrix/client/versions",
         "POST /_matrix/client/v3/login",
+        "POST /_matrix/media/v3/upload",
     ];
     let mut golden = String::new();
     for name in compared {

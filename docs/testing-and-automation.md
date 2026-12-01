@@ -949,8 +949,24 @@ against `tests/golden/login-headers.txt` (the POST adds
 neither login body has an `initial_device_display_name` key and that no
 request kyubi sent contains `kyubi`. The golden was compared with the
 research's expected order and agrees for the headers present. Not built:
-the media-upload capture, the ClientHello fingerprint, OAuth metadata,
-the dehydrated-device name, and the T1a identifier scan of a whole run.
+OAuth metadata, the dehydrated-device name, and the T1a identifier scan
+of a whole run.
+
+*Built, 2026-12-01 (M4):* the media upload and the ClientHello. The same
+test uploads a PNG from both clients (`POST /_matrix/media/v3/upload`,
+after `GET /_matrix/client/v1/media/config`), and the golden records
+`content-type: image/png`, `authorization: Bearer <token>`, `accept`,
+`user-agent` and `accept-encoding`, the same for kyubi and the plain
+client. The research expected `authorization` before `content-type`; the
+wire has them the other way round. `crates/kyubi-e2e/tests/tls.rs` holds
+`direct_client_hello_matches_the_golden_fingerprint` and
+`tor_external_client_hello_matches_the_golden_fingerprint`; both match
+`tests/golden/client-hello.txt`, JA4
+`t13d1011h2_61a7ad8aa9b6_0d308c48d2a3`, and the first also asserts that
+the extension order changes between connections
+([Q79](open-questions.md#settled-by-a-test-or-prototype)). JA4 is
+computed in the test with `sha2`; insta is still not installed, so the
+goldens are plain files.
 
 **Command:** `just test` runs the in-process cases on every platform;
 the identifier scan runs in `just e2e`.
