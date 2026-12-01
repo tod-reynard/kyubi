@@ -240,3 +240,35 @@ fn check_reports_the_path_inside_a_value() {
     let err = (meta.check)(json!({ "m.room.member": "folded" })).expect_err("not a variant");
     assert_eq!(err.path, "m.room.member");
 }
+
+/// `kyubi --set` and the settings editor read typed text by the setting's
+/// type: JSON where the type takes it, the text as a string otherwise.
+#[test]
+fn typed_text_becomes_the_settings_type() {
+    let registry = registry();
+    let meta = |key: &str| registry.get(key).expect("registered");
+    let read = |key: &str, text: &str| meta(key).value_from_text(text);
+    assert_eq!(
+        read("timeline.show_membership_events", "false"),
+        Ok(json!(false))
+    );
+    assert_eq!(read("log.filter", "warn"), Ok(json!("warn")));
+    assert_eq!(
+        read("log.filter", "123"),
+        Ok(json!("123")),
+        "a string stays one"
+    );
+    assert_eq!(read("log.filter", "\"quoted\""), Ok(json!("quoted")));
+    assert_eq!(
+        read("composer.send_key", "ctrl-enter"),
+        Ok(json!("ctrl-enter"))
+    );
+    assert_eq!(
+        read("composer.spellcheck.languages", "[\"en-GB\"]"),
+        Ok(json!(["en-GB"]))
+    );
+    let refused =
+        read("timeline.show_membership_events", "maybe").expect_err("a boolean is not `maybe`");
+    assert_eq!(refused.key, Some("timeline.show_membership_events"));
+    let _refused = read("composer.send_key", "shift").unwrap_err();
+}

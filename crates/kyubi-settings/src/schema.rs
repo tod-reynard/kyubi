@@ -529,3 +529,65 @@ pub fn scope_schema(
     }
     Ok(root)
 }
+
+/// Why the schema files could not be written.
+#[derive(Debug, thiserror::Error)]
+pub enum WriteSchemasError {
+    /// A schema could not be generated.
+    #[error("a settings schema could not be generated")]
+    Generate(#[from] SchemaError),
+    /// A schema file could not be read or written.
+    #[error("settings schema {step} failed")]
+    Io {
+        /// What was being done.
+        step: &'static str,
+        /// The error.
+        #[source]
+        source: std::io::Error,
+    },
+}
+
+/// Writes the four scope schemas into `<config>/schemas/`, from the core's
+/// `permits` answer, rewriting only a file whose text changed so a watcher
+/// stays quiet (`kyubi config schema`). Returns each schema with whether its
+/// file was written.
+///
+/// # Errors
+///
+/// A schema does not generate, or the directory or a file cannot be read
+/// or written.
+pub fn write_schemas(
+    registry: &Registry,
+    config: &std::path::Path,
+) -> Result<Vec<(SchemaFile, bool)>, WriteSchemasError> {
+    let io = |step: &'static str| move |source| WriteSchemasError::Io { step, source };
+    let dir = config.join("schemas");
+    std::fs::create_dir_all(&dir).map_err(io("directory creation"))?;
+    let mut written = Vec::new();
+    for file in [
+        SchemaFile::Application,
+        SchemaFile::Profile,
+        SchemaFile::Account,
+        SchemaFile::Policy,
+    ] {
+        let schema = scope_schema(registry, file, &crate::convert::file_permits)?;
+        let mut text =
+            serde_json::to_string_pretty(&schema).map_err(|source| SchemaError::Serialize {
+                key: "$schema",
+                source,
+            })?;
+        text.push('\n');
+        let path = dir.join(file.file_name());
+        let old = match std::fs::read_to_string(&path) {
+            Ok(old) => Some(old),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(io("file read")(e)),
+        };
+        let changed = old.as_deref() != Some(text.as_str());
+        if changed {
+            std::fs::write(&path, text).map_err(io("file write"))?;
+        }
+        written.push((file, changed));
+    }
+    Ok(written)
+}

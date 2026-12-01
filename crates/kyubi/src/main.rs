@@ -9,14 +9,21 @@
 //! build started with `--automation`, whether the automation endpoint may
 //! start (`automation_may_start`, AG-1 to AG-4); which store keeps the
 //! secrets (`kyubi_core::storage::choose_secret_store`, ST-1 to ST-3), which
-//! also says whether the harness allowlist is in force (D26). It installs
-//! kyubi's logging layer, which redacts every value before the ring buffer
-//! stores it (D22, D33), and hands the UI the account manager.
+//! also says whether the harness allowlist is in force (D26). It loads the
+//! settings store with the command line's `--set` values (D34, SR-22),
+//! installs kyubi's logging layer, which redacts every value before the
+//! ring buffer stores it (D22, D33), and hands the UI the account manager
+//! and the settings store.
+//!
+//! `kyubi config ...` reads the settings files without the GUI, accounts or
+//! network ([`config`]).
 
 #![warn(dead_code_pub_in_binary)]
 
+mod config;
 mod logs;
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::str::FromStr as _;
@@ -26,39 +33,58 @@ use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_matrix::account::manager::Manager;
 use kyubi_matrix::storage::{AccountBook, SecretStore};
+use kyubi_settings::store::{AccountInfo, Context, Settings};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
 // Linked for the parts startup wires in later milestones.
 use kyubi_feature_api as _;
 use kyubi_media as _;
-use kyubi_settings as _;
 use miette as _;
 use tracing as _;
 
+/// The setting `--log-filter` is the shorthand for (D34).
+const LOG_FILTER: &str = "log.filter";
+
 /// The command line.
+#[derive(Debug, Default)]
 struct Args {
     data_root: Option<PathBuf>,
     automation: bool,
-    /// `--log-filter <directives>`, which overrides `log.filter` for this run
-    /// (D34).
-    log_filter: Option<String>,
+    /// `--set <key>=<value>`, and `--log-filter <directives>` as
+    /// `--set log.filter=<directives>` (D34), in command-line order: a later
+    /// value for a key replaces an earlier one. They are never written to a
+    /// file (SR-22).
+    sets: Vec<(String, String)>,
     /// `--window shown|background|minimized`, accepted only with `--automation`.
     window: Option<kyubi_ui::WindowPresence>,
 }
 
 /// What `kyubi` was asked to do.
+#[derive(Debug)]
 enum Run {
     /// Start the app.
     App(Args),
     /// `kyubi logs <file> [--show FIELD]...`: print a log file's outline.
     Logs { file: PathBuf, show: Vec<String> },
+    /// `kyubi [--data-root <dir>] config <subcommand>`.
+    Config {
+        /// `--data-root`, before or after the subcommand.
+        data_root: Option<PathBuf>,
+        /// What to do.
+        command: config::Command,
+    },
 }
 
-/// Parses the command line: `logs <file> [--show FIELD]...`, or the app's
-/// `--data-root <dir>`, `--automation` and `--log-filter <directives>`.
-fn parse_args() -> Result<Run, String> {
-    let mut it = std::env::args_os().skip(1).peekable();
+const USAGE: &str = "kyubi takes --data-root <dir>, --automation, --set <key>=<value>, \
+     --log-filter <directives>, --window <presence>; or logs <file>; or config \
+     check|path|defaults|schema|get";
+
+/// Parses the command line: `logs <file> [--show FIELD]...`, `config ...`,
+/// or the app's `--data-root <dir>`, `--automation`, `--set <key>=<value>`,
+/// `--log-filter <directives>` and `--window <presence>`.
+fn parse_args(argv: impl IntoIterator<Item = OsString>) -> Result<Run, String> {
+    let mut it = argv.into_iter().peekable();
     if it.peek().and_then(|a| a.to_str()) == Some("logs") {
         it.next();
         let file = it.next().ok_or("logs needs a log file")?;
@@ -77,12 +103,7 @@ fn parse_args() -> Result<Run, String> {
             show,
         });
     }
-    let mut args = Args {
-        data_root: None,
-        automation: false,
-        log_filter: None,
-        window: None,
-    };
+    let mut args = Args::default();
     while let Some(arg) = it.next() {
         match arg.to_str() {
             Some("--automation") => args.automation = true,
@@ -90,9 +111,19 @@ fn parse_args() -> Result<Run, String> {
                 let dir = it.next().ok_or("--data-root needs a directory")?;
                 args.data_root = Some(PathBuf::from(dir));
             }
+            Some("--set") => {
+                let pair = it.next().ok_or("--set needs <key>=<value>")?;
+                let pair = pair.to_str().ok_or("--set takes UTF-8 text")?;
+                let (key, value) = pair
+                    .split_once('=')
+                    .filter(|(key, _)| !key.is_empty())
+                    .ok_or("--set takes <key>=<value>")?;
+                args.sets.push((key.to_owned(), value.to_owned()));
+            }
             Some("--log-filter") => {
                 let filter = it.next().ok_or("--log-filter needs directives")?;
-                args.log_filter = Some(filter.to_string_lossy().into_owned());
+                let filter = filter.to_str().ok_or("--log-filter takes UTF-8 text")?;
+                args.sets.push((LOG_FILTER.to_owned(), filter.to_owned()));
             }
             Some("--window") => {
                 let presence = it
@@ -105,13 +136,12 @@ fn parse_args() -> Result<Run, String> {
                     _ => return Err("--window takes shown, background or minimized".to_owned()),
                 });
             }
-            _ => {
-                return Err(
-                    "unknown argument; kyubi takes --data-root <dir>, --automation, \
-                     --log-filter <directives>, --window <presence>, or logs <file>"
-                        .to_owned(),
-                );
+            // `config` comes first, after `--data-root` at most.
+            Some("config") if !args.automation && args.sets.is_empty() && args.window.is_none() => {
+                let (data_root, command) = config::parse(&mut it, args.data_root)?;
+                return Ok(Run::Config { data_root, command });
             }
+            _ => return Err(format!("unknown argument; {USAGE}")),
         }
     }
     Ok(Run::App(args))
@@ -121,7 +151,7 @@ fn parse_args() -> Result<Run, String> {
 struct Dirs {
     /// The override root, when there is one.
     root: Option<PathBuf>,
-    _config: PathBuf,
+    config: PathBuf,
     data: PathBuf,
     cache: PathBuf,
 }
@@ -138,7 +168,7 @@ fn directories(
     };
     if let Some(root) = root {
         return Ok(Dirs {
-            _config: root.join(kyubi_core::dirs::CONFIG_DIR),
+            config: root.join(kyubi_core::dirs::CONFIG_DIR),
             data: root.join(kyubi_core::dirs::DATA_DIR),
             cache: root.join(kyubi_core::dirs::CACHE_DIR),
             root: Some(root),
@@ -148,10 +178,79 @@ fn directories(
         .ok_or("no platform directories for this user")?;
     Ok(Dirs {
         root: None,
-        _config: project.config_dir().to_path_buf(),
+        config: project.config_dir().to_path_buf(),
         data: project.data_dir().to_path_buf(),
         cache: project.cache_dir().to_path_buf(),
     })
+}
+
+/// This build's kind.
+fn build_kind() -> BuildKind {
+    if cfg!(debug_assertions) {
+        BuildKind::Development
+    } else {
+        BuildKind::Release
+    }
+}
+
+/// The directories the core chooses from `--data-root` and, in a
+/// development build only, `KYUBI_DATA_ROOT` (D26; DR-2 proves a release
+/// build ignores it anyway).
+fn choose_dirs(build: BuildKind, flag: Option<PathBuf>) -> Result<(RootSource, Dirs), String> {
+    let env = if cfg!(debug_assertions) {
+        std::env::var_os("KYUBI_DATA_ROOT").map(PathBuf::from)
+    } else {
+        None
+    };
+    let choice = kyubi_core::dirs::choose_root(build, flag.is_some(), env.is_some());
+    let source = choice.source;
+    Ok((source, directories(choice, flag, env)?))
+}
+
+/// The settings store over `<config>`. The machine policy directory's
+/// locations are only proposed, so none is read yet (TODO.md).
+fn load_settings(config: &Path) -> Result<Settings, String> {
+    Settings::load(kyubi_settings::store::Options {
+        config: config.to_path_buf(),
+        machine_policy: None,
+        env: kyubi_net::environment_findings(),
+        new_file_format: kyubi_settings::schema::FileFormat::Jsonc,
+    })
+    .map_err(|e| format!("the settings did not load: {e}"))
+}
+
+/// Puts each `--set` value into the store's command-line layer (SR-22).
+/// Errors name the key, never the value.
+fn apply_sets(settings: &mut Settings, sets: &[(String, String)]) -> Result<(), String> {
+    for (key, text) in sets {
+        let meta = settings
+            .registry()
+            .get(key)
+            .ok_or_else(|| format!("--set names no setting: `{key}`"))?;
+        let value = meta.value_from_text(text).map_err(|_quoting_the_value| {
+            format!("--set {key}: the value does not fit the setting")
+        })?;
+        settings
+            .set_command_line(key, value)
+            .map_err(|e| format!("--set {key}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// `log.filter` as the store resolves it, the command line's value
+/// included.
+fn resolved_log_filter(settings: &Settings) -> Result<String, String> {
+    let resolved = settings
+        .stack(&Context::Window {
+            profile: kyubi_core::settings::DEFAULT_PROFILE,
+        })
+        .and_then(|stack| stack.get(LOG_FILTER))
+        .map_err(|e| format!("log.filter did not resolve: {e}"))?;
+    resolved
+        .value
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| "log.filter is not text".to_owned())
 }
 
 /// Reports a startup refusal on stderr, which `kyubi-ctl launch` reads, and
@@ -308,41 +407,48 @@ fn print_outline(file: &Path, show: &[String]) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let args = match parse_args() {
+    let args = match parse_args(std::env::args_os().skip(1)) {
         Ok(Run::App(args)) => args,
         Ok(Run::Logs { file, show }) => return print_outline(&file, &show),
+        Ok(Run::Config { data_root, command }) => return config::run(data_root, command),
         Err(reason) => return refuse(&reason),
     };
-    let build = if cfg!(debug_assertions) {
-        BuildKind::Development
-    } else {
-        BuildKind::Release
-    };
-    // KYUBI_DATA_ROOT is read only in development builds (D26); the core
-    // proves a release build ignores it anyway (DR-2).
-    let env = if cfg!(debug_assertions) {
-        std::env::var_os("KYUBI_DATA_ROOT").map(PathBuf::from)
-    } else {
-        None
-    };
-    let choice = kyubi_core::dirs::choose_root(build, args.data_root.is_some(), env.is_some());
-    let source = choice.source;
-    let dirs = match directories(choice, args.data_root, env) {
+    let build = build_kind();
+    let (source, dirs) = match choose_dirs(build, args.data_root) {
         Ok(dirs) => dirs,
         Err(reason) => return refuse(&reason),
     };
+    // The settings, with the command line's values, before anything else:
+    // a bad `--set` refuses the start, and the log filter reads them.
+    let mut settings = match load_settings(&dirs.config) {
+        Ok(settings) => settings,
+        Err(reason) => return refuse(&reason),
+    };
+    if let Err(reason) = apply_sets(&mut settings, &args.sets) {
+        return refuse(&reason);
+    }
 
     let accounts = match open_accounts(build, source, &dirs) {
         Ok(accounts) => accounts,
         Err(reason) => return refuse(&reason),
     };
     // The homeservers of the accounts stored in the root, for the gate
-    // (AG-1: no stored account outside the harness allowlist).
+    // (AG-1: no stored account outside the harness allowlist). Each account
+    // resolves its settings with its own profile and network policy (D37).
     let stored: Vec<String> = match accounts.book.registry() {
         Ok(registry) => registry
             .accounts
             .into_iter()
-            .map(|e| e.homeserver)
+            .map(|e| {
+                settings.set_account(
+                    &e.acct.to_string(),
+                    AccountInfo {
+                        profile: e.profile,
+                        network: e.network.kind(),
+                    },
+                );
+                e.homeserver
+            })
             .collect(),
         Err(e) => return refuse(&e.to_string()),
     };
@@ -361,21 +467,27 @@ fn main() -> ExitCode {
     // The logging layer, before anything logs: every value redacted, then
     // stored in the ring. The core chooses where the filter comes from
     // (D34, LF-1 to LF-4): the flag, else `RUST_LOG` in a development build,
-    // else `log.filter`, which is its default until settings exist (M3).
-    // No source can turn the redactor off: it runs before the filter keeps a
-    // record.
+    // else `log.filter`. The flag is `--set log.filter=` or its shorthand
+    // `--log-filter`, which the store holds in its command-line layer, so for
+    // the flag and the setting alike the filter is `log.filter` as the store
+    // resolves it: the flag's value, unless a policy file locks the setting
+    // (SR-22). No source can turn the redactor off: it runs before the
+    // filter keeps a record.
     let rust_log = if cfg!(debug_assertions) {
         std::env::var("RUST_LOG").ok()
     } else {
         None
     };
-    let directives =
-        match kyubi_core::logs::choose_filter(build, args.log_filter.is_some(), rust_log.is_some())
-        {
-            kyubi_core::logs::FilterSource::Flag => args.log_filter.clone().unwrap_or_default(),
-            kyubi_core::logs::FilterSource::Environment => rust_log.unwrap_or_default(),
-            kyubi_core::logs::FilterSource::Setting => logs::DEFAULT_FILTER.to_owned(),
-        };
+    let flag = args.sets.iter().any(|(key, _)| key == LOG_FILTER);
+    let directives = match kyubi_core::logs::choose_filter(build, flag, rust_log.is_some()) {
+        kyubi_core::logs::FilterSource::Environment => rust_log.unwrap_or_default(),
+        kyubi_core::logs::FilterSource::Flag | kyubi_core::logs::FilterSource::Setting => {
+            match resolved_log_filter(&settings) {
+                Ok(directives) => directives,
+                Err(reason) => return refuse(&reason),
+            }
+        }
+    };
     let redactor = match logs::Redactor::new() {
         Ok(redactor) => redactor,
         Err(e) => return refuse(&e.to_string()),
@@ -408,11 +520,15 @@ fn main() -> ExitCode {
     let manager = Arc::new(account_manager(accounts, &dirs, handle.clone(), &redactor));
     let failed = std::rc::Rc::new(std::cell::Cell::new(false));
     let failed_in_app = std::rc::Rc::clone(&failed);
+    let mut settings = Some(settings);
     gpui_platform::application().run(move |cx: &mut gpui::App| {
         kyubi_ui::init(cx);
         gpui_tokio::init_from_handle(cx, handle.clone());
         cx.set_global(kyubi_ui::accounts::AccountsGlobal(Arc::clone(&manager)));
         cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));
+        if let Some(settings) = settings.take() {
+            cx.set_global(kyubi_ui::settings::SettingsGlobal(settings));
+        }
         match kyubi_ui::open_main_window(cx, presence) {
             Ok((window, workspace)) => {
                 if let Some(start) = automation
@@ -494,4 +610,129 @@ fn start_gate(
         );
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(words: &[&str]) -> Result<Run, String> {
+        parse_args(words.iter().map(OsString::from))
+    }
+
+    fn sets(words: &[&str]) -> Vec<(String, String)> {
+        match parse(words) {
+            Ok(Run::App(args)) => args.sets,
+            other => panic!("not the app's arguments: {other:?}"),
+        }
+    }
+
+    /// D34: `--log-filter` is `--set log.filter=`'s shorthand, and `--set`
+    /// repeats; values keep their `=` and their spaces.
+    #[test]
+    fn set_and_its_log_filter_shorthand() {
+        assert_eq!(
+            sets(&[
+                "--set",
+                "composer.send_key=ctrl-enter",
+                "--log-filter",
+                "debug",
+                "--set",
+                "log.filter=warn,kyubi=trace a",
+            ]),
+            [
+                ("composer.send_key".to_owned(), "ctrl-enter".to_owned()),
+                ("log.filter".to_owned(), "debug".to_owned()),
+                ("log.filter".to_owned(), "warn,kyubi=trace a".to_owned()),
+            ]
+        );
+        let _refused = parse(&["--set", "=x"]).unwrap_err();
+        let _refused = parse(&["--set", "novalue"]).unwrap_err();
+        let _refused = parse(&["--set"]).unwrap_err();
+    }
+
+    /// A `--set` reaches the store's command-line layer and wins over the
+    /// application file; an unknown key or a value of the wrong type
+    /// refuses the start, naming the key and not the value.
+    #[test]
+    fn sets_go_to_the_command_line_layer() {
+        let dir = std::env::temp_dir().join(format!("kyubi-sets-{}", std::process::id()));
+        let _clean = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a temp dir");
+        std::fs::write(
+            dir.join("settings.jsonc"),
+            "{ \"log.filter\": \"error\" }\n",
+        )
+        .expect("an application file");
+        let mut settings = load_settings(&dir).expect("the store loads");
+        assert_eq!(resolved_log_filter(&settings), Ok("error".to_owned()));
+        apply_sets(
+            &mut settings,
+            &[("log.filter".to_owned(), "debug".to_owned())],
+        )
+        .expect("the set applies");
+        assert_eq!(resolved_log_filter(&settings), Ok("debug".to_owned()));
+        let unknown = apply_sets(&mut settings, &[("no.such".to_owned(), "x".to_owned())]);
+        assert!(unknown.is_err_and(|e| e.contains("no.such")));
+        let wrong = apply_sets(
+            &mut settings,
+            &[(
+                "timeline.show_membership_events".to_owned(),
+                "secret-ish".to_owned(),
+            )],
+        );
+        assert!(wrong.is_err_and(|e| !e.contains("secret-ish")));
+        let _removed = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The default of `log.filter` is in the subset of `EnvFilter` syntax
+    /// that tracing-subscriber's `Targets` reads.
+    #[test]
+    fn the_default_log_filter_parses() {
+        let dir = std::env::temp_dir().join(format!("kyubi-filter-{}", std::process::id()));
+        let settings = load_settings(&dir).expect("an empty config loads");
+        let filter = resolved_log_filter(&settings).expect("it resolves");
+        assert_eq!(filter, "warn,kyubi=info");
+        let _parsed = tracing_subscriber::filter::Targets::from_str(&filter).expect("it parses");
+    }
+
+    /// `config` takes `--data-root` before or after its subcommand.
+    #[test]
+    fn config_subcommands_parse() {
+        let Ok(Run::Config { data_root, command }) =
+            parse(&["--data-root", "r", "config", "check", "--format", "json"])
+        else {
+            panic!("config check parses");
+        };
+        assert_eq!(data_root, Some(PathBuf::from("r")));
+        assert_eq!(
+            command,
+            config::Command::Check {
+                json: true,
+                scope: None
+            }
+        );
+        let Ok(Run::Config { data_root, command }) = parse(&[
+            "config",
+            "get",
+            "log.filter",
+            "--explain",
+            "--data-root",
+            "s",
+        ]) else {
+            panic!("config get parses");
+        };
+        assert_eq!(data_root, Some(PathBuf::from("s")));
+        assert_eq!(
+            command,
+            config::Command::Get {
+                key: "log.filter".to_owned(),
+                explain: true,
+                profile: "default".to_owned()
+            }
+        );
+        let _refused = parse(&["config"]).unwrap_err();
+        let _refused = parse(&["config", "check", "--scope", "room"]).unwrap_err();
+        let _refused = parse(&["--automation", "config", "check"]).unwrap_err();
+    }
 }

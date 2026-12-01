@@ -287,6 +287,49 @@ pub enum Origin {
     Derived,
 }
 
+impl Origin {
+    /// The origin's name for the settings editor, its snapshot and
+    /// `kyubi config get --explain`: `application`, `profile:<name>`,
+    /// `account`, `space`, `room`, `session`, `command-line`, `policy`,
+    /// `machine-policy` or `derived-policy`. A profile name is the user's
+    /// own word; an `acct-id` or a room or space ID is never shown, since
+    /// the context already names them.
+    pub fn name(&self) -> String {
+        match self {
+            Self::Application => "application".to_owned(),
+            Self::Profile(name) => format!("profile:{name}"),
+            Self::Account(_) => "account".to_owned(),
+            Self::Space(_) => "space".to_owned(),
+            Self::Room(_) => "room".to_owned(),
+            Self::Session => "session".to_owned(),
+            Self::CommandLine => "command-line".to_owned(),
+            Self::UserPolicy => "policy".to_owned(),
+            Self::MachinePolicy => "machine-policy".to_owned(),
+            Self::Derived => "derived-policy".to_owned(),
+        }
+    }
+}
+
+impl Role {
+    /// The role's name: `winner`, `limited`, `met`, `merged`, `overridden`,
+    /// `ignored:<code>` or `inactive`. `limited` is a meet that made the
+    /// result safer or was clamped (configuration.md's "Limited by").
+    pub fn name(self) -> String {
+        match self {
+            Self::Winner => "winner".to_owned(),
+            Self::Met {
+                tightened: true, ..
+            }
+            | Self::Met { clamped: true, .. } => "limited".to_owned(),
+            Self::Met { .. } => "met".to_owned(),
+            Self::Merged => "merged".to_owned(),
+            Self::Overridden => "overridden".to_owned(),
+            Self::Ignored(reason) => format!("ignored:{}", reason.code()),
+            Self::Inactive => "inactive".to_owned(),
+        }
+    }
+}
+
 /// One layer the store built, beside the core's copy.
 #[derive(Clone)]
 struct Built {

@@ -12,6 +12,7 @@ pub mod actions;
 pub mod keymap;
 pub mod logs;
 pub mod palette;
+pub mod settings;
 pub mod snapshot;
 pub mod theme;
 pub mod views;
@@ -29,7 +30,6 @@ pub use workspace::Workspace;
 
 // Linked for the views that come with accounts and settings.
 use kyubi_feature_api as _;
-use kyubi_settings as _;
 use thiserror as _;
 use tracing as _;
 
