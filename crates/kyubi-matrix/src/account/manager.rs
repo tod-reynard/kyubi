@@ -19,7 +19,10 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::actor::{self, AccountEvent, ActorHandle, SessionWriter, StartError};
 use super::{AccountDirs, ClientSpec, LoginError, login_password};
-use crate::storage::{AcctId, NetworkPolicy, SecretStore, SessionError, StoreError, StoreKey};
+use crate::storage::{
+    AccountBook, AcctId, Added, BookError, NetworkPolicy, SecretStore, SessionError, StoreError,
+    StoreKey,
+};
 
 /// A password login to run.
 pub struct PasswordLogin {
@@ -29,6 +32,9 @@ pub struct PasswordLogin {
     pub user: String,
     /// The password; dropped once the login request is sent.
     pub password: String,
+    /// The profile of the window the login was started from, which the
+    /// account joins (D37).
+    pub profile: String,
 }
 
 impl std::fmt::Debug for PasswordLogin {
@@ -48,6 +54,10 @@ pub struct Started {
     /// The homeserver the account is on, as it was entered, for the
     /// automation endpoint's fixture-session check.
     pub homeserver: String,
+    /// The label and order the registry gave it.
+    pub added: Added,
+    /// The profile it belongs to.
+    pub profile: String,
 }
 
 /// Why an account was not added. Messages name the step only.
@@ -62,6 +72,9 @@ pub enum AddError {
     /// The session could not be stored.
     #[error("the session could not be stored")]
     Session(#[source] SessionError),
+    /// The account could not be recorded in the registry.
+    #[error("the account could not be recorded in the registry")]
+    Registry(#[source] BookError),
     /// The actor did not start.
     #[error("the account actor did not start")]
     Start(#[source] StartError),
@@ -77,18 +90,25 @@ pub type KnownServerHook = Arc<dyn Fn(&str) + Send + Sync>;
 /// Adds and starts accounts on the tokio runtime it was given.
 pub struct Manager {
     runtime: tokio::runtime::Handle,
+    shared: Shared,
+}
+
+/// What every login the manager runs is given.
+#[derive(Clone)]
+struct Shared {
     store: Arc<dyn SecretStore>,
     data: PathBuf,
     cache: PathBuf,
     harness: Arc<[UrlParts]>,
     env: Environment,
+    book: Arc<AccountBook>,
     known_servers: Option<KnownServerHook>,
 }
 
 impl std::fmt::Debug for Manager {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Manager")
-            .field("harness_entries", &self.harness.len())
+            .field("harness_entries", &self.shared.harness.len())
             .finish_non_exhaustive()
     }
 }
@@ -103,22 +123,26 @@ impl Manager {
         cache: PathBuf,
         harness: Vec<UrlParts>,
         env: Environment,
+        book: Arc<AccountBook>,
     ) -> Self {
         Self {
             runtime,
-            store,
-            data,
-            cache,
-            harness: harness.into(),
-            env,
-            known_servers: None,
+            shared: Shared {
+                store,
+                data,
+                cache,
+                harness: harness.into(),
+                env,
+                book,
+                known_servers: None,
+            },
         }
     }
 
     /// Calls `hook` with the server names of every account added.
     #[must_use]
     pub fn with_known_servers(mut self, hook: KnownServerHook) -> Self {
-        self.known_servers = Some(hook);
+        self.shared.known_servers = Some(hook);
         self
     }
 
@@ -131,29 +155,26 @@ impl Manager {
         login: PasswordLogin,
     ) -> oneshot::Receiver<Result<Started, AddError>> {
         let (tx, rx) = oneshot::channel();
-        let store = Arc::clone(&self.store);
-        let data = self.data.clone();
-        let cache = self.cache.clone();
-        let harness = Arc::clone(&self.harness);
-        let env = self.env;
-        let known = self.known_servers.clone();
+        let shared = self.shared.clone();
         self.runtime.spawn(async move {
-            let result = add(login, store, data, cache, &harness, env, known).await;
+            let result = add(login, shared).await;
             let _answered = tx.send(result);
         });
         rx
     }
 }
 
-async fn add(
-    login: PasswordLogin,
-    store: Arc<dyn SecretStore>,
-    data: PathBuf,
-    cache: PathBuf,
-    harness: &[UrlParts],
-    env: Environment,
-    known: Option<KnownServerHook>,
-) -> Result<Started, AddError> {
+async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> {
+    let Shared {
+        store,
+        data,
+        cache,
+        harness,
+        env,
+        book,
+        known_servers: known,
+    } = shared;
+    let harness: &[UrlParts] = &harness;
     let acct = AcctId::new_random();
     let key_store = Arc::clone(&store);
     let key = tokio::task::spawn_blocking(move || StoreKey::create(key_store.as_ref(), acct))
@@ -199,6 +220,16 @@ async fn add(
     .await
     .map_err(|_join| AddError::Dropped)?
     .map_err(AddError::Session)?;
+    // The registry entry, once the session is stored: an entry without its
+    // session would be a locked account (accounts-and-crypto.md, States).
+    let profile = login.profile.clone();
+    let homeserver = login.homeserver.clone();
+    let added = tokio::task::spawn_blocking(move || {
+        book.add(acct, &homeserver, NetworkPolicy::Direct, &profile)
+    })
+    .await
+    .map_err(|_join| AddError::Dropped)?
+    .map_err(AddError::Registry)?;
     let writer = SessionWriter {
         store,
         data,
@@ -213,5 +244,7 @@ async fn add(
         handle,
         events,
         homeserver: login.homeserver,
+        added,
+        profile: login.profile,
     })
 }

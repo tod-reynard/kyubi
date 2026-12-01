@@ -72,6 +72,18 @@ pub struct RegistryEntry {
     pub order: u32,
     /// `false` pauses the account: its actor is not started.
     pub enabled: bool,
+    /// The profile the account belongs to (D37). A registry written before
+    /// the field existed reads every account into [`DEFAULT_PROFILE`].
+    #[serde(default = "default_profile")]
+    pub profile: String,
+}
+
+/// The profile every installation has, and the one an account joins when
+/// it is added from a window of that profile (D37).
+pub const DEFAULT_PROFILE: &str = "default";
+
+fn default_profile() -> String {
+    DEFAULT_PROFILE.to_owned()
 }
 
 impl fmt::Debug for RegistryEntry {
@@ -82,6 +94,7 @@ impl fmt::Debug for RegistryEntry {
             .field("network", &self.network)
             .field("order", &self.order)
             .field("enabled", &self.enabled)
+            .field("profile", &self.profile)
             .finish_non_exhaustive()
     }
 }

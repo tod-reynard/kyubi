@@ -92,8 +92,7 @@ pub struct AccountModel {
     pub acct: AcctId,
     /// The route to the actor.
     pub handle: Arc<dyn AccountHandle>,
-    /// What the user typed to log in, shown as the account's label until
-    /// the registry's labels exist.
+    /// The label the registry gave it ("Account N"), shown in its marker.
     pub label: String,
     /// The homeserver it was added on, for the automation endpoint's
     /// fixture-session check.

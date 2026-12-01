@@ -25,7 +25,7 @@ use std::sync::Arc;
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_matrix::account::manager::Manager;
-use kyubi_matrix::storage::SecretStore;
+use kyubi_matrix::storage::{AccountBook, SecretStore};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
@@ -181,16 +181,18 @@ fn read_harness(root: &Path) -> Option<Vec<String>> {
     )
 }
 
-/// The account manager, with the secret store the core chose (ST-1 to
-/// ST-3) and the harness allowlist in force exactly when that store is the
-/// fixture store, whose conditions are D26's.
-fn account_manager(
-    build: BuildKind,
-    source: RootSource,
-    dirs: &Dirs,
-    runtime: tokio::runtime::Handle,
-    redactor: &logs::Redactor,
-) -> Result<Manager, String> {
+/// The accounts' state at rest: the secret store the core chose (ST-1 to
+/// ST-3), the harness allowlist, in force exactly when that store is the
+/// fixture store, whose conditions are D26's, and the account book: the
+/// state key and the sealed registry, opened as the core's
+/// `state_key_action` says (ST-8).
+struct Accounts {
+    store: Arc<dyn SecretStore>,
+    allowlist: Vec<UrlParts>,
+    book: Arc<AccountBook>,
+}
+
+fn open_accounts(build: BuildKind, source: RootSource, dirs: &Dirs) -> Result<Accounts, String> {
     let harness = dirs.root.as_deref().and_then(read_harness);
     let keyring = kyubi_matrix::storage::OsKeyring::open(kyubi_matrix::storage::KEYRING_SERVICE);
     let choice = kyubi_core::storage::choose_secret_store(
@@ -213,16 +215,52 @@ fn account_manager(
             );
         }
     };
-    let known = redactor.clone();
-    Ok(Manager::new(
-        runtime,
+    std::fs::create_dir_all(&dirs.data)
+        .map_err(|e| format!("could not create the data directory: {e}"))?;
+    let book = AccountBook::open(store.as_ref(), &dirs.data)
+        .map_err(|e| format!("the account registry did not open: {e}"))?;
+    if book.set_aside().is_some() {
+        // The state key was lost, so the registry it sealed was moved aside
+        // untouched and a fresh one started (ST-8). The user is told on
+        // stderr until the account manager can show it.
+        let _reported = refuse(
+            "the account registry did not open under a missing state key; 
+             it was kept beside a fresh one",
+        );
+    }
+    Ok(Accounts {
         store,
+        allowlist,
+        book: Arc::new(book),
+    })
+}
+
+/// The account manager over the opened accounts. The registry's
+/// homeservers are known to the log redactor from the start (D33).
+fn account_manager(
+    accounts: Accounts,
+    dirs: &Dirs,
+    runtime: tokio::runtime::Handle,
+    redactor: &logs::Redactor,
+) -> Manager {
+    if let Ok(registry) = accounts.book.registry() {
+        for entry in &registry.accounts {
+            if let Ok(parts) = kyubi_matrix::account::url_parts(&entry.homeserver, "homeserver") {
+                redactor.know(&parts.host);
+            }
+        }
+    }
+    let known = redactor.clone();
+    Manager::new(
+        runtime,
+        accounts.store,
         dirs.data.clone(),
         dirs.cache.clone(),
-        allowlist,
+        accounts.allowlist,
         kyubi_net::detect_environment(),
+        accounts.book,
     )
-    .with_known_servers(Arc::new(move |name: &str| known.know(name))))
+    .with_known_servers(Arc::new(move |name: &str| known.know(name)))
 }
 
 /// The fixture credential store in the harness root, and the harness list
@@ -294,7 +332,21 @@ fn main() -> ExitCode {
         Err(reason) => return refuse(&reason),
     };
 
-    let automation = match start_gate(build, args.automation, source, dirs.root.as_ref()) {
+    let accounts = match open_accounts(build, source, &dirs) {
+        Ok(accounts) => accounts,
+        Err(reason) => return refuse(&reason),
+    };
+    // The homeservers of the accounts stored in the root, for the gate
+    // (AG-1: no stored account outside the harness allowlist).
+    let stored: Vec<String> = match accounts.book.registry() {
+        Ok(registry) => registry
+            .accounts
+            .into_iter()
+            .map(|e| e.homeserver)
+            .collect(),
+        Err(e) => return refuse(&e.to_string()),
+    };
+    let automation = match start_gate(build, args.automation, source, dirs.root.as_ref(), &stored) {
         Ok(automation) => automation,
         Err(reason) => return refuse(&reason),
     };
@@ -353,10 +405,7 @@ fn main() -> ExitCode {
         Err(e) => return refuse(&format!("could not start the async runtime: {e}")),
     };
     let handle = runtime.handle().clone();
-    let manager = match account_manager(build, source, &dirs, handle.clone(), &redactor) {
-        Ok(manager) => Arc::new(manager),
-        Err(reason) => return refuse(&reason),
-    };
+    let manager = Arc::new(account_manager(accounts, &dirs, handle.clone(), &redactor));
     let failed = std::rc::Rc::new(std::cell::Cell::new(false));
     let failed_in_app = std::rc::Rc::clone(&failed);
     gpui_platform::application().run(move |cx: &mut gpui::App| {
@@ -410,16 +459,14 @@ fn start_gate(
     flag: bool,
     source: RootSource,
     root: Option<&PathBuf>,
+    stored: &[String],
 ) -> Result<Option<StartEndpoint>, String> {
     if !flag {
         return Ok(None);
     }
     let harness: Option<Vec<String>> = root.and_then(|root| read_harness(root));
-    // Accounts are not written to the registry yet (TODO.md, the account
-    // actor), so no account is stored in the root.
-    let stored: Vec<String> = Vec::new();
     let permit =
-        kyubi_core::dirs::automation_may_start(build, flag, source, harness.as_deref(), &stored)
+        kyubi_core::dirs::automation_may_start(build, flag, source, harness.as_deref(), stored)
             .map_err(|refusal| format!("the automation endpoint may not start: {refusal:?}"))?;
     let root = root
         .cloned()
@@ -439,6 +486,7 @@ fn start_gate(
     flag: bool,
     _source: RootSource,
     _root: Option<&PathBuf>,
+    _stored: &[String],
 ) -> Result<Option<StartEndpoint>, String> {
     if flag {
         return Err(

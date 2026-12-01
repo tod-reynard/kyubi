@@ -293,14 +293,19 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       (2026-11-30): `kyubi` picks the store with
       `kyubi_core::storage::choose_secret_store`, `build_client` opens
       the stores under the account's key, and the session is written
-      after login and on every `TokensRefreshed`. Left: writing the
-      registry entry with `next_account_label` and `next_order`, the
-      state key with `state_key_action`, restoring accounts at startup
-      (Q71) and putting them on the automation gate's stored list;
-      `session/windows.enc`; the passphrase fallback with `keys.enc`;
-      and the size of an `OAuthSession` (Q37). Done when an account
-      added through the app restores after a restart with its stores
-      opened under its key.
+      after login and on every `TokensRefreshed`. Since M3 (2026-12-01):
+      `kyubi_matrix::storage::AccountBook` opens the state key with
+      `state_key_action` and writes each new account's registry entry
+      with `next_account_label`, `next_order` and its profile (D37), and
+      the registry's homeservers are the automation gate's stored list
+      (`crates/kyubi-matrix/tests/storage.rs`). Left: restoring accounts
+      at startup (Q71), which waits on D11's timing schedule, so a
+      relaunched root lists its accounts in the registry but starts
+      none, and a second `fixture login` of the same user adds a second
+      entry; `session/windows.enc`; the passphrase fallback with
+      `keys.enc`; and the size of an `OAuthSession` (Q37). Done when an
+      account added through the app restores after a restart with its
+      stores opened under its key.
 
 - [ ] The `kyubi-tor` helper with per-account SOCKS credentials, and a
       matrix-sdk client logging in through it, including an onion
