@@ -109,8 +109,8 @@ fn the_scope_answer_drops_keys_with_one_warning_each() {
     let text = r#"{
   "log.filter": "debug",
   "[dm]": { "accounts.marker_tag": "x", "composer.send_key": "ctrl-enter" },
-  "key_share.share_with": ["acct-1"],
-  "rooms": { "!r:example.org": { "key_share.share_with": ["acct-1"], "accounts.marker_color": "teal" } }
+  "grants.share_with": ["acct-1"],
+  "rooms": { "!r:example.org": { "grants.share_with": ["acct-1"], "accounts.marker_color": "teal" } }
 }"#;
     let read = read_jsonc(text, FileKind::Account);
     let mut got = codes(&read);
@@ -131,7 +131,7 @@ fn the_scope_answer_drops_keys_with_one_warning_each() {
     assert_eq!(
         read.sections
             .get(&room)
-            .and_then(|s| s.get("key_share.share_with")),
+            .and_then(|s| s.get("grants.share_with")),
         Some(&json!(["acct-1"]))
     );
     let dm = Section {

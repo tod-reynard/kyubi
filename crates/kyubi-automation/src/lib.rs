@@ -26,10 +26,10 @@ use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Keystroke};
 use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
-    AccountSnapshot, ActionInfo, DISCOVERY_DIR, Discovery, EntrySnapshot, ErrorCode, FieldOutline,
-    LogOutline, NodeSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, RailSnapshot,
-    RegionSnapshot, Request, Response, RowSnapshot, SENTINEL, SettingRowSnapshot,
-    SettingsTargetSnapshot, Snapshot, TabSnapshot,
+    AccountSnapshot, ActionInfo, ConfirmSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot,
+    ErrorCode, FieldOutline, LogOutline, NodeSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
+    PoolRowSnapshot, RailSnapshot, RegionSnapshot, Request, Response, RowSnapshot, SENTINEL,
+    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, TabSnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, RootSource};
 use kyubi_ui::Workspace;
@@ -681,6 +681,9 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
             room_name,
             rows,
             draft_chars,
+            selected,
+            reply_to,
+            confirm,
         } => PanelModel::Timeline {
             account: format!("acct:{account}"),
             account_label: shown(account_label, unredacted),
@@ -694,9 +697,24 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                     own: r.own,
                     state: r.state.to_owned(),
                     text: r.text.as_deref().map(|t| shown(t, unredacted)),
+                    undecryptable: r.undecryptable,
+                    pool: r.pool.as_ref().map(|p| PoolRowSnapshot {
+                        state: p.state.to_owned(),
+                        by: p.by.map(|n| format!("acct:{n}")),
+                        by_label: shown(&p.by_label, unredacted),
+                        text: shown(&p.text, unredacted),
+                    }),
                 })
                 .collect(),
             draft_chars: *draft_chars,
+            selected: selected.map(|k| format!("msg:{k}")),
+            reply_to: reply_to.map(|k| format!("msg:{k}")),
+            confirm: confirm.as_ref().map(|c| ConfirmSnapshot {
+                action: c.action.to_owned(),
+                row: format!("msg:{}", c.row),
+                by: c.by.map(|n| format!("acct:{n}")),
+                text: shown(&c.text, unredacted),
+            }),
         },
         ModelSnap::Settings {
             account,

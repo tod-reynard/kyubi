@@ -221,7 +221,7 @@ fn refused_edits_leave_the_file_alone() {
     assert!(matches!(
         settings.write(&set(
             Target::Account("acct-a".to_owned()),
-            "key_share.share_with",
+            "grants.share_with",
             json!(["acct-b"])
         )),
         Err(WriteError::NotPermitted(Refusal::NonEmptyScope))

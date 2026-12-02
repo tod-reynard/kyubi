@@ -18,7 +18,8 @@ use kyubi_core::network::{Environment, UrlParts};
 use tokio::sync::{mpsc, oneshot};
 
 use super::actor::{self, AccountEvent, ActorHandle, SessionWriter, StartError};
-use super::{AccountDirs, BackupDownload, ClientSpec, LoginError, login_password};
+use super::{AccountDirs, BackupDownload, ClientSpec, LoginError, ReceiveFrom, login_password};
+use crate::key_pool::KeyPool;
 use crate::storage::{
     AccountBook, AcctId, Added, BookError, NetworkPolicy, SecretStore, SessionError, StoreError,
     StoreKey,
@@ -107,6 +108,8 @@ struct Shared {
     known_servers: Option<KnownServerHook>,
     ipv4_only: bool,
     backup_download: BackupDownload,
+    receive_from: ReceiveFrom,
+    key_pool: KeyPool,
 }
 
 impl std::fmt::Debug for Manager {
@@ -141,6 +144,8 @@ impl Manager {
                 known_servers: None,
                 ipv4_only: false,
                 backup_download: BackupDownload::Once,
+                receive_from: ReceiveFrom::default(),
+                key_pool: KeyPool::new(),
             },
         }
     }
@@ -160,6 +165,27 @@ impl Manager {
     pub fn with_backup_download(mut self, backup_download: BackupDownload) -> Self {
         self.shared.backup_download = backup_download;
         self
+    }
+
+    /// Puts the accounts this manager adds in `pool` (D46), and registers
+    /// every account the registry already lists, with its profile and
+    /// order, so the pool's facts name each registered account.
+    #[must_use]
+    pub fn with_key_pool(mut self, pool: KeyPool) -> Self {
+        if let Ok(registry) = self.shared.book.registry() {
+            for entry in &registry.accounts {
+                pool.register(entry.acct, &entry.profile, entry.order);
+            }
+        }
+        self.shared.key_pool = pool;
+        self
+    }
+
+    /// The key pool of the accounts this manager adds, for the window to
+    /// tell it `key_pool.enabled` as resolved for each profile.
+    #[must_use]
+    pub fn key_pool(&self) -> &KeyPool {
+        &self.shared.key_pool
     }
 
     /// Calls `hook` with the server names of every account added.
@@ -198,6 +224,8 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         known_servers: known,
         ipv4_only,
         backup_download,
+        receive_from,
+        key_pool,
     } = shared;
     let harness: &[UrlParts] = &harness;
     let acct = AcctId::new_random();
@@ -221,6 +249,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         tor: None,
         ipv4_only,
         backup_download,
+        receive_from,
     };
     let (client, session) = login_password(&spec, &login.user, &login.password)
         .await
@@ -265,7 +294,12 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         acct,
         key,
     };
-    let (handle, events) = actor::start(acct, client, writer)
+    key_pool.register(acct, &login.profile, added.order);
+    let options = actor::Options {
+        pool: Some(key_pool),
+        receive_from,
+    };
+    let (handle, events) = actor::start_with(acct, client, writer, options)
         .await
         .map_err(AddError::Start)?;
     Ok(Started {

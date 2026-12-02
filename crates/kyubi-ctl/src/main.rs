@@ -140,17 +140,20 @@ enum Command {
         #[arg(long)]
         show: Vec<String>,
     },
-    /// Act as a scripted peer on the harness: `<role> send <room> <text>`,
-    /// or `<role> wait <room> <text>` to wait until the text arrives.
+    /// Act as a scripted peer on the harness: `<role> send <room> <text>`;
+    /// `<role> wait <room> <text>` to wait until the text arrives;
+    /// `<role> invite <room> <other-role>` to invite another fixture user,
+    /// sharing no history; or `<role> join <room>` to join a room the user
+    /// was invited to, after which the peer's device logs out.
     Peer {
         /// The peer's role in the fixture, such as `peer-a`.
         role: String,
-        /// `send` or `wait`.
+        /// `send`, `wait`, `invite` or `join`.
         verb: String,
         /// The room's name in the fixture, such as `general`.
         room: String,
-        /// The text.
-        text: String,
+        /// The text for `send` and `wait`; the invited role for `invite`.
+        text: Option<String>,
         /// How long to wait, with a unit.
         #[arg(long, default_value = "30s")]
         timeout: String,
@@ -308,7 +311,7 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             role,
             verb,
             room,
-            text,
+            text.as_deref(),
             parse_duration(timeout)?,
         ),
         Command::Snapshot { unredacted } => match call(
@@ -1027,17 +1030,19 @@ fn fixture_login(
     }
 }
 
-/// `peer <role> send|wait <room> <text>`: a scripted matrix-sdk user on the
-/// harness named in the fixture file, and nowhere else.
+/// `peer <role> send|wait|invite|join <room> [<text>]`: a scripted
+/// matrix-sdk user on the harness named in the fixture file, and nowhere
+/// else.
 fn peer(
     fixture_file: Option<&Path>,
     fixture: &str,
     role: &str,
     verb: &str,
     room: &str,
-    text: &str,
+    text: Option<&str>,
     timeout: Duration,
 ) -> Result<Value, Failure> {
+    let needs_text = || text.ok_or_else(|| Failure::new(2, "Usage", "this verb takes a text"));
     let seeded = load_fixture(fixture_file, fixture)?;
     let user = seeded
         .user(role)
@@ -1062,14 +1067,14 @@ fn peer(
         peer.sync_once().await.map_err(failed)?;
         match verb {
             "send" => {
-                peer.send_text(&target.room_id, text)
+                peer.send_text(&target.room_id, needs_text()?)
                     .await
                     .map_err(failed)?;
                 Ok(json!({ "peer": role, "room": format!("room:{room}"), "sent": true }))
             }
             "wait" => {
                 let (_, sender) = peer
-                    .wait_for_text(&target.room_id, text, timeout)
+                    .wait_for_text(&target.room_id, needs_text()?, timeout)
                     .await
                     .map_err(|e| match e {
                         kyubi_e2e_peer::PeerError::Timeout(_) => {
@@ -1084,7 +1089,27 @@ fn peer(
                     .map_or_else(|| "user:unknown".to_owned(), |(r, _)| format!("user:{r}"));
                 Ok(json!({ "peer": role, "room": format!("room:{room}"), "found": true, "from": from }))
             }
-            _ => Err(Failure::new(2, "Usage", "peer takes `send` or `wait`")),
+            "invite" => {
+                let other = seeded
+                    .user(needs_text()?)
+                    .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no user with that role"))?;
+                peer.invite(&target.room_id, &other.user_id)
+                    .await
+                    .map_err(failed)?;
+                Ok(json!({ "peer": role, "room": format!("room:{room}"), "invited": true }))
+            }
+            "join" => {
+                peer.join(&target.room_id).await.map_err(failed)?;
+                // The device this command logged in goes, so the user keeps
+                // only the devices it had (an app's, for a kyubi role).
+                peer.logout().await.map_err(failed)?;
+                Ok(json!({ "peer": role, "room": format!("room:{room}"), "joined": true }))
+            }
+            _ => Err(Failure::new(
+                2,
+                "Usage",
+                "peer takes `send`, `wait`, `invite` or `join`",
+            )),
         }
     })
 }

@@ -1286,6 +1286,49 @@ decision named here is a function of the verified **key-pool policy** in
 the shell gathers facts, calls it and carries out its answer
 ([D15][dr]).
 
+**As built (2026-12-02).** `kyubi-matrix/src/key_pool.rs` carries the
+mechanism below, `kyubi-ui` shows its rows, and T1a and T1b test it
+([testing-and-automation.md](testing-and-automation.md#e2ee-scenarios)).
+Where the build differs from or adds to the text below:
+
+- **Where the event and its reason come from.** R's undecryptable row is
+  reported by the one task that forwards its open timeline's diffs, so
+  rows loaded by back-pagination are reported too. The reason and the
+  raw encrypted event come from R's event cache (`EventCache::room(..)`
+  then `RoomEventCache::find_event`, whose
+  `TimelineEventKind::UnableToDecrypt` holds the event and its
+  `UnableToDecryptInfo`), not from `EventTimelineItem::original_json()`,
+  which carries no reason. ruma 0.21 has no checked cast from the
+  timeline union to `OriginalSyncRoomEncryptedEvent`, so the raw event
+  is cast with `Raw::cast_unchecked`; it is encrypted because the cache
+  holds it as undecryptable. A row the cache does not hold that way is
+  not pooled.
+- **The members.** The pool lists every account the registry holds when
+  the window starts and every account added since, each with its profile
+  and `order`. An account counts as signed in and unlocked exactly while
+  its actor runs, since no other account runs a client.
+  `encryption.receive_from` is fixed when the client is built
+  (`ClientSpec::receive_from`) and the pool keeps the value each client
+  was built with; it is not a registered setting yet, so every account
+  the app starts is built with `cross-signed-or-legacy`.
+- **Asking again.** Beside the room-key stream, a candidate that starts
+  and `key_pool.enabled` turning on ask again for every waiting row,
+  through the same `retry_targets`, given every waiting row's room and
+  session as if they had just arrived. A lagged room-key stream is
+  treated the same way. A pooled result is dropped when the core would
+  no longer issue a permit for it (the pool turned off, or the decrypter
+  stopped), and the row is asked again.
+- **The confirmation** is `timeline::Reply`, `timeline::Quote` and
+  `timeline::React` on the selected row, answered with
+  `pooled_row::Continue`, `pooled_row::OpenInDecrypter` (the room in the
+  decrypting account's context, beside the panel) or
+  `pooled_row::Cancel`. The actor asks the core again and refuses an
+  unconfirmed reply or reaction that needs it.
+- **What is not built.** The shield of a pooled row (the timeline shows
+  no shields yet), forwarding (no forward action exists), and the
+  per-message backup fetch of `once-and-per-message`
+  ([Backups and their download](#backups-and-their-download)).
+
 #### Which accounts are asked
 
 The requesting account R holds an undecryptable row in room X, with the

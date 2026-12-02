@@ -6,12 +6,14 @@
 //! converted into layers and resolved by `kyubi-core`
 //! ([configuration.md, The resolution fold](../../../docs/configuration.md#the-resolution-fold)).
 //!
-//! The examples use four settings the first registry does not have yet
+//! Three of the examples use settings the first registry does not have yet
 //! (`privacy.url_previews.client_fetch`, `privacy.media.autoload`,
-//! `key_share.allowed`, `features.calls`). This binary registers them with
-//! the metadata configuration.md gives them, so they exist only here; the
-//! master switch is registered as `key_share_switch.allowed`, because
-//! `key_share` is a registered group already.
+//! `features.calls`). This binary registers them with the metadata
+//! configuration.md gives them, so they exist only here. Worked example 6
+//! needs a set with `nonempty_scopes`; its first such key,
+//! `key_share.share_with`, was withdrawn by D46, so the binary registers
+//! `grants.share_with` with the same metadata. Worked example 4 uses the
+//! registered `key_pool.enabled`.
 
 use std::path::{Path, PathBuf};
 
@@ -60,13 +62,15 @@ pub(crate) struct Media {
     pub autoload: MediaAutoload,
 }
 
-/// The key-share master switch (worked example 4).
+/// A set of `acct-id`s that counts only in a space's or a room's own table
+/// (worked example 6), with the metadata of the withdrawn
+/// `key_share.share_with`.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "key_share_switch", order = 3)]
-pub(crate) struct KeyShareSwitch {
-    /// Whether keys may be shared at all.
-    #[setting(max_scope = "application", merge = "tighten-only", safe = false, tags = ["security"])]
-    pub allowed: bool,
+#[setting(group = "grants", order = 3)]
+pub(crate) struct Grants {
+    /// The accounts a grant names.
+    #[setting(safe = "subset", nonempty_scopes = ["space", "room"], tags = ["security", "privacy"])]
+    pub share_with: std::collections::BTreeSet<String>,
 }
 
 /// The calls module's flag (worked example 5).
@@ -352,21 +356,17 @@ fn example_3_condition_blocks_only_tighten_when_untrusted() {
 #[test]
 fn example_4_machine_policy_pins_the_value() {
     let dir = config("example-4");
-    write(
-        &dir,
-        "settings.toml",
-        "[key_share_switch]\nallowed = true\n",
-    );
+    write(&dir, "settings.toml", "[key_pool]\nenabled = true\n");
     write(
         &dir,
         "machine/policy.toml",
-        "\"key_share_switch.allowed\" = false\n",
+        "\"key_pool.enabled\" = false\n",
     );
     let settings = load(&dir);
     let r = settings
         .stack(&Context::Window { profile: "default" })
         .expect("stack")
-        .get("key_share_switch.allowed")
+        .get("key_pool.enabled")
         .expect("resolves");
     assert_eq!(r.value, json!(false));
     assert!(r.locked, "the setting is managed");
@@ -405,7 +405,7 @@ fn example_6_a_grant_counts_only_where_nonempty_scopes_allow() {
         &dir,
         "accounts/acct-a/settings.toml",
         &format!(
-            "key_share.share_with = [\"acct-b\"]\n\n[rooms.\"{Y}\"]\n\"key_share.share_with\" = [\"acct-b\"]\n\n[spaces.\"{S}\"]\n\"key_share.share_with\" = [\"acct-b\", \"acct-c\"]\n"
+            "grants.share_with = [\"acct-b\"]\n\n[rooms.\"{Y}\"]\n\"grants.share_with\" = [\"acct-b\"]\n\n[spaces.\"{S}\"]\n\"grants.share_with\" = [\"acct-b\", \"acct-c\"]\n"
         ),
     );
     let mut settings = load(&dir);
@@ -424,7 +424,7 @@ fn example_6_a_grant_counts_only_where_nonempty_scopes_allow() {
             graph: &g,
         },
     };
-    let key = "key_share.share_with";
+    let key = "grants.share_with";
     assert_eq!(value_at(&settings, &in_account("acct-a"), key), json!([]));
     assert_eq!(value_at(&settings, &at(Y), key), json!(["acct-b"]));
     assert_eq!(value_at(&settings, &at(X), key), json!([]));

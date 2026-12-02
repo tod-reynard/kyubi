@@ -21,6 +21,9 @@ use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::spaces::SpaceRoom;
 use matrix_sdk_ui::timeline::{EventSendState, TimelineDetails, TimelineItem};
 
+use crate::key_pool::PooledContent;
+use crate::storage::AcctId;
+
 /// A room, as the UI names it: an interned key, never the room ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RoomKey(pub u64);
@@ -92,7 +95,10 @@ pub enum RowContent {
         /// The body text.
         body: String,
     },
-    /// Any other event: membership, state, an undecryptable message.
+    /// An encrypted event the account could not decrypt, and that the key
+    /// pool does not show.
+    Undecryptable,
+    /// Any other event: membership, state.
     Other,
     /// A day divider, the read marker or the start of the timeline.
     Virtual,
@@ -113,6 +119,48 @@ pub struct TimelineRow {
     pub send_state: SendState,
     /// What it shows.
     pub content: RowContent,
+    /// Whether the key pool decrypted it (D46): shown with the shared-key
+    /// badge, or hidden by this account's trust setting.
+    pub pool: Option<RowPool>,
+}
+
+/// How a row stands in the key pool, for the timeline to show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowPool {
+    /// Decrypted by account `by` of the profile, and shown with the
+    /// shared-key badge naming it. `room` is the room's key in `by`'s own
+    /// interner, for opening the event in that account's context.
+    Shown {
+        /// The account whose keys decrypted it.
+        by: AcctId,
+        /// The room, as `by`'s actor names it.
+        room: RoomKey,
+    },
+    /// Account `by` could decrypt it, but this account's
+    /// `encryption.receive_from` hides the result (KS-22).
+    Hidden {
+        /// The account that could decrypt it.
+        by: AcctId,
+    },
+}
+
+/// A row's mark from the key pool, as the actor converts it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PoolMark {
+    /// Shown, with what account `by` decrypted.
+    Shown {
+        /// The account whose keys decrypted it.
+        by: AcctId,
+        /// The room, as `by`'s actor names it.
+        room: RoomKey,
+        /// What it decrypted.
+        content: PooledContent,
+    },
+    /// Hidden by this account's trust setting.
+    Hidden {
+        /// The account that could decrypt it.
+        by: AcctId,
+    },
 }
 
 impl std::fmt::Debug for RoomEntry {
@@ -131,6 +179,7 @@ impl std::fmt::Debug for TimelineRow {
             .field("sender", &self.sender)
             .field("own", &self.own)
             .field("send_state", &self.send_state)
+            .field("pool", &self.pool)
             .finish_non_exhaustive()
     }
 }
@@ -147,7 +196,9 @@ struct KeysInner {
     rooms: HashMap<OwnedRoomId, RoomKey>,
     room_ids: HashMap<RoomKey, OwnedRoomId>,
     users: HashMap<OwnedUserId, UserKey>,
-    rows: HashMap<String, RowKey>,
+    /// Per room: a timeline item's unique ID is unique within its
+    /// timeline only (matrix-sdk-ui numbers each timeline's items from 0).
+    rows: HashMap<(RoomKey, String), RowKey>,
     next: u64,
 }
 
@@ -187,13 +238,16 @@ impl Keys {
         key
     }
 
-    fn row(&self, unique: &str) -> RowKey {
+    /// The key of a timeline item's unique ID in `room`'s timeline, made on
+    /// first sight.
+    pub(crate) fn row(&self, room: RoomKey, unique: &str) -> RowKey {
         let mut inner = self.inner.lock().unwrap();
-        if let Some(key) = inner.rows.get(unique) {
+        let id = (room, unique.to_owned());
+        if let Some(key) = inner.rows.get(&id) {
             return *key;
         }
         let key = RowKey(inner.fresh());
-        inner.rows.insert(unique.to_owned(), key);
+        inner.rows.insert(id, key);
         key
     }
 }
@@ -209,9 +263,15 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
     }
 }
 
-/// Converts a timeline item.
-pub fn row(keys: &Keys, item: &Arc<TimelineItem>) -> TimelineRow {
-    let key = keys.row(&item.unique_id().0);
+/// Converts an item of `room`'s timeline, with its mark from the key pool if
+/// it has one.
+pub fn row(
+    keys: &Keys,
+    room: RoomKey,
+    item: &Arc<TimelineItem>,
+    mark: Option<PoolMark>,
+) -> TimelineRow {
+    let key = keys.row(room, &item.unique_id().0);
     let Some(event) = item.as_event() else {
         return TimelineRow {
             key,
@@ -220,6 +280,7 @@ pub fn row(keys: &Keys, item: &Arc<TimelineItem>) -> TimelineRow {
             own: false,
             send_state: SendState::Remote,
             content: RowContent::Virtual,
+            pool: None,
         };
     };
     let sender_name = match event.sender_profile() {
@@ -235,11 +296,28 @@ pub fn row(keys: &Keys, item: &Arc<TimelineItem>) -> TimelineRow {
         Some(EventSendState::Sent { .. }) => SendState::Sent,
         Some(_) => SendState::Failed,
     };
-    let content = match event.content().as_message() {
-        Some(message) => RowContent::Message {
-            body: message.body().to_owned(),
-        },
-        None => RowContent::Other,
+    let undecryptable = event.content().is_unable_to_decrypt();
+    let (content, pool) = match (event.content().as_message(), mark) {
+        (Some(message), _) => (
+            RowContent::Message {
+                body: message.body().to_owned(),
+            },
+            None,
+        ),
+        // Only a row the account could not decrypt itself shows the pool's
+        // result: once its own key arrives, its own decryption wins.
+        (None, Some(PoolMark::Shown { by, room, content })) if undecryptable => (
+            match content {
+                PooledContent::Message(body) => RowContent::Message { body },
+                PooledContent::Other => RowContent::Other,
+            },
+            Some(RowPool::Shown { by, room }),
+        ),
+        (None, Some(PoolMark::Hidden { by })) if undecryptable => {
+            (RowContent::Undecryptable, Some(RowPool::Hidden { by }))
+        }
+        (None, _) if undecryptable => (RowContent::Undecryptable, None),
+        (None, _) => (RowContent::Other, None),
     };
     TimelineRow {
         key,
@@ -248,5 +326,6 @@ pub fn row(keys: &Keys, item: &Arc<TimelineItem>) -> TimelineRow {
         own: event.is_own(),
         send_state,
         content,
+        pool,
     }
 }

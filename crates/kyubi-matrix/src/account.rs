@@ -107,6 +107,40 @@ pub struct ClientSpec<'a> {
     /// The resolved `encryption.backup_download`, read when the client is
     /// built: the SDK fixes its backup download strategy then.
     pub backup_download: BackupDownload,
+    /// The resolved `encryption.receive_from`, read when the client is
+    /// built: the SDK fixes its decryption settings then. The key pool reads
+    /// the value the client was built with (KS-22).
+    pub receive_from: ReceiveFrom,
+}
+
+/// `encryption.receive_from`
+/// ([accounts-and-crypto.md](../../docs/accounts-and-crypto.md#strict-trust-for-pooled-results-q10)):
+/// the trust the account requires of a sender's device before its client
+/// returns a decrypted event (MSC4153). Not a registered setting yet; every
+/// account kyubi starts is built with the default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ReceiveFrom {
+    /// `cross-signed`: the sender's device must be signed by its owner's
+    /// cross-signing identity.
+    CrossSigned,
+    /// `cross-signed-or-legacy`: that, or a session from before the SDK
+    /// recorded sender data.
+    #[default]
+    CrossSignedOrLegacy,
+    /// `any-device`: any device.
+    AnyDevice,
+}
+
+impl ReceiveFrom {
+    /// The SDK's trust requirement for this value.
+    #[must_use]
+    pub fn requirement(self) -> TrustRequirement {
+        match self {
+            Self::CrossSigned => TrustRequirement::CrossSigned,
+            Self::CrossSignedOrLegacy => TrustRequirement::CrossSignedOrLegacy,
+            Self::AnyDevice => TrustRequirement::Untrusted,
+        }
+    }
 }
 
 /// `encryption.backup_download`
@@ -134,11 +168,20 @@ impl BackupDownload {
     /// one strategy, and only `OneShot` downloads the whole backup
     /// (`Backups::maybe_enable_backups`, matrix-sdk 0.20.0
     /// `encryption/backups/mod.rs`) without the per-message task that
-    /// `AfterDecryptionFailure` starts.
+    /// `AfterDecryptionFailure` starts. The core's `download_plan` decides
+    /// (KS-25); its plan always downloads the whole backup once, and
+    /// `Manual`, which downloads nothing by itself, stands for any other
+    /// answer.
     #[must_use]
     pub fn strategy(self) -> BackupDownloadStrategy {
-        match self {
-            Self::Once | Self::OnceAndPerMessage => BackupDownloadStrategy::OneShot,
+        let setting = match self {
+            Self::Once => kyubi_core::key_pool::BackupDownload::Once,
+            Self::OnceAndPerMessage => kyubi_core::key_pool::BackupDownload::OnceAndPerMessage,
+        };
+        if kyubi_core::key_pool::download_plan(setting).one_shot {
+            BackupDownloadStrategy::OneShot
+        } else {
+            BackupDownloadStrategy::Manual
         }
     }
 }
@@ -334,11 +377,12 @@ pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
             auto_enable_backups: true,
             backup_download_strategy: spec.backup_download.strategy(),
         })
-        // MSC4153: kyubi's defaults for `encryption.send_to` and
-        // `encryption.receive_from` (matrix-sdk.md, Building a Client).
+        // MSC4153: kyubi's default for `encryption.send_to`, and the
+        // account's `encryption.receive_from` (matrix-sdk.md, Building a
+        // Client).
         .with_room_key_recipient_strategy(CollectStrategy::IdentityBasedStrategy)
         .with_decryption_settings(DecryptionSettings {
-            sender_device_trust_requirement: TrustRequirement::CrossSignedOrLegacy,
+            sender_device_trust_requirement: spec.receive_from.requirement(),
         })
         .with_enable_share_history_on_invite(true)
         // `features.threads` is off until the threads module exists.
@@ -443,6 +487,7 @@ impl fmt::Debug for ClientSpec<'_> {
             .field("network", self.network)
             .field("harness_entries", &self.harness.len())
             .field("backup_download", &self.backup_download)
+            .field("receive_from", &self.receive_from)
             .finish_non_exhaustive()
     }
 }

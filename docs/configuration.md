@@ -836,13 +836,14 @@ Worked examples:
    application value applies.
 6. A set of `acct-id`s has `nonempty_scopes = [space, room]`. (The first
    such key, `key_share.share_with`, was withdrawn by D46;
-   `kyubi-settings`' tests still exercise the rule with it.) Account A's
-   top level says `["acct-…B"]`: the value is non-empty at account
-   scope, so the fold skips it and the diagnostic `nonempty-scope` names
-   it. Room R's table says `["acct-…B"]`, which counts, and the result
-   for R is `["acct-…B"]`. An unpinned space S says
-   `["acct-…B", "acct-…C"]` for room X: S is untrusted, so its list is
-   met with the default `[]` and X gets `[]`.
+   `kyubi-settings`' tests exercise the rule with `grants.share_with`, a
+   key with the same metadata that only their test binary registers.)
+   Account A's top level says `["acct-…B"]`: the value is non-empty at
+   account scope, so the fold skips it and the diagnostic
+   `nonempty-scope` names it. Room R's table says `["acct-…B"]`, which
+   counts, and the result for R is `["acct-…B"]`. An unpinned space S
+   says `["acct-…B", "acct-…C"]` for room X: S is untrusted, so its list
+   is met with the default `[]` and X gets `[]`.
 
 ## Setting metadata
 
@@ -1099,7 +1100,7 @@ security-ordered, with the safe end first.
 | `encryption.strict_shields` | **`false`**, `true` | account | tighten-only | ordered `true` ⊑ `false` |
 | `encryption.dehydrated_device` | **`false`**, `true` | account | replace | |
 | `encryption.backup_download` | **`once`**, `once-and-per-message` | account | replace | ordered `once` ⊑ `once-and-per-message`; tag `security`. Fixed when the account's client is built, so a change applies at the account's next start. `once` downloads the whole key backup once after recovery; `once-and-per-message` also fetches a missing key per message, a request at the moment the account shows the message, which D46 accepts only when the user turns it on ([D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#backups-and-their-download)) |
-| `key_pool.enabled` | **`true`**, `false` | profile | replace | ordered `false` ⊑ `true`: off is the safe end; tag `security`. The local key pool: another signed-in account of the profile decrypts what an account cannot ([D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)). Editable in the settings editor; a policy file may lock it. It replaces the `key_share.*` keys of D12's copy, withdrawn by D46 on 2026-12-02: `key_share.allowed`, `key_share.share_with` and `key_share.link_acknowledged`. `kyubi-settings` still registers `key_share.share_with` (`src/groups.rs`) until its TODO.md item removes it |
+| `key_pool.enabled` | **`true`**, `false` | profile | replace | ordered `false` ⊑ `true`: off is the safe end; tag `security`. The local key pool: another signed-in account of the profile decrypts what an account cannot ([D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)). Editable in the settings editor; a policy file may lock it. It replaces the `key_share.*` keys of D12's copy, withdrawn by D46 on 2026-12-02: `key_share.allowed`, `key_share.share_with` and `key_share.link_acknowledged`. Registered in `kyubi-settings` (`src/groups.rs`) since 2026-12-02, when `key_share.share_with` was removed |
 | `features.<id>` | bool, default from the module's maturity | room | replace, or tighten-only for modules that publish data about the user | the gate's *flag* check. A module that contacts any host other than the account's own homeserver has its flag off whatever its maturity, because the first requirement of [D16](architecture.md#decision-records)'s third-party egress review is "off by default" (decided); such a flag is `tighten-only` (proposed, [features-and-mscs.md](features-and-mscs.md#flag-tier)) |
 | `features.threads` | **`true`**, `false` | room | replace | the threads module's flag |
 | `features.polls` | bool | room | replace | |

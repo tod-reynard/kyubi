@@ -35,6 +35,8 @@ enum Class {
     DevNetwork,
     /// A blocking wait in a process or test with no executor; not network.
     BlockingSleep,
+    /// The one caller of `Room::decrypt_event`, under a `KeyPoolPermit` (D46).
+    PooledDecryption,
 }
 
 /// Every exception site: file, the item that follows the attribute (or
@@ -55,6 +57,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "crates/kyubi-matrix/src/account.rs",
         "build_client",
         Class::ShippingConstructor,
+    ),
+    (
+        "crates/kyubi-matrix/src/key_pool.rs",
+        "decrypt_for",
+        Class::PooledDecryption,
     ),
     (
         "crates/kyubi-e2e-peer/src/lib.rs",

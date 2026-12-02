@@ -1,14 +1,16 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Account actors, one `matrix_sdk::Client` each, key-share execution, device
-//! naming and keyring access ([crate map](../../docs/architecture.md#crate-map)).
+//! Account actors, one `matrix_sdk::Client` each, the local key pool (D46),
+//! device naming and keyring access ([crate map](../../docs/architecture.md#crate-map)).
 //!
 //! - [`storage`]: the keyring entries, the store keys, the sealed account
 //!   registry and the stored session (D14, D32);
 //! - [`account`]: `build_client`, the one `matrix_sdk::Client` constructor,
 //!   password login and restore, and the account actor that the UI reaches
 //!   only through `AccountHandle`.
+//! - [`key_pool`]: the local key pool between the accounts of a profile
+//!   (D46), under the verified key-pool policy;
 //! - [`room`]: the invite without MSC4268's history share (Q70).
 //!
 //! The `use ... as _` lines link the planned dependencies not used yet, so
@@ -18,6 +20,7 @@
 #![warn(clippy::expect_used, clippy::indexing_slicing)]
 
 pub mod account;
+pub mod key_pool;
 pub mod log_events;
 pub mod room;
 pub mod storage;

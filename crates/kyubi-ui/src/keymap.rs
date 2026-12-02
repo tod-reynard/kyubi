@@ -22,6 +22,8 @@ pub fn bind_defaults(cx: &mut App) {
     const NAV: Option<&str> = Some("Navigator && !Input");
     const SET: Option<&str> = Some("SettingsEditor && !Input");
     const SET_INPUT: Option<&str> = Some("SettingsEditor > Input");
+    const TL: Option<&str> = Some("Timeline && !Input");
+    const CONFIRM: Option<&str> = Some("Timeline && confirming && !Input");
     cx.bind_keys([
         KeyBinding::new("ctrl-shift-p", actions::palette::Open, Some("Workspace")),
         KeyBinding::new("f1", actions::palette::Open, Some("Workspace")),
@@ -189,6 +191,28 @@ pub fn bind_defaults(cx: &mut App) {
             accounts::composer::Leave,
             Some("Composer > Input"),
         ),
+    ]);
+    // The timeline's rows (ui-and-keyboard.md, Default keymap: Timeline and
+    // TimelineEvent), and the confirmation before acting on a row decrypted
+    // with another account's keys (D46), which the panel's context names
+    // `confirming` while it waits.
+    cx.bind_keys([
+        KeyBinding::new("j", accounts::SelectNextRow, TL),
+        KeyBinding::new("down", accounts::SelectNextRow, TL),
+        KeyBinding::new("k", accounts::SelectPrevRow, TL),
+        KeyBinding::new("up", accounts::SelectPrevRow, TL),
+        KeyBinding::new("r", accounts::Reply, TL),
+        KeyBinding::new(">", accounts::Quote, TL),
+        KeyBinding::new(
+            "+",
+            accounts::React {
+                key: "\u{1f44d}".to_owned(),
+            },
+            TL,
+        ),
+        KeyBinding::new("enter", accounts::pooled_row::Continue, CONFIRM),
+        KeyBinding::new("o", accounts::pooled_row::OpenInDecrypter, CONFIRM),
+        KeyBinding::new("escape", accounts::pooled_row::Cancel, CONFIRM),
     ]);
     // The settings editor (ui-and-keyboard.md, Default keymap: SettingsEditor).
     cx.bind_keys([

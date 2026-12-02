@@ -331,16 +331,25 @@ pub struct Encryption {
     pub backup_download: BackupDownload,
 }
 
-/// # Key sharing
-/// Copying room keys between your own accounts on this machine. Never over
-/// Matrix.
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "key_share", order = 700)]
-pub struct KeyShare {
-    /// The accounts (by their `acct-` ID) this account may share this room's
-    /// keys with. Takes effect only in a space's or a room's own table.
-    #[setting(safe = "subset", nonempty_scopes = ["space", "room"], tags = ["security", "privacy"])]
-    pub share_with: BTreeSet<String>,
+/// # Key pool
+/// Reading, with the keys of your other accounts in this profile, messages
+/// an account cannot decrypt itself. Keys never move between accounts.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "key_pool", order = 700)]
+pub struct KeyPool {
+    /// Let another signed-in account of this profile decrypt, on this
+    /// machine, a message this account has no key for. The message is shown
+    /// with a badge naming that account, and replying to, quoting or
+    /// reacting to it asks first. Nothing is sent and no key is copied.
+    #[setting(max_scope = "profile", safe = false, tags = ["security"], keywords = ["keys", "decrypt", "accounts"])]
+    pub enabled: bool,
+}
+
+impl Default for KeyPool {
+    /// On by default (D46).
+    fn default() -> Self {
+        Self { enabled: true }
+    }
 }
 
 /// # Network

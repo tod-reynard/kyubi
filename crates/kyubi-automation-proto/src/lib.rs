@@ -290,6 +290,13 @@ pub enum PanelModel {
         rows: Vec<RowSnapshot>,
         /// How many characters the composer's draft holds.
         draft_chars: usize,
+        /// `msg:<k>`: the selected row.
+        selected: Option<String>,
+        /// `msg:<k>`: the row the next message replies to.
+        reply_to: Option<String>,
+        /// The confirmation before acting on a row decrypted with another
+        /// account's keys, while it waits (D46).
+        confirm: Option<ConfirmSnapshot>,
     },
     /// A settings editor, for one account or for the window.
     Settings {
@@ -410,6 +417,38 @@ pub struct RowSnapshot {
     pub state: String,
     /// The message text, or a length marker; none for a non-message row.
     pub text: Option<String>,
+    /// Whether the account could not decrypt it and nothing shows it.
+    pub undecryptable: bool,
+    /// How the key pool stands for it (D46).
+    pub pool: Option<PoolRowSnapshot>,
+}
+
+/// A row's place in the key pool (D46).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PoolRowSnapshot {
+    /// `shown`, with the shared-key badge, or `hidden` by the account's
+    /// trust setting.
+    pub state: String,
+    /// `acct:<n>`: the account whose keys decrypted it, when it is in the
+    /// window.
+    pub by: Option<String>,
+    /// That account's label, or a length marker.
+    pub by_label: String,
+    /// The badge's or the notice's text, or a length marker.
+    pub text: String,
+}
+
+/// The confirmation before acting on a row the key pool decrypted.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ConfirmSnapshot {
+    /// `reply`, `quote` or `react`.
+    pub action: String,
+    /// `msg:<k>`: the row.
+    pub row: String,
+    /// `acct:<n>`: the account whose keys decrypted it.
+    pub by: Option<String>,
+    /// The dialog's text, or a length marker.
+    pub text: String,
 }
 
 /// One region of the workspace.

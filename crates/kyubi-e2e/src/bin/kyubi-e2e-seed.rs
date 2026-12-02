@@ -124,8 +124,10 @@ const ROLES: [&str; 4] = ["peer-a", "peer-b", "kyubi-a", "kyubi-b"];
 
 /// The default scenario: four users, all joined to the unencrypted room
 /// `general`, so two kyubi accounts share a room with the scripted peers,
-/// and to the space `team` and its child room `planning`. Every seeding session logs out afterwards,
-/// so no user is left with a device.
+/// and to the space `team` and its child room `planning`; and the encrypted
+/// room `vault`, which only `peer-a` is in, for the key pool's scenario.
+/// Every seeding session logs out afterwards, so no user is left with a
+/// device.
 async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Result<Fixture> {
     let mut users = BTreeMap::new();
     let mut peers = BTreeMap::new();
@@ -174,6 +176,14 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
         .create_space("team", &invite, std::slice::from_ref(&planning))
         .await
         .context("could not create the team space")?;
+    // The key pool's room (D46): encrypted, with `shared` history, and
+    // peer-a its only member. A test invites the kyubi users one at a time
+    // (`kyubi-ctl peer peer-a invite vault <role>`), so a message sent
+    // before the second is invited reaches only the first's devices.
+    let vault = get("peer-a")?
+        .create_encrypted_room("vault", &[])
+        .await
+        .context("could not create the vault room")?;
     for role in ["peer-b", "kyubi-a", "kyubi-b"] {
         for room in [&general, &planning, &team] {
             get(role)?
@@ -198,6 +208,14 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
         ("general".to_owned(), room(general)),
         ("planning".to_owned(), room(planning)),
         ("team".to_owned(), room(team)),
+        (
+            "vault".to_owned(),
+            FixtureRoom {
+                room_id: vault,
+                encrypted: true,
+                joined: vec!["peer-a".to_owned()],
+            },
+        ),
     ]);
     Ok(Fixture {
         run_id: run_id.to_owned(),

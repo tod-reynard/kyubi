@@ -455,35 +455,31 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       kyubi writes the schemas at startup and an editor completes keys
       from them.
 
-- [ ] The local key pool between accounts of one profile
-      ([D46](docs/architecture.md#decision-records),
-      [accounts-and-crypto.md](docs/accounts-and-crypto.md#the-local-key-pool)):
-      an account that cannot decrypt an event has another signed-in
-      account of its profile decrypt it in its own client, shown with
-      the shared-key badge, with confirmation before replying, quoting
-      or reacting, and MSC4268's failed-share actions (Q70). Built
-      (2026-12-02): the key-pool policy, `kyubi_core::key_pool`,
-      verified (KS-17 to KS-29, ledger entry "Key-pool policy,
-      verified"); `encryption.backup_download` registered in
-      `kyubi-settings`. Left: the coordinator in
-      `kyubi-matrix/src/key_pool.rs`, the badge and confirmation in
-      `kyubi-ui`, the invite-without-history action in the UI (the
-      actor's command exists since M5, Done below); removing the
-      withdrawn `key_share` settings group and its uses in
-      `kyubi-settings`' tests, adding `key_pool.enabled`, changing
-      `clippy.toml`'s `export_room_keys` and `import_room_keys` reasons
-      and adding the `Room::decrypt_event` entry
-      ([rust.md](docs/implementation/rust.md#sanctioned-sites)), and the
-      batching-window wording in `kyubi-core/src/timing.rs`'s module
-      comment (TM-8 withdrawn); the "key-share execution" wording in
-      `kyubi-matrix`'s `Cargo.toml` description and `src/lib.rs`; the
-      `key_share_switch` test group in
-      `kyubi-settings/tests/resolve.rs`, whose comment cites worked
-      example 4, which now uses `key_pool.enabled`; and the per-row
-      backup fetch, which asks `backup_fetch_allowed` (KS-25). Done when
-      M5's pool scenario passes
-      ([testing-and-automation.md](docs/testing-and-automation.md#e2ee-scenarios)),
-      measuring Q10 and Q34.
+- [ ] The key pool's remaining shell choices, into the core
+      ([D15](docs/architecture.md#decision-records),
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#the-local-key-pool)).
+      `kyubi-matrix/src/key_pool.rs` (M5, 2026-12-02) makes four choices
+      over plain data that the verified policy does not answer yet: a
+      row is asked once when its timeline first shows it, and again only
+      through `retry_targets`; a candidate that starts, a lagged
+      room-key stream, and `key_pool.enabled` turning on are each
+      treated as if every waiting row's key had just arrived; a pooled
+      result is dropped when `permit` would no longer be issued for its
+      decrypter and room; and a row a decrypter could decrypt but the
+      requester hides stays waiting. Done when the verus-prover has
+      written them as core functions (or shown them to follow from KS-17
+      to KS-29), the coordinator calls them, and the ledger has the
+      entry.
+
+- [ ] `encryption.receive_from` as a registered setting
+      ([accounts-and-crypto.md](docs/accounts-and-crypto.md#settings-fixed-when-the-client-is-built)).
+      `ClientSpec::receive_from` carries it into `build_client` and the
+      key pool keeps the value each client was built with (M5,
+      2026-12-02), but `kyubi-settings` does not register it, so every
+      account the app starts is built with `cross-signed-or-legacy`.
+      Done when the setting is registered with max scope `account`, the
+      account manager resolves it for each account it builds, and a test
+      shows a `cross-signed` account built from the settings.
 
 - [ ] Encryption in the UI
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#encryption-per-account)).
@@ -510,8 +506,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] The per-row backup fetch of `encryption.backup_download =
       once-and-per-message` (KS-25,
       [Backups and their download](docs/accounts-and-crypto.md#backups-and-their-download)).
-      Both values build with `OneShot` today, so the setting changes
-      nothing yet. Left: for each undecryptable row of the account's
+      Both values build with `OneShot` today, the strategy taken from
+      the core's `download_plan` since 2026-12-02, so the setting changes
+      nothing yet. The key pool's asker (`kyubi-matrix/src/key_pool.rs`)
+      already sees every undecryptable row of the account's own open
+      timelines with its reason and session, which is where the fetch
+      would be asked. Left: for each undecryptable row of the account's
       own timeline, ask the core's `backup_fetch_allowed` (the
       verus-prover's `kyubi_core::key_pool` task) and, when it allows,
       call `Backups::download_room_key(room, session_id)` with the
@@ -587,6 +587,40 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] The local key pool between accounts of one profile (M5,
+      2026-12-02; [D46](docs/architecture.md#decision-records),
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#the-local-key-pool)).
+      Shipped: the coordinator `kyubi_matrix::key_pool`, which carries
+      out the verified policy (`pool_eligible`, `candidates`, `permit`,
+      `show_pooled`, `needs_confirmation`, `retry_targets`; KS-17 to
+      KS-29), with `decrypt_for` the one caller of `Room::decrypt_event`
+      (clippy.toml, the inventory test's sanctioned sites); timeline
+      rows with `RowContent::Undecryptable` and their pool mark, re-sent
+      by the one task that forwards each open timeline; the actor's
+      `SendReply` and `React`, which refuse an unconfirmed action on a
+      pooled row; `ClientSpec::receive_from`, and the backup strategy
+      taken from the core's `download_plan`; in `kyubi-ui`, the
+      shared-key badge, the trust notice, row selection, and reply,
+      quote and react with the confirmation (`timeline::Reply`, `Quote`,
+      `React`, `pooled_row::Continue`, `OpenInDecrypter`, `Cancel`), all
+      in the semantic snapshot; `key_pool.enabled` registered, resolved
+      per profile and passed to the pool; the withdrawn `key_share`
+      group removed, its tests' uses moved to a test-registered
+      `grants.share_with` and worked example 4 to `key_pool.enabled`;
+      `clippy.toml`'s export and import reasons; the D12 wording in
+      `timing.rs` and `kyubi-matrix`'s description; `kyubi-ctl peer`
+      `invite` and `join`, and the seeded room `vault`. Row keys are now
+      per room: matrix-sdk-ui numbers each timeline's items from 0, so
+      two open timelines of one account shared keys. Evidence: T1a
+      `key_pool_decrypts_for_another_account_of_the_profile`,
+      `key_pool_hides_what_the_requesters_trust_setting_refuses` (Q10)
+      and `key_pool_asks_again_when_another_account_receives_the_key`
+      (Q34) in `crates/kyubi-e2e/tests/e2ee.rs`; T1b
+      `two_accounts_send_read_and_pool_keys_in_their_own_panels` in
+      `gui.rs`, which asserts the badge in the snapshot. Left elsewhere:
+      the per-row backup fetch and the invite-without-history action in
+      the UI (open items above), the core's share of the coordinator's
+      remaining choices, and `encryption.receive_from` as a setting.
 - [x] Verification with another user in a DM (M5, 2026-12-02). The actor
       serves `RequestVerification`: it fetches the user's identity and
       calls `UserIdentity::request_verification`, which sends the

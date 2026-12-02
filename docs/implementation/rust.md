@@ -643,13 +643,13 @@ Each sanctioned function carries
 - **Room-key export and import**: only `kyubi-matrix/src/key_export.rs`
   (proposed), whose two call sites are the user's own file export and
   import of one account. No code moves keys between accounts
-  ([D46](../architecture.md#decision-records)). The checked-in
-  `clippy.toml` still gives D12's reason, naming a `key_share` module,
-  until its TODO.md item changes it.
+  ([D46](../architecture.md#decision-records)). `clippy.toml` gives this
+  reason for both since 2026-12-02.
 - **Pooled decryption**: `Room::decrypt_event` only in
   `kyubi-matrix/src/key_pool.rs` (proposed), under a `KeyPoolPermit`
   ([accounts-and-crypto.md](../accounts-and-crypto.md#which-accounts-are-asked)).
-  The entry is not in `clippy.toml` yet.
+  `clippy.toml` holds the entry since 2026-12-02 (path
+  `matrix_sdk::Room::decrypt_event`).
 - **The OS time zone** (proposed): only `kyubi-ui`'s display formatter.
   `impl TryFrom<SystemTime> for jiff::ZonedDateTime` reads it through a
   trait impl the list cannot catch, so review does.

@@ -59,8 +59,51 @@ actions!(
     [
         /// Move focus into the timeline's composer.
         FocusComposer,
+        /// Select the next row of the timeline.
+        SelectNextRow,
+        /// Select the previous row of the timeline.
+        SelectPrevRow,
+        /// Reply to the selected row: the composer's next message replies
+        /// to it. A row decrypted with another account's keys asks first.
+        Reply,
+        /// Quote the selected row into the composer. A row decrypted with
+        /// another account's keys asks first.
+        Quote,
     ]
 );
+
+/// React to the selected row with `key`. A row decrypted with another
+/// account's keys asks first. `+` reacts with a thumbs-up until the
+/// reaction picker exists.
+#[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = timeline)]
+pub struct React {
+    /// The reaction key, such as an emoji.
+    #[serde(default = "thumbs_up")]
+    pub key: String,
+}
+
+fn thumbs_up() -> String {
+    "\u{1f44d}".to_owned()
+}
+
+/// The confirmation before acting on a row the key pool decrypted (D46;
+/// accounts-and-crypto.md, Acting on a pooled message).
+pub mod pooled_row {
+    gpui::actions!(
+        pooled_row,
+        [
+            /// Go on with the reply, quote or reaction on the row decrypted
+            /// with another account's keys, as this account.
+            Continue,
+            /// Open the room in the decrypting account's context instead,
+            /// where acting on the row needs no confirmation.
+            OpenInDecrypter,
+            /// Do nothing.
+            Cancel,
+        ]
+    );
+}
 
 /// The composer's actions. A module of their own, beside `timeline`.
 pub mod composer {
