@@ -32,7 +32,7 @@ yet. What exists:
 | `lint-canary/` | A crate outside both workspaces that clippy must reject (Q54) |
 | `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
 | `REUSE.toml`, [LICENSES/](LICENSES/) | REUSE licence metadata and texts |
-| `.github/workflows/ci.yml` | CI for Windows, Linux and macOS; not yet run, as there is no remote |
+| `.github/workflows/ci.yml` | CI for Windows, Linux and macOS, run by GitHub Actions on every push to `master` |
 | `justfile` | The recipes below (see *Committing*) |
 | [LICENSE](LICENSE) | GPL-3.0; kyubi is GPL-3.0-or-later (D21) |
 | `.rumdl.toml` | Markdown formatting and lint settings (see *Markdown*) |
@@ -363,7 +363,12 @@ The body says why, and what was checked. A change to a skill or to this
 file names the agent behaviour it is meant to change. Never commit
 secrets, personal information, or local paths that contain a username.
 
-There is no remote. Do not push.
+The remote is `origin`, on GitHub (since 2026-12-02). Push your commits
+to it once their checks pass, with a plain `git push` of the checked-out
+branch. Never force-push, never push another branch, and never rewrite
+history that has been pushed. Every push to `master` runs CI
+(`.github/workflows/ci.yml`); when it fails, read the failing job's log
+and fix the cause in a new commit.
 
 ## Markdown
 
