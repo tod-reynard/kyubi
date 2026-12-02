@@ -350,10 +350,16 @@ document in brackets at the end of an entry is the one that raised it.
   shared; the request is the one that account's own client sends for
   that session the first time a decryption of it fails there, and the
   SDK sends at most one per session and only when the account has a
-  verified own device (`gossiping/machine.rs` L797–816). The pool can
-  only make that one request happen earlier, while the user reads as the
-  other account; that timing is accepted. Own-device key forwarding
-  stays as matrix-sdk ships it.
+  verified own device (`gossiping/machine.rs` L797–816). Every account
+  of a profile syncs, and matrix-sdk tries every timeline event a sync
+  delivers as it arrives (matrix-sdk-base 0.20.0
+  `response_processors/timeline.rs` L98, `e2ee/decrypt.rs`), queuing
+  that request then; for those events the pool sends nothing new. It can
+  make the request leave earlier only for events the decrypting account
+  never received: older history it never paginated, or a gap in a
+  limited sync, when the user scrolls there as the other account. That
+  timing is accepted. Own-device key forwarding stays as matrix-sdk
+  ships it.
 
 ## Settled by a test or prototype
 
