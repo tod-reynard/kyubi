@@ -8,9 +8,12 @@
 # WSL2 distribution `kyubi-harness` (Q81), or a Linux shell, where it runs
 # natively.
 #
-#   e2e.sh setup                 install the pinned tuwunel into the runtime
+#   e2e.sh setup                 install the pinned tuwunel, tor and chutney into
+#                                the runtime
 #   e2e.sh run [--tier T] [--server S] [--scenario N] [--keep]
-#                                mock (T0), real (T1a) and gui (T1b) by default
+#                                mock (T0), real (T1a), gui (T1b), leak (T3) and
+#                                tor (the private Tor network) by default;
+#                                tor-live (the public Tor network) only when named
 #   e2e.sh up [--scenario N]     start and seed this worktree's live stack
 #   e2e.sh down                  stop it
 #
@@ -25,6 +28,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 TARGET=${CARGO_TARGET_DIR:-$ROOT/target}
 SEED="$TARGET/debug/kyubi-e2e-seed"
+TOR_TARGET=${CARGO_TARGET_DIR:-$ROOT/tor/target}
+CHUTNEY=/opt/chutney/venv/bin/chutney
 
 case "$(uname -s)" in
 MINGW* | MSYS* | CYGWIN*) RUNTIME_KIND=wsl ;;
@@ -72,6 +77,29 @@ have_runtime() {
     fi
 }
 
+# Whether the private Tor network's pieces are installed: tor and chutney.
+have_tor_runtime() {
+    if [ "$RUNTIME_KIND" = wsl ]; then
+        MSYS_NO_PATHCONV=1 wsl.exe -d "$DISTRO" -u root -- sh -c "test -x $CHUTNEY && command -v tor" > /dev/null 2>&1
+    else
+        [ -x "$CHUTNEY" ] && command -v tor > /dev/null 2>&1
+    fi
+}
+
+# Prints a file inside the runtime.
+rt_cat() {
+    if [ "$RUNTIME_KIND" = wsl ]; then
+        MSYS_NO_PATHCONV=1 wsl.exe -d "$DISTRO" -u root -- cat "$1"
+    else
+        cat "$1"
+    fi
+}
+
+# A path as the test process sees it: C:/... on Windows.
+host_path() {
+    if [ "$RUNTIME_KIND" = wsl ]; then cygpath -m "$1"; else printf '%s\n' "$1"; fi
+}
+
 random_hex() {
     od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'
 }
@@ -96,10 +124,13 @@ cmd_setup() {
         wsl.exe -l -q | tr -d '\000\r' | grep -qx "$DISTRO" ||
             die "the WSL2 distribution $DISTRO does not exist; create it first (Q81)"
         in_rt "$HERE/install-tuwunel.sh"
+        in_rt "$HERE/install-tor.sh"
     elif [ "$(id -u)" -eq 0 ]; then
         sh "$HERE/install-tuwunel.sh"
+        sh "$HERE/install-tor.sh"
     else
         sudo sh "$HERE/install-tuwunel.sh"
+        sudo sh "$HERE/install-tor.sh"
     fi
 }
 
@@ -245,7 +276,7 @@ tier_real() {
         return 0
     fi
     with_server real -p kyubi-e2e --run-ignored only \
-        -E 'not binary(gui) & not test(real_keyring_q37)'
+        -E 'not binary(gui) & not binary(tor) & not test(real_keyring_q37)'
 }
 
 # T1b: the automation build in a live window, driven by kyubi-ctl. It
@@ -291,6 +322,106 @@ tier_leak() {
     fi
 }
 
+# Builds the helper with the given cargo arguments and copies it to
+# <target>/e2e/tor/<name>, so the test-network build and the plain build,
+# which cargo writes to the same path, never stand in for each other.
+build_helper() {
+    name=$1
+    shift
+    exe=""
+    case "$RUNTIME_KIND" in wsl) exe=.exe ;; esac
+    cargo build --manifest-path "$ROOT/tor/Cargo.toml" -p kyubi-tor --locked "$@" || return 1
+    mkdir -p "$TARGET/e2e/tor"
+    cp "$TOR_TARGET/debug/kyubi-tor$exe" "$TARGET/e2e/tor/$name$exe" || return 1
+    HELPER="$TARGET/e2e/tor/$name$exe"
+}
+
+# Starts a fresh homeserver, seeds it, starts the Tor side (`private` or
+# `live`, tor-net.sh), runs <tier>'s tests with the helper, the network
+# file and the onion address in the environment, and stops everything.
+with_tor() {
+    tier=$1
+    mode=$2
+    shift 2
+    run_id=$(random_hex 4)
+    run_dir="/tmp/kyubi-e2e-$run_id"
+    tor_dir="/tmp/kyubi-tor-$run_id"
+    fixture="$TARGET/e2e/runs/$run_id/fixture.json"
+    mkdir -p "$TARGET/e2e/artifacts" "$TARGET/e2e/tor"
+    build_seed
+    port=$("$SEED" free-port)
+    if start_and_seed "$run_dir" "$port" "$run_id" "$SCENARIO" "$fixture"; then
+        out=$(in_rt "$HERE/tor-net.sh" "$mode" "$tor_dir" "$port" 2> "$TARGET/e2e/$tier-net.err") || out=""
+        onion=$(printf '%s\n' "$out" | sed -n 's/^onion //p')
+        if [ -n "$onion" ]; then
+            if [ "$mode" = private ]; then
+                network="$TARGET/e2e/tor/network-$run_id.json"
+                rt_cat "$tor_dir/arti.json" > "$network"
+                KYUBI_E2E_TOR_NETWORK=$(host_path "$network")
+                export KYUBI_E2E_TOR_NETWORK
+            else
+                unset KYUBI_E2E_TOR_NETWORK
+            fi
+            KYUBI_E2E_FIXTURE=$fixture KYUBI_E2E_TOR_HELPER=$(host_path "$HELPER") \
+                KYUBI_E2E_ONION="http://$onion" KYUBI_E2E_ARTIFACTS=$(host_path "$TARGET/e2e/artifacts") \
+                run_nextest "$tier" -p kyubi-e2e --run-ignored only "$@"
+            unset KYUBI_E2E_TOR_NETWORK
+        else
+            cat "$TARGET/e2e/$tier-net.err" >&2
+            record "$tier" failed reason tor-network-did-not-start
+        fi
+    else
+        record "$tier" failed reason harness-did-not-start
+    fi
+    in_rt "$HERE/hs.sh" log "$run_dir" > "$TARGET/e2e/artifacts/tuwunel-$run_id.log" 2>&1 || true
+    in_rt "$HERE/tor-net.sh" log "$tor_dir" > "$TARGET/e2e/artifacts/tor-net-$run_id.log" 2>&1 || true
+    if [ "$KEEP" = 1 ]; then
+        echo "e2e: kept the server on http://127.0.0.1:$port and the Tor side in $tor_dir"
+    else
+        in_rt "$HERE/tor-net.sh" stop "$tor_dir" || true
+        in_rt "$HERE/hs.sh" stop "$run_dir" || true
+    fi
+}
+
+# The private Tor network (D44): the helper built with `test-network`, on
+# chutney's network inside the runtime, reaches the homeserver through the
+# network's exit and as its onion service. Nothing touches the public Tor
+# network.
+tier_tor() {
+    if ! have_runtime; then
+        record tor skipped reason no-homeserver-runtime
+        return 0
+    fi
+    if ! have_tor_runtime; then
+        record tor skipped reason no-tor-runtime
+        return 0
+    fi
+    if ! build_helper kyubi-tor-test-network --features test-network; then
+        record tor failed reason helper-build-failed
+        return 0
+    fi
+    with_tor tor private -E 'binary(tor)'
+}
+
+# The live tier (D44): the plain helper bootstraps on the public Tor network
+# and reaches the homeserver as an onion service that a tor in the runtime
+# publishes there. It runs only when named.
+tier_tor_live() {
+    if ! have_runtime; then
+        record tor-live skipped reason no-homeserver-runtime
+        return 0
+    fi
+    if ! have_tor_runtime; then
+        record tor-live skipped reason no-tor-runtime
+        return 0
+    fi
+    if ! build_helper kyubi-tor; then
+        record tor-live failed reason helper-build-failed
+        return 0
+    fi
+    with_tor tor-live live -E 'binary(tor) & test(tor_account_logs_in_to_an_onion_homeserver)'
+}
+
 cmd_run() {
     TIERS=""
     SERVER=tuwunel
@@ -309,10 +440,11 @@ cmd_run() {
     # the others as skipped; a tier asked for by name that is not built fails.
     UNBUILT=""
     if [ -z "$TIERS" ]; then
-        TIERS=" mock real gui leak"
+        TIERS=" mock real gui leak tor"
         UNBUILT="oauth"
     fi
-    case " $TIERS " in *" all "*) TIERS=" mock real gui oauth leak" ;; esac
+    # `all` is every tier that stays off the public Tor network.
+    case " $TIERS " in *" all "*) TIERS=" mock real gui oauth leak tor" ;; esac
     mkdir -p "$TARGET/e2e"
     rm -f "$TARGET/e2e/summary.json"
 
@@ -339,6 +471,12 @@ cmd_run() {
             ;;
         leak)
             tier_leak
+            ;;
+        tor)
+            tier_tor
+            ;;
+        tor-live)
+            tier_tor_live
             ;;
         oauth)
             record "$tier" failed reason not-implemented

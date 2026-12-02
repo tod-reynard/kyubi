@@ -1,0 +1,897 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The supervisor of the `kyubi-tor` helper
+//! ([privacy-and-security.md, The kyubi-tor helper](../../docs/privacy-and-security.md#the-kyubi-tor-helper)).
+//!
+//! It decides nothing (D15, D18). It turns what the helper does (its
+//! `listening` and `bootstrap` lines, its exit) into
+//! [`kyubi_core::network::HelperEvent`]s with a time, calls
+//! [`restart_step`], keeps the state it gets back and carries out the
+//! [`Command`]s in order: close the gates, spawn after the delay given,
+//! resend `configure` and every `add_client`, tell clients the port moved,
+//! open the gates, give up. Spawning, waiting and the connect gate are
+//! async control flow, EX-4; reading the helper's lines is EX-5.
+//!
+//! The feeding contract of `restart_step`: an instance's lines are fed
+//! before its `Exited`, exactly one `Exited` is fed per instance the helper
+//! ended itself, none for an instance the supervisor stopped, and lines of
+//! an instance that is no longer current are dropped.
+//!
+//! Each [`TorLease`] is one account's pair of slots, its own and the
+//! throwaway slot of its onboarding attempt, with random credentials kept
+//! in memory for the life of the process and registered again with every
+//! new helper instance, and the account's [`ConnectGate`].
+//!
+//! What the supervisor does not do yet (TODO.md, "The kyubi-tor helper"):
+//! the per-account delays before a gate opens come from the caller's
+//! [`GateDelay`], because `kyubi-core` has no timing schedule yet (D11,
+//! verification.md component 11); `dormant` is never sent; and a new port
+//! is announced through [`TorLease::access`], but nothing rebuilds a
+//! running account's client yet.
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use kyubi_core::network::{Command, HelperEvent, Phase, SupervisorState, restart_step};
+use secrecy::ExposeSecret;
+use serde::Deserialize;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStdin};
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::time::Instant;
+
+use crate::gate::ConnectGate;
+use crate::log_events;
+use crate::socks::{RandomError, SocksCredentials, SocksEndpoint, SocksSlots};
+
+/// The helper's file name, next to the `kyubi` executable.
+#[cfg(windows)]
+const HELPER_FILE: &str = "kyubi-tor.exe";
+#[cfg(not(windows))]
+const HELPER_FILE: &str = "kyubi-tor";
+
+/// How long a stopped helper has to exit on EOF before it is killed.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+
+/// How to start the helper: always the binary next to the running
+/// executable, with no extra argument. Its path is not configurable. Only a
+/// build with the `helper-override` feature, which only the dev-only
+/// `kyubi-e2e` crate enables, can name another binary and add arguments,
+/// for the harness's fake helper and its private Tor network (D44, D45).
+#[derive(Clone, Debug)]
+pub struct HelperCommand {
+    program: PathBuf,
+    extra: Vec<OsString>,
+}
+
+/// Why the supervisor could not be set up.
+#[derive(Debug, thiserror::Error)]
+pub enum SupervisorError {
+    /// The running executable's directory is unknown.
+    #[error("the running executable's directory is unknown")]
+    NoExecutableDir,
+}
+
+impl HelperCommand {
+    /// `kyubi-tor` next to the running executable.
+    ///
+    /// # Errors
+    ///
+    /// [`SupervisorError::NoExecutableDir`] when the running executable's
+    /// path is unknown.
+    pub fn beside_executable() -> Result<Self, SupervisorError> {
+        let exe = std::env::current_exe().map_err(|_io| SupervisorError::NoExecutableDir)?;
+        let dir = exe.parent().ok_or(SupervisorError::NoExecutableDir)?;
+        Ok(Self {
+            program: dir.join(HELPER_FILE),
+            extra: Vec::new(),
+        })
+    }
+
+    /// Another binary with extra arguments: the harness's fake helper, or
+    /// the real helper built with `test-network` and its network file.
+    #[cfg(feature = "helper-override")]
+    #[must_use]
+    pub fn harness(program: PathBuf, extra: Vec<OsString>) -> Self {
+        Self { program, extra }
+    }
+}
+
+/// Where the helper keeps arti's state and cache: `<data>/tor/state` and
+/// `<cache>/tor`.
+#[derive(Clone, Debug)]
+pub struct TorDirs {
+    /// `--state-dir`.
+    pub state: PathBuf,
+    /// `--cache-dir`.
+    pub cache: PathBuf,
+}
+
+/// The `configure` message: `network.tor.bridges` and
+/// `network.tor.transports`.
+#[derive(Clone, Debug, Default)]
+pub struct TorConfig {
+    /// Bridge lines.
+    pub bridges: Vec<String>,
+    /// Transport name to executable path.
+    pub transports: BTreeMap<String, String>,
+}
+
+/// The delay before one account's gate opens after the helper is ready
+/// again. D11 asks for an independent random delay per account, which
+/// `kyubi-core`'s timing schedule is to compute (verification.md,
+/// component 11, `delay_in`); until it exists, callers pass their answer
+/// here, and kyubi's own callers pass none (TODO.md).
+pub type GateDelay = Arc<dyn Fn() -> Duration + Send + Sync>;
+
+/// What the supervisor reports, for the status bar and for clients.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TorStatus {
+    /// No helper has reported ready since the gates last closed.
+    Waiting {
+        /// The last bootstrap percentage, if any.
+        percent: Option<u8>,
+        /// Whether arti said it is blocked.
+        blocked: bool,
+    },
+    /// The gates are open, on this port.
+    Ready {
+        /// The helper's SOCKS port on `127.0.0.1`.
+        port: u16,
+    },
+    /// The supervisor gave up after repeated exits.
+    GaveUp {
+        /// Whether to say kyubi's Tor component may be out of date.
+        maybe_outdated: bool,
+    },
+}
+
+/// What a client of a `tor` account needs: the helper's endpoint and the
+/// account's gate.
+#[derive(Clone, Debug)]
+pub struct HelperAccess {
+    /// `127.0.0.1:<port>`.
+    pub endpoint: SocksEndpoint,
+    /// The account's gate.
+    pub gate: ConnectGate,
+}
+
+/// The helper is not available: the supervisor gave up or is gone.
+#[derive(Debug, thiserror::Error)]
+pub enum TorUnavailable {
+    /// The supervisor gave up after repeated exits.
+    #[error("Tor gave up after repeated exits of the helper")]
+    GaveUp,
+    /// The supervisor has stopped.
+    #[error("the Tor supervisor has stopped")]
+    Stopped,
+}
+
+/// The supervisor. Dropping every handle stops the helper.
+#[derive(Clone)]
+pub struct Supervisor {
+    tx: mpsc::UnboundedSender<Msg>,
+    status: watch::Receiver<TorStatus>,
+}
+
+impl std::fmt::Debug for Supervisor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Supervisor").finish_non_exhaustive()
+    }
+}
+
+impl Supervisor {
+    /// Spawns the first helper instance, with port hint 0, and supervises
+    /// it on the current tokio runtime. The caller starts a supervisor only
+    /// while at least one account has policy `tor`.
+    #[must_use]
+    pub fn start(
+        command: HelperCommand,
+        dirs: TorDirs,
+        config: TorConfig,
+        delay: GateDelay,
+    ) -> Self {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (status_tx, status) = watch::channel(TorStatus::Waiting {
+            percent: None,
+            blocked: false,
+        });
+        let actor = Actor {
+            command,
+            dirs,
+            config,
+            delay,
+            core: SupervisorState::started(),
+            started: Instant::now(),
+            instance: 0,
+            child: None,
+            events: mpsc::unbounded_channel(),
+            spawn_at: None,
+            port_hint: 0,
+            leases: BTreeMap::new(),
+            pending_opens: Vec::new(),
+            percent: None,
+            blocked: false,
+            status: status_tx,
+        };
+        tokio::spawn(actor.run(rx));
+        Self { tx, status }
+    }
+
+    /// The current status.
+    #[must_use]
+    pub fn status(&self) -> TorStatus {
+        self.status.borrow().clone()
+    }
+
+    /// Registers one account's slots, its own and its onboarding attempt's
+    /// throwaway slot, each with fresh random credentials, and its gate.
+    ///
+    /// # Errors
+    ///
+    /// [`RandomError`] when the operating system's random source fails.
+    pub fn lease(&self) -> Result<TorLease, RandomError> {
+        let slots = Arc::new(SocksSlots::random()?);
+        let id = random_u64()?;
+        let account_slot = random_u64()?;
+        let throwaway_slot = random_u64()?;
+        let (gate_tx, gate_rx) = watch::channel(false);
+        let _sent = self.tx.send(Msg::Lease {
+            id,
+            slots: Arc::clone(&slots),
+            account_slot,
+            throwaway_slot,
+            gate: gate_tx,
+        });
+        Ok(TorLease {
+            id,
+            slots,
+            throwaway_slot: Mutex::new(Some(throwaway_slot)),
+            gate: ConnectGate::new(gate_rx),
+            status: self.status.clone(),
+            tx: self.tx.clone(),
+        })
+    }
+
+    /// The user's "Restart Tor" action.
+    pub fn user_restart(&self) {
+        let _sent = self.tx.send(Msg::UserRestart);
+    }
+}
+
+/// One account's slots and gate. Dropping it removes both slots from the
+/// helper and drops the gate.
+pub struct TorLease {
+    id: u64,
+    slots: Arc<SocksSlots>,
+    throwaway_slot: Mutex<Option<u64>>,
+    gate: ConnectGate,
+    status: watch::Receiver<TorStatus>,
+    tx: mpsc::UnboundedSender<Msg>,
+}
+
+impl std::fmt::Debug for TorLease {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TorLease").finish_non_exhaustive()
+    }
+}
+
+impl TorLease {
+    /// The account's slot credentials.
+    #[must_use]
+    pub fn slots(&self) -> &SocksSlots {
+        &self.slots
+    }
+
+    /// The helper's endpoint and the account's gate, if the gate is open
+    /// now.
+    #[must_use]
+    pub fn access(&self) -> Option<HelperAccess> {
+        match *self.status.borrow() {
+            TorStatus::Ready { port } if self.gate.is_open() => Some(HelperAccess {
+                endpoint: SocksEndpoint::helper(port),
+                gate: self.gate.clone(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// Waits until the helper is ready and this account's gate is open.
+    ///
+    /// # Errors
+    ///
+    /// [`TorUnavailable`] when the supervisor gives up or stops.
+    pub async fn ready(&self) -> Result<HelperAccess, TorUnavailable> {
+        let mut status = self.status.clone();
+        let mut gate = self.gate.clone();
+        loop {
+            if let TorStatus::GaveUp { .. } = *status.borrow_and_update() {
+                return Err(TorUnavailable::GaveUp);
+            }
+            if let Some(access) = self.access() {
+                return Ok(access);
+            }
+            tokio::select! {
+                changed = status.changed() => changed.map_err(|_gone| TorUnavailable::Stopped)?,
+                opened = gate.opened() => opened.map_err(|_gone| TorUnavailable::Stopped)?,
+            }
+            // A gate that just opened and a status that has not caught up
+            // yet: wait for the status.
+            if gate.is_open() && self.access().is_none() {
+                status
+                    .changed()
+                    .await
+                    .map_err(|_gone| TorUnavailable::Stopped)?;
+            }
+        }
+    }
+
+    /// Removes the throwaway slot once the login it served is over
+    /// (privacy-and-security.md, Onboarding).
+    pub fn remove_throwaway(&self) {
+        let slot = self.throwaway_slot.lock().unwrap().take();
+        if let Some(slot) = slot {
+            let _sent = self.tx.send(Msg::RemoveSlot {
+                lease: self.id,
+                slot,
+            });
+        }
+    }
+}
+
+impl Drop for TorLease {
+    fn drop(&mut self) {
+        let _sent = self.tx.send(Msg::Unlease { id: self.id });
+    }
+}
+
+fn random_u64() -> Result<u64, RandomError> {
+    let mut raw = [0u8; 8];
+    getrandom::fill(&mut raw).map_err(|_os| RandomError)?;
+    Ok(u64::from_le_bytes(raw))
+}
+
+enum Msg {
+    Lease {
+        id: u64,
+        slots: Arc<SocksSlots>,
+        account_slot: u64,
+        throwaway_slot: u64,
+        gate: watch::Sender<bool>,
+    },
+    RemoveSlot {
+        lease: u64,
+        slot: u64,
+    },
+    Unlease {
+        id: u64,
+    },
+    UserRestart,
+}
+
+/// One lease, as the supervisor keeps it.
+struct Held {
+    slots: Arc<SocksSlots>,
+    account_slot: u64,
+    throwaway_slot: Option<u64>,
+    gate: watch::Sender<bool>,
+}
+
+/// A line the helper wrote to stdout (protocol version 1).
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum HelperLine {
+    /// `listening {port, protocol}`.
+    Listening {
+        /// The SOCKS port.
+        port: u16,
+        /// The protocol version.
+        protocol: u32,
+    },
+    /// `bootstrap {frac, ready, blocked, text}`.
+    Bootstrap {
+        /// Progress from 0 to 1.
+        frac: f32,
+        /// Ready for traffic.
+        ready: bool,
+        /// Arti's blockage text, if any.
+        blocked: Option<String>,
+        /// The status text.
+        #[expect(dead_code, reason = "shown by the status bar once it exists")]
+        text: String,
+    },
+    /// `error {kind, text}`.
+    Error {
+        /// The error's kind.
+        kind: String,
+        /// Its text.
+        #[expect(dead_code, reason = "shown by the status bar once it exists")]
+        text: String,
+    },
+}
+
+/// What the helper's reader tasks report.
+enum Event {
+    Line { instance: u64, line: HelperLine },
+    Exited { instance: u64, code: Option<i32> },
+}
+
+/// The running helper instance.
+struct Running {
+    stdin: ChildStdin,
+    kill: oneshot::Sender<()>,
+}
+
+struct Actor {
+    command: HelperCommand,
+    dirs: TorDirs,
+    config: TorConfig,
+    delay: GateDelay,
+    core: SupervisorState,
+    started: Instant,
+    instance: u64,
+    child: Option<Running>,
+    events: (mpsc::UnboundedSender<Event>, mpsc::UnboundedReceiver<Event>),
+    spawn_at: Option<Instant>,
+    port_hint: u16,
+    leases: BTreeMap<u64, Held>,
+    /// Gates to open, each at its time; cleared when the gates close.
+    pending_opens: Vec<(Instant, u64)>,
+    percent: Option<u8>,
+    blocked: bool,
+    status: watch::Sender<TorStatus>,
+}
+
+impl Actor {
+    async fn run(mut self, mut rx: mpsc::UnboundedReceiver<Msg>) {
+        // `SupervisorState::started()` is the state after the first spawn,
+        // with port hint 0.
+        self.spawn();
+        loop {
+            let next_open = self.pending_opens.iter().map(|(at, _)| *at).min();
+            tokio::select! {
+                msg = rx.recv() => match msg {
+                    Some(msg) => self.message(msg).await,
+                    None => break,
+                },
+                Some(event) = self.events.1.recv() => self.event(event).await,
+                () = sleep_until(self.spawn_at), if self.spawn_at.is_some() => {
+                    self.spawn_at = None;
+                    self.spawn();
+                }
+                () = sleep_until(next_open), if next_open.is_some() => self.open_due(),
+            }
+        }
+        self.stop();
+    }
+
+    fn now_secs(&self) -> u64 {
+        self.started.elapsed().as_secs()
+    }
+
+    /// Feeds one event to the core and carries out its commands in order.
+    async fn feed(&mut self, ev: HelperEvent) {
+        let (next, commands) = restart_step(&self.core, ev);
+        self.core = next;
+        for command in commands {
+            match command {
+                Command::CloseGates => self.close_gates(),
+                Command::Spawn {
+                    after_secs,
+                    port_hint,
+                } => {
+                    self.port_hint = port_hint;
+                    self.spawn_at = Some(Instant::now() + Duration::from_secs(after_secs.into()));
+                }
+                Command::Resend => self.resend().await,
+                // The port is published with the status; clients built for
+                // the old one fail closed until they are rebuilt.
+                Command::RebuildClients => {}
+                Command::OpenGates => self.schedule_opens(),
+                Command::GiveUp { maybe_outdated } => {
+                    tracing::warn!(name: log_events::TOR_GAVE_UP, maybe_outdated);
+                    self.status
+                        .send_replace(TorStatus::GaveUp { maybe_outdated });
+                }
+            }
+        }
+        self.publish();
+    }
+
+    fn publish(&self) {
+        let status = match (self.core.phase(), self.core.port()) {
+            (Phase::GaveUp, _) => return,
+            (Phase::Ready, Some(port)) => TorStatus::Ready { port },
+            _ => TorStatus::Waiting {
+                percent: self.percent,
+                blocked: self.blocked,
+            },
+        };
+        self.status.send_if_modified(|old| {
+            if *old == status {
+                false
+            } else {
+                *old = status;
+                true
+            }
+        });
+    }
+
+    fn close_gates(&mut self) {
+        self.pending_opens.clear();
+        for held in self.leases.values() {
+            held.gate.send_replace(false);
+        }
+        tracing::info!(name: log_events::TOR_GATES, open = false);
+    }
+
+    fn schedule_opens(&mut self) {
+        let now = Instant::now();
+        let ids: Vec<u64> = self.leases.keys().copied().collect();
+        for id in ids {
+            self.pending_opens.push((now + (self.delay)(), id));
+        }
+    }
+
+    fn open_due(&mut self) {
+        let now = Instant::now();
+        let mut opened = false;
+        self.pending_opens.retain(|(at, id)| {
+            if *at > now {
+                return true;
+            }
+            if let Some(held) = self.leases.get(id) {
+                held.gate.send_replace(true);
+                opened = true;
+            }
+            false
+        });
+        if opened {
+            tracing::info!(name: log_events::TOR_GATES, open = true);
+        }
+    }
+
+    async fn message(&mut self, msg: Msg) {
+        match msg {
+            Msg::Lease {
+                id,
+                slots,
+                account_slot,
+                throwaway_slot,
+                gate,
+            } => {
+                let held = Held {
+                    slots,
+                    account_slot,
+                    throwaway_slot: Some(throwaway_slot),
+                    gate,
+                };
+                // A helper that has listened was configured already; one
+                // that has not will get this lease in its `Resend`.
+                if matches!(self.core.phase(), Phase::Listening | Phase::Ready) {
+                    let lines = held_lines(&held);
+                    self.write_lines(lines).await;
+                }
+                self.leases.insert(id, held);
+                if self.core.gates_open() {
+                    self.pending_opens
+                        .push((Instant::now() + (self.delay)(), id));
+                }
+            }
+            Msg::RemoveSlot { lease, slot } => {
+                if let Some(held) = self.leases.get_mut(&lease)
+                    && held.throwaway_slot == Some(slot)
+                {
+                    held.throwaway_slot = None;
+                    self.write_lines(vec![remove_line(slot)]).await;
+                }
+            }
+            Msg::Unlease { id } => {
+                self.pending_opens.retain(|(_, open)| *open != id);
+                if let Some(held) = self.leases.remove(&id) {
+                    let mut lines = vec![remove_line(held.account_slot)];
+                    lines.extend(held.throwaway_slot.map(remove_line));
+                    self.write_lines(lines).await;
+                }
+            }
+            Msg::UserRestart => self.feed(HelperEvent::UserRestart).await,
+        }
+    }
+
+    async fn event(&mut self, event: Event) {
+        match event {
+            Event::Line { instance, line } if instance == self.instance => match line {
+                HelperLine::Listening { port, protocol } => {
+                    if protocol != 1 {
+                        tracing::warn!(name: log_events::TOR_HELPER_ERROR, kind = "protocol");
+                    }
+                    tracing::info!(
+                        name: log_events::TOR_HELPER_LISTENING,
+                        new_port = self.core.port() != Some(port)
+                    );
+                    self.feed(HelperEvent::Listening { port }).await;
+                }
+                HelperLine::Bootstrap {
+                    frac,
+                    ready,
+                    blocked,
+                    ..
+                } => {
+                    self.percent = Some(percent(frac));
+                    self.blocked = blocked.is_some();
+                    tracing::info!(
+                        name: log_events::TOR_BOOTSTRAP,
+                        percent = self.percent.unwrap_or(0),
+                        ready
+                    );
+                    let at_secs = self.now_secs();
+                    self.feed(HelperEvent::Bootstrap { ready, at_secs }).await;
+                }
+                HelperLine::Error { kind, .. } => {
+                    tracing::warn!(name: log_events::TOR_HELPER_ERROR, kind = kind.as_str());
+                }
+            },
+            Event::Exited { instance, code } if instance == self.instance => {
+                tracing::warn!(
+                    name: log_events::TOR_HELPER_EXITED,
+                    code = code.unwrap_or(0),
+                    has_code = code.is_some()
+                );
+                self.child = None;
+                let at_secs = self.now_secs();
+                self.feed(HelperEvent::Exited { code, at_secs }).await;
+            }
+            // An instance that is no longer current.
+            Event::Line { .. } | Event::Exited { .. } => {}
+        }
+    }
+
+    /// Starts a helper instance with the current port hint. A binary that
+    /// cannot be started is an instance that exited at once, without a code.
+    fn spawn(&mut self) {
+        self.instance += 1;
+        let instance = self.instance;
+        let mut cmd = tokio::process::Command::new(&self.command.program);
+        cmd.arg("--state-dir")
+            .arg(&self.dirs.state)
+            .arg("--cache-dir")
+            .arg(&self.dirs.cache)
+            .arg("--port-hint")
+            .arg(self.port_hint.to_string())
+            .args(&self.command.extra)
+            // D20: the helper inherits no proxy or other variable from this
+            // process. Windows needs SystemRoot to load its socket provider.
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            cmd.env("SystemRoot", root);
+        }
+        #[cfg(windows)]
+        {
+            /// `CREATE_NO_WINDOW`: no console window for the helper.
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        match cmd.spawn() {
+            Ok(mut child) => {
+                tracing::info!(name: log_events::TOR_HELPER_SPAWNED, port_hint = self.port_hint);
+                let (Some(stdin), Some(stdout), Some(stderr)) =
+                    (child.stdin.take(), child.stdout.take(), child.stderr.take())
+                else {
+                    let _killed = child.start_kill();
+                    return self.spawn_failed(instance, "pipes");
+                };
+                let (kill, kill_rx) = oneshot::channel();
+                tokio::spawn(read_stdout(
+                    instance,
+                    child,
+                    stdout,
+                    kill_rx,
+                    self.events.0.clone(),
+                ));
+                tokio::spawn(read_stderr(stderr));
+                self.child = Some(Running { stdin, kill });
+            }
+            Err(_io) => self.spawn_failed(instance, "spawn"),
+        }
+    }
+
+    fn spawn_failed(&self, instance: u64, reason: &'static str) {
+        tracing::warn!(name: log_events::TOR_HELPER_SPAWN_FAILED, reason);
+        let _sent = self.events.0.send(Event::Exited {
+            instance,
+            code: None,
+        });
+    }
+
+    /// `configure`, then `add_client` for every slot held.
+    async fn resend(&mut self) {
+        let mut lines = vec![configure_line(&self.config)];
+        for held in self.leases.values() {
+            lines.extend(held_lines(held));
+        }
+        self.write_lines(lines).await;
+    }
+
+    /// Writes protocol lines to the current instance. A write that fails is
+    /// left to the instance's exit, which follows.
+    async fn write_lines(&mut self, lines: Vec<zeroize::Zeroizing<String>>) {
+        let Some(running) = self.child.as_mut() else {
+            return;
+        };
+        for line in lines {
+            if running.stdin.write_all(line.as_bytes()).await.is_err() {
+                return;
+            }
+        }
+        let _flushed = running.stdin.flush().await;
+    }
+
+    /// Stops the current instance: EOF on its stdin, then a kill if it has
+    /// not exited after a grace period. Its exit is not fed to the core.
+    fn stop(&mut self) {
+        if let Some(running) = self.child.take() {
+            // Later lines and the exit of this instance are not fed.
+            self.instance += 1;
+            drop(running.stdin);
+            let kill = running.kill;
+            tokio::spawn(async move {
+                tokio::time::sleep(STOP_GRACE).await;
+                let _killed = kill.send(());
+            });
+        }
+    }
+}
+
+async fn sleep_until(at: Option<Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+}
+
+/// A bootstrap fraction as a whole percentage, clamped to 0..=100.
+fn percent(frac: f32) -> u8 {
+    let scaled = (frac.clamp(0.0, 1.0) * 100.0).round();
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to 0..=100 first"
+    )]
+    let p = scaled as u8;
+    p
+}
+
+/// Reads the helper's stdout until EOF, then waits for its exit, and
+/// reports both. A line that is not protocol v1 is skipped.
+async fn read_stdout(
+    instance: u64,
+    mut child: Child,
+    stdout: tokio::process::ChildStdout,
+    kill: oneshot::Receiver<()>,
+    events: mpsc::UnboundedSender<Event>,
+) {
+    let mut lines = BufReader::new(stdout).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        match serde_json::from_str::<HelperLine>(&line) {
+            Ok(line) => {
+                let _sent = events.send(Event::Line { instance, line });
+            }
+            Err(_parse) => {
+                tracing::warn!(name: log_events::TOR_HELPER_ERROR, kind = "unparsed_line");
+            }
+        }
+    }
+    let code = tokio::select! {
+        status = child.wait() => status.ok().and_then(|s| s.code()),
+        _killed = kill => {
+            let _done = child.kill().await;
+            None
+        }
+    };
+    let _sent = events.send(Event::Exited { instance, code });
+}
+
+/// Passes each stderr line on as a log event, which kyubi's redactor
+/// handles like any other (D22). The helper writes no host, credential or
+/// slot there.
+async fn read_stderr(stderr: tokio::process::ChildStderr) {
+    let mut lines = BufReader::new(stderr).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        tracing::debug!(name: log_events::TOR_HELPER_LOG, line = line.as_str());
+    }
+}
+
+fn configure_line(config: &TorConfig) -> zeroize::Zeroizing<String> {
+    let mut line = serde_json::json!({
+        "type": "configure",
+        "bridges": config.bridges,
+        "transports": config.transports,
+    })
+    .to_string();
+    line.push('\n');
+    zeroize::Zeroizing::new(line)
+}
+
+fn add_line(slot: u64, credentials: &SocksCredentials, kind: &str) -> zeroize::Zeroizing<String> {
+    let mut line = serde_json::json!({
+        "type": "add_client",
+        "slot": slot,
+        "user": credentials.user().expose_secret(),
+        "pass": credentials.pass().expose_secret(),
+        "kind": kind,
+    })
+    .to_string();
+    line.push('\n');
+    zeroize::Zeroizing::new(line)
+}
+
+fn remove_line(slot: u64) -> zeroize::Zeroizing<String> {
+    zeroize::Zeroizing::new(format!("{{\"type\":\"remove_client\",\"slot\":{slot}}}\n"))
+}
+
+fn held_lines(held: &Held) -> Vec<zeroize::Zeroizing<String>> {
+    let mut lines = vec![add_line(held.account_slot, &held.slots.account, "account")];
+    if let Some(slot) = held.throwaway_slot {
+        lines.push(add_line(slot, &held.slots.throwaway, "throwaway"));
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The helper's lines in the fixture both workspaces read parse here,
+    /// and the lines this side writes parse as the helper's input.
+    #[test]
+    fn the_shared_protocol_examples_parse() {
+        let examples = include_str!("../../../tor/kyubi-tor/tests/protocol-v1.jsonl");
+        let mut seen = 0;
+        for raw in examples.lines().filter(|l| !l.trim().is_empty()) {
+            let (dir, json) = raw.split_once(' ').expect("direction and line");
+            if dir == "out" {
+                serde_json::from_str::<HelperLine>(json).expect(json);
+                seen += 1;
+            }
+        }
+        assert!(seen >= 3);
+        let inputs: Vec<String> = examples
+            .lines()
+            .filter_map(|l| l.strip_prefix("in "))
+            .map(|l| {
+                let v: serde_json::Value = serde_json::from_str(l).expect("json");
+                v["type"].as_str().expect("a type").to_owned()
+            })
+            .collect();
+        let slots = SocksSlots::random().expect("randomness");
+        for ours in [
+            configure_line(&TorConfig::default()),
+            add_line(7, &slots.account, "account"),
+            add_line(8, &slots.throwaway, "throwaway"),
+            remove_line(7),
+        ] {
+            let v: serde_json::Value = serde_json::from_str(ours.trim_end()).expect("json");
+            let kind = v["type"].as_str().expect("a type");
+            assert!(inputs.iter().any(|t| t == kind), "{kind} is in the fixture");
+            if kind == "add_client" {
+                assert!(["account", "throwaway"].contains(&v["kind"].as_str().expect("kind")));
+            }
+        }
+    }
+
+    #[test]
+    fn percentages_are_clamped() {
+        assert_eq!(percent(0.4375), 44);
+        assert_eq!(percent(1.5), 100);
+        assert_eq!(percent(-1.0), 0);
+    }
+}

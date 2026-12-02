@@ -17,10 +17,15 @@
 //!
 //! It is built with `kyubi-net`'s `leak-harness` feature, so every Tor
 //! client carries the tripwire resolver, whose trips the report counts.
+//!
+//! A `tor` run goes through `kyubi-net`'s real supervisor, which starts the
+//! fake helper `kyubi-fake-tor` in place of `kyubi-tor` (its
+//! `helper-override` feature), registers each account's slots with it,
+//! and opens the account's connect gate once it reports ready. The fake
+//! helper never starts arti (D44).
 
-use std::io::BufRead;
+use std::ffi::OsString;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,7 +35,10 @@ use kyubi_core::network::Environment;
 use kyubi_matrix::account::actor::{self, AccountHandle, Command as ActorCommand, SessionWriter};
 use kyubi_matrix::account::{AccountDirs, ClientSpec, login_password, url_parts};
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, StoreKey};
-use kyubi_net::{ClientInputs, SocksEndpoint, SocksSlots, TorAccess, make_http_client};
+use kyubi_net::tor::{HelperCommand, Supervisor, TorConfig, TorDirs, TorLease};
+use kyubi_net::{
+    ClientInputs, ConnectGate, SocksEndpoint, SocksSlots, TorAccess, make_http_client,
+};
 use secrecy::ExposeSecret;
 
 /// The probe's arguments; the harness passes them all.
@@ -45,7 +53,7 @@ struct Args {
     /// `tor-external`: the user's Tor SOCKS port on `127.0.0.1`.
     #[arg(long)]
     socks_port: Option<u16>,
-    /// `tor`: the helper binary to start, as the supervisor would.
+    /// `tor`: the helper binary the supervisor starts.
     #[arg(long)]
     helper: Option<PathBuf>,
     /// `tor`: the port the fake helper is to report as its SOCKS port.
@@ -134,18 +142,18 @@ async fn run(args: &Args) -> Report {
             return report;
         }
     };
-    // `tor`: start the helper and read its port, as the supervisor will.
-    let mut helper: Option<Child> = None;
-    let mut helper_port = None;
-    if core_policy == Policy::Tor {
-        match start_helper(args) {
-            Ok((child, port)) => {
-                helper = Some(child);
-                helper_port = Some(port);
+    // `tor`: the supervisor starts the (fake) helper.
+    let supervisor = if core_policy == Policy::Tor {
+        match start_supervisor(args) {
+            Ok(supervisor) => Some(supervisor),
+            Err(step) => {
+                report.errors.push(step.to_owned());
+                return report;
             }
-            Err(step) => report.errors.push(step.to_owned()),
         }
-    }
+    } else {
+        None
+    };
     let harness = match url_parts(&args.homeserver, "homeserver") {
         Ok(parts) => vec![parts],
         Err(_bad) => {
@@ -153,80 +161,91 @@ async fn run(args: &Args) -> Report {
             return report;
         }
     };
-    let tor = matches!(core_policy, Policy::Tor | Policy::TorExternal);
-    let mut first_slots: Option<SocksSlots> = None;
+    let mut first: Option<Slots> = None;
     for index in 0..args.accounts {
-        let slots = if tor {
-            match SocksSlots::random() {
-                Ok(slots) => Some(slots),
-                Err(_random) => {
-                    report.errors.push("randomness".to_owned());
-                    return report;
-                }
-            }
-        } else {
-            None
+        let slots = match (core_policy, &supervisor) {
+            (Policy::Tor, Some(supervisor)) => supervisor.lease().map(Slots::Lease),
+            (Policy::TorExternal, _) => SocksSlots::random().map(Slots::Own),
+            _ => Ok(Slots::None),
         };
-        if let Some(s) = &slots {
+        let Ok(slots) = slots else {
+            report.errors.push("randomness".to_owned());
+            return report;
+        };
+        if let Some(s) = slots.socks() {
             report.slots.push(SlotUsers {
                 account: s.account.user().expose_secret().to_owned(),
                 throwaway: s.throwaway.user().expose_secret().to_owned(),
             });
         }
-        account(
-            args,
-            index,
-            &network,
-            &harness,
-            slots.as_ref(),
-            helper_port,
-            &mut report,
-        )
-        .await;
-        if first_slots.is_none() {
-            first_slots = slots;
+        account(args, index, &network, &harness, &slots, &mut report).await;
+        if first.is_none() {
+            first = Some(slots);
         }
     }
-    if let (Some(plain), Some(slots)) = (&args.shapes, &first_slots) {
-        let endpoint = match (core_policy, helper_port) {
-            (Policy::Tor, Some(port)) => Some(SocksEndpoint::helper(port)),
-            (Policy::TorExternal, _) => args.socks_port.map(|p| SocksEndpoint::new("127.0.0.1", p)),
+    if let (Some(plain), Some(slots)) = (&args.shapes, &first) {
+        let reach = match (core_policy, slots) {
+            (Policy::Tor, Slots::Lease(lease)) => lease
+                .access()
+                .map(|access| (access.endpoint, Some(access.gate))),
+            (Policy::TorExternal, _) => args
+                .socks_port
+                .map(|p| (SocksEndpoint::new("127.0.0.1", p), None)),
             _ => None,
         };
-        if let Some(endpoint) = endpoint {
-            shapes(core_policy, &endpoint, slots, plain, &mut report).await;
+        if let (Some((endpoint, gate)), Some(socks)) = (reach, slots.socks()) {
+            shapes(core_policy, &endpoint, socks, gate, plain, &mut report).await;
         }
     }
     if let Some(target) = &args.inject_direct {
         inject_direct(target, &mut report).await;
     }
     report.resolver_trips = kyubi_net::leak_harness::tripped();
-    // EOF on the helper's stdin ends it (privacy-and-security.md, Spawn).
-    if let Some(mut child) = helper {
-        drop(child.stdin.take());
-        let _waited = child.wait();
-    }
+    // Dropping the leases and the supervisor closes the helper's stdin,
+    // which ends it (privacy-and-security.md, Spawn).
+    drop(first);
+    drop(supervisor);
     report
 }
 
-/// Starts the helper with piped stdio and reads its `listening` and ready
-/// `bootstrap` events.
-fn start_helper(args: &Args) -> Result<(Child, u16), &'static str> {
-    let path = args.helper.as_ref().ok_or("no helper given")?;
-    let mut command = Command::new(path);
-    if let Some(port) = args.helper_report_port {
-        command.arg("--report-port").arg(port.to_string());
+/// An account's slots: a supervisor lease under `tor`, its own random
+/// credentials under `tor-external`, none under `direct`.
+enum Slots {
+    Lease(TorLease),
+    Own(SocksSlots),
+    None,
+}
+
+impl Slots {
+    fn socks(&self) -> Option<&SocksSlots> {
+        match self {
+            Self::Lease(lease) => Some(lease.slots()),
+            Self::Own(slots) => Some(slots),
+            Self::None => None,
+        }
     }
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_spawn| "helper did not start")?;
-    let stdout = child.stdout.take().ok_or("helper stdout")?;
-    let mut lines = std::io::BufReader::new(stdout).lines();
-    let port = kyubi_e2e_peer::leak::read_helper_ready(&mut lines).ok_or("helper not ready")?;
-    Ok((child, port))
+}
+
+/// Starts the supervisor with the fake helper, which reports the
+/// recorder's port as its SOCKS port.
+fn start_supervisor(args: &Args) -> Result<Supervisor, &'static str> {
+    let path = args.helper.clone().ok_or("no helper given")?;
+    let port = args.helper_report_port.ok_or("no port to report")?;
+    let extra = vec![
+        OsString::from("--report-port"),
+        OsString::from(port.to_string()),
+    ];
+    let tor = args.dir.join("tor");
+    Ok(Supervisor::start(
+        HelperCommand::harness(path, extra),
+        TorDirs {
+            state: tor.join("state"),
+            cache: tor.join("cache"),
+        },
+        TorConfig::default(),
+        // No per-account delay: kyubi-core has no timing schedule yet.
+        Arc::new(|| Duration::ZERO),
+    ))
 }
 
 /// One account: login through kyubi's constructors, a few seconds of the
@@ -236,8 +255,7 @@ async fn account(
     index: usize,
     network: &NetworkPolicy,
     harness: &[kyubi_core::network::UrlParts],
-    slots: Option<&SocksSlots>,
-    helper_port: Option<u16>,
+    slots: &Slots,
     report: &mut Report,
 ) {
     let acct = AcctId::new_random();
@@ -265,8 +283,14 @@ async fn account(
         harness,
         dirs: &dirs,
         store_key: &key,
-        socks: slots,
-        tor_helper_port: helper_port,
+        socks: match slots {
+            Slots::Own(own) => Some(own),
+            _ => None,
+        },
+        tor: match slots {
+            Slots::Lease(lease) => Some(lease),
+            _ => None,
+        },
         ipv4_only: false,
     };
     let client = match login_password(&spec, &args.user, &args.password).await {
@@ -317,6 +341,7 @@ async fn shapes(
     policy: Policy,
     endpoint: &SocksEndpoint,
     slots: &SocksSlots,
+    gate: Option<ConnectGate>,
     plain: &str,
     report: &mut Report,
 ) {
@@ -340,6 +365,7 @@ async fn shapes(
         ClientInputs {
             tor: Some(TorAccess { endpoint, slots }),
             os_revocation: None,
+            gate,
         },
     ) {
         Ok(client) => client.into_reqwest(),

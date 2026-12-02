@@ -16,11 +16,22 @@ use std::io::{BufRead, Write};
 
 use clap::Parser;
 
+/// The supervisor's arguments, which the fake accepts and ignores, and the
+/// port it is to report, which the harness adds.
 #[derive(Parser, Debug)]
 struct Args {
     /// The SOCKS port to report in the `listening` event.
     #[arg(long)]
     report_port: u16,
+    /// arti's state directory; unused.
+    #[arg(long)]
+    state_dir: Option<std::path::PathBuf>,
+    /// arti's cache directory; unused.
+    #[arg(long)]
+    cache_dir: Option<std::path::PathBuf>,
+    /// The port hint; unused.
+    #[arg(long)]
+    port_hint: Option<u16>,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -31,16 +42,19 @@ fn main() -> anyhow::Result<()> {
         r#"{{"type":"listening","port":{},"protocol":1}}"#,
         args.report_port
     )?;
-    writeln!(
-        out,
-        r#"{{"type":"bootstrap","frac":1.0,"ready":true,"blocked":null,"text":"done"}}"#
-    )?;
     out.flush()?;
-    drop(out);
-    // Read and ignore the GUI's messages (configure, add_client) until EOF.
+    // Read the supervisor's messages until stdin ends; once `configure`
+    // arrives, report ready, as the real helper does after its bootstrap.
+    let mut ready = false;
     for line in std::io::stdin().lock().lines() {
-        if line.is_err() {
-            break;
+        let Ok(line) = line else { break };
+        if !ready && line.contains(r#""type":"configure""#) {
+            writeln!(
+                out,
+                r#"{{"type":"bootstrap","frac":1.0,"ready":true,"blocked":null,"text":"done"}}"#
+            )?;
+            out.flush()?;
+            ready = true;
         }
     }
     Ok(())

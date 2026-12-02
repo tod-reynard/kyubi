@@ -365,7 +365,7 @@ async fn connect(
         dirs: &dirs,
         store_key: &key,
         socks,
-        tor_helper_port: None,
+        tor: None,
         ipv4_only: false,
     };
     let built = build_client(&spec).await;

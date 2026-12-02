@@ -311,12 +311,16 @@ What the recipes do:
   a mock server, T1a against a throwaway tuwunel that it starts on
   loopback, and T1b, which builds the automation binaries (as
   `just automation-build` does) and drives the real window, minimized,
-  through `kyubi-ctl`, then the leak tier (T3). On Windows tuwunel runs
-  in the WSL2 distribution `kyubi-harness`; `just e2e-setup` installs it
-  there. Each tier prints `RAN`, `SKIPPED` or `FAILED`;
-  `just e2e --tier mock` or `--tier real` runs one tier alone.
-  `just e2e-up` and `just e2e-down` start and stop a seeded server for
-  `kyubi-ctl` sessions
+  through `kyubi-ctl`, then the leak tier (T3), then the `tor` tier,
+  where an account logs in through the real `kyubi-tor` helper on a
+  private Tor network that chutney runs beside tuwunel. On Windows
+  tuwunel, tor and chutney run in the WSL2 distribution `kyubi-harness`;
+  `just e2e-setup` installs them there. Each tier prints `RAN`,
+  `SKIPPED` or `FAILED`; `just e2e --tier mock` or `--tier real` runs
+  one tier alone. `just e2e --tier tor-live` puts the helper on the
+  public Tor network; it never runs unless named, and only with the
+  user's go-ahead for that run (D44). `just e2e-up` and `just e2e-down`
+  start and stop a seeded server for `kyubi-ctl` sessions
   ([docs/testing-and-automation.md](docs/testing-and-automation.md#a-throwaway-local-homeserver)).
 - `just leak-test` runs the network-leak harness: kyubi's account path
   in a child process under hostile proxy variables, watched by a fake

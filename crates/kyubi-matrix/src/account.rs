@@ -24,7 +24,8 @@ use std::path::{Path, PathBuf};
 
 use kyubi_core::egress::{Destination, EgressPermit, EgressSettings, OsFetch, Stage, Transport};
 use kyubi_core::network::{Environment, PolicyRefusals, UrlParts};
-use kyubi_net::{ClientInputs, SocksEndpoint, SocksSlots, TorAccess};
+use kyubi_net::tor::{TorLease, TorUnavailable};
+use kyubi_net::{ClientInputs, ConnectGate, SocksEndpoint, SocksSlots, TorAccess};
 use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::sliding_sync::VersionBuilder;
 use matrix_sdk::{AuthSession, Client, ClientBuildError, SqliteStoreConfig, ThreadingSupport};
@@ -88,14 +89,16 @@ pub struct ClientSpec<'a> {
     pub dirs: &'a AccountDirs,
     /// The account's store key (D14).
     pub store_key: &'a StoreKey,
-    /// The credentials of the account's SOCKS slots, for `tor` and
-    /// `tor-external`: generated once per account with
-    /// [`SocksSlots::random`] and kept in memory only. `None` for the other
-    /// policies; a Tor account without them builds no client (D6).
+    /// The credentials of the account's SOCKS slots, for `tor-external`:
+    /// generated once per account with [`SocksSlots::random`] and kept in
+    /// memory only. `None` for the other policies; a `tor-external` account
+    /// without them builds no client (D6).
     pub socks: Option<&'a SocksSlots>,
-    /// The embedded `kyubi-tor` helper's SOCKS port, from its `listening`
-    /// event, for `tor`. A `tor` account without it builds no client.
-    pub tor_helper_port: Option<u16>,
+    /// For `tor`: the account's lease from the `kyubi-tor` supervisor,
+    /// which holds its slots' credentials and its connect gate and tells
+    /// the helper's port once it is ready. A `tor` account without one
+    /// builds no client (D6).
+    pub tor: Option<&'a TorLease>,
     /// The resolved `network.direct.ipv4_only` (D43): an input of the core's
     /// egress decision, which then binds a `direct` client to IPv4 (EG-15).
     pub ipv4_only: bool,
@@ -120,6 +123,10 @@ pub enum BuildError {
     /// state `Unsupported`.
     #[error("the server does not support simplified sliding sync")]
     Unsupported,
+    /// A `tor` account has no supervisor lease, or the helper is not
+    /// available.
+    #[error("Tor is not available for this account")]
+    Tor(#[source] Option<TorUnavailable>),
     /// matrix-sdk refused the build for another reason.
     #[error("matrix-sdk could not build the client")]
     Build(#[source] ClientBuildError),
@@ -149,6 +156,7 @@ struct Admitted {
     permit: EgressPermit,
     os_revocation: Option<EgressPermit>,
     socks_endpoint: Option<SocksEndpoint>,
+    gate: Option<ConnectGate>,
 }
 
 /// The core's answers for one homeserver request: whether the account may
@@ -156,7 +164,7 @@ struct Admitted {
 /// may fetch revocation data for its certificates (inventory row 8). The
 /// one place they are asked, so an added input to `policy_check` lands
 /// here alone.
-fn admit(spec: &ClientSpec<'_>) -> Result<Admitted, BuildError> {
+async fn admit(spec: &ClientSpec<'_>) -> Result<Admitted, BuildError> {
     let homeserver = url_parts(spec.homeserver, "homeserver")?;
     let (policy, proxy) = match spec.network {
         NetworkPolicy::Direct => (kyubi_core::egress::NetworkPolicy::Direct, None),
@@ -207,21 +215,27 @@ fn admit(spec: &ClientSpec<'_>) -> Result<Admitted, BuildError> {
         settings,
     )
     .ok();
-    // Where the SOCKS server is: the helper's loopback port for `tor`, the
+    // Where the SOCKS server is: the helper's loopback port for `tor`, once
+    // the supervisor says it is ready and the account's gate is open; the
     // `socks5h` URL the user entered for `tor-external` (the core checked
     // its scheme). A missing one leaves `None`, and kyubi-net refuses.
-    let socks_endpoint = match (spec.network, &proxy) {
-        (NetworkPolicy::Tor, _) => spec.tor_helper_port.map(SocksEndpoint::helper),
+    let (socks_endpoint, gate) = match (spec.network, &proxy) {
+        (NetworkPolicy::Tor, _) => {
+            let lease = spec.tor.ok_or(BuildError::Tor(None))?;
+            let access = lease.ready().await.map_err(|e| BuildError::Tor(Some(e)))?;
+            (Some(access.endpoint), Some(access.gate))
+        }
         (NetworkPolicy::TorExternal { .. }, Some(parts)) => {
             let port = parts.port.ok_or(BuildError::BadUrl("Tor SOCKS"))?;
-            Some(SocksEndpoint::new(&parts.host, port))
+            (Some(SocksEndpoint::new(&parts.host, port)), None)
         }
-        _ => None,
+        _ => (None, None),
     };
     Ok(Admitted {
         permit,
         os_revocation,
         socks_endpoint,
+        gate,
     })
 }
 
@@ -242,8 +256,15 @@ fn admit(spec: &ClientSpec<'_>) -> Result<Admitted, BuildError> {
     reason = "the one sanctioned matrix_sdk::Client constructor; it always calls .http_client(..)"
 )]
 pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
-    let admitted = admit(spec)?;
-    let tor = match (&admitted.socks_endpoint, spec.socks) {
+    let admitted = admit(spec).await?;
+    // A `tor` account's slots are its lease's; a `tor-external` account's
+    // are the caller's.
+    let slots = match (spec.network, spec.tor) {
+        (NetworkPolicy::Tor, Some(lease)) => Some(lease.slots()),
+        (NetworkPolicy::Tor, None) => None,
+        _ => spec.socks,
+    };
+    let tor = match (&admitted.socks_endpoint, slots) {
         (Some(endpoint), Some(slots)) => Some(TorAccess { endpoint, slots }),
         _ => None,
     };
@@ -252,6 +273,7 @@ pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
         ClientInputs {
             tor,
             os_revocation: admitted.os_revocation,
+            gate: admitted.gate,
         },
     )
     .map_err(BuildError::Http)?;
@@ -326,6 +348,11 @@ pub async fn login_password(
         return Err(LoginError::NoSession);
     };
     drop(client);
+    // The onboarding attempt is over: its throwaway slot goes
+    // (privacy-and-security.md, Onboarding).
+    if let Some(lease) = spec.tor {
+        lease.remove_throwaway();
+    }
     let account = ClientSpec {
         stage: Stage::Account,
         ..*spec

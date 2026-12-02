@@ -1441,3 +1441,33 @@ testing-and-automation.md, and never starts the real helper.
 Reason: the private network tests the real helper offline and
 repeatably. The live tier gives real evidence when needed, without
 connecting the machine to Tor on every run.
+
+### D45. The harness reaches another Tor network and another helper only through cargo features (proposed)
+
+Proposed on 2026-12-01 by the M4 implementation, under D44 and D20; the
+harness code depends on it, and the owner has not reviewed it. Two cargo
+features carry the harness's exceptions, and no shipping build enables
+either:
+
+- `kyubi-tor`'s `test-network` adds the argument
+  `--test-network <file>`, an `arti_client::TorClientConfig` in JSON,
+  from which the helper takes its directory authorities, fallback caches
+  and the private network's path and address rules. A build with the
+  feature refuses to start without the argument, so the harness's helper
+  can never fall through to the public network. A build without it has
+  no such argument: its network is arti's built-in one. Only
+  `e2e/harness/e2e.sh` builds the feature, into a copy kept apart from
+  the plain binary.
+- `kyubi-net`'s `helper-override` adds
+  `kyubi_net::tor::HelperCommand::harness`, which names another helper
+  binary and extra arguments: the leak harness's fake helper, and the
+  `test-network` helper with its file. Without it the supervisor starts
+  only `kyubi-tor` beside the running executable, with the three
+  arguments privacy-and-security.md lists. Only the dev-only `kyubi-e2e`
+  crate enables it, as it does `leak-harness`.
+
+Reason: D20 forbids a network or route taken from the environment or a
+file the user did not choose, and an environment variable or a
+configuration file read by release builds would be exactly that. A
+feature is absent from the shipping binary, which
+`cargo tree -p kyubi -e features` shows.

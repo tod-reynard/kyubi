@@ -428,6 +428,9 @@ through `ClientBuilder::http_client`.
 | `reqwest` | `0.13.5` | 2026-09-08 | MIT OR Apache-2.0 | 1.85 | `kyubi-net` | `default-features = false`, then `rustls`, `socks`, `http2`, `gzip`, `stream` | API |
 | `hyper-util` | `0.1.21`, transitive | 2026-09-24 | MIT | 1.85 | through reqwest | none added | API; parses SOCKS credentials from the proxy URL ([research/tor-privacy.md](research/tor-privacy.md#1-three-findings-that-block-the-design), R) |
 | `rustls-platform-verifier` | `0.7.1` (reqwest allows `>=0.6.0, <0.8.0`), transitive | 2026-09-24 | MIT OR Apache-2.0 | 1.85 | through reqwest's `rustls` feature. Used only by clients that do not call `tls_certs_only` (below, [Q76](open-questions.md#settled-by-a-test-or-prototype)) | none | API; src for the revocation note below |
+| `serde`, `serde_json` | as below | | MIT OR Apache-2.0 | | `kyubi-net` (M4, 2026-12-01): reading the helper's protocol-v1 lines and writing its own | `serde/derive` | API; already in the lockfile |
+| `tokio` | `1.54.1` | 2026-10-21 | MIT | 1.85 | `kyubi-net`: `rt-multi-thread`, `sync`, `time`, `macros`, and since M4 `process` and `io-util` (the supervisor spawns the helper and reads its pipes) | as listed | API |
+| `tower-layer`, `tower-service` | `0.3.3`, `0.3.3` | 2024-08-13, 2024-08-13 | MIT | not declared | `kyubi-net` (M4, 2026-12-01): the connect gate is a reqwest `connector_layer`, written against tower's `Layer` and `Service` traits | default | API; already in the lockfile through reqwest |
 | `webpki-root-certs` | `1.0.12` | 2026-11-10 | CDLA-Permissive-2.0 (cargo-deny exception for this crate alone) | 1.71 | `kyubi-net`: the bundled Mozilla roots that clients without the core's revocation permit (every `tor`, `tor-external` and `proxy` client) pass to `tls_certs_only` ([Q76](open-questions.md#settled-by-a-test-or-prototype)) | defaults | API (crates.io, read 2026-12-01); already in the lockfile through rustls-platform-verifier (M4, 2026-12-01) |
 
 Why each reqwest feature, from reqwest 0.13.5's feature table (API):
@@ -765,7 +768,7 @@ against a throwaway local homeserver
 | `kyubi-automation-proto` | lib | through `kyubi-automation` and `kyubi-ctl` only | none beyond `serde`, `serde_json` (the `do` arguments) and `schemars` |
 | `kyubi-ctl` | bin, dev tool | built on its own, never with `-p kyubi` | `clap` (subcommands); `interprocess` (the client side of the local socket); `directories` 6.0.0 (the per-user fixture parent, M1); `xa11y` (the `a11y` subcommand); `xcap` if the screenshot fallback lives here (below); `serde_json` and tokio, already in the graph |
 | `kyubi-e2e-peer` | lib, `publish = false` | through `kyubi-ctl` (scripted peers for its `peer` subcommand, and the live port) and `kyubi-e2e` | matrix-sdk in `[dependencies]` (the exception [above](#errors-tests-and-fuzzing)); `serde`, `serde_json` (the fixture file), `thiserror` and tokio, all already in the lockfile (M2, 2026-11-30). The fake SOCKS recorder of the leak harness (M4, 2026-12-01) is a small tokio server of its own, so `fast-socks5` is not used |
-| `kyubi-e2e` | tests and the `kyubi-e2e-seed` bin | `cargo nextest run -p kyubi-e2e` only | `anyhow`, `clap` and `getrandom` (the seeder's errors, arguments and passwords) and tokio; matrix-sdk with `testing` as a dev-dependency (the T0 tests against `MatrixMockServer`). All already in the lockfile (M2, 2026-11-30). Since M4 (2026-12-01) also the `kyubi-leak-probe` and `kyubi-fake-tor` bins, with `kyubi-core`, `kyubi-matrix`, `kyubi-net` (its `leak-harness` feature, which only this crate enables), `secrecy`, `serde` and `serde_json` as normal dependencies, and tokio's `process` feature for the tests; no new crate |
+| `kyubi-e2e` | tests and the `kyubi-e2e-seed` bin (since M4 also `kyubi-net`'s `helper-override` feature, D45, and `tracing` and `tracing-subscriber` as dev-dependencies for the `tor` tier's log check; all already in the lockfile) | `cargo nextest run -p kyubi-e2e` only | `anyhow`, `clap` and `getrandom` (the seeder's errors, arguments and passwords) and tokio; matrix-sdk with `testing` as a dev-dependency (the T0 tests against `MatrixMockServer`). All already in the lockfile (M2, 2026-11-30). Since M4 (2026-12-01) also the `kyubi-leak-probe` and `kyubi-fake-tor` bins, with `kyubi-core`, `kyubi-matrix`, `kyubi-net` (its `leak-harness` feature, which only this crate enables), `secrecy`, `serde` and `serde_json` as normal dependencies, and tokio's `process` feature for the tests; no new crate |
 
 How "never in a release build" is kept, from D19's rules (kept by D25)
 and
@@ -818,6 +821,21 @@ Notes:
 - **rmcp is rejected** ([Rejected crates](#rejected-crates)): kyubi
   builds no MCP server (D25).
 
+### Harness programs
+
+Programs the end-to-end harness installs inside the `kyubi-harness` WSL2
+distribution (or on a Linux CI runner), never on Windows and never in a
+build. tuwunel's pin is in `e2e/harness/install-tuwunel.sh` and
+[testing-and-automation.md](testing-and-automation.md#a-throwaway-local-homeserver).
+The two below serve the `tor` and `tor-live` tiers (D44, M4, 2026-12-01)
+and are installed by `e2e/harness/install-tor.sh`, which
+`just e2e-setup` runs. The user allowed both on 2026-12-01.
+
+| Program | Pin | Released | Licence | Installed by | Use |
+|---|---|---|---|---|---|
+| `tor` (Debian package) | `0.4.9.15-0+deb13u1` | 2026-10-28 (trixie-security upload, from the package's `changelog.Debian`) | BSD-3-Clause | `apt-get install tor=<pin>`, with the package's units masked and `policy-rc.d` refusing every start, so no tor runs on the public network by installing it | chutney's relays and authorities; the onion-service host of both tiers |
+| chutney | commit `d82e6a36ba961543fbf846b3673216ac24aa4b13` | 2026-11-25 | BSD-3-Clause | `git clone` of `gitlab.torproject.org/tpo/core/chutney` at that commit, `pip install` into `/opt/chutney/venv` | the private Tor network, and the arti configuration it writes for embedded clients |
+
 ### tor/: kyubi-tor and kyubi-socks
 
 **Decided** by [D5](architecture.md#decision-records): a separate
@@ -828,9 +846,17 @@ workspace with its own `Cargo.lock`.
 | `arti-client` | `0.48.0` | 2026-11-04 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` only | `default-features = false`, then `tokio`, `rustls`, `compression`, `onion-service-client`, `vanguards`, `static-sqlite`, `bridge-client`, `pt-client`. Never `experimental-api` | API for the feature table; the list follows [privacy-and-security.md](privacy-and-security.md#tor) |
 | `tor-dirmgr` and the other `tor-*` crates | `0.48.0`, transitive | 2026-11-04 | MIT OR Apache-2.0 | 1.92 | through `arti-client` | via arti-client features | API |
 | `rustls` | `0.23.46` | 2026-10-14 | Apache-2.0 OR ISC OR MIT | 1.71 | `kyubi-tor` (installs the crypto provider at startup) | defaults: `aws_lc_rs`, `logging`, `prefer-post-quantum`, `std`, `tls12`. Not `ring` | API for the version and features. tor-rtcompat 0.48.0 requires `rustls 0.23.46` (src) |
-| `tokio` | `1.54.1` | 2026-10-21 | MIT | 1.85 | `kyubi-tor` | `rt-multi-thread`, `net`, `io-util`, `macros`, `sync`, `time` | API; tor-rtcompat 0.48.0 requires `tokio 1.54.1` (src) |
+| `tokio` | `1.54.1` | 2026-10-21 | MIT | 1.85 | `kyubi-tor` | `rt-multi-thread`, `net`, `io-util`, `io-std` (stdin and stdout, M4), `macros`, `sync`, `time`; `test-util` for the tests' paused clock | API; tor-rtcompat 0.48.0 requires `tokio 1.54.1` (src) |
+| `tor-rtcompat` | `0.48.0` | 2026-11-04 | MIT OR Apache-2.0 | 1.92 | `kyubi-tor` (M4, 2026-12-01): names `PreferredRuntime`, the runtime type of the helper's `TorClient`, which arti-client does not re-export | `default-features = false`; arti-client's `tokio` and `rustls` unify into it | API; already in the lockfile through arti-client |
+| `futures` | `0.3.34` | 2026-08-11 | MIT OR Apache-2.0 | 1.71 | `kyubi-tor` (M4): `StreamExt` over `TorClient::bootstrap_events()` | `default-features = false`, `std` | API; already in the lockfile through arti |
+| `serde`, `serde_json` | `1.0.229`, `1.0.154` | as in the root workspace | MIT OR Apache-2.0 | 1.56, 1.71 | `kyubi-tor` (M4): the protocol-v1 lines, and the `configure` and test-network configuration in the builder's serde form | `serde/derive` | API; already in the lockfile through arti |
+| `proptest` | `1.12.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: `kyubi-tor`'s property tests of `kyubi-socks` (M4) | default | API; new to `tor/Cargo.lock` (2026-12-01) with its own dependencies |
 | `vstd` | `=0.0.0-2026-11-22-0344` | 2026-11-22 | MIT | not declared | `kyubi-socks` only | default | Must equal the root workspace's pin ([verification.md](verification.md#pins)) |
 | `secrecy`, `zeroize`, `tracing`, `tracing-subscriber` | as above | | | | `kyubi-tor` | as above. The helper's subscriber writes its log lines to stderr, and kyubi wraps each line as a redacted record of its own event; stdout carries only the bootstrap protocol | [privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor) |
+
+`anyhow` is no longer a dependency of `kyubi-tor` (M4, 2026-12-01): its
+`main` returns an `ExitCode`, and each failure is a named log event.
+`kyubi-tor`'s `test-network` feature adds no crate (D45).
 
 What the arti-client features do, from its 0.48.0 feature table (API):
 

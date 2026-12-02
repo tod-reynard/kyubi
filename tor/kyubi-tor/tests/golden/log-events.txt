@@ -1,0 +1,13 @@
+helper.args_refused
+helper.bind_failed
+helper.bootstrap
+helper.bootstrap_failed
+helper.client_created
+helper.connection_ended
+helper.crypto_provider_already_installed
+helper.error
+helper.exiting
+helper.listening
+helper.runtime_failed
+helper.slot_added
+helper.test_network_refused

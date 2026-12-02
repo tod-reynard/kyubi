@@ -812,22 +812,26 @@ Only `kyubi-e2e` enables that feature:
 environment proxy would intercept the `direct` run's loopback homeserver
 rests on reading hyper-util 0.1.21's matcher, which exempts only
 `NO_PROXY` hosts; it is not tested. The `tor` run starts
-`kyubi-fake-tor`, which prints the helper protocol's `listening` event
-with the recorder's port and a ready `bootstrap` event and exits on EOF;
-no supervisor exists yet, so the probe reads the port itself, and the
-`tor` run covers kyubi-net's route from that port on, not the
-supervisor. One function, `verdict`, judges every run. The runs are:
-`direct` under the hostile environment, two `tor-external` accounts, a
-`tor` account with the fake helper, every URL shape through a Tor client
-(the plain listener by IPv4 and IPv6 literal, a `.onion` name, `https`
-on a non-default port, and a redirect from the allowlisted
-`redirect.test` to the plain listener, whose hop the verdict requires at
-the proxy), a fresh account with the SOCKS server stopped, which must
-fail its login, and the same `tor-external` run with one deliberately
-injected direct request, which must FAIL. Not built: the
-downgrade-redirect refusal, which waits on the core's hop rule (property
-7, proposed); the `proxy` policy, whose route is not wired; and the
-OS-level tier, which `just leak-test --os` reports as
+`kyubi-fake-tor` through `kyubi-net`'s real supervisor (since
+2026-12-01, with the supervisor): the probe starts
+`kyubi_net::tor::Supervisor` with the fake helper as its binary (the
+`helper-override` feature, D45), and the fake prints the helper
+protocol's `listening` event with the recorder's port, a ready
+`bootstrap` event once `configure` arrives, and exits on EOF. Each
+account takes a lease, so its slots are registered with the fake helper
+and its client sits behind its connect gate, as a real `tor` account's
+does. One function, `verdict`, judges every run. The runs are: `direct`
+under the hostile environment, two `tor-external` accounts, a `tor`
+account with the fake helper, every URL shape through a Tor client (the
+plain listener by IPv4 and IPv6 literal, a `.onion` name, `https` on a
+non-default port, and a redirect from the allowlisted `redirect.test` to
+the plain listener, whose hop the verdict requires at the proxy), a
+fresh account with the SOCKS server stopped, which must fail its login,
+and the same `tor-external` run with one deliberately injected direct
+request, which must FAIL. Not built: the downgrade-redirect refusal,
+which waits on the core's hop rule (property 7, proposed); the `proxy`
+policy, whose route is not wired; and the OS-level tier, which
+`just leak-test --os` reports as
 `SKIPPED tier=leak-os reason=not-elevated` without administrator or root
 rights and `reason=not-built-yet` with them
 ([Q90](open-questions.md#settled-by-a-test-or-prototype)).
@@ -1289,7 +1293,7 @@ registration token for each start. The harness's other scripts are
 recipes below call.
 
 **One command.**
-`just e2e [--tier mock|real|gui|oauth|leak|all] [--server tuwunel|continuwuity|synapse] [--scenario default] [--keep]`
+`just e2e [--tier mock|real|gui|oauth|leak|tor|tor-live|all] [--server tuwunel|continuwuity|synapse] [--scenario default] [--keep]`
 defaults to `--server tuwunel` and maps `mock` to T0, `real` to T1a,
 `gui` to T1b, `oauth` to T2 and `leak` to T3. When the selected tiers
 include T1b, it first runs `just automation-build`, because T1b drives
@@ -1307,8 +1311,11 @@ and stop the stack alone, for live automation sessions.
   (2026-12-01), `gui`, since M4 (2026-12-01) `leak`, which runs
   `e2e/harness/leak.sh` ([layer 11](#11-the-network-leak-harness)), and
   reports `oauth`, which does not exist yet, as
-  `SKIPPED tier=oauth reason=not-built-yet`. `--tier all` selects all
-  five. A tier selected by name that does not exist is reported as
+  `SKIPPED tier=oauth reason=not-built-yet`. Since M4 (2026-12-01) it
+  also runs `tor`, on the private Tor network
+  ([below](#a-private-tor-network)). `--tier all` selects all six;
+  `tor-live`, which uses the public Tor network, runs only when named. A
+  tier selected by name that does not exist is reported as
   `FAILED tier=<tier> reason=not-implemented` and makes the run exit
   non-zero. `--server` accepts only `tuwunel`.
 - **Mock (T0).** `cargo nextest run -p kyubi-e2e -p kyubi-e2e-peer`,
@@ -1377,6 +1384,81 @@ and stop the stack alone, for live automation sessions.
 
 On 2026-11-30 the run on Windows passed: `RAN tier=mock tests=3` and
 `RAN tier=real tests=3`.
+
+### A private Tor network
+
+**Decided by [D44](architecture.md#decision-records); the mechanism is
+[D45](architecture.md#decision-records) (proposed).**
+*Built, 2026-12-01 (M4).* The `tor` tier logs an account in through the
+real `kyubi-tor` helper, started by `kyubi-net`'s supervisor, on
+kyubi-matrix's real login path, over a Tor network that exists only on
+this machine.
+
+- **The network** is chutney's, inside the `kyubi-harness` distribution
+  (natively on Linux): the network script `e2e/chutney/kyubi`, with four
+  authorities, six exit relays and one tor client, all on `127.0.0.1`,
+  modelled on chutney's `hs-v3` network. `e2e/harness/tor-net.sh` starts
+  it with `chutney init` and `chutney bootstrap` under a per-run
+  directory; it took about 80 s on 2026-12-01.
+- **The helper's network file** is the `arti.toml` chutney writes for
+  clients that embed arti (`chutney/arti/config.py`,
+  `make_tor_client_config`): the network's four authorities and their
+  caches, `path_rules` that let relays on one address share a path, and
+  `address_filter.allow_local_addrs`, so the exit may connect to the
+  loopback homeserver. `tor-net.sh` converts it to JSON without its
+  `storage` section; the helper sets its own directories. The tier
+  builds the helper with the `test-network` feature, keeps that build as
+  `<target>/e2e/tor/kyubi-tor-test-network.exe`, apart from the plain
+  one, and passes `--test-network <file>` through
+  `kyubi_net::tor::HelperCommand::harness` (D45).
+- **The Windows helper reaches the relays inside WSL2** through WSL's
+  localhost forwarding: the distribution runs in WSL's default NAT mode,
+  and a TCP listener on `127.0.0.1` inside it answers on `127.0.0.1`
+  from Windows. Every relay's ORPort and DirPort answered from Windows
+  on 2026-12-01, and the helper bootstrapped on the network in about 2
+  s. Neither `.wslconfig` nor mirrored networking is needed.
+- **The homeserver is reached two ways.** Through the network's exits:
+  chutney's exits accept `127.0.0.1` (`ExitPolicyRejectPrivate 0`), and
+  an exit inside WSL reaches tuwunel on its loopback port. And as an
+  onion service: `tor-net.sh` starts one more tor, joined to the network
+  with the client node's network lines (its `DirAuthority` and testing
+  options, without its ports), whose `HiddenServicePort 80` points at
+  tuwunel. It waits for the first descriptor upload (tor's info log,
+  "Uploaded hidden service descriptor"), which came about 150 s after
+  the network bootstrapped on 2026-12-02.
+- **The tests** are `crates/kyubi-e2e/tests/tor.rs`, both `#[ignore]`d.
+  `tor_account_logs_in_through_the_helper_via_an_exit` logs `kyubi-a` in
+  to `http://127.0.0.1:<port>` with that URL as the harness allowlist;
+  `tor_account_logs_in_to_an_onion_homeserver` logs it in to
+  `http://<name>.onion` with an empty allowlist, the production rule.
+  Each takes a lease from the supervisor, calls `login_password` (the
+  onboarding client on the throwaway slot, then the account's client on
+  its own slot behind its gate), checks `whoami` on the account's
+  client, and checks that the supervisor's log, the helper's stderr
+  included, names neither the host nor any slot credential nor the user.
+  The log is written to `target/e2e/artifacts/tor-<test>-<run-id>.log`.
+- **Results.** The tier prints `RAN tier=tor tests=2`, `SKIPPED` with
+  `reason=no-homeserver-runtime` or `reason=no-tor-runtime` when tuwunel
+  or tor and chutney are missing, or `FAILED`.
+- **Setup.** `just e2e-setup` runs `e2e/harness/install-tor.sh` after
+  the tuwunel install: the Debian package `tor` at `0.4.9.15-0+deb13u1`
+  and chutney at commit `d82e6a36ba961543fbf846b3673216ac24aa4b13` in a
+  virtual environment under `/opt/chutney`
+  ([dependencies.md](dependencies.md#harness-programs)). The package
+  would start a tor on the public network as soon as it is installed, so
+  the script masks its units and has `policy-rc.d` refuse every start
+  first.
+- **`tor-live`** (`just e2e --tier tor-live`, never in a default run).
+  The plain helper bootstraps on the public Tor network, and a tor
+  inside the distribution publishes tuwunel as an onion service there;
+  only the onion test runs. D44 allowed one run during M4, for Q14 and
+  Q35.
+
+The run of 2026-12-02 on Windows:
+`RAN tier=tor tests=2 passed=tor_account_logs_in_through_the_helper_via_an_exit,tor_account_logs_in_to_an_onion_homeserver`.
+The logins took 3.8 s through the exit and 4.5 s through the onion
+service, once the network was up; the supervisor's logs named no host,
+credential or user.
 
 ### Scripted peers
 

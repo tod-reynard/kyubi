@@ -398,7 +398,8 @@ The skill's `errors-and-api.md` holds the rules; kyubi's placement
 |---|---|---|
 | `kyubi-core`, `kyubi-socks` | Plain enums of reasons inside `verus!`; `PartialEq` and `Eq` derives allowed ([Q13](../open-questions.md#settled-by-a-test-or-prototype)), `Debug` and `Display` in the `fmt` module (D30) | The verified subset excludes serde ([verus.md](verus.md#public-api-tokens-and-the-rust-subset)) |
 | Library crates: `kyubi-net`, `kyubi-matrix`, `kyubi-settings`, `kyubi-ui`, `kyubi-feature-*` | `thiserror` 2 enums, one per unit of fallibility | Callers branch on the variant: retry, show "server not supported", fail closed |
-| `kyubi`, `kyubi-tor` | `anyhow::Result` in `main` and startup wiring | Nobody matches on a startup failure |
+| `kyubi` | `anyhow::Result` in `main` and startup wiring | Nobody matches on a startup failure |
+| `kyubi-tor` | `main` returns an `ExitCode`; each failure is a named log event on stderr (M4) | The supervisor sees only the exit; the helper's log names what failed |
 | The GPUI boundary in `kyubi-ui` | `anyhow::Error` where a GPUI API returns or expects `anyhow::Result` (task results, `gpui_tokio::Tokio::spawn_result`) | That is GPUI's signature; convert kyubi's typed error at that call, never earlier |
 
 - **`#[from]` hides what D6 and D13 must tell apart.** A blanket
@@ -653,6 +654,17 @@ Each sanctioned function carries
   socket only to an allowlisted loopback backend.
 - **Blocking waits with no executor**: `std::thread::sleep` in
   `kyubi-ctl` and in the T1b test's `pause`. Not network sites.
+- **The Tor helper** (M4, 2026-12-01; D5): no lint exception, because
+  neither call is on the list, but two designed sites. `kyubi-net`'s
+  supervisor (`kyubi_net::tor`) starts the helper process, only the
+  binary beside the running executable, with an empty environment, and
+  `kyubi-tor` binds its SOCKS listener on `127.0.0.1` alone. The helper
+  opens no outgoing socket itself: arti does, inside the helper's
+  process, which is inventory row 6. Its one `TorClient::builder()`, in
+  `tor/kyubi-tor/src/tor.rs`, builds the Tor client and no HTTP client;
+  `crates/kyubi-e2e/tests/inventory.rs` lists that file for the
+  `Client::builder()` text. The harness may start another helper binary
+  only through `kyubi-net`'s `helper-override` feature (D45).
 
 `crates/kyubi-e2e/tests/inventory.rs` holds this list as data and fails
 on any `#[expect]` or `#[allow]` of `clippy::disallowed_methods` or

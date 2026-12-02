@@ -5190,6 +5190,8 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -5274,8 +5276,12 @@ dependencies = [
  "kyubi-core",
  "reqwest",
  "secrecy",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "tower-layer",
+ "tower-service",
  "tracing",
  "webpki-root-certs",
  "zeroize",

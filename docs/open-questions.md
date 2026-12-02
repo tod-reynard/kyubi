@@ -378,7 +378,20 @@ document in brackets at the end of an entry is the one that raised it.
   methods to each `pub` enum (Q56).
 - **Q14. Onion homeservers.** Do matrix-sdk discovery and login work end
   to end against an `http://….onion` homeserver through the SOCKS
-  bridge?
+  bridge? *Partly answered by a test, 2026-12-02, on the private Tor
+  network of the `tor` tier (D44):* `/versions`, password login and the
+  account's own client work against `http://<name>.onion` through the
+  `kyubi-tor` helper. `tor_account_logs_in_to_an_onion_homeserver` in
+  `crates/kyubi-e2e/tests/tor.rs` logs a fixture account in to tuwunel
+  v2.1.0 published as an onion service by tor 0.4.9.15 on a chutney
+  network, through `kyubi_matrix::account::login_password` with an empty
+  harness list, so NP-1's production rule admitted the `http://` URL for
+  its `.onion` host alone: matrix-sdk 0.20.0 fetched `/versions` and
+  logged in on the throwaway slot, and the account's own client answered
+  `whoami` on its slot. The run of 2026-12-02 passed under `just e2e`.
+  Not exercised: `.well-known` discovery, because `build_client` takes
+  the homeserver URL rather than a server name (TODO.md); and the public
+  Tor network, which the `tor-live` tier covers.
 - **Q33. Memory per account.** What do memory, file handles and SQLite
   connections cost per account with
   `SqliteStoreConfig::with_low_memory_config` versus the default (four
@@ -410,11 +423,55 @@ document in brackets at the end of an entry is the one that raised it.
   older events decrypted on back-pagination? [accounts-and-crypto.md]
 - **Q35. arti guard sharing.** Do `isolated_client()` handles share one
   guard set, as the design assumes? Confirm in the `tor-circmgr` and
-  `tor-guardmgr` source. [privacy-and-security.md]
+  `tor-guardmgr` source. [privacy-and-security.md] *Answered from
+  source, 2026-12-01, at the versions `tor/Cargo.lock` pins
+  (arti-client, tor-circmgr and tor-guardmgr 0.48.0):* yes.
+  `TorClient::isolated_client` (arti-client `src/client.rs` L1501-1508)
+  makes a handle with a fresh `IsolationToken` and
+  `Arc::clone(&self.client)`, the one `ClientShared`. Its running state
+  holds one `ChanMgr`, one `CircMgr` and one `GuardMgr` (L246-281), and
+  the `CircMgr` is built with that `GuardMgr` (L1206-1235). The first
+  hop of a circuit comes from `select_guard` (tor-circmgr `src/path.rs`
+  L406-425), which asks the guard manager with a `GuardUsage` of a kind
+  and restrictions only (tor-guardmgr `src/lib.rs` L1832-1841): no
+  isolation token reaches guard selection. The token decides only which
+  existing circuits a stream may reuse (`owner_token`, tor-circmgr
+  `src/usage.rs`). So every slot draws its guards from one sample, which
+  is what the design assumed. The shared `ChanMgr` also means two
+  accounts' circuits through the same guard may share one TLS channel to
+  it (inferred, not traced into tor-chanmgr); the guard sees the user's
+  address either way. Not tested: the runs of the `tor` and `tor-live`
+  tiers each used one account.
 - **Q36. OAuth through Tor Browser.** Does a loopback redirect URI reach
   kyubi when the user opens the authorization URL in Tor Browser, or
   must Tor accounts always paste the redirect URL back?
-  [privacy-and-security.md]
+  [privacy-and-security.md] *Answered from source, 2026-12-01, not
+  tested in a running Tor Browser:* it does not reach kyubi, so Tor
+  accounts paste the redirect URL back. Tor Browser 16.0's
+  `browser/app/profile/000-tor-browser.js` (branch
+  `tor-browser-153.0esr-16.0-1`, commit `873a7d2e`, L11-21) sets
+  `network.proxy.no_proxies_on` to `""`,
+  `network.proxy.allow_hijacking_localhost` to `true` ("Allow proxies
+  for localhost", tor-browser
+  [#31065](https://gitlab.torproject.org/tpo/applications/tor-browser/-/work_items/31065))
+  and `network.dns.disabled` to `true`, so a request to
+  `http://127.0.0.1:<port>/` or `http://localhost:<port>/` goes to the
+  bundled tor's SOCKS port instead of the loopback interface. tor's
+  manual (`doc/man/tor.1.txt` on `main`, commit `38755f63`, L1189-1194)
+  says `ClientRejectInternalAddresses`, default 1, makes tor refuse to
+  connect to an internal address such as `127.0.0.1`, and an exit
+  rejects private addresses by default as well
+  (`ExitPolicyRejectPrivate`, L2403-2407). The redirect therefore fails
+  in the browser, whose address bar still holds the URL with the
+  authorization code, and the paste-back step of
+  privacy-and-security.md's
+  [Login without leaving Tor](privacy-and-security.md#login-without-leaving-tor)
+  is the only route. Changing those preferences would let the redirect
+  through, but it changes Tor Browser's fingerprint, so kyubi never asks
+  for it. Unsettled: whether a future Tor Browser built on arti keeps
+  this; arti's client refuses local addresses by default too
+  (`address_filter.allow_local_addrs`, arti-client 0.48.0), so the
+  answer is expected to hold (inferred).
 - **Q37. Sessions in Windows Credential Manager.** Does a serialized
   `MatrixSession` or `OAuthSession` fit the 2,560-byte credential blob,
   and does `windows-native-keyring-store` 1.1.0 handle larger secrets?
