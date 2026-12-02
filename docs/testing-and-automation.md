@@ -1531,7 +1531,7 @@ in T1b.
 
 | Scenario | Steps | Asserted |
 |---|---|---|
-| Verification | A peer starts SAS verification; kyubi accepts through named actions and compares emoji through the semantic snapshot | Both sides end trusted; shields update ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) |
+| Verification | Own device: a peer device of kyubi's user starts SAS verification over to-device messages. Another user: kyubi asks a peer user to verify in the DM room they share, and starts SAS. Kyubi accepts and confirms through named actions and compares emoji through the semantic snapshot | Both sides end trusting each other's device. Between two users, each side's stored view of the other's identity is verified. Shields update ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) |
 | Key backup and recovery | Enable recovery, send messages, log in a second kyubi device, restore | Old messages decrypt ([accounts-and-crypto.md](accounts-and-crypto.md#recovery-and-key-backup)) |
 | MSC4268 history sharing | One account invites another with history shared on invite; then the share is made to fail (the bundle upload refused) | The invitee decrypts history; withheld keys show as withheld. On failure no invite is sent, the inviting context shows the failure with the retry and invite-without-history actions, nothing happens until one is invoked, and invite-without-history sends one `/invite` with no to-device message ([Q70](open-questions.md#for-the-user), answered). No server feature is needed (inferred from upstream tests against plain Synapse) |
 | Local key pool (D46) | Two kyubi accounts A and B in one profile, both joined to a room; a peer sends a message whose key only A receives (B's device excluded, or B joined later without history) | B shows the message decrypted, with the shared-key badge naming A; replying, quoting and reacting as B each ask for confirmation, and a read receipt does not; with `key_pool.enabled` off B shows it undecryptable; with A in another profile B shows it undecryptable; the pooled attempt sends no request from A (no backup fetch, no key request) under `encryption.backup_download` `once`. Strict trust ([Q10](open-questions.md#settled-by-a-test-or-prototype): B on `cross-signed`, A on `any-device`, a legacy sender) and re-decryption when A receives the key after B's row is shown ([Q34](open-questions.md#settled-by-a-test-or-prototype)) are measured |
@@ -1556,9 +1556,20 @@ The test names are:
   the SAS the peer starts, shows the same seven emoji and confirms.
   Kyubi reports the peer's device verified, the peer trusts kyubi's
   device, and the server serves kyubi's self-signing signature on the
-  peer's device. Verification with *another user* in a DM is not tested.
-  It depends on in-room events, and the room list's timeline limit may
-  drop some of them between polls *[inferred]* (TODO.md).
+  peer's device.
+- `sas_verification_between_two_users_verifies_both_identities`. Two
+  users, the kyubi account and a peer user with its own cross-signing
+  identity, share a DM room that the peer opened and kyubi joined. Kyubi
+  sends `RequestVerification` for the peer, which goes into that DM. The
+  peer accepts, kyubi starts SAS, the peer accepts, both show the same
+  seven emoji, and both confirm. Kyubi reports the peer's device
+  verified. Kyubi's `IdentityStatus` for the peer and the peer's
+  `UserIdentity::is_verified()` for kyubi both turn true, and the peer
+  trusts kyubi's device. The actor subscribes to the DM while the flow
+  runs: without that, one of two runs lost the peer's MAC. Why the test
+  uses an existing DM is [Q124](open-questions.md#waiting-on-upstream).
+  Why its SAS steps allow 150 seconds is
+  [Q125](open-questions.md#settled-by-a-test-or-prototype).
 - `a_second_device_recovers_and_reads_old_messages_from_the_backup`. The
   account sends in an encrypted room and sets up recovery. A second
   kyubi device of the same user recovers with the key, becomes

@@ -1130,6 +1130,19 @@ document in brackets at the end of an entry is the one that raised it.
   of realistic size against tuwunel; and how does kyubi notice a failed
   download through the public API, to retry it room by room with
   `download_room_keys_for_room`? [accounts-and-crypto.md]
+- **Q125. Late in-room verification events.** In the T1a test
+  `sas_verification_between_two_users_verifies_both_identities` (tuwunel
+  v2.1.0, 2026-12-02), kyubi received the peer's SAS accept about 30
+  seconds after the peer sent it, in every run. In some runs the peer's
+  MAC and done also arrived late. Thirty seconds is the length of one
+  sliding-sync long poll. The peer's ready, sent while kyubi was idle,
+  arrived at once. The late events had followed closely on one of
+  kyubi's own sends. The delay was the same with and without the DM's
+  room subscription. Does tuwunel's sliding sync fail to wake a waiting
+  request for an event that lands just after the previous response, or
+  does matrix-sdk-ui's `SyncService` hold the request? A verification
+  works with the delay, but the user waits half a minute at the emoji.
+  The test allows 150 seconds for these steps. [accounts-and-crypto.md]
 
 ## Waiting on upstream
 
@@ -1198,3 +1211,23 @@ document in brackets at the end of an entry is the one that raised it.
   invitee fetch an inviter's identity when an invite arrives and keep
   the event until it can check it? Until then the invite dialog cannot
   promise history. [accounts-and-crypto.md, Route 1]
+- **Q124. A verification request in a new DM room.**
+  `UserIdentity::request_verification` sends its request into the DM
+  room it finds through the account's `m.direct`, or into a new one it
+  creates, while the other user is still only invited (matrix-sdk 0.20.0
+  `encryption/identities/users.rs` L271–291).
+  *Observed by a test, 2026-12-02 (M5):* against tuwunel v2.1.0, a
+  matrix-sdk peer that joined the new room got a `limited` sync timeline
+  holding only its own join. The SDK hands a verification event to its
+  verification machine only from a sync response, so the peer never saw
+  the request, though `/messages` returned it decrypted. A second
+  finding came from the same test: right after a join, the SDK does not
+  yet count the room as a DM. `Account::mark_as_dm` uploads `m.direct`
+  without updating the local copy (`account.rs` L1114–1157), so a
+  request made before the next sync opens a second DM. Should matrix-sdk
+  read verification events from back-pagination, or tuwunel return
+  pre-join history in a join's timeline? Synapse is not checked. Or
+  should kyubi create the DM room itself, wait for the other user to
+  join and for `m.direct` to return, and only then send the request? The
+  T1a test runs in a DM room the two users already share.
+  [accounts-and-crypto.md, Verification]

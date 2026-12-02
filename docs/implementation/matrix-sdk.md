@@ -413,6 +413,13 @@ route by which keys reach another account.
   read as B's. Driving SAS on both sides between two local accounts is a
   separate design, off by default
   ([Cross-verifying own accounts](../accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)).
+  Another user is verified in a DM room (built 2026-12-02).
+  `RequestVerification` fetches the identity with
+  `request_user_identity`, then calls `request_verification`. The actor
+  holds the DM's room subscription while the flow runs, and that
+  subscription set belongs to the actor alone. A room timeline that
+  needs a subscription has to share that set, because
+  `set_room_subscriptions` replaces it.
 - **Shields** ([Shields](../accounts-and-crypto.md#shields), proposed).
   `get_shield(strict)` takes `strict` from `encryption.strict_shields`
   (account, `false`, `tighten-only`); the actor stores the shield state

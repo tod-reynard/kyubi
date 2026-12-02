@@ -111,7 +111,42 @@ Starting a request:
 - Another user: `UserIdentity::request_verification()`
   (`encryption/identities/users.rs` L187). It uses a DM room with that
   user, creating one if needed, so start it only from a context whose
-  account the user chose.
+  account the user chose. The spec (v1.19, Key verification framework)
+  says two users should verify in a room. To-device works too in the
+  crypto crate, but clients may not offer it.
+
+Traps when verifying another user in a room, checked at 0.20.0 (in the
+crate's `src/` unless named):
+
+- **Verification events count only from sync.** The verification machine
+  sees an in-room event only when it arrives decrypted in a sync
+  response (matrix-sdk-base `response_processors/verification.rs`,
+  `e2ee/decrypt.rs` L53). Events read later through `/messages` or
+  decrypted late never reach it.
+- **The room list drops them.** `RoomListService`'s list asks for one
+  event per room (`DEFAULT_LIST_TIMELINE_LIMIT` = 1, matrix-sdk-ui
+  `room_list_service/mod.rs` L119). When the other side sends two events
+  back to back, such as its MAC and its done, the first is lost and the
+  flow stalls. While a flow runs, subscribe to its room with
+  `set_room_subscriptions`, which asks for 20 and replaces the whole
+  subscription set (L497).
+- **A request into a new DM can go unseen.** The request goes out while
+  the other user is only invited. If their server's sync after the join
+  holds only the join (seen on tuwunel v2.1.0), their SDK never sees it.
+- **`m.direct` comes back with a later sync.** Joining a DM invite
+  uploads `m.direct` (`client/mod.rs` L2039–2062, `Account::mark_as_dm`,
+  `account.rs` L1114), but `get_dm_room` sees it only after a later
+  sync. A request sent right after the join opens a second DM.
+- **Identities.** The SAS MAC carries the sender's master key only when
+  its own identity is verified (`sas/helpers.rs` L298 in
+  matrix-sdk-crypto). The other user's identity must be in the store
+  when the SAS starts (`verification/mod.rs` L140), so fetch it with
+  `request_user_identity` first. On success the SDK signs it with the
+  user-signing key (`verification/mod.rs` L548–575). `is_verified()`
+  turns true once a key query returns that signature.
+- **Unknown devices.** An incoming request from a device the store does
+  not know is dropped for good (`verification/machine.rs`,
+  `receive_any_event`). Query the sender's keys first.
 
 UI recommendations for several accounts: a request for account A opens
 in A's context and is marked as A's; requests for several accounts may

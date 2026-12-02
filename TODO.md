@@ -484,11 +484,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       the Q70 choices (Done below); `kyubi-ui` ignores those events.
       Left: the verification panel in the account's context, with its
       actions (accept, start and accept SAS, confirm, cancel) bound to
-      keys and readable in the semantic snapshot (D25); the recovery
-      key's one-time display with the clipboard protections; the
-      marker's "unverified device", "recovery not set up" and "recovery
-      incomplete" states; the invite dialog; and the failed-invite
-      notice with `invite::RetryWithHistory` and
+      keys and readable in the semantic snapshot (D25); the action that
+      asks another user to verify (`RequestVerification`) from a context
+      that names the user, and the user's identity state from
+      `IdentityStatus`; the recovery key's one-time display with the
+      clipboard protections; the marker's "unverified device", "recovery
+      not set up" and "recovery incomplete" states; the invite dialog;
+      and the failed-invite notice with `invite::RetryWithHistory` and
       `invite::SendWithoutHistory`
       ([When the history share fails](docs/accounts-and-crypto.md#when-the-history-share-fails-q70)).
       The notice cannot name the cause: matrix-sdk 0.20 returns one
@@ -514,14 +516,45 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       T1a test shows a key backed up after recovery fetched for its row
       under `once-and-per-message` and not under `once`.
 
-- [ ] Verification with another user in a DM, untested
+- [ ] Verification steps through the core
       ([Verification](docs/accounts-and-crypto.md#verification)). The
-      actor's in-room request handler exists, but the room list syncs a
-      room's latest event only, so in-room verification events may be
-      missed between polls *[inferred]*; the T1a test covers own devices
-      over to-device messages. Done when a T1a test verifies a peer
-      user's identity in a DM, or shows the DM needs a room
-      subscription.
+      actor runs each verification command the user gives without asking
+      `kyubi-core`; the verus-prover's task P12 is writing
+      `allowed(step)` over the verification steps (D15). Left: once it
+      verifies, convert each command's flow state to its plain-data
+      input and call it before `RequestVerification`,
+      `AcceptVerification`, `StartSas`, `AcceptSas`, `ConfirmSas` and
+      `CancelVerification` (the `TODO` comments in
+      `kyubi-matrix/src/account/actor.rs`). Done when the actor refuses
+      a step the core refuses, shown by a test, and the T1a verification
+      tests still pass.
+
+- [ ] Refuse interactive verification between own accounts
+      ([Cross-verifying own accounts](docs/accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)).
+      The design says kyubi never runs interactive verification between
+      two of its own accounts, because the DM room links them on both
+      homeservers. `RequestVerification` and an incoming request from
+      another user do not check whether that user is a local account.
+      Left: a `kyubi-core` decision over the profile's account list and
+      the other user, asked before a request is sent or accepted. Done
+      when it verifies and a test shows a request between two local
+      accounts refused.
+
+- [ ] Verification with a user who shares no DM room
+      ([Q124](docs/open-questions.md#waiting-on-upstream)). A request
+      that `UserIdentity::request_verification` sends into a new DM
+      room, before the other user joins, never reached a matrix-sdk peer
+      against tuwunel v2.1.0. A request made right after kyubi joins a
+      DM opens a second one, because `m.direct` returns only with a
+      later sync. Done when Q124 is answered and a T1a test verifies a
+      user who shares no DM room with the account.
+
+- [ ] Late in-room verification events
+      ([Q125](docs/open-questions.md#settled-by-a-test-or-prototype)).
+      The peer's SAS accept, and sometimes its MAC and done, reached
+      kyubi one 30-second long poll late in every run of the two-user
+      T1a test. Done when the cause is found and either fixed upstream
+      or reported, and the test's steps no longer need 150 seconds.
 
 - [ ] MSC4268 history to an invitee that has not fetched the inviter's
       identity ([Q123](docs/open-questions.md#waiting-on-upstream)).
@@ -532,6 +565,22 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] Verification with another user in a DM (M5, 2026-12-02). The actor
+      serves `RequestVerification`: it fetches the user's identity and
+      calls `UserIdentity::request_verification`, which sends the
+      request in their DM room, and it answers with the flow. It also
+      serves `IdentityStatus`, the stored view of the user's identity.
+      While an in-room flow runs, the actor subscribes to its DM room,
+      because the room list carries only each room's latest event.
+      Without the subscription, one of two runs lost the peer's MAC. A
+      request that the subscription delivers again keeps its flow.
+      `RoomEntry` gained `direct`. A new inventory row covers the egress
+      (row 42 in privacy-and-security.md). Evidence: the T1a test
+      `sas_verification_between_two_users_verifies_both_identities` in
+      `crates/kyubi-e2e/tests/e2ee.rs`. Each side's view of the other's
+      identity ends verified, and kyubi's device is trusted by the peer,
+      against tuwunel v2.1.0. The test runs in a DM room the two users
+      already share (Q124), and its SAS steps allow 150 seconds (Q125).
 - [x] Encryption at the account actor, milestone M5 without the key pool
       (2026-12-02). `build_client` passes `with_encryption_settings`
       (cross-signing and backups enabled at login; `OneShot` for both

@@ -18,6 +18,7 @@ use futures_util::StreamExt as _;
 use matrix_sdk::Client;
 use matrix_sdk::encryption::VerificationState;
 use matrix_sdk::encryption::backups::BackupState;
+use matrix_sdk::encryption::identities::UserIdentity;
 use matrix_sdk::encryption::recovery::RecoveryState;
 use matrix_sdk::encryption::verification::{
     SasState, SasVerification, Verification, VerificationRequest, VerificationRequestState,
@@ -134,6 +135,19 @@ pub enum BackupStatus {
     Disabling,
 }
 
+/// Whether the account trusts another user's cross-signing identity, as
+/// the account's own store holds it (`UserIdentity::is_verified`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IdentityStatus {
+    /// The store holds no identity for the user: they have not set up
+    /// cross-signing, or the account has not fetched it.
+    Unknown,
+    /// The account's user-signing key has signed the identity's master key.
+    Verified,
+    /// It has not.
+    Unverified,
+}
+
 /// Whether the account's own device is verified by its own identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceStatus {
@@ -173,6 +187,17 @@ impl fmt::Debug for Invitee {
     }
 }
 
+/// Another user, the other side of a verification. Its `Debug` names no
+/// one.
+#[derive(Clone)]
+pub struct OtherUser(pub OwnedUserId);
+
+impl fmt::Debug for OtherUser {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("OtherUser(..)")
+    }
+}
+
 /// Whether the actor sends an invite with the room's history shared
 /// (MSC4268), or the request alone, which only the user's choice after a
 /// failed invite reaches (Q70).
@@ -197,6 +222,12 @@ pub enum CryptoError {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+    /// The other user has no cross-signing identity to verify.
+    #[error("the user has no cross-signing identity")]
+    NoIdentity,
+    /// No direct room with the other user exists and none could be made.
+    #[error("the direct room for the verification could not be made")]
+    DirectRoom,
     /// No such verification flow, or it has no SAS yet.
     #[error("the verification is not known or not at that step")]
     UnknownFlow,
@@ -239,6 +270,27 @@ pub fn reply() -> (
     oneshot::channel()
 }
 
+/// What [`super::actor::Command::RequestVerification`] is answered with:
+/// the new flow.
+pub type FlowOutcome = Result<FlowKey, CryptoError>;
+
+/// The channel [`super::actor::Command::RequestVerification`] is answered
+/// on.
+pub fn flow_reply() -> (oneshot::Sender<FlowOutcome>, oneshot::Receiver<FlowOutcome>) {
+    oneshot::channel()
+}
+
+/// What [`super::actor::Command::IdentityStatus`] is answered with.
+pub type IdentityOutcome = Result<IdentityStatus, CryptoError>;
+
+/// The channel [`super::actor::Command::IdentityStatus`] is answered on.
+pub fn identity_reply() -> (
+    oneshot::Sender<IdentityOutcome>,
+    oneshot::Receiver<IdentityOutcome>,
+) {
+    oneshot::channel()
+}
+
 /// What [`super::actor::Command::EnableRecovery`] is answered with.
 pub type RecoveryOutcome = Result<RecoveryKey, CryptoError>;
 
@@ -261,6 +313,8 @@ pub(super) enum Incoming {
     Request(VerificationRequest),
     /// A flow moved to SAS.
     Sas(FlowKey, SasVerification),
+    /// A flow's watcher stopped: the flow finished or was cancelled.
+    Ended(FlowKey),
 }
 
 /// One flow the actor holds.
@@ -272,8 +326,8 @@ pub(super) struct Flow {
 /// Converts a request state; `None` where the UI has nothing to show.
 fn request_step(state: &VerificationRequestState, own_user: bool) -> Option<VerificationStep> {
     match state {
-        // A request this side created, which the UI did not ask about, and the
-        // move to SAS, whose own states follow.
+        // A request this side created, whose flow the UI learns from the
+        // command's answer, and the move to SAS, whose own states follow.
         VerificationRequestState::Created { .. }
         | VerificationRequestState::Transitioned { .. } => None,
         VerificationRequestState::Requested { .. } => {
@@ -326,7 +380,8 @@ fn send_step(events: &mpsc::UnboundedSender<AccountEvent>, flow: FlowKey, step: 
 
 /// Forwards one flow's states to the UI: the request's, then, once it
 /// moves to SAS, the SAS's, handing the SAS to the actor so the user's
-/// commands can reach it.
+/// commands can reach it. Tells the actor when it stops, so an in-room
+/// flow's room subscription ends with it.
 pub(super) async fn watch_flow(
     flow: FlowKey,
     request: VerificationRequest,
@@ -359,6 +414,7 @@ pub(super) async fn watch_flow(
             None => break,
         }
     }
+    let _sent = incoming.send(Incoming::Ended(flow));
 }
 
 async fn watch_sas(
@@ -378,6 +434,15 @@ async fn watch_sas(
             Some(next) => state = next,
             None => break,
         }
+    }
+}
+
+/// Converts the SDK's view of another user's identity.
+pub(super) fn identity_status(identity: Option<&UserIdentity>) -> IdentityStatus {
+    match identity {
+        None => IdentityStatus::Unknown,
+        Some(i) if i.is_verified() => IdentityStatus::Verified,
+        Some(_) => IdentityStatus::Unverified,
     }
 }
 
