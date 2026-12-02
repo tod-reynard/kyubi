@@ -1158,23 +1158,30 @@ reached only from the action above.
 Route 2. Within one profile ([D37][dr]), when an account's timeline
 holds an event it cannot decrypt, kyubi asks the profile's other
 accounts to decrypt it, each in its own client, and shows the result in
-the requesting account's timeline. No key is copied, no store is
-written, and nothing is sent. Every decision named here is a function of
-the verified **key-pool policy** in `kyubi-core`
-([verification.md, 3](verification.md#3-key-pool-policy)); the shell
-gathers facts, calls it and carries out its answer ([D15][dr]).
+the requesting account's timeline. No key is copied, nothing pooled is
+written to the requesting account's store, and nothing is sent. Every
+decision named here is a function of the verified **key-pool policy** in
+`kyubi-core` ([verification.md, 3](verification.md#3-key-pool-policy));
+the shell gathers facts, calls it and carries out its answer
+([D15][dr]).
 
 #### Which accounts are asked
 
 The requesting account R holds an undecryptable row in room X, with the
-event's session ID and claimed sender
-(`UnableToDecryptReason::MissingMegolmSession` and its kin). The
-**candidates** are exactly the other accounts of R's profile that are
-signed in and unlocked, never R itself, and none at all when R's profile
-resolves `key_pool.enabled` to `false`. They are tried in a fixed order:
-the registry's `order`, then the `acct-id`. Paused (`enabled: false`),
-locked and signed-out accounts have no running client, so they are not
-candidates ([States](#states)).
+event's session ID and claimed sender. Only a row that R could not
+decrypt for want of a key is eligible: `UnableToDecryptReason`
+`MissingMegolmSession` or `UnknownMegolmMessageIndex` (matrix-sdk-common
+`deserialized_responses.rs` L1202, L1210 *[source]*). A row R refused
+itself, above all `SenderIdentityNotTrusted`, is never pooled, so
+another account's laxer view of the sender cannot override R's refusal;
+nor are malformed events or other decryption failures. Eligibility is
+the key-pool policy's answer (proposed). The **candidates** are exactly
+the other accounts of R's profile that are signed in and unlocked, never
+R itself, and none at all when R's profile resolves `key_pool.enabled`
+to `false`. They are tried in a fixed order: the registry's `order`,
+then the `acct-id`. Paused (`enabled: false`), locked and signed-out
+accounts have no running client, so they are not candidates
+([States](#states)).
 
 The pool coordinator in `kyubi-matrix` (proposed:
 `kyubi_matrix::key_pool`) asks the candidates one at a time, through
@@ -1239,8 +1246,9 @@ for sender trust (`SenderIdentityNotTrusted`) queues no request.
   the conversion the timeline uses, with `strict` from R's
   `encryption.strict_shields`. The verification state is C's view of the
   sender: whether C has verified the sender's identity, not whether R
-  has. The details view says so, and names the decrypting account and
-  the session ID.
+  has. The two views can differ, for example when C once verified the
+  sender and R never did. The details view says so, and names the
+  decrypting account and the session ID.
 - **Held in memory only.** The plaintext lives in R's actor for the
   running session and is never written to R's stores, caches or logs.
   R's event cache keeps the encrypted event. Reopening the timeline
@@ -1276,11 +1284,13 @@ the safety order `cross-signed` ⊑ `cross-signed-or-legacy` ⊑
 R's), or the verification state C reports meets R's requirement without
 the legacy exception: `Verified` meets every requirement,
 `UnverifiedIdentity` meets `cross-signed` and `cross-signed-or-legacy`,
-and every other state meets only `any-device`. Otherwise the row stays
-undecryptable and says that account ‹label› could decrypt it but this
-account's trust setting hides it. The rule is conservative: R may hide a
-legacy session that R's own client would have accepted. Whether it
-behaves this way against a server is
+and every other state meets only `any-device`. The check is on the state
+C reports, which is C's view of the sender; R's own view may differ, and
+kyubi does not recompute it. Otherwise the row stays undecryptable and
+says that account ‹label› could decrypt it but this account's trust
+setting hides it. The rule is conservative: R may hide a legacy session
+that R's own client would have accepted. Whether it behaves this way
+against a server is
 [Q10](open-questions.md#settled-by-a-test-or-prototype), measured in
 M5's pool scenario.
 
@@ -1321,8 +1331,8 @@ two accounts. It offers to continue, or to re-open the event in the
 decrypting account's context, where the action needs no confirmation
 ([Choosing send-as](#choosing-send-as)). Both choices are named actions
 ([D25][dr]). Forwarding a pooled message from R's context is also an
-action on its content and asks the same confirmation (proposed; the
-owner's list names reply, quote and react).
+action on its content and asks the same confirmation (proposed beyond
+D46; the owner's list names reply, quote and react).
 
 A read receipt never asks: an account sends receipts for messages it
 cannot read anyway, and receipts follow the focus rules

@@ -82,7 +82,7 @@ are listed there. Every attempt, successful or not, is recorded in
 |---|---|---|---|---|
 | 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-42 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
-| 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-28 (KS-0 to KS-16 superseded by D46) | Only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement would have accepted it; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does; no pooled attempt fetches from a key backup ([D46](architecture.md#decision-records)) |
+| 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-29 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does; under the proposed download mapping no pooled attempt fetches from a key backup ([D46](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-11 | Accepted exactly when the spec grammar holds; round-trip |
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-8 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)) |
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
@@ -338,7 +338,7 @@ existing one:
 | Regions, links, previews, collapsed groups, what each group draws, where an opened panel lands, the closed-panel list, the jump list, layout undo and the layout loaders | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-13 to LT-37 | [D17](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-layout-tree) |
 | The directional focus target, its edge step into an adjacent region, and reading order | folded into the layout tree, LT-8 and LT-21 | [ui-and-keyboard.md](ui-and-keyboard.md#directional-focus) |
 | The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes` | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-21 | [configuration.md](configuration.md#properties-verificationmd-proves) |
-| Which accounts the key pool asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-28 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
+| Which rows the key pool takes, which accounts it asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-29 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
 | Whether a feature module's gate is open for a context | [8. Gate evaluation](#8-gate-evaluation) | [features-and-mscs.md](features-and-mscs.md#the-gate) |
 | Which account may send a receipt or typing notice | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
 | The send-as check and its send permit | [9. Sending-account checks](#9-sending-account-checks) | [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account) |
@@ -2254,7 +2254,7 @@ stores: the `decide`, `admit`, `still_holds` and `post_check` functions
 over a `KeySharePermit`. D46 superseded that route on 2026-12-02. None
 of them was verified, their numbers are not reused, and their text is in
 this file's history before the commit that recorded D46. The key-pool
-properties start at KS-17.
+properties are KS-17 to KS-29.
 
 **Exec data structure.** *Unchecked sketch*; module
 `kyubi_core::key_pool` (proposed):
@@ -2304,7 +2304,11 @@ pub fn download_plan(setting: BackupDownload) -> (p: DownloadPlan)
 pub fn backup_fetch_allowed(p: &DownloadPlan, cause: FetchCause) -> (r: bool)
     ensures r == (cause is OwnRow && p.own_row_fetch);
 
-pub struct PendingRow { requester: AcctId, room: RoomId, session: SessionId }
+pub enum UtdReason { MissingSession, UnknownIndex, SenderNotTrusted, Other }   // from UnableToDecryptReason
+pub fn pool_eligible(reason: UtdReason) -> (r: bool)
+    ensures r == (reason is MissingSession || reason is UnknownIndex);
+
+pub struct PendingRow { requester: AcctId, room: RoomId, session: SessionId }   // eligible rows only
 pub fn retry_targets(f: &ProfileFacts, received_by: &AcctId,
                      keys: &[(RoomId, SessionId)], pending: &[PendingRow]) -> (r: Vec<usize>)
     ensures forall|i| r@.contains(i) <==> (0 <= i < pending.len()
@@ -2362,20 +2366,26 @@ re-read on every matrix-sdk bump, not a proof about it.
   every legacy flag, if `sdk_accepts(decrypter, level, legacy)` and
   `show_pooled(requester, decrypter, level)` hold, then
   `sdk_accepts(requester, level, legacy)` holds: a pooled result is
-  shown only if the requesting account's own requirement would have
-  accepted it. With `requester` `CrossSigned`, a result is shown only
-  when `decrypter` is `CrossSigned` or the level is `Verified` or
+  shown only if the requesting account's own requirement accepts the
+  state the decrypting account reports. That state is the decrypting
+  account's view of the sender, which may differ from the requester's
+  (see "Not proved"). With `requester` `CrossSigned`, a result is shown
+  only when `decrypter` is `CrossSigned` or the level is `Verified` or
   `UnverifiedIdentity`.
 - KS-23. Trust is monotone. Tightening the requester's requirement, or
   loosening the decrypter's, never turns a hidden result into a shown
   one.
 - KS-24. Confirmation. `needs_confirmation(a, row)` is true exactly when
-  `row` is `Pooled` and `a` is a reply, quote, reaction or forward. A
-  read receipt never needs it, and no action on an `Own` row does.
-- KS-25. Backup download. `download_plan` always asks for the one-time
-  download. `backup_fetch_allowed` is false for every `PooledAttempt`
-  whatever the setting, and true for an `OwnRow` exactly when the
-  setting is `once-and-per-message`
+  `row` is `Pooled` and `a` is a reply, quote, reaction or forward
+  (forward is proposed beyond D46's list). A read receipt never needs
+  it, and no action on an `Own` row does.
+- KS-25. Backup download, under the proposed mapping of
+  `once-and-per-message` (`OneShot` plus kyubi's own per-row fetch; the
+  alternative, `AfterDecryptionFailure`, would let a pooled attempt
+  fetch and is open for the owner's review). `download_plan` always asks
+  for the one-time download. `backup_fetch_allowed` is false for every
+  `PooledAttempt` whatever the setting, and true for an `OwnRow` exactly
+  when the setting is `once-and-per-message`
   ([accounts-and-crypto.md](accounts-and-crypto.md#backups-and-their-download)).
 - KS-26. Token integrity. Every `KeyPoolPermit` satisfies its type
   invariant: requester and decrypter differ and belong to one profile,
@@ -2387,6 +2397,10 @@ re-read on every matrix-sdk bump, not a proof about it.
   `received_by` as a candidate. It never returns a row of `received_by`
   itself or of an account in another profile.
 - KS-28. Totality. No function panics or overflows.
+- KS-29. Eligibility. `pool_eligible(reason)` is true exactly for a
+  missing session or an unknown message index. A row the requester
+  refused for sender trust, or any other failure, is never pooled, so no
+  candidate's laxer view overrides the requester's refusal.
 
 **Not proved.** That the facts are true: profile membership comes from
 the registry, and signed-in and unlocked from the actor states. That the
@@ -2397,7 +2411,10 @@ that plaintext only in memory, honours `needs_confirmation` and
 `show_pooled`, and calls `download_room_key` only when
 `backup_fetch_allowed` says so; integration tests in `kyubi-matrix`
 check these. That `sdk_accepts` matches the SDK, and that the decrypting
-account's reported verification state is its true view. The decryption
+account's reported verification state is its true view. That the
+decrypting account's view of the sender matches the requester's: it may
+not (one verified the sender's identity, the other did not), and KS-22
+speaks only of the state the decrypting account reports. The decryption
 itself, and the key request matrix-sdk can still queue when a candidate
 holds a session only from a later index
 ([Q121](open-questions.md#for-the-user)). How pooled results behave
@@ -4573,7 +4590,7 @@ flowchart LR
     eg["2. Network decisions<br/>EG, LA, NP, RS"]
     sr["3. Settings resolver<br/>SR-0 to SR-21"]
     id["4. Identifier parsers<br/>ID-1 to ID-11"]
-    ks["5. Key-pool policy<br/>KS-17 to KS-28"]
+    ks["5. Key-pool policy<br/>KS-17 to KS-29"]
     dn["6. Device names<br/>DN-1 to DN-8"]
     lr["7. Log redactor<br/>LR-1 to LR-7"]
     sx["8. kyubi-socks<br/>SX-1 to SX-11"]
@@ -4670,7 +4687,7 @@ island lands.
 |---|---|---|
 | Settings resolver | `kyubi-settings` | Random layer stacks against a naive reference resolver written from configuration.md's prose; the worked examples in configuration.md as fixed cases; "a room-scope change never alters an account-only setting" as an executable check |
 | Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers |
-| Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, and that a pooled attempt makes no backup request under either `encryption.backup_download` value |
+| Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, that a row refused for sender trust is never pooled, and that a pooled attempt makes no backup request under `encryption.backup_download` `once`, nor under `once-and-per-message` with the proposed mapping |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples |
 | Device names | `kyubi-matrix` | Every output over many index pairs is in the reviewed word lists; typed names built from a seeded MXID, host name and user name in mixed case are flagged |
 | Log redactor | `kyubi` (the binary's log setup) | A corpus of realistic log values with seeded identifiers and tokens; a recording sink showing that every value of every JSON Lines record (fields, span fields, message) passed through the redactor and every name came out unchanged; nothing seeded survives in any value; placeholders stay readable; no event or field name in the registry matches component 4's grammars |
@@ -4905,7 +4922,7 @@ The questions this design depends on, all held in
   two accounts joined; RL-2), [Q19](open-questions.md#for-the-user)
   (calls on proxy accounts; EG-6),
   [Q121](open-questions.md#for-the-user) (the key request a pooled
-  decryption can still queue; KS-17 to KS-28's "Not proved"),
+  decryption can still queue; KS-17 to KS-29's "Not proved"),
   [Q31](open-questions.md#for-the-user) (the space order behind SR-6),
   [Q68](open-questions.md#for-the-user) (the `m.tz` write gate).
 - Answered by the user: [Q67](open-questions.md#for-the-user) (how far
