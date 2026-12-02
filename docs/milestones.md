@@ -359,7 +359,7 @@ blocks progress, after reporting it, or after 100 turns.
   through Tor Browser);
 - Q76 (revocation checks outside the proxy);
 - Q79 (rustls extension order) and Q90 (auditpol and firewall changes on
-  CI runners).
+  CI runners; answered 2026-12-02 by a runner probe).
 
 **Needs answered first:**
 

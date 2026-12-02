@@ -1024,7 +1024,20 @@ document in brackets at the end of an entry is the one that raised it.
   `SKIPPED tier=leak-os reason=not-elevated`. The OS-level tier is not
   built: with rights it prints `reason=not-built-yet`. Settling this
   needs a Windows runner or the user's go-ahead to change the audit
-  policy on this machine.
+  policy on this machine. *Answered by a test, 2026-12-02:* yes to both
+  changes, and 5156 records loopback; a firewall block rule does not
+  filter loopback. The hand-started workflow `probe-q90`
+  (`.github/scripts/probe-q90.ps1`) ran on `windows-2025` (run
+  46937625224): the job is elevated; `auditpol /set` for Filtering
+  Platform Connection exits 0 and reads back as Success and Failure; one
+  loopback TCP connection produced two 5156 events naming its port (the
+  connect and the accept, filter origin "AppContainer Loopback", with
+  both addresses 127.0.0.1 and the process's image path); an outbound
+  block rule for one loopback port was added and removed, but the
+  connection to that port still succeeded and no 5157 event appeared. So
+  the OS-level tier can audit every connection, loopback included,
+  through 5156, and its block rule works only on non-loopback addresses,
+  as testing-and-automation.md already plans.
 - **Q91.** Can matrix-sdk 0.20 register through the registration-token
   UIAA stage against tuwunel v2.1.0 and continuwuity v26.9.4 without
   custom code? [testing-and-automation.md]
