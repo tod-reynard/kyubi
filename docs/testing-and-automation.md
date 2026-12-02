@@ -266,9 +266,23 @@ sites; this section lists what it catches for testing purposes.
   and `tests/it/main.rs` includes each as a module with
   `#[path = "../<file>.rs"]`, so their golden files and the paths
   documents cite do not move. A file's tests are selected by module:
-  `cargo nextest run -p kyubi-e2e -E 'test(/^leak::/)'`. On 2026-12-02
-  this took the root workspace from 46 test binaries to 24 and `tor/`
-  from 4 to 3, with the same 179 and 20 tests.
+  `cargo nextest run --workspace -E 'package(kyubi-e2e) & test(/^leak::/)'`.
+  On 2026-12-02 this took the root workspace from 46 test binaries to 24
+  and `tor/` from 4 to 3, with the same 179 and 20 tests.
+- **Packages by filter, not by `-p`.** Cargo resolves features over the
+  packages a command selects, so `-p kyubi-e2e` builds its own copy of
+  every dependency whose features differ from the `--workspace` build
+  `just test` makes. The e2e and leak scripts therefore run nextest with
+  `--workspace` and a `package(...)` filter, and their plain builds (the
+  seed binary, the automation build, `kyubi-ctl`) use
+  `cargo build --workspace --bin <name>`. Measured on 2026-12-02 from
+  cargo's own unit lists: the `-p` forms added 190 to 211 units each
+  beyond the workspace test build, and the change took the units these
+  commands use from 1,423 (10.0 GB) to 981, 4.7 GB fewer. A test build
+  and a plain build still differ by about 47 units, because `cargo test`
+  enables the dev-dependencies' features. Release builds stay `-p kyubi`
+  ([Gating](#gating-dev-builds-only)), which is the point of their own
+  feature set.
 - **Shared helpers** behind a `testing` feature
   (`#[cfg(any(test, feature = "testing"))] pub mod test_utils;`),
   matrix-sdk's own pattern, or a `publish = false` dev-only crate. The
@@ -1308,11 +1322,12 @@ defaults to `--server tuwunel` and maps `mock` to T0, `real` to T1a,
 include T1b, it first runs `just automation-build`, because T1b drives
 that binary and `CARGO_BIN_EXE_*` exists only for binaries of the
 package under test. It starts the stack, seeds it, runs
-`cargo nextest run -p kyubi-e2e` with JUnit output and the built `kyubi`
-binary's path (`<target>/kyubi-ctl/bin/dev/kyubi`) in `KYUBI_E2E_BIN`,
-copies the server logs to `target/e2e/artifacts/`, and tears the stack
-down unless `--keep` is given. `just e2e-up` and `just e2e-down` start
-and stop the stack alone, for live automation sessions.
+`cargo nextest run --workspace -E 'package(kyubi-e2e)'` with JUnit
+output and the built `kyubi` binary's path
+(`<target>/kyubi-ctl/bin/dev/kyubi`) in `KYUBI_E2E_BIN`, copies the
+server logs to `target/e2e/artifacts/`, and tears the stack down unless
+`--keep` is given. `just e2e-up` and `just e2e-down` start and stop the
+stack alone, for live automation sessions.
 
 *Built, 2026-11-30 (M2), in part.* `just e2e` runs `e2e/harness/e2e.sh`:
 
@@ -1327,14 +1342,15 @@ and stop the stack alone, for live automation sessions.
   tier selected by name that does not exist is reported as
   `FAILED tier=<tier> reason=not-implemented` and makes the run exit
   non-zero. `--server` accepts only `tuwunel`.
-- **Mock (T0).** `cargo nextest run -p kyubi-e2e -p kyubi-e2e-peer`,
-  without the `leak` test binary, which has its own tier. Since M4
-  (2026-12-02) it includes `crates/kyubi-e2e/tests/supervisor.rs`: the
-  Tor supervisor with the fake helper exiting after ready, once onto a
-  new port (the old client's gate stays shut, the new one opens) and
-  five times (the supervisor gives up and reports an outdated helper).
-  For now these are the scripted-peer constructor's tests against
-  `MatrixMockServer`, in `crates/kyubi-e2e/tests/mock.rs`.
+- **Mock (T0).** `cargo nextest run --workspace` filtered to `kyubi-e2e`
+  and `kyubi-e2e-peer`, without the `leak` test binary, which has its
+  own tier. Since M4 (2026-12-02) it includes
+  `crates/kyubi-e2e/tests/supervisor.rs`: the Tor supervisor with the
+  fake helper exiting after ready, once onto a new port (the old
+  client's gate stays shut, the new one opens) and five times (the
+  supervisor gives up and reports an outdated helper). For now these are
+  the scripted-peer constructor's tests against `MatrixMockServer`, in
+  `crates/kyubi-e2e/tests/mock.rs`.
 - **Real (T1a).** The tests are in `crates/kyubi-e2e/tests/real.rs`, and
   every one carries `#[ignore]`. `just test` therefore lists them as
   skipped. The recipe runs them with `--run-ignored only` and the

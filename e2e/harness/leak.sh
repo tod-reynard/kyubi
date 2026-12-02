@@ -39,7 +39,7 @@ rm -f "$report"
 
 cd "$ROOT" || exit 1
 if KYUBI_LEAK_REPORT="$report" cargo nextest run --locked --no-fail-fast \
-    -p kyubi-e2e --test it -E 'test(/^leak::/)' > "$log" 2>&1; then
+    --workspace -E 'package(kyubi-e2e) & binary(it) & test(/^leak::/)' > "$log" 2>&1; then
     status=0
 else
     status=1

@@ -12,8 +12,9 @@
 # `kyubi-ctl launch --profile <profile>` takes it. The copy is what keeps a
 # later plain `cargo build`, which writes <target>/debug/kyubi without the
 # feature, from replacing the binary launch starts. Building under `dev`
-# shares every dependency with the other dev builds; a dedicated profile
-# used to build them all a second time.
+# with `--workspace` shares every dependency with `cargo build --workspace`:
+# a dedicated profile used to build them all a second time, and `-p` gives
+# them a feature set, and so a build, of their own.
 set -eu
 
 profile=${1:-dev}
@@ -30,11 +31,11 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 TARGET=${CARGO_TARGET_DIR:-$ROOT/target}
 cd "$ROOT"
 
-cargo build -p kyubi --features automation --profile "$profile" --locked
+cargo build --workspace --bin kyubi --features kyubi/automation --profile "$profile" --locked
 exe=""
 if [ -f "$TARGET/$dir/kyubi.exe" ]; then
     exe=.exe
 fi
 mkdir -p "$TARGET/kyubi-ctl/bin/$profile"
 cp "$TARGET/$dir/kyubi$exe" "$TARGET/kyubi-ctl/bin/$profile/kyubi$exe"
-cargo build -p kyubi-ctl --locked
+cargo build --workspace --bin kyubi-ctl --locked

@@ -105,7 +105,7 @@ random_hex() {
 }
 
 build_seed() {
-    cargo build -p kyubi-e2e --bin kyubi-e2e-seed --locked
+    cargo build --workspace --bin kyubi-e2e-seed --locked
 }
 
 # Waits until the homeserver answers from this side of the WSL boundary.
@@ -276,8 +276,8 @@ tier_real() {
         record real skipped reason no-homeserver-runtime
         return 0
     fi
-    with_server real -p kyubi-e2e --run-ignored only \
-        -E 'not test(/^gui::/) & not test(/^tor::/) & not test(real_keyring_q37)'
+    with_server real --workspace --run-ignored only \
+        -E 'package(kyubi-e2e) & not test(/^gui::/) & not test(/^tor::/) & not test(real_keyring_q37)'
 }
 
 # T1b: the automation build in a live window, driven by kyubi-ctl. It
@@ -301,7 +301,7 @@ tier_gui() {
     case "$RUNTIME_KIND" in wsl) exe=.exe ;; esac
     mkdir -p "$TARGET/e2e/artifacts"
     KYUBI_E2E_CTL="$TARGET/debug/kyubi-ctl$exe" KYUBI_E2E_ARTIFACTS="$TARGET/e2e/artifacts" \
-        with_server gui -p kyubi-e2e --run-ignored only -E 'test(/^gui::/)'
+        with_server gui --workspace --run-ignored only -E 'package(kyubi-e2e) & test(/^gui::/)'
     # Each run's instance is new, so `kyubi-ctl launch` left a shadow copy
     # of the binary (about 130 MB) named after it; the app has exited.
     rm -f "$TARGET/kyubi-ctl/run/kyubi-default-gui-$run_id$exe" || true
@@ -364,7 +364,7 @@ with_tor() {
             fi
             KYUBI_E2E_FIXTURE=$fixture KYUBI_E2E_TOR_HELPER=$(host_path "$HELPER") \
                 KYUBI_E2E_ONION="http://$onion" KYUBI_E2E_ARTIFACTS=$(host_path "$TARGET/e2e/artifacts") \
-                run_nextest "$tier" -p kyubi-e2e --run-ignored only "$@"
+                run_nextest "$tier" --workspace --run-ignored only "$@"
             unset KYUBI_E2E_TOR_NETWORK
         else
             cat "$TARGET/e2e/$tier-net.err" >&2
@@ -400,7 +400,7 @@ tier_tor() {
         record tor failed reason helper-build-failed
         return 0
     fi
-    with_tor tor private -E 'test(/^tor::/)'
+    with_tor tor private -E 'package(kyubi-e2e) & test(/^tor::/)'
 }
 
 # The live tier (D44): the plain helper bootstraps on the public Tor network
@@ -419,7 +419,7 @@ tier_tor_live() {
         record tor-live failed reason helper-build-failed
         return 0
     fi
-    with_tor tor-live live -E 'test(/^tor::/) & test(tor_account_logs_in_to_an_onion_homeserver)'
+    with_tor tor-live live -E 'package(kyubi-e2e) & test(/^tor::/) & test(tor_account_logs_in_to_an_onion_homeserver)'
 }
 
 cmd_run() {
@@ -453,7 +453,7 @@ cmd_run() {
         mock)
             # T0: kyubi-e2e's in-process tests (not the ignored T1a ones).
             # The leak harness has its own tier.
-            run_nextest mock -p kyubi-e2e -p kyubi-e2e-peer -E 'not test(/^leak::/)'
+            run_nextest mock --workspace -E '(package(kyubi-e2e) | package(kyubi-e2e-peer)) & not test(/^leak::/)'
             ;;
         real)
             if [ "$SERVER" != tuwunel ]; then
