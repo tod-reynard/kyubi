@@ -1614,10 +1614,30 @@ and the bundle is sent before the invite
 ([Q123](open-questions.md#waiting-on-upstream)).
 
 `just e2e` on 2026-12-02 printed `RAN tier=real tests=10`, the four
-tests above among the passes, with every other tier as before. Not
-built: the T0 level of these scenarios, the steps through named actions
-and the semantic snapshot (no encryption UI exists yet), key rotation,
-device names, and the key pool's scenario.
+tests above among the passes, with every other tier as before.
+
+The key pool's scenario is built (2026-12-02). In T1a,
+`key_pool_decrypts_for_another_account_of_the_profile` has A send before
+B is invited and checks that B's row is shown decrypted by A, that an
+unconfirmed reply or reaction to it is refused, and that it reverts at
+once with `key_pool.enabled` off and is shown again with it on;
+`key_pool_hides_what_the_requesters_trust_setting_refuses` measures Q10
+and checks that an account of another profile is never asked; and
+`key_pool_asks_again_when_another_account_receives_the_key` measures
+Q34. In T1b the GUI test asserts the badge, the confirmation and the
+reverted row in the semantic snapshot
+([A throwaway local homeserver](#a-throwaway-local-homeserver), GUI
+tier). A full `just e2e` on 2026-12-02 printed `RAN tier=real tests=14`,
+the three among the passes, `RAN tier=gui tests=1` with
+`two_accounts_send_read_and_pool_keys_in_their_own_panels`, and every
+other tier as before, and exited 0. The scenario's quote and the read
+receipt are not tested (the quote is the confirmation's same path; no
+receipts are sent yet), nor that a pooled attempt sends nothing from A,
+which needs a recorder in front of A's homeserver.
+
+Not built: the T0 level of these scenarios, the encryption steps through
+named actions and the semantic snapshot other than the key pool's (no
+verification UI exists yet), key rotation and device names.
 
 ### An agent as another Matrix user
 

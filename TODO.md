@@ -617,7 +617,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       and `key_pool_asks_again_when_another_account_receives_the_key`
       (Q34) in `crates/kyubi-e2e/tests/e2ee.rs`; T1b
       `two_accounts_send_read_and_pool_keys_in_their_own_panels` in
-      `gui.rs`, which asserts the badge in the snapshot. Left elsewhere:
+      `gui.rs`, which asserts the badge in the snapshot. A full
+      `just e2e` on 2026-12-02 exited 0 with `RAN tier=real tests=14`,
+      the three among them, and `RAN tier=gui tests=1`. Left elsewhere:
       the per-row backup fetch and the invite-without-history action in
       the UI (open items above), the core's share of the coordinator's
       remaining choices, and `encryption.receive_from` as a setting.
