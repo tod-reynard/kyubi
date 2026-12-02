@@ -292,6 +292,26 @@ document in brackets at the end of an entry is the one that raised it.
   but not always style as fully as JSONC and TOML. `yaml-edit` stays and
   `settings.new_file_format` keeps `yaml`. Recorded as D40, which
   supersedes D9's read-only fallback for YAML.
+- **Q119. Redirect hops the rule leaves followed.** EG-16 to EG-20
+  (2026-12-01) refuse an `https` to `http` hop off an onion host, a hop
+  to another host on an isolated slot, and an eleventh hop. They follow:
+  `http` on a `.onion` host to `http` on another host; a hop to a
+  `.onion` host by a `direct` or `proxy` client, which then fails at
+  resolution; and, under `tor-external`, a hop from `host` to `host.` on
+  an isolated slot, because hosts compare without trailing dots as NP-1
+  does. Should any of them be refused? The leak harness relies on an
+  `http` to `http` hop to another host being followed.
+  [privacy-and-security.md, verification.md]
+- **Q120. Gate delays after a helper restart.** Each Tor account's gate
+  waits `gate_open_delay` (TM-10, 2026-12-02), drawn independently per
+  account, in whole seconds, up to
+  `privacy.timing.startup_delay_max_secs` (proposed). At the default of
+  30 s, two accounts share a second about one time in 31. Should the
+  delay be in milliseconds, or come from one schedule for all Tor
+  accounts, so that TM-3's separation holds as for other multi-account
+  actions (TM-6)? And which accounts count for `helper_needed` (RS-9):
+  only running `tor` accounts, or paused and disabled ones too?
+  [privacy-and-security.md, verification.md]
 
 ## Settled by a test or prototype
 
