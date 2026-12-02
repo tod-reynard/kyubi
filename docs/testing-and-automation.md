@@ -1319,9 +1319,13 @@ and stop the stack alone, for live automation sessions.
   `FAILED tier=<tier> reason=not-implemented` and makes the run exit
   non-zero. `--server` accepts only `tuwunel`.
 - **Mock (T0).** `cargo nextest run -p kyubi-e2e -p kyubi-e2e-peer`,
-  without the `leak` test binary, which has its own tier. For now these
-  are the scripted-peer constructor's tests against `MatrixMockServer`,
-  in `crates/kyubi-e2e/tests/mock.rs`.
+  without the `leak` test binary, which has its own tier. Since M4
+  (2026-12-02) it includes `crates/kyubi-e2e/tests/supervisor.rs`: the
+  Tor supervisor with the fake helper exiting after ready, once onto a
+  new port (the old client's gate stays shut, the new one opens) and
+  five times (the supervisor gives up and reports an outdated helper).
+  For now these are the scripted-peer constructor's tests against
+  `MatrixMockServer`, in `crates/kyubi-e2e/tests/mock.rs`.
 - **Real (T1a).** The tests are in `crates/kyubi-e2e/tests/real.rs`, and
   every one carries `#[ignore]`. `just test` therefore lists them as
   skipped. The recipe runs them with `--run-ignored only` and the

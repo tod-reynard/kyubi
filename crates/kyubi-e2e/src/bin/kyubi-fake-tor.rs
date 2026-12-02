@@ -29,19 +29,37 @@ struct Args {
     /// arti's cache directory; unused.
     #[arg(long)]
     cache_dir: Option<std::path::PathBuf>,
-    /// The port hint; unused.
+    /// The port hint: the supervisor's last port, or 0 for the first
+    /// instance.
     #[arg(long)]
     port_hint: Option<u16>,
+    /// Exit with code 1 this many milliseconds after reporting ready, as
+    /// arti does when the consensus marks its version obsolete. For the
+    /// supervisor's restart tests.
+    #[arg(long)]
+    exit_after_ready_ms: Option<u64>,
+    /// Exit only as the first instance (port hint 0).
+    #[arg(long)]
+    exit_only_first: bool,
+    /// Report the port hint plus one when there is a hint, as a helper does
+    /// whose old port was taken.
+    #[arg(long)]
+    move_port: bool,
 }
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
-    let mut out = std::io::stdout().lock();
-    writeln!(
-        out,
-        r#"{{"type":"listening","port":{},"protocol":1}}"#,
+    let hint = args.port_hint.unwrap_or(0);
+    let port = if args.move_port && hint != 0 {
+        hint.wrapping_add(1)
+    } else {
         args.report_port
-    )?;
+    };
+    let exit_after = args
+        .exit_after_ready_ms
+        .filter(|_| !args.exit_only_first || hint == 0);
+    let mut out = std::io::stdout().lock();
+    writeln!(out, r#"{{"type":"listening","port":{port},"protocol":1}}"#)?;
     out.flush()?;
     // Read the supervisor's messages until stdin ends; once `configure`
     // arrives, report ready, as the real helper does after its bootstrap.
@@ -55,7 +73,26 @@ fn main() -> anyhow::Result<()> {
             )?;
             out.flush()?;
             ready = true;
+            if let Some(ms) = exit_after {
+                exit_later(ms);
+            }
         }
     }
     Ok(())
+}
+
+/// Exits the process with code 1 after `ms` milliseconds, from a thread,
+/// while the main thread keeps reading stdin.
+fn exit_later(ms: u64) {
+    std::thread::spawn(move || {
+        // A timed wait on a channel nobody sends on: the delay, without a
+        // blocking sleep.
+        let (_keep, wait) = std::sync::mpsc::channel::<()>();
+        let _timed_out = wait.recv_timeout(std::time::Duration::from_millis(ms));
+        #[expect(
+            clippy::exit,
+            reason = "the fake helper exits abruptly, as arti's exit(1) does"
+        )]
+        std::process::exit(1);
+    });
 }

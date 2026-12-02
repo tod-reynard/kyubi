@@ -374,9 +374,11 @@ before the account exists are the egress decision's onboarding stage
      warning, that request sets it instead with
      `client.rename_device(device_id, name)`. For a Tor account the
      browser step leaves Tor: kyubi offers the QR login below, or shows
-     the URL to copy into Tor Browser
-     ([privacy-and-security.md](privacy-and-security.md#login-without-leaving-tor),
-     [Q36](open-questions.md#settled-by-a-test-or-prototype)).
+     the URL to copy into Tor Browser. Tor Browser cannot deliver the
+     loopback redirect to kyubi, so the user pastes the final URL back
+     ([privacy-and-security.md](privacy-and-security.md#login-without-leaving-tor);
+     [Q36](open-questions.md#settled-by-a-test-or-prototype), answered
+     from source on 2026-12-01).
    - **QR login** (MSC4108; OAuth servers only):
      `client.oauth().login_with_qr_code(Some(&registration_data)).generate()`
      shows a QR code that an already signed-in device scans.
@@ -1833,13 +1835,15 @@ document:
     names under OAuth, and whether a name the authorization server
     derived can be cleared.
   - [Q14](open-questions.md#settled-by-a-test-or-prototype): onion
-    homeservers.
+    homeservers (partly answered 2026-12-02: login works; `.well-known`
+    discovery open).
   - [Q33](open-questions.md#settled-by-a-test-or-prototype): memory and
     connections per account.
   - [Q34](open-questions.md#settled-by-a-test-or-prototype):
     re-decryption after a key import.
   - [Q36](open-questions.md#settled-by-a-test-or-prototype): OAuth
-    through Tor Browser.
+    through Tor Browser (answered from source 2026-12-01: paste the
+    redirect URL back).
   - [Q37](open-questions.md#settled-by-a-test-or-prototype): sessions in
     Windows Credential Manager.
   - [Q71](open-questions.md#settled-by-a-test-or-prototype): restoring

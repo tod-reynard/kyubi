@@ -240,7 +240,7 @@ impl Supervisor {
         let id = random_u64()?;
         let account_slot = random_u64()?;
         let throwaway_slot = random_u64()?;
-        let (gate_tx, gate_rx) = watch::channel(false);
+        let (gate_tx, gate_rx) = watch::channel(None);
         let _sent = self.tx.send(Msg::Lease {
             id,
             slots: Arc::clone(&slots),
@@ -252,7 +252,7 @@ impl Supervisor {
             id,
             slots,
             throwaway_slot: Mutex::new(Some(throwaway_slot)),
-            gate: ConnectGate::new(gate_rx),
+            gate: gate_rx,
             status: self.status.clone(),
             tx: self.tx.clone(),
         })
@@ -270,7 +270,8 @@ pub struct TorLease {
     id: u64,
     slots: Arc<SocksSlots>,
     throwaway_slot: Mutex<Option<u64>>,
-    gate: ConnectGate,
+    /// The account's gate: the port it is open on, or `None` while closed.
+    gate: watch::Receiver<Option<u16>>,
     status: watch::Receiver<TorStatus>,
     tx: mpsc::UnboundedSender<Msg>,
 }
@@ -288,20 +289,21 @@ impl TorLease {
         &self.slots
     }
 
-    /// The helper's endpoint and the account's gate, if the gate is open
-    /// now.
+    /// The helper's endpoint and a gate for a client built for it, if the
+    /// account's gate is open now. The gate is tied to that port: if the
+    /// helper later moves to another port, the client stays shut and must
+    /// be rebuilt from a new `access`.
     #[must_use]
     pub fn access(&self) -> Option<HelperAccess> {
-        match *self.status.borrow() {
-            TorStatus::Ready { port } if self.gate.is_open() => Some(HelperAccess {
-                endpoint: SocksEndpoint::helper(port),
-                gate: self.gate.clone(),
-            }),
-            _ => None,
-        }
+        let port = (*self.gate.borrow())?;
+        Some(HelperAccess {
+            endpoint: SocksEndpoint::helper(port),
+            gate: ConnectGate::new(self.gate.clone(), port),
+        })
     }
 
-    /// Waits until the helper is ready and this account's gate is open.
+    /// Waits until the account's gate is open, and returns the helper's
+    /// endpoint and a gate for a client built for it.
     ///
     /// # Errors
     ///
@@ -318,15 +320,7 @@ impl TorLease {
             }
             tokio::select! {
                 changed = status.changed() => changed.map_err(|_gone| TorUnavailable::Stopped)?,
-                opened = gate.opened() => opened.map_err(|_gone| TorUnavailable::Stopped)?,
-            }
-            // A gate that just opened and a status that has not caught up
-            // yet: wait for the status.
-            if gate.is_open() && self.access().is_none() {
-                status
-                    .changed()
-                    .await
-                    .map_err(|_gone| TorUnavailable::Stopped)?;
+                changed = gate.changed() => changed.map_err(|_gone| TorUnavailable::Stopped)?,
             }
         }
     }
@@ -362,7 +356,7 @@ enum Msg {
         slots: Arc<SocksSlots>,
         account_slot: u64,
         throwaway_slot: u64,
-        gate: watch::Sender<bool>,
+        gate: watch::Sender<Option<u16>>,
     },
     RemoveSlot {
         lease: u64,
@@ -379,7 +373,7 @@ struct Held {
     slots: Arc<SocksSlots>,
     account_slot: u64,
     throwaway_slot: Option<u64>,
-    gate: watch::Sender<bool>,
+    gate: watch::Sender<Option<u16>>,
 }
 
 /// A line the helper wrote to stdout (protocol version 1).
@@ -489,8 +483,10 @@ impl Actor {
                     self.spawn_at = Some(Instant::now() + Duration::from_secs(after_secs.into()));
                 }
                 Command::Resend => self.resend().await,
-                // The port is published with the status; clients built for
-                // the old one fail closed until they are rebuilt.
+                // Gates reopen on the new port only, so a client built for
+                // the old one stays shut (`ConnectGate`) until it is rebuilt
+                // from a new `TorLease::access`; nothing rebuilds running
+                // clients yet (TODO.md).
                 Command::RebuildClients => {}
                 Command::OpenGates => self.schedule_opens(),
                 Command::GiveUp { maybe_outdated } => {
@@ -525,7 +521,7 @@ impl Actor {
     fn close_gates(&mut self) {
         self.pending_opens.clear();
         for held in self.leases.values() {
-            held.gate.send_replace(false);
+            held.gate.send_replace(None);
         }
         tracing::info!(name: log_events::TOR_GATES, open = false);
     }
@@ -541,12 +537,18 @@ impl Actor {
     fn open_due(&mut self) {
         let now = Instant::now();
         let mut opened = false;
+        // Gates open only while the core says they are open, and on the
+        // port the core holds.
+        let Some(port) = self.core.port().filter(|_| self.core.gates_open()) else {
+            self.pending_opens.clear();
+            return;
+        };
         self.pending_opens.retain(|(at, id)| {
             if *at > now {
                 return true;
             }
             if let Some(held) = self.leases.get(id) {
-                held.gate.send_replace(true);
+                held.gate.send_replace(Some(port));
                 opened = true;
             }
             false
