@@ -16,6 +16,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use kyubi_core::key_pool::{PoolResult, RowStanding, row_standing};
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::spaces::SpaceRoom;
@@ -163,6 +164,16 @@ pub enum PoolMark {
     },
 }
 
+impl PoolMark {
+    /// The core's form of what the pool holds.
+    pub(crate) fn result(&self) -> PoolResult {
+        match self {
+            Self::Shown { .. } => PoolResult::Shown,
+            Self::Hidden { .. } => PoolResult::Hidden,
+        }
+    }
+}
+
 impl std::fmt::Debug for RoomEntry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RoomEntry")
@@ -270,8 +281,10 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
     }
 }
 
-/// Converts an item of `room`'s timeline, with its mark from the key pool if
-/// it has one.
+/// Converts an item of `room`'s timeline, with what the key pool holds for
+/// it, if anything. What the row shows follows the core's `row_standing`
+/// (KS-33), from whether the item is undecryptable now and what the pool
+/// holds: the account's own decryption wins.
 pub fn row(
     keys: &Keys,
     room: RoomKey,
@@ -304,27 +317,32 @@ pub fn row(
         Some(_) => SendState::Failed,
     };
     let undecryptable = event.content().is_unable_to_decrypt();
-    let (content, pool) = match (event.content().as_message(), mark) {
-        (Some(message), _) => (
-            RowContent::Message {
-                body: message.body().to_owned(),
-            },
+    let result = mark.as_ref().map_or(PoolResult::Nothing, PoolMark::result);
+    let (content, pool) = match (row_standing(undecryptable, result), mark) {
+        (RowStanding::Own, _) => (
+            event
+                .content()
+                .as_message()
+                .map_or(RowContent::Other, |message| RowContent::Message {
+                    body: message.body().to_owned(),
+                }),
             None,
         ),
-        // Only a row the account could not decrypt itself shows the pool's
-        // result: once its own key arrives, its own decryption wins.
-        (None, Some(PoolMark::Shown { by, room, content })) if undecryptable => (
+        (RowStanding::Pooled, Some(PoolMark::Shown { by, room, content })) => (
             match content {
                 PooledContent::Message(body) => RowContent::Message { body },
                 PooledContent::Other => RowContent::Other,
             },
             Some(RowPool::Shown { by, room }),
         ),
-        (None, Some(PoolMark::Hidden { by })) if undecryptable => {
+        (RowStanding::Hidden, Some(PoolMark::Hidden { by })) => {
             (RowContent::Undecryptable, Some(RowPool::Hidden { by }))
         }
-        (None, _) if undecryptable => (RowContent::Undecryptable, None),
-        (None, _) => (RowContent::Other, None),
+        // `Waiting`. The standing was read from this mark, so `Pooled` and
+        // `Hidden` always carry theirs.
+        (RowStanding::Waiting | RowStanding::Pooled | RowStanding::Hidden, _) => {
+            (RowContent::Undecryptable, None)
+        }
     };
     TimelineRow {
         key,

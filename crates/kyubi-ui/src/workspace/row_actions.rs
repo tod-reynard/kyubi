@@ -7,12 +7,15 @@
 //! [accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#acting-on-a-pooled-message)).
 //!
 //! Whether an action asks first is the core's `needs_confirmation`, asked
-//! before anything else, with `Pooled` exactly when the row is shown from
-//! the pool (KS-24). The account's actor asks the core again and refuses an
-//! unconfirmed reply or reaction that needs it.
+//! before anything else (KS-24), with the row's provenance from the core's
+//! `row_provenance` (KS-33). The account's actor asks the core again and
+//! refuses an unconfirmed reply or reaction that needs it. Which rows the
+//! selection rests on is the core's `selectable` (KS-35).
 
 use gpui::{Context, Window};
-use kyubi_core::key_pool::{Provenance, RowAction, needs_confirmation};
+use kyubi_core::key_pool::{
+    PoolResult, RowAction, RowKind, needs_confirmation, row_provenance, selectable,
+};
 use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelRole};
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::Command;
@@ -71,16 +74,21 @@ pub(super) struct Pending {
     pub(super) by_room: RoomKey,
 }
 
-/// The rows a timeline panel draws and selects, oldest first: messages,
-/// and the events it could not decrypt.
+/// The core's form of what a row shows.
+fn row_kind(content: &RowContent) -> RowKind {
+    match content {
+        RowContent::Message { .. } => RowKind::Message,
+        RowContent::Undecryptable => RowKind::Undecryptable,
+        RowContent::Other => RowKind::Other,
+        RowContent::Virtual => RowKind::Virtual,
+    }
+}
+
+/// The rows a timeline panel draws and selects, oldest first: those the
+/// core's `selectable` takes (KS-35).
 pub(super) fn listed(rows: &eyeball_im::Vector<TimelineRow>) -> Vec<&TimelineRow> {
     rows.iter()
-        .filter(|r| {
-            matches!(
-                r.content,
-                RowContent::Message { .. } | RowContent::Undecryptable
-            )
-        })
+        .filter(|r| selectable(row_kind(&r.content)))
         .collect()
 }
 
@@ -135,10 +143,19 @@ impl Workspace {
             cx.notify();
             return;
         };
-        let (provenance, by) = match row.pool {
-            Some(RowPool::Shown { by, room }) => (Provenance::Pooled, Some((by, room))),
-            Some(RowPool::Hidden { .. }) | None => (Provenance::Own, None),
+        // What the row carries, as the core's facts: a mark from the pool
+        // means the account's own client still holds the row as
+        // undecryptable.
+        let (own_undecryptable, result, by) = match row.pool {
+            Some(RowPool::Shown { by, room }) => (true, PoolResult::Shown, Some((by, room))),
+            Some(RowPool::Hidden { .. }) => (true, PoolResult::Hidden, None),
+            None => (
+                row.content == RowContent::Undecryptable,
+                PoolResult::Nothing,
+                None,
+            ),
         };
+        let provenance = row_provenance(own_undecryptable, result);
         if needs_confirmation(act.core(), provenance) {
             if let Some((by, by_room)) = by {
                 self.timeline_ui.entry(panel).or_default().confirm = Some(Pending {
