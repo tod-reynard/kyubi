@@ -147,7 +147,9 @@ pub enum Command {
         /// Whom to invite.
         user: Invitee,
         /// Answered when sent, or with [`CryptoError::InviteFailed`], or
-        /// with [`CryptoError::OutOfInviteKeys`] when nothing was sent.
+        /// with [`CryptoError::OutOfInviteKeys`] when nothing was sent, or
+        /// with [`CryptoError::UnknownRoom`], keeping nothing, when the key
+        /// names no room the account knows.
         done: oneshot::Sender<CryptoOutcome>,
     },
     /// Send a failed invite again, sharing history again (Q70).
@@ -879,13 +881,20 @@ async fn serve(mut actor: Actor) {
             }
             Command::Invite { room, user, done } => {
                 let _busy = actor.busy.raise();
-                let user = actor.keys.user(&user.0);
-                let result = actor
-                    .invite(InviteInput::UserInvite {
-                        room: room.0,
-                        user: user.0,
-                    })
-                    .await;
+                // A key that names no room the client knows is no input to
+                // the core: there is nothing to invite into, so nothing is
+                // kept as failed (Q70).
+                let result = if actor.known_room(room).is_none() {
+                    Err(CryptoError::UnknownRoom)
+                } else {
+                    let user = actor.keys.user(&user.0);
+                    actor
+                        .invite(InviteInput::UserInvite {
+                            room: room.0,
+                            user: user.0,
+                        })
+                        .await
+                };
                 let _answered = done.send(result);
             }
             Command::RetryInvite { invite, done } => {
@@ -1237,16 +1246,19 @@ impl Actor {
         }
     }
 
+    /// The room `room` names, if the keys name one and the client knows it.
+    fn known_room(&self, room: RoomKey) -> Option<matrix_sdk::Room> {
+        self.keys
+            .room_id(room)
+            .and_then(|id| self.client.get_room(&id))
+    }
+
     /// Sends one invite, with the SDK's history share first (`share`) or
-    /// the invite request alone, and says whether it went out. A room or a
-    /// user the keys no longer name is an invite not sent.
+    /// the invite request alone, and says whether it went out. A room that
+    /// left the client after the core's `Send`, or a user the keys no
+    /// longer name, is an invite not sent.
     async fn send_invite(&self, room: RoomKey, user: UserKey, share: bool) -> bool {
-        let target = (
-            self.keys
-                .room_id(room)
-                .and_then(|id| self.client.get_room(&id)),
-            self.keys.user_id(user),
-        );
+        let target = (self.known_room(room), self.keys.user_id(user));
         let sent = match target {
             (Some(room), Some(user)) if share => room.invite_user_by_id(&user).await.is_ok(),
             (Some(room), Some(user)) => {

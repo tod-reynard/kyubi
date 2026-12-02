@@ -248,6 +248,13 @@ impl Account {
         }
     }
 
+    /// Applies every event already queued.
+    fn drain(&mut self) {
+        while let Ok(event) = self.events.try_recv() {
+            self.apply(event);
+        }
+    }
+
     /// Sends a command made with a reply channel and waits for the answer,
     /// applying events meanwhile.
     async fn ask<T>(&mut self, make: impl FnOnce(oneshot::Sender<T>) -> Command) -> T {
@@ -1125,6 +1132,56 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
     assert!(
         matches!(read, Err(PeerError::Timeout(_))),
         "an invitee without history cannot decrypt the old message"
+    );
+}
+
+/// An invite into a room the account does not know is refused before the
+/// core sees it: the answer is `UnknownRoom`, no failure is reported, and
+/// nothing is kept for a retry or an invite without history, under the key
+/// the invite would have taken or any other.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn invite_into_an_unknown_room_keeps_nothing() {
+    let fixture = fixture();
+    let a = new_user(&fixture, "nowhere-a").await;
+    let b = new_user(&fixture, "nowhere-b").await;
+    let mut inviter =
+        Account::login(&fixture.homeserver, &a, "nowhere-a", BackupDownload::Once).await;
+    let refused: CryptoOutcome = inviter
+        .ask(|done| Command::Invite {
+            room: RoomKey(u64::MAX),
+            user: Invitee(b.user_id.clone()),
+            done,
+        })
+        .await;
+    assert!(
+        matches!(refused, Err(CryptoError::UnknownRoom)),
+        "an invite into a room the account does not know is refused"
+    );
+    // The key the core would have given the invite is the first, and an
+    // arbitrary one names nothing either.
+    for invite in [InviteKey(0), InviteKey(u64::MAX)] {
+        let retried: CryptoOutcome = inviter
+            .ask(|done| Command::RetryInvite { invite, done })
+            .await;
+        assert!(
+            matches!(retried, Err(CryptoError::UnknownInvite)),
+            "no failed invite is kept to retry"
+        );
+        let plain: CryptoOutcome = inviter
+            .ask(|done| Command::InviteWithoutHistory { invite, done })
+            .await;
+        assert!(
+            matches!(plain, Err(CryptoError::UnknownInvite)),
+            "no failed invite is kept to send without history"
+        );
+    }
+    // The actor sends an event before it answers, so everything it sent
+    // is already queued.
+    inviter.drain();
+    assert!(
+        inviter.failed_invites.is_empty(),
+        "no failed invite is reported"
     );
 }
 
