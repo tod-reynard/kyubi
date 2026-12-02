@@ -94,6 +94,8 @@ impl Account {
 
 /// The literal `HttpSettings::make_client` falls back to, read from the
 /// matrix-sdk package that `cargo metadata` resolves for this workspace.
+/// Not `--offline`: metadata wants every locked package, the other
+/// platforms' too, and a fresh CI runner has fetched only its own.
 fn sdk_user_agent_literal() -> String {
     let cargo = option_env!("CARGO").unwrap_or("cargo");
     let output = std::process::Command::new(cargo)
@@ -102,13 +104,16 @@ fn sdk_user_agent_literal() -> String {
             "--format-version",
             "1",
             "--locked",
-            "--offline",
             "--manifest-path",
         ])
         .arg(Path::new(WORKSPACE).join("Cargo.toml"))
         .output()
         .expect("cargo metadata runs");
-    assert!(output.status.success(), "cargo metadata succeeds");
+    assert!(
+        output.status.success(),
+        "cargo metadata succeeds: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let metadata: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("cargo metadata prints JSON");
     let packages = metadata["packages"].as_array().expect("a package list");

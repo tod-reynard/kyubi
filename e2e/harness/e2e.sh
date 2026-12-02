@@ -220,8 +220,9 @@ run_nextest() {
     shift
     log="$TARGET/e2e/$tier.log"
     # No pipe into tee: plain sh has no pipefail, and the status must be
-    # nextest's own.
-    if cargo nextest run --locked "$@" > "$log" 2>&1; then
+    # nextest's own. No colour either: CI sets CARGO_TERM_COLOR=always, and
+    # escape codes between a count and its words defeat the greps below.
+    if cargo nextest run --locked --color never "$@" > "$log" 2>&1; then
         status=0
     else
         status=1
