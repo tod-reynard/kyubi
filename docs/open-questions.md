@@ -415,7 +415,11 @@ document in brackets at the end of an entry is the one that raised it.
   Still open: confirm against a server that a `cross-signed` account
   hides a pooled result from a legacy or unsigned sender that an
   `any-device` account decrypts, and shows one from a cross-signed
-  sender. M5's pool scenario tests it. [accounts-and-crypto.md]
+  sender. The shield and level shown are the decrypting account's view
+  of the sender, which can differ from the requesting account's (one
+  verified the sender, the other did not); the test records how often
+  that changes what is shown. M5's pool scenario tests it.
+  [accounts-and-crypto.md]
 - **Q11. Screen readers and the virtualized timeline.** How do NVDA,
   Orca and VoiceOver handle GPUI AccessKit lists whose off-screen rows
   are not in the tree? Test with each.

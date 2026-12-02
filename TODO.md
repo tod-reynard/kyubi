@@ -99,7 +99,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - the timing schedule (component 11): TM-2, TM-3, TM-6, TM-7 and TM-4
     for schedules (TM-8 was withdrawn by D46) (TM-1, TM-4 for one delay,
     TM-5, TM-9 and TM-10 were verified on 2026-12-02);
-  - the key-pool policy (KS-17 to KS-28; KS-0 to KS-16 were D12's copy,
+  - the key-pool policy (KS-17 to KS-29; KS-0 to KS-16 were D12's copy,
     superseded by D46);
   - device names;
   - the smaller decisions.
@@ -441,7 +441,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       or reacting, and MSC4268's failed-share actions (Q70). Built:
       nothing of the pool yet (2026-12-02); `encryption.backup_download`
       is being added to `kyubi-settings`. Left: the key-pool policy in
-      `kyubi-core` (KS-17 to KS-28), the coordinator in
+      `kyubi-core` (KS-17 to KS-29), the coordinator in
       `kyubi-matrix/src/key_pool.rs`, the badge and confirmation in
       `kyubi-ui`, the invite-without-history action; removing the
       withdrawn `key_share` settings group and its uses in
@@ -450,8 +450,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       and adding the `Room::decrypt_event` entry
       ([rust.md](docs/implementation/rust.md#sanctioned-sites)), and the
       batching-window wording in `kyubi-core/src/timing.rs`'s module
-      comment (TM-8 withdrawn). Q121 needs the owner's answer first.
-      Done when M5's pool scenario passes
+      comment (TM-8 withdrawn); the "key-share execution" wording in
+      `kyubi-matrix`'s `Cargo.toml` description and `src/lib.rs`; the
+      `key_share_switch` test group in
+      `kyubi-settings/tests/resolve.rs`, whose comment cites worked
+      example 4, which now uses `key_pool.enabled`. Q121 needs the
+      owner's answer first. Done when M5's pool scenario passes
       ([testing-and-automation.md](docs/testing-and-automation.md#e2ee-scenarios)),
       measuring Q10 and Q34, and the policy verifies with its ledger
       entry.
