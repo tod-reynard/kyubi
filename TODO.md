@@ -210,9 +210,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       and tor tiers, whose `RAN` lines name the tests that passed; peers
       that register through the token stage (Q91, for tuwunel); the
       default scenario with two kyubi accounts, a space and its child
-      room. The run of 2026-12-02 gave mock 15, real 6, gui 1, leak 6
-      and tor 2. Left: a first CI run and Linux CI, T1b included (Q100);
-      continuwuity (Q7, Q91); the E2EE scenarios; the other scenario
+      room. The run of 2026-12-02 gave mock 15, real 10 (6 before M5's
+      E2EE tests), gui 1, leak 6 and tor 2. Left: a first CI run and
+      Linux CI, T1b included (Q100); continuwuity (Q7, Q91); the E2EE
+      scenarios beyond the three T1a ones built in M5 (Done below):
+      their T0 level, their steps through named actions (T1b), key
+      rotation, device names and the key pool's; the other scenario
       rooms (DMs, encrypted rooms, the 500-message room, a pending
       invite) and `e2e/scenarios/*.toml`; JUnit output; the T2 tier and
       the parts of T3 that are left; peer state between `kyubi-ctl peer`
@@ -283,13 +286,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   a `TextareaState` with no completions, the start delay (D11), and the
   media fetcher (Q73). `build_client` departs from the
   [companion's table](docs/implementation/matrix-sdk.md#building-a-client)
-  in three ways, each to be closed:
-  - no `with_encryption_settings`, so cross-signing and backups stay at
-    the SDK's defaults (off). With `IdentityBasedStrategy`, a room-key
-    share then fails with `CrossSigningNotSetup` (matrix-sdk-crypto
-    0.20.0, `share_strategy.rs`, read 2026-11-30), so sending in an
-    encrypted room fails until cross-signing is bootstrapped; M2's room
-    is unencrypted (M5);
+  in two ways, each to be closed (the third, no
+  `with_encryption_settings`, closed in M5 on 2026-12-02, Done below):
   - `homeserver_url`, not `server_name_or_homeserver_url`, so a typed
     server name is not discovered through `.well-known` yet;
   - no `connect_timeout` or `read_timeout` on the reqwest builder, as on
@@ -440,10 +438,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       the shared-key badge, with confirmation before replying, quoting
       or reacting, and MSC4268's failed-share actions (Q70). Built:
       nothing of the pool yet (2026-12-02); `encryption.backup_download`
-      is being added to `kyubi-settings`. Left: the key-pool policy in
-      `kyubi-core` (KS-17 to KS-29), the coordinator in
+      is registered in `kyubi-settings` (2026-12-02). Left: the key-pool
+      policy in `kyubi-core` (KS-17 to KS-29), the coordinator in
       `kyubi-matrix/src/key_pool.rs`, the badge and confirmation in
-      `kyubi-ui`, the invite-without-history action; removing the
+      `kyubi-ui`, the invite-without-history action in the UI (the
+      actor's command exists since M5, Done below); removing the
       withdrawn `key_share` settings group and its uses in
       `kyubi-settings`' tests, adding `key_pool.enabled`, changing
       `clippy.toml`'s `export_room_keys` and `import_room_keys` reasons
@@ -460,8 +459,78 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       measuring Q10 and Q34, and the policy verifies with its ledger
       entry.
 
+- [ ] Encryption in the UI
+      ([accounts-and-crypto.md](docs/accounts-and-crypto.md#encryption-per-account)).
+      Built (M5, 2026-12-02): the actor's commands and events for
+      verification, recovery, backup and device state, and invites with
+      the Q70 choices (Done below); `kyubi-ui` ignores those events.
+      Left: the verification panel in the account's context, with its
+      actions (accept, start and accept SAS, confirm, cancel) bound to
+      keys and readable in the semantic snapshot (D25); the recovery
+      key's one-time display with the clipboard protections; the
+      marker's "unverified device", "recovery not set up" and "recovery
+      incomplete" states; the invite dialog; and the failed-invite
+      notice with `invite::RetryWithHistory` and
+      `invite::SendWithoutHistory`
+      ([When the history share fails](docs/accounts-and-crypto.md#when-the-history-share-fails-q70)).
+      The notice cannot name the cause: matrix-sdk 0.20 returns one
+      error for the share and the invite request. Done when a
+      `TestAppContext` test accepts a verification and compares emoji
+      through named actions and the snapshot, and the T1b tier does the
+      same in the window.
+
+- [ ] The per-row backup fetch of `encryption.backup_download =
+      once-and-per-message` (KS-25,
+      [Backups and their download](docs/accounts-and-crypto.md#backups-and-their-download)).
+      Both values build with `OneShot` today, so the setting changes
+      nothing yet. Left: for each undecryptable row of the account's
+      own timeline, ask the core's `backup_fetch_allowed` (the
+      verus-prover's `kyubi_core::key_pool` task) and, when it allows,
+      call `Backups::download_room_key(room, session_id)` with the
+      session from the row's `EncryptedMessage::MegolmV1AesSha2`; never
+      for a pooled attempt. Done when a T1a test shows a key backed up
+      after recovery fetched for its row under `once-and-per-message`
+      and not under `once`.
+
+- [ ] Verification with another user in a DM, untested
+      ([Verification](docs/accounts-and-crypto.md#verification)). The
+      actor's in-room request handler exists, but the room list syncs a
+      room's latest event only, so in-room verification events may be
+      missed between polls *[inferred]*; the T1a test covers own devices
+      over to-device messages. Done when a T1a test verifies a peer
+      user's identity in a DM, or shows the DM needs a room
+      subscription.
+
+- [ ] MSC4268 history to an invitee that has not fetched the inviter's
+      identity ([Q123](docs/open-questions.md#waiting-on-upstream)).
+      Under `cross-signed-or-legacy` the invitee drops the bundle; the
+      T1a tests first give the two accounts a shared encrypted room.
+      Left: ask upstream, or design an invitee-side fetch. Done when
+      Q123 is answered and a T1a test invites with no shared room.
+
 ## Done
 
+- [x] Encryption at the account actor, milestone M5 without the key pool
+      (2026-12-02). `build_client` passes `with_encryption_settings`
+      (cross-signing and backups enabled at login; `OneShot` for both
+      values of the new setting `encryption.backup_download`, whose
+      per-row fetch is open above), and `login_password` lets the SDK's
+      encryption setup finish on the onboarding client before dropping
+      it (inventory row 2). The actor (`kyubi_matrix::account::crypto`)
+      takes incoming verification requests and serves
+      `AcceptVerification`, `StartSas`, `AcceptSas`, `ConfirmSas`,
+      `CancelVerification`, `EnableRecovery`, `Recover`, `Join`,
+      `Invite` (with or without history), `RetryInvite` and
+      `InviteWithoutHistory` (Q70), and streams the verification,
+      recovery, backup and own-device states. Evidence: the T1a tests in
+      `crates/kyubi-e2e/tests/e2ee.rs`,
+      `sas_verification_between_a_peer_device_and_kyubi_ends_trusted`,
+      `a_second_device_recovers_and_reads_old_messages_from_the_backup`,
+      `msc4268_invite_shares_history_with_the_invitee` and
+      `msc4268_failed_share_offers_retry_and_invite_without_history`,
+      passing against tuwunel v2.1.0; `just leak-test` 5 of 5 clean runs
+      and the injected leak caught. The UI, the per-row fetch, DM
+      verification and Q123 are open above.
 - [x] Keep the build directory from growing without bound (2026-12-02).
       `target/debug` had reached 43 GB, with 2 GB free on drive C. The
       causes: copies of each unit for every feature set a `-p` selection

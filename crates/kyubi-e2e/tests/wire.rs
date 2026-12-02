@@ -87,6 +87,7 @@ impl Account {
             socks: None,
             tor: None,
             ipv4_only: false,
+            backup_download: kyubi_matrix::account::BackupDownload::Once,
         }
     }
 }

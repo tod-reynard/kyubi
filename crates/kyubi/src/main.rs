@@ -31,6 +31,7 @@ use std::sync::Arc;
 
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
+use kyubi_matrix::account::BackupDownload;
 use kyubi_matrix::account::manager::Manager;
 use kyubi_matrix::storage::{AccountBook, SecretStore};
 use kyubi_settings::store::{AccountInfo, Context, Settings};
@@ -48,6 +49,9 @@ const LOG_FILTER: &str = "log.filter";
 
 /// The D43 setting the account manager passes to the egress decision.
 const IPV4_ONLY: &str = "network.direct.ipv4_only";
+
+/// The setting the account manager builds each new account's client with.
+const BACKUP_DOWNLOAD: &str = "encryption.backup_download";
 
 /// The command line.
 #[derive(Debug, Default)]
@@ -270,6 +274,25 @@ fn resolved_ipv4_only(settings: &Settings) -> Result<bool, String> {
         .value
         .as_bool()
         .ok_or_else(|| "network.direct.ipv4_only is not a boolean".to_owned())
+}
+
+/// `encryption.backup_download` as the store resolves it for the window's
+/// profile, converted to the type `build_client` takes. The manager adds
+/// accounts whose account scope is still empty, so the profile's value is
+/// the account's. A value that does not resolve stops the start, as for
+/// `network.direct.ipv4_only`.
+fn resolved_backup_download(settings: &Settings) -> Result<BackupDownload, String> {
+    let resolved = settings
+        .stack(&Context::Window {
+            profile: kyubi_core::settings::DEFAULT_PROFILE,
+        })
+        .and_then(|stack| stack.get(BACKUP_DOWNLOAD))
+        .map_err(|e| format!("encryption.backup_download did not resolve: {e}"))?;
+    match resolved.value.as_str() {
+        Some("once") => Ok(BackupDownload::Once),
+        Some("once-and-per-message") => Ok(BackupDownload::OnceAndPerMessage),
+        _ => Err("encryption.backup_download is not one of its values".to_owned()),
+    }
 }
 
 /// Reports a startup refusal on stderr, which `kyubi-ctl launch` reads, and
@@ -540,8 +563,14 @@ fn main() -> ExitCode {
         Ok(value) => value,
         Err(reason) => return refuse(&reason),
     };
+    let backup_download = match resolved_backup_download(&settings) {
+        Ok(value) => value,
+        Err(reason) => return refuse(&reason),
+    };
     let manager = Arc::new(
-        account_manager(accounts, &dirs, handle.clone(), &redactor).with_ipv4_only(ipv4_only),
+        account_manager(accounts, &dirs, handle.clone(), &redactor)
+            .with_ipv4_only(ipv4_only)
+            .with_backup_download(backup_download),
     );
     let failed = std::rc::Rc::new(std::cell::Cell::new(false));
     let failed_in_app = std::rc::Rc::clone(&failed);
@@ -731,6 +760,30 @@ mod tests {
         apply_sets(&mut settings, &[(IPV4_ONLY.to_owned(), "true".to_owned())])
             .expect("the set applies");
         assert_eq!(resolved_ipv4_only(&settings), Ok(true));
+    }
+
+    /// `encryption.backup_download` resolves to `once` by default, and `--set`
+    /// chooses the per-message download for the account manager.
+    #[test]
+    fn the_backup_download_setting_resolves() {
+        let dir = std::env::temp_dir().join(format!("kyubi-backup-{}", std::process::id()));
+        let mut settings = load_settings(&dir).expect("an empty config loads");
+        assert_eq!(
+            resolved_backup_download(&settings),
+            Ok(BackupDownload::Once)
+        );
+        apply_sets(
+            &mut settings,
+            &[(
+                BACKUP_DOWNLOAD.to_owned(),
+                "once-and-per-message".to_owned(),
+            )],
+        )
+        .expect("the set applies");
+        assert_eq!(
+            resolved_backup_download(&settings),
+            Ok(BackupDownload::OnceAndPerMessage)
+        );
     }
 
     /// `config` takes `--data-root` before or after its subcommand.

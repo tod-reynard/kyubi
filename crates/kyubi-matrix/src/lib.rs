@@ -9,6 +9,7 @@
 //! - [`account`]: `build_client`, the one `matrix_sdk::Client` constructor,
 //!   password login and restore, and the account actor that the UI reaches
 //!   only through `AccountHandle`.
+//! - [`room`]: the invite without MSC4268's history share (Q70).
 //!
 //! The `use ... as _` lines link the planned dependencies not used yet, so
 //! the whole graph builds, lints and passes `cargo deny`.
@@ -18,9 +19,9 @@
 
 pub mod account;
 pub mod log_events;
+pub mod room;
 pub mod storage;
 
 use argon2 as _;
 use eyeball as _;
 use ruma as _;
-use secrecy as _;

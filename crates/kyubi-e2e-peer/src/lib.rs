@@ -26,8 +26,14 @@ use matrix_sdk::ruma::api::client::account::register::v3::Request as RegisterReq
 use matrix_sdk::ruma::api::client::room::create_room::v3::{
     CreationContent, Request as CreateRoomRequest, RoomPreset,
 };
-use matrix_sdk::ruma::api::client::uiaa::{AuthData, AuthType, RegistrationToken};
+use matrix_sdk::ruma::api::client::uiaa::{
+    AuthData, AuthType, MatrixUserIdentifier, Password, RegistrationToken, UserIdentifier,
+};
 use matrix_sdk::ruma::events::InitialStateEvent;
+use matrix_sdk::ruma::events::room::encryption::RoomEncryptionEventContent;
+use matrix_sdk::ruma::events::room::history_visibility::{
+    HistoryVisibility, RoomHistoryVisibilityEventContent,
+};
 use matrix_sdk::ruma::events::room::message::{MessageType, RoomMessageEventContent};
 use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::ruma::events::{
@@ -41,6 +47,7 @@ use matrix_sdk::{Client, Room};
 
 mod fixture;
 pub mod leak;
+pub mod relay;
 
 pub use fixture::{Fixture, FixtureError, FixtureRoom, FixtureUser, live_port, worktree_hash};
 
@@ -250,6 +257,70 @@ impl Peer {
             .await
             .map_err(PeerError::at("create-room"))?;
         Ok(room.room_id().to_owned())
+    }
+
+    /// Creates a private, encrypted room whose history every member may read
+    /// (`shared` visibility, so MSC4268 shares it on invite), inviting
+    /// `invite`.
+    ///
+    /// # Errors
+    ///
+    /// When the request fails.
+    pub async fn create_encrypted_room(
+        &self,
+        name: &str,
+        invite: &[OwnedUserId],
+    ) -> Result<OwnedRoomId, PeerError> {
+        let mut request = CreateRoomRequest::new();
+        request.name = Some(name.to_owned());
+        request.preset = Some(RoomPreset::PrivateChat);
+        request.invite = invite.to_vec();
+        request.initial_state = vec![
+            InitialStateEvent::with_empty_state_key(
+                RoomEncryptionEventContent::with_recommended_defaults(),
+            )
+            .to_raw_any(),
+            InitialStateEvent::with_empty_state_key(RoomHistoryVisibilityEventContent::new(
+                HistoryVisibility::Shared,
+            ))
+            .to_raw_any(),
+        ];
+        let room = self
+            .client
+            .create_room(request)
+            .await
+            .map_err(PeerError::at("create-room"))?;
+        Ok(room.room_id().to_owned())
+    }
+
+    /// Gives this peer a cross-signing identity, answering the server's
+    /// password challenge: what a plain matrix-sdk client does when its user
+    /// sets up encryption. Peers stay without one unless a test asks, so a
+    /// peer's login remains the plain client's reference (D23). It syncs
+    /// once first, which uploads the device's keys.
+    ///
+    /// # Errors
+    ///
+    /// When the sync or either bootstrap request fails.
+    pub async fn bootstrap_cross_signing(&self, password: &str) -> Result<(), PeerError> {
+        self.sync_once().await?;
+        let encryption = self.client.encryption();
+        let Err(err) = encryption.bootstrap_cross_signing(None).await else {
+            return Ok(());
+        };
+        let Some(challenge) = err.as_uiaa_response() else {
+            return Err(PeerError::at("cross-signing")(err));
+        };
+        let user = self.client.user_id().ok_or(PeerError::NoSession)?;
+        let mut auth = Password::new(
+            UserIdentifier::Matrix(MatrixUserIdentifier::new(user.to_string())),
+            password.to_owned(),
+        );
+        auth.session.clone_from(&challenge.session);
+        encryption
+            .bootstrap_cross_signing(Some(AuthData::Password(auth)))
+            .await
+            .map_err(PeerError::at("cross-signing"))
     }
 
     /// Creates a private space named `name` whose children are `children`,

@@ -163,11 +163,41 @@ share-history-on-invite is on, *before* sending the invite.
    strategy.
 
 Any error in steps 2–4 propagates with `?` and
-**the invite is not sent**. Report it as an invite failure with its
-cause. There is no per-call way to invite without sharing: the only
-switch is the builder input. Decide what the UI offers after a failed
-share (retry only, or also an invite without history through a client
-built without sharing).
+**the invite is not sent**. Report it as an invite failure. The share
+and the invite request return the same `matrix_sdk::Error`, so an HTTP
+error does not say which of them failed. `invite_user_by_id` has no
+per-call switch: it shares whenever the builder input is on, a
+`pub(crate)` field with no setter. To invite without sharing, send the
+request it sends after the share, then reload the members as it does
+(`room/mod.rs` L2139–2156):
+
+```rust
+// The invite without its MSC4268 share. Checked against matrix-sdk 0.20.0.
+use matrix_sdk::ruma::api::client::membership::invite_user::v3::{
+    InvitationRecipient, InviteUserId, Request,
+};
+let recipient = InvitationRecipient::UserId(InviteUserId::new(user_id.to_owned()));
+client.send(Request::new(room.room_id().to_owned(), recipient)).await?;
+room.mark_members_missing(); // matrix-sdk-base, through Room's Deref
+```
+
+Decide what the UI offers after a failed share: retry only, or also this
+invite without history.
+
+**Exclude-insecure-devices mode drops bundles from unknown inviters.**
+Under `TrustRequirement::CrossSignedOrLegacy` or `CrossSigned`, the
+invitee checks the to-device bundle's sender device against the trust
+requirement like any to-device event other than room keys and
+verification (`is_from_verified_device_or_allowed_type`,
+matrix-sdk-crypto `olm/account.rs`). If the invitee has not fetched the
+inviter's identity, the device in the event's `sender_device_keys`
+cannot be shown cross-signed, and the event is dropped with
+`UnverifiedSenderDevice`. The bundle goes out before the invite, so the
+invite cannot make the invitee fetch it first. Observed against tuwunel
+on 2026-12-02: the share went out, the invitee logged the drop, and it
+read no history. The bundle was accepted once the invitee had sent in an
+encrypted room it shares with the inviter, which made it fetch the
+inviter's keys.
 
 The receiver accepts a bundle only if all of these hold
 (`should_accept_key_bundle`, `shared_room_history.rs` L149; the one-day

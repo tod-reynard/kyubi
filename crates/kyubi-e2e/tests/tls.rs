@@ -367,6 +367,7 @@ async fn connect(
         socks,
         tor: None,
         ipv4_only: false,
+        backup_download: kyubi_matrix::account::BackupDownload::Once,
     };
     let built = build_client(&spec).await;
     assert!(built.is_err(), "the listener never completes the handshake");

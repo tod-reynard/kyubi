@@ -34,6 +34,20 @@ pub const ACCOUNT_SESSION_PERSISTED: &str = "account.session_persisted";
 pub const ACCOUNT_TIMELINE_OPENED: &str = "account.timeline_opened";
 /// A message could not be queued.
 pub const ACCOUNT_SEND_FAILED: &str = "account.send_failed";
+/// A verification flow moved on; `step` is its step's name.
+pub const ACCOUNT_VERIFICATION_CHANGED: &str = "account.verification_changed";
+/// The recovery state changed.
+pub const ACCOUNT_RECOVERY_CHANGED: &str = "account.recovery_changed";
+/// The key-backup state changed.
+pub const ACCOUNT_BACKUP_CHANGED: &str = "account.backup_changed";
+/// Whether this device is verified by the account's identity changed.
+pub const ACCOUNT_DEVICE_CHANGED: &str = "account.device_changed";
+/// Recovery was set up, or setting it up failed.
+pub const ACCOUNT_RECOVERY_ENABLED: &str = "account.recovery_enabled";
+/// An invite was sent or failed; `history` says whether it shared history.
+pub const ACCOUNT_INVITE_SENT: &str = "account.invite_sent";
+/// A command the user gave failed; `command` names it.
+pub const ACCOUNT_COMMAND_FAILED: &str = "account.command_failed";
 
 /// Every event `kyubi-matrix` emits.
 pub const EVENTS: &[EventDecl] = &[
@@ -61,5 +75,40 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_SEND_FAILED,
         level: "warn",
         fields: &[("reason", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_VERIFICATION_CHANGED,
+        level: "info",
+        fields: &[("step", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_RECOVERY_CHANGED,
+        level: "info",
+        fields: &[("state", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_BACKUP_CHANGED,
+        level: "info",
+        fields: &[("state", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_DEVICE_CHANGED,
+        level: "info",
+        fields: &[("state", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_RECOVERY_ENABLED,
+        level: "info",
+        fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_INVITE_SENT,
+        level: "info",
+        fields: &[("history", "boolean"), ("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_COMMAND_FAILED,
+        level: "warn",
+        fields: &[("command", "string")],
     },
 ];

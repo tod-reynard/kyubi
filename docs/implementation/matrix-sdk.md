@@ -134,7 +134,7 @@ kyubi's names for things the skill describes generically:
 | `kyubi_core::timeline::admits(&EventFacts, &claims)` | Terms 2 and 3 of the composed filter; the path is illustrative | proposed; [Timeline filter composition](../features-and-mscs.md#timeline-filter-composition) |
 | `kyubi-matrix/src/key_pool.rs` | The pool coordinator; the only sanctioned call site of `Room::decrypt_event` | proposed |
 | `kyubi-matrix/src/key_export.rs` | The only sanctioned call site of `export_room_keys` and `import_room_keys`: the user's own file export and import of one account | proposed |
-| `kyubi_matrix::room::invite_without_history` | The raw `/invite` request after a failed MSC4268 share, when the user chooses it ([Q70][qu], answered) | proposed; [When the history share fails](../accounts-and-crypto.md#when-the-history-share-fails-q70) |
+| `kyubi_matrix::room::invite_without_history` | The raw `/invite` request after a failed MSC4268 share, when the user chooses it ([Q70][qu], answered) | built 2026-12-02 (M5), called by the actor's `Command::InviteWithoutHistory`; [When the history share fails](../accounts-and-crypto.md#when-the-history-share-fails-q70) |
 
 The conversion from `TimelineItem` to `TimelineRow` has no name in the
 design yet. Any name used in code or prose until the design names it
@@ -821,6 +821,7 @@ Each question that bears on Matrix code, and where above it applies:
 | [Q12][qt] | clearing an OAuth-derived device name | [Onboarding](#onboarding-login-and-sessions) |
 | [Q14][qt] | onion homeservers end to end (partly answered 2026-12-02: `.well-known` discovery open) | [Transport and Tor](#transport-and-tor) |
 | [Q15][qw], [Q61][qw] | in-memory key export; deleting imported sessions (no longer needed under D46) | [Encryption and key sharing](#encryption-and-key-sharing) |
+| [Q123][qw] | MSC4268 bundles dropped under `CrossSignedOrLegacy` when the invitee lacks the inviter's identity | [Encryption and key sharing](#encryption-and-key-sharing) |
 | [Q18][qu] | namespace for kyubi's own identifiers (answered: none until a domain, D39) | [Custom events](#custom-events-and-feature-modules), [Onboarding](#onboarding-login-and-sessions) |
 | [Q33][qt] | memory per account, low-memory store config | [Building a Client](#building-a-client) |
 | [Q37][qt] | sessions and the keyring size limit | [Paths and identifiers](#paths-and-identifiers) |

@@ -67,6 +67,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::DevNetwork,
     ),
     (
+        "crates/kyubi-e2e-peer/src/relay.rs",
+        "connect",
+        Class::DevNetwork,
+    ),
+    (
         "crates/kyubi-ctl/src/main.rs",
         "sleep",
         Class::BlockingSleep,
@@ -96,7 +101,13 @@ const CONSTRUCTORS: &[(&str, &[&str])] = &[
             "tor/kyubi-tor/src/tor.rs",
         ],
     ),
-    ("TcpStream::connect", &["crates/kyubi-e2e-peer/src/leak.rs"]),
+    (
+        "TcpStream::connect",
+        &[
+            "crates/kyubi-e2e-peer/src/leak.rs",
+            "crates/kyubi-e2e-peer/src/relay.rs",
+        ],
+    ),
     ("UdpSocket", &[]),
     ("TcpSocket", &[]),
     ("lookup_host", &[]),
