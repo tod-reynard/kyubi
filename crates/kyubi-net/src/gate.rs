@@ -12,6 +12,14 @@
 //! supervisor set from `kyubi-core`'s answer: async control flow, EX-4. A
 //! closed gate refuses at once rather than waiting, so nothing queues up to
 //! leave the moment Tor returns.
+//!
+//! The supervisor opens an account's gate *on a port*: the helper's port
+//! when it reported ready. Each client's gate holds the port the client was
+//! built for, and lets it connect only while the account's gate is open on
+//! that same port. A client built before the helper moved to a new port
+//! therefore stays shut when the gates reopen, because the old port may now
+//! belong to another program, which would receive the slot's SOCKS
+//! credentials and host names (privacy-and-security.md, Restart).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -21,35 +29,34 @@ use tokio::sync::watch;
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
-/// One account's gate, as its clients read it. Only the supervisor opens
-/// and closes it.
+/// One client's view of its account's gate: the account's gate, which the
+/// supervisor opens on the helper's port or closes, and the port the client
+/// was built for. Only the supervisor opens and closes the account's gate.
 #[derive(Clone, Debug)]
 pub struct ConnectGate {
-    open: watch::Receiver<bool>,
+    open_on: watch::Receiver<Option<u16>>,
+    port: u16,
 }
 
 impl ConnectGate {
-    pub(crate) fn new(open: watch::Receiver<bool>) -> Self {
-        Self { open }
+    pub(crate) fn new(open_on: watch::Receiver<Option<u16>>, port: u16) -> Self {
+        Self { open_on, port }
     }
 
     /// A gate that never opens, for clients whose supervisor is gone.
     #[must_use]
     pub fn closed() -> Self {
         Self {
-            open: watch::channel(false).1,
+            open_on: watch::channel(None).1,
+            port: 0,
         }
     }
 
-    /// Whether connections may be made now.
+    /// Whether this client may connect now: the account's gate is open on
+    /// the port the client was built for.
     #[must_use]
     pub fn is_open(&self) -> bool {
-        *self.open.borrow()
-    }
-
-    /// Waits until the gate is open. Errors when the supervisor is gone.
-    pub(crate) async fn opened(&mut self) -> Result<(), watch::error::RecvError> {
-        self.open.wait_for(|open| *open).await.map(|_open| ())
+        *self.open_on.borrow() == Some(self.port)
     }
 }
 
@@ -114,15 +121,35 @@ mod tests {
     use super::*;
     use crate::{ClientInputs, SocksEndpoint, SocksSlots, TorAccess, make_http_client};
 
+    /// Whether a request failed at the gate, and nothing reached the SOCKS
+    /// server.
+    async fn refused_at_the_gate(client: &reqwest::Client, listener: &TcpListener) -> bool {
+        let refused = client.get("http://hs.test/").send().await;
+        let Err(err) = refused else {
+            return false;
+        };
+        let mut source: Option<&(dyn std::error::Error + 'static)> = Some(&err);
+        let mut gate_seen = false;
+        while let Some(e) = source {
+            gate_seen |= e.is::<GateClosed>();
+            source = e.source();
+        }
+        let accepted = tokio::time::timeout(Duration::from_millis(300), listener.accept()).await;
+        gate_seen && accepted.is_err()
+    }
+
     /// A `tor` client whose gate is closed opens no connection at all, not
-    /// even to its SOCKS server; once the gate opens, it reaches the server
-    /// (fail-closed rule 7).
+    /// even to its SOCKS server (fail-closed rule 7). Nor does it while the
+    /// account's gate is open on another port, as after the helper moved:
+    /// the old port may belong to another program now. Once the gate opens
+    /// on the client's own port, it reaches the server.
     #[tokio::test]
     async fn a_closed_gate_opens_no_connection() {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-        let endpoint = SocksEndpoint::helper(listener.local_addr().expect("addr").port());
+        let port = listener.local_addr().expect("addr").port();
+        let endpoint = SocksEndpoint::helper(port);
         let slots = SocksSlots::random().expect("randomness");
-        let (open, gate) = watch::channel(false);
+        let (open, gate) = watch::channel(None);
         let permit = kyubi_core::egress::route(
             NetworkPolicy::Tor,
             Destination::Homeserver,
@@ -144,25 +171,23 @@ mod tests {
                     slots: &slots,
                 }),
                 os_revocation: None,
-                gate: Some(ConnectGate::new(gate)),
+                gate: Some(ConnectGate::new(gate, port)),
             },
         )
         .expect("a tor client builds")
         .into_reqwest();
 
-        let refused = client.get("http://hs.test/").send().await;
-        let err = refused.expect_err("the gate is closed");
-        let mut source: Option<&(dyn std::error::Error + 'static)> = Some(&err);
-        let mut gate_seen = false;
-        while let Some(e) = source {
-            gate_seen |= e.is::<GateClosed>();
-            source = e.source();
-        }
-        assert!(gate_seen, "the request failed at the gate");
-        let accepted = tokio::time::timeout(Duration::from_millis(300), listener.accept()).await;
-        assert!(accepted.is_err(), "nothing reached the SOCKS server");
+        assert!(
+            refused_at_the_gate(&client, &listener).await,
+            "a closed gate refuses, and nothing reaches the SOCKS server"
+        );
+        open.send_replace(Some(port.wrapping_add(1)));
+        assert!(
+            refused_at_the_gate(&client, &listener).await,
+            "a gate open on another port refuses this client"
+        );
 
-        open.send_replace(true);
+        open.send_replace(Some(port));
         let request = tokio::spawn(async move { client.get("http://hs.test/").send().await });
         let (mut conn, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept())
             .await

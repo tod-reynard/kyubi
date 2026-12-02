@@ -402,7 +402,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       offers `tor` (the account manager adds `direct` accounts only);
       the status-bar segment, "waiting for Tor" and the "Restart Tor"
       action (D25); `.well-known` discovery over an onion server name
-      (Q14's remainder); `build_client`, which waits for a `tor`
+      (Q14's remainder); packaging `kyubi-tor` beside the `kyubi`
+      executable, where `HelperCommand::beside_executable` looks and
+      which nothing tests yet; `build_client`, which waits for a `tor`
       account's gate with no bound of its own, so only the caller's
       timeout ends a wait on a helper that never becomes ready; the
       `tor` tier in Linux CI; and the SOCKS handshake island in
@@ -527,11 +529,14 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       tier on a private chutney network (D44, D45). Evidence:
       `cargo nextest run -p kyubi-tor` in `tor/`,
       `a_closed_gate_opens_no_connection` in
-      `crates/kyubi-net/src/gate.rs`, `just leak-test`, and `just e2e`,
-      whose run of 2026-12-02 printed `RAN tier=tor tests=2`; the one
-      `tor-live` run of 2026-12-02 printed `RAN tier=tor-live tests=1`
-      (Q14). What is left is the open item "The `kyubi-tor` helper and
-      its supervisor, what is left after M4".
+      `crates/kyubi-net/src/gate.rs`, the supervisor's restart and
+      give-up tests with the fake helper in
+      `crates/kyubi-e2e/tests/supervisor.rs`, `just leak-test`, and
+      `just e2e`, whose run of 2026-12-02 printed
+      `RAN tier=tor tests=2`; the one `tor-live` run of 2026-12-02
+      printed `RAN tier=tor-live tests=1` (Q14). What is left is the
+      open item "The `kyubi-tor` helper and its supervisor, what is left
+      after M4".
 - [x] IPv4-only `direct` clients
       ([D43](docs/architecture.md#decision-records), M4, 2026-12-01).
       `network.direct.ipv4_only` is registered (application scope,

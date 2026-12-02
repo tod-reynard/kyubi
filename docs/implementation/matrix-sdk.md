@@ -521,20 +521,27 @@ onboarding.
   re-checks the rules. A `.onion` homeserver can only have `tor` or
   `tor-external`
   ([Fail-closed rules](../privacy-and-security.md#fail-closed-rules),
-  rule 4); onion homeservers end to end are [Q14][qt].
+  rule 4). Against an onion homeserver, the versions check and password
+  login work end to end through the helper (tested 2026-12-02, on a
+  private and on the public Tor network); `.well-known` discovery over
+  an onion server name is still open ([Q14][qt]).
 - **Helper credentials**
   ([The kyubi-tor helper](../privacy-and-security.md#the-kyubi-tor-helper)).
-  Per account, a random slot ID and 128-bit username and password, 32
-  hex characters each, sent to the helper in `add_client` over stdin,
-  never in arguments or environment. `kyubi-tor` maps each pair to that
-  account's `TorClient::isolated_client()` ([D6][dr]). Hex needs no
+  Per account, a random 64-bit slot ID and 128-bit username and
+  password, 32 hex characters each, sent to the helper in
+  `add_client {slot, user, pass, kind}` over stdin, never in arguments
+  or environment. `kyubi-tor` maps each pair to that account's
+  `TorClient::isolated_client()` ([D6][dr]). Hex needs no
   percent-encoding in the URL (proposed). The host is the literal
   `127.0.0.1`.
 - **Rebuilding.** When the helper's port changes, the account's reqwest
   client and `Client` are rebuilt, or held behind the connect gate (rule
   7 of
   [Fail-closed rules](../privacy-and-security.md#fail-closed-rules),
-  proposed).
+  proposed). *Built (M4, 2026-12-02):* the gate, tied to the port the
+  client was built for, so an old client stays shut after a port change;
+  `kyubi_net::tor::TorLease::access` gives the gate and endpoint for a
+  new one. Rebuilding itself is not built (TODO.md).
 - **Timeouts** ([Q41][qt]: per-request timeouts answered 2026-11-30, the
   Tor values open). Set `connect_timeout` and `read_timeout` on the
   reqwest builder, long enough for circuit building; do not set a
@@ -803,7 +810,7 @@ Each question that bears on Matrix code, and where above it applies:
 | [Q7][qt] | servers without MSC4186; `/v3/sync` fallback | [Building a Client](#building-a-client) |
 | [Q9][qt], [Q10][qt], [Q34][qt] | imported keys: backup upload, strict trust, re-decryption | [Encryption and key sharing](#encryption-and-key-sharing) |
 | [Q12][qt] | clearing an OAuth-derived device name | [Onboarding](#onboarding-login-and-sessions) |
-| [Q14][qt] | onion homeservers end to end | [Transport and Tor](#transport-and-tor) |
+| [Q14][qt] | onion homeservers end to end (partly answered 2026-12-02: `.well-known` discovery open) | [Transport and Tor](#transport-and-tor) |
 | [Q15][qw], [Q61][qw] | in-memory key export; deleting imported sessions | [Encryption and key sharing](#encryption-and-key-sharing) |
 | [Q18][qu] | namespace for kyubi's own identifiers (answered: none until a domain, D39) | [Custom events](#custom-events-and-feature-modules), [Onboarding](#onboarding-login-and-sessions) |
 | [Q33][qt] | memory per account, low-memory store config | [Building a Client](#building-a-client) |

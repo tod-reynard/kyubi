@@ -658,10 +658,10 @@ sequenceDiagram
     participant S as kyubi-net supervisor
     participant H as kyubi-tor
     participant A as arti TorClient
-    S->>H: spawn with state dir, cache dir, port hint
-    H->>A: create_unbootstrapped, OnDemand
+        S->>H: spawn with state dir, cache dir, port hint
     H-->>S: listening, port P
     S->>H: configure bridges and transports
+    H->>A: create_unbootstrapped, OnDemand, then bootstrap
     S->>H: add_client slot X with user U, pass W
     H->>A: isolated_client for slot X
     H-->>S: bootstrap 43 percent, not ready
@@ -848,9 +848,15 @@ choice, or departs from it:
 - **Not built:** the per-account delay before each gate opens comes from
   the caller, because `kyubi-core` has no timing schedule yet (D11,
   verification.md component 11), and every caller passes none; `dormant`
-  is never sent; and a new port is published, but nothing rebuilds a
-  running account's client (step 5 of [Restart](#restart)). TODO.md
-  carries each.
+  is never sent; and nothing rebuilds a running account's client when
+  the helper's port changes (step 5 of [Restart](#restart)). Such a
+  client stays shut: the supervisor opens an account's gate on the
+  helper's port, and each client's gate admits connections only while
+  the account's gate is open on the port the client was built for, so a
+  client built for the old port never reaches whatever holds it now.
+  TODO.md carries each. Nothing yet packages `kyubi-tor` beside the
+  `kyubi` executable, where the supervisor looks for it, so
+  `HelperCommand::beside_executable` is untested.
 - **Tests:** the bridge against in-memory pipes and a fake opener, the
   configuration, the error mapping and the protocol lines
   (`cargo nextest run -p kyubi-tor`); the protocol examples both sides
@@ -1773,6 +1779,37 @@ Rows not listed have no code yet. Rows 31 to 39 and 41 travel inside row
 | 8 | `kyubi_matrix::account::admit` (the core's revocation answer), `kyubi_net::make_http_client` (platform verifier or bundled roots) |
 | 30 | `kyubi_automation::listen` |
 | 41 | `kyubi_matrix::account::login_password` (no `initial_device_display_name`) |
+
+**Row 6 against the
+[third-party egress review](#third-party-egress-review)** (M4,
+2026-12-02; the row predates the review's use, so it is recorded here,
+not in a pull request). The Tor network is the third party.
+
+- *Items 1, 9 and 10.* The helper runs only while an account with policy
+  `tor` exists, which the user chose for that account (D6), and it
+  contacts the network at its first `configure`, never because of
+  anything received. It is not started before an account's policy
+  exists.
+- *Items 2 and 11.* The one path outside `kyubi-net`, by D5: arti's own
+  sockets inside the helper process, plus the helper's SOCKS listener on
+  `127.0.0.1`. The helper starts with an empty environment and takes its
+  network from arti's built-in authorities alone (D20, D45). Pluggable
+  transports, when configured, are the user's binaries and resolve names
+  themselves (row 6; D41).
+- *Items 3 and 14.* Each account has its own isolated client, but all
+  share one guard set and one channel manager
+  ([Q35](open-questions.md#settled-by-a-test-or-prototype)); the guard
+  sees the user's address in any case. The per-account gate delays of
+  D11 are not built (TODO.md).
+- *Items 4 and 7.* The guard or bridge learns the user's address and
+  that Tor is in use, by design. The helper sends no DNS query of its
+  own: destinations go to the exit as names (`socks5h`, kept as text by
+  the bridge). Whether arti ever uses UDP was not checked in its source
+  (inferred: Tor's link protocol is TCP).
+- *Item 12.* Relays see arti's own link handshake, as from any arti
+  client; nothing names kyubi.
+- *Item 17.* The leak harness's `tor` run, through the supervisor with
+  the fake helper, and the end-to-end `tor` tier.
 
 ### Real-address leaks behind a VPN or Tor
 
