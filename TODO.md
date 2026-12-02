@@ -234,9 +234,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       ([testing-and-automation.md](docs/testing-and-automation.md#11-the-network-leak-harness)):
       the OS-level tier (`just leak-test --os`: a network namespace with
       tcpdump and strace on Linux, Filtering Platform auditing and a
-      block rule on Windows; Q90); the `proxy` policy once its route is
-      wired; the refused `https` to `http` redirect under the hostile
-      environment (every client asks the core's hop rule since
+      block rule on Windows; Q90, answered 2026-12-02: runners allow
+      both, and 5156 records loopback); the `proxy` policy once its
+      route is wired; the refused `https` to `http` redirect under the
+      hostile environment (every client asks the core's hop rule since
       2026-12-02; the run needs a TLS listener that redirects to the
       plain one); and the two whole-process runs (a dev build idling on
       a seeded data root, and an automation build driven through every

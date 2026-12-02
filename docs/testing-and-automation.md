@@ -791,9 +791,11 @@ OS-level tier watches the whole `kyubi` process:
   so the panicking resolver remains the DNS check (inferred). The tier
   restores the audit policy afterwards. Because it changes machine-wide
   policy, it runs only in CI or with the user's go-ahead on a
-  development machine. Whether GitHub's Windows runners allow these
-  changes, and whether events 5156 and 5157 record loopback connections,
-  is [Q90](open-questions.md#settled-by-a-test-or-prototype).
+  development machine. GitHub's Windows runners allow both changes, and
+  event 5156 records loopback connections; Windows Firewall does not
+  filter loopback, so a block rule only ever covers non-loopback
+  addresses ([Q90](open-questions.md#settled-by-a-test-or-prototype),
+  answered by a runner probe on 2026-12-02).
 
 **Which build the leak tier runs.** Two runs, both against the local
 homeserver through the fake SOCKS server:
@@ -2728,10 +2730,11 @@ one ([Q81](open-questions.md#for-the-user)).
 | automation smoke, a shell script over `kyubi-ctl`: `launch`, `snapshot`, one `do`, `wait idle`, `screenshot`, `shutdown`, then `replay` of the recording | Windows desktop runner (unconfirmed) | Xvfb (pending [Q100](open-questions.md#settled-by-a-test-or-prototype)) | | nightly |
 | release artifact (`-p kyubi`) lacks `kyubi-automation`, `kyubi-automation-proto`, `kyubi-ctl`, the dev features and the sentinel | yes | yes | yes | every release build |
 
-Whether GitHub's Windows runners allow `auditpol` and firewall changes,
-and whether Filtering Platform events include loopback connections, is
-unconfirmed until a first run
-([Q90](open-questions.md#settled-by-a-test-or-prototype)).
+GitHub's Windows runners allow `auditpol` and firewall changes, and
+Filtering Platform event 5156 records loopback connections; a firewall
+rule does not filter loopback
+([Q90](open-questions.md#settled-by-a-test-or-prototype), answered
+2026-12-02 by the `probe-q90` workflow).
 
 ### What an agent runs before committing
 
