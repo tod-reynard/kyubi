@@ -1309,7 +1309,7 @@ include T1b, it first runs `just automation-build`, because T1b drives
 that binary and `CARGO_BIN_EXE_*` exists only for binaries of the
 package under test. It starts the stack, seeds it, runs
 `cargo nextest run -p kyubi-e2e` with JUnit output and the built `kyubi`
-binary's path (`<target>/automation-dev/kyubi`) in `KYUBI_E2E_BIN`,
+binary's path (`<target>/kyubi-ctl/bin/dev/kyubi`) in `KYUBI_E2E_BIN`,
 copies the server logs to `target/e2e/artifacts/`, and tears the stack
 down unless `--keep` is given. `just e2e-up` and `just e2e-down` start
 and stop the stack alone, for live automation sessions.
@@ -1717,17 +1717,23 @@ mechanics below are this document's and proposed.
   enable it.
 - **Compile guard.** `kyubi-automation` contains
   `#[cfg(not(debug_assertions))] compile_error!("kyubi-automation is dev-only");`.
-  Automation builds use two dedicated Cargo profiles: `automation-dev`,
-  which inherits `dev`, and `automation-opt`, which inherits `release`
-  with `debug-assertions = true`. Cargo writes a custom profile's output
-  to `target/<profile>/`, so a later plain `cargo build` or `cargo run`,
-  which writes `target/debug/kyubi` without the feature, never replaces
-  the binary `launch` starts. Cargo's `--artifact-dir`, which would copy
-  artifacts elsewhere, is unstable (`cargo build --help` on the
-  installed toolchain, 2026-11-29). The cost is a second build of the
-  dependencies under each profile's directory. Neither profile is named
-  `automation`, because `target/automation/` would then be Cargo's
-  directory; `kyubi-ctl`'s own files live in `target/kyubi-ctl/`
+  Automation builds use the `dev` profile, or `automation-opt`, which
+  inherits `release` with `debug-assertions = true`.
+  `e2e/harness/automation-build.sh` (`just automation-build`) builds
+  `kyubi --features automation` and copies the binary at once to
+  `target/kyubi-ctl/bin/<profile>/`, where `launch` takes it, so a later
+  plain `cargo build` or `cargo run`, which writes `target/debug/kyubi`
+  without the feature, never replaces the binary `launch` starts.
+  Cargo's `--artifact-dir`, which would copy artifacts elsewhere, is
+  unstable (`cargo build --help` on the installed toolchain,
+  2026-11-29). *Changed 2026-12-02:* the automation builds used a
+  dedicated profile, `automation-dev`, which kept the binary apart by
+  building every dependency a second time under `target/automation-dev/`
+  (7 GB on 2026-12-02); building under `dev` and copying shares them
+  with the other dev builds. `automation-opt` keeps its own directory,
+  because it is built only on request. No profile is named `automation`,
+  because `target/automation/` would then be Cargo's directory;
+  `kyubi-ctl`'s own files live in `target/kyubi-ctl/`
   ([Where `kyubi-ctl` writes](#subcommands)).
 - **Release artifacts are built with `-p kyubi` only.**
   `kyubi-automation`, `kyubi-automation-proto`, `kyubi-ctl`, `kyubi-e2e`
@@ -2051,7 +2057,7 @@ absolute.
 
 | Subcommand | Arguments | Backed by | JSON output and notes |
 |---|---|---|---|
-| `launch` (D25) | `--fixture <name>`, `--instance <name>`, `--profile automation-dev\|automation-opt` (default `automation-dev`), `--window minimized|background|shown` (default `minimized`), `--timeout` | `kyubi-ctl` | Builds nothing; building is `just automation-build`. Takes `kyubi` from `<target>/<profile>/` and fails with `NotAutomationBuild` unless the binary contains the endpoint's sentinel ([Gating](#gating-dev-builds-only)). Fails with `NoHarness` or `StaleFixture` as [Test-account control](#test-account-control) describes. Shuts down the instance already running on the same root (same worktree, fixture and instance): that is the relaunch, the one case in which `launch` replaces an instance, and the output's `replaced` field names the process it stopped. Copies the binary to a shadow path under `<target>/kyubi-ctl/run/`, writes the harness file into the root, and starts the copy detached (below) with `--automation`, `--data-root <root>` and no `KYUBI_DATA_ROOT`. On Windows a running `kyubi.exe` cannot be overwritten, so the shadow copy keeps `cargo build` free to replace the built binary (plausible, not tested). `--window` passes the same option to `kyubi`, which accepts it only with `--automation`. `minimized` opens the window without focus and minimizes it at once, so a session never comes to the front: it sits on the taskbar, and actions, keystrokes, snapshots and screenshots work as when shown. `background` shows it without activating it, and `shown` is a normal start. GPUI's `WindowOptions` gives `show` and `focus`, and `Window::minimize_window` minimizes (gpui-pre 0.3.14, read 2026-11-30). A window never shown at all is not offered: its screenshot is 1x1, because GPUI sizes the drawing surface on the first normal show ([Q86](open-questions.md#settled-by-a-test-or-prototype)). Prints `{pid, data_root, instance, build_id, started_at, fixture_session, replaced}` |
+| `launch` (D25) | `--fixture <name>`, `--instance <name>`, `--profile dev\|automation-opt` (default `dev`), `--window minimized|background|shown` (default `minimized`), `--timeout` | `kyubi-ctl` | Builds nothing; building is `just automation-build`. Takes `kyubi` from `<target>/<profile>/` and fails with `NotAutomationBuild` unless the binary contains the endpoint's sentinel ([Gating](#gating-dev-builds-only)). Fails with `NoHarness` or `StaleFixture` as [Test-account control](#test-account-control) describes. Shuts down the instance already running on the same root (same worktree, fixture and instance): that is the relaunch, the one case in which `launch` replaces an instance, and the output's `replaced` field names the process it stopped. Copies the binary to a shadow path under `<target>/kyubi-ctl/run/`, writes the harness file into the root, and starts the copy detached (below) with `--automation`, `--data-root <root>` and no `KYUBI_DATA_ROOT`. On Windows a running `kyubi.exe` cannot be overwritten, so the shadow copy keeps `cargo build` free to replace the built binary (plausible, not tested). `--window` passes the same option to `kyubi`, which accepts it only with `--automation`. `minimized` opens the window without focus and minimizes it at once, so a session never comes to the front: it sits on the taskbar, and actions, keystrokes, snapshots and screenshots work as when shown. `background` shows it without activating it, and `shown` is a normal start. GPUI's `WindowOptions` gives `show` and `focus`, and `Window::minimize_window` minimizes (gpui-pre 0.3.14, read 2026-11-30). A window never shown at all is not offered: its screenshot is 1x1, because GPUI sizes the drawing surface on the first normal show ([Q86](open-questions.md#settled-by-a-test-or-prototype)). Prints `{pid, data_root, instance, build_id, started_at, fixture_session, replaced}` |
 | `shutdown` | | the app | Asks the app to quit and waits for its process to exit. Prints `{pid, exit_code}` |
 | `actions` (D25) | `--available`, `--filter <text>`, `[<name>]` | `all_action_names`, `action_documentation`, `action_schema_by_name`, `Window::available_actions`, `highest_precedence_binding_for_action` | Per action: name, doc, argument JSON Schema (or none), current binding, available now. With a name, that action alone. Kyubi's `nvim_get_api_info` |
 | `do` (D25) | `<action> [<json args>]`, `--args-file <path>` (`-` for stdin), `--panel <ref>`, `--no-settle`, `--timeout` | `build_action`; `Window::is_action_available` without `--panel`, `Window::is_action_available_in(action, focus_handle)` with it; then `Window::dispatch_action` or the panel's `FocusHandle::dispatch_action` | `Window::dispatch_action` defers and targets the focus in the *rendered* frame, so the app pre-checks availability, and draws a frame first, since a background window may not have drawn since the last edit moved focus and the action would miss the new group (seen 2026-11-30). `is_action_available` checks only the rendered focus path, so with `--panel` the check uses `is_action_available_in` on that panel's `FocusHandle` (gpui-pre 0.3.14 `window.rs`, read 2026-11-29). The reply comes after the next frame and then idle ([Waiting for idle](#waiting-for-idle)) and carries `revision_changed: bool`, so an action that changes nothing still returns. Errors: `NotFound`, `ActionArgsInvalid` (from `build_action`), `NotAvailable{context_stack}`, `SettleTimeout{dispatched, settled}` |
@@ -2119,9 +2125,9 @@ like any other action.
 **How agents find it** (planned). A shell command needs no registration
 with an agent harness. A skill tells agents that `kyubi-ctl` exists and
 how to use it, once it does (D25). `just automation-build` builds
-`kyubi-ctl` under the `automation-dev` profile together with kyubi, and
-the skill and the recipes run the binary at its fixed path,
-`<target>/automation-dev/kyubi-ctl` (`.exe` on Windows), never through
+`kyubi-ctl` under the `dev` profile together with kyubi, and the skill
+and the recipes run the binary at its fixed path,
+`<target>/debug/kyubi-ctl` (`.exe` on Windows), never through
 `cargo run` or `just`. A Cargo freshness check on every call would wait
 on the build directory's lock during a concurrent build, and a recipe
 that passes arguments through `sh` damages them
@@ -2433,10 +2439,9 @@ from the shell:
 1. `just e2e-up --scenario two-rooms` starts and seeds the local
    homeserver.
 2. `just automation-build` builds `kyubi` with `--features automation`,
-   and `kyubi-ctl`, under the Cargo profile `automation-dev` (or
-   `automation-opt` for speed). From here `kyubi-ctl` means the binary
-   at `<target>/automation-dev/kyubi-ctl`
-   ([How agents find it](#subcommands)).
+   and `kyubi-ctl`, under the Cargo profile `dev` (or `automation-opt`
+   for speed). From here `kyubi-ctl` means the binary at
+   `<target>/debug/kyubi-ctl` ([How agents find it](#subcommands)).
 3. `kyubi-ctl launch --fixture two-rooms --instance <name>` starts the
    build on the instance's isolated data root, then
    `kyubi-ctl fixture login <user>` for each fixture user.
@@ -2626,7 +2631,7 @@ one ([Q81](open-questions.md#for-the-user)).
 | `just leak-test [--os]` | the [leak harness](#11-the-network-leak-harness) | sudo or admin for `--os` |
 | `just fuzz <target> [seconds]` | `cargo +<pinned nightly> fuzz run` in `fuzz/` | nightly; Linux or WSL |
 | `just kani` | Kani harnesses, if Kani is adopted | Linux or WSL |
-| `just automation-build [profile]` | `kyubi --features automation` and `kyubi-ctl` under the given profile, `automation-dev` by default or `automation-opt`, then the build-ID sidecar beside each `kyubi` binary | toolchain |
+| `just automation-build [profile]` | `kyubi --features automation` and `kyubi-ctl` under the given profile, `dev` by default or `automation-opt`, with the `kyubi` binary copied to `<target>/kyubi-ctl/bin/<profile>/`, then the build-ID sidecar beside each copy | toolchain |
 | `just ctl <args>` | runs the already built `kyubi-ctl` with the arguments given, without building, and fails with "run `just automation-build`" if it is absent; a convenience for people, since the skill and the other recipes run the binary directly | `just automation-build` |
 | `just dev-run [scenario]` | `just automation-build`, `just e2e-up --scenario <scenario>`, then `kyubi-ctl launch --fixture <scenario>` and `kyubi-ctl fixture login` for each fixture user; prints `launch`'s JSON | the above, and the harness runtime |
 

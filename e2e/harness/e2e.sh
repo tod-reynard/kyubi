@@ -292,9 +292,8 @@ tier_gui() {
         return 0
     fi
     # What `just automation-build` builds: kyubi with the endpoint under
-    # the automation-dev profile, and kyubi-ctl, which starts it from there.
-    if ! cargo build -p kyubi --features automation --profile automation-dev --locked ||
-        ! cargo build -p kyubi-ctl --locked; then
+    # the dev profile, copied to where kyubi-ctl starts it, and kyubi-ctl.
+    if ! sh "$ROOT/e2e/harness/automation-build.sh" dev; then
         record gui failed reason automation-build-failed
         return 0
     fi
