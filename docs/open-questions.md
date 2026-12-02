@@ -1234,3 +1234,8 @@ document in brackets at the end of an entry is the one that raised it.
   join and for `m.direct` to return, and only then send the request? The
   T1a test runs in a DM room the two users already share.
   [accounts-and-crypto.md, Verification]
+  *Answered by the user, 2026-12-02:* kyubi waits. It creates the DM
+  room itself, shows that it is waiting for the other user to join
+  (cancellable), and sends the request only once the other user has
+  joined and `m.direct` has come back with a sync. That works on any
+  server and needs nothing from upstream. Recorded as D47.
