@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# A probe that settles Q90 (docs/open-questions.md): whether a GitHub Windows
+# runner lets a job change the audit policy and the firewall, and whether the
+# Filtering Platform events 5156 and 5157 record loopback connections. It runs
+# only when started by hand (Actions tab or `gh workflow run probe-q90.yml`),
+# never on a push. Its log's last lines are the answer.
+name: probe-q90
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Probe auditpol, the firewall and events 5156 and 5157 on loopback
+        shell: pwsh
+        run: .github/scripts/probe-q90.ps1
