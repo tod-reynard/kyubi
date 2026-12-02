@@ -82,7 +82,7 @@ are listed there. Every attempt, successful or not, is recorded in
 |---|---|---|---|---|
 | 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-42 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
-| 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-29 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does; under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit` ([D46](architecture.md#decision-records)) |
+| 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-36 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does; under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate ([D46](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-11 | Accepted exactly when the spec grammar holds; round-trip |
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-8 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)) |
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
@@ -340,7 +340,7 @@ existing one:
 | Regions, links, previews, collapsed groups, what each group draws, where an opened panel lands, the closed-panel list, the jump list, layout undo and the layout loaders | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-13 to LT-37 | [D17](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-layout-tree) |
 | The directional focus target, its edge step into an adjacent region, and reading order | folded into the layout tree, LT-8 and LT-21 | [ui-and-keyboard.md](ui-and-keyboard.md#directional-focus) |
 | The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes` | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-21 | [configuration.md](configuration.md#properties-verificationmd-proves) |
-| Which rows the key pool takes, which accounts it asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-29 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
+| Which rows the key pool takes, which accounts it asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again; the coordinator's choices: which sight of a row takes it up, which rows are asked again when an account starts, a key stream lags or the pool turns on, whether a result stays, how a row stands between the account's own decryption and the pool's, what an unread setting counts as, which rows the selection rests on, and which actor counts as signed in and unlocked | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-36 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
 | Whether a feature module's gate is open for a context | [8. Gate evaluation](#8-gate-evaluation) | [features-and-mscs.md](features-and-mscs.md#the-gate) |
 | Which account may send a receipt or typing notice | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
 | The send-as check and its send permit | [9. Sending-account checks](#9-sending-account-checks) | [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account) |
@@ -367,9 +367,12 @@ may be written in a shell crate meanwhile:
 
 - from [ui-and-keyboard.md](ui-and-keyboard.md#what-kyubi-core-decides):
   keymap conflict findings; timeline selection, `VectorDiff` splices and
-  the back-pagination trigger; mention ranges in the draft and the order
-  in which `escape` unwinds composer state; announcements; account badge
-  shapes and theme contrast checks;
+  the back-pagination trigger (of timeline selection, only which rows
+  the selection may rest on has landed, as KS-35 of the key-pool policy,
+  2026-12-02; the moves and the re-resolution of the selected row have
+  not); mention ranges in the draft and the order in which `escape`
+  unwinds composer state; announcements; account badge shapes and theme
+  contrast checks;
 - from [accounts-and-crypto.md](accounts-and-crypto.md): the
   cross-verify key comparison and its permission to sign; the
   account-state transitions other than `UnknownToken` (component 18), if
@@ -2247,9 +2250,16 @@ own client, and no key is ever copied. The policy decides which accounts
 may be asked, whether a pooled result may be shown under the requesting
 account's own trust requirement, whether an action on a row needs the
 user's confirmation, how each account downloads its key backup, and
-which waiting rows are asked again when an account receives keys. The
-SDK calls (`Client::get_room`, `Room::get_encryption_info`,
-`Room::decrypt_event`, `room_keys_received_stream`) are `kyubi-matrix`'s
+which waiting rows are asked again when an account receives keys. It
+also makes the choices of the coordinator that runs the pool (KS-30 to
+KS-36): which sight of a row takes it up, which rows are asked again
+when an account starts, a key stream lags or the pool turns on, whether
+a result a row already has stays, how a row stands between the account's
+own decryption and the pool's, what a setting that has not been read
+counts as, which rows a timeline's selection rests on, and which actor
+counts as signed in and unlocked. The SDK calls (`Client::get_room`,
+`Room::get_encryption_info`, `Room::decrypt_event`,
+`room_keys_received_stream`) are `kyubi-matrix`'s
 ([accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)).
 
 **Superseded properties.** KS-0 to KS-16 (KS-6 already retired)
@@ -2258,12 +2268,18 @@ stores: the `decide`, `admit`, `still_holds` and `post_check` functions
 over a `KeySharePermit`. D46 superseded that route on 2026-12-02. None
 of them was verified, their numbers are not reused, and their text is in
 this file's history before the commit that recorded D46. The key-pool
-properties are KS-17 to KS-29.
+properties are KS-17 to KS-36.
 
 **Status (2026-12-02).** Written and verified in `kyubi-core::key_pool`:
 KS-17 to KS-19 and KS-21 to KS-29 as stated below, and KS-20 in the
-corrected form given there (ledger entry "Key-pool policy"). Nothing in
-a shell crate calls the module yet.
+corrected form given there (ledger entry "Key-pool policy"); and KS-30
+to KS-36, the coordinator's choices, sharpened as each says (ledger
+entry "Key-pool policy (the coordinator's decisions)"). The coordinator
+`kyubi_matrix::key_pool` calls the functions of KS-17 to KS-29. It does
+not call those of KS-30 to KS-36 yet and still makes these choices
+itself, in places against them: it keeps a row that the account has
+since decrypted itself among the waiting rows, and it counts an actor
+whose access token the server rejected as signed in.
 
 **Exec data structure.** *As built*: abridged from the verified module,
 `crates/kyubi-core/src/key_pool.rs` (2026-12-02), which is the
@@ -2347,6 +2363,54 @@ pub fn retry_targets(f: &ProfileFacts, received_by: AcctId,
     ensures forall|i: usize| r@.contains(i) <==> (i < pending@.len()
                 && retried(f@, received_by, keys_model(keys@), rows_model(pending@)[i as int])),
             forall|a: int, b: int| 0 <= a < b < r@.len() ==> r@[a] < r@[b];
+
+// The coordinator's choices, KS-30 to KS-36.
+pub struct SeenRows { events: Vec<String> }     // private; type invariant: each event ID once; view: Seq<Seq<char>>
+impl SeenRows {
+    pub fn empty() -> (seen: SeenRows) ensures seen@ == Seq::empty();
+    pub fn sight(&mut self, event: &str) -> (first: bool)
+        ensures first == !old(self)@.contains(event@),
+                final(self)@ == (if first { old(self)@.push(event@) } else { old(self)@ });
+    pub fn count(&self) -> usize;
+}
+
+pub fn retry_all(f: &ProfileFacts, candidate: AcctId, pending: &[PendingRow]) -> (r: Vec<usize>)
+    ensures forall|i: usize| r@.contains(i) <==> (i < pending@.len()
+                && is_candidate(f@.facts_for(rows_model(pending@)[i as int].requester), candidate)),
+            forall|i: usize| r@.contains(i) <==> (i < pending@.len()
+                && retried(f@, candidate, keys_of(rows_model(pending@)), rows_model(pending@)[i as int])),
+            forall|a: int, b: int| 0 <= a < b < r@.len() ==> r@[a] < r@[b];
+pub fn keeps_result(f: &PoolFacts, by: AcctId) -> (keep: bool)
+    ensures keep == is_candidate(f@, by);
+
+pub enum PoolResult { Nothing, Shown, Hidden }                          // what the pool holds for a row
+pub enum RowStanding { Own, Pooled, Hidden, Waiting }
+pub fn row_standing(own_undecryptable: bool, result: PoolResult) -> (s: RowStanding)
+    ensures s is Own <==> !own_undecryptable,
+            s is Pooled <==> own_undecryptable && result is Shown,
+            s is Hidden <==> own_undecryptable && result is Hidden,
+            s is Waiting <==> own_undecryptable && result is Nothing;
+pub fn row_pending(own_undecryptable: bool, result: PoolResult) -> (pending: bool)
+    ensures pending == (own_undecryptable && !(result is Shown));
+pub fn row_provenance(own_undecryptable: bool, result: PoolResult) -> (p: Provenance)
+    ensures p is Pooled <==> own_undecryptable && result is Shown;
+
+pub enum EnabledRead { Value(bool), Failed, Unresolved }               // what reading key_pool.enabled gave
+pub fn pool_enabled(read: EnabledRead) -> (on: bool)
+    ensures on == (read == EnabledRead::Value(true));
+
+pub enum RowKind { Message, Undecryptable, Other, Virtual }             // what a timeline row shows
+pub fn selectable(kind: RowKind) -> (r: bool)
+    ensures r == (kind is Message || kind is Undecryptable);
+
+pub enum ActorState { Running, TokenRejected, Stopped }                // what the pool knows of an account's actor
+pub struct Availability { pub signed_in: bool, pub unlocked: bool }
+pub fn availability(state: ActorState) -> (a: Availability)
+    ensures a.signed_in == (state is Running), a.unlocked == !(state is Stopped);
+impl PoolMember {
+    pub fn new(acct: AcctId, profile: String, order: u32, state: ActorState) -> (m: PoolMember)
+        ensures m@ == spec_member(acct, profile@, order, state);       // the two flags are availability(state)'s
+}
 ```
 
 `RoomId` is component 4's. The other identifiers are the module's own
@@ -2370,6 +2434,24 @@ before any call to `Backups::download_room_key`. When an account
 receives keys, the coordinator asks `retry_targets` with
 `key_pool.enabled` as resolved for that account's profile. No key
 material and no message content passes through the core.
+
+For KS-30 to KS-36 the coordinator passes raw facts and carries out the
+answer. Each account's asker keeps one `SeenRows` for its run and asks
+`sight` for every row its timelines report. The pool keeps, for each
+profile, what reading `key_pool.enabled` gave as an `EnabledRead`, and
+`pool_enabled` of it is the `enabled` of every `PoolFacts` and
+`ProfileFacts`. It keeps, for each account, what it knows of the actor
+as an `ActorState`, and builds every `PoolMember` with
+`PoolMember::new`. It keeps, for each row it took, whether the account's
+own client still holds the row as undecryptable and its `PoolResult`,
+and asks `row_pending` which rows wait, `row_standing` what a row shows
+and `row_provenance` what `needs_confirmation` is asked with. When an
+account's actor starts or its room-key stream lost batches it asks
+`retry_all` for that account, and when `key_pool.enabled` turns on, for
+each account in turn. Whenever the facts change it asks `keeps_result`
+for every row that has a result and drops the result on `false`.
+`kyubi-ui` converts what a row shows to a `RowKind` and asks
+`selectable` before the selection rests on it.
 
 **Spec model.** `is_candidate(f, c)` holds when `f.enabled` holds, `c`
 is not `f.requester`, and the list has an entry of the requester and an
@@ -2396,6 +2478,21 @@ under `CrossSigned` `UnverifiedIdentity` only. It is a model of the SDK,
 re-read on every matrix-sdk bump, not a proof about it. The spec
 functions are `closed`, and the lemma of each property states what they
 mean.
+
+For the coordinator's choices: a row is the text of its event ID, and
+the view of a `SeenRows` is the list of the rows seen, in the order of
+their first sight. `spec_sight(seen, event)` is one sight: the list
+afterwards and whether the row is taken up. `seen_after(sights)` is the
+list after a run of sights from an empty one, and
+`taken_up_at(sights, i)` says whether sight `i` of the run takes its row
+up. `keys_of(rows)` is the room and session of every row, and
+`every_key_received(keys, rows)` says that each row's room and session
+are among `keys`. `spec_row_standing`, `spec_row_pending` and
+`spec_row_provenance` read two facts: whether the account's own client
+holds the row as undecryptable, and what the pool holds for it.
+`spec_pool_enabled(read)` is `read == Value(true)`.
+`spec_availability(state)` gives the two flags of an entry, and
+`spec_member` the entry.
 
 **Properties to prove.** All are proved (2026-12-02).
 
@@ -2467,6 +2564,74 @@ mean.
   refused for sender trust, or any other failure, is never pooled, so no
   candidate's laxer view overrides the requester's refusal.
 
+The coordinator's choices (added 2026-12-02; until then
+`kyubi-matrix/src/key_pool.rs` and `kyubi-ui` made them in shell code).
+Where a statement is sharper than the one the work started from, it says
+so.
+
+- KS-30. Ask once. `SeenRows::sight(event)` answers `true` exactly when
+  the row was not seen before in the run, and the row is seen
+  afterwards. Over a run of sights from `SeenRows::empty()`, a sight
+  takes its row up exactly when no earlier sight showed that row: every
+  row shown is taken up at its first sight and at no later one.
+  (Sharpened. The statement was "a row is asked when first seen, and
+  again only when `retry_targets` names it". A first sight is not always
+  an ask: the asker then reads why the row failed and asks only for a
+  row the pool takes (KS-29), and the row counts as seen whichever way
+  that goes. And a row is asked again by three routes, not one:
+  `retry_targets` (KS-27), `retry_all` (KS-31) and a dropped result
+  (KS-32).)
+- KS-31. Ask everything again. `retry_all(f, c, pending)` returns
+  exactly the waiting rows whose requester has `c` as a candidate, each
+  once and in the order they wait in. They are the rows `retry_targets`
+  returns for `c` and any keys among which every waiting row's room and
+  session are: the two answers are one list. It never returns a row of
+  `c` itself or of an account in another profile, and none while the
+  pool is off. (Sharpened: proved for every such list of keys, whatever
+  else it holds and however often, since the coordinator's own list
+  repeats a session that two rows share.)
+- KS-32. Drop a result. `keeps_result(f, by)` is true exactly when `by`
+  is in `candidate_set(f)`, which is exactly when `permit(f, by, room)`
+  returns a permit, whatever the room. So no result stays while the pool
+  is off, and none of an account that is not listed, not signed in, not
+  unlocked or in another profile than the requester. It holds for a
+  result the requester hides as for one it shows.
+- KS-33. A row waits exactly while nothing shows it. From two facts,
+  whether the account's own client holds the row as undecryptable and
+  what the pool holds for it (nothing, a shown result, a hidden one):
+  `row_standing` is `Own` exactly when the account's client does not
+  hold the row as undecryptable, whatever the pool holds, so the
+  account's own decryption wins; otherwise it is `Pooled`, `Hidden` or
+  `Waiting`. `row_pending` is true exactly for `Waiting` and `Hidden`,
+  so a hidden row keeps waiting, and a row the account or the pool shows
+  does not. `row_provenance` is `Pooled` exactly for `Pooled`, so
+  `needs_confirmation` (KS-24) asks only for a row the pool shows.
+  (Sharpened. The statement was "a row is pending exactly when it is not
+  shown, from its own decryption or a pooled one", over a standing the
+  shell would have chosen. Choosing the account's own decryption over
+  the pool's result is the decision, so the core takes the two facts.
+  `row_standing` and `row_provenance` are added: the shell made the same
+  choice again where it converts a row and where it asks for the
+  confirmation.)
+- KS-34. Unset means off. `pool_enabled(read)` is true exactly when
+  `read` is `Value(true)`: the setting was read and resolved to `true`.
+  A read that failed and a profile nothing has been read for are off,
+  and then no account is a candidate (KS-17). D46's default of `true` is
+  the resolver's: a setting no layer writes is read as `Value(true)`.
+  What is off is a setting that has not been read, whose value may be
+  `false`.
+- KS-35. Selectable rows. `selectable(kind)` is true exactly for a
+  message and for a row that shows as undecryptable. Any other event,
+  and a day divider, the read marker or the start of the timeline, is
+  never selected.
+- KS-36. Signed in. `availability(state)` is signed in exactly for
+  `Running` and unlocked exactly for a state other than `Stopped`, and
+  `PoolMember::new` builds an entry with those two flags. So, in facts
+  that name no account twice, the account of an actor whose access token
+  the server rejected, or of no actor, is never a candidate, and the
+  account of a running actor is one exactly when KS-17's other
+  conditions hold.
+
 Readings fixed by proof (2026-12-02, ledger entry "Key-pool policy",
 which proves KS-17 to KS-29 in `kyubi-core::key_pool`):
 
@@ -2493,6 +2658,39 @@ which proves KS-17 to KS-29 in `kyubi-core::key_pool`):
   into the requester's profile, each of which adds it by KS-17, nor of a
   requester that moves. The orders may change freely.
 
+Readings fixed by the proof of KS-30 to KS-36 (2026-12-02, ledger entry
+"Key-pool policy (the coordinator's decisions)"):
+
+- A row is named by the text of its event ID, compared byte for byte,
+  and one `SeenRows` belongs to one account's asker for one run of its
+  actor. A new run starts from `SeenRows::empty()` and takes every row
+  up again.
+- Seen is not asked. A row that the pool did not take at its first
+  sight, or that the account's event cache did not hold as undecryptable
+  then, is not looked at again in that run.
+- `retry_all` answers for one account. When `key_pool.enabled` turns on,
+  the coordinator asks it for each account in turn, so the order in
+  which one row's candidates are then asked is the order the coordinator
+  goes through the accounts in, which KS-19 does not fix ("Not proved").
+- `keeps_result` reads the decrypter's candidacy and nothing of the
+  result. A requester whose actor stopped still has candidates in the
+  model, as before; the coordinator forgets that requester's rows.
+- `Unresolved` is both "the window has not told the pool yet" and "the
+  process has no settings to read". SC-3 gives a window without settings
+  the registered default; here both are off. The application always has
+  settings, so the second case is a test's.
+- A rejected token leaves an account unlocked and not signed in: its
+  client still runs with its store open. One flag is enough to keep it
+  out of the candidates. It is still a requester, as a stopped account
+  is in the model.
+- `Other` rows are not selectable because the timeline does not draw
+  them yet.
+  [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-selection-and-focusable-rows)
+  proposes that the selection skips virtual items only, so KS-35 changes
+  when membership and state rows are drawn. KS-35 is the one part of
+  timeline selection that has landed
+  ([Decisions without a section yet](#decisions-without-a-section-yet)).
+
 **Not proved.** That the facts are true: profile membership comes from
 the registry, and signed-in and unlocked from the actor states. That the
 shell passes the UUID's number as `Uuid::as_u128` gives it, parses the
@@ -2517,6 +2715,24 @@ pooled results behave against a server
 ([Q10](open-questions.md#settled-by-a-test-or-prototype),
 [Q34](open-questions.md#settled-by-a-test-or-prototype)). That the user
 understood the confirmation.
+
+For KS-30 to KS-36: that the coordinator and `kyubi-ui` call these
+functions at all, which they do not yet. That an asker asks `sight` for
+every row reported to it and takes a row up only on `true`. That the
+rows passed to `retry_targets` and `retry_all` are the pending ones by
+`row_pending`, and that the pool is told when an account's own client
+decrypts a row. That `retry_all` is asked on each of the three
+occasions, for the right account, with `key_pool.enabled` as resolved
+for that account's profile; and the order in which one row's candidates
+are asked when the pool turns on. That `keeps_result` is asked for every
+row with a result whenever an account starts or stops, a token is
+rejected or the setting changes, and that the plaintext is dropped on
+`false`. That the `EnabledRead` is what reading the settings gave, and
+that a profile's rows are asked again when its read changes to
+`Value(true)`. That the pool hears of a rejected token and of a stopped
+actor, and builds every entry with `PoolMember::new`. That `kyubi-ui`
+converts what a row shows to the `RowKind` of the same name and never
+lets the selection rest on a row `selectable` refuses.
 
 **Effort.** 150 to 300 exec lines; 400 to 1,000 proof lines; 1 to 2
 weeks.
@@ -4939,7 +5155,7 @@ flowchart LR
     eg["2. Network decisions<br/>EG, LA, NP, RS"]
     sr["3. Settings resolver<br/>SR-0 to SR-21"]
     id["4. Identifier parsers<br/>ID-1 to ID-11"]
-    ks["5. Key-pool policy<br/>KS-17 to KS-29"]
+    ks["5. Key-pool policy<br/>KS-17 to KS-36"]
     dn["6. Device names<br/>DN-1 to DN-8"]
     lr["7. Log redactor<br/>LR-1 to LR-7"]
     sx["8. kyubi-socks<br/>SX-1 to SX-11"]
@@ -5273,7 +5489,7 @@ The questions this design depends on, all held in
   two accounts joined; RL-2), [Q19](open-questions.md#for-the-user)
   (calls on proxy accounts; EG-6),
   [Q121](open-questions.md#for-the-user) (the key request a pooled
-  decryption can still queue; KS-17 to KS-29's "Not proved"),
+  decryption can still queue; KS-17 to KS-36's "Not proved"),
   [Q31](open-questions.md#for-the-user) (the space order behind SR-6),
   [Q68](open-questions.md#for-the-user) (the `m.tz` write gate).
 - Answered by the user: [Q67](open-questions.md#for-the-user) (how far

@@ -6,14 +6,19 @@
 //! which waiting rows are asked again when an account receives keys (D46).
 //!
 //! Component 3 of [verification.md](../../../docs/verification.md),
-//! properties KS-17 to KS-29. No key and no message content passes through
-//! this module: it reads account facts, room and session identifiers and
-//! verification levels, and answers.
+//! properties KS-17 to KS-36. No key and no message content passes through
+//! this module: it reads account facts, room, session and event identifiers
+//! and verification levels, and answers.
 //!
 //! `kyubi-matrix` builds a [`PoolFacts`] from the registry, the actor states
 //! and the resolved `key_pool.enabled`, with [`PoolFacts::new`], which
-//! refuses a list that names an account twice. It asks:
+//! refuses a list that names an account twice. Each entry of the list is a
+//! [`PoolMember::new`] of what the pool knows of the account's actor (KS-36),
+//! and the setting is [`pool_enabled`] of what reading it gave (KS-34). It
+//! asks:
 //!
+//! - [`SeenRows::sight`] whether a row its timeline reports is taken up: on
+//!   its first sight in the run, and never again (KS-30);
 //! - [`pool_eligible`] whether a row that could not be decrypted is one the
 //!   pool takes (KS-29);
 //! - [`candidates`] which accounts to ask, in which order (KS-17 to KS-20);
@@ -28,7 +33,19 @@
 //!   [`backup_fetch_allowed`] before any fetch of one key from a backup
 //!   (KS-25);
 //! - [`retry_targets`] which waiting rows to ask an account for when it
-//!   receives keys, with a [`ProfileFacts`] (KS-27).
+//!   receives keys, with a [`ProfileFacts`] (KS-27);
+//! - [`retry_all`] which waiting rows to ask an account for when it starts,
+//!   when its room-key stream lost batches, or when `key_pool.enabled` turns
+//!   on: the rows [`retry_targets`] would name had the account received
+//!   every waiting row's key (KS-31);
+//! - [`keeps_result`] whether a result a row already has stays, which is
+//!   exactly while [`permit`] would still be issued to its decrypter (KS-32);
+//! - [`row_standing`], [`row_pending`] and [`row_provenance`] how a row
+//!   stands: the account's own decryption before the pool's result, and a
+//!   row waiting exactly while neither shows it (KS-33).
+//!
+//! `kyubi-ui` asks [`selectable`] which rows of a timeline the selection may
+//! rest on (KS-35).
 //!
 //! KS-28 is a fact about every function here: none has a precondition, and
 //! none panics or overflows.
@@ -321,6 +338,124 @@ spec fn qualifying(members: Seq<MemberModel>, requester: AcctId, rp: int, c: Acc
     exists|j: int| #[trigger] pools_with(members, requester, rp, j) && members[j].acct == c
 }
 
+/// The texts of a list of event IDs.
+spec fn texts(events: Seq<String>) -> Seq<Seq<char>> {
+    Seq::new(events.len(), |i: int| events[i]@)
+}
+
+/// KS-30. One sight of a row, named by the text of its event ID: the rows
+/// seen afterwards, and whether the row is taken up. A row not seen before is
+/// added and taken up; a row seen before changes nothing and is not.
+pub closed spec fn spec_sight(seen: Seq<Seq<char>>, event: Seq<char>) -> (Seq<Seq<char>>, bool) {
+    if seen.contains(event) {
+        (seen, false)
+    } else {
+        (seen.push(event), true)
+    }
+}
+
+/// KS-30. The rows seen after a run of sights, by an asker that had seen
+/// none before it.
+pub closed spec fn seen_after(sights: Seq<Seq<char>>) -> Seq<Seq<char>>
+    decreases sights.len(),
+{
+    if sights.len() == 0 {
+        Seq::empty()
+    } else {
+        spec_sight(seen_after(sights.drop_last()), sights.last()).0
+    }
+}
+
+/// KS-30. Whether sight `i` of a run takes its row up.
+pub closed spec fn taken_up_at(sights: Seq<Seq<char>>, i: int) -> bool {
+    0 <= i < sights.len() && spec_sight(seen_after(sights.take(i)), sights[i]).1
+}
+
+/// KS-31. The room and session of every row, in the rows' order: the keys an
+/// account is treated as having received when every waiting row is asked
+/// again.
+pub closed spec fn keys_of(rows: Seq<RowModel>) -> Seq<KeyModel> {
+    Seq::new(rows.len(), |i: int| KeyModel { room: rows[i].room, session: rows[i].session })
+}
+
+/// KS-31. Whether every row's room and session are among the keys.
+pub closed spec fn every_key_received(keys: Seq<KeyModel>, rows: Seq<RowModel>) -> bool {
+    forall|i: int| 0 <= i < rows.len() ==> key_received(keys, #[trigger] rows[i])
+}
+
+/// KS-33. How a row stands, from two facts: whether the account's own client
+/// holds it as undecryptable, and what the pool holds for it. A row the
+/// account's own client decrypted, or never had to, is its own, whatever the
+/// pool holds. Otherwise it is pooled when the pool shows a result, hidden
+/// when the pool has a result that the account's trust requirement hides,
+/// and waiting when the pool has none.
+pub closed spec fn spec_row_standing(own_undecryptable: bool, result: PoolResult) -> RowStanding {
+    if !own_undecryptable {
+        RowStanding::Own
+    } else {
+        match result {
+            PoolResult::Nothing => RowStanding::Waiting,
+            PoolResult::Shown => RowStanding::Pooled,
+            PoolResult::Hidden => RowStanding::Hidden,
+        }
+    }
+}
+
+/// KS-33. Whether a row waits for a key: nothing shows it, so it stands as
+/// waiting or as hidden.
+pub closed spec fn spec_row_pending(own_undecryptable: bool, result: PoolResult) -> bool {
+    spec_row_standing(own_undecryptable, result) is Waiting || spec_row_standing(
+        own_undecryptable,
+        result,
+    ) is Hidden
+}
+
+/// KS-33. Whose keys decrypted what a row shows: another account's exactly
+/// when the row stands as pooled.
+pub closed spec fn spec_row_provenance(own_undecryptable: bool, result: PoolResult) -> Provenance {
+    if spec_row_standing(own_undecryptable, result) is Pooled {
+        Provenance::Pooled
+    } else {
+        Provenance::Own
+    }
+}
+
+/// KS-34. Whether the pool is on for a profile, from what reading
+/// `key_pool.enabled` gave: on exactly when the setting was read and its
+/// resolved value is `true`.
+pub closed spec fn spec_pool_enabled(read: EnabledRead) -> bool {
+    read == EnabledRead::Value(true)
+}
+
+/// KS-35. Whether a timeline's selection may rest on a row: on a message and
+/// on a row that shows as undecryptable.
+pub closed spec fn spec_selectable(kind: RowKind) -> bool {
+    kind is Message || kind is Undecryptable
+}
+
+/// KS-36. What an account's actor makes of it for the pool: signed in exactly
+/// while the actor runs and the server has not rejected its access token,
+/// and unlocked exactly while the actor runs.
+pub closed spec fn spec_availability(state: ActorState) -> Availability {
+    Availability { signed_in: state is Running, unlocked: !(state is Stopped) }
+}
+
+/// KS-36. The entry of an account whose actor is in `state`.
+pub closed spec fn spec_member(
+    acct: AcctId,
+    profile: Seq<char>,
+    order: u32,
+    state: ActorState,
+) -> MemberModel {
+    MemberModel {
+        acct,
+        profile,
+        order,
+        signed_in: spec_availability(state).signed_in,
+        unlocked: spec_availability(state).unlocked,
+    }
+}
+
 /// One registered account as the policy reads it.
 pub ghost struct MemberModel {
     /// The account.
@@ -453,6 +588,35 @@ impl View for PoolMember {
             order: self.order,
             signed_in: self.signed_in,
             unlocked: self.unlocked,
+        }
+    }
+}
+
+impl PoolMember {
+    /// The entry of a registered account, from its place in the registry and
+    /// what the pool knows of its actor. The shell builds every entry here,
+    /// so that which actor counts as signed in and unlocked is decided once.
+    ///
+    /// KS-36: the entry is signed in exactly when `state` is `Running`, and
+    /// unlocked exactly when it is not `Stopped`. So the account of an actor
+    /// whose access token the server rejected, or of no actor, is never a
+    /// candidate. KS-28: no precondition and no panic.
+    pub fn new(acct: AcctId, profile: String, order: u32, state: ActorState) -> (member: PoolMember)
+        ensures
+            member@ == spec_member(acct, profile@, order, state),
+            member@.acct == acct,
+            member@.profile == profile@,
+            member@.order == order,
+            member@.signed_in <==> state is Running,
+            member@.unlocked <==> !(state is Stopped),
+    {
+        let available = availability(state);
+        PoolMember {
+            acct,
+            profile,
+            order,
+            signed_in: available.signed_in,
+            unlocked: available.unlocked,
         }
     }
 }
@@ -848,7 +1012,10 @@ impl View for ReceivedKey {
 }
 
 /// One row that waits for a key: a row of `requester`'s timeline that the
-/// pool takes (KS-29) and that nothing has decrypted yet.
+/// pool takes (KS-29) and that nothing shows yet (KS-33). The account's own
+/// client has not decrypted it, and the pool shows no result for it; a row
+/// that another account decrypted and the requester's trust requirement
+/// hides still waits.
 pub struct PendingRow {
     /// The account whose timeline holds the row.
     pub requester: AcctId,
@@ -864,6 +1031,176 @@ impl View for PendingRow {
     open spec fn view(&self) -> RowModel {
         RowModel { requester: self.requester, room: self.room.text(), session: self.session@ }
     }
+}
+
+/// The rows of one account's timelines that its asker has been shown in a
+/// run, each named by the text of its event ID. Only [`SeenRows::empty`]
+/// makes one, and only [`SeenRows::sight`] adds to it (KS-30). Its view is
+/// the event IDs in the order of their first sight.
+pub struct SeenRows {
+    /// The event IDs, in the order of their first sight.
+    events: Vec<String>,
+}
+
+impl View for SeenRows {
+    type V = Seq<Seq<char>>;
+
+    closed spec fn view(&self) -> Seq<Seq<char>> {
+        texts(self.events@)
+    }
+}
+
+impl SeenRows {
+    /// Each row is held once.
+    #[verifier::type_invariant]
+    spec fn each_row_once(self) -> bool {
+        texts(self.events@).no_duplicates()
+    }
+
+    /// The rows of an asker that has been shown none: the state a run starts
+    /// from.
+    pub fn empty() -> (seen: SeenRows)
+        ensures
+            seen@ == Seq::<Seq<char>>::empty(),
+            seen@ == seen_after(Seq::<Seq<char>>::empty()),
+    {
+        SeenRows { events: Vec::new() }
+    }
+
+    /// Records one sight of the row whose event ID is `event`, and decides
+    /// whether the row is taken up: the asker goes on to ask why it could
+    /// not be decrypted ([`pool_eligible`]) and, for a row the pool takes,
+    /// asks the candidates.
+    ///
+    /// KS-30: the answer is `true` exactly when the row was not seen before
+    /// in the run, and the row is seen afterwards. So a row is taken up on
+    /// its first sight and on no later one, whatever the first sight led to;
+    /// it is asked again only through [`retry_targets`], [`retry_all`] and a
+    /// dropped result ([`keeps_result`]). KS-28: no precondition and no
+    /// panic.
+    pub fn sight(&mut self, event: &str) -> (first: bool)
+        ensures
+            first == spec_sight(old(self)@, event@).1,
+            final(self)@ == spec_sight(old(self)@, event@).0,
+            // KS-30. Taken up exactly on the first sight.
+            first <==> !old(self)@.contains(event@),
+            first ==> final(self)@ == old(self)@.push(event@),
+            !first ==> final(self)@ == old(self)@,
+            // Seen afterwards, and each row held once.
+            final(self)@.contains(event@),
+            old(self)@.no_duplicates(),
+            final(self)@.no_duplicates(),
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        if seen_before(self.events.as_slice(), event) {
+            return false;
+        }
+        let ghost before = texts(self.events@);
+        let mut events: Vec<String> = Vec::new();
+        core::mem::swap(&mut events, &mut self.events);
+        events.push(event.to_owned());
+        proof {
+            assert(texts(events@) =~= before.push(event@));
+            assert(before.push(event@)[before.len() as int] == event@);
+        }
+        self.events = events;
+        true
+    }
+
+    /// The number of rows seen, each counted once.
+    pub fn count(&self) -> (count: usize)
+        ensures
+            count == self@.len(),
+            self@.no_duplicates(),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.events.len()
+    }
+}
+
+/// What the pool holds for a row of a requester's timeline.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PoolResult {
+    /// No result: no account has decrypted the row for the requester, or its
+    /// result was dropped (KS-32).
+    Nothing,
+    /// Another account decrypted the row, and the requester may show the
+    /// result ([`show_pooled`]).
+    Shown,
+    /// Another account decrypted the row, and the requester's trust
+    /// requirement hides the result (KS-22).
+    Hidden,
+}
+
+/// How a row stands (KS-33).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RowStanding {
+    /// The account's own client shows it: it decrypted the row, or the row
+    /// was never one it could not decrypt.
+    Own,
+    /// The pool shows it, decrypted with another account's keys.
+    Pooled,
+    /// Another account decrypted it, and the account's trust requirement
+    /// hides the result. The row shows as undecryptable and still waits.
+    Hidden,
+    /// Nothing has decrypted it. The row shows as undecryptable and waits.
+    Waiting,
+}
+
+/// What reading `key_pool.enabled` for a profile gave (KS-34).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EnabledRead {
+    /// The read succeeded: the setting's resolved value for the profile,
+    /// which is its registered default where no layer sets it.
+    Value(bool),
+    /// There are settings and the read failed: the profile's layers could
+    /// not be stacked, or the setting's group could not be read from them.
+    Failed,
+    /// Nothing has been read for the profile in this run: the window has not
+    /// told the pool yet, or the process has no settings to read.
+    Unresolved,
+}
+
+/// What a timeline row shows, as far as the selection reads it (KS-35).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RowKind {
+    /// A message, the account's own decryption or the pool's.
+    Message,
+    /// An encrypted event that shows as undecryptable: nothing has decrypted
+    /// it, or the account's trust requirement hides the pool's result.
+    Undecryptable,
+    /// Any other event: membership, state.
+    Other,
+    /// A day divider, the read marker or the start of the timeline.
+    Virtual,
+}
+
+/// What the pool knows of an account's actor (KS-36).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ActorState {
+    /// The actor runs the account's client, and the server has not rejected
+    /// its access token.
+    Running,
+    /// The actor runs the account's client, and the server rejected its
+    /// access token (`SessionChange::UnknownToken`, soft or hard).
+    TokenRejected,
+    /// No actor runs the account's client: the account never started, or it
+    /// is paused, locked, signed out, removed or shut down.
+    Stopped,
+}
+
+/// Whether an account is signed in and unlocked, as [`PoolMember`] holds the
+/// two (KS-36).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Availability {
+    /// Whether the account is signed in.
+    pub signed_in: bool,
+    /// Whether the account is unlocked.
+    pub unlocked: bool,
 }
 
 /// Whether two texts are the same. It compares their UTF-8 bytes: under
@@ -900,6 +1237,29 @@ fn same_text(left: &str, right: &str) -> (same: bool)
         vstd::utf8::encode_utf8_decode_utf8(right@);
     }
     true
+}
+
+/// Whether an event ID is among those seen.
+fn seen_before(events: &[String], event: &str) -> (r: bool)
+    ensures
+        r == texts(events@).contains(event@),
+{
+    let mut at: usize = 0;
+    while at < events.len()
+        invariant
+            at <= events@.len(),
+            forall|i: int| 0 <= i < at ==> (#[trigger] texts(events@)[i]) != event@,
+        decreases events@.len() - at,
+    {
+        if same_text(events[at].as_str(), event) {
+            proof {
+                assert(texts(events@)[at as int] == event@);
+            }
+            return true;
+        }
+        at += 1;
+    }
+    false
 }
 
 /// An account that the list names twice, if there is one.
@@ -1299,7 +1659,16 @@ pub fn candidates(f: &PoolFacts) -> (r: Vec<AcctId>)
                         fm.requester,
                         rp as int,
                         c,
-                    ) by {}
+                    ) by {
+                        // The witness, named. In a run where nothing fails
+                        // the solver finds it unaided; in a run where a
+                        // function before this one fails it did not, and this
+                        // function was reported with it (ledger, 2026-12-02,
+                        // the coordinator's decisions).
+                        let (i, j) = choose|i: int, j: int| #[trigger]
+                            pools_with(fm.members, fm.requester, i, j) && fm.members[j].acct == c;
+                        assert(pools_with(ms, fm.requester, rp as int, j));
+                    }
                 }
                 out
             },
@@ -1520,6 +1889,250 @@ pub fn retry_targets(
     out
 }
 
+/// Decides which waiting rows are asked again of `candidate` when every
+/// waiting row is: when `candidate`'s actor starts, when its room-key stream
+/// lost batches, and, for each account in turn, when `key_pool.enabled`
+/// turns on. `f` holds every registered account and `key_pool.enabled` as
+/// resolved for `candidate`'s profile. The answer holds places in `pending`.
+///
+/// KS-31: the answer holds exactly the rows whose requester has `candidate`
+/// as a candidate, each once and in the order of `pending`. They are the rows
+/// [`retry_targets`] names when `candidate` has received the key of every
+/// waiting row. So it never holds a row of `candidate` itself or of an
+/// account of another profile, and none while the pool is off. KS-28: no
+/// precondition and no panic.
+pub fn retry_all(f: &ProfileFacts, candidate: AcctId, pending: &[PendingRow]) -> (r: Vec<usize>)
+    ensures
+        listed_once(f@.members),
+        // KS-31. Exactly the rows `candidate` may decrypt for.
+        forall|i: usize|
+            #![trigger r@.contains(i)]
+            r@.contains(i) <==> i < pending@.len() && is_candidate(
+                f@.facts_for(rows_model(pending@)[i as int].requester),
+                candidate,
+            ),
+        // KS-31. As if `candidate` had received every waiting row's key.
+        forall|i: usize|
+            #![trigger r@.contains(i)]
+            r@.contains(i) <==> i < pending@.len() && retried(
+                f@,
+                candidate,
+                keys_of(rows_model(pending@)),
+                rows_model(pending@)[i as int],
+            ),
+        // Each once, in the order of `pending`.
+        forall|a: int, b: int| 0 <= a < b < r@.len() ==> #[trigger] r@[a] < #[trigger] r@[b],
+{
+    proof {
+        use_type_invariant(f);
+    }
+    let members = f.members.as_slice();
+    let enabled = f.enabled;
+    let ghost fm = f@;
+    let ghost rm = rows_model(pending@);
+    let mut out: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
+    while i < pending.len()
+        invariant
+            i <= pending@.len(),
+            listed_once(members_model(members@)),
+            fm.members == members_model(members@),
+            fm.enabled == enabled,
+            rm == rows_model(pending@),
+            forall|a: int|
+                0 <= a < out@.len() ==> (#[trigger] out@[a]) < i && is_candidate(
+                    fm.facts_for(rm[out@[a] as int].requester),
+                    candidate,
+                ),
+            forall|x: int|
+                0 <= x < i && is_candidate(fm.facts_for((#[trigger] rm[x]).requester), candidate)
+                    ==> out@.contains(x as usize),
+            forall|a: int, b: int|
+                0 <= a < b < out@.len() ==> #[trigger] out@[a] < #[trigger] out@[b],
+        decreases pending@.len() - i,
+    {
+        if check_candidate(members, enabled, pending[i].requester, candidate) {
+            proof {
+                assert forall|x: int|
+                    0 <= x < i && is_candidate(
+                        fm.facts_for((#[trigger] rm[x]).requester),
+                        candidate,
+                    ) implies out@.push(i).contains(x as usize) by {
+                    let a = choose|a: int| 0 <= a < out@.len() && out@[a] == x as usize;
+                    assert(out@.push(i)[a] == x as usize);
+                }
+                assert(out@.push(i)[out@.len() as int] == i);
+            }
+            out.push(i);
+        }
+        i += 1;
+    }
+    proof {
+        lemma_every_row_has_its_key(rm);
+    }
+    out
+}
+
+/// Decides whether the result a row has stays: `by` is the account that
+/// decrypted the row for the requester of `f`, whether the requester shows
+/// the result or its trust requirement hides it. The coordinator asks for
+/// every such row whenever an account starts or stops, the server rejects an
+/// account's token, or `key_pool.enabled` changes, with facts built then.
+/// On `false` it drops the result at once and asks for the row again, of
+/// every candidate.
+///
+/// KS-32: the answer is `true` exactly while `by` is a candidate for the
+/// requester, which is exactly while [`permit`] would issue a permit to `by`
+/// for the requester, whatever the room. KS-28: no precondition and no panic.
+pub fn keeps_result(f: &PoolFacts, by: AcctId) -> (keep: bool)
+    ensures
+        keep == is_candidate(f@, by),
+        keep <==> candidate_set(f@).contains(by),
+        listed_once(f@.members),
+{
+    proof {
+        use_type_invariant(f);
+    }
+    check_candidate(f.members.as_slice(), f.enabled, f.requester, by)
+}
+
+/// Decides how a row stands. `own_undecryptable` is whether the account's
+/// own client holds the row as undecryptable now, and `result` is what the
+/// pool holds for it.
+///
+/// KS-33: a row the account's own client does not hold as undecryptable is
+/// `Own`, whatever the pool holds, so the account's own decryption wins.
+/// Otherwise the row is `Pooled` for a shown result, `Hidden` for a hidden
+/// one and `Waiting` for none. KS-28: no precondition and no panic.
+pub fn row_standing(own_undecryptable: bool, result: PoolResult) -> (standing: RowStanding)
+    ensures
+        standing == spec_row_standing(own_undecryptable, result),
+        standing is Own <==> !own_undecryptable,
+        standing is Pooled <==> own_undecryptable && result is Shown,
+        standing is Hidden <==> own_undecryptable && result is Hidden,
+        standing is Waiting <==> own_undecryptable && result is Nothing,
+{
+    if own_undecryptable {
+        match result {
+            PoolResult::Nothing => RowStanding::Waiting,
+            PoolResult::Shown => RowStanding::Pooled,
+            PoolResult::Hidden => RowStanding::Hidden,
+        }
+    } else {
+        RowStanding::Own
+    }
+}
+
+/// Decides whether a row waits for a key: whether it is among the rows
+/// [`retry_targets`] and [`retry_all`] are asked about, and whether a
+/// candidate is asked for it at all.
+///
+/// KS-33: the answer is `true` exactly when nothing shows the row: the
+/// account's own client holds it as undecryptable, and the pool shows no
+/// result for it. So a row whose result the account's trust requirement
+/// hides keeps waiting, and a row the account decrypted itself never does.
+/// KS-28: no precondition and no panic.
+pub fn row_pending(own_undecryptable: bool, result: PoolResult) -> (pending: bool)
+    ensures
+        pending == spec_row_pending(own_undecryptable, result),
+        pending <==> own_undecryptable && !(result is Shown),
+        pending <==> spec_row_standing(own_undecryptable, result) is Waiting || spec_row_standing(
+            own_undecryptable,
+            result,
+        ) is Hidden,
+        own_undecryptable && result is Hidden ==> pending,
+        !own_undecryptable ==> !pending,
+{
+    own_undecryptable && !matches!(result, PoolResult::Shown)
+}
+
+/// Decides whose keys decrypted what a row shows, for [`needs_confirmation`].
+///
+/// KS-33: the answer is `Pooled` exactly when the row stands as pooled: the
+/// account's own client holds it as undecryptable and the pool shows a
+/// result. A row the account decrypted itself is `Own` even while the pool
+/// still holds a result for it, and so is a hidden or a waiting row. KS-28:
+/// no precondition and no panic.
+pub fn row_provenance(own_undecryptable: bool, result: PoolResult) -> (provenance: Provenance)
+    ensures
+        provenance == spec_row_provenance(own_undecryptable, result),
+        provenance is Pooled <==> own_undecryptable && result is Shown,
+        provenance is Pooled <==> spec_row_standing(own_undecryptable, result) is Pooled,
+        !own_undecryptable ==> provenance is Own,
+{
+    if own_undecryptable && matches!(result, PoolResult::Shown) {
+        Provenance::Pooled
+    } else {
+        Provenance::Own
+    }
+}
+
+/// Decides whether the pool is on for a profile, from what reading
+/// `key_pool.enabled` for it gave. The answer is the `enabled` of every
+/// [`PoolFacts`] and [`ProfileFacts`] built for the profile.
+///
+/// KS-34: the pool is on exactly when the setting was read and its resolved
+/// value is `true`. A read that failed, and a profile nothing has been read
+/// for yet, are off: off is the safe end of the setting, and a user who
+/// turned it off is not overruled while the value is unknown. KS-28: no
+/// precondition and no panic.
+pub fn pool_enabled(read: EnabledRead) -> (on: bool)
+    ensures
+        on == spec_pool_enabled(read),
+        on <==> read == EnabledRead::Value(true),
+        read matches EnabledRead::Value(value) ==> on == value,
+        read is Failed ==> !on,
+        read is Unresolved ==> !on,
+{
+    match read {
+        EnabledRead::Value(value) => value,
+        EnabledRead::Failed | EnabledRead::Unresolved => false,
+    }
+}
+
+/// Decides whether a timeline's selection may rest on a row, from what the
+/// row shows. The selection is what a reply, a quote and a reaction act on.
+///
+/// KS-35: the answer is `true` exactly for a message and for a row that
+/// shows as undecryptable. Any other event, and a day divider, the read
+/// marker or the start of the timeline, is never selected. KS-28: no
+/// precondition and no panic.
+pub fn selectable(kind: RowKind) -> (r: bool)
+    ensures
+        r == spec_selectable(kind),
+        r <==> kind is Message || kind is Undecryptable,
+        kind is Other || kind is Virtual ==> !r,
+{
+    match kind {
+        RowKind::Message | RowKind::Undecryptable => true,
+        RowKind::Other | RowKind::Virtual => false,
+    }
+}
+
+/// Decides whether an account counts as signed in and as unlocked, from what
+/// the pool knows of its actor. [`PoolMember::new`] asks it for every entry.
+///
+/// KS-36: the account is signed in exactly while its actor runs and the
+/// server has not rejected its access token, and unlocked exactly while its
+/// actor runs. So a running actor gives both, a rejected token leaves the
+/// account unlocked and not signed in, and no actor gives neither. KS-28: no
+/// precondition and no panic.
+pub fn availability(state: ActorState) -> (available: Availability)
+    ensures
+        available == spec_availability(state),
+        available.signed_in <==> state is Running,
+        available.unlocked <==> !(state is Stopped),
+        state is Running ==> available.signed_in && available.unlocked,
+        state is TokenRejected ==> !available.signed_in && available.unlocked,
+        state is Stopped ==> !available.signed_in && !available.unlocked,
+{
+    match state {
+        ActorState::Running => Availability { signed_in: true, unlocked: true },
+        ActorState::TokenRejected => Availability { signed_in: false, unlocked: true },
+        ActorState::Stopped => Availability { signed_in: false, unlocked: false },
+    }
+}
+
 /// An account is its number: two accounts are the same exactly when their
 /// `acct-id`s write the same number.
 pub proof fn lemma_acct_id_is_its_number(a: AcctId, b: AcctId)
@@ -1556,18 +2169,18 @@ proof fn lemma_listed_once_of_a_list(members: Seq<PoolMember>)
     }
 }
 
-/// Two lists that hold the same accounts, each in the strict order `before`,
+/// Two lists that hold the same items, each in the strict order `before`,
 /// are one list.
-proof fn lemma_sorted_lists_of_one_set_are_equal(
-    before: spec_fn(AcctId, AcctId) -> bool,
-    a: Seq<AcctId>,
-    b: Seq<AcctId>,
+proof fn lemma_sorted_lists_of_one_set_are_equal<T>(
+    before: spec_fn(T, T) -> bool,
+    a: Seq<T>,
+    b: Seq<T>,
 )
     requires
-        forall|u: AcctId, v: AcctId| !(#[trigger] before(u, v) && before(v, u)),
+        forall|u: T, v: T| !(#[trigger] before(u, v) && before(v, u)),
         forall|x: int, y: int| 0 <= x < y < a.len() ==> before(#[trigger] a[x], #[trigger] a[y]),
         forall|x: int, y: int| 0 <= x < y < b.len() ==> before(#[trigger] b[x], #[trigger] b[y]),
-        forall|c: AcctId| a.contains(c) <==> b.contains(c),
+        forall|c: T| a.contains(c) <==> b.contains(c),
     ensures
         a == b,
     decreases a.len(),
@@ -1587,7 +2200,7 @@ proof fn lemma_sorted_lists_of_one_set_are_equal(
         }
         let a1 = a.drop_last();
         let b1 = b.drop_last();
-        assert forall|c: AcctId| a1.contains(c) <==> b1.contains(c) by {
+        assert forall|c: T| a1.contains(c) <==> b1.contains(c) by {
             if a1.contains(c) {
                 let q = choose|q: int| 0 <= q < a1.len() && a1[q] == c;
                 assert(a.contains(c));
@@ -2105,6 +2718,349 @@ pub proof fn lemma_ks29_only_rows_that_lack_a_key_are_pooled(reason: UtdReason)
         !spec_pool_eligible(UtdReason::SenderNotTrusted),
         !spec_pool_eligible(UtdReason::Other),
 {
+}
+
+/// The place of the first sight of the row that sight `i` shows.
+proof fn lemma_first_sight(sights: Seq<Seq<char>>, i: int) -> (first: int)
+    requires
+        0 <= i < sights.len(),
+    ensures
+        0 <= first <= i,
+        sights[first] == sights[i],
+        forall|j: int| 0 <= j < first ==> (#[trigger] sights[j]) != sights[i],
+    decreases i,
+{
+    if exists|j: int| 0 <= j < i && (#[trigger] sights[j]) == sights[i] {
+        let j = choose|j: int| 0 <= j < i && (#[trigger] sights[j]) == sights[i];
+        lemma_first_sight(sights, j)
+    } else {
+        i
+    }
+}
+
+/// Every row's room and session are among the keys of the rows.
+proof fn lemma_every_row_has_its_key(rows: Seq<RowModel>)
+    ensures
+        every_key_received(keys_of(rows), rows),
+{
+    assert forall|i: int| 0 <= i < rows.len() implies key_received(
+        keys_of(rows),
+        #[trigger] rows[i],
+    ) by {
+        assert(key_matches(keys_of(rows)[i], rows[i]));
+    }
+}
+
+/// A sight of a run takes its row up exactly when no earlier sight showed
+/// that row.
+proof fn lemma_taken_up_exactly_when_not_shown_before(sights: Seq<Seq<char>>, i: int)
+    requires
+        0 <= i < sights.len(),
+    ensures
+        taken_up_at(sights, i) <==> forall|j: int|
+            0 <= j < i ==> (#[trigger] sights[j]) != sights[i],
+{
+    let earlier = sights.take(i);
+    lemma_ks30_the_rows_seen_are_the_rows_of_the_sights(earlier);
+    if exists|j: int| 0 <= j < i && (#[trigger] sights[j]) == sights[i] {
+        let j = choose|j: int| 0 <= j < i && (#[trigger] sights[j]) == sights[i];
+        assert(earlier[j] == sights[i]);
+    }
+}
+
+/// KS-30. One sight: a row is taken up exactly when it was not seen before,
+/// and it is seen afterwards. A row seen before changes nothing, a row not
+/// seen before is added after the others, and a second sight straight after
+/// the first is not taken up. A list that held each row once still does.
+pub proof fn lemma_ks30_a_sight_takes_up_an_unseen_row(seen: Seq<Seq<char>>, event: Seq<char>)
+    ensures
+        spec_sight(seen, event).1 <==> !seen.contains(event),
+        spec_sight(seen, event).0 == (if seen.contains(event) {
+            seen
+        } else {
+            seen.push(event)
+        }),
+        spec_sight(seen, event).0.contains(event),
+        !spec_sight(spec_sight(seen, event).0, event).1,
+        seen.no_duplicates() ==> spec_sight(seen, event).0.no_duplicates(),
+{
+    assert(seen.push(event)[seen.len() as int] == event);
+}
+
+/// KS-30. A run of sights, from an asker that had seen none: the rows seen
+/// after it are the rows of its sights, each held once, and one more sight
+/// extends the run by one step.
+pub proof fn lemma_ks30_the_rows_seen_are_the_rows_of_the_sights(sights: Seq<Seq<char>>)
+    ensures
+        seen_after(Seq::<Seq<char>>::empty()) == Seq::<Seq<char>>::empty(),
+        seen_after(sights).no_duplicates(),
+        forall|e: Seq<char>|
+            #![trigger seen_after(sights).contains(e)]
+            #![trigger sights.contains(e)]
+            seen_after(sights).contains(e) <==> sights.contains(e),
+        forall|event: Seq<char>| #[trigger]
+            seen_after(sights.push(event)) == spec_sight(seen_after(sights), event).0,
+    decreases sights.len(),
+{
+    assert forall|event: Seq<char>| #[trigger]
+        seen_after(sights.push(event)) == spec_sight(seen_after(sights), event).0 by {
+        assert(sights.push(event).drop_last() =~= sights);
+    }
+    if sights.len() > 0 {
+        let rest = sights.drop_last();
+        let last = sights.last();
+        let before = seen_after(rest);
+        lemma_ks30_the_rows_seen_are_the_rows_of_the_sights(rest);
+        assert forall|e: Seq<char>|
+            #![trigger seen_after(sights).contains(e)]
+            #![trigger sights.contains(e)]
+            seen_after(sights).contains(e) <==> sights.contains(e) by {
+            if sights.contains(e) {
+                let k = choose|k: int| 0 <= k < sights.len() && sights[k] == e;
+                if k < rest.len() {
+                    assert(rest[k] == e);
+                }
+            }
+            if !before.contains(last) {
+                assert(before.push(last)[before.len() as int] == last);
+                if before.contains(e) {
+                    let k = choose|k: int| 0 <= k < before.len() && before[k] == e;
+                    assert(before.push(last)[k] == e);
+                }
+            }
+        }
+    }
+}
+
+/// KS-30. Ask once: over a run of sights from an asker that had seen none,
+/// a sight takes its row up exactly when no earlier sight showed that row.
+/// So no later sight of the row is taken up, and every row shown is taken up
+/// at one sight, its first.
+pub proof fn lemma_ks30_a_row_is_taken_up_at_its_first_sight_alone(sights: Seq<Seq<char>>, i: int)
+    requires
+        0 <= i < sights.len(),
+    ensures
+        taken_up_at(sights, i) <==> forall|j: int|
+            0 <= j < i ==> (#[trigger] sights[j]) != sights[i],
+        forall|k: int|
+            #![trigger taken_up_at(sights, k)]
+            i < k < sights.len() && sights[k] == sights[i] ==> !taken_up_at(sights, k),
+        exists|j: int| 0 <= j <= i && sights[j] == sights[i] && #[trigger] taken_up_at(sights, j),
+{
+    lemma_taken_up_exactly_when_not_shown_before(sights, i);
+    assert forall|k: int|
+        #![trigger taken_up_at(sights, k)]
+        i < k < sights.len() && sights[k] == sights[i] implies !taken_up_at(sights, k) by {
+        lemma_taken_up_exactly_when_not_shown_before(sights, k);
+    }
+    let first = lemma_first_sight(sights, i);
+    lemma_taken_up_exactly_when_not_shown_before(sights, first);
+}
+
+/// KS-31. Ask everything again: when every waiting row's room and session
+/// are among the keys, a row is asked again exactly when the account is a
+/// candidate for the row's requester. The keys of the rows themselves are
+/// such a list, and so is any list that holds them, whatever else it holds
+/// and however often. No row of the account itself is asked again, and none
+/// while the pool is off.
+pub proof fn lemma_ks31_with_every_key_a_row_is_asked_exactly_of_a_candidate(
+    f: ProfileFactsModel,
+    candidate: AcctId,
+    keys: Seq<KeyModel>,
+    rows: Seq<RowModel>,
+    i: int,
+)
+    requires
+        0 <= i < rows.len(),
+    ensures
+        every_key_received(keys_of(rows), rows),
+        keys_of(rows).len() == rows.len(),
+        keys_of(rows)[i] == (KeyModel { room: rows[i].room, session: rows[i].session }),
+        every_key_received(keys, rows) <==> forall|x: int|
+            0 <= x < rows.len() ==> key_received(keys, #[trigger] rows[x]),
+        key_received(keys, rows[i]) <==> exists|k: int|
+            0 <= k < keys.len() && (#[trigger] keys[k]).room == rows[i].room && keys[k].session
+                == rows[i].session,
+        every_key_received(keys, rows) ==> (retried(f, candidate, keys, rows[i]) <==> is_candidate(
+            f.facts_for(rows[i].requester),
+            candidate,
+        )),
+        every_key_received(keys, rows) && retried(f, candidate, keys, rows[i]) ==> rows[i].requester
+            != candidate && f.enabled,
+{
+    lemma_every_row_has_its_key(rows);
+}
+
+/// KS-31. Asking everything again is a retry with every key: an answer of
+/// `retry_all` and an answer of `retry_targets` for keys among which every
+/// waiting row's room and session are, for the same facts, account and rows,
+/// are one list.
+pub proof fn lemma_ks31_asking_everything_again_is_a_retry_with_every_key(
+    f: ProfileFactsModel,
+    candidate: AcctId,
+    keys: Seq<KeyModel>,
+    rows: Seq<RowModel>,
+    all: Seq<usize>,
+    targets: Seq<usize>,
+)
+    requires
+        every_key_received(keys, rows),
+        // `all` is an answer of `retry_all`.
+        forall|i: usize|
+            #![trigger all.contains(i)]
+            all.contains(i) <==> i < rows.len() && is_candidate(
+                f.facts_for(rows[i as int].requester),
+                candidate,
+            ),
+        forall|a: int, b: int| 0 <= a < b < all.len() ==> #[trigger] all[a] < #[trigger] all[b],
+        // `targets` is an answer of `retry_targets` for `keys`.
+        forall|i: usize|
+            #![trigger targets.contains(i)]
+            targets.contains(i) <==> i < rows.len() && retried(f, candidate, keys, rows[i as int]),
+        forall|a: int, b: int|
+            0 <= a < b < targets.len() ==> #[trigger] targets[a] < #[trigger] targets[b],
+    ensures
+        all == targets,
+{
+    let before = |u: usize, v: usize| u < v;
+    lemma_sorted_lists_of_one_set_are_equal(before, all, targets);
+}
+
+/// KS-32. Drop a result: a result stays exactly while its decrypter is a
+/// candidate for the requester. So none stays while the pool is off, none of
+/// the requester's own, none of an account that is not listed, and, in a
+/// list that names no account twice, none of an account that is not signed
+/// in, is not unlocked, or is in another profile than the requester. A
+/// result stays under the facts its permit was issued under.
+pub proof fn lemma_ks32_a_result_stays_exactly_while_its_decrypter_is_a_candidate(
+    f: PoolModel,
+    by: AcctId,
+    j: int,
+)
+    ensures
+        !f.enabled ==> !is_candidate(f, by),
+        !is_candidate(f, f.requester),
+        (forall|k: int| 0 <= k < f.members.len() ==> (#[trigger] f.members[k]).acct != by)
+            ==> !is_candidate(f, by),
+        listed_once(f.members) && 0 <= j < f.members.len() && f.members[j].acct == by && (
+        !f.members[j].signed_in || !f.members[j].unlocked) ==> !is_candidate(f, by),
+        listed_once(f.members) && 0 <= j < f.members.len() && f.members[j].acct == by ==> forall|
+            i: int,
+        |
+            0 <= i < f.members.len() && (#[trigger] f.members[i]).acct == f.requester
+                && f.members[i].profile != f.members[j].profile ==> !is_candidate(f, by),
+        forall|p: PermitModel| #[trigger]
+            permit_ok(p, f) && p.decrypter == by ==> is_candidate(f, by),
+{
+}
+
+/// KS-33. How a row stands: the account's own decryption comes before the
+/// pool's result, and a row waits exactly while nothing shows it. A row is
+/// its own exactly when the account's client does not hold it as
+/// undecryptable; otherwise it is pooled, hidden or waiting as the pool
+/// shows a result, hides one or has none. It waits exactly when it is
+/// waiting or hidden, so a hidden row keeps waiting, and a row the account
+/// or the pool shows does not. It is `Pooled` for the confirmation exactly
+/// when it stands as pooled, so an action needs the confirmation only then.
+pub proof fn lemma_ks33_a_row_waits_exactly_while_nothing_shows_it(
+    own_undecryptable: bool,
+    result: PoolResult,
+    action: RowAction,
+)
+    ensures
+        ({
+            let standing = spec_row_standing(own_undecryptable, result);
+            let pending = spec_row_pending(own_undecryptable, result);
+            let provenance = spec_row_provenance(own_undecryptable, result);
+            &&& standing is Own <==> !own_undecryptable
+            &&& standing is Pooled <==> own_undecryptable && result is Shown
+            &&& standing is Hidden <==> own_undecryptable && result is Hidden
+            &&& standing is Waiting <==> own_undecryptable && result is Nothing
+            &&& pending <==> standing is Waiting || standing is Hidden
+            &&& pending <==> !(standing is Own) && !(standing is Pooled)
+            &&& pending <==> own_undecryptable && !(result is Shown)
+            &&& provenance is Pooled <==> standing is Pooled
+            &&& pending ==> provenance is Own
+            &&& spec_needs_confirmation(action, provenance) <==> standing is Pooled && !(
+            action is ReadReceipt)
+        }),
+{
+}
+
+/// KS-34. Unset means off: the pool is on exactly when `key_pool.enabled`
+/// was read and its resolved value is `true`. A value that was read decides.
+/// A read that failed and a profile nothing has been read for are off, and
+/// then no account is a candidate, whoever asks and whatever the accounts.
+pub proof fn lemma_ks34_the_pool_is_on_only_for_a_value_read_as_true(
+    read: EnabledRead,
+    requester: AcctId,
+    members: Seq<MemberModel>,
+    c: AcctId,
+)
+    ensures
+        spec_pool_enabled(read) <==> read == EnabledRead::Value(true),
+        read matches EnabledRead::Value(value) ==> spec_pool_enabled(read) == value,
+        !spec_pool_enabled(EnabledRead::Failed),
+        !spec_pool_enabled(EnabledRead::Unresolved),
+        read != EnabledRead::Value(true) ==> !is_candidate(
+            PoolModel { requester, members, enabled: spec_pool_enabled(read) },
+            c,
+        ),
+{
+}
+
+/// KS-35. Selectable rows: the selection rests on a message or on a row that
+/// shows as undecryptable, and on nothing else.
+pub proof fn lemma_ks35_the_selection_rests_on_messages_and_undecryptable_rows(kind: RowKind)
+    ensures
+        spec_selectable(kind) <==> kind is Message || kind is Undecryptable,
+        spec_selectable(RowKind::Message),
+        spec_selectable(RowKind::Undecryptable),
+        !spec_selectable(RowKind::Other),
+        !spec_selectable(RowKind::Virtual),
+{
+}
+
+/// KS-36. Signed in: an entry made from an actor's state is signed in
+/// exactly while the actor runs and the server has not rejected its token,
+/// and unlocked exactly while the actor runs. In a list that names no
+/// account twice, the account of an actor whose token was rejected, or of no
+/// actor, is never a candidate. The account of a running actor is one
+/// exactly when the pool is on, it is not the requester, and the requester
+/// is listed in its profile.
+pub proof fn lemma_ks36_only_the_account_of_a_running_actor_is_a_candidate(
+    f: PoolModel,
+    j: int,
+    state: ActorState,
+)
+    requires
+        listed_once(f.members),
+        0 <= j < f.members.len(),
+        f.members[j] == spec_member(
+            f.members[j].acct,
+            f.members[j].profile,
+            f.members[j].order,
+            state,
+        ),
+    ensures
+        spec_availability(state).signed_in <==> state is Running,
+        spec_availability(state).unlocked <==> !(state is Stopped),
+        f.members[j].signed_in <==> state is Running,
+        f.members[j].unlocked <==> !(state is Stopped),
+        state is TokenRejected || state is Stopped ==> !is_candidate(f, f.members[j].acct),
+        state is Running ==> (is_candidate(f, f.members[j].acct) <==> f.enabled && f.members[j].acct
+            != f.requester && exists|i: int|
+            0 <= i < f.members.len() && (#[trigger] f.members[i]).acct == f.requester
+                && f.members[i].profile == f.members[j].profile),
+{
+    if state is Running && f.enabled && f.members[j].acct != f.requester && exists|i: int|
+        0 <= i < f.members.len() && (#[trigger] f.members[i]).acct == f.requester
+            && f.members[i].profile == f.members[j].profile {
+        let i = choose|i: int|
+            0 <= i < f.members.len() && (#[trigger] f.members[i]).acct == f.requester
+                && f.members[i].profile == f.members[j].profile;
+        assert(pools_with(f.members, f.requester, i, j));
+    }
 }
 
 } // verus!

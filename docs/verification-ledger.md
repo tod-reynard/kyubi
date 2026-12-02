@@ -6116,3 +6116,457 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     prompt, an empty here-document left in the command, before it had
     changed anything. It was stopped, the process list checked, and the
     step run again from files.
+
+### 2026-12-02, Key-pool policy (the coordinator's decisions), verified
+
+- **Component and properties**:
+  [3. Key-pool policy](verification.md#3-key-pool-policy), a second
+  attempt, which adds to the module of the entry
+  [Key-pool policy](#2026-12-02-key-pool-policy-verified) of the same
+  day. Attempted and proved: KS-30 to KS-36. Not proved: none. KS-17 to
+  KS-29 are unchanged: no public `spec fn`, `requires` or `ensures` of
+  theirs was touched. One private helper that KS-19 rests on was:
+  `lemma_sorted_lists_of_one_set_are_equal` is now stated over any type
+  `T` where it was over `AcctId`, and its `requires` and `ensures` read
+  as before with `T` for `AcctId`. All seven are new property IDs,
+  written by this task from seven statements in its brief. Three are
+  sharper than the brief's statement (KS-30, KS-31 and KS-33), one
+  settles a question the brief left open (KS-34), and one adds a clause
+  (KS-36). What changed is listed below, and the parent may overrule it.
+
+  Until this entry the coordinator in `kyubi-matrix/src/key_pool.rs`
+  (commit `70dcd95`), the account actor and `kyubi-ui` made these seven
+  choices in shell code. The task edited no shell crate, so they still
+  stand there until the parent has the shell wired to the core. Two of
+  them stand there against the properties: the coordinator keeps a row
+  the account has since decrypted itself among the waiting rows, and it
+  counts an actor whose token the server rejected as signed in.
+
+  What carries each property. Each public function states its property
+  in its `ensures`, and the lemmas state it over the spec model:
+  - KS-30, ask once: `SeenRows::sight` ensures that the answer is `true`
+    exactly when the row was not seen before, that the row is seen
+    afterwards, and that the list is otherwise unchanged.
+    `lemma_ks30_a_sight_takes_up_an_unseen_row` says what one sight
+    means, `lemma_ks30_the_rows_seen_are_the_rows_of_the_sights` that
+    the rows seen after a run are the rows of its sights, each once, by
+    induction over the run, and
+    `lemma_ks30_a_row_is_taken_up_at_its_first_sight_alone` that a sight
+    takes its row up exactly when no earlier sight showed that row, that
+    no later sight of the row is taken up, and that every row shown is
+    taken up at one sight.
+  - KS-31, ask everything again: `retry_all` ensures that the answer
+    holds exactly the rows whose requester has the account as a
+    candidate, that these are the rows `retried` names for `keys_of` the
+    rows, and that the answer is increasing.
+    `lemma_ks31_with_every_key_a_row_is_asked_exactly_of_a_candidate`
+    says what the two spec functions mean, and
+    `lemma_ks31_asking_everything_again_is_a_retry_with_every_key` that
+    an answer of `retry_all` and an answer of `retry_targets`, for keys
+    among which every waiting row's room and session are, are one list.
+  - KS-32, drop a result: `keeps_result` ensures `is_candidate(f@, by)`,
+    the clause `permit` has for issuing.
+    `lemma_ks32_a_result_stays_exactly_while_its_decrypter_is_a_candidate`
+    lists when no result stays.
+  - KS-33, a row waits exactly while nothing shows it: `row_standing`,
+    `row_pending` and `row_provenance`, each over the two facts, and
+    `lemma_ks33_a_row_waits_exactly_while_nothing_shows_it`, which also
+    ties the provenance to KS-24's confirmation.
+  - KS-34, unset means off: `pool_enabled` and
+    `lemma_ks34_the_pool_is_on_only_for_a_value_read_as_true`, which
+    adds that no account is a candidate while the read is not
+    `Value(true)`.
+  - KS-35, selectable rows: `selectable` and
+    `lemma_ks35_the_selection_rests_on_messages_and_undecryptable_rows`.
+  - KS-36, signed in: `availability`, `PoolMember::new` and
+    `lemma_ks36_only_the_account_of_a_running_actor_is_a_candidate`,
+    which states both sides: never a candidate for a rejected token or
+    no actor, and for a running actor exactly KS-17's other conditions.
+  - KS-28, totality: no clause of its own. None of the twelve new public
+    functions has a `requires`.
+
+  What changed against the brief's statements:
+  - **KS-30 is "taken up", not "asked".** The brief had "a row is asked
+    when first seen in a run, and again only when `retry_targets` names
+    it". Under the code a first sight is not always an ask: the asker
+    marks the row seen, then reads from the account's event cache why it
+    failed, and asks only for a row the pool takes (KS-29). A row that
+    was not taken at its first sight is not looked at again in the run.
+    And a row is asked again by three routes: `retry_targets`,
+    `retry_all` and a dropped result.
+  - **KS-31 holds for more key lists than the one the brief names.** The
+    brief had "equals `retry_targets` called with every pending row's
+    (room, session)". The coordinator's list repeats a session that two
+    rows share, so the lemma is stated for any keys among which every
+    row's room and session are.
+  - **KS-33 takes two facts, not a standing.** The brief had "a row is
+    pending exactly when it is not shown (from its own decryption or a
+    pooled one)". The advisor pointed out that choosing the account's
+    own decryption over the pool's result is itself the decision, and
+    that the shell makes it in three places: where `rows.rs` converts a
+    row, where the actor asks `needs_confirmation`, and where the
+    timeline panel does. So the core takes whether the account's own
+    client holds the row as undecryptable and what the pool holds, and
+    `row_standing` and `row_provenance` were added beside `row_pending`.
+  - **KS-34 is settled as fail closed, and it agrees with D46.** The
+    brief asked which case the shell's "unset" is. It is not "never
+    written": the window resolves `key_pool.enabled` through the
+    settings store, whose group defaults to `true`
+    (`kyubi-settings/src/groups.rs`, `impl Default for KeyPool`), and
+    tells the pool the result. The pool's map has no entry for a profile
+    only until the window has told it, and the window tells it `false`
+    when the read fails. So "unset" is "not read yet" or "read failed",
+    and off is right for both: the value may be `false`, or locked to
+    `false` by a policy file, and a pool that ran on the default
+    meanwhile would overrule it. When the read arrives as `true`, the
+    waiting rows are asked again, so nothing is lost. `EnabledRead` has
+    three cases where the brief's question had two.
+  - **KS-36 has a positive side.** The brief asked for "a rejected-token
+    account is never a candidate". A mapping that makes every account
+    unavailable satisfies that, so the lemma also says when a running
+    actor's account is a candidate, and `availability` ensures both
+    flags for `Running`.
+
+  KS-32 and KS-35 are the brief's statements.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, as the verus-prover in a T3
+  Code child task (Claude Code harness) in a git worktree. The agent
+  definition names `xhigh`; the session shows a reasoning-effort setting
+  of 80 and no level name. No switch of model. The harness's advisor
+  tool, a reviewer model whose ID the session does not show, was called
+  twice.
+  - After the reading and before any code. It accepted the plan (seven
+    properties in `key_pool`, a seen-set with a step, small functions
+    for the rest) and changed it in five places. KS-30 was to be stated
+    as "taken up", since the shell marks a row seen before it knows
+    whether the pool takes it. KS-31's equality was to hold for any key
+    list that holds the rows' keys. KS-33 was to take raw facts and not
+    a standing the shell had chosen (above). KS-34's `Unresolved` folds
+    two cases, and the agent was to check that only tests run without a
+    settings store. KS-36 needed its positive side. It also had the
+    agent read `invite.rs` and the last ledger entry before choosing the
+    shape of the seen-set's step, check the registered default of
+    `key_pool.enabled` in the source and not in a search hit, start the
+    baseline gate before any edit, run cargo for `kyubi-core` alone, and
+    fix the doc comment of `PendingRow`, which said that nothing had
+    decrypted a waiting row though a hidden row was decrypted and still
+    waits. All of it was followed.
+  - At the end, before the report. It asked for no change to the sources
+    and no further gate run, and had this entry corrected where it said
+    more than was measured. The entry had "three are sharper" above five
+    changes. It said that nothing of KS-17 to KS-29 was touched, though
+    a private lemma's `requires` had been retyped. It gave a cost of
+    `candidates` "under five seeds" for the proof before its change,
+    which was measured under four. It gave two inferences as
+    observations: that another agent was building, and why the first
+    entry's plants had not shown the weakness of `candidates`. It did
+    not say that the agent's first edits fell inside the baseline run.
+    And it pointed out that the stray failure cuts both ways: a hint
+    that a round found needed may have been blamed for another
+    function's failure, which the trim's paragraph now says, with the
+    count. It listed what the report to the parent must carry: the
+    changes that go beyond the brief first, the three notes the pool
+    does not get today, the checks that were not run, and the places in
+    other files that still say KS-29.
+
+- **Size**: this entry adds 154 exec lines and 501 proof lines (82 spec,
+  419 proof), ratio 3.3, to `key_pool.rs`, which now has 563 exec, 327
+  spec and 1,291 proof lines in 3,066 lines with its comments. Counted
+  by the definition the first entry of 2026-11-29 gives. The script was
+  written again, and before it was used it reproduced the earlier
+  figures of `key_pool.rs` at its last commit, `invite.rs`,
+  `key_verification.rs`, `appearance.rs`, `capture.rs`, `navigator.rs`
+  and `timing.rs` exactly. Its first version did not: it counted the
+  `#[verifier::type_invariant]` line above a spec function as exec,
+  which put `key_pool.rs` three lines and `invite.rs` one line off.
+  `fmt.rs` (54 lines added, outside `verus!`) is not counted. Of the 13
+  new lemmas, 10 are public and 4 have an empty body.
+
+- **Effort**: one agent task on 2026-12-02, from about 20:55 to 22:20
+  UTC. The start is an estimate: the first timestamp, 21:16, was taken
+  after the reading. The brief said another agent was at work in the
+  shared tree; this session saw nothing of it. The disk was nearly full.
+  - The baseline gate run in the fresh worktree, from 21:16:47 to
+    21:23:11: 1,917 verified, 0 errors, in 6 minutes 17 seconds by
+    cargo's clock, `vstd` built first. That is the 1,783 both earlier
+    entries of this day started from, with their 71 and 63. The agent
+    did not wait for it: its first edits to `key_pool.rs`, two to the
+    module's doc comment, may have come before the run compiled the
+    crate. Anything later could not have, since the run compiled, and
+    the next edits named types that did not exist yet.
+  - The seven functions, their types, the spec model and the lemmas were
+    written in one go, about 1,000 lines with their comments. The first
+    focused run gave 106 verified, 0 errors, where the module had 71. No
+    proof needed a second attempt.
+  - `cargo verus fmt` broke one clause badly: an `exists` in parentheses
+    after `&&` came out with its binder on three lines. The clause was
+    restated as an implication to a `forall`, which says the same.
+    Clippy and rustdoc with warnings denied and the erasure build passed
+    on their first runs.
+  - The trim took nine rounds and two more runs. Each round removed one
+    untested hint from every new function that still had one, an outer
+    `assert forall` block before the hints inside it, and kept the
+    removal only where the function still verified. Of 35 hints
+    (asserts, `assert forall` blocks and lemma calls), 26 stayed and 9
+    went: 7 removed one at a time and 2 inside a block that went whole.
+    Three shells left behind, two `if`s that held only a `choose` and a
+    `let` that was returned at once, were taken out by hand and verified
+    in the next run. A verdict of "needed" is certain only where the
+    hint's function was the first in the file to fail in its run, since
+    a failure can make a later function fail (below). That holds for 8
+    of the 26. The other 18 were judged in runs where a function before
+    theirs failed too, so a hint among them may be kept without need.
+    None was tested again. What speaks against it: in the second run of
+    the plants, 29 of the module's 106 obligations failed, each one with
+    a plant in it, and the other 77 verified.
+  - In the first two rounds `candidates`, a function of the first entry
+    that no round touched, was reported as failing three of its
+    postconditions. It happened again in the first run of the plants.
+    See *Unsupported features met* for what was found; `candidates` now
+    names a witness it had left to the solver, in a proof block, with a
+    comment that says why. No statement of it changed.
+  - The plants were run twice, before and after that change. Figures
+    under *Spec review* are the second run's.
+  - Final gate run of `kyubi-core`, with `--no-cheating`,
+    `-V check-api-safety` and `--check-toolchain`: 1,952 verified, 0
+    errors, in 1 minute 57 seconds by cargo's clock. The crate went from
+    1,917 to 1,952 verified obligations. The format check, clippy and
+    rustdoc with warnings denied and the erasure build passed on the
+    same bytes, in one script that printed the two files' SHA-256 at its
+    end. No function has a raised rlimit. `just verify` does not pass
+    `--time`, so there is no solver total for it.
+  - Verification of `key_pool`, by `--time-expanded` on a focused run of
+    the final bytes with the API-safety check: 106 verified, 31.8 s in
+    all, of which 1.3 s in the solver, and 3.39 million rlimit units,
+    against 2.38 million for the 71 of the first entry. The costliest
+    function is `lemma_sorted_lists_of_one_set_are_equal`, at 0.41
+    million; it was 0.35 million before this entry made it generic. Of
+    the new functions `retry_all` costs most, 0.29 million. Under four
+    other solver seeds (`--smt-option smt.random_seed`, 1 to 4) all 106
+    verify, the total is between 3.27 and 3.39 million, and the
+    costliest function takes between 0.31 and 0.37 million.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma. The advisor's part is under *Model and effort*.
+
+- **Unsupported features met**: nothing stopped the work. What a later
+  prover may want to know:
+  - **A failure in one function can make a later one fail.** In three
+    runs where a function before `candidates` in the file failed (two
+    trim rounds in which `SeenRows::sight` lacked a hint, and the first
+    run of the plants), Verus also reported `candidates` as failing
+    three postconditions, though its text was the committed one. In the
+    six runs of the trim where every failing function came after it,
+    `candidates` passed. The same happens at the commit this task
+    started from: with the committed `key_pool.rs` and `fmt.rs` put back
+    for one run and a single `assert(false)` planted in `first_repeat`,
+    `candidates` fails the same three clauses. So it predates this task.
+    Its proof block ended in an `assert forall .. by {}` whose empty
+    body left the witness of `qualifying` to the solver, which finds it
+    in a run with no failure, at a cost that does not move with the seed
+    (0.086 to 0.090 million under seeds 1 to 4, before the change), and
+    did not find it after a failure. With the witness named, two lines,
+    a planted failure before it leaves it alone, and it costs 0.091
+    million under each of five seeds. Why an earlier failure changes
+    what the solver finds was not looked into; the first entry's note
+    that a function's cost depends on its neighbours is the nearest
+    record. Why the first entry's plants did not show it is a guess:
+    `candidates` held a plant itself in that run.
+  - **A trim judges a hint by its own function only.** Because of the
+    above, a round in which one function fails can blame another. A
+    removal was counted as refused only for the function the hint was
+    in, and the two rounds with the stray report refused nothing on its
+    account.
+  - **`&mut self` on a struct with a type invariant.** `sight` swaps the
+    `Vec` out with `core::mem::swap`, pushes to the local, proves what
+    the invariant needs and assigns the field back; the invariant is
+    checked at the assignment. Calling `push` on the field in place was
+    not tried. `use_type_invariant(&*self)` gives the invariant at
+    entry, and the `ensures` writes `old(self)@` and `final(self)@`.
+  - **A private lemma can be generic.**
+    `lemma_sorted_lists_of_one_set_are_equal` was over `AcctId`; it is
+    now over any `T`, with `before: spec_fn(T, T) -> bool`, and KS-31
+    calls it with a closure over `usize`. Its two callers needed no
+    change.
+  - **A proof function can return a value.** `lemma_first_sight` returns
+    the place of a row's first sight, by recursion on a `choose`.
+  - **`--output-json` with `--time-expanded`** gives each function's
+    rlimit count, which is how the costs here were read.
+  - **verusfmt** puts the binder of an `exists` that follows `&& (` on
+    lines of its own. An implication to a `forall` avoids it.
+  - **Things that work and were not recorded before.** `str::to_owned`
+    in exec code, with `vstd`'s specification. Two `forall` clauses with
+    the same trigger in one `ensures`. A `let` block as the whole of a
+    lemma's `ensures`, with `&&&`.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. The proofs lean
+  on `vstd`'s specifications of `str::to_owned`, `String::as_str`,
+  `str::as_bytes`, `core::mem::swap`, `Vec::new`, `Vec::push`,
+  `Vec::len`, `Vec::as_slice`, slice `len` and indexing, and on its
+  `Seq` axioms.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each new spec function and `ensures` with the brief's seven
+    statements, with D46, with *The local key pool* in
+    accounts-and-crypto.md and its "As built" list, with the row of
+    `key_pool.enabled` in configuration.md, and with
+    *Keyboard selection and focusable rows* in ui-and-keyboard.md;
+  - read the shell code that makes these choices today:
+    `kyubi-matrix/src/key_pool.rs` whole, `account/rows.rs` whole, the
+    forwarding task, `act_on_row` and the session task of
+    `account/actor.rs`, `kyubi-ui`'s `workspace/row_actions.rs` whole
+    and `refresh_markers` in `workspace.rs`, and where `kyubi`'s
+    `main.rs` sets the settings store;
+  - planted `assert(false)` on the formatted final source: at the end of
+    each of the 13 new lemmas and of the lemma made generic, before each
+    of the 2 new `return`s, before the tail expression of each of the 13
+    new exec functions, and before that of `candidates`. Verus rejected
+    all 30, at the 30 planted lines, with "assertion failed", and
+    reported nothing else, in one run with `--multiple-errors 80`. The
+    count of plants was checked against a list of the functions made
+    apart from the script. The file was restored from a copy and
+    compared byte for byte and by SHA-256, and the gate ran on it;
+  - ran a scratch program outside the repository, not committed, against
+    the erased build, built in the worktree's own target directory. For
+    the seen-set it runs 20,000 runs of up to 39 sights drawn from nine
+    event IDs, one empty, one outside ASCII and several that are
+    prefixes of others, against a hash set: 392,082 sights, 140,394
+    taken up, and a second sight of every ID refused. For the rest it
+    runs 100,000 random lists of up to seven accounts, with four profile
+    names, tied orders, the pool sometimes off and each actor running,
+    rejected or stopped, every entry built with `PoolMember::new`. For
+    each of eight requesters the answer of `candidates` is the design's
+    sentence written again, with "signed in and unlocked" read as "the
+    actor runs and its token was not rejected"; `keeps_result` and
+    `permit` agree with it for each of eight decrypters, 269,659 results
+    kept; and in 935,192 checks of an entry whose actor does not run,
+    none is a candidate. For up to five waiting rows, `retry_all` is
+    that sentence again for each of eight accounts, and equals
+    `retry_targets` both with the rows' keys and with those keys
+    doubled, shuffled and joined by a key no row has: 2,002,864 rows
+    checked, 84,407 asked again. It runs the six standings with their
+    thirty confirmations, the four reads, the four kinds and the three
+    states against the brief's sentences, and compares the `Debug`
+    output of the new types, where a `SeenRows` shows a count and no
+    event ID. The program did not compile at first, for two borrows of
+    its own generator; every check passed on its first run.
+
+  Readings and gaps, for the parent to record. On asking:
+  - **A row is its event ID, per asker and per run.** Two rooms cannot
+    share an event ID in a room version that hashes events; the shell's
+    set was keyed the same way.
+  - **Seen is not asked** (above). A row whose reason the event cache
+    could not give at its first sight is never pooled in that run.
+  - **`retry_all` is per account, and the order across accounts is the
+    shell's.** When `key_pool.enabled` turns on, the coordinator asks it
+    for each account in turn and sends each answer with that account
+    alone to ask. For one row with two candidates the asks then arrive
+    in the order the coordinator goes through its accounts, which is the
+    order they were registered in and not KS-19's. The first result that
+    may be shown wins, so which account a badge names can differ from a
+    first ask's. The coordinator can avoid it by asking, for that one
+    occasion, every pending row again of all its candidates
+    (`Ask::Retry` with `only: None`), which goes through `candidates`.
+    No function here says so.
+  - **A linear scan.** `sight` compares the event ID with every one
+    seen, byte for byte. The shell's hash set did not; a room with tens
+    of thousands of undecryptable rows will show it.
+
+  On results and standings:
+  - **`keeps_result` does not read the requester's state.** A requester
+    whose actor stopped still has candidates in the model. The
+    coordinator forgets a stopped requester's rows itself, which is not
+    a choice between answers but is still shell code.
+  - **The pool is never told of an own decryption today.** KS-33 needs
+    the fact, so the forwarding task has to report a row that is no
+    longer undecryptable.
+  - **What follows a standing is the shell's.** That a dropped result is
+    asked for again, that the first shown answer is kept, and what a
+    hidden row says are carried out by the coordinator; only the
+    standing, the pending test and the provenance are the core's. A step
+    function over the row's state would cover more and was not written.
+
+  On the setting, the selection and the actor:
+  - **`Unresolved` is also "no settings in the process".** SC-3 gives a
+    window without settings the registered default, which here would be
+    on. `kyubi`'s `main.rs` always sets the store, so only a test runs
+    without one, and there the pool is off unless the test says
+    otherwise. The pool cannot tell the two cases apart.
+  - **`Other` rows are not selectable, which ui-and-keyboard.md does not
+    say.** Its proposed text skips virtual items only. The timeline
+    draws no membership or state rows yet, so the brief's statement and
+    the shell's `listed` agree with what is drawn. KS-35 changes when
+    they are.
+  - **A row the pool decrypts to something other than a message stops
+    being selectable**, since it then shows as `Other`.
+  - **Three states of an actor, and the pool decides nothing finer.**
+    The shell's `AccountState` has six. `Starting`, `Syncing`, `Offline`
+    and `Error` are all `Running` here once the actor has taken its
+    seat, and an actor that has not is `Stopped`. Whether an offline
+    account should decrypt for another was not asked of the owner; the
+    design's "signed in and unlocked" reads as yes.
+  - **A rejected token ends candidacy, soft or hard.** The design's
+    candidates are the accounts that are signed in.
+    accounts-and-crypto.md's "As built" list says the opposite of the
+    shell as it stands, and waits on this.
+  - **A rejected-token account is still a requester.** Its panels stay
+    readable, and the pool goes on decrypting for them.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: everything the coordinator does with the answers
+  (all EX-4, with the conversions around it). Keeping one `SeenRows` an
+  asker and asking `sight` for each reported row; keeping the pool's
+  result and the own-decryption fact of each row and passing them;
+  asking `retry_all` on the three occasions and `keeps_result` on every
+  change; dropping the plaintext; storing what the read of
+  `key_pool.enabled` gave and asking `pool_enabled`; telling the pool of
+  a rejected token; building each entry with `PoolMember::new`;
+  converting a row's content to a `RowKind` and filtering the selection.
+  The `Debug` impls in `fmt.rs`. None of the twelve public functions is
+  called from a shell crate yet.
+
+- **Notes**:
+  - Public items and their signatures, and how the shell is to call each
+    one, are in the task's report.
+  - Beside the new items the task changed three things in the module:
+    the doc comment of `PendingRow`, which now says that a hidden row
+    still waits; `lemma_sorted_lists_of_one_set_are_equal`, made
+    generic; and the proof block of `candidates` (above).
+  - `PoolResult`, `RowStanding`, `EnabledRead`, `RowKind`, `ActorState`
+    and `Availability` derive `Clone`, `Copy`, `PartialEq` and `Eq`.
+    `SeenRows` derives nothing. Their `Debug` impls are at the end of
+    `fmt.rs`.
+  - `PoolMember` keeps its public fields, so the shell can still build
+    an entry by hand. Making them private would break the coordinator as
+    committed, which this task was not to edit.
+  - Every public spec function added is `closed`, under rule 16 of Proof
+    maintenance.
+  - verification.md's section 3, its summary row, the row of D15's
+    table, the order-of-work diagram and one line of its open questions
+    now say KS-17 to KS-36, and "Decisions without a section yet" notes
+    that one part of timeline selection has landed.
+  - The brief asked for no edit to TODO.md, open-questions.md or a shell
+    crate, and verification.md keeps property tests out of `kyubi-core`,
+    so this task added no test. `docs/implementation/verus.md` needs no
+    change: its prefix and module lists already name `KS-` and
+    `key_pool`. accounts-and-crypto.md and TODO.md still describe the
+    seven choices as the shell's.
+  - No shell crate was built: the disk had 6.9 GB free at the start, and
+    a build of the workspace takes about 10 GB. The new code adds items
+    and changes no signature, so the coordinator as committed still
+    compiles against it; that rests on reading, not on a build.
+  - Every cargo run used the worktree's own target directory. It held
+    692 MB at the end, the scratch program's build included. The disk
+    had 6.9 GB free at the start and 5.8 GB at the end; what took the
+    rest of the difference was not looked at.
+  - `just fmt` and `just check` were not run, since they reach the whole
+    tree and build the shell crates. `cargo verus fmt -p kyubi-core`,
+    rumdl on the two Markdown files changed and the checks named above
+    were run instead.
