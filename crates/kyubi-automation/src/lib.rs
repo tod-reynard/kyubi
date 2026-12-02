@@ -173,6 +173,10 @@ fn owner_only(options: ListenerOptions<'_>) -> anyhow::Result<ListenerOptions<'_
 }
 
 #[cfg(not(windows))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "one signature for both platforms: the Windows variant can fail"
+)]
 fn owner_only(options: ListenerOptions<'_>) -> anyhow::Result<ListenerOptions<'_>> {
     // The socket lives in a 0700 directory, which keeps other users out.
     Ok(options)
