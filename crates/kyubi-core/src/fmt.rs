@@ -1665,3 +1665,141 @@ debug_model!(
     crate::key_pool::KeyModel => "KeyModel",
     crate::key_pool::RowModel => "RowModel",
 );
+
+// A pending invite names its room and user by the shell's interned keys, and
+// a verification flow's types are states and actions: none holds a Matrix
+// identifier.
+debug_variants!(crate::invite::InvitePhase { InFlight, Failed });
+
+impl fmt::Debug for crate::invite::PendingInvite {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PendingInvite")
+            .field("room", &self.room)
+            .field("user", &self.user)
+            .field("phase", &self.phase)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::invite::InviteInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UserInvite { room, user } => f
+                .debug_struct("UserInvite")
+                .field("room", room)
+                .field("user", user)
+                .finish(),
+            Self::UserRetry { key } => f.debug_struct("UserRetry").field("key", key).finish(),
+            Self::UserWithoutHistory { key } => f
+                .debug_struct("UserWithoutHistory")
+                .field("key", key)
+                .finish(),
+            Self::Outcome { key, ok } => f
+                .debug_struct("Outcome")
+                .field("key", key)
+                .field("ok", ok)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::invite::InviteAction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Send {
+                key,
+                room,
+                user,
+                share,
+            } => f
+                .debug_struct("Send")
+                .field("key", key)
+                .field("room", room)
+                .field("user", user)
+                .field("share", share)
+                .finish(),
+            Self::ReportFailed { key, room, user } => f
+                .debug_struct("ReportFailed")
+                .field("key", key)
+                .field("room", room)
+                .field("user", user)
+                .finish(),
+            Self::OutOfKeys => f.write_str("OutOfKeys"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::invite::PendingInvites {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PendingInvites")
+            .field("next_key", &self.next_key())
+            .finish_non_exhaustive()
+    }
+}
+
+debug_model!(crate::invite::InvitesModel => "InvitesModel");
+
+debug_variants!(crate::key_verification::RequestPhase {
+    Created,
+    Requested,
+    Ready,
+    Transitioned,
+    Done,
+    Cancelled
+});
+
+impl fmt::Debug for crate::key_verification::SasPhase {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Created => f.write_str("Created"),
+            Self::Started => f.write_str("Started"),
+            Self::Accepted => f.write_str("Accepted"),
+            Self::KeysExchanged { emoji } => f
+                .debug_struct("KeysExchanged")
+                .field("emoji", emoji)
+                .finish(),
+            Self::Confirmed => f.write_str("Confirmed"),
+            Self::Done => f.write_str("Done"),
+            Self::Cancelled => f.write_str("Cancelled"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::key_verification::FlowStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Created => f.write_str("Created"),
+            Self::Requested => f.write_str("Requested"),
+            Self::Ready => f.write_str("Ready"),
+            Self::OtherMethod => f.write_str("OtherMethod"),
+            Self::SasCreated => f.write_str("SasCreated"),
+            Self::SasStarted => f.write_str("SasStarted"),
+            Self::SasAccepted => f.write_str("SasAccepted"),
+            Self::Emoji { shown } => f.debug_struct("Emoji").field("shown", shown).finish(),
+            Self::Confirmed => f.write_str("Confirmed"),
+            Self::SasDone => f.write_str("SasDone"),
+            Self::Done => f.write_str("Done"),
+            Self::Cancelled => f.write_str("Cancelled"),
+        }
+    }
+}
+
+debug_variants!(crate::key_verification::FlowAction {
+    Accept,
+    StartSas,
+    AcceptSas,
+    Confirm,
+    Cancel
+});
+
+impl fmt::Debug for crate::key_verification::ActionSet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ActionSet")
+            .field("accept", &self.accept)
+            .field("start_sas", &self.start_sas)
+            .field("accept_sas", &self.accept_sas)
+            .field("confirm", &self.confirm)
+            .field("cancel", &self.cancel)
+            .finish()
+    }
+}

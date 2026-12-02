@@ -9,7 +9,9 @@
 //! resolver ([`settings`]), the appearance, data-root and keyboard decisions,
 //! the egress route, redirect hops and link actions ([`egress`]), account
 //! policy and the Tor helper's restart rule ([`network`]), the
-//! identifier parsers ([`ids`]), the key-pool policy ([`key_pool`]), the log
+//! identifier parsers ([`ids`]), the key-pool policy ([`key_pool`]), pending
+//! invites after a failed history share ([`invite`]), the actions each
+//! verification step allows ([`key_verification`]), the log
 //! redactor ([`redact`]), the `auto` account marker colour ([`markers`]), the
 //! navigator's selection moves ([`navigator`]), the screen-capture exclusion
 //! ([`capture`]) and timed delays ([`timing`]). The `fmt` module holds the
@@ -40,7 +42,11 @@ pub mod egress;
 
 pub mod ids;
 
+pub mod invite;
+
 pub mod key_pool;
+
+pub mod key_verification;
 
 pub mod keys;
 
