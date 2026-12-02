@@ -363,12 +363,12 @@ The body says why, and what was checked. A change to a skill or to this
 file names the agent behaviour it is meant to change. Never commit
 secrets, personal information, or local paths that contain a username.
 
-The remote is `origin`, on GitHub (since 2026-12-02). Push your commits
-to it once their checks pass, with a plain `git push` of the checked-out
-branch. Never force-push, never push another branch, and never rewrite
-history that has been pushed. Every push to `master` runs CI
-(`.github/workflows/ci.yml`); when it fails, read the failing job's log
-and fix the cause in a new commit.
+The remote is `origin`, on GitHub (since 2026-12-02). Push `master` to
+it without asking, with a plain `git push`, once its commits' checks
+pass. Pushing any other branch, force-pushing, and rewriting history
+that has been pushed each wait on the user's go-ahead. Every push to
+`master` runs CI (`.github/workflows/ci.yml`); when it fails, read the
+failing job's log and fix the cause in a new commit.
 
 ## Markdown
 
