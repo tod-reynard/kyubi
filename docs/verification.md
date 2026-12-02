@@ -2675,6 +2675,9 @@ Readings fixed by the proof of KS-30 to KS-36 (2026-12-02, ledger entry
   the coordinator asks it for each account in turn, so the order in
   which one row's candidates are then asked is the order the coordinator
   goes through the accounts in, which KS-19 does not fix ("Not proved").
+  As wired on 2026-12-02 the coordinator does not ask `retry_all` then:
+  it asks every pending row of the profile again through `candidates`,
+  so the order is KS-19's.
 - `keeps_result` reads the decrypter's candidacy and nothing of the
   result. A requester whose actor stopped still has candidates in the
   model, as before; the coordinator forgets that requester's rows.
