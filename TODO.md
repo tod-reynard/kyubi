@@ -549,12 +549,23 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       later sync. Done when Q124 is answered and a T1a test verifies a
       user who shares no DM room with the account.
 
+- [ ] Verification requested by another user in a DM, untested
+      ([Verification](docs/accounts-and-crypto.md#verification)). The
+      T1a test covers kyubi as the requester only. The actor's handler
+      for an incoming in-room request, and the reuse of a request that
+      the room subscription delivers again, run in no test. Done when a
+      T1a test has a peer user request verification in a DM it shares
+      with kyubi, kyubi accepts through the actor, and both identities
+      end verified with one flow.
+
 - [ ] Late in-room verification events
       ([Q125](docs/open-questions.md#settled-by-a-test-or-prototype)).
       The peer's SAS accept, and sometimes its MAC and done, reached
-      kyubi one 30-second long poll late in every run of the two-user
-      T1a test. Done when the cause is found and either fixed upstream
-      or reported, and the test's steps no longer need 150 seconds.
+      kyubi one 30-second long poll late. That happened in every run of
+      the two-user T1a test alone against the `just e2e-up` stack, but
+      not in the full `just e2e` run (2026-12-02). Done when the cause
+      is found and either fixed upstream or reported, and the test's
+      steps no longer need 150 seconds.
 
 - [ ] MSC4268 history to an invitee that has not fetched the inviter's
       identity ([Q123](docs/open-questions.md#waiting-on-upstream)).
@@ -572,10 +583,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       serves `IdentityStatus`, the stored view of the user's identity.
       While an in-room flow runs, the actor subscribes to its DM room,
       because the room list carries only each room's latest event.
-      Without the subscription, one of two runs lost the peer's MAC. A
-      request that the subscription delivers again keeps its flow.
-      `RoomEntry` gained `direct`. A new inventory row covers the egress
-      (row 42 in privacy-and-security.md). Evidence: the T1a test
+      Without the subscription, one of two runs stalled after kyubi
+      confirmed: the peer's SAS never finished, which points to kyubi
+      missing the peer's MAC *[inferred]*. A request that the
+      subscription delivers again keeps its flow. `RoomEntry` gained
+      `direct`. A new inventory row covers the egress (row 42 in
+      privacy-and-security.md). Evidence: the T1a test
       `sas_verification_between_two_users_verifies_both_identities` in
       `crates/kyubi-e2e/tests/e2ee.rs`. Each side's view of the other's
       identity ends verified, and kyubi's device is trusted by the peer,

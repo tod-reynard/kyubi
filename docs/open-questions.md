@@ -1133,10 +1133,13 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q125. Late in-room verification events.** In the T1a test
   `sas_verification_between_two_users_verifies_both_identities` (tuwunel
   v2.1.0, 2026-12-02), kyubi received the peer's SAS accept about 30
-  seconds after the peer sent it, in every run. In some runs the peer's
-  MAC and done also arrived late. Thirty seconds is the length of one
-  sliding-sync long poll. The peer's ready, sent while kyubi was idle,
-  arrived at once. The late events had followed closely on one of
+  seconds after the peer sent it. That happened in every run against the
+  `just e2e-up` stack with the test running alone. In some of those runs
+  the peer's MAC and done also arrived late. In the full `just e2e` run
+  of the same day, where ten other tests shared the server, the test
+  took 9 seconds and showed no such gap. Thirty seconds is the length of
+  one sliding-sync long poll. The peer's ready, sent while kyubi was
+  idle, arrived at once. The late events had followed closely on one of
   kyubi's own sends. The delay was the same with and without the DM's
   room subscription. Does tuwunel's sliding sync fail to wake a waiting
   request for an event that lands just after the previous response, or
