@@ -681,8 +681,12 @@ sequenceDiagram
 
 **Spawn.** The supervisor in `kyubi-net` starts the helper only when at
 least one account has policy `tor`, and stops it when the last one goes
-away. The binary is located next to the `kyubi` executable, and its path
-is not configurable. Its arguments carry only paths and a port hint:
+away. Whether the helper is needed is `kyubi-core`'s answer:
+`helper_needed`, over the network policy of every account (RS-9 in
+[verification.md](verification.md#tor-helper-restart)). A `tor-external`
+account uses the user's own Tor and does not need it. The binary is
+located next to the `kyubi` executable, and its path is not
+configurable. Its arguments carry only paths and a port hint:
 `--state-dir <data>/tor/state`, `--cache-dir <cache>/tor`,
 `--port-hint <last port or 0>`. The helper passes the two directories to
 `TorClientConfigBuilder::from_directories`, overriding arti's own
@@ -742,14 +746,28 @@ when stdout reaches EOF or the child exits.
 1. It closes every Tor account's connect gate at once and marks those
    accounts "waiting for Tor".
 2. It restarts the helper with `--port-hint` set to the old port, with
-   backoff of 1 s doubling to 60 s.
-3. It re-sends `configure` and every `add_client`.
+   backoff of 1 s doubling to 60 s. A helper that cannot be started at
+   all, because the binary does not start or its pipes cannot be had, is
+   treated as one that exited without a code: the same backoff, and one
+   of the five exits of step 6 (added 2026-12-02).
+3. It re-sends `configure` and every `add_client`. An account that takes
+   its slots between two helper events has them sent at once when a
+   helper instance has reported its port, and with this re-send
+   otherwise, so the instance whose `ready` event opens the gates has
+   been sent every account's slots (added 2026-12-02).
 4. If the helper got the old port back, the accounts' reqwest clients
    keep working. On the first `ready` bootstrap event, each account's
    gate opens after its own random delay, drawn independently per
    account like the startup delay. Opening every gate on the one event
    would bring every Tor account back in the same instant, which is the
-   cross-account timing D11 exists to prevent.
+   cross-account timing D11 exists to prevent. The delay has the startup
+   delay's bounds: a whole number of seconds from none to the resolved
+   `privacy.timing.startup_delay_max_secs` (default 30). `kyubi-core`
+   computes it, `gate_open_delay`, from a seed the supervisor draws
+   afresh for each account and each opening (TM-10 in
+   [verification.md](verification.md#11-timing-schedule); **proposed**,
+   2026-12-02: this section named no bounds before). So the one setting
+   governs both delays, and setting it to 0 turns both off.
 5. If the port changed, `kyubi-matrix` rebuilds each Tor account's
    `Client` with a new `kyubi-net` client. It restores the session from
    the keyring and reopens the same store. Open panels resubscribe. D5
@@ -767,14 +785,20 @@ when stdout reaches EOF or the child exits.
    consensus arrives during bootstrap (inferred from arti issue #1932,
    not checked in arti's source); 120 s also covers a consensus that
    completes just after `ready`. A crash hours into a session is not
-   reported as an outdated component.
+   reported as an outdated component. Neither is a helper that could not
+   be started: a failed spawn has no exit code, so a run of five that
+   holds one is never reported as out of date (RS-7).
 
 The decisions in these steps are `kyubi-core`'s, not the supervisor's
 (D15): the next backoff delay, when to give up, whether to rebuild the
 clients (old port against new port), and the per-account gate state
-after each helper event. The supervisor in `kyubi-net` turns helper
-events and timestamps into plain data, calls the core, and spawns, waits
-and reconnects as told.
+after each helper event. Since 2026-12-02 the core also decides what a
+failed spawn counts as (RS-7), whether an account's slots are sent at
+once and its gate scheduled at once (`lease_admission`, RS-8), whether
+the helper is needed at all (`helper_needed`, RS-9), and each gate's
+delay (`gate_open_delay`, TM-10). The supervisor in `kyubi-net` turns
+helper events and timestamps into plain data, calls the core, and
+spawns, waits and reconnects as told.
 
 Rebinding the old port leaves a race. Another local user who binds the
 port between the helper's death and the supervisor noticing it would
@@ -850,20 +874,28 @@ choice, or departs from it:
   `restart_step` requires: an instance's lines before its exit, one
   `Exited` for an instance that ended by itself, none for one it
   stopped, and nothing from an instance that is no longer current. A
-  binary that cannot be started counts as an instance that exited at
-  once without a code.
-- **Not built:** the per-account delay before each gate opens comes from
-  the caller, because `kyubi-core` has no timing schedule yet (D11,
-  verification.md component 11), and every caller passes none; `dormant`
-  is never sent; and nothing rebuilds a running account's client when
-  the helper's port changes (step 5 of [Restart](#restart)). Such a
-  client stays shut: the supervisor opens an account's gate on the
-  helper's port, and each client's gate admits connections only while
-  the account's gate is open on the port the client was built for, so a
-  client built for the old port never reaches whatever holds it now.
-  TODO.md carries each. Nothing yet packages `kyubi-tor` beside the
-  `kyubi` executable, where the supervisor looks for it, so
-  `HelperCommand::beside_executable` is untested.
+  binary that cannot be started is fed as `SpawnFailed` (RS-7). The core
+  also says whether a new lease's `add_client` goes out at once and
+  whether its gate is scheduled to open (`lease_admission`, RS-8), and
+  how long each gate waits: `gate_open_delay` (TM-10) over a fresh
+  random seed per account and opening, bounded by the value the
+  supervisor's owner passes, so a restart reopens the Tor accounts one
+  by one (D11). Without a seed the gate stays closed until the next
+  opening, with the event `net.tor_gate_kept_closed`
+  (*built and tested, 2026-12-02*:
+  `crates/kyubi-e2e/tests/supervisor.rs` covers a binary that cannot
+  start).
+- **Not built:** `dormant` is never sent; nothing asks `helper_needed`
+  (RS-9), because the app does not start the supervisor yet, and the
+  tests pass a gate delay bound of 0; and nothing rebuilds a running
+  account's client when the helper's port changes (step 5 of
+  [Restart](#restart)). Such a client stays shut: the supervisor opens
+  an account's gate on the helper's port, and each client's gate admits
+  connections only while the account's gate is open on the port the
+  client was built for, so a client built for the old port never reaches
+  whatever holds it now. TODO.md carries each. Nothing yet packages
+  `kyubi-tor` beside the `kyubi` executable, where the supervisor looks
+  for it, so `HelperCommand::beside_executable` is untested.
 - **Tests:** the bridge against in-memory pipes and a fake opener, the
   configuration, the error mapping and the protocol lines
   (`cargo nextest run -p kyubi-tor`); the protocol examples both sides
@@ -967,8 +999,10 @@ subset is small enough to prove.
   restart ([Restart](#restart)), resume from sleep, and a change of
   network. After each, `kyubi-core` computes a fresh, independent delay
   per account from a new seed, and each account reconnects after its
-  own. D11's text names only startup and user actions. Whether
-  `SyncService`'s offline mode can be used under this rule is
+  own. For a helper restart that delay is `gate_open_delay`, within the
+  startup delay's bounds ([Restart](#restart), step 4); the other two
+  have no function yet. D11's text names only startup and user actions.
+  Whether `SyncService`'s offline mode can be used under this rule is
   [Q72](open-questions.md#settled-by-a-test-or-prototype). Verus can
   check how each delay is computed from its seed and bound; that the
   seeds are independent is the shell's job and is tested, not verified.

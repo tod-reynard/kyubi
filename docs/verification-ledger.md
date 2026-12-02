@@ -4745,3 +4745,442 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - Plain cargo runs (clippy, rustdoc, the erasure build, the scratch
     program) used a target directory outside the repository, so that
     they did not wait on the build lock of the Verus runs.
+
+### 2026-12-02, Timing schedule (one delay) and Network decisions (failed spawns, lease admission, helper needed), partly verified
+
+- **Component and properties**:
+  [11. Timing schedule](verification.md#11-timing-schedule), a first
+  attempt at part of it, in the new module `kyubi-core::timing`; and
+  [13. Network decisions](verification.md#13-network-decisions), three
+  additions to *Tor helper restart* in `network::restart`, after
+  [the entry that proved RS-1 to RS-6](#2026-12-01-network-decisions-ipv4-family-link-actions-helper-restart-verified).
+  Attempted and proved: TM-1, TM-5, TM-9 and TM-10, TM-4 as far as it
+  speaks of one delay, and RS-7, RS-8 and RS-9. Not attempted: TM-2,
+  TM-3, TM-6, TM-7 and TM-8, and what TM-4 says of a schedule; the brief
+  asked for the one delay the Tor supervisor needs. So component 11 is
+  partly verified, and every property of component 13 is proved. TM-9,
+  TM-10 and RS-7 to RS-9 are new property IDs, written by this task.
+
+  Until this entry the supervisor in `kyubi-net` made four decisions
+  itself: the delay before a gate opens, which it took from its caller;
+  that a spawn which fails is an exit without a code; whether a new
+  lease is sent to the helper at once; and, left to its caller, when
+  there is a helper at all. The task edited no shell crate, so all four
+  still stand there until the parent wires the supervisor to the core.
+
+  Timing. `delay_in(seed, lo, hi)` states the answer as
+  `spec_delay_in(seed, lo, hi)` and, over its arguments, the bounds
+  (TM-1), the fixed answer `lo` for bounds the wrong way round, and the
+  formula `r - lo == seed % (hi - lo + 1)` (TM-9).
+  `gate_open_delay(seed, max_secs)` is
+  `delay_in(seed, GATE_OPEN_DELAY_MIN_SECS, max_secs)`, with the
+  constant 0, and states `secs <= max_secs` and
+  `secs == seed % (max_secs + 1)` (TM-10). Over the spec model:
+  - TM-1: `lemma_tm1_delay_is_within_its_bounds`.
+  - TM-4: no lemma. `delay_in` ensures that its answer is
+    `spec_delay_in` of its three arguments, which is all that
+    determinism says of one delay.
+  - TM-5: no clause of its own. Both functions are public with no
+    `requires`, and Verus checks the arithmetic, which counts the delays
+    within the bounds in `u64`.
+  - TM-9: `lemma_tm9_delay_is_the_seed_modulo_the_span`,
+    `lemma_tm9_every_delay_within_the_bounds_is_reached`,
+    `lemma_tm9_same_delay_exactly_a_multiple_of_the_span_apart` and
+    `lemma_tm9_near_seeds_get_different_delays`.
+  - TM-10: `lemma_tm10_gate_opens_within_the_startup_bounds`.
+
+  Failed spawns. `HelperEvent` has a fifth variant,
+  `SpawnFailed { at_secs }`, and `spec_step` answers it with
+  `spec_exited(s, None, at_secs)`, as `restart_step` does with
+  `exited(s, None, at_secs)`. `restart_step` gained two clauses for it:
+  the event makes the supervisor give up exactly when it is the fifth
+  exit within ten minutes, then with `GiveUp { maybe_outdated: false }`,
+  and is followed by a spawn otherwise; and its commands never hold a
+  `GiveUp` with `maybe_outdated` set. Over the spec model:
+  - `lemma_rs7_failed_spawn_is_an_exit_without_a_code`: one step of
+    `SpawnFailed` is one step of `Exited` without a code.
+  - `lemma_rs7_failed_spawn_is_never_reported_outdated`.
+  - `lemma_rs7_run_with_a_failed_spawn_is_not_outdated`: while the kept
+    history holds an exit without a code, no event gets an outdated
+    give-up.
+  - `lemma_rs7_run_with_failed_spawns_is_a_run_of_exits`, over a run, by
+    induction in the private
+    `lemma_rs7_run_reaches_the_state_of_its_exits`: a run with every
+    failed spawn replaced by an exit without a code reaches the same
+    state and gets the same commands.
+  - `lemma_rs7_five_exits_with_a_failed_spawn`: five exits or failed
+    spawns in a row from an empty history, at least one a failed spawn.
+
+  What changed in existing statements. Adding the variant and its two
+  arms and nothing else, Verus reported six failed postconditions in
+  five functions. A seventh clause was as false and was not reported:
+  the spawn-wait clause of `restart_step` is proved by a call to
+  `lemma_rs2_spawn_waits_the_backoff`, whose own statement had failed.
+  In each of the seven, `ev is Exited` became
+  `ev is Exited || ev is SpawnFailed`, so each says of `Exited`,
+  `Listening`, `Bootstrap` and `UserRestart` exactly what it said. Old
+  to new:
+  - `restart_step`, the wait of a spawn:
+    `after_secs == (if ev is Exited { spec_backoff(s@.restarts + 1) } else { 0 })`
+    to `(if ev is Exited || ev is SpawnFailed { ... } else { 0 })`.
+  - `restart_step`, who gives up: a `GiveUp` among the commands implied
+    `ev is Exited && r.0@.phase is GaveUp`, and now implies
+    `(ev is Exited || ev is SpawnFailed) && r.0@.phase is GaveUp`.
+  - `lemma_rs2_spawn_waits_the_backoff`: the same change as the first.
+  - `lemma_rs3_gave_up_until_user_restart`, two clauses: after giving
+    up, the commands were
+    `if ev is Exited { seq![CloseGates] } else { empty }` and are that
+    with `ev is Exited || ev is SpawnFailed`; and a `GiveUp` implied
+    `ev is Exited && ...` and now implies
+    `(ev is Exited || ev is SpawnFailed) && ...`.
+  - `lemma_rs3_no_spawn_until_user_restart`: the same change in
+    `if events[i] is Exited { seq![CloseGates] } else { empty }`.
+  - `lemma_rs5_gates_open_only_when_ready`: an event that ends `Ready`
+    was `ev is Exited || ev is Listening` and is
+    `ev is Exited || ev is SpawnFailed || ev is Listening`.
+
+  The brief allowed an existing statement to change only as a
+  strengthening and asked for a stop otherwise. Read over the five
+  variants, the old text of these seven says that a failed spawn waits
+  nothing, never gives up and never ends `Ready`, which is the opposite
+  of what the brief asks of a failed spawn. The agent took that as the
+  new variant joining the class the clauses name, not as a weakening,
+  went on, and lists them here for the parent to overrule.
+
+  Strengthened, each still implying its old text: the RS-1 clause of
+  `restart_step` and `lemma_rs1_gates_close_first` hold for
+  `SpawnFailed` too; `lemma_rs2_ready_ends_the_run_of_restarts` counts a
+  failed spawn that is followed by a spawn;
+  `lemma_rs5_gates_open_only_when_ready` says that a failed spawn leaves
+  no helper listening and ends `Ready`; and the private
+  `listening_since`, with
+  `lemma_rs5_listening_phase_follows_a_listening_event` and the public
+  `lemma_rs5_open_gates_follows_listening` that rest on it, say that no
+  `SpawnFailed` lies between a `Listening` event and the `OpenGates` it
+  leads to. No other spec function, `ensures` or lemma of `restart.rs`
+  changed: `spec_exited` and the other spec functions, the 14 other
+  lemmas and the 19 other exec functions are as they were.
+
+  Lease admission. `lease_admission` returns a `LeaseAdmission` of two
+  flags and states `send_now` exactly in `Listening` and `Ready`,
+  `schedule_open` exactly in `Ready`, that a scheduled lease is a sent
+  one, and that a sent one has a port. `restart_step` gained two
+  clauses: every `Listening` event it acts on gets `Resend`, and only an
+  event that gets `Resend` brings the supervisor from a phase where a
+  lease is not sent to one where it is. Over the spec model:
+  `lemma_rs8_lease_is_sent_now_or_by_the_next_resend`, for one event,
+  and `lemma_rs8_gates_open_only_after_a_resend`, over a run, on the
+  induction RS-5 already had.
+
+  Helper needed. `helper_needed` ensures `spec_helper_needed` of the
+  list and, over its argument, that the answer is true exactly when some
+  entry is `Tor`. Over the spec model:
+  `lemma_rs9_helper_is_needed_exactly_for_a_tor_account` and
+  `lemma_rs9_helper_starts_with_the_first_tor_account_and_stops_with_the_last`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, as the verus-prover in a T3
+  Code child task (Claude Code harness) in a git worktree. The agent
+  definition names `xhigh`; the session does not show the effort level
+  it ran at. No switch of model. The harness's advisor tool, a reviewer
+  model whose ID the session does not show, was called twice.
+  - After the reading and before any code. It set the order: the new
+    variant first and alone, with no clause edited, so that Verus would
+    list the statements it makes false. It named the ones it expected,
+    and all were among those found. It read the change to them as no
+    weakening, to be shown old and new, and said to stop only if a
+    guarantee of one of the four earlier events had to change. None did.
+    It asked for `delay_in` to state its formula, since `return lo`
+    meets the sketch's `ensures`; for a lemma that every delay is
+    reached; for the upper bound of the gate's delay as an argument, not
+    a baked-in 30; for a run-level statement of lease admission; for a
+    lemma that `tor-external` needs no helper; for a format check of the
+    clean tree before any edit; and for the worktree's own target
+    directory. All of it was followed.
+  - At the end, before the report. It asked for no change to a statement
+    and found two faults in this entry. The cost it quoted for
+    `lemma_rs7_five_exits_with_a_failed_spawn`, under 1 million rlimit
+    units, had been measured before the last trim took a hint out of
+    that proof; measured on the final bytes it was 6.0 million, and the
+    hint went back (under *Effort*). And the entry said that the brief
+    asked for no tests in `kyubi-core`, which is verification.md's rule
+    and not this brief's. It also had the time formatting takes stated
+    with its first run, and listed what the report to the parent must
+    carry: the seven clauses old and new first, with the reading of the
+    brief's stop condition; that the gate's delay has a constant lower
+    bound and no constant maximum; what the supervisor passes to each
+    function and does with each answer; the result lines; and the
+    documents and questions left to the parent.
+
+- **Size**: 52 exec lines and 371 proof lines (40 spec, 331 proof),
+  ratio 7.1, for this entry. `timing.rs` has 23 exec, 13 spec and 79
+  proof lines. `network/restart.rs` gains 29, 27 and 252, and now has
+  319, 251 and 866. `network.rs` changes two lines of its re-export and
+  keeps its counts. Counted by the definition the first entry of
+  2026-11-29 gives. The script was written again, and before it was used
+  it reproduced the earlier figures of `appearance.rs`, `capture.rs`,
+  `dirs.rs`, `markers.rs`, `navigator.rs`, `egress/link.rs`,
+  `egress/redirect.rs`, `network.rs` and `network/restart.rs` exactly,
+  once it counted an attribute with the spec function it stands on.
+  `fmt.rs` (14 lines added, outside `verus!`) and the lines of `lib.rs`
+  are not counted. Component 13 as a whole now has 889 exec lines and
+  3,434 proof lines (663 spec, 2,771 proof), ratio 3.9. Component 11 has
+  23 and 92, against an estimate of 80 to 150 and 250 to 600 for all of
+  it. Of the 6 lemmas of `timing.rs`, 2 have an empty body, and of the
+  10 new ones of `restart.rs`, 2.
+
+- **Effort**: one agent task on 2026-12-02, from about 02:00 to 03:45
+  UTC. The start is an estimate: the first timestamp, 02:12, was taken
+  during the reading. The parent and other agents were at work on the
+  machine.
+  - The baseline gate run in the fresh worktree: 1,760 verified, 0
+    errors, in 4 minutes 39 seconds by cargo's clock, `vstd` built
+    first.
+  - The variant alone: 50 verified and 5 errors, the six postconditions
+    above.
+  - Everything else was then written in one go, the seven clauses, the
+    new functions, their lemmas and `timing.rs`. The first focused run
+    of it gave 76 verified, 0 errors. No proof needed a second attempt.
+  - The trim took four runs. The first two removed one hint from every
+    new proof. The third ran twelve temporary copies of three lemmas,
+    each without one hint. Of 27 hints, 6 went.
+  - Clippy, with warnings denied, then refused two casts in `delay_in`.
+    `u64::from` replaced one, and the other got the `#[expect]` that
+    `ids.rs` uses for a cast its proof bounds. Rustdoc and the erasure
+    build passed on their first runs.
+  - A per-function timing then showed
+    `lemma_rs7_five_exits_with_a_failed_spawn` at 9.1 million rlimit
+    units, five times its RS-3 twin, because each of its five events is
+    one of two kinds. The run-level lemma was written for that: the
+    proof now maps the run to its exits first, and with a call to RS-3's
+    lemma for that run it takes 0.97 million. That lemma is also the
+    stronger statement of RS-7.
+  - A second trim, in two runs with twelve copies, found that call and
+    one unfolding each spare, though not both, and the call was taken
+    out, as the trim's rule says. The lemma then took 6.0 million units,
+    which the agent did not measure until the advisor's last call asked.
+    The call went back. It is the one hint of this entry that stays
+    though the proof passes without it, for the sixfold cost, and a
+    comment at it says so. So that trim removed nothing.
+  - The plants and the gate were run three times: after the first trim,
+    after the run-level lemma, and after the call went back. Figures
+    below are the last runs'.
+  - Final gate run of `kyubi-core`, with `--no-cheating`,
+    `-V check-api-safety` and `--check-toolchain`: 1,783 verified, 0
+    errors, in 1 minute 35 seconds by cargo's clock. The crate went from
+    1,760 to 1,783 verified obligations. The format check, clippy and
+    rustdoc with warnings denied and the erasure build passed on the
+    same bytes. No function has a raised rlimit. `just verify` does not
+    pass `--time`, so there is no solver total for it.
+  - Verification of `network::restart` and `timing`, by
+    `--time-expanded` on a focused run of the final bytes with the
+    API-safety check: 78 verified, 30.1 s in all, of which 3.8 s in the
+    solver over 2 threads, and 10.0 million rlimit units. Before the
+    run-level lemma the same run took 8.9 s in the solver and 22.9
+    million units. The costliest function is now RS-3's own five-exit
+    lemma, at 1.6 million. What `restart.rs` took before this entry was
+    not measured.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma.
+
+- **Unsupported features met**: nothing stopped the work. What a later
+  prover may want to know:
+  - **A lemma can hide a false clause of its caller.** `restart_step`
+    proves its spawn-wait clause by calling
+    `lemma_rs2_spawn_waits_the_backoff`. When the new variant made both
+    false, Verus reported the lemma and passed the caller, which may
+    assume what the lemma claims. A clause that is not in the error list
+    is not thereby true while a lemma it leans on fails.
+  - **A field that three variants share** is read as
+    `ev->SpawnFailed_at_secs`, as the entry before found for two.
+  - **A remainder by a variable.** `seed % span` in exec code, with
+    `span` a `u64` known to be positive, needs no lemma for its bound,
+    and neither does `spec_delay_in`'s for TM-1. That the seed
+    `delay - lo` gives `delay` needs `lemma_small_mod`, and that equal
+    remainders mean a difference divisible by the span needs
+    `lemma_mod_equivalence`, both of `vstd::arithmetic::div_mod`.
+  - **`u64::from(u32)` verifies**, through `vstd`'s `impl_from_spec`,
+    and passes the API-safety check.
+  - **A case split multiplies.** Five events of two kinds each cost five
+    times what five of one kind do. Proving once that the two kinds step
+    alike, by induction over the run, and then reasoning about one kind
+    brought the cost back.
+  - **A sequence built by a closure.** `spec_as_exits` is
+    `Seq::new(events.len(), |k: int| spec_as_exit(events[k]))`. That its
+    `take` and `drop_last` are those of the mapped parts needs one `=~=`
+    each.
+  - **`--output-json` drops the result line.** With it the counts are in
+    the JSON, as `verified` and `errors`. `--time-expanded` then gives
+    each function's rlimit units.
+  - **Copies of a lemma under other names** test every hint of a proof
+    in one run: each copy lacks one hint. A recursive lemma's copy calls
+    the original, which proves the same statement.
+  - **verusfmt puts a blank line after a comment that follows a block**
+    inside a function body, between the comment and the statement it
+    describes. The comment moved into the doc comment.
+  - **Formatting the crate took 35 to 60 seconds** once it had run. The
+    first check, on the clean tree, took 2 minutes 35 seconds, as the
+    entry before measured.
+  - **A trim by "does it still verify" can raise the cost.** A hint that
+    a proof can do without may still be what keeps it cheap. Measure
+    each function's rlimit units after a trim, not only before.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. The proofs lean
+  on `vstd`'s specifications of `u64::from(u32)`, the remainder on
+  `u64`, slice `len` and indexing, and on its lemmas `lemma_small_mod`
+  and `lemma_mod_equivalence`.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each spec function and each `ensures` with TM-1 to TM-5,
+    with the *Spawn* paragraph and the *Restart* steps of
+    privacy-and-security.md, with D11, and with the supervisor as it
+    stands in `kyubi-net`: its `GateDelay`, its `Msg::Lease` arm and its
+    `spawn_failed`;
+  - planted `assert(false)` in `timing.rs` and all of `restart.rs`, the
+    unchanged functions included, on the formatted final sources: at the
+    end of each of the 38 lemmas, before each of the 9 `return`s, and
+    before the tail expression of each of the 24 exec functions. Verus
+    rejected all 71, at the 71 planted lines, and nothing else, in one
+    run with `--multiple-errors 60`. The count of plants was checked
+    against a count of the functions made apart from the script. The
+    files were restored from copies and compared byte for byte and by
+    SHA-256, and the gate ran on them;
+  - ran a scratch program outside the repository, not committed, against
+    the erased build. For the delay it runs 4,004,472 cases against the
+    formula written again in `u128`: every pair of bounds up to 7 with
+    41 seeds, the ends of both types, and two million random draws. It
+    checks that each range is covered and that one cycle of seeds gets
+    each delay once, and that 310,000 gate delays with a maximum of 30
+    fall between 9,845 and 10,246 times on each of the 31 seconds. For
+    the restart rule it runs 40,000 pseudo-random runs, 2,778,179 steps,
+    with failed spawns among the events, against a second statement of
+    the rule that keeps the whole history and marks failed spawns; a
+    twin supervisor is fed an exit without a code wherever the first is
+    fed a failed spawn, and answers alike at every step. The runs saw
+    114,006 give-ups, 934 reported as outdated, and 416,889 failed
+    spawns, 37,762 of which gave up, none reported as outdated. In the
+    same runs 464,259 leases are taken and dropped at random against a
+    model of the shell that keeps which leases the current instance has
+    been sent: at each of the 72,522 `OpenGates`, and while the gates
+    are open, every lease held has been sent. Some runs have a clock
+    that jumps. It also runs 17 fixed cases read off the design text and
+    5,461 lists of up to six policies. Every random check passed on the
+    first run. One fixed case failed, and the error was the case's: its
+    five exits spanned 700 seconds, so no give-up was due.
+
+  Readings and gaps, for the parent to record. On the delay:
+  - **The formula is the task's.** The sketch gave bounds alone.
+    `lo + seed mod (hi - lo + 1)` uses the whole seed and is not exactly
+    even: with a seed drawn evenly from 64 bits, the delays differ in
+    their share of seeds by at most one seed in about 2^64 / (hi - lo +
+    1). No lemma counts the seeds of a delay; TM-9 gives their residue
+    class.
+  - **Whole units.** The gate's delay is whole seconds, so two accounts
+    get the same second with a chance of about one in `max_secs + 1`.
+    The section accepts that for start delays. Opening two gates in the
+    same second is opening them at the same instant as far as the
+    supervisor's timer goes. A finer unit needs no new function, only
+    bounds in milliseconds.
+  - **The bounds are read off "like the startup delay"**: none to the
+    resolved `privacy.timing.startup_delay_max_secs`. No document named
+    the gate's bounds before. The core has the constant 0 for the lower
+    bound and takes the upper one as an argument; it holds no 30. So the
+    setting now governs two delays, and 0 turns both off, which the
+    setting's rows in configuration.md and privacy-and-security.md do
+    not yet say.
+  - **One draw an account, not one schedule.** TM-6 asks that several
+    accounts with the same kind of timed action get their delays from
+    one schedule. The gates get independent draws, as the supervisor
+    keys leases by a random number and takes them one at a time. TM-6 is
+    not claimed.
+  - **A seed that cannot be drawn is not decided.** `gate_open_delay`
+    takes a `u64`. What the supervisor does when the operating system's
+    random source fails is still its own choice; leaving that gate
+    closed is the one that fails closed.
+
+  On failed spawns:
+  - **Exactly an exit without a code**, in every phase. In `Ready` and
+    `Listening`, where the shell cannot have a spawn fail, it closes the
+    gates and spawns; after giving up it gets `CloseGates` alone.
+  - **The record is not marked.** The history keeps a failed spawn as an
+    exit without a code and cannot tell it from a helper killed by a
+    signal. Both are never outdated, so nothing reads the difference.
+  - **It leaves the five as any exit does.** Once four exits have come
+    after it without a give-up, a later run of five with code 1 is
+    reported as outdated again. The scratch program has that case.
+  - **The first spawn.** `SupervisorState::started()` is still the state
+    after the first spawn was made or tried. If it fails, the shell
+    feeds `SpawnFailed` to that state and gets `CloseGates` and a spawn
+    after 1 s.
+
+  On lease admission:
+  - **`send_now` in `Listening` rests on the shell having sent
+    `configure`** with that instance's `Resend`, which RS-8 says was
+    issued and nothing proves was carried out.
+  - **The run lemma starts from any phase but `Listening`.** In
+    `Listening` a lease is sent at once, and the gates may open with no
+    further `Resend`.
+  - **What a lease is, the core does not know.** It answers two flags
+    for the state. That the supervisor puts the lease where `Resend`
+    reads it before it handles another event is the shell's.
+  - **After giving up** a lease is neither sent nor scheduled, and the
+    account waits for the user's restart.
+
+  On the helper being needed:
+  - **Policies alone.** Whether a disabled or paused account is in the
+    list is the caller's. Dormant mode, for paused `tor` accounts, is
+    not part of this.
+  - **No state.** The function says whether a helper is needed now. That
+    one is started when the answer turns true and stopped when it turns
+    false is the caller's.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: drawing the seeds, one for each account and each
+  opening, and waiting as told; resolving the setting and passing it as
+  `max_secs`; turning a failed `spawn` call into `SpawnFailed`, once and
+  with the supervisor's clock; keeping the leases, writing their
+  `add_client` lines when told and scheduling their gates when told;
+  collecting every account's policy, and starting and stopping the
+  supervisor by `helper_needed` (all EX-4, with the conversions around
+  them); the `Debug` impls in `fmt.rs`. Nothing in a shell crate calls
+  `delay_in`, `gate_open_delay`, `lease_admission` or `helper_needed`
+  yet, and `kyubi-net` still feeds a failed spawn as
+  `Exited { code: None, .. }`.
+
+- **Notes**:
+  - Public items and their signatures are in the task's report.
+  - `HelperEvent` has a new variant. A search of the other crates found
+    no `match` on it: `kyubi-net` builds four of the variants and reads
+    none. No shell crate was built in this task, so that they still
+    compile is not checked.
+  - `LeaseAdmission` derives `Clone`, `Copy`, `PartialEq` and `Eq`, and
+    its `Debug` is at the end of `fmt.rs`. The `Debug` of `HelperEvent`
+    gained an arm in place. Neither holds an identifier.
+  - Every new public spec function is `closed`, under rule 16 of Proof
+    maintenance.
+  - verification.md keeps property tests out of `kyubi-core`, and the
+    brief asked for no edit to a shell crate, TODO.md or
+    open-questions.md, so this task added no test. verification.md's
+    table of property tests in the shell names what the new functions
+    want tested, in `kyubi-net`.
+  - These statements were left for the parent, since they describe the
+    shell: the *Built* and *Not built* bullets of
+    [The kyubi-tor helper](privacy-and-security.md#the-kyubi-tor-helper),
+    which still say that a binary that cannot be started counts as an
+    exit without a code by the supervisor's own reading and that
+    `kyubi-core` has no timing schedule; the module documentation of
+    `kyubi-net`'s `tor.rs`; and TODO.md's items on the helper and on the
+    verified core.
+  - Every cargo run used the worktree's own target directory, 638 MB at
+    the end, the scratch program's build included. The disk had 9.9 GB
+    free at the start and 8.8 GB at the end, with other agents building.
+  - One shell command of the agent's hung in an interactive Python
+    prompt, a slip in the command, before it had changed anything. It
+    was stopped, the process list checked, and the step run again.

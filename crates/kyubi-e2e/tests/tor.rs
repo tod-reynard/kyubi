@@ -88,7 +88,8 @@ fn supervisor(root: &std::path::Path) -> Supervisor {
             cache: root.join("tor").join("cache"),
         },
         TorConfig::default(),
-        Arc::new(|| Duration::ZERO),
+        // Gates open at once (TM-10 with a bound of 0).
+        0,
     )
 }
 

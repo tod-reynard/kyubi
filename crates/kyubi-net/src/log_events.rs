@@ -37,6 +37,9 @@ pub const TOR_HELPER_LOG: &str = "net.tor_helper_log";
 pub const TOR_GATES: &str = "net.tor_gates";
 /// The supervisor stopped restarting the helper.
 pub const TOR_GAVE_UP: &str = "net.tor_gave_up";
+/// One account's gate stays closed until the next opening, because its
+/// delay could not be drawn.
+pub const TOR_GATE_KEPT_CLOSED: &str = "net.tor_gate_kept_closed";
 
 /// Every event `kyubi-net` emits.
 pub const EVENTS: &[EventDecl] = &[
@@ -84,5 +87,10 @@ pub const EVENTS: &[EventDecl] = &[
         name: TOR_GAVE_UP,
         level: "warn",
         fields: &[("maybe_outdated", "boolean")],
+    },
+    EventDecl {
+        name: TOR_GATE_KEPT_CLOSED,
+        level: "warn",
+        fields: &[("reason", "string")],
     },
 ];

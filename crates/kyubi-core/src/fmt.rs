@@ -939,6 +939,10 @@ impl fmt::Debug for crate::network::HelperEvent {
                 .field("code", code)
                 .field("at_secs", at_secs)
                 .finish(),
+            Self::SpawnFailed { at_secs } => f
+                .debug_struct("SpawnFailed")
+                .field("at_secs", at_secs)
+                .finish(),
             Self::Listening { port } => f.debug_struct("Listening").field("port", port).finish(),
             Self::Bootstrap { ready, at_secs } => f
                 .debug_struct("Bootstrap")
@@ -1510,5 +1514,15 @@ impl fmt::Debug for crate::capture::CaptureRead {
             Self::Failed => f.write_str("Failed"),
             Self::Absent { default } => f.debug_struct("Absent").field("default", default).finish(),
         }
+    }
+}
+
+// A lease's admission is two flags, and says nothing of whose lease it is.
+impl fmt::Debug for crate::network::LeaseAdmission {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LeaseAdmission")
+            .field("send_now", &self.send_now)
+            .field("schedule_open", &self.schedule_open)
+            .finish()
     }
 }

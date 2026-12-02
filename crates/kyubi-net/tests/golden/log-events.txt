@@ -7,3 +7,4 @@ net.tor_helper_error warn kind:string
 net.tor_helper_log debug line:string
 net.tor_gates info open:boolean
 net.tor_gave_up warn maybe_outdated:boolean
+net.tor_gate_kept_closed warn reason:string
