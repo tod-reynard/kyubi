@@ -2,8 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # CI for both workspaces (docs/testing-and-automation.md, CI matrix, and
-# docs/verification.md, CI). Actions are pinned by commit SHA; each comment
-# names the tag the SHA was read from.
+# docs/verification.md, CI) on Linux and Windows. macOS runs nightly and by
+# hand in ci-macos.yml: GitHub's macOS arm64 runners turned every per-push
+# macOS job away for capacity on 2026-12-02, which left every push red.
+# Actions are pinned by commit SHA; each comment names the tag the SHA was
+# read from.
 name: ci
 
 on:
@@ -13,6 +16,11 @@ on:
 
 permissions:
   contents: read
+
+# A newer push to the same ref cancels the run still going for an older one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_BUILD_WARNINGS: deny
@@ -33,12 +41,13 @@ jobs:
         run: .github/scripts/install-verus.sh x86-linux c955d5958877f4f907cce80aa996d4239a481984829d82e325938c7bf242b0db
       - run: just md-check skills-check reuse fmt-check
 
-  # Clippy, rustdoc and the lint canary on every OS; cargo-deny on Linux.
+  # Clippy, rustdoc and the lint canary on Linux and Windows; cargo-deny on
+  # Linux.
   lint:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-26.04, macos-26]
+        os: [windows-2025, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,12 +71,12 @@ jobs:
       - if: runner.os == 'Linux'
         run: just deny
 
-  # nextest and doctests on every OS.
+  # nextest and doctests on Linux and Windows.
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-26.04, macos-26]
+        os: [windows-2025, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

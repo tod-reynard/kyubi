@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The macOS half of CI (docs/testing-and-automation.md, CI matrix): lint and
+# test on macOS, nightly and when started by hand, not on every push.
+# GitHub's macOS arm64 runners turned every per-push macOS job away for
+# capacity on 2026-12-02 ("not acquired by Runner of type hosted"), which
+# left every push red for a reason outside the code. A failure of the nightly
+# run opens an issue labelled ci-macos, or comments on the open one; a run
+# cancelled for want of a runner does not. Actions are pinned by commit SHA.
+name: ci-macos
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-macos
+  cancel-in-progress: true
+
+env:
+  CARGO_BUILD_WARNINGS: deny
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            tor -> target
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: just@1.59.0
+      - run: just lint
+
+  test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            tor -> target
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.152
+      - run: just test
+
+  # Runs only when lint or test failed (not when either was cancelled), and
+  # only for the nightly run: a run started by hand is watched by whoever
+  # started it.
+  report:
+    needs: [lint, test]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-26.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the ci-macos issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+        run: |
+          gh label create ci-macos --color D93F0B --description "The nightly macOS CI failed" --force
+          number=$(gh issue list --label ci-macos --state open --limit 1 --json number --jq '.[0].number // empty')
+          body="The nightly macOS run failed on $SHA: $RUN_URL"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "Nightly macOS CI fails" --label ci-macos --body "$body"
+          fi
