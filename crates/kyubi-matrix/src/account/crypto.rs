@@ -7,14 +7,19 @@
 //! ([accounts-and-crypto.md](../../../docs/accounts-and-crypto.md#encryption-per-account)).
 //!
 //! Every command is one SDK call the user asked for; nothing here advances
-//! a verification, retries an invite or downloads keys on its own. The
-//! values the UI sees are kyubi's own: a verification flow and a failed
-//! invite are interned keys ([`FlowKey`], [`InviteKey`]), never a flow ID,
-//! a device ID or a user ID, and the SDK's states are converted one to one.
+//! a verification, retries an invite or downloads keys on its own. Whether
+//! a verification flow takes a command at its step, and what an invite
+//! command sends, are `kyubi-core`'s decisions (`key_verification`,
+//! `invite`); the actor converts the SDK's states for them and carries out
+//! the answer. The values the UI sees are kyubi's own: a verification flow
+//! and a failed invite are keys ([`FlowKey`], [`InviteKey`]), never a flow
+//! ID, a device ID or a user ID, and the SDK's states are converted one to
+//! one.
 
 use std::fmt;
 
 use futures_util::StreamExt as _;
+use kyubi_core::key_verification::{self, FlowStep, RequestPhase, SasPhase};
 use matrix_sdk::Client;
 use matrix_sdk::encryption::VerificationState;
 use matrix_sdk::encryption::backups::BackupState;
@@ -28,7 +33,6 @@ use secrecy::{ExposeSecret as _, SecretString};
 use tokio::sync::{mpsc, oneshot};
 
 use super::actor::AccountEvent;
-use super::rows::RoomKey;
 use crate::log_events;
 
 /// A verification flow, as the UI names it: an interned key, never the
@@ -36,8 +40,9 @@ use crate::log_events;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FlowKey(pub u64);
 
-/// An invite whose history share or request failed, kept until the user
-/// retries it or sends it without history (Q70).
+/// An invite, by the key `kyubi_core::invite` gave it when the user asked
+/// for it. The UI sees it once the invite failed: it names the failed
+/// invite until the user retries it or sends it without history (Q70).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct InviteKey(pub u64);
 
@@ -198,17 +203,6 @@ impl fmt::Debug for OtherUser {
     }
 }
 
-/// Whether the actor sends an invite with the room's history shared
-/// (MSC4268), or the request alone, which only the user's choice after a
-/// failed invite reaches (Q70).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum InviteHistory {
-    /// The SDK's invite, which shares history first.
-    Share,
-    /// The invite request alone.
-    Skip,
-}
-
 /// Why an encryption command failed. Messages name the step, never an
 /// identifier.
 #[derive(Debug, thiserror::Error)]
@@ -228,12 +222,20 @@ pub enum CryptoError {
     /// No direct room with the other user exists and none could be made.
     #[error("the direct room for the verification could not be made")]
     DirectRoom,
-    /// No such verification flow, or it has no SAS yet.
-    #[error("the verification is not known or not at that step")]
+    /// No such verification flow.
+    #[error("the verification is not known")]
     UnknownFlow,
+    /// The verification flow does not take the command at the step it has
+    /// reached (`kyubi_core::key_verification::permits`); nothing was sent.
+    #[error("the verification does not take that action at its step")]
+    NotAllowed,
     /// No such failed invite.
     #[error("the invite is not known")]
     UnknownInvite,
+    /// No key is left for a new invite (`kyubi_core::invite`'s
+    /// `OutOfKeys`); nothing was sent.
+    #[error("no key is left for a new invite")]
+    OutOfInviteKeys,
     /// The room is not known to the account.
     #[error("the room is not known to the account")]
     UnknownRoom,
@@ -323,6 +325,53 @@ pub(super) struct Flow {
     pub(super) sas: Option<SasVerification>,
 }
 
+/// Where a flow stands, as `kyubi_core::key_verification::flow_step` reads
+/// its request's state and, once it has one, its SAS's state (KV-7), and
+/// the SAS. The request's state is read once; a request that has moved to
+/// SAS gives its SAS even before the flow's watcher has handed it over.
+pub(super) fn flow_step(flow: &Flow) -> (FlowStep, Option<SasVerification>) {
+    let state = flow.request.state();
+    let sas = flow.sas.clone().or_else(|| match &state {
+        VerificationRequestState::Transitioned {
+            verification: Verification::SasV1(sas),
+        } => Some(sas.clone()),
+        _ => None,
+    });
+    let step = key_verification::flow_step(
+        request_phase(&state),
+        sas.as_ref().map(|sas| sas_phase(&sas.state())),
+    );
+    (step, sas)
+}
+
+/// The core's name for a request state, one to one.
+fn request_phase(state: &VerificationRequestState) -> RequestPhase {
+    match state {
+        VerificationRequestState::Created { .. } => RequestPhase::Created,
+        VerificationRequestState::Requested { .. } => RequestPhase::Requested,
+        VerificationRequestState::Ready { .. } => RequestPhase::Ready,
+        VerificationRequestState::Transitioned { .. } => RequestPhase::Transitioned,
+        VerificationRequestState::Done => RequestPhase::Done,
+        VerificationRequestState::Cancelled(_) => RequestPhase::Cancelled,
+    }
+}
+
+/// The core's name for a SAS state, one to one. `emoji` is whether the
+/// state carries the emoji, which [`sas_step`] shows.
+fn sas_phase(state: &SasState) -> SasPhase {
+    match state {
+        SasState::Created { .. } => SasPhase::Created,
+        SasState::Started { .. } => SasPhase::Started,
+        SasState::Accepted { .. } => SasPhase::Accepted,
+        SasState::KeysExchanged { emojis, .. } => SasPhase::KeysExchanged {
+            emoji: emojis.is_some(),
+        },
+        SasState::Confirmed => SasPhase::Confirmed,
+        SasState::Done { .. } => SasPhase::Done,
+        SasState::Cancelled(_) => SasPhase::Cancelled,
+    }
+}
+
 /// Converts a request state; `None` where the UI has nothing to show.
 fn request_step(state: &VerificationRequestState, own_user: bool) -> Option<VerificationStep> {
     match state {
@@ -341,16 +390,18 @@ fn request_step(state: &VerificationRequestState, own_user: bool) -> Option<Veri
     }
 }
 
-/// Converts a SAS state. `Done` reports whether the other device is among
-/// the devices the SDK says this SAS verified.
+/// Converts a SAS state. The emoji are the ones the state carries, as
+/// [`sas_phase`] reads them. `Done` reports whether the other device is
+/// among the devices the SDK says this SAS verified.
 fn sas_step(sas: &SasVerification, state: &SasState) -> VerificationStep {
     match state {
         SasState::Created { .. } => VerificationStep::SasCreated,
         SasState::Started { .. } => VerificationStep::SasStarted,
         SasState::Accepted { .. } => VerificationStep::SasAccepted,
-        SasState::KeysExchanged { .. } => {
-            VerificationStep::Emoji(sas.emoji().map_or_else(Vec::new, |emoji| {
+        SasState::KeysExchanged { emojis, .. } => {
+            VerificationStep::Emoji(emojis.as_ref().map_or_else(Vec::new, |emoji| {
                 emoji
+                    .emojis
                     .iter()
                     .map(|e| SasEmoji {
                         symbol: e.symbol.to_owned(),
@@ -511,12 +562,4 @@ fn send_device(events: &mpsc::UnboundedSender<AccountEvent>, state: Verification
     };
     tracing::info!(name: log_events::ACCOUNT_DEVICE_CHANGED, state = ?status);
     events.send(AccountEvent::Device(status)).is_ok()
-}
-
-/// A failed invite the actor keeps for the user's choice (Q70): its room
-/// and whom it was for.
-#[derive(Clone)]
-pub(super) struct PendingInvite {
-    pub(super) room: RoomKey,
-    pub(super) user: Invitee,
 }

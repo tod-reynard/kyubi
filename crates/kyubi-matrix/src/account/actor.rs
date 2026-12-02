@@ -25,8 +25,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
+use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
+use kyubi_core::key_verification::{self, FlowAction};
 use matrix_sdk::encryption::identities::RequestVerificationError;
-use matrix_sdk::encryption::verification::VerificationRequest;
+use matrix_sdk::encryption::verification::{SasVerification, VerificationRequest};
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::room::message::{
@@ -54,10 +56,10 @@ use tracing::Instrument as _;
 use super::ReceiveFrom;
 use super::crypto::{
     self, BackupStatus, CryptoError, CryptoOutcome, DeviceStatus, Flow, FlowKey, FlowOutcome,
-    IdentityOutcome, Incoming, InviteHistory, InviteKey, Invitee, OtherUser, PendingInvite,
-    RecoveryOutcome, RecoveryStatus, VerificationStep,
+    IdentityOutcome, Incoming, InviteKey, Invitee, OtherUser, RecoveryOutcome, RecoveryStatus,
+    VerificationStep,
 };
-use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow};
+use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use crate::key_pool::{self, Ask, KeyPool, Seat};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
@@ -137,27 +139,33 @@ pub enum Command {
     /// Invite a user, sharing the room's history first (MSC4268). A failed
     /// invite is kept as an [`AccountEvent::InviteFailed`] until
     /// [`Command::RetryInvite`] or [`Command::InviteWithoutHistory`] (Q70):
-    /// an invite goes out without history only by that choice.
+    /// an invite goes out without history only by that choice. What each of
+    /// the three commands sends is `kyubi_core::invite`'s decision.
     Invite {
         /// The room.
         room: RoomKey,
         /// Whom to invite.
         user: Invitee,
-        /// Answered when sent, or with [`CryptoError::InviteFailed`].
+        /// Answered when sent, or with [`CryptoError::InviteFailed`], or
+        /// with [`CryptoError::OutOfInviteKeys`] when nothing was sent.
         done: oneshot::Sender<CryptoOutcome>,
     },
     /// Send a failed invite again, sharing history again (Q70).
     RetryInvite {
         /// The failed invite.
         invite: InviteKey,
-        /// Answered when sent, or with [`CryptoError::InviteFailed`].
+        /// Answered when sent, or with [`CryptoError::InviteFailed`], or
+        /// with [`CryptoError::UnknownInvite`] when the key names no failed
+        /// invite.
         done: oneshot::Sender<CryptoOutcome>,
     },
     /// Send a failed invite without sharing history (Q70).
     InviteWithoutHistory {
         /// The failed invite.
         invite: InviteKey,
-        /// Answered when sent, or with [`CryptoError::InviteFailed`].
+        /// Answered when sent, or with [`CryptoError::InviteFailed`], or
+        /// with [`CryptoError::UnknownInvite`] when the key names no failed
+        /// invite.
         done: oneshot::Sender<CryptoOutcome>,
     },
     /// Ask another user to verify: fetch their identity from the account's
@@ -180,7 +188,10 @@ pub enum Command {
         /// Answered with the status.
         done: oneshot::Sender<IdentityOutcome>,
     },
-    /// Accept an incoming verification request.
+    /// Accept an incoming verification request. This command and the four
+    /// after it are answered with [`CryptoError::NotAllowed`], and send
+    /// nothing, when the flow does not take them at the step it has reached
+    /// (`kyubi_core::key_verification`).
     AcceptVerification {
         /// The flow.
         flow: FlowKey,
@@ -714,7 +725,7 @@ pub async fn start_with(
             handlers,
             flows: HashMap::new(),
             flow_rooms: HashMap::new(),
-            invites: HashMap::new(),
+            invites: PendingInvites::empty(),
             next_key: 0,
             seat,
         })
@@ -738,7 +749,8 @@ struct Actor {
     /// The direct room of each running in-room flow, subscribed to while
     /// the flow runs.
     flow_rooms: HashMap<FlowKey, OwnedRoomId>,
-    invites: HashMap<InviteKey, PendingInvite>,
+    /// The invites in flight or failed, as `kyubi_core::invite` keeps them.
+    invites: PendingInvites,
     next_key: u64,
     client: Client,
     sync: SyncService,
@@ -867,38 +879,31 @@ async fn serve(mut actor: Actor) {
             }
             Command::Invite { room, user, done } => {
                 let _busy = actor.busy.raise();
-                let pending = PendingInvite { room, user };
-                let result = actor.invite(None, pending, InviteHistory::Share).await;
+                let user = actor.keys.user(&user.0);
+                let result = actor
+                    .invite(InviteInput::UserInvite {
+                        room: room.0,
+                        user: user.0,
+                    })
+                    .await;
                 let _answered = done.send(result);
             }
             Command::RetryInvite { invite, done } => {
                 let _busy = actor.busy.raise();
-                let result = match actor.invites.get(&invite).cloned() {
-                    Some(pending) => {
-                        actor
-                            .invite(Some(invite), pending, InviteHistory::Share)
-                            .await
-                    }
-                    None => Err(CryptoError::UnknownInvite),
-                };
+                let result = actor.invite(InviteInput::UserRetry { key: invite.0 }).await;
                 let _answered = done.send(result);
             }
             Command::InviteWithoutHistory { invite, done } => {
                 let _busy = actor.busy.raise();
-                let result = match actor.invites.get(&invite).cloned() {
-                    Some(pending) => {
-                        actor
-                            .invite(Some(invite), pending, InviteHistory::Skip)
-                            .await
-                    }
-                    None => Err(CryptoError::UnknownInvite),
-                };
+                let result = actor
+                    .invite(InviteInput::UserWithoutHistory { key: invite.0 })
+                    .await;
                 let _answered = done.send(result);
             }
             Command::RequestVerification { user, done } => {
                 let _busy = actor.busy.raise();
-                // TODO(TODO.md, "Verification steps through the core", P12): ask the
-                // core's `allowed(step)` before sending the request.
+                // A request makes a new flow, so the core's verification
+                // steps have nothing to ask before it.
                 // TODO(TODO.md, "Refuse interactive verification between own
                 // accounts"): the core decides whether the user is another
                 // local account, which this request must never verify.
@@ -916,58 +921,57 @@ async fn serve(mut actor: Actor) {
                 let _answered = done.send(logged("identity_status", result));
             }
             Command::AcceptVerification { flow, done } => {
-                // TODO(TODO.md, "Verification steps through the core", P12): ask the
-                // core's `allowed(step)` here and before each verification step below.
-                let result = match actor.flows.get(&flow) {
-                    Some(f) => f
-                        .request
+                let result = match actor.permitted(flow, FlowAction::Accept) {
+                    Ok((request, _sas)) => request
                         .accept()
                         .await
                         .map_err(CryptoError::at("verification acceptance")),
-                    None => Err(CryptoError::UnknownFlow),
+                    Err(e) => Err(e),
                 };
                 let _answered = done.send(logged("accept_verification", result));
             }
             Command::StartSas { flow, done } => {
-                let result = match actor.flows.get(&flow) {
-                    Some(f) => f
-                        .request
+                let result = match actor.permitted(flow, FlowAction::StartSas) {
+                    Ok((request, _sas)) => request
                         .start_sas()
                         .await
                         .map(|_sas| ())
                         .map_err(CryptoError::at("emoji verification start")),
-                    None => Err(CryptoError::UnknownFlow),
+                    Err(e) => Err(e),
                 };
                 let _answered = done.send(logged("start_sas", result));
             }
             Command::AcceptSas { flow, done } => {
-                let result = match actor.flows.get(&flow).and_then(|f| f.sas.as_ref()) {
-                    Some(sas) => sas
+                let result = match actor.permitted(flow, FlowAction::AcceptSas) {
+                    Ok((_request, Some(sas))) => sas
                         .accept()
                         .await
                         .map_err(CryptoError::at("emoji verification acceptance")),
-                    None => Err(CryptoError::UnknownFlow),
+                    // `AcceptSas` is permitted only at a SAS's step (KV-8).
+                    Ok((_request, None)) => Err(CryptoError::NotAllowed),
+                    Err(e) => Err(e),
                 };
                 let _answered = done.send(logged("accept_sas", result));
             }
             Command::ConfirmSas { flow, done } => {
-                let result = match actor.flows.get(&flow).and_then(|f| f.sas.as_ref()) {
-                    Some(sas) => sas
+                let result = match actor.permitted(flow, FlowAction::Confirm) {
+                    Ok((_request, Some(sas))) => sas
                         .confirm()
                         .await
                         .map_err(CryptoError::at("emoji confirmation")),
-                    None => Err(CryptoError::UnknownFlow),
+                    // `Confirm` is permitted only at a SAS's step (KV-8).
+                    Ok((_request, None)) => Err(CryptoError::NotAllowed),
+                    Err(e) => Err(e),
                 };
                 let _answered = done.send(logged("confirm_sas", result));
             }
             Command::CancelVerification { flow, done } => {
-                let result = match actor.flows.get(&flow) {
-                    Some(f) => f
-                        .request
+                let result = match actor.permitted(flow, FlowAction::Cancel) {
+                    Ok((request, _sas)) => request
                         .cancel()
                         .await
                         .map_err(CryptoError::at("verification cancellation")),
-                    None => Err(CryptoError::UnknownFlow),
+                    Err(e) => Err(e),
                 };
                 let _answered = done.send(logged("cancel_verification", result));
             }
@@ -1169,50 +1173,91 @@ impl Actor {
             .map_err(CryptoError::at("join"))
     }
 
-    /// Sends an invite, with the SDK's history share first or the invite
-    /// request alone. A failure is kept under its key, `existing` for a
-    /// retried one, until the user chooses again (Q70); a success forgets
-    /// it.
-    async fn invite(
-        &mut self,
-        existing: Option<InviteKey>,
-        pending: PendingInvite,
-        history: InviteHistory,
-    ) -> CryptoOutcome {
-        let room_id = self
-            .keys
-            .room_id(pending.room)
-            .ok_or(CryptoError::UnknownRoom)?;
-        let room = self
-            .client
-            .get_room(&room_id)
-            .ok_or(CryptoError::UnknownRoom)?;
-        let sent = match history {
-            InviteHistory::Share => room.invite_user_by_id(&pending.user.0).await,
-            InviteHistory::Skip => {
-                crate::room::invite_without_history(&self.client, &room, &pending.user.0)
-                    .await
-                    .map_err(matrix_sdk::Error::from)
-            }
-        };
-        let shared = history == InviteHistory::Share;
-        tracing::info!(name: log_events::ACCOUNT_INVITE_SENT, history = shared, ok = sent.is_ok());
-        if sent.is_ok() {
-            if let Some(key) = existing {
-                self.invites.remove(&key);
-            }
-            return Ok(());
+    /// The flow `key` names, if the core permits `action` at the step it
+    /// has reached (KV-6): its request and its SAS, if it has one. Reads
+    /// the SDK's states and calls nothing.
+    fn permitted(
+        &self,
+        key: FlowKey,
+        action: FlowAction,
+    ) -> Result<(VerificationRequest, Option<SasVerification>), CryptoError> {
+        let flow = self.flows.get(&key).ok_or(CryptoError::UnknownFlow)?;
+        let (step, sas) = crypto::flow_step(flow);
+        if key_verification::permits(step, action) {
+            Ok((flow.request.clone(), sas))
+        } else {
+            Err(CryptoError::NotAllowed)
         }
-        let key = match existing {
-            Some(key) => key,
-            None => InviteKey(self.fresh()),
+    }
+
+    /// Feeds one input to the core's pending invites and keeps the state it
+    /// returns.
+    fn invite_step(&mut self, input: InviteInput) -> Option<InviteAction> {
+        let (next, action) = invite::step(&self.invites, input);
+        self.invites = next;
+        action
+    }
+
+    /// Carries out one of the user's three invite commands as the core
+    /// answers it: a `Send` is sent and its outcome fed back under its key,
+    /// whatever happened, so no invite stays in flight; a failed outcome is
+    /// reported and kept until the user's choice (Q70).
+    async fn invite(&mut self, input: InviteInput) -> CryptoOutcome {
+        let (key, room, user, share) = match self.invite_step(input) {
+            Some(InviteAction::Send {
+                key,
+                room,
+                user,
+                share,
+            }) => (key, room, user, share),
+            Some(InviteAction::OutOfKeys) => return Err(CryptoError::OutOfInviteKeys),
+            // A choice for a key that names no failed invite (IV-3). A
+            // user's command never gets `ReportFailed` (IV-2).
+            None | Some(InviteAction::ReportFailed { .. }) => {
+                return Err(CryptoError::UnknownInvite);
+            }
         };
-        let room = pending.room;
-        self.invites.insert(key, pending);
-        let _sent = self
-            .events
-            .send(AccountEvent::InviteFailed { invite: key, room });
-        Err(CryptoError::InviteFailed(key))
+        let ok = self.send_invite(RoomKey(room), UserKey(user), share).await;
+        match self.invite_step(InviteInput::Outcome { key, ok }) {
+            // The invite was sent and is forgotten (IV-5).
+            None => Ok(()),
+            Some(InviteAction::ReportFailed { key, room, .. }) => {
+                let invite = InviteKey(key);
+                let _sent = self.events.send(AccountEvent::InviteFailed {
+                    invite,
+                    room: RoomKey(room),
+                });
+                Err(CryptoError::InviteFailed(invite))
+            }
+            // An outcome never gets a `Send` or `OutOfKeys` (IV-2); nothing
+            // is sent for one, and the invite is not kept as failed.
+            Some(InviteAction::Send { .. } | InviteAction::OutOfKeys) => {
+                Err(CryptoError::UnknownInvite)
+            }
+        }
+    }
+
+    /// Sends one invite, with the SDK's history share first (`share`) or
+    /// the invite request alone, and says whether it went out. A room or a
+    /// user the keys no longer name is an invite not sent.
+    async fn send_invite(&self, room: RoomKey, user: UserKey, share: bool) -> bool {
+        let target = (
+            self.keys
+                .room_id(room)
+                .and_then(|id| self.client.get_room(&id)),
+            self.keys.user_id(user),
+        );
+        let sent = match target {
+            (Some(room), Some(user)) if share => room.invite_user_by_id(&user).await.is_ok(),
+            (Some(room), Some(user)) => {
+                crate::room::invite_without_history(&self.client, &room, &user)
+                    .await
+                    .is_ok()
+            }
+            _ => false,
+        };
+        tracing::info!(name: log_events::ACCOUNT_INVITE_SENT, history = share, ok = sent);
+        sent
     }
 
     /// Recovers with the user's key. Under `OneShot` the SDK downloads the

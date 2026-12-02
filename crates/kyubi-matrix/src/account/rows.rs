@@ -196,6 +196,7 @@ struct KeysInner {
     rooms: HashMap<OwnedRoomId, RoomKey>,
     room_ids: HashMap<RoomKey, OwnedRoomId>,
     users: HashMap<OwnedUserId, UserKey>,
+    user_ids: HashMap<UserKey, OwnedUserId>,
     /// Per room: a timeline item's unique ID is unique within its
     /// timeline only (matrix-sdk-ui numbers each timeline's items from 0).
     rows: HashMap<(RoomKey, String), RowKey>,
@@ -235,7 +236,13 @@ impl Keys {
         }
         let key = UserKey(inner.fresh());
         inner.users.insert(user.to_owned(), key);
+        inner.user_ids.insert(key, user.to_owned());
         key
+    }
+
+    /// The user a key names, if it was made here.
+    pub fn user_id(&self, key: UserKey) -> Option<OwnedUserId> {
+        self.inner.lock().unwrap().user_ids.get(&key).cloned()
     }
 
     /// The key of a timeline item's unique ID in `room`'s timeline, made on

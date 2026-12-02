@@ -967,9 +967,20 @@ hand each request to the actor. The actor names the flow with a
 `FlowKey`, never its flow ID, device or user, and streams its request
 and SAS states one to one as `AccountEvent::Verification`. Every step
 needs the user's command: `AcceptVerification`, `StartSas`, `AcceptSas`,
-`ConfirmSas`, `CancelVerification`. Nothing advances on its own. The T1a
-test covers own devices over to-device messages. The verification panel
-is not built.
+`ConfirmSas`, `CancelVerification`. Nothing advances on its own. Before
+each of the five the actor converts the request's state and, once the
+flow has one, the SAS's state one to one, asks the verified
+`kyubi_core::key_verification` where the flow stands (`flow_step`) and
+whether that step takes the command (`permits`), and calls the SDK only
+if it does
+([verification.md, 25](verification.md#25-verification-actions)). A
+refused command is answered with `CryptoError::NotAllowed` and sends
+nothing: `ConfirmSas` before the emoji are shown, for example, or any
+command once the flow has ended. A request that has moved to SAS gives
+its SAS even before the flow's watcher has handed it over. The T1a test
+covers own devices over to-device messages, with the refusals at the
+`Requested`, `SasStarted` and `SasDone` steps. The verification panel is
+not built.
 
 *Built, 2026-12-02 (M5): verifying another user.* `RequestVerification`
 fetches the user's identity from the account's homeserver
@@ -1035,8 +1046,8 @@ The actor cannot tell whether the other user is another local account.
 So nothing yet enforces the rule against interactive verification
 between kyubi's own accounts
 ([below](#cross-verifying-own-accounts-optional-off)). That check is a
-`kyubi-core` decision over the account list. Both it and the
-verification steps' `allowed(step)` (TODO.md) are marked in the actor.
+`kyubi-core` decision over the account list, marked in the actor
+(TODO.md).
 
 ### Dehydrated devices
 
@@ -1272,6 +1283,22 @@ is part of the account's ordinary homeserver traffic (inventory row 1)
 and needs no new row. The raw request is sent from one function in
 `kyubi-matrix` (proposed: `kyubi_matrix::room::invite_without_history`),
 reached only from the action above.
+
+*Built, 2026-12-02 (M5).* Which invites are pending and what each
+command sends are decided by the verified `kyubi_core::invite`
+([verification.md, 24](verification.md#24-pending-invites)). The actor
+keeps its `PendingInvites`, turns `Invite`, `RetryInvite` and
+`InviteWithoutHistory` into the core's inputs, with the room and the
+user as their interned keys, and carries out the answer. A `Send` with
+the share is `invite_user_by_id`; one without it, which only
+`InviteWithoutHistory` for a failed invite gets, is
+`room::invite_without_history`. The send's outcome goes back to the core
+under the invite's key, also when the room or the user is no longer
+known, so a failed send is always reported as
+`AccountEvent::InviteFailed` and kept. An invite gets its key when the
+user asks for it. A retry or an invite without history for a key that
+names no failed invite is answered with `CryptoError::UnknownInvite` and
+sends nothing.
 
 ### The local key pool
 
