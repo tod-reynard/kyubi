@@ -1,0 +1,486 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Redirect hops: whether a client follows a redirect.
+//!
+//! Component 13 of [verification.md](../../../../docs/verification.md),
+//! "Redirect hops", properties EG-16 to EG-20, which state egress property 7
+//! of privacy-and-security.md. reqwest follows redirects inside the client,
+//! where neither matrix-sdk nor `kyubi-net` sees the hop. So every client
+//! gets a custom redirect policy whose closure asks [`redirect_hop`] and
+//! follows the hop exactly when the answer says so. The closure keeps the
+//! [`EgressPermit`] the client was built with and passes, for each attempt:
+//!
+//! - `from`, the URL that answered with the redirect: the last of the URLs
+//!   the chain has requested;
+//! - `to`, the URL the redirect names;
+//! - `chain_len`, how many URLs the chain has requested, the first one
+//!   included.
+//!
+//! A URL library splits each URL into scheme, host and port (EX-5), and the
+//! shell passes the parts as they come: it lowercases nothing and strips
+//! nothing. A URL that does not split, because it has no host, is passed as
+//! `None`, and so is a `from` that does not exist.
+//!
+//! A hop is followed exactly when it fails none of four rules. Each has its
+//! flag in [`HopRefusals`], and a hop that fails several has several set:
+//!
+//! 1. EG-16: a hop from `https` to `http` is refused, unless the next host
+//!    ends in `.onion`. Over Tor to a clear-web host such a hop would send
+//!    the request to the exit in plain text; an onion service is reached over
+//!    `http` and encrypted by Tor.
+//! 2. EG-17: on an isolated slot, the route `Tor(PerDestination)`, a hop to
+//!    another host is refused. The slot's credentials and circuit belong to
+//!    one destination host, and a second host must not be reached on them.
+//! 3. EG-18: a hop is refused once the chain has requested more than
+//!    [`MAX_REDIRECT_HOPS`] URLs, so a chain follows at most that many hops.
+//! 4. EG-19: a hop one of whose URLs did not split is refused.
+//!
+//! Schemes and hosts are compared as the account policy compares them
+//! (NP-1): as UTF-8 bytes with `A` to `Z` folded to `a` to `z`, a host
+//! without its trailing dots. So `Example.ORG.` and `example.org` are one
+//! host, and `name.onion.` ends in `.onion`.
+use super::{EgressPermit, Route, Slot};
+#[cfg(verus_only)]
+use super::{PermitFacts, permit_safe};
+#[cfg(verus_only)]
+use crate::network::{UrlModel, http, https, onion_host, same_folded, same_host};
+use crate::network::{UrlParts, is_http, is_https, is_onion, is_same_host, utf8};
+use vstd::prelude::*;
+
+verus! {
+
+/// EG-18. The most redirect hops one request follows. It is reqwest's own
+/// default, `redirect::Policy::limited(10)`, which a custom policy replaces
+/// and which matrix-sdk's own HTTP client keeps. With the same limit a kyubi
+/// client follows a chain exactly as far as any other matrix-rust-sdk client
+/// does, so a server cannot tell it apart by the length of a chain (D23).
+pub const MAX_REDIRECT_HOPS: usize = 10;
+
+/// EG-17. Whether a route is an isolated slot: Tor, on a slot of its own for
+/// one destination host.
+pub closed spec fn isolated(route: Route) -> bool {
+    route == Route::Tor(Slot::PerDestination)
+}
+
+/// EG-16. Whether a hop is a downgrade: from `https` to `http`, to a host
+/// that does not end in `.onion`.
+pub closed spec fn spec_downgrade(from: UrlModel, to: UrlModel) -> bool {
+    same_folded(from.scheme, https()) && same_folded(to.scheme, http()) && !onion_host(to.host)
+}
+
+/// EG-16 to EG-19. Every rule a hop can fail, one flag for each, set exactly
+/// when its rule fails. `route` is the route of the client's permit, `from`
+/// and `to` are the current and the next URL, `None` where the URL did not
+/// split, and `chain_len` is the number of URLs the chain has requested.
+pub closed spec fn spec_hop_refusals(
+    route: Route,
+    from: Option<UrlModel>,
+    to: Option<UrlModel>,
+    chain_len: int,
+) -> HopRefusals {
+    HopRefusals {
+        unsplit: from is None || to is None,
+        downgrade: from is Some && to is Some && spec_downgrade(from->0, to->0),
+        other_host: isolated(route) && from is Some && to is Some && !same_host(
+            from->0.host,
+            to->0.host,
+        ),
+        too_many: chain_len > MAX_REDIRECT_HOPS,
+    }
+}
+
+/// Whether `refusals` names at least one failed rule.
+pub closed spec fn refuses_hop(refusals: HopRefusals) -> bool {
+    refusals.unsplit || refusals.downgrade || refusals.other_host || refusals.too_many
+}
+
+/// EG-16 to EG-20. The whole answer: the hop is followed exactly when no
+/// rule of [`spec_hop_refusals`] fails. privacy-and-security.md states only
+/// the refusals; that nothing else is refused is this function's reading.
+pub closed spec fn spec_hop(
+    route: Route,
+    from: Option<UrlModel>,
+    to: Option<UrlModel>,
+    chain_len: int,
+) -> HopAnswer {
+    let refusals = spec_hop_refusals(route, from, to, chain_len);
+    HopAnswer { follow: !refuses_hop(refusals), refusals }
+}
+
+/// A URL of a hop as the decision sees it: `None` for one that did not split.
+pub open spec fn hop_url(url: Option<&UrlParts>) -> Option<UrlModel> {
+    match url {
+        Some(parts) => Some(parts@),
+        None => None,
+    }
+}
+
+/// Whether the hop from `urls[i]` to `urls[i + 1]` is followed on `route`,
+/// when the shell passes the count it must: by then the chain has requested
+/// `i + 1` URLs.
+pub closed spec fn spec_hop_at(route: Route, urls: Seq<UrlModel>, i: int) -> bool {
+    spec_hop(route, Some(urls[i]), Some(urls[i + 1]), i + 1).follow
+}
+
+/// EG-17, EG-18. A redirect chain every hop of which was followed on `route`:
+/// `urls[0]` is the URL the request began with, and each later one is the
+/// next URL of a hop that [`spec_hop`] follows.
+pub closed spec fn spec_chain_followed(route: Route, urls: Seq<UrlModel>) -> bool {
+    forall|i: int| 0 <= i && i + 1 < urls.len() ==> #[trigger] spec_hop_at(route, urls, i)
+}
+
+/// Why a redirect hop is not followed: one flag for each rule, set exactly
+/// when the hop fails that rule (EG-20).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HopRefusals {
+    /// EG-19. The current or the next URL did not split into a scheme and a
+    /// host, or there is no current URL.
+    pub unsplit: bool,
+    /// EG-16. The hop goes from `https` to `http`, and the next host does not
+    /// end in `.onion`.
+    pub downgrade: bool,
+    /// EG-17. The client is on an isolated slot and the next host is another
+    /// host than the current one.
+    pub other_host: bool,
+    /// EG-18. The chain has requested more than [`MAX_REDIRECT_HOPS`] URLs.
+    pub too_many: bool,
+}
+
+/// The answer of [`redirect_hop`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HopAnswer {
+    /// Whether the client follows the hop: exactly when no flag of
+    /// `refusals` is set.
+    pub follow: bool,
+    /// EG-20. Every rule the hop fails.
+    pub refusals: HopRefusals,
+}
+
+/// Decides whether a client follows a redirect. `permit` is the permit the
+/// client was built with, `from` the URL that answered with the redirect,
+/// `to` the URL it names, each `None` when it did not split into a scheme and
+/// a host, and `chain_len` the number of URLs the chain has requested, the
+/// first included: the length of reqwest's `Attempt::previous()`.
+///
+/// - EG-16: a hop from `https` to `http` is refused unless the next host
+///   ends in `.onion`.
+/// - EG-17: on an isolated slot, the permit's route `Tor(PerDestination)`, a
+///   hop to another host is refused. With EG-4, a `tor` or `tor-external`
+///   client built for a third party never follows a hop to another host.
+/// - EG-18: a hop is refused when `chain_len` is more than
+///   [`MAX_REDIRECT_HOPS`], so the eleventh hop of a chain is refused and the
+///   first ten are not, as under reqwest's default policy.
+/// - EG-19: a hop with a URL that did not split is refused.
+/// - EG-20: the function has no precondition and never panics, its answer
+///   depends only on its arguments, the hop is followed exactly when no
+///   refusal flag is set, and each flag is set exactly when its rule fails.
+///
+/// Schemes and hosts compare ASCII case-insensitively, a host without its
+/// trailing dots. The ports play no part.
+pub fn redirect_hop(
+    permit: &EgressPermit,
+    from: Option<&UrlParts>,
+    to: Option<&UrlParts>,
+    chain_len: usize,
+) -> (r: HopAnswer)
+    ensures
+        r == spec_hop(permit@.route, hop_url(from), hop_url(to), chain_len as int),
+        ({
+            let facts = permit@;
+            let split = from is Some && to is Some;
+            // EG-19. A URL that did not split.
+            &&& r.refusals.unsplit
+                <==> !split
+            // EG-16. No hop from `https` to `http`, except to an onion host.
+            &&& r.refusals.downgrade <==> split && same_folded(from->0@.scheme, https())
+                && same_folded(to->0@.scheme, http()) && !onion_host(
+                to->0@.host,
+            )
+            // EG-17. An isolated slot stays on its host.
+            &&& r.refusals.other_host <==> facts.route == Route::Tor(Slot::PerDestination) && split
+                && !same_host(
+                from->0@.host,
+                to->0@.host,
+            )
+            // EG-17 with EG-4. A third party's client over Tor is on an
+            // isolated slot.
+            &&& (facts.policy is Tor || facts.policy is TorExternal) && facts.dest is ThirdParty
+                && r.follow ==> same_host(
+                from->0@.host,
+                to->0@.host,
+            )
+            // EG-18. The hop limit.
+            &&& r.refusals.too_many <==> chain_len
+                > MAX_REDIRECT_HOPS
+            // EG-20. Followed exactly when no rule refuses.
+            &&& r.follow <==> !(r.refusals.unsplit || r.refusals.downgrade || r.refusals.other_host
+                || r.refusals.too_many)
+            &&& r.follow ==> split && chain_len <= MAX_REDIRECT_HOPS
+        }),
+{
+    let facts = permit.facts();
+    let on_isolated_slot = matches!(facts.route, Route::Tor(Slot::PerDestination));
+    let (unsplit, downgrade, other_host) = match from {
+        Some(current) => match to {
+            Some(next) => {
+                let next_host = utf8(next.host.as_str());
+                (
+                    false,
+                    is_https(utf8(current.scheme.as_str())) && is_http(utf8(next.scheme.as_str()))
+                        && !is_onion(next_host),
+                    on_isolated_slot && !is_same_host(utf8(current.host.as_str()), next_host),
+                )
+            },
+            None => (true, false, false),
+        },
+        None => (true, false, false),
+    };
+    let too_many = chain_len > MAX_REDIRECT_HOPS;
+    HopAnswer {
+        follow: !(unsplit || downgrade || other_host || too_many),
+        refusals: HopRefusals { unsplit, downgrade, other_host, too_many },
+    }
+}
+
+/// EG-16. No downgrade except to an onion host: a hop from `https` to `http`
+/// whose next host does not end in `.onion` is refused, on every route and
+/// wherever it stands in its chain, and the refusal says so. The rule refuses
+/// nothing else: a hop to an onion host, a hop that does not start at
+/// `https`, and a hop that does not go to `http` are no downgrade. So a hop
+/// from `http` to `http` is not one, and neither is one from `https` to
+/// `https`.
+pub proof fn lemma_eg16_no_downgrade_except_to_onion(
+    route: Route,
+    from: UrlModel,
+    to: UrlModel,
+    chain_len: int,
+)
+    ensures
+        ({
+            let answer = spec_hop(route, Some(from), Some(to), chain_len);
+            let down = same_folded(from.scheme, https()) && same_folded(to.scheme, http());
+            &&& answer.refusals.downgrade <==> down && !onion_host(to.host)
+            &&& down && !onion_host(to.host) ==> !answer.follow
+            &&& onion_host(to.host) ==> !answer.refusals.downgrade
+            &&& same_folded(from.scheme, http()) ==> !answer.refusals.downgrade
+            &&& same_folded(to.scheme, https()) ==> !answer.refusals.downgrade
+        }),
+{
+    // `http` and `https` differ in length, so no scheme is both.
+    crate::network::lemma_np1_words_are_their_ascii_bytes();
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(from.scheme, http());
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(from.scheme, https());
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(to.scheme, http());
+    crate::network::lemma_np1_comparison_is_ascii_case_insensitive(to.scheme, https());
+}
+
+/// EG-16. What the downgrade rule reads: the two schemes and the next host,
+/// and nothing else. The route, the place in the chain, the current host and
+/// both ports play no part.
+pub proof fn lemma_eg16_downgrade_reads_schemes_and_next_host(
+    route: Route,
+    from: UrlModel,
+    to: UrlModel,
+    chain_len: int,
+    other_route: Route,
+    other_from: UrlModel,
+    other_to: UrlModel,
+    other_chain_len: int,
+)
+    requires
+        other_from.scheme == from.scheme,
+        other_to.scheme == to.scheme,
+        other_to.host == to.host,
+    ensures
+        spec_hop(route, Some(from), Some(to), chain_len).refusals.downgrade == spec_hop(
+            other_route,
+            Some(other_from),
+            Some(other_to),
+            other_chain_len,
+        ).refusals.downgrade,
+{
+}
+
+/// EG-17. An isolated slot stays on its host: on the route
+/// `Tor(PerDestination)` a hop to another host is refused, whatever the
+/// schemes and wherever the hop stands in its chain, and the refusal says so.
+/// A hop to the same host is not refused by this rule, and on every other
+/// route the rule refuses nothing.
+pub proof fn lemma_eg17_isolated_slot_stays_on_its_host(
+    route: Route,
+    from: UrlModel,
+    to: UrlModel,
+    chain_len: int,
+)
+    ensures
+        ({
+            let answer = spec_hop(route, Some(from), Some(to), chain_len);
+            &&& answer.refusals.other_host <==> route == Route::Tor(Slot::PerDestination)
+                && !same_host(from.host, to.host)
+            &&& route == Route::Tor(Slot::PerDestination) && !same_host(from.host, to.host)
+                ==> !answer.follow
+            &&& same_host(from.host, to.host) ==> !answer.refusals.other_host
+            &&& route != Route::Tor(Slot::PerDestination) ==> !answer.refusals.other_host
+            &&& isolated(route) <==> route == Route::Tor(Slot::PerDestination)
+        }),
+{
+}
+
+/// EG-17 with EG-4. A permit's route is an isolated slot exactly when it is a
+/// `tor` or `tor-external` permit for a third party. So the client such a
+/// permit builds never follows a hop to another host, whichever way the shell
+/// reads the route.
+pub proof fn lemma_eg17_third_party_over_tor_stays_on_its_host(
+    facts: PermitFacts,
+    from: UrlModel,
+    to: UrlModel,
+    chain_len: int,
+)
+    requires
+        permit_safe(facts),
+    ensures
+        isolated(facts.route) <==> (facts.policy is Tor || facts.policy is TorExternal)
+            && facts.dest is ThirdParty,
+        (facts.policy is Tor || facts.policy is TorExternal) && facts.dest is ThirdParty
+            && spec_hop(facts.route, Some(from), Some(to), chain_len).follow ==> same_host(
+            from.host,
+            to.host,
+        ),
+{
+}
+
+/// EG-17. Along a chain every hop of which was followed on an isolated slot,
+/// every URL is on the host of the first: the requests of one chain all go to
+/// the slot's one destination host.
+pub proof fn lemma_eg17_followed_chain_stays_on_one_host(route: Route, urls: Seq<UrlModel>, j: int)
+    requires
+        route == Route::Tor(Slot::PerDestination),
+        spec_chain_followed(route, urls),
+        0 <= j < urls.len(),
+    ensures
+        same_host(urls[0].host, urls[j].host),
+    decreases j,
+{
+    if j == 0 {
+        crate::network::lemma_np1_same_host_is_an_equivalence(
+            urls[0].host,
+            urls[0].host,
+            urls[0].host,
+        );
+    } else {
+        lemma_eg17_followed_chain_stays_on_one_host(route, urls, j - 1);
+        assert(spec_hop_at(route, urls, j - 1));
+        crate::network::lemma_np1_same_host_is_an_equivalence(
+            urls[0].host,
+            urls[j - 1].host,
+            urls[j].host,
+        );
+    }
+}
+
+/// EG-18. The hop limit: a hop is refused when the chain has requested more
+/// than [`MAX_REDIRECT_HOPS`] URLs, which is ten, whatever the URLs and the
+/// route, and the refusal says so. Up to ten the rule refuses nothing.
+pub proof fn lemma_eg18_hop_limit(
+    route: Route,
+    from: Option<UrlModel>,
+    to: Option<UrlModel>,
+    chain_len: int,
+)
+    ensures
+        ({
+            let answer = spec_hop(route, from, to, chain_len);
+            &&& MAX_REDIRECT_HOPS == 10
+            &&& answer.refusals.too_many <==> chain_len > 10
+            &&& chain_len > 10 ==> !answer.follow
+        }),
+{
+}
+
+/// EG-18. A chain follows at most ten hops: a chain every hop of which was
+/// followed holds at most eleven URLs, the one the request began with and
+/// ten more.
+pub proof fn lemma_eg18_followed_chain_has_at_most_ten_hops(route: Route, urls: Seq<UrlModel>)
+    requires
+        spec_chain_followed(route, urls),
+    ensures
+        urls.len() <= MAX_REDIRECT_HOPS + 1,
+{
+    if urls.len() > MAX_REDIRECT_HOPS + 1 {
+        // The eleventh hop, from `urls[10]`, is asked with eleven URLs
+        // requested.
+        assert(spec_hop_at(route, urls, MAX_REDIRECT_HOPS as int));
+    }
+}
+
+/// EG-19. A URL that did not split: a hop whose current or next URL is
+/// missing is refused on every route and wherever it stands in its chain, and
+/// the refusal says so. The two rules that read the URLs then say nothing.
+pub proof fn lemma_eg19_unsplit_url_is_refused(
+    route: Route,
+    from: Option<UrlModel>,
+    to: Option<UrlModel>,
+    chain_len: int,
+)
+    ensures
+        ({
+            let answer = spec_hop(route, from, to, chain_len);
+            &&& answer.refusals.unsplit <==> from is None || to is None
+            &&& from is None || to is None ==> !answer.follow && !answer.refusals.downgrade
+                && !answer.refusals.other_host
+        }),
+{
+}
+
+/// EG-20. A refusal lists every rule that failed: each flag is set exactly
+/// when its own rule fails, whatever the other rules say, and the hop is
+/// followed exactly when no flag is set.
+pub proof fn lemma_eg20_refusal_lists_every_failed_rule(
+    route: Route,
+    from: Option<UrlModel>,
+    to: Option<UrlModel>,
+    chain_len: int,
+)
+    ensures
+        ({
+            let answer = spec_hop(route, from, to, chain_len);
+            let refusals = answer.refusals;
+            let split = from is Some && to is Some;
+            &&& refusals == spec_hop_refusals(route, from, to, chain_len)
+            &&& refusals.unsplit <==> !split
+            &&& refusals.downgrade <==> split && same_folded(from->0.scheme, https())
+                && same_folded(to->0.scheme, http()) && !onion_host(to->0.host)
+            &&& refusals.other_host <==> route == Route::Tor(Slot::PerDestination) && split
+                && !same_host(from->0.host, to->0.host)
+            &&& refusals.too_many <==> chain_len > MAX_REDIRECT_HOPS
+            &&& answer.follow <==> !(refusals.unsplit || refusals.downgrade || refusals.other_host
+                || refusals.too_many)
+            &&& refuses_hop(refusals) <==> !answer.follow
+        }),
+{
+}
+
+/// EG-20. The decision refuses nothing else. Within the hop limit, a hop
+/// between two `https` URLs is followed on every route but an isolated slot,
+/// and so is one between two `http` URLs, to another host too; on an isolated
+/// slot each is followed exactly when it stays on its host.
+pub proof fn lemma_eg20_plain_hops_are_followed(
+    route: Route,
+    from: UrlModel,
+    to: UrlModel,
+    chain_len: int,
+)
+    requires
+        chain_len <= MAX_REDIRECT_HOPS,
+        same_folded(from.scheme, to.scheme),
+        same_folded(to.scheme, https()) || same_folded(to.scheme, http()),
+    ensures
+        spec_hop(route, Some(from), Some(to), chain_len).follow <==> route != Route::Tor(
+            Slot::PerDestination,
+        ) || same_host(from.host, to.host),
+{
+    lemma_eg16_no_downgrade_except_to_onion(route, from, to, chain_len);
+    crate::network::lemma_np1_comparison_is_an_equivalence(from.scheme, to.scheme, http());
+}
+
+} // verus!

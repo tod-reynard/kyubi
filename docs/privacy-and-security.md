@@ -345,7 +345,10 @@ So:
 `socks5h`. `proxy` accepts `http`, `https` and `socks5h`. `socks5` and
 `socks4` are refused because they resolve names locally ([DNS](#dns)).
 An endpoint off the machine whose hop is not encrypted gets a warning
-([DNS](#dns)).
+([DNS](#dns)). A `tor-external` URL must also name its port
+([NP-8](verification.md#account-policy-and-accepted-urls), verified
+2026-12-01): kyubi connects to that endpoint itself, and `socks5h` has
+no default port that says where the user's Tor listens.
 
 **Global switch (proposed).** `network.require_tor` (application scope,
 `tighten-only`, safety order `true` ⊑ `false`, default `false`). When it
@@ -509,6 +512,20 @@ and asks `kyubi-core::egress`. The core's rule:
 The closure is synchronous, which fits a core call. reqwest already
 strips `Authorization` and `Cookie` on cross-host hops
 ([research/tor-privacy.md](research/tor-privacy.md#3-fail-closed-network-policy)).
+
+*In the core, 2026-12-01.* The rule is
+`kyubi_core::egress::redirect_hop`, verified as
+[EG-16 to EG-20](verification.md#redirect-hops). The closure keeps the
+client's `EgressPermit` and passes the last of `attempt.previous()`,
+`attempt.url()` and `attempt.previous().len()`; the status is not read.
+The core does the comparing: schemes and hosts ASCII case-insensitively,
+a host without its trailing dots, so the closure passes each as the URL
+library gives it. "Isolated" is the permit's route,
+`Tor(PerDestination)`. The limit follows reqwest's own count: a hop is
+refused when the chain has requested more than 10 URLs, so the eleventh
+hop is the first refused. A URL that does not split into a scheme and a
+host is refused by the core too. `kyubi-net` does not set the policy
+yet.
 
 **Enforcement (proposed details of a decided rule).** A workspace
 `clippy.toml` lists `disallowed-methods` entries, each with `path` and
@@ -1512,7 +1529,12 @@ Properties Verus proves:
    only the throwaway slot, proxy or direct route (**proposed**).
 7. A redirect hop from `https` to `http` is refused unless the next host
    ends in `.onion`, and an isolated slot never follows a hop to another
-   host (**proposed**).
+   host (**proposed** as a rule; **verified** of the core's function
+   `kyubi_core::egress::redirect_hop` on 2026-12-01, as
+   [EG-16 to EG-20](verification.md#redirect-hops), with the limit of
+   ten hops). The proof is of the decision alone. No client asks it yet:
+   `make_http_client` still keeps reqwest's default policy
+   ([TODO.md](../TODO.md)).
 
 The properties beyond D16's three are proposals for
 [verification.md](verification.md).
@@ -2726,20 +2748,24 @@ The workspace resolves it for the window's profile (`Context::Window`,
 `default` until windows choose a profile) when the window opens and
 after every settings write, and `kyubi_ui::capture::apply` sets
 `WDA_EXCLUDEFROMCAPTURE` or `WDA_NONE`. A failed read keeps the window
-hidden and says so in the status line. The first window hidden in a
-process shows the notice in the status line: "This window is hidden from
-screenshots, screen sharing and Windows Recall. To show it, set
-privacy.screen_capture.exclude to false." It is a notice, not a refusal:
-it shows while no refusal does, until the next successful edit, and the
-automation endpoint does not report it as a refused action (the first
-version did, and `kyubi-ctl fixture login` failed on it in T1b). Whether
-it was shown is kept for the process only, because the window state file
-of D32 does not exist yet, so the notice returns on every start
-(TODO.md). Evidence, on Windows 11: `GetWindowDisplayAffinity` on the
-running window returned `0x11`, and `kyubi-ctl screenshot` of the same
-window still wrote the full 1200 by 780 frame, notice included, because
-automation screenshots render GPUI's scene offscreen (D25). macOS
-(`NSWindow.sharingType`) is not built.
+hidden and says so in the status line. What a failed read and a missing
+settings store give is a core decision,
+`kyubi_core::capture::capture_exclusion`
+([SC-1 to SC-4](verification.md#23-screen-capture-exclusion), verified
+2026-12-01). The first window hidden in a process shows the notice in
+the status line: "This window is hidden from screenshots, screen sharing
+and Windows Recall. To show it, set privacy.screen_capture.exclude to
+false." It is a notice, not a refusal: it shows while no refusal does,
+until the next successful edit, and the automation endpoint does not
+report it as a refused action (the first version did, and
+`kyubi-ctl fixture login` failed on it in T1b). Whether it was shown is
+kept for the process only, because the window state file of D32 does not
+exist yet, so the notice returns on every start (TODO.md). Evidence, on
+Windows 11: `GetWindowDisplayAffinity` on the running window returned
+`0x11`, and `kyubi-ctl screenshot` of the same window still wrote the
+full 1200 by 780 frame, notice included, because automation screenshots
+render GPUI's scene offscreen (D25). macOS (`NSWindow.sharingType`) is
+not built.
 
 ### Clipboard
 

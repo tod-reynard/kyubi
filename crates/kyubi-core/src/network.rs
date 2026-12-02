@@ -5,11 +5,17 @@
 //! and whether kyubi runs on Tails or Whonix.
 //!
 //! Component 13 of [verification.md](../../../docs/verification.md), "Account
-//! policy and accepted URLs", properties NP-1 to NP-7. The shell splits each
+//! policy and accepted URLs", properties NP-1 to NP-8. The shell splits each
 //! URL into scheme, host and port with a URL library (EX-5) and passes them as
 //! [`UrlParts`]; it reads the marker files and passes what it found as
 //! [`EnvFindings`]. It calls [`policy_check`] and [`classify_environment`] and
 //! carries out their answers.
+//!
+//! A port is the one the URL names. The shell passes what the URL library
+//! reports and supplies no default: `None` for a URL that names no port. A
+//! `tor-external` account's SOCKS URL must name one (NP-8), because kyubi
+//! connects to that endpoint itself and no scheme default says where it
+//! listens.
 //!
 //! Schemes and hosts are compared as UTF-8 bytes with `A` to `Z` folded to
 //! `a` to `z`, which is ASCII case-insensitive comparison of the strings. A
@@ -128,6 +134,14 @@ pub closed spec fn same_server(a: UrlModel, b: UrlModel) -> bool {
     &&& spec_port(a) == spec_port(b)
 }
 
+/// NP-1, EG-17. Whether two hosts are the same host: equal ASCII
+/// case-insensitively, without their trailing dots. It is the comparison of
+/// hosts in [`same_server`], and the one the redirect rule tells an isolated
+/// slot's host from another host with.
+pub closed spec fn same_host(a: Seq<u8>, b: Seq<u8>) -> bool {
+    same_folded(dotless(a), dotless(b))
+}
+
 /// NP-1. Whether a scheme is one a harness entry may have: `http` or `https`.
 pub closed spec fn web_scheme(scheme: Seq<u8>) -> bool {
     same_folded(scheme, http()) || same_folded(scheme, https())
@@ -214,8 +228,8 @@ pub closed spec fn spec_preselection(
     }
 }
 
-/// NP-1 to NP-5, NP-7. Every rule that can refuse an account, one flag for
-/// each, set exactly when its rule fails. The rules are independent: an
+/// NP-1 to NP-5, NP-7, NP-8. Every rule that can refuse an account, one flag
+/// for each, set exactly when its rule fails. The rules are independent: an
 /// account that fails several has several flags set.
 pub closed spec fn spec_refusals(
     homeserver: UrlModel,
@@ -237,6 +251,7 @@ pub closed spec fn spec_refusals(
         ),
         require_tor: require_tor && !over_tor,
         tor_over_tor: !(env is Plain) && policy is Tor,
+        proxy_port: policy is TorExternal && proxy is Some && proxy->0.port is None,
     }
 }
 
@@ -244,11 +259,11 @@ pub closed spec fn spec_refusals(
 pub closed spec fn refuses(refusals: PolicyRefusals) -> bool {
     refusals.homeserver_scheme || refusals.not_on_harness || refusals.onion_needs_tor
         || refusals.proxy_missing || refusals.proxy_scheme || refusals.require_tor
-        || refusals.tor_over_tor
+        || refusals.tor_over_tor || refusals.proxy_port
 }
 
-/// NP-1 to NP-5, NP-7. The whole answer. The account may start exactly when
-/// no rule of [`spec_refusals`] fails; verification.md states only the
+/// NP-1 to NP-5, NP-7, NP-8. The whole answer. The account may start exactly
+/// when no rule of [`spec_refusals`] fails; verification.md states only the
 /// refusals, and that nothing else refuses is this function's reading.
 pub closed spec fn spec_policy(
     homeserver: UrlModel,
@@ -317,7 +332,8 @@ pub struct UrlParts {
     /// dots.
     pub host: String,
     /// The port the URL names, or `None` when it names none. The decision
-    /// supplies the scheme's default.
+    /// supplies the scheme's default for a homeserver or a harness entry
+    /// (NP-1), and refuses a `tor-external` SOCKS URL that names none (NP-8).
     pub port: Option<u16>,
 }
 
@@ -396,6 +412,8 @@ pub struct PolicyRefusals {
     pub require_tor: bool,
     /// NP-5. The policy is `tor` on Tails or Whonix.
     pub tor_over_tor: bool,
+    /// NP-8. The policy is `tor-external` and its SOCKS URL names no port.
+    pub proxy_port: bool,
 }
 
 /// The answer of [`policy_check`].
@@ -593,12 +611,20 @@ fn is_web_scheme(scheme: &[u8]) -> (r: bool)
 }
 
 /// Whether a host, without its trailing dots, ends in `.onion`.
-fn is_onion(host: &[u8]) -> (r: bool)
+pub(crate) fn is_onion(host: &[u8]) -> (r: bool)
     ensures
         r == onion_host(host@),
 {
     let word: [u8; 6] = [0x2e, 0x6f, 0x6e, 0x69, 0x6f, 0x6e];
     ends_with_folded(host, dotless_len(host), word.as_slice())
+}
+
+/// Whether two hosts are the same host.
+pub(crate) fn is_same_host(a: &[u8], b: &[u8]) -> (r: bool)
+    ensures
+        r == same_host(a@, b@),
+{
+    eq_folded_prefixes(a, dotless_len(a), b, dotless_len(b))
 }
 
 /// The port of a URL: the one it names, or else its scheme's default.
@@ -693,6 +719,9 @@ fn is_on_harness(homeserver: &UrlParts, harness: &[UrlParts]) -> (r: bool)
 /// - NP-7: the function has no precondition and never panics, its answer
 ///   depends only on its arguments, the account may start exactly when no
 ///   refusal flag is set, and each flag is set exactly when its rule fails.
+/// - NP-8: a `tor-external` account whose SOCKS URL names no port is refused.
+///   So a `tor-external` account that may start has a `socks5h` URL with a
+///   port. No other policy's proxy URL is asked for one.
 pub fn policy_check(
     homeserver: &UrlParts,
     policy: NetworkPolicy,
@@ -746,7 +775,7 @@ pub fn policy_check(
         // NP-7. The account may start exactly when no rule refuses it.
         r.may_start <==> !(r.refusals.homeserver_scheme || r.refusals.not_on_harness
             || r.refusals.onion_needs_tor || r.refusals.proxy_missing || r.refusals.proxy_scheme
-            || r.refusals.require_tor || r.refusals.tor_over_tor),
+            || r.refusals.require_tor || r.refusals.tor_over_tor || r.refusals.proxy_port),
         // NP-1.
         r.refusals.homeserver_scheme <==> harness@.len() == 0 && !r.homeserver_accepted,
         r.refusals.not_on_harness <==> harness@.len() > 0 && !r.homeserver_accepted,
@@ -767,6 +796,10 @@ pub fn policy_check(
         r.refusals.require_tor <==> require_tor && (policy is Direct || policy is Proxy),
         // NP-5.
         r.refusals.tor_over_tor <==> (env is Tails || env is Whonix) && policy is Tor,
+        // NP-8. A `tor-external` SOCKS URL names its port.
+        r.refusals.proxy_port <==> policy is TorExternal && proxy is Some && proxy->0@.port is None,
+        r.may_start && policy is TorExternal ==> proxy is Some && proxy->0@.port is Some
+            && same_folded(proxy->0@.scheme, socks5h()),
         // The account's own policy is among the allowed ones when it may start.
         r.may_start ==> r.homeserver_accepted && policy_in(r.allowed, policy),
 {
@@ -785,19 +818,23 @@ pub fn policy_check(
     }
     let over_tor = matches!(policy, NetworkPolicy::Tor | NetworkPolicy::TorExternal);
     let plain = matches!(env, Environment::Plain);
-    let (proxy_missing, proxy_scheme) = match policy {
+    let (proxy_missing, proxy_scheme, proxy_port) = match policy {
         NetworkPolicy::TorExternal => match proxy {
-            Some(url) => (false, !is_socks5h(utf8(url.scheme.as_str()))),
-            None => (true, false),
+            Some(url) => (false, !is_socks5h(utf8(url.scheme.as_str())), url.port.is_none()),
+            None => (true, false, false),
         },
         NetworkPolicy::Proxy => match proxy {
             Some(url) => {
                 let proxy_bytes = utf8(url.scheme.as_str());
-                (false, !(is_http(proxy_bytes) || is_https(proxy_bytes) || is_socks5h(proxy_bytes)))
+                (
+                    false,
+                    !(is_http(proxy_bytes) || is_https(proxy_bytes) || is_socks5h(proxy_bytes)),
+                    false,
+                )
             },
-            None => (true, false),
+            None => (true, false, false),
         },
-        NetworkPolicy::Tor | NetworkPolicy::Direct => (false, false),
+        NetworkPolicy::Tor | NetworkPolicy::Direct => (false, false, false),
     };
     let refusals = PolicyRefusals {
         homeserver_scheme: listed == 0 && !homeserver_accepted,
@@ -807,6 +844,7 @@ pub fn policy_check(
         proxy_scheme,
         require_tor: require_tor && !over_tor,
         tor_over_tor: !plain && matches!(policy, NetworkPolicy::Tor),
+        proxy_port,
     };
     let tor_only = onion || require_tor;
     let preselection = if plain {
@@ -826,7 +864,7 @@ pub fn policy_check(
         allowed: PolicySet { tor: plain, tor_external: true, proxy: !tor_only, direct: !tor_only },
         may_start: !(refusals.homeserver_scheme || refusals.not_on_harness
             || refusals.onion_needs_tor || refusals.proxy_missing || refusals.proxy_scheme
-            || refusals.require_tor || refusals.tor_over_tor),
+            || refusals.require_tor || refusals.tor_over_tor || refusals.proxy_port),
         preselection,
         refusals,
     }
@@ -1092,6 +1130,25 @@ pub proof fn lemma_np1_same_server_compares_scheme_host_and_port(a: UrlModel, b:
 {
     assert(a.host.push(0x2eu8).drop_last() =~= a.host);
     assert(b.host.push(0x2eu8).drop_last() =~= b.host);
+}
+
+/// NP-1, EG-17. Two hosts are the same host exactly when they are equal
+/// ASCII case-insensitively without their trailing dots, which is how
+/// [`same_server`] compares hosts. A trailing dot on either changes nothing.
+/// The comparison is an equivalence: reflexive, symmetric and transitive. So
+/// a chain of hosts each the same as the next is one host throughout.
+pub proof fn lemma_np1_same_host_is_an_equivalence(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
+    ensures
+        same_host(a, b) <==> same_folded(dotless(a), dotless(b)),
+        same_host(a.push(0x2eu8), b) == same_host(a, b),
+        same_host(a, b.push(0x2eu8)) == same_host(a, b),
+        same_host(a, a),
+        same_host(a, b) ==> same_host(b, a),
+        same_host(a, b) && same_host(b, c) ==> same_host(a, c),
+        forall|x: UrlModel, y: UrlModel| #[trigger] same_server(x, y) ==> same_host(x.host, y.host),
+{
+    assert(a.push(0x2eu8).drop_last() =~= a);
+    assert(b.push(0x2eu8).drop_last() =~= b);
 }
 
 /// NP-1. An `http` homeserver that is not an onion address is accepted only
@@ -1460,9 +1517,11 @@ pub proof fn lemma_np7_refusal_lists_every_failed_rule(
                 && proxy is Some && !spec_proxy_scheme_accepted(policy, proxy->0.scheme)
             &&& refusals.require_tor <==> require_tor && (policy is Direct || policy is Proxy)
             &&& refusals.tor_over_tor <==> (env is Tails || env is Whonix) && policy is Tor
+            &&& refusals.proxy_port <==> policy is TorExternal && proxy is Some
+                && proxy->0.port is None
             &&& answer.may_start <==> !(refusals.homeserver_scheme || refusals.not_on_harness
                 || refusals.onion_needs_tor || refusals.proxy_missing || refusals.proxy_scheme
-                || refusals.require_tor || refusals.tor_over_tor)
+                || refusals.require_tor || refusals.tor_over_tor || refusals.proxy_port)
             &&& answer.may_start ==> accepted && policy_in(answer.allowed, policy)
             &&& answer.allowed == spec_allowed_policies(homeserver.host, require_tor, env)
         }),
@@ -1493,6 +1552,90 @@ pub proof fn lemma_np7_direct_account_starts(
             default_policy,
             harness,
         ).may_start <==> !require_tor,
+{
+}
+
+/// NP-8. A `tor-external` SOCKS URL names its port: an account with that
+/// policy whose SOCKS URL names none does not start, whatever the URL's scheme
+/// and host and whatever the other rules say. So a `tor-external` account
+/// that may start has a `socks5h` URL with a port. The flag is never set for
+/// another policy: `proxy` reads its URL's scheme alone, and `tor` and
+/// `direct` read no proxy URL.
+pub proof fn lemma_np8_tor_external_socks_url_names_its_port(
+    homeserver: UrlModel,
+    policy: NetworkPolicy,
+    proxy: Option<UrlModel>,
+    require_tor: bool,
+    env: Environment,
+    default_policy: NetworkPolicy,
+    harness: Seq<UrlModel>,
+)
+    ensures
+        ({
+            let refusals = spec_refusals(homeserver, policy, proxy, require_tor, env, harness);
+            let answer = spec_policy(
+                homeserver,
+                policy,
+                proxy,
+                require_tor,
+                env,
+                default_policy,
+                harness,
+            );
+            &&& answer.refusals == refusals
+            &&& refusals.proxy_port <==> policy is TorExternal && proxy is Some
+                && proxy->0.port is None
+            &&& refusals.proxy_port ==> !answer.may_start
+            &&& policy is Tor || policy is Proxy || policy is Direct ==> !refusals.proxy_port
+            &&& answer.may_start && policy is TorExternal ==> proxy is Some && proxy->0.port is Some
+                && same_folded(proxy->0.scheme, socks5h())
+        }),
+{
+}
+
+/// NP-8. The port of a proxy URL decides that one flag and nothing else: two
+/// proxy URLs that differ only in their port get the same answer but for
+/// `proxy_port` and, through it, `may_start`. Which port a URL names plays no
+/// part, only whether it names one, and under any policy but `tor-external`
+/// not even that.
+pub proof fn lemma_np8_port_decides_one_flag(
+    homeserver: UrlModel,
+    policy: NetworkPolicy,
+    proxy: UrlModel,
+    port: Option<u16>,
+    require_tor: bool,
+    env: Environment,
+    default_policy: NetworkPolicy,
+    harness: Seq<UrlModel>,
+)
+    ensures
+        ({
+            let other = UrlModel { scheme: proxy.scheme, host: proxy.host, port };
+            let a = spec_policy(
+                homeserver,
+                policy,
+                Some(proxy),
+                require_tor,
+                env,
+                default_policy,
+                harness,
+            );
+            let b = spec_policy(
+                homeserver,
+                policy,
+                Some(other),
+                require_tor,
+                env,
+                default_policy,
+                harness,
+            );
+            &&& b.refusals == PolicyRefusals { proxy_port: b.refusals.proxy_port, ..a.refusals }
+            &&& b.homeserver_accepted == a.homeserver_accepted
+            &&& b.allowed == a.allowed
+            &&& b.preselection == a.preselection
+            &&& proxy.port is Some && port is Some ==> b == a
+            &&& !(policy is TorExternal) ==> b == a
+        }),
 {
 }
 

@@ -17,6 +17,7 @@ use gpui::{
 };
 use gpui_base::input::{InputState, Textarea, TextareaState};
 use kyubi_core::appearance::{self, AppearanceMode, OsAppearance, ThemeMode};
+use kyubi_core::capture::CaptureRead;
 use kyubi_core::layout::{
     AcctRef, Axis, ContextKey, Dest, Direction, Drawn, EditError, Layout, NodeId, NodeView,
     OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region, Side, Visibility,
@@ -180,9 +181,10 @@ impl Workspace {
     }
 
     /// Applies `privacy.screen_capture.exclude` for the window's profile
-    /// (D42): the resolver decides the value, `capture::apply` carries it
-    /// out. A failed read keeps the window hidden, the safer of the two, and
-    /// says so; the first window hidden in this process shows the notice.
+    /// (D42): the core decides from what the read gave (SC-1 to SC-3: a
+    /// failed read keeps the window hidden), `capture::apply` carries it
+    /// out. A failed read says so; the first window hidden in this process
+    /// shows the notice.
     fn apply_capture(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
         let read = cx.try_global::<SettingsGlobal>().map(|settings| {
             settings
@@ -192,17 +194,20 @@ impl Workspace {
                 })
                 .and_then(|stack| stack.group::<kyubi_settings::groups::ScreenCapture>())
         });
-        let exclude = match read {
-            Some(Ok(group)) => group.exclude,
+        let read = match read {
+            Some(Ok(group)) => CaptureRead::Value(group.exclude),
             Some(Err(_)) => {
                 self.notice = Some(
                     "The screen-capture setting could not be read; the window stays hidden from capture"
                         .into(),
                 );
-                true
+                CaptureRead::Failed
             }
-            None => kyubi_settings::groups::ScreenCapture::default().exclude,
+            None => CaptureRead::Absent {
+                default: kyubi_settings::groups::ScreenCapture::default().exclude,
+            },
         };
+        let exclude = kyubi_core::capture::capture_exclusion(read);
         match capture::apply(window, exclude) {
             Ok(Capture::Excluded) => {
                 if !CAPTURE_NOTICE_SHOWN.swap(true, std::sync::atomic::Ordering::SeqCst) {

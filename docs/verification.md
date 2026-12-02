@@ -92,7 +92,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-8 | A notification is shown only when the resolved settings allow it, and reveals no more than they allow |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-8 | Every delay stays within its bounds, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
-| 13 | Network decisions | `kyubi-core::egress` (the route and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-15, LA-1 to LA-7, NP-1 to NP-7, RS-1 to RS-6 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper restarts by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
+| 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-20, LA-1 to LA-7, NP-1 to NP-8, RS-1 to RS-6 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper restarts by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
 | 14 | Room list | `kyubi-core::room_list` | RL-1 to RL-9 | The merged order, the account filter and the folding of shared rooms show every matching context exactly once, and open through an account joined to the room; a panel's own account filter overrides a linked one |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
@@ -102,8 +102,9 @@ are listed there. Every attempt, successful or not, is recorded in
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-10 | ACLs are accepted only when owner-only; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry |
 | 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
 | 22 | Account markers and selection moves | `kyubi-core::markers`, `kyubi-core::navigator` | MK-1, NV-1 to NV-5 | An `auto` marker colour is the registry position mod 8; a navigator list's selection stays in the list, moves by one and clamps without wrapping |
+| 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-4 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)) |
 
-Components 8 to 22 are decisions that
+Components 8 to 23 are decisions that
 [D15](architecture.md#decision-records) moves into the core
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
@@ -184,16 +185,16 @@ flowchart LR
         islands["verified islands (candidates)<br/>inside kyubi-matrix, kyubi-tor,<br/>kyubi-settings, kyubi-media"]
     end
     subgraph verified["verified (Verus)"]
-        core["kyubi-core<br/>workspace, resolver, gates, key-share policy,<br/>ids, device names, redactor spans, egress, link actions,<br/>send checks, notifications, timing, appearance,<br/>room list, keyboard tools, sanitizer,<br/>attachments, account state"]
+        core["kyubi-core<br/>workspace, resolver, gates, key-share policy,<br/>ids, device names, redactor spans, egress, redirect hops,<br/>link actions, send checks, notifications, timing, appearance,<br/>screen-capture exclusion, room list, keyboard tools, sanitizer,<br/>attachments, account state"]
         socks["kyubi-socks<br/>SOCKS5 parser, credential map"]
         tcb1["kyubi-core::trusted"]
         tcb2["kyubi-socks::trusted"]
     end
-    ui -- "edits, opens, focus moves, keystrokes,<br/>HTML node trees, OS appearance, links" --> core
+    ui -- "edits, opens, focus moves, keystrokes,<br/>HTML node trees, OS appearance, links,<br/>capture-setting reads" --> core
     settings -- "layers, facts" --> core
     matrix -- "snapshots, share and send requests,<br/>event facts, room-list keys, token errors" --> core
     media -- "sniffed types, metadata inventories" --> core
-    net -- "policies, destinations, helper events" --> core
+    net -- "policies, destinations, redirect hops,<br/>helper events" --> core
     tor -- "bytes, read sizes" --> socks
     core --- tcb1
     socks --- tcb2
@@ -343,7 +344,7 @@ existing one:
 | Whether a notification is shown, and with what content | [10. Notification decision](#10-notification-decision) | [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts), [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls) |
 | Start, rotation, batching, leave and upload delays and orders, from a seed the shell supplies | [11. Timing schedule](#11-timing-schedule) | [accounts-and-crypto.md](accounts-and-crypto.md#timing-linkage-d11), [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob), [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated) |
 | The theme mode | [12. Appearance resolution](#12-appearance-resolution) | [ui-and-keyboard.md](ui-and-keyboard.md#following-the-os) |
-| Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); which action a clicked link gets; which network policies an account may have; accepted homeserver and proxy URLs; the Tor helper's restart rule | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
+| Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); whether a redirect hop is followed; which action a clicked link gets; which network policies an account may have; accepted homeserver and proxy URLs; the Tor helper's restart rule | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Redirects](privacy-and-security.md#the-one-http-client-constructor), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
 | The merged room-list order, the account filter and its override of a linked one, folding shared rooms, which account opens a shared entry, the space union and the space-edit power check | [14. Room list](#14-room-list) | [accounts-and-crypto.md](accounts-and-crypto.md#the-merged-room-list), [ui-and-keyboard.md](ui-and-keyboard.md#navigation-panels-and-links) |
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
@@ -351,6 +352,7 @@ existing one:
 | The `UnknownToken` transition to a signed-out state | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
 | Where a run's log filter comes from | [21. Log filter source](#21-log-filter-source) | [architecture.md, D34](architecture.md#decision-records) |
 | The `auto` account marker colour; moving a navigator list's selection | [22. Account markers and selection moves](#22-account-markers-and-selection-moves) | [accounts-and-crypto.md](accounts-and-crypto.md#account-markers), [D38](architecture.md#decision-records) |
+| Whether a window is hidden from screen capture, when the setting was read, when its read failed and when there are no settings | [23. Screen-capture exclusion](#23-screen-capture-exclusion) | [D42](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#screen-capture) |
 
 #### Decisions without a section yet
 
@@ -369,15 +371,12 @@ may be written in a shell crate meanwhile:
   that document places them in the core;
 - from [privacy-and-security.md](privacy-and-security.md): whether a
   homeserver URL preview is requested; whether one media item autoloads;
-  the Unix mode-bit predicate; the redirect-hop rule (its egress
-  property 7: no hop from `https` to `http` unless the next host ends in
-  `.onion`, and no isolated slot follows a hop to another host); which
-  isolated slot a destination maps to; which ICE server URIs a calls
-  module keeps; what to do with an attachment (strip, re-encode, ask,
-  refuse), the keep allow-lists for segments and chunks, the orientation
-  transform and the eight synthetic EXIF byte strings; the saved-file
-  name and extension rule; the `m.tz` write gate, if
-  [Q68](open-questions.md#for-the-user) makes it fixed;
+  the Unix mode-bit predicate; which isolated slot a destination maps
+  to; which ICE server URIs a calls module keeps; what to do with an
+  attachment (strip, re-encode, ask, refuse), the keep allow-lists for
+  segments and chunks, the orientation transform and the eight synthetic
+  EXIF byte strings; the saved-file name and extension rule; the `m.tz`
+  write gate, if [Q68](open-questions.md#for-the-user) makes it fixed;
 - from [features-and-mscs.md](features-and-mscs.md): filter terms 2 and
   3, the claim set and the deny-list table; the renderer key and
   fallback-row choice; duplicate detection at startup; the slash-command
@@ -389,15 +388,16 @@ may be written in a shell crate meanwhile:
 Until a decision has property IDs, nothing checks that its code is
 properly verified, so this list is the record of that gap and shrinks
 only when a section or a fold lands. Proposed homes (2026-11-29): the
-redirect-hop rule, the isolated-slot mapping and the ICE server filter
-fold into [13. Network decisions](#13-network-decisions), beside the
-egress route; the rest of the attachment table and the saved-file name
-rule into [17. Attachment decisions](#17-attachment-decisions); the
-other account-state transitions into
-[18. Account state](#18-account-state); the keymap conflict findings
-into [15. Keyboard tools](#15-keyboard-tools), where palette ranking
-landed on 2026-11-29 (KT-9 to KT-11). The rest need sections of their
-own.
+isolated-slot mapping and the ICE server filter fold into
+[13. Network decisions](#13-network-decisions), beside the egress route,
+where the redirect-hop rule landed on 2026-12-01
+([Redirect hops](#redirect-hops), EG-16 to EG-20); the rest of the
+attachment table and the saved-file name rule into
+[17. Attachment decisions](#17-attachment-decisions); the other
+account-state transitions into [18. Account state](#18-account-state);
+the keymap conflict findings into
+[15. Keyboard tools](#15-keyboard-tools), where palette ranking landed
+on 2026-11-29 (KT-9 to KT-11). The rest need sections of their own.
 
 ### What counts as verified
 
@@ -3268,6 +3268,9 @@ request may leave the machine, and by which route, a `kyubi-core`
 decision in `kyubi-core::egress`, answered with an `EgressPermit` that
 `kyubi-net` requires, and [D6](architecture.md#decision-records) makes
 Tor fail closed.
+[privacy-and-security.md](privacy-and-security.md#the-one-http-client-constructor)
+puts the rule for redirect hops there too, since the egress decision is
+asked again on every hop.
 [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)
 places the action a clicked link gets in the same module, and
 [privacy-and-security.md](privacy-and-security.md#tor) places two more
@@ -3424,6 +3427,108 @@ the client, not each connection the client then opens.
   `Any`, since `tor`, `tor-external` and `proxy` connect only to their
   configured endpoint. The family changes no allow or deny answer.
 
+#### Redirect hops
+
+reqwest follows redirects inside the client, where neither matrix-sdk
+nor `kyubi-net` sees the hop. Every client therefore gets
+`redirect::Policy::custom`, whose closure asks `kyubi-core::egress` and
+follows the hop exactly when the answer says so
+([Redirects](privacy-and-security.md#the-one-http-client-constructor);
+privacy-and-security.md's egress property 7; the rules are
+**proposed**). The closure keeps the `EgressPermit` its client was built
+with and converts each attempt into plain data: the URL that answered
+with the redirect and the URL it names, each split into scheme, host and
+port by a URL library (EX-5), and the number of URLs the chain has
+requested. The rule was listed under
+[Decisions without a section yet](#decisions-without-a-section-yet)
+until 2026-12-01, when it was folded in here and proved (ledger entry
+"Network decisions (redirect hops, the SOCKS port) and screen-capture
+exclusion"). The proof is of the decision: `kyubi-net` does not set the
+policy yet ([TODO.md](../TODO.md)).
+
+*Sketch (as verified):*
+
+```rust
+pub const MAX_REDIRECT_HOPS: usize = 10;
+pub struct HopRefusals { pub unsplit: bool, pub downgrade: bool, pub other_host: bool, pub too_many: bool }
+pub struct HopAnswer { pub follow: bool, pub refusals: HopRefusals }
+
+pub fn redirect_hop(permit: &EgressPermit, from: Option<&UrlParts>, to: Option<&UrlParts>,
+                    chain_len: usize) -> (r: HopAnswer)
+    ensures r == spec_hop(permit@.route, hop_url(from), hop_url(to), chain_len as int);
+```
+
+`from` is the last of reqwest's `Attempt::previous()`, `to` is
+`Attempt::url()`, and `chain_len` is `previous().len()`: the URL the
+request began with and every hop followed since. `UrlParts` is the type
+of
+[Account policy and accepted URLs](#account-policy-and-accepted-urls).
+The shell passes each scheme and host as the URL library gives it, and
+passes `None` for a URL that does not split because it has no host.
+
+- EG-16. No downgrade. A hop from `https` to `http` is refused unless
+  the next host ends in `.onion`, on every route and wherever the hop
+  stands in its chain. Over Tor to a clear-web host such a hop would
+  send the request to the exit in plain text; an onion homeserver is
+  reached over `http` (NP-1). The rule reads the two schemes and the
+  next host and nothing else, and it refuses nothing else: a hop from
+  `http` to `http` is no downgrade, and neither is one from `https` to
+  `https`.
+- EG-17. An isolated slot stays on its host. When the permit's route is
+  `Tor(PerDestination)`, a hop whose next host is another host than the
+  current one is refused. By EG-4 that route is exactly the one of a
+  `tor` or `tor-external` permit for a third party, so the client such a
+  permit builds never follows a hop to another host. Along a chain every
+  hop of which was followed on that route, every URL is on the host of
+  the first. On every other route the rule refuses nothing: an account's
+  slot follows a hop to another host, as a CDN redirect needs (inventory
+  row 3).
+- EG-18. The hop limit. A hop is refused when `chain_len` is more than
+  `MAX_REDIRECT_HOPS = 10`, so a chain follows at most ten hops: a chain
+  every hop of which was followed holds at most eleven URLs. Ten is
+  reqwest's default, `Policy::limited(10)`, which follows while
+  `previous().len()` is at most 10 (`src/redirect.rs` of reqwest 0.13.5,
+  read in the registry on 2026-12-01). A custom policy replaces that
+  limit, so the core enforces it. matrix-sdk 0.20.0's own client sets no
+  redirect policy (no file under its `src/` names one, searched the same
+  day), so with the same limit a kyubi client follows a chain exactly as
+  far as any matrix-rust-sdk client does
+  ([D23](architecture.md#decision-records)).
+- EG-19. Unsplit URLs (proposed by the proof task, 2026-12-01). A hop
+  whose current or next URL is `None` is refused, so the shell has no
+  failure path of its own that could follow a hop. The two rules that
+  read the URLs then say nothing.
+- EG-20. Determinism and totality. `redirect_hop` has no precondition,
+  never panics and depends only on its arguments. A refusal lists every
+  rule that failed, each flag set exactly when its own rule fails, and
+  the hop is followed exactly when no flag is set.
+
+Readings fixed by proof (2026-12-01):
+
+- **The core compares.** Schemes and hosts compare as in NP-1: UTF-8
+  bytes with `A` to `Z` folded, a host without its trailing dots, and
+  `.onion` by NP-1's `onion_host`. So `Example.ORG.` and `example.org`
+  are one host, the shell lowercases nothing, and `http://name.onion.`
+  is an onion host here as it is for NP-1, with the same condition
+  (TODO.md): the name that reaches Tor must be read as an onion address.
+  The helper's per-destination pin compares bytes exactly (SX-9), so it
+  is the stricter of the two barriers.
+- **"Isolated" is read from the permit**, not passed as a flag: the hop
+  is asked under the permit the client was built with, as
+  [The egress route](#the-egress-route) has `kyubi-net` read the route
+  from the permit itself.
+- **The host alone.** EG-17 compares hosts, not ports or schemes, as the
+  helper's pin does. The ports of both URLs play no part in any rule.
+- **Independent flags.** A hop that fails several rules has several
+  flags set, as a `Denial` has.
+
+Not covered by these rules, and so followed (for the owner; TODO.md): a
+hop from an `http` onion URL to an `http` clear-web URL, which is no
+`https` to `http` hop; a hop to an `.onion` host by a `direct` or
+`proxy` client, which NP-2 would refuse of a homeserver; and a hop to a
+scheme other than `http` and `https`, which reqwest 0.13.5 itself
+refuses after the policy has answered.
+
 #### Link actions
 
 Which action a clicked link gets is a `kyubi-core::egress` function of
@@ -3548,6 +3653,20 @@ preselection, and every reason for a refusal. The rules are
   [privacy-and-security.md](privacy-and-security.md#tails-and-whonix)'s.
 - NP-7. Determinism and totality. Both functions never panic, and a
   refusal lists every rule that failed.
+- NP-8. The SOCKS port (2026-12-01). A `tor-external` account whose
+  SOCKS URL names no port is refused, with a flag of its own,
+  `proxy_port`. Kyubi connects to that endpoint itself, and `socks5h`
+  has no default port that says where the user's Tor listens. So a
+  `tor-external` account that may start has a `socks5h` URL with a port.
+  No other policy's URL is asked for one: `proxy` hands its URL to
+  reqwest, and `tor` and `direct` read none. The shell passes the port
+  as `Option<u16>`, exactly what the URL library reports. url 2.5.9's
+  `Url::port()` is `None` when the URL has no digits after the host, and
+  also when the port is the default of `http`, `https`, `ws`, `wss` or
+  `ftp` (`parse_port` and `default_port` in `src/parser.rs`, read in the
+  registry on 2026-12-01). That second case touches only schemes NP-3
+  already refuses for `tor-external`. A named port of 0 is not refused;
+  a connection to it fails.
 
 Readings fixed by proof (2026-11-30, the ledger entry "Network decisions
 (egress route and account policy)"). EG-1 to EG-13 and NP-1 to NP-7 are
@@ -3564,7 +3683,9 @@ readings:
   supplies 443 for `https` and 80 for `http`.
 - `tor-external` and `proxy` need a proxy URL, and its absence is a
   refusal of its own; `tor` and `direct` read none. Only the proxy's
-  scheme is read.
+  scheme is read. (Since NP-8, 2026-12-01, whether a `tor-external` URL
+  names a port is read too. "May start" is still "no refusal flag set",
+  now over eight flags.)
 - Every `proxy` permit has route `UserProxy`, its UDP one included.
   `bypasses_proxy` is set for a `proxy` account's UDP request and for
   one the operating system carries out. A third party gets
@@ -3666,9 +3787,14 @@ to LA-7 and RS-1 to RS-6):
 names and that reqwest honours it, including redirects and every URL
 shape (the test `tor_policy_never_connects_directly`,
 [fail-closed rules](privacy-and-security.md#fail-closed-rules)); that
-every egress path asks the core, which rests on the clippy rules, the
-dependency audits and the egress review; that the inventory is complete;
-egress the operating system makes on its own, such as revocation fetches
+every client sets the custom redirect policy, that its closure passes
+the attempt's own URLs and count under the client's own permit and
+follows only when `redirect_hop` says so, and that reqwest asks the
+policy on every hop; that the URL library reports a port exactly when
+the URL names one (NP-8, EX-5); that every egress path asks the core,
+which rests on the clippy rules, the dependency audits and the egress
+review; that the inventory is complete; egress the operating system
+makes on its own, such as revocation fetches
 ([Q76](open-questions.md#settled-by-a-test-or-prototype)) and IME cloud
 suggestions ([Q78](open-questions.md#settled-by-a-test-or-prototype));
 WebRTC's own candidates
@@ -4271,6 +4397,53 @@ registry order and the list's true length, and stores the answer; the
 conversion of `usize` lengths to `u32`; the theme token a palette
 position is drawn with; that a pinned colour never reaches
 `marker_colour`.
+
+### 23. Screen-capture exclusion
+
+**Purpose.** One decision of [D42](architecture.md#decision-records)
+(accepted 2026-12-01): whether a window is hidden from screen capture,
+given what reading `privacy.screen_capture.exclude` gave
+([privacy-and-security.md](privacy-and-security.md#screen-capture)). The
+setting's value is the resolver's (component 2). What is decided here is
+what happens when there is no value: the read failed, or the process has
+no settings store. It is a function over plain data, so it is a core
+decision under D15, in `kyubi-core::capture`. Added and verified
+2026-12-01 (ledger entry "Network decisions (redirect hops, the SOCKS
+port) and screen-capture exclusion"); until then `kyubi-ui`'s workspace
+decided it.
+
+*Sketch (as verified):*
+
+```rust
+pub enum CaptureRead { Value(bool), Failed, Absent { default: bool } }
+pub fn capture_exclusion(read: CaptureRead) -> (exclude: bool);
+```
+
+The shell reads the setting for the window's profile and converts the
+outcome: `Value` with the resolved value, `Failed` when the profile's
+layers could not be stacked or the setting's group could not be read
+from them, and `Absent` with the default the setting is registered with
+when no settings store exists. It applies the answer to the window with
+`SetWindowDisplayAffinity`.
+
+- SC-1. A failed read hides. `capture_exclusion(Failed)` is `true`. Of
+  all outcomes only two leave the window open to capture: `Value(false)`
+  and `Absent { default: false }`.
+- SC-2. A read value decides. `capture_exclusion(Value(v))` is `v`, so a
+  user who turned the setting off is not overruled.
+- SC-3. No settings. `capture_exclusion(Absent { default })` is
+  `default`.
+- SC-4. Totality. The function has no precondition, never panics and
+  depends only on its argument.
+
+**Not proved.** That the shell converts the read's outcome truthfully,
+passes the registered default and not another value, and applies the
+answer to every window; that the registered default is `true` on Windows
+(D42), which is `kyubi-settings`'s; what `SetWindowDisplayAffinity` then
+does; the notices the shell shows for a failed read and for the first
+hidden window.
+
+**Effort.** Under 30 exec lines and 50 proof lines; an hour.
 
 ## Order of work
 

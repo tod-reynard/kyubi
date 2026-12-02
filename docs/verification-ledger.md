@@ -4393,3 +4393,355 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     `kyubi-socks` with warnings denied, and `cargo verus fmt --check`
     passed on the same sources. The baseline run on the empty crate had
     printed `0 verified, 0 errors`.
+
+### 2026-12-01, Network decisions (redirect hops, the SOCKS port) and screen-capture exclusion, verified
+
+- **Component and properties**:
+  [13. Network decisions](verification.md#13-network-decisions), two
+  additions to what
+  [the entry before on it](#2026-12-01-network-decisions-ipv4-family-link-actions-helper-restart-verified)
+  left proved, and a new component,
+  [23. Screen-capture exclusion](verification.md#23-screen-capture-exclusion).
+  Attempted and proved: EG-16 to EG-20 (*Redirect hops*, in the new
+  submodule `egress::redirect`), NP-8 (in `network::policy_check`) and
+  SC-1 to SC-4 (in the new module `kyubi-core::capture`). Not proved:
+  none. Until this entry the redirect rule was written nowhere, and the
+  other two decisions were made in shell crates: the port check in
+  `kyubi-matrix`'s `admit` and the capture fallback in `kyubi-ui`'s
+  `Workspace::apply_capture`. The task edited no shell crate, so both
+  still stand there until the parent removes them.
+
+  Redirect hops. `redirect_hop` takes the permit its client was built
+  with, the current and the next URL, each an `Option`, and the number
+  of URLs the chain has requested. Its `ensures` says that the answer is
+  `spec_hop` of those, and states each flag over the arguments, one
+  equivalence a flag, beside the clause that the hop is followed exactly
+  when no flag is set. Over the spec model:
+  - EG-16: `lemma_eg16_no_downgrade_except_to_onion` and
+    `lemma_eg16_downgrade_reads_schemes_and_next_host`.
+  - EG-17: `lemma_eg17_isolated_slot_stays_on_its_host`, for one hop.
+    `lemma_eg17_third_party_over_tor_stays_on_its_host` ties the route
+    to the request through `permit_safe`: a permit's route is
+    `Tor(PerDestination)` exactly when it is a `tor` or `tor-external`
+    permit for a third party (EG-4). `redirect_hop` states the same of
+    its own permit, which it reads through `EgressPermit::facts`.
+    `lemma_eg17_followed_chain_stays_on_one_host` is over a chain, by
+    induction: when every hop of a chain was followed on an isolated
+    slot, every URL of the chain is on the host of the first.
+  - EG-18: `lemma_eg18_hop_limit`, for one hop, and
+    `lemma_eg18_followed_chain_has_at_most_ten_hops`, over a chain: a
+    chain every hop of which was followed holds at most eleven URLs.
+  - EG-19: `lemma_eg19_unsplit_url_is_refused`.
+  - EG-20: `redirect_hop` is public with no `requires`;
+    `lemma_eg20_refusal_lists_every_failed_rule`, and
+    `lemma_eg20_plain_hops_are_followed` for "refuses nothing else".
+  - The comparison of hosts is `network::same_host`, new, which is how
+    `same_server` already compared them.
+    `lemma_np1_same_host_is_an_equivalence` says that it is reflexive,
+    symmetric and transitive and that a trailing dot changes nothing.
+
+  The two chain lemmas assume that the shell passes the count it must:
+  the hop from the `i`-th URL of a chain is asked with `i + 1` URLs
+  requested (`spec_hop_at`). Nothing proves that of the shell.
+
+  NP-8. `PolicyRefusals` has an eighth flag, `proxy_port`, and
+  `policy_check` states it over its arguments, with the clause that a
+  `tor-external` account that may start has a `socks5h` URL with a port.
+  Over the spec model: `lemma_np8_tor_external_socks_url_names_its_port`
+  and `lemma_np8_port_decides_one_flag`. What changed in existing items,
+  old to new:
+  - `spec_refusals` builds the new field,
+    `policy is TorExternal && proxy is Some && proxy->0.port is None`.
+  - `refuses` was a disjunction of seven flags and is one of eight.
+  - `policy_check` said
+    `r.may_start <==> !(r.refusals.homeserver_scheme || ... || r.refusals.tor_over_tor)`
+    and now ends that disjunction with `|| r.refusals.proxy_port`. So
+    `may_start` implies everything it implied before, and an account
+    that started before may be refused now, for this one reason. Every
+    other clause of its `ensures` is textually unchanged.
+  - `lemma_np7_refusal_lists_every_failed_rule` has the same change in
+    its `may_start` clause, and a clause for the new flag.
+  - `is_onion` went from private to `pub(crate)`.
+
+  No other spec function, `ensures` or lemma of `network.rs` or
+  `egress.rs` changed, and NP-1 to NP-7's other lemmas verify as they
+  were. NP-8 was applied and run alone first, before any other new code
+  existed: `network` gave 53 verified, 0 errors.
+
+  Screen capture. `capture_exclusion` takes a `CaptureRead` (`Value`,
+  `Failed`, or `Absent` with the registered default) and returns whether
+  the window is hidden. Its `ensures` states SC-1 to SC-3 and that the
+  answer is `false` only for `Value(false)` and
+  `Absent { default: false }`. Over the spec model:
+  `lemma_sc1_failed_read_hides_the_window`,
+  `lemma_sc2_read_value_decides` and
+  `lemma_sc3_no_settings_give_the_default`. SC-4 (totality) has no
+  clause of its own.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, as the verus-prover in a T3
+  Code child task (Claude Code harness) in a git worktree. The agent
+  definition names `xhigh`; the session does not show the effort level
+  it ran at. No switch of model. The harness's advisor tool, a reviewer
+  model whose ID the session does not show, was called twice.
+  - After the reading and before any code. It accepted the plan: the
+    permit as the source of "isolated", `Option` URLs so that a failed
+    split is refused in the core, EG-16 onward, and the limit at
+    `chain_len > 10`. It added: apply NP-8 first and run it alone; read
+    `Url::port()` in the registry instead of recalling it; put
+    `same_host` and its lemmas in `network.rs`, where the comparison
+    unfolds; prove a chain-level lemma, as the actual isolation
+    property; reach `permit_safe` through `facts()`; read the constants
+    of `network/restart.rs` first; leave the three rules as the design
+    has them and report the gaps; and plant in the touched existing
+    functions too, with `--multiple-errors`. All of it was followed.
+  - At the end, before the report. It asked for no change to the sources
+    and no further gate run. It had this entry corrected where it said
+    more than had been checked: that no other crate builds a
+    `PolicyRefusals` rests on a search, the reading of a URL that ends
+    in a colon is inferred from the parser and was not run, and the
+    formatter's times are now the measured ones. It also listed what the
+    report to the parent must carry: the old-to-new list of NP-8 first,
+    the commands and their results, what the shell crates and TODO.md
+    need, the statements in the design documents that hold only once the
+    shell is wired, and that reading a host without its trailing dots in
+    the same-host test is a choice the parent may tighten.
+
+- **Size**: 83 exec lines and 390 proof lines (57 spec, 333 proof),
+  ratio 4.7, for this entry. `egress/redirect.rs` has 52 exec, 46 spec
+  and 217 proof lines, and `capture.rs` 19, 7 and 25. `network.rs` gains
+  10 exec, 4 spec and 91 proof lines, and now has 277, 202 and 777.
+  `egress.rs` gains 2 exec lines, the declaration of the submodule and
+  its re-export. Counted by the definition the first entry of 2026-11-29
+  gives. The script was written again, and before it was used it
+  reproduced the earlier figures of `appearance.rs`, `markers.rs`,
+  `navigator.rs`, `egress.rs`, `egress/link.rs`, `network.rs` and
+  `network/restart.rs` exactly. `fmt.rs` (33 lines added, outside
+  `verus!`) and the lines of `lib.rs` are not counted. Component 13 as a
+  whole now has 860 exec lines and 3,155 proof lines (636 spec, 2,519
+  proof), ratio 3.7. Of the 10 lemmas of `redirect.rs`, 6 have an empty
+  body; the 3 of `capture.rs` and the 2 for NP-8 all do. The `ensures`
+  of `redirect_hop` is 27 lines.
+
+- **Effort**: one agent task on 2026-12-01, from about 21:40 to 23:55
+  UTC. The start is an estimate: the first timestamp, 22:02, was taken
+  after the reading. Other agents were building on the machine
+  throughout.
+  - The baseline gate run in the fresh worktree: 1,737 verified, 0
+    errors, in 13 minutes 18 seconds by cargo's clock, most of it
+    building `vstd`. The two new modules were written during it, as
+    files the crate did not yet declare.
+  - NP-8 alone verified on its first focused run. The run took 9 minutes
+    30 seconds by cargo's clock, most of it `cargo verus focus` building
+    `vstd` again for itself.
+  - The redirect rule, the capture decision and `same_host` verified on
+    their first focused run together: 74 verified, 0 errors, in 5
+    minutes 54 seconds by cargo's clock, since a focused run still
+    compiles the whole crate. No proof needed a second attempt.
+  - The trim took five rounds, each removing one hint from every
+    function that had one: 16 hints tried, 2 removed. The other 14 are
+    each needed: a run without any one of them fails.
+  - `cargo verus fmt`, its `--check`, clippy and rustdoc with warnings
+    denied, and the erasure build passed on their first runs.
+  - The run with the 69 plants took more than ten minutes.
+  - Final gate run of `kyubi-core`, with `--no-cheating`,
+    `-V check-api-safety` and `--check-toolchain`: 1,760 verified, 0
+    errors, in 7 minutes 31 seconds by cargo's clock. The crate went
+    from 1,737 to 1,760 verified obligations. No function has a raised
+    rlimit. `just verify` does not pass `--time`, so there is no solver
+    total for it.
+  - Verification of `network`, `egress::redirect` and `capture`, by
+    `--time` on a focused run with the API-safety check: 74 verified,
+    172.1 s in all, of which 12.3 s verifying over 3 threads, 6.9 s of
+    that in the solver, and 3.27 million rlimit units.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma.
+
+- **Unsupported features met**: nothing stopped the work. What a later
+  prover may want to know:
+  - **`cargo verus verify` takes no focus flag.** With
+    `--verify-only-module` it stops with "Partial verification must use
+    `cargo verus focus`". `focus` takes the flag several times, and
+    `-V check-api-safety` and `--multiple-errors` with it.
+  - **Closed specs across modules**, as the entry before found.
+    `egress::redirect` cannot unfold `network::same_folded`, so telling
+    `http` from `https` there takes NP-1's public lemmas, one call for
+    each pair of byte strings; and `same_host` and its lemma live in
+    `network.rs`, where `dotless` unfolds. `egress::redirect` does see
+    `permit_safe`, its parent's.
+  - **A quantifier over a chain got a name for its body.** The hop from
+    `urls[i]` to `urls[i + 1]` is asked with `i + 1`.
+    `spec_chain_followed` quantifies over `spec_hop_at(route, urls, i)`,
+    so that the trigger holds no arithmetic, and each proof names the
+    instance it needs with one `assert`. Whether Verus would have taken
+    the quantifier without the name was not tried.
+  - **Things that work and were not recorded before.** A field named
+    `default`.
+    `read matches CaptureRead::Value(value) ==> exclude == value` in an
+    `ensures`, which binds the variant's field. A `usize` constant
+    compared with an `int` in a spec function. `Option::is_none` passes
+    the API-safety check, and so does a nested `match` on two
+    `Option<&T>` arguments.
+  - **verusfmt over the crate takes minutes now.**
+    `cargo verus fmt -p kyubi-core` took 2 minutes 49 seconds and its
+    `--check` 2 minutes 15 seconds, by timestamps around each.
+  - **A scratch crate outside the repository does not see
+    `rust-toolchain.toml`**, and the machine's default toolchain is too
+    old for `kyubi-core`. The file was copied beside the scratch crate.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. The proofs lean
+  on `vstd`'s specifications of `String::as_str`, `str::as_bytes`,
+  `Option::is_none`, slice `len` and indexing and array `as_slice`, the
+  last four through `network.rs`'s existing helpers.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each spec function and each `ensures` with egress property
+    7 and the *Redirects* paragraph of privacy-and-security.md, with D42
+    and the *Screen capture* section, and with `admit` and
+    `Workspace::apply_capture` as they stand in the shell;
+  - read the sources the rules lean on, in the registry: reqwest
+    0.13.5's `src/redirect.rs` for what `Attempt::previous()` holds and
+    when `Policy::limited(10)` refuses (at `previous.len() > 10`), and
+    for its own refusal of a scheme that is neither `http` nor `https`;
+    url 2.5.9's `parse_port` and `default_port` for when `Url::port()`
+    is `None`; and matrix-sdk 0.20.0's `src/`, which names no redirect
+    policy;
+  - planted `assert(false)` in `redirect.rs`, `capture.rs` and all of
+    `network.rs`, the unchanged functions included, on the formatted
+    final sources: at the end of each of the 40 lemmas, before each of
+    the 10 `return`s, and before the tail expression of each of the 19
+    exec functions. Verus rejected all 69, at the 69 planted lines, and
+    nothing else, in one run with `--multiple-errors 20`. The script's
+    first version missed `redirect_hop`, because it took the signature
+    of the spec function before it for a longer item; the count of
+    plants against the count of functions showed it, and the run was
+    made with the corrected script. The files were restored from copies
+    and compared byte for byte and by SHA-256, and the gate ran on them;
+  - ran a scratch program outside the repository, not committed, against
+    the erased build. For the hops it runs 6,006,080 cases against the
+    rule written again over `str` methods: ten permits, of every route
+    and both Tor policies, with 274 URLs as current and as next, among
+    them several spellings of each scheme and host, trailing dots, hosts
+    that only contain `.onion`, lookalikes outside ASCII and a missing
+    URL, and eight chain lengths from 0 to `usize::MAX`. It checks each
+    flag and the answer, and that a permit's route is the isolated slot
+    exactly for a third party over Tor. 100 fixed cases are read off the
+    design text, among them the leak probe's hop from `http` to `http`
+    across hosts on an account slot, which is followed, and a chain
+    driven as the closure will drive it, which follows ten hops and
+    refuses the eleventh. For NP-8 it runs 31,488 answers of
+    `policy_check`: every policy, environment and default policy, four
+    homeservers, with and without a harness list, eight proxy schemes
+    and five ports. The flag is set exactly for `tor-external` with no
+    port, no other field of the answer moves with the port, and 144 of
+    the accounts are refused for the port alone. For the capture
+    decision it runs all five inputs. It also prints the new `Debug`
+    output and checks that it holds no host. Every check passed on the
+    first run.
+
+  Readings and gaps, for the parent to record. On the redirect rule:
+  - **The three rules are the design's, unchanged.** A fourth, EG-19, is
+    this task's proposal: a URL that does not split is refused by the
+    core, so the closure needs no failure path of its own.
+  - **Not covered, and so followed.** A hop from an `http` onion URL to
+    an `http` clear-web URL is no `https` to `http` hop, yet over Tor it
+    sends the request to the exit in plain text. A `direct` or `proxy`
+    client follows a hop to an `.onion` host, which NP-2 would refuse of
+    a homeserver, and its resolver then sees the onion name. A hop to a
+    scheme other than `http` and `https` is left to reqwest, which
+    refuses it after the policy has answered. None was added, because
+    the leak probe relies on an `http` to `http` hop across hosts being
+    followed, and because each is a design change. They are the owner's
+    to decide.
+  - **"Isolated" is the permit's route**, `Tor(PerDestination)`, read
+    from the permit and not passed by the shell.
+  - **The core compares**: schemes and hosts by NP-1's comparison, a
+    host without its trailing dots, and `.onion` by NP-1's `onion_host`.
+    So the shell lowercases nothing. `name.onion.` counts as an onion
+    host here as it does for NP-1, under the same open condition. The
+    helper's per-destination pin compares bytes exactly (SX-9) and is
+    the stricter barrier; under `tor-external` there is no pin.
+  - **Trailing dots are this task's choice.** The brief asked only
+    whether hosts compare case-insensitively. Reading them without their
+    trailing dots as well makes one rule for hosts across the core, and
+    a name and its absolute form are one DNS name. Its cost: under
+    `tor-external`, where no pin stands behind the rule, a hop from
+    `host` to `host.` is followed on an isolated slot. The stricter
+    reading is a small change: `same_host` as `same_folded(a, b)` and
+    `is_same_host` as `eq_folded(a, b)`, with the two trailing-dot
+    clauses of `lemma_np1_same_host_is_an_equivalence` dropped.
+  - **The host alone.** EG-17 reads no port and no scheme, as the pin
+    reads none. A hop on an isolated slot to another port of its host is
+    followed.
+  - **The count is reqwest's.** `chain_len` is `previous().len()`: 1 at
+    the first hop. A hop is refused at 11 and more, so ten are followed.
+    A count of 0, which reqwest never passes, is within the limit; a hop
+    without a current URL is refused by EG-19.
+  - **The status is not read.** The sketch in privacy-and-security.md
+    lists it among what the closure converts; no rule uses it.
+  - **No token.** `redirect_hop` returns flags, not a capability: the
+    effect is reqwest's `attempt.follow()`, which can take none.
+
+  On NP-8:
+  - **`None` is what the URL library reports.** url 2.5.9 gives `None`
+    for a URL with no digits after the host, and for the default port of
+    `http`, `https`, `ws`, `wss` and `ftp`. The second case reaches only
+    schemes NP-3 already refuses for `tor-external`. That a URL ending
+    in a bare colon, `socks5h://host:`, is also read as naming no port
+    is inferred from `parse_port` and was not run.
+  - **A port of 0 is not refused.** It is a port the URL names.
+  - **Only `tor-external`.** A `proxy` URL without a port is not
+    refused: reqwest is handed that URL whole.
+  - **Independent of the scheme.** `socks5://host` under `tor-external`
+    sets both `proxy_scheme` and `proxy_port`.
+
+  On the capture decision:
+  - **Three outcomes, as the shell has them.** `Absent` returns the
+    default the shell passes. The core does not know the platform, and
+    D42's default stays with the setting's registration in
+    `kyubi-settings`.
+  - **The notice is the shell's.** The function returns a `bool`. The
+    shell shows its failed-read notice in the arm that converts the
+    failure.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: that every client sets the redirect policy and
+  that its closure passes the attempt's own URLs and count under the
+  client's own permit, and follows only when the answer says so; that
+  reqwest asks the policy on every hop; splitting a URL (EX-5); that
+  `kyubi-matrix` passes the port as the URL library reports it; that
+  `kyubi-ui` converts the read's outcome truthfully and applies the
+  answer; the `Debug` impls in `fmt.rs`. Nothing in a shell crate calls
+  `redirect_hop` or `capture_exclusion` yet, and `make_http_client`
+  still keeps reqwest's default redirect policy.
+
+- **Notes**:
+  - Public items and their signatures are in the task's report.
+  - `PolicyRefusals` has a new public field. A search of the other
+    crates found none that builds one or reads a flag by name;
+    `kyubi-matrix` prints it with `{:?}` in `BuildError::Refused`. No
+    shell crate was built in this task, so that they still compile is
+    not checked.
+  - `HopRefusals`, `HopAnswer` and `CaptureRead` derive `Clone`, `Copy`,
+    `PartialEq` and `Eq`, and their `Debug` impls are at the end of
+    `fmt.rs`. None holds a URL or a host.
+  - Every public spec function of the two new files is `closed`, under
+    rule 16 of Proof maintenance, except `hop_url`, the view of an
+    optional URL, which is open as `proxy_model` is.
+  - The brief asked for no tests in `kyubi-core` and no edit to a shell
+    crate. verification.md's table of property tests in the shell has no
+    row for EG-16 to EG-20, NP-8 or SC yet.
+  - The prefix list and the module list in
+    [implementation/verus.md](implementation/verus.md) do not name `SC-`
+    or `capture`; they already lacked the prefixes of components 19 to
+    22. The task left that file alone.
+  - Plain cargo runs (clippy, rustdoc, the erasure build, the scratch
+    program) used a target directory outside the repository, so that
+    they did not wait on the build lock of the Verus runs.

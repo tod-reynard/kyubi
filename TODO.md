@@ -106,11 +106,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   message carries only `per_destination`, so it cannot yet tell an
   account slot from a throwaway one; the helper's protocol needs a slot
   kind, or a rule that `false` means account. Network decisions
-  (component 13) were verified in full on 2026-12-01: EG-1 to EG-15,
-  LA-1 to LA-7, NP-1 to NP-7 and RS-1 to RS-6 (`HelperEvent::Bootstrap`
+  (component 13) were verified in full on 2026-12-01: EG-1 to EG-20,
+  LA-1 to LA-7, NP-1 to NP-8 and RS-1 to RS-6 (`HelperEvent::Bootstrap`
   now carries its timestamp). Each one gets its ledger entry. The log
   redactor was verified on 2026-11-30 (LR-1 to LR-8, under D36), and the
-  settings resolver on 2026-12-01 (SR-0 to SR-22).
+  settings resolver on 2026-12-01 (SR-0 to SR-22). The screen-capture
+  fallback (component 23, SC-1 to SC-4) was verified on 2026-12-01.
 
 - [ ] Network decisions: what is left after the fail-open readings were
   closed on 2026-11-30 (trailing dots, harness schemes, revocation
@@ -118,6 +119,14 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   entry "Network decisions (fail-open readings closed)",
   [verification.md](docs/verification.md#account-policy-and-accepted-urls)):
   - `network.tor.detect_environment` is not an input of `policy_check`;
+  - three redirect hops that EG-16 to EG-20 do not refuse, so they are
+    followed: `http` on a `.onion` host to `http` on another host, a hop
+    to a `.onion` host by a `direct` or `proxy` client, and a non-web
+    scheme (which reqwest refuses itself). The leak probe relies on an
+    `http` to `http` hop to another host being followed. Under
+    `tor-external`, with no helper pin, `host` to `host.` is followed on
+    an isolated slot, because hosts compare without trailing dots as
+    NP-1 does;
   - onboarding asks for the policy before the server name, but
     `policy_check` needs both;
   - `http://name.onion.` is now accepted with an empty harness list.
@@ -235,12 +244,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       the OS-level tier (`just leak-test --os`: a network namespace with
       tcpdump and strace on Linux, Filtering Platform auditing and a
       block rule on Windows; Q90); the `proxy` policy once its route is
-      wired; the refused `https` to `http` redirect once the core's hop
-      rule exists; the `tor` run through the real supervisor once it
-      exists, instead of the probe reading the fake helper itself; and
-      the two whole-process runs (a dev build idling on a seeded data
-      root, and an automation build driven through every inventoried
-      path). Done when each runs from `just leak-test` and `just e2e`.
+      wired; the refused `https` to `http` redirect once
+      `make_http_client` asks the core's hop rule (EG-16); the `tor` run
+      through the real supervisor once it exists, instead of the probe
+      reading the fake helper itself; and the two whole-process runs (a
+      dev build idling on a seeded data root, and an automation build
+      driven through every inventoried path). Done when each runs from
+      `just leak-test` and `just e2e`.
 - [ ] The automation endpoint and `kyubi-ctl` (D25, D26): action listing
       and dispatch, keystrokes, layout and focus readout, the semantic
       snapshot, wait-for-idle, screenshots, the log outline, fixture
@@ -300,9 +310,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     server's `soft_logout` unread;
   - the send-as check and its `SendPermit`, which the composer's send
     must take (SA-4 to SA-7);
-  - the redirect hop rule (`https` to `http`, slot hosts, 10 hops);
-    `make_http_client` keeps reqwest's default policy, as the SDK's own
-    client does;
+  - asking the redirect hop rule from every client: the rule is verified
+    (EG-16 to EG-20, 2026-12-01), but `make_http_client` still keeps
+    reqwest's default policy;
   - the timeline's `VectorDiff`-to-`ListState` mapping, selection and
     back-pagination trigger; the timeline panel draws its last 50 rows
     in a plain column and paginates once, 30 events, on open;
