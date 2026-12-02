@@ -59,7 +59,7 @@ and time is never read.
 
 `kyubi-core`'s modules are the ones in the
 [summary table](../verification.md#summary): `layout`, `settings`,
-`key_share`, `ids`, `device_name`, `redact`, `gate`, `send`, `notify`,
+`key_pool`, `ids`, `device_name`, `redact`, `gate`, `send`, `notify`,
 `timing`, `appearance`, `egress`, `network`, `room_list`, `keys`,
 `rich_text`, `attachment`, `account_state`, plus `trusted`. The names
 for components 8 to 18 are **proposed**. A new decision gets its own
@@ -176,13 +176,14 @@ From
 ## Module shape and naming
 
 - **Property IDs.** Every component has numbered properties with a
-  prefix: `LT-` (layout), `SR-` (settings), `KS-` (key share), `ID-`
-  (identifiers), `DN-` (device names), `LR-` (log redactor), `SX-`
-  (kyubi-socks), `GT-` (gates), `SA-` (sending account), `NT-`
-  (notifications), `TM-` (timing), `AP-` (appearance), `SC-` (screen
-  capture), `EG-`, `LA-`, `NP-` and `RS-` (network decisions), `RL-`
-  (room list), `KT-` (keyboard tools), `HS-` (sanitizer), `AT-`
-  (attachments), `AS-` (account state). The ranges are in the
+  prefix: `LT-` (layout), `SR-` (settings), `KS-` (key pool; KS-0 to
+  KS-16 were D12's key share, superseded by D46), `ID-` (identifiers),
+  `DN-` (device names), `LR-` (log redactor), `SX-` (kyubi-socks), `GT-`
+  (gates), `SA-` (sending account), `NT-` (notifications), `TM-`
+  (timing), `AP-` (appearance), `SC-` (screen capture), `EG-`, `LA-`,
+  `NP-` and `RS-` (network decisions), `RL-` (room list), `KT-`
+  (keyboard tools), `HS-` (sanitizer), `AT-` (attachments), `AS-`
+  (account state). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
@@ -223,7 +224,7 @@ The rules in
 
 - Public exec functions have no `requires`; private ones may.
   `-V check-api-safety` enforces it.
-- Structured state (`Layout`, `LayerStack`, `KeySharePermit`,
+- Structured state (`Layout`, `LayerStack`, `KeyPoolPermit`,
   `CredentialMap`) has crate-private fields and a
   `#[verifier::type_invariant]`.
 - Outside data enters through a checked constructor that returns
@@ -233,14 +234,14 @@ The rules in
   The core never panics on any input, and every component lists totality
   as a property.
 
-**Capability tokens** are `KeySharePermit` (key share), `SendPermit`
-(message), `ReceiptPermit` (receipt or typing notice), `EgressPermit` (a
-route off the machine), `AttachmentPermit` (an upload) and `Authorized`
-(a SOCKS connection). Each has private fields, no public constructor
-other than its verified decision function and no `Clone`, and the
-shell's effect function takes it by value. The core cannot make the
-shell ask for a token, so a shell integration test checks each effect
-path
+**Capability tokens** are `KeyPoolPermit` (a pooled decryption),
+`SendPermit` (message), `ReceiptPermit` (receipt or typing notice),
+`EgressPermit` (a route off the machine), `AttachmentPermit` (an upload)
+and `Authorized` (a SOCKS connection). Each has private fields, no
+public constructor other than its verified decision function and no
+`Clone`, and the shell's effect function takes it by value. The core
+cannot make the shell ask for a token, so a shell integration test
+checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
@@ -459,8 +460,9 @@ skill's own gotchas cover Verus in general.
    precondition cannot be pushed onto the caller that way; validate
    inside and return `Result`
    ([Rust subset](../verification.md#rust-subset-inside-verus)).
-5. **The key-share token is `KeySharePermit`.** Older text said
-   `ShareGrant`; no design document uses that name.
+5. **The key-pool token is `KeyPoolPermit`.** Older text said
+   `KeySharePermit`, and before that `ShareGrant`, for D12's copy, which
+   D46 superseded; no design document uses either name now.
 6. **On Windows, check which `link` resolves** before blaming the build:
    Git's coreutils `link` shadows MSVC's on the development machine
    ([CI](../verification.md#ci)).

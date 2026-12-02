@@ -404,27 +404,32 @@ reporting it, or after 100 turns.
 - **Cross-signing**, verification flows, key backup and recovery, and
   the MSC4153 defaults
   ([accounts-and-crypto.md](accounts-and-crypto.md)).
-- **Room-key sharing between own accounts** (D12): MSC4268 on invite,
-  plus the local export and import under the verified key-share policy,
-  each with its ledger entry.
+- **Room-key sharing between own accounts** (D46): MSC4268 on invite,
+  with the retry and invite-without-history actions when its share
+  fails, plus the local key pool under the verified key-pool policy,
+  with its ledger entry.
 - **The end-to-end encryption scenarios** running against the harness.
 
 **Closes:**
 
-- the key-sharing spike;
-- the key-share part of *Verified core*.
+- the key-sharing spike, which now means MSC4268 on invite and the local
+  key pool (D46);
+- the key-pool part of *Verified core*.
 
 **Settles:**
 
-- Q9 and Q10 (imported keys and backup, imported keys under strict
-  trust);
+- Q10 (pooled results under strict trust; Q9 no longer arises under
+  D46);
 - Q12 (device names under OAuth);
-- Q34 (re-decryption after a key import).
+- Q34 (re-decryption across the pool when an account receives keys);
+- Q122 (the one-time backup download on a large backup).
 
 **Needs answered first:**
 
-- Q21 (the shape of a key-share opt-in);
-- Q70 (what a failed history share does to an invite).
+- Q21 (the shape of a key-share opt-in; answered 2026-12-02, D46);
+- Q70 (what a failed history share does to an invite; answered
+  2026-12-02);
+- Q121 (the key request a pooled decryption can still queue).
 
 **Goal.** Paste this into a Claude Code session in auto mode. It is the
 whole brief, because the goal text is also the first instruction:
@@ -447,9 +452,9 @@ date. Commit each coherent change once `just check` exits 0, naming only
 your paths, and move finished TODO.md items to Done with their evidence.
 The goal is met when: `just e2e` exits 0 and its output shows the E2EE
 scenarios passing: two accounts verify each other, a backup restores on
-a new device, MSC4268 shares history on invite, and a local key share
+a new device, MSC4268 shares history on invite, and the local key pool
 lets the second account decrypt and shows the shared-key badge; the
-key-share policy verifies with its ledger entry written; and
+key-pool policy verifies with its ledger entry written; and
 `just check` exits 0. Before claiming it, print `git log --oneline` for
 the milestone's commits and `git diff --stat` of any trusted.rs since
 the milestone began. Stop instead if a decision only the user can make

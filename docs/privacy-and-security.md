@@ -198,9 +198,10 @@ a space they run.
     decides whether matrix-sdk's MSC4268 sharing sends keys on invite:
     it skips the share when visibility is `joined` or `invited`
     ([research/matrix-sdk.md](research/matrix-sdk.md#9-crypto-verified-source)).
-    Key sharing between the user's own accounts honours the
-    `shared_history` flag (D12,
-    [accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)).
+    The key pool between the user's own accounts copies no key and does
+    not filter on the `shared_history` flag: it decrypts only events the
+    requesting account's homeserver has already served it (D46,
+    [accounts-and-crypto.md](accounts-and-crypto.md#history-visibility-and-shared_history)).
   - A space admin can add the user's room to their space. A space layer
     the user has not pinned is therefore an **untrusted layer**, and so
     is every condition block computed from room state. For a setting
@@ -568,9 +569,11 @@ designed where they are used: the dev-only scripted-peer constructor in
 `kyubi-e2e-peer`, which calls `matrix_sdk::Client::builder`, and the
 automation endpoint's socket bind (D19's rule, kept by D25), both in
 [testing-and-automation.md](testing-and-automation.md); and
-`kyubi-matrix/src/key_share.rs` for the room-key export and import
-methods, a separate entry
-([accounts-and-crypto.md](accounts-and-crypto.md#the-permit-a-capability-token)).
+`kyubi-matrix/src/key_export.rs` (proposed) for the room-key export and
+import methods, which only the user's own file export and import of one
+account call, and `kyubi-matrix/src/key_pool.rs` (proposed) for
+`Room::decrypt_event`, separate entries
+([accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)).
 [implementation/rust.md, Sanctioned sites](implementation/rust.md#sanctioned-sites)
 lists the sanctioned sites of every entry group. The second of the two
 client constructors takes the `kyubi-net` client by a newtype that only
@@ -1006,21 +1009,15 @@ subset is small enough to prove.
   [Q72](open-questions.md#settled-by-a-test-or-prototype). Verus can
   check how each delay is computed from its seed and bound; that the
   seeds are independent is the shell's job and is tested, not verified.
-- **Bulk-share delay (proposed).** Turning key sharing on for a pair
-  starts one bulk share per room
-  ([accounts-and-crypto.md](accounts-and-crypto.md#when-shares-run)).
-  Each room's share waits
-  `delay_in(seed, BULK_SHARE_DELAY_MIN_SECS, BULK_SHARE_DELAY_MAX_SECS)`
-  seconds, with `BULK_SHARE_DELAY_MIN_SECS = 60` and
-  `BULK_SHARE_DELAY_MAX_SECS = 1800`, and a fresh seed per room. These
-  are the bounds property TM-8 in [verification.md](verification.md)
-  checks. The target's backup upload follows each import (row 39), so
-  the delay decides when B's homeserver sees new session IDs. Thirty
-  minutes spreads a share of many rooms over a period much longer than
-  the moment the user was active in either account, and independent
-  draws keep the rooms' uploads from arriving as one burst. The bound is
-  longer than the 5 to 60 second window for shares triggered by
-  decryption failures, because a bulk share has no user waiting on it.
+- **No key-pool timing (D46).** The local key pool sends nothing, so it
+  needs no delay. With `encryption.backup_download` at its default
+  `once`, a pooled decryption never fetches from the decrypting
+  account's backup at the moment the user reads as another account
+  ([accounts-and-crypto.md](accounts-and-crypto.md#backups-and-their-download)).
+  D12's bulk-share delay (`BULK_SHARE_DELAY_MIN_SECS`,
+  `BULK_SHARE_DELAY_MAX_SECS`) and the batching window that TM-8 bounded
+  are withdrawn with the copy. The one request a pooled decryption can
+  still queue is [Q121](open-questions.md#for-the-user).
 
 ### DNS
 
@@ -1723,7 +1720,7 @@ is open.
 | 28 | Data directories copied off the machine (inferred): Windows roaming profiles, backups (File History, Time Machine), folders synced to a cloud | the operating system or another program | outside kyubi | Whatever the copied files show at rest ([What value-level encryption leaves visible](#what-value-level-encryption-leaves-visible)): room IDs in settings files and the sizes of the sealed `accounts.enc` and `session/windows.enc` (D32), arti state, encrypted stores. With `directories` 6.0.0, `ProjectDirs::data_dir` and `config_dir` are under the roaming AppData folder on Windows | same for every policy | same | same | same | `<data>` on Windows uses `data_local_dir`, which does not roam; `<config>` roams ([Saved files](#saved-files)). Keyring entries use `Local` persistence, so Credential Manager does not roam them ([Store encryption and the keyring](#store-encryption-and-the-keyring)) | P |
 | 29 | Requests the homeserver makes to other servers on the user's behalf: joining over `via` servers a link chose, room previews and `/hierarchy` of remote rooms, remote room directories, remote profile and key queries | another homeserver reached through the account's homeserver | TCP, server to server | The account's homeserver and the time, to the remote server; a link's author can choose `via` servers to learn when it was followed | account slot | account slot | proxy | direct | joins, previews and directory browsing only on the user's action; key and profile queries as the protocol needs them | P |
 | 30 | The automation endpoint (development builds only): actions, view models, the semantic snapshot, the redacted log, screenshots ([D25](architecture.md#decision-records), which keeps D19's rules) | a local process: `kyubi-ctl`, run by an agent or a script, which prints what it reads as JSON and writes screenshots to files. From the agent's shell it may reach the agent's model provider, a third party outside kyubi | a listening local socket opened by `kyubi-automation`, not `kyubi-net`: a named pipe admitting only the current user on Windows, a Unix socket in a `0700` directory elsewhere, `127.0.0.1` only where neither is possible. It is the one exception to fail-closed rule 5, limited to builds with the `automation` feature | What the endpoint returns, redacted by default: identifiers become automation aliases and text is redacted. Unredacted text and screenshots only when every account in the session is on the local test homeserver. Log values follow D22: names and types, values only by name, and those values are synthetic because the endpoint runs only on harness accounts ([Logs](#logs-and-the-verified-redactor)) | same for every policy | same | same | same | compiled out of release builds (the crate fails to compile without `debug_assertions`); off unless a development build is started with `--automation` (D25) on an isolated data root set through the data-root override (D26) that carries a harness file and holds no account outside its allowlist, as `kyubi-ctl launch` sets up; every connection presents the token from the owner-only discovery file | D19's rules, kept by D25; D26 |
-| 31 | Key share Route 1 (MSC4268), step 3: the inviter downloads its backed-up keys for the room (`download_room_keys_for_room`) unless it already has ([accounts-and-crypto.md](accounts-and-crypto.md#route-1-msc4268-history-sharing-on-invite)) | the inviting account's homeserver | TCP | To A's homeserver: that A fetches every backed-up key for the room just before an invite. Part of row 1, listed because it starts a share | account slot | account slot | proxy | direct | on, on every invite kyubi sends to any user, when A has a cross-signing identity and the room's current history visibility is neither `joined` nor `invited`: the SDK default, kept by D12 (below) | D12 (proposed) |
+| 31 | Route 1 (MSC4268 history sharing on invite), step 3: the inviter downloads its backed-up keys for the room (`download_room_keys_for_room`) unless it already has ([accounts-and-crypto.md](accounts-and-crypto.md#route-1-msc4268-history-sharing-on-invite)) | the inviting account's homeserver | TCP | To A's homeserver: that A fetches every backed-up key for the room just before an invite. Part of row 1, listed because it starts a share | account slot | account slot | proxy | direct | on, on every invite kyubi sends to any user, when A has a cross-signing identity and the room's current history visibility is neither `joined` nor `invited`: the SDK default, kept by D12 (below) | D12 (proposed) |
 | 32 | Route 1, step 5: upload of the encrypted key bundle to the inviter's media repository (`upload_encrypted_file`) | the inviting account's homeserver | TCP | To A's homeserver: an encrypted file of the bundle's size, uploaded just before an invite. The stored file is a record that outlives the share | account slot | account slot | proxy | direct | as row 31, when the bundle is not empty | D12 (proposed) |
 | 33 | Route 1, step 6: key query for the invitee's devices (`/keys/query`) | the inviting account's homeserver, which queries the invitee's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that A wants the invitee's device keys at the moment of the invite. When the invitee is another local account and the invite request then fails, rows 33 to 35 are the only link, and only the two homeservers see it | account slot | account slot | proxy | direct | as row 32 | D12 (proposed) |
 | 34 | Route 1, step 6: one-time-key claim for the invitee's devices (`/keys/claim`) | as row 33 (federation inferred) | TCP | To both homeservers: that A opens Olm sessions with the invitee's devices | account slot | account slot | proxy | direct | as row 32 | D12 (proposed) |
@@ -1731,11 +1728,11 @@ is open.
 | 36 | Route 1, accepting side: after joining, the invitee queries the inviter's keys (`/keys/query`) and downloads the bundle through authenticated media (`maybe_accept_key_bundle`) | the invitee's homeserver, which reaches the inviter's homeserver over federation for the query and the media fetch (inferred) | TCP | To B's homeserver, and through federation to A's: that B accepted a bundle from A, and which upload B fetched | the invitee's account slot | the invitee's account slot | proxy | direct | on, when a bundle from the inviter arrived and the acceptance conditions in [accounts-and-crypto.md](accounts-and-crypto.md#route-1-msc4268-history-sharing-on-invite) hold | D12 (proposed) |
 | 37 | Cross-verification of two local accounts: key query for the other account (`request_user_identity`, `/keys/query`), once in each direction ([accounts-and-crypto.md](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)) | the verifying account's homeserver, which queries the other account's homeserver over federation when they differ (inferred) | TCP | To the verifying account's homeserver: that it wants the other account's identity now. The second direction tells the other homeserver the same about the first | account slot | account slot | proxy | direct | off: `accounts.cross_verify` is empty by default, a pair with a Tor account needs a second confirmation, and the second direction runs after an independent random delay (D11) | P |
 | 38 | Cross-verification: upload of the user-signing signature over the other account's master key (`UserIdentity::verify`, `/keys/signatures/upload`), once in each direction | the verifying account's homeserver | TCP | To that homeserver, which stores it: a lasting record that one account vouches for the other. Other users cannot see user-signing signatures ([spec v1.19, cross-signing](https://spec.matrix.org/v1.19/client-server-api/#cross-signing)) | account slot | account slot | proxy | direct | off, as row 37 | P |
-| 39 | Server-side key backup upload of sessions a key share copied into the target account (Route 2), and possibly of sessions an MSC4268 bundle delivered (not checked) | the target account's homeserver | TCP | To B's homeserver, in clear: the room ID and session ID of every shared session, with `first_message_index`, `forwarded_count` and `is_verified`; only `session_data` is encrypted. So B's homeserver learns that B holds keys for events sent before B could have received them through any visible channel, and an operator who also sees A's backup can match the two ([Q9](open-questions.md#settled-by-a-test-or-prototype)) | account slot | account slot | proxy | direct | whenever B has backups enabled and a share ran: `import_room_keys` triggers the upload, and the public API cannot suppress it (read from matrix-sdk 0.20.0 source, untested). Key sharing is off by default (D12), and each room's bulk share waits for the [bulk-share delay](#isolation-between-accounts-over-tor) | D12 (proposed), [Q9](open-questions.md#settled-by-a-test-or-prototype) |
+| 39 | *Withdrawn (2026-12-02).* It was the server-side backup upload of sessions D12's key share copied into another account. D46 replaced the copy with the local key pool, which writes no key into another account's store, so nothing pooled reaches a backup. Sessions an MSC4268 bundle delivers are the invitee's own keys and are backed up as row 1 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | D46 |
 | 40 | OAuth dynamic client registration: the client metadata kyubi registers. Part of row 2, listed because it is the one request that describes the client by default | the authorization server the homeserver names | TCP | To the authorization server's operator, and on its consent page and in its admin views: `application_type`, the loopback redirect URI and the required `client_uri`, which names kyubi's project host. No `client_name`, never a `logo_uri`, and `policy_uri` or `tos_uri` only if the server requires one. Byte-identical metadata makes MAS reuse one `client_id` for every kyubi install, which hides each user among kyubi users but labels the session as kyubi's. This is the residual fingerprint D23 accepts ([OAuth client metadata](#oauth-client-metadata)) | throwaway slot | throwaway slot | proxy | direct | at each OAuth login | D23 (field list P) |
 | 41 | Device display name: `initial_device_display_name` at password or SSO `/login`, the name of a dehydrated device, and renames through `PUT /devices/{deviceId}`. Part of rows 1 and 2, listed because other users can read it | the account's homeserver, which returns the name to every local user who queries the account's keys, and over federation only if it opts in | TCP | By default no name kyubi chose: none at login, and the SDK's constant "Dehydrated device" for a dehydrated device. After an OAuth login, the name the authorization server derived (MAS: from the browser and OS) unless the server lets kyubi clear it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A name the user generates or types reaches the same audience ([Device display name](#matrix-leak-controls)) | throwaway slot at login, account slot after | throwaway slot at login, account slot after | proxy | direct | none; a name only when the user sets one after the spec's warning | D23, [Q12](open-questions.md#settled-by-a-test-or-prototype) |
 
-**Rows 31 to 39 can link two local accounts.** Every request in them
+**Rows 31 to 38 can link two local accounts.** Every request in them
 goes to the sending account's own homeserver, so under D16 each needs
 only its inventory row and not the third-party review; no third party is
 contacted. The rows exist so that the linkage is written down where the
@@ -1750,8 +1747,13 @@ file (L218 to L270, checked on 2026-11-29). Rows 31 to 36 run on every
 invite; they link two local accounts only when the invitee is one. An
 invite always publishes the link between the two user IDs in room state,
 and the invite dialog says so when the invitee is another local account.
-Cross-verification and key sharing stay off until the user opts in for
-the pair.
+Cross-verification stays off until the user opts in for the pair. Row 39
+is withdrawn (D46). The local key pool adds no row: it decrypts inside
+the other account's client and sends nothing, apart from the key request
+of [Q121](open-questions.md#for-the-user). The backup downloads of
+`encryption.backup_download` (the whole backup once after recovery and,
+with `once-and-per-message`, one fetch for each undecryptable row of the
+account's own) are part of row 1.
 
 Recall (row 25) honours the capture-exclusion flag. Microsoft's
 *Manage Recall* page says that with `WDA_EXCLUDEFROMCAPTURE` "the window
@@ -1807,7 +1809,7 @@ checks that each function named here exists, that the two shipping
 client constructors are named, and that every exception to the
 disallowed-path lints is a sanctioned site
 ([implementation/rust.md](implementation/rust.md#sanctioned-sites)).
-Rows not listed have no code yet. Rows 31 to 39 and 41 travel inside row
+Rows not listed have no code yet. Rows 31 to 38 and 41 travel inside row
 1's client, so their requests are matrix-sdk's own calls on it.
 
 | Row | Code path |
@@ -2508,7 +2510,7 @@ everything below, and nothing on this list is shared between accounts
 | Media | Its own cache under `<data>/accounts/<acct-id>/media/`, and its own GPUI `ImageCache` entity. Cache keys are (account, mxc). No image is shared across accounts, even when two accounts see the same `mxc://` URI |
 | Logs | A per-account tracing span keyed by `acct-id`, whose fields appear in every JSON Lines record inside it (D22). Log files, if enabled, are separate per account |
 | Timing | An independent random start delay; receipts and typing only from the focused account; no fan-out (D11, proposed) |
-| Keys between accounts | Off by default and local only, never over Matrix. With matrix-sdk 0.20 the copy goes through an encrypted export file in an owner-only directory, deleted after import (D12, [Q15](open-questions.md#waiting-on-upstream); [accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)). Imported sessions are uploaded to the target account's server-side backup whenever its backups are enabled, so its homeserver learns session IDs the source's homeserver also holds (inventory row 39). That was read from source and is untested; how to suppress it is [Q9](open-questions.md#settled-by-a-test-or-prototype) |
+| Keys between accounts | Never copied, locally or over Matrix. Within one profile, an account that cannot decrypt an event has another signed-in account decrypt it in that account's own client, and shows the result with a shared-key badge (D46, `key_pool.enabled`, on by default; [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)). Each account's store and backup hold only its own keys. Accounts in different profiles never pool. Replying to, quoting or reacting to a pooled message asks first, because it can link the accounts |
 | Sending | The composer header always shows which account sends ([architecture.md](architecture.md#data-flow)), so a message is not sent from the wrong identity |
 
 ## At rest
@@ -3016,9 +3018,8 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | Fixed: pushers | None registered. A desktop client needs none | n/a | n/a | P |
 | Fixed: analytics | None. No code exists to configure | n/a | n/a | P |
 | Fixed: widgets, integration managers | Not loaded. No module exists in the first release; a future one adds `features.widgets` or `features.integration_manager`, default `false` | n/a | n/a | P |
-| Fixed: MSC4268 history sharing on invite | On: the SDK default, kept by D12. Sent to the inviter's own homeserver, so it needs only its inventory rows (31 to 36) | n/a | n/a | D12 (P) |
+| Fixed: MSC4268 history sharing on invite | On: the SDK default, kept by D12 and D46. A failed share waits for the user: retry, or invite without history (Q70). Sent to the inviter's own homeserver, so it needs only its inventory rows (31 to 36) | n/a | n/a | D12 (P) |
 | Fixed: Tor helper outdated report | Shown when every exit of a give-up run had code 1 within `HELPER_OUTDATED_WINDOW_SECS = 120` of that instance's first `ready`, or before it ([Restart](#restart)) | n/a | n/a | P |
-| Fixed: bulk-share delay | 60 to 1800 s per room, an independent draw each ([Isolation between accounts over Tor](#isolation-between-accounts-over-tor)) | n/a | n/a | D11 (P) |
 | Fixed: webviews | None. Element Call and widgets would bring their own network stack | n/a | n/a | P |
 | `features.calls` | Off until a calls module exists; a [derived policy value](configuration.md#derived-policy-values) pins `false` for `tor` and `tor-external` accounts; `proxy` is [Q19](open-questions.md#for-the-user) | room | tighten-only\* | D6, D16 (the pin P) |
 | Fixed: call ICE | Relay-only, with no `NoHost` or `All` value; TURN over TLS or TCP, no host or IPv6 candidates. The module does not ship before Q77's test ([Calls](#calls); Q77, Q80) | n/a | n/a | P |
@@ -3058,9 +3059,10 @@ space cannot loosen them
 ([configuration.md](configuration.md#layer-trust)).
 
 Two related defaults belong to other documents and their keys are
-registered there. Key sharing between the user's own accounts is off by
-default (D12,
-[accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)).
+registered there. The local key pool between the user's own accounts is
+on by default within a profile and sends nothing (D46,
+`key_pool.enabled`,
+[accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)).
 Settings sync is off by default ([configuration.md](configuration.md)),
 and D23 keeps it off because its namespaced account data tells the
 homeserver the client's name.
