@@ -30,7 +30,7 @@ use serde_json::{Value, json};
 /// Link previews (configuration.md's worked example 1).
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "privacy.url_previews", order = 1)]
-pub struct UrlPreviews {
+pub(crate) struct UrlPreviews {
     /// Let kyubi fetch link previews itself.
     #[setting(max_scope = "account", merge = "tighten-only", safe = false, tags = ["privacy", "network", "third-party"], restricted)]
     pub client_fetch: bool,
@@ -41,7 +41,7 @@ pub struct UrlPreviews {
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
 )]
 #[serde(rename_all = "kebab-case")]
-pub enum MediaAutoload {
+pub(crate) enum MediaAutoload {
     /// Never.
     Never,
     /// In joined rooms.
@@ -54,7 +54,7 @@ pub enum MediaAutoload {
 /// Media (worked example 3).
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "privacy.media", order = 2)]
-pub struct Media {
+pub(crate) struct Media {
     /// When media loads without a click.
     #[setting(safe = "variants", tags = ["privacy"])]
     pub autoload: MediaAutoload,
@@ -63,7 +63,7 @@ pub struct Media {
 /// The key-share master switch (worked example 4).
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "key_share_switch", order = 3)]
-pub struct KeyShareSwitch {
+pub(crate) struct KeyShareSwitch {
     /// Whether keys may be shared at all.
     #[setting(max_scope = "application", merge = "tighten-only", safe = false, tags = ["security"])]
     pub allowed: bool,
@@ -72,7 +72,7 @@ pub struct KeyShareSwitch {
 /// The calls module's flag (worked example 5).
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "features", order = 4)]
-pub struct Features {
+pub(crate) struct Features {
     /// Calls.
     #[setting(merge = "tighten-only", safe = false, tags = ["privacy", "third-party"], restricted)]
     pub calls: bool,

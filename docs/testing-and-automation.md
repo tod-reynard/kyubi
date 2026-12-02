@@ -259,7 +259,16 @@ sites; this section lists what it catches for testing purposes.
 - **Layout.** Unit tests in `#[cfg(test)] mod tests` at the bottom of
   the file; integration tests in one binary per crate
   (`tests/it/main.rs` with submodules), because each file in `tests/`
-  links a separate executable, which is slow on MSVC.
+  links a separate executable, which is slow on MSVC and costs disk.
+  *Built, 2026-12-02:* every crate with integration tests sets
+  `autotests = false` and declares the one `[[test]]`, named `it`. Files
+  that predate the rule stay where they are, directly under `tests/`,
+  and `tests/it/main.rs` includes each as a module with
+  `#[path = "../<file>.rs"]`, so their golden files and the paths
+  documents cite do not move. A file's tests are selected by module:
+  `cargo nextest run -p kyubi-e2e -E 'test(/^leak::/)'`. On 2026-12-02
+  this took the root workspace from 46 test binaries to 24 and `tor/`
+  from 4 to 3, with the same 179 and 20 tests.
 - **Shared helpers** behind a `testing` feature
   (`#[cfg(any(test, feature = "testing"))] pub mod test_utils;`),
   matrix-sdk's own pattern, or a `publish = false` dev-only crate. The
@@ -1383,8 +1392,9 @@ and stop the stack alone, for live automation sessions.
   a screenshot in `target/e2e/artifacts/`. Without the runtime the tier
   is `SKIPPED reason=no-homeserver-runtime`, and on Linux without a
   display `SKIPPED reason=no-display`. The real tier excludes the GUI
-  tier's test binary (`not binary(gui)`), so it never runs the GUI test
-  and still runs the ignored T1a tests of every other binary.
+  tier's tests (`not test(/^gui::/)`, the `gui` module of the crate's
+  one test binary), so it never runs the GUI test and still runs the
+  ignored T1a tests of every other module.
 
 On 2026-11-30 the run on Windows passed: `RAN tier=mock tests=3` and
 `RAN tier=real tests=3`.

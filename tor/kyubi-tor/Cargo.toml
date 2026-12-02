@@ -6,9 +6,15 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 description = "The Tor helper: arti behind a local SOCKS5 bridge with per-account isolation"
+# One test binary for all of tests/ (tests/it/main.rs).
+autotests = false
 
 [lints]
 workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [features]
 # The end-to-end harness's private Tor network (D44, D45): adds the required

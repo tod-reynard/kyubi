@@ -11,3 +11,19 @@ mod render;
 mod toml;
 mod yaml;
 mod yaml_d40;
+
+// The files directly under tests/, in the same binary.
+#[path = "../check.rs"]
+mod check;
+#[path = "../convert.rs"]
+mod convert;
+#[path = "../derive.rs"]
+mod derive;
+#[path = "../registry.rs"]
+mod registry;
+#[path = "../resolve.rs"]
+mod resolve;
+#[path = "../schema.rs"]
+mod schema;
+#[path = "../write.rs"]
+mod write;

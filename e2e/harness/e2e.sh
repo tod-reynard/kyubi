@@ -236,9 +236,10 @@ run_nextest() {
         record "$tier" failed reason no-tests
     else
         # The names of the tests that passed, from nextest's PASS lines
-        # ("PASS [ 0.1s] (1/5) <crate>::<binary> <test>"), so the output says
-        # which tests ran, not only how many.
-        names=$(grep -E '^ *PASS \[' "$log" | awk '{ print $NF }' | sort | paste -sd, -)
+        # ("PASS [ 0.1s] (1/5) <crate>::it <file>::<test>"), so the
+        # output says which tests ran, not only how many; the file's module
+        # is dropped.
+        names=$(grep -E '^ *PASS \[' "$log" | awk '{ print $NF }' | sed 's/.*:://' | sort | paste -sd, -)
         record "$tier" ran tests "$count" "$names"
     fi
 }
@@ -276,7 +277,7 @@ tier_real() {
         return 0
     fi
     with_server real -p kyubi-e2e --run-ignored only \
-        -E 'not binary(gui) & not binary(tor) & not test(real_keyring_q37)'
+        -E 'not test(/^gui::/) & not test(/^tor::/) & not test(real_keyring_q37)'
 }
 
 # T1b: the automation build in a live window, driven by kyubi-ctl. It
@@ -301,7 +302,7 @@ tier_gui() {
     case "$RUNTIME_KIND" in wsl) exe=.exe ;; esac
     mkdir -p "$TARGET/e2e/artifacts"
     KYUBI_E2E_CTL="$TARGET/debug/kyubi-ctl$exe" KYUBI_E2E_ARTIFACTS="$TARGET/e2e/artifacts" \
-        with_server gui -p kyubi-e2e --run-ignored only -E 'binary(gui)'
+        with_server gui -p kyubi-e2e --run-ignored only -E 'test(/^gui::/)'
     # Each run's instance is new, so `kyubi-ctl launch` left a shadow copy
     # of the binary (about 130 MB) named after it; the app has exited.
     rm -f "$TARGET/kyubi-ctl/run/kyubi-default-gui-$run_id$exe" || true
@@ -400,7 +401,7 @@ tier_tor() {
         record tor failed reason helper-build-failed
         return 0
     fi
-    with_tor tor private -E 'binary(tor)'
+    with_tor tor private -E 'test(/^tor::/)'
 }
 
 # The live tier (D44): the plain helper bootstraps on the public Tor network
@@ -419,7 +420,7 @@ tier_tor_live() {
         record tor-live failed reason helper-build-failed
         return 0
     fi
-    with_tor tor-live live -E 'binary(tor) & test(tor_account_logs_in_to_an_onion_homeserver)'
+    with_tor tor-live live -E 'test(/^tor::/) & test(tor_account_logs_in_to_an_onion_homeserver)'
 }
 
 cmd_run() {
@@ -453,7 +454,7 @@ cmd_run() {
         mock)
             # T0: kyubi-e2e's in-process tests (not the ignored T1a ones).
             # The leak harness has its own tier.
-            run_nextest mock -p kyubi-e2e -p kyubi-e2e-peer -E 'not binary(leak)'
+            run_nextest mock -p kyubi-e2e -p kyubi-e2e-peer -E 'not test(/^leak::/)'
             ;;
         real)
             if [ "$SERVER" != tuwunel ]; then
