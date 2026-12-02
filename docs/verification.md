@@ -42,7 +42,7 @@ Sketches show the shape of a spec; the syntax must be checked against
 - [Verified components](#verified-components)
   - [1. Workspace and layout tree](#1-workspace-and-layout-tree)
   - [2. Settings resolver](#2-settings-resolver)
-  - [3. Key-share policy](#3-key-share-policy)
+  - [3. Key-pool policy](#3-key-pool-policy)
   - [4. Matrix identifier and URI parsers](#4-matrix-identifier-and-uri-parsers)
   - [5. Device-name generator](#5-device-name-generator)
   - [6. Log redactor](#6-log-redactor)
@@ -82,7 +82,7 @@ are listed there. Every attempt, successful or not, is recorded in
 |---|---|---|---|---|
 | 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-42 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
-| 3 | Key-share policy | `kyubi-core::key_share` | KS-0 to KS-16 (KS-6 retired) | Keys move only between registered, joined, opted-in accounts, only `shared_history` sessions of the permit's room; the opt-in and memberships are rechecked before the import, and the import is checked against the export ([D12](architecture.md#decision-records)) |
+| 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-28 (KS-0 to KS-16 superseded by D46) | Only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement would have accepted it; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does; no pooled attempt fetches from a key backup ([D46](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-11 | Accepted exactly when the spec grammar holds; round-trip |
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-8 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)) |
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
@@ -154,7 +154,7 @@ first boundary in
 [Shape of the system](architecture.md#shape-of-the-system)).
 
 - **`kyubi-core`** holds the workspace and its layout trees, the
-  settings resolver, gate evaluation, the key-share policy, the Matrix
+  settings resolver, gate evaluation, the key-pool policy, the Matrix
   identifier and URI parsers, the device-name generator and typed-name
   checker, the log redactor's span finder, the egress decision, and
   every other decision D15 places there (components 8 to 18 below, and
@@ -185,7 +185,7 @@ flowchart LR
         islands["verified islands (candidates)<br/>inside kyubi-matrix, kyubi-tor,<br/>kyubi-settings, kyubi-media"]
     end
     subgraph verified["verified (Verus)"]
-        core["kyubi-core<br/>workspace, resolver, gates, key-share policy,<br/>ids, device names, redactor spans, egress, redirect hops,<br/>link actions, send checks, notifications, timing, appearance,<br/>screen-capture exclusion, room list, keyboard tools, sanitizer,<br/>attachments, account state"]
+        core["kyubi-core<br/>workspace, resolver, gates, key-pool policy,<br/>ids, device names, redactor spans, egress, redirect hops,<br/>link actions, send checks, notifications, timing, appearance,<br/>screen-capture exclusion, room list, keyboard tools, sanitizer,<br/>attachments, account state"]
         socks["kyubi-socks<br/>SOCKS5 parser, credential map"]
         tcb1["kyubi-core::trusted"]
         tcb2["kyubi-socks::trusted"]
@@ -215,12 +215,13 @@ what stays unverified around it.
 | matrix-sdk and ruma glue in `kyubi-matrix` | Third-party types and async APIs. The glue converts SDK state into the plain snapshots the core decides on. Timeline merging and local-echo reconciliation are candidate islands. |
 | serde, JSON Schema, JSONC, YAML and TOML parsing and lossless editing in `kyubi-settings` | `Debug` and `serde::Serialize` are listed as not supported ([features.md][features]), and the editors are third-party CSTs. Property tests and fuzzing cover them ([configuration.md](configuration.md)). The conversion of parsed documents into core layers is a candidate island. |
 | Decoding, re-encoding and metadata parsing in `kyubi-media` | Library work (`image`, `moxcms` and the metadata parsers in [privacy-and-security.md](privacy-and-security.md#metadata-in-content)), EX-3 and EX-5. What is sent is component 17's decision; converting the parsers' findings into its inventory is a candidate island. |
-| Cryptography: Megolm, Olm, store encryption, Argon2id, key export files | Owned by matrix-sdk-crypto and audited crates. kyubi decides *whether* a key moves, never *how* it is encrypted. |
+| Cryptography: Megolm, Olm, store encryption, Argon2id, key export files | Owned by matrix-sdk-crypto and audited crates. kyubi decides *which* local account may decrypt for another, never *how* anything is encrypted or decrypted. |
 | `Debug`, `Display` and log formatting | Unsupported for verification; implemented outside `verus!{}`. `kyubi-core` holds them in one module, `fmt`, outside `verus!{}`: impls only, no logic ([D30](architecture.md#decision-records), [Q26](open-questions.md#for-the-user)). |
 
-`kyubi-core` never holds secrets: the key-share policy sees session IDs
-and flags, never key material. `kyubi-socks` is the exception by design.
-Its credential map holds the per-account SOCKS credentials, which
+`kyubi-core` never holds secrets: the key-pool policy sees account
+facts, session IDs and verification levels, never key material or
+message content. `kyubi-socks` is the exception by design. Its
+credential map holds the per-account SOCKS credentials, which
 `kyubi-tor` passes in; how they are generated and handed over is
 designed in
 [privacy-and-security.md](privacy-and-security.md#tor).
@@ -240,7 +241,7 @@ the proofs:
    no `requires`. CI enforces this with the API-safety check
    ([below](#api-safety-check)).
 2. **Invariants live in types.** Structured state (`Layout`,
-   `LayerStack`, `KeySharePermit`, `CredentialMap`) is a struct with
+   `LayerStack`, `KeyPoolPermit`, `CredentialMap`) is a struct with
    crate-private fields and a `#[verifier::type_invariant]`. The shell
    cannot construct or mutate it except through verified functions.
 3. **Checked constructors for outside data.** Anything that arrives from
@@ -250,7 +251,7 @@ the proofs:
    SX-4).
 4. **Capability tokens for permissions.** A permission the shell must
    hold before an effect is a value only the core can construct:
-   `KeySharePermit` for a key share, `SendPermit` for a message,
+   `KeyPoolPermit` for a pooled decryption, `SendPermit` for a message,
    `ReceiptPermit` for a receipt or typing notice, `EgressPermit` for a
    route out of the machine, `AttachmentPermit` for an upload,
    `Authorized` for a SOCKS connection. It has private fields, no public
@@ -337,7 +338,7 @@ existing one:
 | Regions, links, previews, collapsed groups, what each group draws, where an opened panel lands, the closed-panel list, the jump list, layout undo and the layout loaders | [1. Workspace and layout tree](#1-workspace-and-layout-tree), LT-13 to LT-37 | [D17](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#the-layout-tree) |
 | The directional focus target, its edge step into an adjacent region, and reading order | folded into the layout tree, LT-8 and LT-21 | [ui-and-keyboard.md](ui-and-keyboard.md#directional-focus) |
 | The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes` | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-21 | [configuration.md](configuration.md#properties-verificationmd-proves) |
-| The key-share recheck of memberships and the resolved opt-in, and the post-check (`still_holds`, `post_check`) | [3. Key-share policy](#3-key-share-policy), KS-14 and KS-15 | [accounts-and-crypto.md](accounts-and-crypto.md#the-permit-a-capability-token) |
+| Which accounts the key pool asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-28 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
 | Whether a feature module's gate is open for a context | [8. Gate evaluation](#8-gate-evaluation) | [features-and-mscs.md](features-and-mscs.md#the-gate) |
 | Which account may send a receipt or typing notice | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
 | The send-as check and its send permit | [9. Sending-account checks](#9-sending-account-checks) | [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account) |
@@ -1884,7 +1885,7 @@ The security reason to verify it: room state and space membership are
 controlled by other users (a space admin can attach any room to a space,
 [research/config.md](research/config.md)). The resolver must guarantee
 that such state cannot change settings that were meant to be set only at
-broader scopes, such as network policy or key sharing, and that an
+broader scopes, such as network policy or the key pool, and that an
 untrusted layer can only tighten a setting that has a safety order.
 
 **Exec data structure.** *Unchecked sketch:*
@@ -2230,213 +2231,182 @@ with SR-20's answer.
 weeks. SR-2, SR-9, SR-11 and SR-12 are relational (two runs compared)
 and are the most work; SR-1, SR-3 and SR-4 are direct from the fold.
 
-### 3. Key-share policy
+### 3. Key-pool policy
 
 **Purpose.** R4's "sharing session keys" is read as making Megolm room
-keys that one local account holds usable by another, where both are
-members of the room ([Q1](open-questions.md#for-the-user), confirmed by
-the user on 2026-11-29). [D12](architecture.md#decision-records) makes
-the copy between crypto stores opt-in and local, and allows it only when
-the verified policy says so: both accounts joined, the session marked
-`shared_history`, and the user opted in for that account pair and room
-or space. The policy decides; the copying is matrix-sdk's file export
-and import, executed by `kyubi-matrix`
-([accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts),
-[Q15](open-questions.md#waiting-on-upstream)).
+keys that one local account holds usable by another
+([Q1](open-questions.md#for-the-user), confirmed by the user on
+2026-11-29). [D46](architecture.md#decision-records) (accepted
+2026-12-02) decides how: when an account cannot decrypt an event, the
+other signed-in accounts of its profile decrypt it locally, each in its
+own client, and no key is ever copied. The policy decides which accounts
+may be asked, whether a pooled result may be shown under the requesting
+account's own trust requirement, whether an action on a row needs the
+user's confirmation, how each account downloads its key backup, and
+which waiting rows are asked again when an account receives keys. The
+SDK calls (`Client::get_room`, `Room::get_encryption_info`,
+`Room::decrypt_event`, `room_keys_received_stream`) are `kyubi-matrix`'s
+([accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)).
 
-The spec defines a session as shareable when, among other cases, its
-keys arrived in an `m.room_key` with `shared_history` set to true, or it
-was created while history visibility was `shared` or `world_readable`
-([spec v1.19, Shareable encryption sessions][spec-shareable]). The
-policy relies on the flag matrix-sdk records; it does not recompute it.
+**Superseded properties.** KS-0 to KS-16 (KS-6 already retired)
+specified [D12](architecture.md#decision-records)'s copy between crypto
+stores: the `decide`, `admit`, `still_holds` and `post_check` functions
+over a `KeySharePermit`. D46 superseded that route on 2026-12-02. None
+of them was verified, their numbers are not reused, and their text is in
+this file's history before the commit that recorded D46. The key-pool
+properties start at KS-17.
 
-The policy runs in two stages, because the public SDK API cannot list
-the source's inbound sessions; the export predicate is the only public
-code that visits them. Stage 1, `decide`, runs on the pair and room
-facts before the export and returns a `KeySharePermit` or the full set
-of refusal reasons. Stage 2, `admit`, runs inside the export predicate
-once for each session. Two checks close the gap around the I/O:
-`still_holds` before the import and `post_check` after it. The rules
-(numbered 1 to 9), the facts and the API are owned by
-[accounts-and-crypto.md](accounts-and-crypto.md#the-key-share-policy);
-this section states their properties.
-
-**Exec data structure.** *Unchecked sketch*, following the API there:
+**Exec data structure.** *Unchecked sketch*; module
+`kyubi_core::key_pool` (proposed):
 
 ```rust
-pub struct KeySharePairFacts {
-    source: AcctId, target: AcctId,                // the request
-    source_usable: bool, target_usable: bool,      // registered, signed in, unlocked
-    target_receive_from: ReceiveFrom,              // resolved encryption.receive_from
-    source_user: UserId, target_user: UserId,
-    room: RoomId,
-    source_membership: Membership, target_membership: Membership,
-    history_visibility: HistoryVisibility,         // the source's current room state
-    allowed: bool,                                 // resolved key_share.allowed
-    share_with: Vec<AcctId>,                       // resolved key_share.share_with for (source, room)
-    source_network: NetworkKind, target_network: NetworkKind,
-    link_acknowledged: bool,                       // key_share.link_acknowledged for the pair
-    target_backup_enabled: bool,
-    withheld: Vec<(SessionId, WithheldCode)>,      // codes the target holds in this room
+pub struct PoolMember {
+    acct: AcctId, profile: ProfileId,
+    order: u32,                       // the registry's order
+    signed_in: bool, unlocked: bool,  // the actor is running a signed-in, unlocked client
 }
 
-pub struct SessionFact { room: RoomId, session_id: SessionId, shared_history: bool }
-
-pub struct RecheckFacts {                          // reread just before the import
-    membership: MembershipSnapshot,
-    allowed: bool, share_with: Vec<AcctId>,        // resolved now, as in KeySharePairFacts
-    source_network: NetworkKind, target_network: NetworkKind,
-    link_acknowledged: bool, target_backup_enabled: bool,
+pub struct PoolFacts {
+    requester: AcctId,
+    members: Vec<PoolMember>,         // every registered account
+    enabled: bool,                    // key_pool.enabled, resolved for the requester's profile
 }
 
-pub struct KeySharePermit {            // capability token: private fields, no Clone
-    source: AcctId, target: AcctId, room: RoomId,
-    withheld: WithheldBySession,
-    admitted: SortedSessionIds,        // grows only through admit()
-    membership: MembershipSnapshot,    // what decide assumed
+pub struct KeyPoolPermit {            // capability token: private fields, no Clone
+    requester: AcctId, decrypter: AcctId, room: RoomId,
 }
 
-pub enum KeyShareDecision { Permit(KeySharePermit), Refuse(RefusalSet) }
+pub fn candidates(f: &PoolFacts) -> (r: Vec<AcctId>)
+    ensures r@.to_set() == candidate_set(f@), r@.no_duplicates(),
+            sorted_by_order_then_id(r@, f@);
+pub fn permit(f: &PoolFacts, decrypter: &AcctId, room: &RoomId) -> (r: Option<KeyPoolPermit>)
+    ensures r is Some <==> candidate_set(f@).contains(decrypter@),
+            r is Some ==> r->Some_0@ == (f@.requester, decrypter@, room@);
 
-pub fn decide(facts: &KeySharePairFacts) -> (d: KeyShareDecision)
-    ensures d is Permit <==> rules_1_to_6(facts@),
-            d is Refuse ==> d->Refuse_0@ == failed_rules(facts@) && !d->Refuse_0@.is_empty();
-
-impl KeySharePermit {
-    pub fn admit(&mut self, s: &SessionFact) -> (r: bool)
-        ensures r == rules_7_to_9((*old(self))@, s@),
-                (*final(self))@.admitted == if r { (*old(self))@.admitted.insert(s@.session_id) }
-                                            else { (*old(self))@.admitted };
-    pub fn still_holds(&self, now: &RecheckFacts) -> (r: bool)
-        ensures r == (now@.membership == self@.membership
-                      && opted_in_now(self@, now@) && link_rule_now(self@, now@));
-    pub fn post_check(&self, imported: &ImportedKeys) -> (r: Result<(), Mismatch>)
-        ensures r is Ok <==> forall|k| imported@.contains(k)
-                    ==> k.room == self@.room && self@.admitted.contains(k.session_id);
+pub enum ReceiveFrom { CrossSigned, CrossSignedOrLegacy, AnyDevice }      // encryption.receive_from
+pub enum Reported {                    // VerificationState as the decrypting account reports it
+    Verified, UnverifiedIdentity, UnsignedDevice, NoDeviceInfo,
+    VerificationViolation, MismatchedSender,
 }
+pub fn show_pooled(requester: ReceiveFrom, decrypter: ReceiveFrom, level: Reported) -> (r: bool)
+    ensures r == (at_least_as_strict(decrypter, requester) || meets_without_legacy(requester, level));
+
+pub enum RowAction { Reply, Quote, React, Forward, ReadReceipt }
+pub enum Provenance { Own, Pooled }
+pub fn needs_confirmation(action: RowAction, row: Provenance) -> (r: bool)
+    ensures r == (row is Pooled && !(action is ReadReceipt));
+
+pub enum BackupDownload { Once, OnceAndPerMessage }                    // encryption.backup_download
+pub enum FetchCause { OwnRow, PooledAttempt }
+pub struct DownloadPlan { one_shot: bool, own_row_fetch: bool }
+pub fn download_plan(setting: BackupDownload) -> (p: DownloadPlan)
+    ensures p.one_shot, p.own_row_fetch == (setting is OnceAndPerMessage);
+pub fn backup_fetch_allowed(p: &DownloadPlan, cause: FetchCause) -> (r: bool)
+    ensures r == (cause is OwnRow && p.own_row_fetch);
+
+pub struct PendingRow { requester: AcctId, room: RoomId, session: SessionId }
+pub fn retry_targets(f: &ProfileFacts, received_by: &AcctId,
+                     keys: &[(RoomId, SessionId)], pending: &[PendingRow]) -> (r: Vec<usize>)
+    ensures forall|i| r@.contains(i) <==> (0 <= i < pending.len()
+                && keys@.contains((pending[i].room, pending[i].session))
+                && candidate_set(f@.facts_for(pending[i].requester)).contains(received_by@));
 ```
 
-`RoomId`, `UserId` and the session ID types are component 4's.
-`kyubi-matrix` gathers the facts from both actors and the resolved
-settings, calls `decide`, passes
-`|s| permit.admit(&SessionFact::from_sdk(s))` as the export predicate,
-rereads both memberships and the resolved key-share settings and calls
-`still_holds` before the import, and converts the import result to
-`ImportedKeys` for `post_check`. No key material passes through the
-core.
+`RoomId`, `SessionId` and `AcctId` are component 4's and the storage
+module's. `ProfileFacts` is `PoolFacts` without a requester; `facts_for`
+adds one. `kyubi-matrix` builds the facts from the registry, the actor
+states and the resolved settings, asks `candidates`, takes a
+`KeyPoolPermit` from `permit` for each account it asks, and hands the
+permit by value to the decrypting actor's call. It converts the
+`VerificationState` of the result to `Reported` and asks `show_pooled`
+with both accounts' resolved `encryption.receive_from`. The action path
+asks `needs_confirmation` before the send-as check (component 9). The
+client builder asks `download_plan`, and the actor asks
+`backup_fetch_allowed` before any call to `Backups::download_room_key`.
+No key material and no message content passes through the core.
 
-**Spec model.** The facts view as the record of the same fields with
-sets for the vectors; a permit views as its fields with `admitted` as a
-`Set`. The rule predicates are written from the rules as
-accounts-and-crypto.md numbers them. Two of them depend on rules another
-document owns:
+**Spec model.** `candidate_set(f)` is the set of `m.acct` for members
+`m` with `m.acct != f.requester`, `m.profile` equal to the requester's
+profile, `m.signed_in` and `m.unlocked`, and is empty when `f.enabled`
+is false or the requester is not a member. `at_least_as_strict(a, b)`
+compares positions in the safety order `CrossSigned` ⊑
+`CrossSignedOrLegacy` ⊑ `AnyDevice`. `meets_without_legacy(req, l)` is
+true when `l` is `Verified` or `UnverifiedIdentity`, or when `req` is
+`AnyDevice`. `sdk_accepts(req, l, legacy)` transcribes
+`check_sender_trust_requirement` of matrix-sdk-crypto 0.20.0
+(`machine/mod.rs` L2326–2398) as a spec function: `Verified` always;
+under `Untrusted` everything; under `CrossSignedOrLegacy`
+`UnverifiedIdentity`, and `UnsignedDevice` or `None(..)` when `legacy`;
+under `CrossSigned` `UnverifiedIdentity` only. It is a model of the SDK,
+re-read on every matrix-sdk bump, not a proof about it.
 
-- `opted_in(f)`: `allowed` is true and `share_with` contains `target`.
-  Which layers may contribute to `share_with` (a space layer only when
-  pinned; a non-empty value only at space or room scope) is the
-  resolver's, so this predicate reads the resolved value only (SR-3,
-  SR-11, SR-21).
-- `link_rule(f)`: if either network is `tor` or `tor-external`, or the
-  target's backup is enabled, `link_acknowledged` is true. The exact Tor
-  rule is part of [Q21](open-questions.md#for-the-user).
+**Properties to prove.**
 
-`opted_in_now(p, now)` and `link_rule_now(p, now)` are the same two
-predicates evaluated on the recheck facts, for the permit's source,
-target and room.
+- KS-17. Candidates. `candidates(f)` holds exactly the accounts of
+  `candidate_set(f)`: the other accounts of the requester's profile that
+  are signed in and unlocked. The requester is never in it, and it is
+  empty when `enabled` is false (D46's `key_pool.enabled`).
+- KS-18. Profile boundary. No account of another profile is ever a
+  candidate or named in a permit, whatever its state
+  ([D37](architecture.md#decision-records)).
+- KS-19. Order. `candidates(f)` lists each candidate once, ordered by
+  the registry's `order` and then by `acct-id`. It is a function of the
+  set of members, independent of the order they are listed in.
+- KS-20. Anti-monotonicity. Turning `enabled` off, signing an account
+  out, locking it, or moving it to another profile never adds a
+  candidate.
+- KS-21. Permit. `permit(f, d, room)` returns a permit exactly when `d`
+  is in `candidate_set(f)`, and the permit names `f`'s requester, `d`
+  and `room`.
+- KS-22. Strict trust is never loosened. For every `Reported` level and
+  every legacy flag, if `sdk_accepts(decrypter, level, legacy)` and
+  `show_pooled(requester, decrypter, level)` hold, then
+  `sdk_accepts(requester, level, legacy)` holds: a pooled result is
+  shown only if the requesting account's own requirement would have
+  accepted it. With `requester` `CrossSigned`, a result is shown only
+  when `decrypter` is `CrossSigned` or the level is `Verified` or
+  `UnverifiedIdentity`.
+- KS-23. Trust is monotone. Tightening the requester's requirement, or
+  loosening the decrypter's, never turns a hidden result into a shown
+  one.
+- KS-24. Confirmation. `needs_confirmation(a, row)` is true exactly when
+  `row` is `Pooled` and `a` is a reply, quote, reaction or forward. A
+  read receipt never needs it, and no action on an `Own` row does.
+- KS-25. Backup download. `download_plan` always asks for the one-time
+  download. `backup_fetch_allowed` is false for every `PooledAttempt`
+  whatever the setting, and true for an `OwnRow` exactly when the
+  setting is `once-and-per-message`
+  ([accounts-and-crypto.md](accounts-and-crypto.md#backups-and-their-download)).
+- KS-26. Token integrity. Every `KeyPoolPermit` satisfies its type
+  invariant: requester and decrypter differ and belong to one profile,
+  and the decrypter was a candidate when the permit was issued. Only
+  `permit` constructs one. (Unforgeability itself is Rust privacy plus
+  the absence of `Clone`, not a Verus proof.)
+- KS-27. Retry. `retry_targets` returns exactly the waiting rows whose
+  room and session are among the received keys and whose requester has
+  `received_by` as a candidate. It never returns a row of `received_by`
+  itself or of an account in another profile.
+- KS-28. Totality. No function panics or overflows.
 
-**Properties to prove.** The numbering of the earlier draft is kept;
-KS-6 is retired rather than reused.
+**Not proved.** That the facts are true: profile membership comes from
+the registry, and signed-in and unlocked from the actor states. That the
+shell asks the candidates in the returned order, calls
+`get_encryption_info` before `decrypt_event`, drops the pooled plaintext
+when an account leaves the candidate set or the setting turns off, holds
+that plaintext only in memory, honours `needs_confirmation` and
+`show_pooled`, and calls `download_room_key` only when
+`backup_fetch_allowed` says so; integration tests in `kyubi-matrix`
+check these. That `sdk_accepts` matches the SDK, and that the decrypting
+account's reported verification state is its true view. The decryption
+itself, and the key request matrix-sdk can still queue when a candidate
+holds a session only from a later index
+([Q121](open-questions.md#for-the-user)). How pooled results behave
+against a server
+([Q10](open-questions.md#settled-by-a-test-or-prototype),
+[Q34](open-questions.md#settled-by-a-test-or-prototype)). That the user
+understood the confirmation.
 
-- KS-0. Default off. With every setting at its default (`allowed` false,
-  `share_with` empty), `decide` refuses every request
-  ([D12](architecture.md#decision-records)).
-- KS-1. Accounts (rules 1 and 2). A permit names two different accounts,
-  both usable, a target whose `receive_from` is not `cross-signed`, and
-  two different user IDs.
-- KS-2. Membership (rule 3). A permit for room R exists only if both
-  memberships are `Joined` ([D12](architecture.md#decision-records)).
-- KS-3. Session filter (rules 7 to 9). `admit(s)` returns true exactly
-  when `s`'s room is the permit's room, its `shared_history` flag is
-  true, and KS-12 does not block it
-  ([D12](architecture.md#decision-records)).
-- KS-4. Opt-in (rule 4). A permit exists only if `opted_in` holds
-  ([D12](architecture.md#decision-records)).
-- KS-5. Linkability (rule 6). No permit exists where `link_rule` fails.
-- KS-6. *Retired.* It stated revocation through a policy epoch. The
-  opt-in is now a resolved setting, read by `decide` and read again by
-  `still_holds` before the import (KS-14); see "Not proved".
-- KS-7. Anti-monotonicity. Removing a joined membership, a usable
-  account, the `allowed` switch, a target from `share_with`, the link
-  acknowledgement or a `shared_history` flag from the inputs never turns
-  a refusal into a permit, a false `admit` into a true one, or a false
-  `still_holds` into a true one.
-- KS-8. Token integrity. Every `KeySharePermit` satisfies its type
-  invariant: `source != target`, the room and membership snapshot it was
-  decided on, and an `admitted` set in which every session passed rules
-  7 to 9. Only `decide` constructs one. (Unforgeability itself is Rust
-  privacy plus the absence of `Clone`, not a Verus proof.)
-- KS-9. Determinism. The decision is a function of the facts,
-  independent of the order of `share_with`, `withheld` and the sessions.
-- KS-10. Totality. `decide`, `admit`, `still_holds` and `post_check`
-  never panic.
-- KS-11. History visibility (rule 5). A permit exists only if the
-  current history visibility is `shared` or `world_readable`.
-- KS-12. Withheld codes (rule 9). `admit(s)` returns false when the
-  target holds a blocking withheld code for `s`'s session:
-  `m.blacklisted`, `m.unverified`, `m.unauthorised`,
-  `m.history_not_shared` or an unknown code. `m.no_olm` and
-  `m.unavailable` do not block.
-- KS-13. Admission only grows. A new permit has no admitted sessions;
-  `admit` adds exactly the session it accepted and nothing else, and no
-  call removes one.
-- KS-14. Recheck (restated 2026-11-29 to cover the opt-in).
-  `still_holds(now)` returns true exactly when `now`'s memberships equal
-  the snapshot the permit was decided on and rules 4 and 6 hold for
-  `now`'s resolved settings: `allowed` is still true, `share_with` for
-  (source, room) still names the target, and the link rule holds for the
-  current networks, backup state and acknowledgement. An opt-in turned
-  off, a `key_share.allowed` locked to `false`, or a link
-  acknowledgement withdrawn between `decide` and the import therefore
-  aborts the share.
-- KS-15. Post-check. `post_check(imported)` returns `Ok` exactly when
-  every imported (room, session) pair has the permit's room and a
-  session ID in `admitted`.
-- KS-16. Refusal reasons. On refusal the reason set is non-empty and is
-  exactly the set of rules 1 to 6 that failed, so the UI can explain all
-  of them.
-
-**Not proved.** That the facts are true: memberships come from each
-account's sync state, which its homeserver controls and which may lag,
-and withheld codes are known only for sessions the target already holds
-undecryptable events for. That `kyubi-matrix` calls `still_holds` and
-`post_check` and acts on their answers (abort; on a mismatch, no ledger
-entries and sharing disabled for the pair), and passes the permit's
-admissions as the export predicate; integration tests in `kyubi-matrix`
-check these. The conversions `SessionFact::from_sdk` and `ImportedKeys`
-(boundary conversion). The export and import mechanics, the temporary
-file and its passphrase ([Q15](open-questions.md#waiting-on-upstream)).
-What account B's key backup does with imported sessions: read from
-source but not tested, they are uploaded whenever B has backup enabled,
-and how to suppress that is open
-([Q9](open-questions.md#settled-by-a-test-or-prototype)). How imported
-sessions decrypt under strict trust
-([Q10](open-questions.md#settled-by-a-test-or-prototype)). Timing
-correlation between accounts ([D11](architecture.md#decision-records)),
-beyond the schedule component 11 computes. The cryptography. That the
-user understood the opt-in prompt. Whether a pinned space reflects what
-the user meant ([Q21](open-questions.md#for-the-user)).
-
-`still_holds` now covers the resolved opt-in as well as the memberships
-(KS-14, proposed). This changes accounts-and-crypto.md's API, where
-`still_holds` still takes a `MembershipSnapshot` only. Two gaps remain.
-An opt-in turned off after `still_holds` returns, while the import runs,
-is not caught, because the import is one SDK call. Keys already imported
-cannot be taken back ([Q61](open-questions.md#waiting-on-upstream)).
-That the executor rereads the settings from the resolver rather than
-reusing the values it gave `decide` is the shell's, checked by an
-integration test.
-
-**Effort.** 250 to 400 exec lines; 800 to 1,800 proof lines; 2 to 3
+**Effort.** 150 to 300 exec lines; 400 to 1,000 proof lines; 1 to 2
 weeks.
 
 ### 4. Matrix identifier and URI parsers
@@ -3073,14 +3043,14 @@ relation, the context of its target event. `ConfirmSend` is the resolved
 - SA-7. Tokens. Both permits satisfy type invariants recording the facts
   above, have private fields, no public constructor and no `Clone`, and
   are consumed by value by the actor's send path. (Unforgeability is
-  Rust privacy, as for KS-8.)
+  Rust privacy, as for KS-26.)
 - SA-8. Totality and determinism. Both functions never panic, and their
   answers depend only on their inputs.
 
 **Not proved.** That `kyubi-ui` reports the focus, draft and tail state
 truthfully; that the actor's send path is the only route to matrix-sdk's
-send queue; membership truth (as for KS-2); forwarding's re-upload
-through the target account's client.
+send queue; membership truth, which the room's homeserver reports;
+forwarding's re-upload through the target account's client.
 
 **Effort.** 100 to 200 exec lines; 300 to 700 proof lines; 1 to 2 weeks.
 
@@ -3176,9 +3146,9 @@ TM-9 and TM-10, and TM-4 as far as it speaks of one delay (ledger entry
 "Timing schedule (one delay) and Network decisions (failed spawns, lease
 admission, helper needed)"). `startup_schedule`, `fan_out_schedule` and
 `phase_in` are not written, so TM-2, TM-3, TM-6 and TM-7 are open, and
-so is what TM-4 says of a schedule. TM-8 is open too: its bounds are
-TM-1's for whoever calls `delay_in` with those constants, and neither
-the constants nor the callers exist yet.
+so is what TM-4 says of a schedule. TM-8 is withdrawn: the key-share
+delays it bounded went with D12's copy
+([D46](architecture.md#decision-records), 2026-12-02).
 
 **Exec data structure.** *Unchecked sketch:*
 
@@ -3196,9 +3166,7 @@ pub fn phase_in(seed: u64, period: u32) -> (r: u32)                     // a tim
 `startup_schedule` also serves resuming several paused accounts at once.
 `fan_out_schedule` serves every explicit multi-account action ("leave
 with all my accounts", mutual cross-verification) and several accounts'
-pending settings-sync uploads. `delay_in` gives the bulk-share delay
-after an opt-in and the 5 to 60 second batching window for shares
-triggered by decryption failures. `phase_in` gives the weekly
+pending settings-sync uploads. `phase_in` gives the weekly
 dehydrated-device rotation offset and the server-facts refresh phase.
 Taking `lo > hi` and `period == 0` as fixed answers is a proposed choice
 that keeps the functions total.
@@ -3229,18 +3197,13 @@ startup delay"): none to the resolved
 governs both delays, and a setting of 0 turns both off. The shell draws
 one seed for each account and each opening.
 
-The bounds (`privacy.timing.startup_delay_max_secs`, default 30; the key
-share batching window of 5 to 60 seconds; the per-account rotation
-offset; the minimum gap between accounts in a fan-out, `MIN_GAP`, which
-accounts-and-crypto.md has yet to name) are owned by
-accounts-and-crypto.md, and the bulk-share delay's bounds
-(`BULK_SHARE_DELAY_MIN_SECS = 60`, `BULK_SHARE_DELAY_MAX_SECS = 1800`)
-by
-[privacy-and-security.md](privacy-and-security.md#isolation-between-accounts-over-tor).
-All of them arrive as resolved settings or constants. Start delays are
-independent draws, so two accounts may start in the same second; the
-separation property applies to explicit multi-account actions only, as
-the timing table states.
+The bounds (`privacy.timing.startup_delay_max_secs`, default 30; the
+per-account rotation offset; the minimum gap between accounts in a
+fan-out, `MIN_GAP`, which accounts-and-crypto.md has yet to name) are
+owned by accounts-and-crypto.md. All of them arrive as resolved settings
+or constants. Start delays are independent draws, so two accounts may
+start in the same second; the separation property applies to explicit
+multi-account actions only, as the timing table states.
 
 **Properties to prove.**
 
@@ -3262,13 +3225,11 @@ the timing table states.
 - TM-7. Phases. Each rotation offset and refresh phase lies in
   `[0, period)` and is a function of the seed passed for that account
   alone, never of another account's timer.
-- TM-8. Batching window. A decryption-failure batch closes at the window
-  `delay_in` returned, between 5 and 60 seconds after its first event.
-  Each room's bulk-share delay is
-  `delay_in(seed, BULK_SHARE_DELAY_MIN_SECS, BULK_SHARE_DELAY_MAX_SECS)`
-  with a fresh seed per room, so it lies between 60 and 1,800 seconds
-  (constants proposed in
-  [privacy-and-security.md](privacy-and-security.md#isolation-between-accounts-over-tor)).
+- TM-8. *Withdrawn (2026-12-02).* It bounded the batching window of
+  shares triggered by decryption failures and the bulk-share delay of
+  D12's copy, which [D46](architecture.md#decision-records) replaced
+  with a key pool that sends nothing and needs no delay. The number is
+  not reused.
 - TM-9. Seeds (added 2026-12-02). With `lo <= hi`,
   `delay_in(seed, lo, hi)` is `lo + seed mod (hi - lo + 1)`. So every
   delay within the bounds is some seed's, two seeds get the same delay
@@ -3483,7 +3444,7 @@ the client, not each connection the client then opens.
   records, as EG-1, EG-2, EG-4 to EG-6, EG-9 and EG-12 require. `route`
   is its only constructor. It has private fields and no `Clone`, and the
   functions that use it take it by value. (Unforgeability is Rust
-  privacy, as for KS-8.)
+  privacy, as for KS-26.)
 - EG-14. UDP under `direct` (2026-11-30). Under `direct`, a `Udp`
   request is allowed only for a `ThirdParty` destination; with EG-3 and
   EG-11, only one whose setting is on, after a user action, and never a
@@ -4278,7 +4239,7 @@ by
   read from the same functions. It satisfies a type invariant recording
   that AT-6 held, has private fields, no public constructor and no
   `Clone`, and the upload path in `kyubi-matrix` takes it by value.
-  (Unforgeability is Rust privacy, as for KS-8.)
+  (Unforgeability is Rust privacy, as for KS-26.)
 - AT-8. Determinism and totality. Every function never panics and
   depends only on its inputs.
 
@@ -4612,7 +4573,7 @@ flowchart LR
     eg["2. Network decisions<br/>EG, LA, NP, RS"]
     sr["3. Settings resolver<br/>SR-0 to SR-21"]
     id["4. Identifier parsers<br/>ID-1 to ID-11"]
-    ks["5. Key-share policy<br/>KS-0 to KS-16"]
+    ks["5. Key-pool policy<br/>KS-17 to KS-28"]
     dn["6. Device names<br/>DN-1 to DN-8"]
     lr["7. Log redactor<br/>LR-1 to LR-7"]
     sx["8. kyubi-socks<br/>SX-1 to SX-11"]
@@ -4655,14 +4616,14 @@ flowchart LR
    third-party feature or Tor routing ships.
 3. **Settings resolver.** Its security properties (SR-2 and SR-11) are
    the ones R5 and R7 lean on most, and gate evaluation, the
-   notification decision and the key-share policy take its resolved
+   notification decision and the key-pool policy take its resolved
    values.
-4. **Identifier parsers**, because the key-share policy, the redactor,
+4. **Identifier parsers**, because the key-pool policy, the redactor,
    the sanitizer and the sending-account checks use their types and
    grammars.
-5. **Key-share policy**, before
-   [D12](architecture.md#decision-records)'s local copy is enabled in
-   any build. Until its proofs pass, key sharing stays compiled out.
+5. **Key-pool policy**, before [D46](architecture.md#decision-records)'s
+   key pool is enabled in any build. Until its proofs pass, the pool
+   stays compiled out.
 6. **Device-name generator and checker**, small, any time before the
    first release ([D23](architecture.md#decision-records)).
 7. **Log redactor**, after the parsers.
@@ -4709,7 +4670,7 @@ island lands.
 |---|---|---|
 | Settings resolver | `kyubi-settings` | Random layer stacks against a naive reference resolver written from configuration.md's prose; the worked examples in configuration.md as fixed cases; "a room-scope change never alters an account-only setting" as an executable check |
 | Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers |
-| Key-share policy | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md's rules 1 to 9; integration tests that the executor exports only through `admit`, aborts when `still_holds` is false (a membership change, and an opt-in or link acknowledgement turned off between the decision and the import), rereads the settings for the recheck, and disables the pair when `post_check` fails |
+| Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, and that a pooled attempt makes no backup request under either `encryption.backup_download` value |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples |
 | Device names | `kyubi-matrix` | Every output over many index pairs is in the reviewed word lists; typed names built from a seeded MXID, host name and user name in mixed case are flagged |
 | Log redactor | `kyubi` (the binary's log setup) | A corpus of realistic log values with seeded identifiers and tokens; a recording sink showing that every value of every JSON Lines record (fields, span fields, message) passed through the redactor and every name came out unchanged; nothing seeded survives in any value; placeholders stay readable; no event or field name in the registry matches component 4's grammars |
@@ -4907,7 +4868,7 @@ kyubi's estimate, from the component sections:
 |---|---|---|---|
 | Workspace and layout tree | 1,400 to 2,100 | 4,800 to 9,500 | 9 to 14 |
 | Settings resolver | 650 to 1,050 | 2,500 to 4,800 | 5 to 7 |
-| Key-share policy | 250 to 400 | 800 to 1,800 | 2 to 3 |
+| Key-pool policy | 150 to 300 | 400 to 1,000 | 1 to 2 |
 | Identifier parsers | 500 to 800 | 1,500 to 3,000 | 3 to 5 |
 | Device names and checker | 100 to 200 | 300 to 700 | 1 to 2 |
 | Log redactor | 300 to 500 | 1,000 to 2,500 | 3 to 4 |
@@ -4942,8 +4903,9 @@ The questions this design depends on, all held in
 
 - For the user: [Q16](open-questions.md#for-the-user) (folding a room
   two accounts joined; RL-2), [Q19](open-questions.md#for-the-user)
-  (calls on proxy accounts; EG-6), [Q21](open-questions.md#for-the-user)
-  (the shape of a key-share opt-in; KS-4, KS-5, KS-14),
+  (calls on proxy accounts; EG-6),
+  [Q121](open-questions.md#for-the-user) (the key request a pooled
+  decryption can still queue; KS-17 to KS-28's "Not proved"),
   [Q31](open-questions.md#for-the-user) (the space order behind SR-6),
   [Q68](open-questions.md#for-the-user) (the `m.tz` write gate).
 - Answered by the user: [Q67](open-questions.md#for-the-user) (how far
@@ -4951,17 +4913,22 @@ The questions this design depends on, all held in
   recorded as R8 and D18
   ([Reach of verification](#reach-of-verification-d18)).
   [Q1](open-questions.md#for-the-user) (the reading of "sharing session
-  keys" the key-share policy implements), answered on 2026-11-29: yes,
-  as accounts-and-crypto.md designs it.
-  [Q3](open-questions.md#for-the-user) (installing the toolchain, the
-  Verus release and the MSVC build tools), answered on 2026-11-29:
-  installed, as
+  keys" the key-pool policy implements), answered on 2026-11-29: yes, as
+  accounts-and-crypto.md designs it.
+  [Q21](open-questions.md#for-the-user) (the shape of a key-share
+  opt-in), answered on 2026-12-02: no opt-in; the key pool of D46, which
+  superseded KS-0 to KS-16. [Q3](open-questions.md#for-the-user)
+  (installing the toolchain, the Verus release and the MSVC build
+  tools), answered on 2026-11-29: installed, as
   [dependencies.md](dependencies.md#installed-on-the-development-machine)
   records.
 - Settled by a test:
-  [Q9](open-questions.md#settled-by-a-test-or-prototype) and
-  [Q10](open-questions.md#settled-by-a-test-or-prototype) (imported keys
-  after a share),
+  [Q10](open-questions.md#settled-by-a-test-or-prototype) (pooled
+  results under strict trust; KS-22) and
+  [Q34](open-questions.md#settled-by-a-test-or-prototype) (re-decryption
+  across the pool; KS-27);
+  [Q9](open-questions.md#settled-by-a-test-or-prototype) no longer
+  arises under D46,
   [Q12](open-questions.md#settled-by-a-test-or-prototype) (device names
   under OAuth), [Q14](open-questions.md#settled-by-a-test-or-prototype)
   (onion homeservers; NP-1),
@@ -4976,10 +4943,10 @@ The questions this design depends on, all held in
   [Q77](open-questions.md#settled-by-a-test-or-prototype) and
   [Q78](open-questions.md#settled-by-a-test-or-prototype) (egress the
   core's decision cannot see).
-- Waiting on upstream: [Q15](open-questions.md#waiting-on-upstream) (an
-  in-memory key export and import API),
-  [Q61](open-questions.md#waiting-on-upstream) (forgetting imported
-  sessions; KS-6's retirement).
+- No longer needed under D46:
+  [Q15](open-questions.md#waiting-on-upstream) (an in-memory key export
+  and import API) and [Q61](open-questions.md#waiting-on-upstream)
+  (forgetting imported sessions).
 
 Two questions this document raised earlier are answered in
 [configuration.md](configuration.md): a condition block may set only
@@ -5024,7 +4991,6 @@ merge kind, with policy files holding plain values only (SR-2, SR-4).
 [spec-event-ids]: https://spec.matrix.org/v1.19/appendices/#event-ids
 [spec-matrix-uri]: https://spec.matrix.org/v1.19/appendices/#matrix-uri-scheme
 [spec-mxc]: https://spec.matrix.org/v1.19/client-server-api/#matrix-content-mxc-uris
-[spec-shareable]: https://spec.matrix.org/v1.19/client-server-api/#shareable-encryption-sessions
 [spec-devices]: https://spec.matrix.org/v1.19/client-server-api/#device-management
 [rfc1928]: https://www.rfc-editor.org/rfc/rfc1928
 [rfc1929]: https://www.rfc-editor.org/rfc/rfc1929

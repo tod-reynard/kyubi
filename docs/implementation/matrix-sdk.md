@@ -29,7 +29,8 @@ D12, ...) are the [decision records][dr]; Q-numbers are in
 by an accepted D-record, **proposed** is a recommendation not yet
 depended on, **open** has a Q-number, and a passing test is **tested**,
 never verified. Records cited here: D1, D4, D5, D6, D14, D15, D16, D18,
-D20, D23, D25 and D26 are accepted; D11, D12, D13 and D22 are proposed.
+D20, D23, D25, D26 and D46 are accepted; D11, D12, D13 and D22 are
+proposed, and D12's local copy is superseded by D46.
 
 ## Contents
 
@@ -90,7 +91,7 @@ is. As recorded there (checked 2026-11-28 and 2026-11-29):
 
 | Area | Authority |
 |---|---|
-| Building, restoring and removing a `Client`; sessions; account states; the navigator (D38); encryption per account; key sharing; timing linkage | [accounts-and-crypto.md](../accounts-and-crypto.md) |
+| Building, restoring and removing a `Client`; sessions; account states; the navigator (D38); encryption per account; the key pool and MSC4268 on invite; timing linkage | [accounts-and-crypto.md](../accounts-and-crypto.md) |
 | Network policies, the one HTTP client constructor, fail-closed rules, the `kyubi-tor` helper, login without leaving Tor, Matrix leak controls, the egress inventory and review, fingerprinting, clipboard | [privacy-and-security.md](../privacy-and-security.md) |
 | Feature modules, the gate and its tiers, event types and identifier tiers, the timeline filter, renderers, threads, spaces, the MSC roadmap | [features-and-mscs.md](../features-and-mscs.md) |
 | Setting keys, their scopes, merge kinds and safety orders | [configuration.md](../configuration.md#initial-registry-outline) |
@@ -106,7 +107,7 @@ Placement follows the [crate map](../architecture.md#crate-map)
 
 | Crate | Matrix code it holds |
 |---|---|
-| `kyubi-matrix` | Account actors, one `matrix_sdk::Client` each; `build_client`; sync, room list, timelines and send queue streamed as kyubi-owned rows; the key-share coordinator and execution; device naming; settings-sync account data; keyring access |
+| `kyubi-matrix` | Account actors, one `matrix_sdk::Client` each; `build_client`; sync, room list, timelines and send queue streamed as kyubi-owned rows; the key-pool coordinator; device naming; settings-sync account data; keyring access |
 | `kyubi-net` | `make_http_client(EgressPermit)`, the only place a `reqwest::Client` is built (architecture boundary 3, decided); `SDK_DEFAULT_USER_AGENT`; the Tor helper supervisor |
 | `kyubi-core` | Every decision over plain data, inside `verus!` ([D15][dr]); see [below](#decisions-that-live-in-kyubi-core) |
 | `kyubi-feature-api` | `FeatureModule`, `Gate`, the registries; its signatures name `AccountHandle`, `TimelineRow` and `matrix_sdk::Client` (in `ServiceCtx`) |
@@ -126,12 +127,14 @@ kyubi's names for things the skill describes generically:
 | `OpenTimeline`, `StartServices` | Actor commands carrying the composed filter, and module service futures | proposed; [Shape of a feature module](../features-and-mscs.md#shape-of-a-feature-module) |
 | `AccountHooks` (`on_ready`, `on_gate_changed`, `on_removed`) | A module's account hook, run on the main thread | proposed; [Account lifecycle hooks](../features-and-mscs.md#account-lifecycle-hooks) |
 | `kyubi-core::egress`, `EgressPermit` | Whether a request may leave and by which route | decided ([D16][dr]); [The egress decision](../privacy-and-security.md#the-egress-decision) |
-| `kyubi-core::key_share::decide`, `KeySharePermit::admit`, `SessionFact::from_sdk` | The key-share decision, the permit, and the export predicate's conversion | proposed; [The permit: a capability token](../accounts-and-crypto.md#the-permit-a-capability-token) |
+| `kyubi-core::key_pool::candidates`, `permit`, `show_pooled`, `needs_confirmation`, `download_plan` | Which accounts the pool asks, the `KeyPoolPermit`, strict trust for a pooled result, the confirmation on acting on one, and the backup download | proposed; [The local key pool](../accounts-and-crypto.md#the-local-key-pool), [verification.md, 3](../verification.md#3-key-pool-policy) |
 | `kyubi-core::account_state::after_unknown_token` | The account state after `SessionChange::UnknownToken` | proposed; [Token refresh and server-side sign-out](../accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
 | `SendPermit`, `ReceiptPermit` | Permits for a send and for a receipt or typing notice | proposed; [Never sending from the wrong account](../accounts-and-crypto.md#never-sending-from-the-wrong-account), [Types that make bugs uncompilable](../testing-and-automation.md#1-types-that-make-bugs-uncompilable) |
 | `resolve(gate, flag, &ServerFacts, ..)` | Gate evaluation in `kyubi-core` | proposed; [The gate](../features-and-mscs.md#the-gate) |
 | `kyubi_core::timeline::admits(&EventFacts, &claims)` | Terms 2 and 3 of the composed filter; the path is illustrative | proposed; [Timeline filter composition](../features-and-mscs.md#timeline-filter-composition) |
-| `kyubi-matrix/src/key_share.rs` | The only sanctioned call site of `export_room_keys` and `import_room_keys` | proposed |
+| `kyubi-matrix/src/key_pool.rs` | The pool coordinator; the only sanctioned call site of `Room::decrypt_event` | proposed |
+| `kyubi-matrix/src/key_export.rs` | The only sanctioned call site of `export_room_keys` and `import_room_keys`: the user's own file export and import of one account | proposed |
+| `kyubi_matrix::room::invite_without_history` | The raw `/invite` request after a failed MSC4268 share, when the user chooses it ([Q70][qu], answered) | proposed; [When the history share fails](../accounts-and-crypto.md#when-the-history-share-fails-q70) |
 
 The conversion from `TimelineItem` to `TimelineRow` has no name in the
 design yet. Any name used in code or prose until the design names it
@@ -152,9 +155,8 @@ From [On-disk layout](../architecture.md#on-disk-layout) and
   `<data>/accounts/<acct-id>/session.enc` when it exceeds Windows
   Credential Manager's limit ([Q37][qt]). The keyring entry holds the
   payload with a kind tag.
-- Key share: the encrypted ledger in
-  `<data>/accounts/<acct-id>/keyshare/`, and the export file in the
-  target account's owner-only `keyshare/tmp/` while a share runs.
+- Key pool: nothing on disk. Pooled plaintext lives only in the
+  requesting account's actor ([D46][dr]).
 - `acct-id` is `acct-` plus a random UUID. Every tracing span of an
   actor carries the `acct-id` and never the MXID ([D22][dr], proposed).
   No MXID, room ID or server name appears in a file, directory, keyring,
@@ -172,7 +174,7 @@ function. For Matrix code, the decisions are:
 
 | Decision | Core answer | Where designed |
 |---|---|---|
-| Whether a session may move between local accounts | `KeySharePermit`, or a refusal with reasons | [The key-share policy](../accounts-and-crypto.md#the-key-share-policy) |
+| Which local accounts may decrypt for another, whether a pooled result is shown, whether acting on it needs confirmation, the backup download | candidates and a `KeyPoolPermit`; a bool; a bool; a `DownloadPlan` | [The local key pool](../accounts-and-crypto.md#the-local-key-pool) |
 | The send-as check, including confirm-before-send | `SendPermit` bound to (account, room) | [Never sending from the wrong account](../accounts-and-crypto.md#never-sending-from-the-wrong-account) |
 | Which account may send a receipt or typing notice (focus) | `ReceiptPermit`, one `acct-id` or none | [No side effects across accounts](../accounts-and-crypto.md#no-side-effects-across-accounts) |
 | Gate evaluation, and which identifier the resolved tier sends | a resolution and a type string | [The gate](../features-and-mscs.md#the-gate), [How the tier selects identifiers](../features-and-mscs.md#how-the-tier-selects-identifiers) |
@@ -214,10 +216,10 @@ and
 | Store | `SqliteStoreConfig::with_low_memory_config(..).key(Some(..))` with the random 32-byte key; never `passphrase` | [D14][dr]; `accounts.store_profile` (`low-memory` default, or `default`), cost unmeasured ([Q33][qt]) |
 | `http_client` | the `kyubi-net` client for the account's network policy and egress stage | boundary 3, [D16][dr], [D20][dr], [D23][dr] |
 | `handle_refresh_tokens` | on | |
-| `with_encryption_settings` | `auto_enable_cross_signing: true`, `auto_enable_backups: true`, `AfterDecryptionFailure` | [Settings fixed when the Client is built](../accounts-and-crypto.md#settings-fixed-when-the-client-is-built) |
+| `with_encryption_settings` | `auto_enable_cross_signing: true`, `auto_enable_backups: true`, `backup_download_strategy: OneShot` (the earlier design's `AfterDecryptionFailure` is replaced); `encryption.backup_download = once-and-per-message` adds kyubi's own per-row `download_room_key` (proposed) | `encryption.backup_download` (`once` default, account); [D46][dr]; [Backups and their download](../accounts-and-crypto.md#backups-and-their-download), [Q122][qt] |
 | `with_room_key_recipient_strategy` | from `encryption.send_to`: `verified-devices`, **`cross-signed-devices`**, `all-devices` map to `OnlyTrustedDevices`, `IdentityBasedStrategy`, `AllDevices` | `tighten-only`; [Excluding insecure devices (MSC4153)](../accounts-and-crypto.md#excluding-insecure-devices-msc4153) |
 | `with_decryption_settings` | from `encryption.receive_from`: `cross-signed`, **`cross-signed-or-legacy`**, `any-device` map to `CrossSigned`, `CrossSignedOrLegacy`, `Untrusted` | `tighten-only`; same section |
-| `with_enable_share_history_on_invite` | `true` | [D12][dr] (proposed) |
+| `with_enable_share_history_on_invite` | `true` | [D12][dr] (proposed), kept by [D46][dr] |
 | `with_event_cache` | on (SDK default, kept) | |
 | `with_threading_support` | `Enabled { with_subscriptions }` when `features.threads` is on at account start, with `with_subscriptions` from `threads.subscriptions`; otherwise `Disabled` | [Threads](../features-and-mscs.md#threads) |
 | `media_fetcher` | proposed: kyubi's own, authenticated endpoints only, caches keyed per account; design open | [Q73][qt] |
@@ -393,8 +395,10 @@ make kyubi stand out among SDK clients; privacy wins there
 ## Encryption and key sharing
 
 [Encryption per account](../accounts-and-crypto.md#encryption-per-account)
-decides. Each account is its own cryptographic identity; only Megolm
-room keys move between accounts, and only locally.
+decides. Each account is its own cryptographic identity, and no key is
+copied between accounts. Another account of the same profile may decrypt
+for it locally (the key pool, [D46][dr]); MSC4268 on invite is the one
+route by which keys reach another account.
 
 - **Settings** are in [Building a Client](#building-a-client).
   `encryption.send_to` and `encryption.receive_from` are `tighten-only`
@@ -412,34 +416,41 @@ room keys move between accounts, and only locally.
 - **Shields** ([Shields](../accounts-and-crypto.md#shields), proposed).
   `get_shield(strict)` takes `strict` from `encryption.strict_shields`
   (account, `false`, `tighten-only`); the actor stores the shield state
-  in the `TimelineRow`. kyubi's key-share provenance badge sits beside
-  the SDK shield and never replaces or downgrades it.
+  in the `TimelineRow`. kyubi's shared-key badge sits beside the shield
+  and never replaces or downgrades it. A pooled row's shield is computed
+  from the decrypting account's `EncryptionInfo` with
+  `VerificationState::to_shield_state_strict` or `_lax`.
 - **MSC4268 on invite**
   ([Route 1](../accounts-and-crypto.md#route-1-msc4268-history-sharing-on-invite),
-  [D12][dr]). A failed share aborts the invite; the actor reports it as
-  an invite failure with its cause. What the UI then offers is
-  [Q70][qu]. Route 1's requests are inventory rows 31 to 36.
-- **Route 2, local export and import**
-  ([Executing a share](../accounts-and-crypto.md#executing-a-share),
-  [D12][dr], proposed). The key-share coordinator in `kyubi-matrix`
-  gathers each actor's facts, asks `kyubi-core::key_share::decide`, and
-  gets a `KeySharePermit` or a refusal with reasons; nothing in
-  `kyubi-matrix` decides whether a session may move. The export
-  predicate is `|s| permit.admit(&SessionFact::from_sdk(s))` and is the
-  only filter. The file goes in the target's `keyshare/tmp/` under a
-  random name, with a passphrase held only in memory, and is deleted
-  after import. The file is the only public route in 0.20 ([Q15][qw]).
-  Imported sessions are uploaded to the target's backup ([Q9][qt],
-  [Key backup of shared keys](../accounts-and-crypto.md#key-backup-of-shared-keys-q9),
-  inventory row 39); whether they decrypt under `CrossSignedOrLegacy` is
-  [Q10][qt]; re-decryption is [Q34][qt]; they cannot be deleted
-  afterwards ([Q61][qw]).
+  [D12][dr], kept by [D46][dr]). A failed share aborts the invite; the
+  actor reports it as an invite failure with its cause, and the UI
+  offers retry or an invite without history, which is the raw `/invite`
+  request through `Client::send` followed by `mark_members_missing`
+  ([Q70][qu], answered 2026-12-02). Route 1's requests are inventory
+  rows 31 to 36.
+- **Route 2, the local key pool**
+  ([The local key pool](../accounts-and-crypto.md#the-local-key-pool),
+  [D46][dr]). The pool coordinator in `kyubi-matrix` asks
+  `kyubi-core::key_pool::candidates` which accounts of the requesting
+  account's profile to ask, in order, and nothing in `kyubi-matrix`
+  decides that. For each candidate, that account's actor runs
+  `client.get_room(room_id)`, then
+  `room.get_encryption_info(session_id, sender)`, and only when that
+  returns `Some` calls `room.decrypt_event(&raw, None)` under a
+  `KeyPoolPermit`. The pre-check keeps a missing session from queuing an
+  `m.room_key_request` (`automatic-room-key-forwarding`, a default
+  feature); the later-index case is [Q121][qu]. `decrypt_event` applies
+  the decrypting client's own trust requirement, so the core's
+  `show_pooled` applies the requesting account's ([Q10][qt]). The
+  coordinator watches every account's `room_keys_received_stream` to ask
+  again ([Q34][qt]). The plaintext stays in memory; no key moves, so
+  [Q9][qt], [Q15][qw] and [Q61][qw] no longer arise.
 - **Never over Matrix.** Keys never move between own accounts by
   to-device messages, key requests or `m.forwarded_room_key`
-  ([D12][dr]).
-- **Tor accounts.** Share keys for a Tor account only when the key-share
-  policy permits it for that pair; the defaults are in
-  [Tor accounts](../accounts-and-crypto.md#tor-accounts).
+  ([D46][dr]).
+- **Tor accounts.** The pool sends nothing, so it applies whatever the
+  network policy; accounts the user wants unlinked even locally belong
+  in different profiles, which never pool ([D37][dr]).
 
 ## Custom events and feature modules
 
@@ -643,7 +654,7 @@ One transport test from the old skill is not in layer 11 or 12
 second request with no `Authorization` header, and for a Tor client that
 request goes through the fake SOCKS server.
 
-The `kyubi-core` decisions (egress, key share, send-as, gate, account
+The `kyubi-core` decisions (egress, key pool, send-as, gate, account
 state) are covered by their proofs
 ([verification.md](../verification.md)); the shell tests above check
 only that each answer is carried out.
@@ -698,33 +709,31 @@ designed beyond [D11][dr] and the focus rules.
 4. Drive the actor through its commands and assert on its streams of
    `TimelineRow` diffs and status values.
 
-### 4. A Route 2 key share from A to B
+### 4. A pooled decryption for B by A
 
 The sequence is
-[Executing a share](../accounts-and-crypto.md#executing-a-share)
+[Which accounts are asked](../accounts-and-crypto.md#which-accounts-are-asked)
 (proposed); no actor touches another account's `Client`.
 
-1. The key-share coordinator in `kyubi-matrix` gathers facts from A
-   (membership, history visibility) and from B (membership, withheld
-   codes, backup), and calls `kyubi_core::key_share::decide` on the
-   pair's facts. The answer is a `KeySharePermit` or a refusal with
-   reasons.
-2. The coordinator has A export with the predicate
-   `|s| permit.admit(&SessionFact::from_sdk(s))` to a file with a random
-   name in `<data>/accounts/<B>/keyshare/tmp/`, under a passphrase of 32
-   random bytes held in `Zeroizing` memory. A returns the permit, now
-   holding the admitted sessions, and the file. A downloads nothing from
-   its backup for the share.
-3. The coordinator has B import with the permit and the file: B rechecks
-   memberships and the opt-in, calls `import_room_keys`, and runs the
-   post-import check, returning `RoomKeyImportResult`.
-4. The coordinator deletes the file, zeroizes the passphrase and writes
-   B's encrypted ledger (`keyshare/ledger`: room ID, session ID, source
-   `acct-id`, time), which drives the provenance badge. At startup kyubi
-   deletes leftover files in `keyshare/tmp/`.
+1. B's actor converts an undecryptable timeline item to a waiting row
+   and tells the pool coordinator in `kyubi-matrix` the room, session ID
+   and sender, with the raw event from
+   `EventTimelineItem::original_json()`.
+2. The coordinator builds the profile's facts and asks
+   `kyubi_core::key_pool::candidates`; for each candidate in turn it
+   asks `permit` for a `KeyPoolPermit` and sends it, with the raw event,
+   to that account's actor.
+3. A's actor runs `get_room`, `get_encryption_info` and, only when A
+   holds the session, `decrypt_event` on its own client, and returns the
+   decrypted event with its `EncryptionInfo`. It downloads nothing from
+   its backup ([KS-25](../verification.md#3-key-pool-policy)).
+4. The coordinator asks `show_pooled` with both accounts' resolved
+   `encryption.receive_from` and the reported verification state, and
+   hands B's actor the plaintext, which B's actor holds in memory and
+   shows under the shared-key badge.
 
-The export and import calls live in `kyubi-matrix/src/key_share.rs`, the
-sanctioned site for their clippy entry
+`Room::decrypt_event` is called only in `kyubi-matrix/src/key_pool.rs`,
+the proposed sanctioned site for its clippy entry
 ([The one HTTP client constructor](../privacy-and-security.md#the-one-http-client-constructor)).
 
 ## Gotchas specific to kyubi
@@ -787,8 +796,8 @@ On top of the skill's checklist:
 - [ ] Every decision in the
       [core table](#decisions-that-live-in-kyubi-core) is a `kyubi-core`
       call; no decision sits inside an `async fn`.
-- [ ] Every send, receipt, typing notice, key share and request carries
-      its permit by value.
+- [ ] Every send, receipt, typing notice, pooled decryption and request
+      carries its permit by value.
 - [ ] Setting keys are read through the resolver for the right context,
       with the names in
       [configuration.md](../configuration.md#initial-registry-outline).
@@ -808,10 +817,10 @@ Each question that bears on Matrix code, and where above it applies:
 | Q | Topic | Section |
 |---|---|---|
 | [Q7][qt] | servers without MSC4186; `/v3/sync` fallback | [Building a Client](#building-a-client) |
-| [Q9][qt], [Q10][qt], [Q34][qt] | imported keys: backup upload, strict trust, re-decryption | [Encryption and key sharing](#encryption-and-key-sharing) |
+| [Q10][qt], [Q34][qt], [Q122][qt] | pooled results under strict trust; re-decryption across the pool; the one-time backup download ([Q9][qt] no longer arises, D46) | [Encryption and key sharing](#encryption-and-key-sharing) |
 | [Q12][qt] | clearing an OAuth-derived device name | [Onboarding](#onboarding-login-and-sessions) |
 | [Q14][qt] | onion homeservers end to end (partly answered 2026-12-02: `.well-known` discovery open) | [Transport and Tor](#transport-and-tor) |
-| [Q15][qw], [Q61][qw] | in-memory key export; deleting imported sessions | [Encryption and key sharing](#encryption-and-key-sharing) |
+| [Q15][qw], [Q61][qw] | in-memory key export; deleting imported sessions (no longer needed under D46) | [Encryption and key sharing](#encryption-and-key-sharing) |
 | [Q18][qu] | namespace for kyubi's own identifiers (answered: none until a domain, D39) | [Custom events](#custom-events-and-feature-modules), [Onboarding](#onboarding-login-and-sessions) |
 | [Q33][qt] | memory per account, low-memory store config | [Building a Client](#building-a-client) |
 | [Q37][qt] | sessions and the keyring size limit | [Paths and identifiers](#paths-and-identifiers) |
@@ -819,7 +828,8 @@ Each question that bears on Matrix code, and where above it applies:
 | [Q47][qt], [Q48][qt] | reopening a timeline; raw JSON of encrypted items | [Timelines](#timelines-threads-and-spaces) |
 | [Q49][qt], [Q63][qw], [Q65][qw] | reactions on `Other` items; stable polls; MatrixRTC types | [Custom events](#custom-events-and-feature-modules) |
 | [Q64][qw] | device authorization grant | [Onboarding](#onboarding-login-and-sessions) |
-| [Q70][qu] | UI after a failed history share | [Encryption and key sharing](#encryption-and-key-sharing) |
+| [Q70][qu] | UI after a failed history share (answered 2026-12-02: retry or invite without history) | [Encryption and key sharing](#encryption-and-key-sharing) |
+| [Q121][qu] | the key request a pooled decryption can still queue | [Encryption and key sharing](#encryption-and-key-sharing) |
 | [Q71][qt], [Q72][qt] | offline restore; offline mode versus staggered restarts | [Onboarding](#onboarding-login-and-sessions), [Sync](#sync-room-list-and-send-queue) |
 | [Q73][qt] | authenticated-only media fetcher | [Building a Client](#building-a-client) |
 | [Q74][qt], [Q99][qt] | loopback homeservers in tests; encryption mocks and `build_client` | [Tests](#tests) |

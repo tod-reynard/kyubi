@@ -207,11 +207,15 @@ code that enforces them exists. Each one links to its record.
   fans out to several accounts at the same moment. A deliberate
   multi-account action takes per-account jitter from the core's
   schedule.
-- **Room keys move between own accounts only locally**
-  ([D12](docs/architecture.md#decision-records), proposed). Never over
-  Matrix: no to-device messages, key requests or `m.forwarded_room_key`
-  between local accounts. The only route is the local export and import
-  under the core's key-share permit.
+- **Room keys never move between own accounts**
+  ([D46](docs/architecture.md#decision-records)). Another account's keys
+  are used only to decrypt locally, through that account's own client,
+  within one profile (the key pool, under the core's `KeyPoolPermit`).
+  Never export a key to, import one into, or send one to another local
+  account, and never send anything between them over Matrix: no
+  to-device messages, key requests or `m.forwarded_room_key`. MSC4268
+  history sharing on invite is the one exception. Replying to, quoting
+  or reacting to a pooled message asks the user first.
 - **The workspace is core data**
   ([D8, D17](docs/architecture.md#decision-records)). Regions, layout
   trees, panel membership, dock state and links live in `kyubi-core`. A

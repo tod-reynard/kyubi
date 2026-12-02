@@ -85,6 +85,14 @@ document in brackets at the end of an entry is the one that raised it.
   the room's `m.space.parent` and the space's `m.space.child` agree, or
   only after the user confirms the binding locally, since a space admin
   can attach any room? [verification.md, accounts-and-crypto.md]
+  *Answered by the user, 2026-12-02:* neither a directional nor a
+  symmetric opt-in. Keys are never copied: the signed-in accounts of a
+  profile pool their keys locally, two-way, with no per-pair or per-room
+  opt-in, on by default and turned off by `key_pool.enabled`. The Tor
+  acknowledgement and the space-binding rule are moot, because pooled
+  decryption sends nothing. The one remaining link, replying to, quoting
+  or reacting to a pooled message, asks for confirmation each time.
+  Recorded as D46, superseding D12's local copy.
 - **Q22. Identifiers at rest in plain text.** `accounts.json` names
   homeservers, account settings files key room and space tables by ID
   (pre-v12 room IDs contain server names), and `session/windows.json`
@@ -191,7 +199,14 @@ document in brackets at the end of an entry is the one that raised it.
   also an invite without history? From source (2026-11-29, untested):
   the history share runs before the invite is sent, and the
   share-on-invite switch is fixed when the client is built. [matrix-sdk
-  skill]
+  skill] *Answered by the user, 2026-12-02:* kyubi shows the failure
+  with two actions, retry, or send the invite without sharing history
+  (the invitee may then be unable to read earlier encrypted messages),
+  and does nothing without the user's choice. Recorded in D46. With
+  matrix-sdk 0.20 an invite without history is the raw `/invite` request
+  sent with `Client::send`, followed by `mark_members_missing`, as
+  [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70)
+  records from source.
 - **Q81.** *Answered by the user, 2026-11-29:* a conduwuit-family
   server, tuwunel or continuwuity. Both publish Linux-only binaries, so
   on Windows the harness runs one in a dedicated WSL2 distribution (not
@@ -312,6 +327,24 @@ document in brackets at the end of an entry is the one that raised it.
   actions (TM-6)? And which accounts count for `helper_needed` (RS-9):
   only running `tor` accounts, or paused and disabled ones too?
   [privacy-and-security.md, verification.md]
+- **Q121. The key request a pooled decryption can still queue.** D46
+  says pooled decryption sends nothing. matrix-sdk's default feature
+  `automatic-room-key-forwarding`, which kyubi's build leaves on, makes
+  a decryption that fails with `MissingRoomKey` or `UnknownMessageIndex`
+  queue an `m.room_key_request` from the decrypting account to its own
+  devices, when it has a verified own device and has not asked for that
+  session before (matrix-sdk-crypto 0.20.0 `machine/mod.rs` L2513–2525,
+  `gossiping/machine.rs` L797–810, read 2026-12-02). The request leaves
+  on that account's next sync, as the user reads as another account,
+  with the room and session ID in clear. Kyubi calls `decrypt_event` on
+  a candidate only after `Room::get_encryption_info` shows it holds the
+  session, which closes `MissingRoomKey`; `UnknownMessageIndex` (the
+  candidate holds the session only from a later index) stays open,
+  because no public call reports the first known index. Build matrix-sdk
+  without `automatic-room-key-forwarding`, which also stops every
+  account sending and answering own-device key requests; accept the
+  request and give it an inventory row; or something else?
+  [accounts-and-crypto.md]
 
 ## Settled by a test or prototype
 
@@ -368,10 +401,21 @@ document in brackets at the end of an entry is the one that raised it.
   homeserver learns session IDs that A's homeserver also holds. Still
   open: confirm against a server, and find a way to suppress backup of
   imported sessions. [accounts-and-crypto.md]
+  *Does not arise under D46, 2026-12-02:* no keys are imported between
+  accounts, so no account's backup holds another's sessions.
 - **Q10. Imported keys under strict trust.** With
   `TrustRequirement::CrossSignedOrLegacy`, do file-imported sessions
   still decrypt after sender-data recalculation? An integration test
-  settles it.
+  settles it. *Restated under D46, 2026-12-02:* no session is imported,
+  so the question as asked does not arise. What remains is how pooled
+  results meet the requesting account's `encryption.receive_from`:
+  `Room::decrypt_event` applies the decrypting account's requirement, so
+  kyubi applies the requesting account's in the core (KS-22,
+  [accounts-and-crypto.md](accounts-and-crypto.md#strict-trust-for-pooled-results-q10)).
+  Still open: confirm against a server that a `cross-signed` account
+  hides a pooled result from a legacy or unsigned sender that an
+  `any-device` account decrypts, and shows one from a cross-signed
+  sender. M5's pool scenario tests it. [accounts-and-crypto.md]
 - **Q11. Screen readers and the virtualized timeline.** How do NVDA,
   Orca and VoiceOver handle GPUI AccessKit lists whose off-screen rows
   are not in the tree? Test with each.
@@ -452,6 +496,12 @@ document in brackets at the end of an entry is the one that raised it.
   into account B, does the event cache's redecryptor re-decrypt
   undecryptable events in B's open timelines without a reload, and are
   older events decrypted on back-pagination? [accounts-and-crypto.md]
+  *Restated under D46, 2026-12-02:* nothing is imported. The question is
+  now re-decryption across the pool: when account A receives new keys
+  (`room_keys_received_stream`), are B's undecryptable rows in that room
+  and session asked again and shown without a reload, and are rows
+  loaded later by back-pagination asked too? M5's pool scenario tests it
+  (KS-27).
 - **Q35. arti guard sharing.** Do `isolated_client()` handles share one
   guard set, as the design assumes? Confirm in the `tor-circmgr` and
   `tor-guardmgr` source. [privacy-and-security.md] *Answered from
@@ -1031,6 +1081,15 @@ document in brackets at the end of an entry is the one that raised it.
   log outline reach a release build's in-memory ring buffer without a
   listening socket, which fail-closed rule 5 forbids outside the
   dev-only automation feature (D22, D25)? [privacy-and-security.md]
+- **Q122. The one-time backup download.** Under D46 each account
+  downloads its whole key backup once after recovery
+  (`BackupDownloadStrategy::OneShot`). matrix-sdk 0.20.0's own comment
+  says that download is unpaginated and "doesn't work for any sizeable
+  account", and a failure is only logged, not retried (`backups/mod.rs`
+  L874–892). How long does it take, and does it complete, for a backup
+  of realistic size against tuwunel; and how does kyubi notice a failed
+  download through the public API, to retry it room by room with
+  `download_room_keys_for_room`? [accounts-and-crypto.md]
 
 ## Waiting on upstream
 
@@ -1044,9 +1103,13 @@ document in brackets at the end of an entry is the one that raised it.
   `Client`; the `OlmMachine` is `pub(crate)`. An upstream API for
   store-to-store export, or a public "share history now" for MSC4268,
   would remove the temporary file from key sharing.
+  *No longer needed under D46, 2026-12-02:* keys are not copied between
+  accounts.
 - **Q61. Forgetting imported sessions.** matrix-sdk 0.20 has no public
   API to delete an inbound group session, so turning a key share off
   cannot revoke keys already copied. [accounts-and-crypto.md]
+  *Does not arise under D46, 2026-12-02:* no account holds another's
+  keys.
 - **Q62. High-contrast detection.** Neither `gpui-pre` 0.3.14 nor
   gpui-component 0.11 reads the OS high-contrast setting. Read it in
   kyubi per platform, get it added upstream, or keep high contrast as a

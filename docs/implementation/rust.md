@@ -40,9 +40,10 @@ file; where they disagree, fix whichever is wrong in the same commit
 by an accepted D-record, **proposed** is a recommendation, **open** has
 a Q-number, and *verified* means proved by Verus and nothing else. Of
 the records this file cites, D2, D11, D12, D13 and D22 are still
-proposed; D3, D7 and D19 are superseded by D21, D23 and D25. Versions
-were checked on 2026-11-28 unless a date says otherwise, and
-[dependencies.md](../dependencies.md) wins on any version.
+proposed; D3, D7 and D19 are superseded by D21, D23 and D25, and D12's
+local copy by D46. Versions were checked on 2026-11-28 unless a date
+says otherwise, and [dependencies.md](../dependencies.md) wins on any
+version.
 
 ## Contents
 
@@ -98,9 +99,9 @@ skill's gotchas cover Rust in general.
 1. **Placement comes before the function.** Before writing a function in
    a shell crate, apply
    [the placement test](../verification.md#the-placement-test). Focus
-   targets, layout edits, resolved settings, gates, key-share
-   permissions, the account a receipt may go from, sort orders, startup
-   delays and notification decisions are all `kyubi-core` work
+   targets, layout edits, resolved settings, gates, which accounts the
+   key pool may ask, the account a receipt may go from, sort orders,
+   startup delays and notification decisions are all `kyubi-core` work
    ([D15](../architecture.md#decision-records)); the exception classes
    are only those in
    [verification.md](../verification.md#exception-classes).
@@ -128,8 +129,9 @@ skill's gotchas cover Rust in general.
    `kyubi-net` sets `SDK_DEFAULT_USER_AGENT` itself
    ([D23](../architecture.md#decision-records)). Nothing that leaves the
    machine says `kyubi`; local file, keyring and log names may.
-7. **The key-share token is `KeySharePermit`.** Older text said
-   `ShareGrant`; no design document uses that name
+7. **The key-pool token is `KeyPoolPermit`.** Older text said
+   `KeySharePermit` and, before that, `ShareGrant`, for D12's copy,
+   which D46 superseded
    ([verification.md](../verification.md#how-the-shell-uses-the-core)).
 8. **Core formatting lives in `kyubi-core::fmt`.** The orphan rule stops
    a shell crate implementing `Display` for a core type, so `kyubi-core`
@@ -256,7 +258,7 @@ holds and depends on. Which skill references an agent loads for each:
 |---|---|---|
 | `kyubi-core`, `kyubi-socks` | Every decision over plain data, inside `verus!`; `vstd` only | the verus skill and [verus.md](verus.md); the rust skill's `errors-and-api.md` for the shell side of core values |
 | `kyubi-net` | `make_http_client(EgressPermit)`, the Tor helper supervisor, bootstrap status | `async.md`, `security.md`, `logging.md`; the matrix-sdk skill and [matrix-sdk.md](matrix-sdk.md) for transport |
-| `kyubi-matrix` | Account actors, `build_client`, key-share execution, keyring access | `async.md`, `security.md`, `logging.md`, the matrix-sdk skill and [matrix-sdk.md](matrix-sdk.md) |
+| `kyubi-matrix` | Account actors, `build_client`, the key-pool coordinator, keyring access | `async.md`, `security.md`, `logging.md`, the matrix-sdk skill and [matrix-sdk.md](matrix-sdk.md) |
 | `kyubi-ui`, feature-module views | GPUI views, the workspace, keymap, themes | the gpui skill and [gpui.md](gpui.md); `async.md` for anything crossing to tokio |
 | `kyubi-settings`, `kyubi-settings-macros` | The `Setting` registry, schemas, lossless editing, file watching; `#[derive(Setting)]` | `errors-and-api.md`, `testing.md`; [configuration.md](../configuration.md) |
 | `kyubi-feature-api`, `kyubi-feature-*` | `FeatureModule`, `Gate`, registries; one feature or MSC each | [Types, traits and feature modules](#types-traits-and-feature-modules); [features-and-mscs.md](../features-and-mscs.md) |
@@ -304,11 +306,12 @@ The decisions are in
   entry types on the tokio side, so the GPUI side never calls
   matrix-sdk. Latest-value status (sync state, Tor bootstrap) goes out
   over `watch`.
-- **Two accounts share only the runtime.** The key-share executor reads
-  both stores only under a `KeySharePermit` from the verified policy
-  ([D12](../architecture.md#decision-records),
-  [accounts-and-crypto.md](../accounts-and-crypto.md#the-permit-a-capability-token)),
-  and opens a span per side ([Logging](#logging)).
+- **Two accounts share only the runtime.** The key-pool coordinator
+  never touches another account's `Client`: it asks that account's actor
+  to decrypt, under a `KeyPoolPermit` from the verified policy, and no
+  key moves between stores ([D46](../architecture.md#decision-records),
+  [accounts-and-crypto.md](../accounts-and-crypto.md#which-accounts-are-asked)).
+  It opens a span per side ([Logging](#logging)).
 - **Actors are sans-IO** ([D18](../architecture.md#decision-records)).
   The loop converts inputs, calls `kyubi-core` or a step function, and
   carries out the answer; a retry delay, a sort order or a "should this
@@ -603,9 +606,10 @@ disallowed-methods = [
   { path = "matrix_sdk::Client::builder", reason = "use kyubi_matrix::account::build_client, which always calls .http_client(..)" },
   { path = "matrix_sdk::ClientBuilder::proxy", reason = "ignored once http_client is set; proxying lives in kyubi-net" },
   { path = "matrix_sdk::ClientBuilder::user_agent", reason = "ignored once http_client is set; the UA, matrix-sdk's own default, is set in kyubi-net (D23)" },
-  # Enabled in kyubi: key sharing only under the verified policy's permit (D12).
-  { path = "matrix_sdk::encryption::Encryption::export_room_keys", reason = "only kyubi-matrix's key_share module, holding a permit or the user's confirmation" },
-  { path = "matrix_sdk::encryption::Encryption::import_room_keys", reason = "only kyubi-matrix's key_share module, holding a permit or the user's confirmation" },
+  # Room keys never move between accounts (D46); export and import are the user's own, one account at a time.
+  { path = "matrix_sdk::encryption::Encryption::export_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own export of one account" },
+  { path = "matrix_sdk::encryption::Encryption::import_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own import into one account" },
+  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module, holding a KeyPoolPermit (D46)" },
   # Socket and DNS entries: reasons cite D6. GPUI's open_url and open_with_system:
   { path = "gpui::App::open_url", reason = "the browser hop leaves Tor; only the link opener, which asks the core for the account's network policy" },
   { path = "tokio::runtime::Handle::block_on", reason = "panics inside a runtime and freezes the UI; use gpui_tokio" },
@@ -636,10 +640,16 @@ Each sanctioned function carries
   bind are sanctioned in
   [testing-and-automation.md](../testing-and-automation.md)
   ([privacy-and-security.md](../privacy-and-security.md#the-one-http-client-constructor)).
-- **Room-key export and import**: only `kyubi-matrix/src/key_share.rs`,
-  whose four call sites are the permit-driven export and import and the
-  user's own file export and import
-  ([accounts-and-crypto.md](../accounts-and-crypto.md#the-permit-a-capability-token)).
+- **Room-key export and import**: only `kyubi-matrix/src/key_export.rs`
+  (proposed), whose two call sites are the user's own file export and
+  import of one account. No code moves keys between accounts
+  ([D46](../architecture.md#decision-records)). The checked-in
+  `clippy.toml` still gives D12's reason, naming a `key_share` module,
+  until its TODO.md item changes it.
+- **Pooled decryption**: `Room::decrypt_event` only in
+  `kyubi-matrix/src/key_pool.rs` (proposed), under a `KeyPoolPermit`
+  ([accounts-and-crypto.md](../accounts-and-crypto.md#which-accounts-are-asked)).
+  The entry is not in `clippy.toml` yet.
 - **The OS time zone** (proposed): only `kyubi-ui`'s display formatter.
   `impl TryFrom<SystemTime> for jiff::ZonedDateTime` reads it through a
   trait impl the list cannot catch, so review does.
@@ -1006,8 +1016,9 @@ design and the file together. Two facts for writing it the first time:
   choices start at [rust-libraries.md](../research/rust-libraries.md);
   the rest are under [Sources](#sources).
 - No search makes `OlmMachine` callable: it is `pub(crate)` on `Client`
-  in matrix-sdk 0.20 ([Q15](../open-questions.md#waiting-on-upstream)).
-  The crates.io `gpui` 0.2.2 is not what kyubi builds on
+  in matrix-sdk 0.20. The key pool needs only public `Room` calls
+  ([D46](../architecture.md#decision-records)). The crates.io `gpui`
+  0.2.2 is not what kyubi builds on
   ([D2](../architecture.md#decision-records)), so its docs mislead.
 - Settings files are edited through `toml_edit` and `jsonc-parser`'s
   CST, never by re-serializing
@@ -1040,7 +1051,7 @@ implementer needs:
   it; a record without `acct` lands in the application file. Spans do
   not follow `tokio::spawn` or futures sent across `gpui_tokio`, so pass
   them with `.in_current_span()`. Code acting for two accounts (the
-  key-share executor) opens a span per side.
+  key-pool coordinator) opens a span per side.
 
 | A field may hold | A field never holds |
 |---|---|
@@ -1052,8 +1063,8 @@ implementer needs:
 - **Levels**, with kyubi examples: `error` for a failure the user sees
   (an actor exited, a store failed to open, the bridge refused every
   request); `warn` for degraded operation or a security refusal (a
-  setting ignored above its max scope, a key share refused by policy, a
-  disallowed scope); `info` for lifecycle (account started, Tor
+  setting ignored above its max scope, a pooled result hidden by trust,
+  a disallowed scope); `info` for lifecycle (account started, Tor
   bootstrap at 100%); `trace` for loop internals (each `VectorDiff`
   batch's size).
 - **Default filter** (**proposed**): `info` for kyubi's crates; `warn`

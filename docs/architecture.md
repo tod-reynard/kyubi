@@ -66,7 +66,7 @@ flowchart TB
         ui["kyubi-ui<br/>GPUI views, workspace, keymap, themes"]
         features["feature modules<br/>threads, spaces, polls, ..."]
         settings["kyubi-settings<br/>files, schema, edits, watch"]
-        core["kyubi-core (Verus)<br/>layout, resolver, gates, key-share policy,<br/>identifiers, device names, redaction spans"]
+        core["kyubi-core (Verus)<br/>layout, resolver, gates, key-pool policy,<br/>identifiers, device names, redaction spans"]
         matrix["kyubi-matrix<br/>one actor per account<br/>matrix-sdk Clients"]
         net["kyubi-net<br/>the one HTTP client constructor"]
         ui --> features
@@ -124,12 +124,12 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths) |
-| `kyubi-matrix` | lib | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; key-share execution; device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
+| `kyubi-matrix` | lib | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
 | `kyubi-net` | lib | `make_http_client(EgressPermit)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `reqwest` with `socks`, tokio |
 | `kyubi-settings` | lib | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify` |
 | `kyubi-media` | lib | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
-| `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-share policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
+| `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
 | `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` on Linux, and starting a child process with an explicit inherited-handle list | `windows` (Windows), `libc` (Unix) |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit the pinned `gpui-pre` names | `gpui`, `gpui_util` (`gpui-pre-util`), tokio, `anyhow` |
 | `kyubi-tor` | bin, separate workspace `tor/` | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
@@ -229,8 +229,6 @@ MXID, a room ID or a homeserver name.
                                  policy, order, enabled; sealed (D32)
   accounts/<acct-id>/sdk/        matrix-sdk state and crypto stores, encrypted
   accounts/<acct-id>/media/      kyubi's own encrypted caches
-  accounts/<acct-id>/keyshare/   encrypted ledger of imported sessions; tmp/ for
-                                 the export file while a share runs
   accounts/<acct-id>/session.enc session, when it does not fit the keyring
   keys.enc                       passphrase-wrapped keys, where no keyring exists
   session/windows.enc            per-window layouts restored at start; sealed (D32)
@@ -295,7 +293,7 @@ implementation document.
 | **untrusted layer** | A layer whose contents other people can influence: a space layer the user has not pinned, and condition blocks whose facts come from room state other members control (such as `[public]` or `[encrypted]`). It can only tighten settings that have a safety order. |
 | **row**, `TimelineRow` | Kyubi's own representation of one timeline item, converted from matrix-sdk-ui's by the account actor. It is what views, renderers and test fakes see. An item in the room list is an **entry**, not a row. |
 | **network policy** | Per account: `tor` (embedded helper), `tor-external` (user's SOCKS endpoint), `proxy` (user's proxy, not anonymous), or `direct`. |
-| **key share** | Copying Megolm inbound sessions from one local account's crypto store into another's, under the key-share policy ([accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)). |
+| **key pool** | Decrypting locally, with the keys of another signed-in account of the same profile, an event that an account cannot decrypt itself. The other account's own client decrypts it, the result is shown in the requesting account's timeline with a **shared-key badge**, and no key is copied between accounts (D46, [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)). It replaces the **key share** of D12, which copied Megolm sessions from one crypto store into another and is superseded. |
 | **verified** | Proved by Verus against a written specification. Tests passing is "tested", never "verified". |
 
 ## Decision records
@@ -445,7 +443,7 @@ explicitly asks for it, and then with jitter. Reason: two accounts that
 act together can be linked by colluding homeservers even when Tor keeps
 their circuits apart.
 
-### D12. Room-key sharing between own accounts is opt-in and local (proposed)
+### D12. Room-key sharing between own accounts is opt-in and local (proposed; local copy superseded by D46 on 2026-12-02)
 
 Kyubi uses MSC4268 history sharing when one local account invites
 another, which is the SDK default. For rooms both accounts already
@@ -1471,3 +1469,73 @@ file the user did not choose, and an environment variable or a
 configuration file read by release builds would be exactly that. A
 feature is absent from the shipping binary, which
 `cargo tree -p kyubi -e features` shows.
+
+### D46. Own accounts pool their keys locally; keys are never copied (accepted)
+
+The owner chose it on 2026-12-02, answering Q21 and Q70. It replaces
+D12's local copy between crypto stores; D12's MSC4268 history sharing on
+invite stands. Within one profile (D37) the signed-in accounts form a
+**key pool**:
+
+- **Keys are never copied between accounts.** When an account's timeline
+  holds an event it cannot decrypt, kyubi asks the other signed-in
+  accounts of the same profile to decrypt it locally, each through its
+  own client: matrix-sdk 0.20's public `Room::decrypt_event` on the
+  other account's `Room` for the same room ID. The result is shown in
+  the requesting account's timeline with a shared-key badge saying that
+  it was decrypted with another local account's keys.
+- **Two-way, no opt-in, on by default.** Pooling is two-way among all
+  accounts of the profile and needs no per-pair or per-room opt-in. The
+  ordinary setting `key_pool.enabled` (bool, default `true`, max scope
+  `profile`, editable in the settings editor) turns it off, and a policy
+  file may lock it like any setting.
+- **Each account's backup stays its own.** Another account's keys never
+  enter an account's store, so they never reach its key backup or its
+  own MSC4268 bundles, and pooled decryption puts nothing new on the
+  wire.
+- **Acting on a pooled message asks first.** Replying to, quoting or
+  reacting to a message that was decrypted with another account's keys
+  asks for confirmation each time, and the confirmation names the risk:
+  the room learns that this account read something it could not decrypt
+  itself, which can link the accounts. Read receipts are unaffected,
+  since an account sends them for messages it cannot read anyway.
+- **The backup is downloaded once.** Each account downloads its whole
+  key backup once after recovery (matrix-sdk's
+  `BackupDownloadStrategy::OneShot`), so pooled decryption never
+  triggers a per-message backup fetch on another account. With
+  `AfterDecryptionFailure`, `Room::decrypt_event` on account A for B's
+  event would fetch from A's backup at the moment the user reads as B,
+  linking their timing. The setting `encryption.backup_download`
+  (`once`, the default, or `once-and-per-message`; max scope `account`,
+  since it is fixed when the account's client is built) adds per-message
+  download as a fallback, because another client may write keys to the
+  backup later. Turning it on accepts that timing link.
+- **A failed history share waits for the user (Q70).** When the MSC4268
+  history share that runs before an invite fails, kyubi shows the
+  failure with two named actions (D25): retry, or send the invite
+  without sharing history, after which the invitee may be unable to read
+  earlier encrypted messages. It does nothing without the user's choice.
+
+In the owner's words: "locally all keys are in a single store … two-way
+… key backup would still be per-account. and we shouldn't leak account
+A's keys from account B, it's just that we can use account A's keys to
+decrypt when reading a room as B", and "key-sharing is only about
+decrypting events locally". Q21's directional or symmetric opt-in does
+not arise, and its Tor acknowledgement and space-binding rule are moot,
+because pooled decryption sends nothing.
+
+Reading matrix-sdk 0.20.0 for this record found one SDK path that can
+still send a request when a pooled decryption fails on the decrypting
+account (an `m.room_key_request`, from the default
+`automatic-room-key-forwarding` feature). How kyubi keeps it shut is
+[Q121](open-questions.md#for-the-user);
+[accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)
+holds the source reading.
+
+Reason: the user who owns both accounts already holds both sets of keys
+on this machine, so decrypting with either locally exposes nothing to a
+server. Copying did: a copied session reached the target's store and
+backup, its homeserver learned session IDs it had no visible way to
+receive, and the copy could not be undone (Q9, Q61). Under the pool each
+account's server-visible state is what it would be without the pool, and
+the one remaining link, acting on a pooled message, asks first.

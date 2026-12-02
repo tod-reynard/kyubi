@@ -9,17 +9,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 ## Decisions waiting on the user
 
 - [ ] Answer the user-owned questions still open in
-      [open-questions.md](docs/open-questions.md#for-the-user) (16 on
+      [open-questions.md](docs/open-questions.md#for-the-user) (15 on
       2026-12-02): Q19 (calls on proxy accounts), Q20 (accepted but
-      unreleased MSCs), Q21 (the shape of a key-share opt-in), Q68
-      (never publishing the timezone), Q70 (a failed history share and
-      its invite), Q84 (Kani on Linux), Q85 (live keystroke sessions in
-      a separate Windows session), Q102 (the chord-only keymap), Q106
-      (HEIC and AVIF), Q112 (the EXIF parser), Q114 and Q115 (identifier
-      spans and device keys in logs), Q116 and Q117 (the typeface and
-      the design language), Q119 (redirect hops left followed) and Q120
-      (Tor gate delays). Done when each has a recorded answer and the
-      documents that link to it are updated.
+      unreleased MSCs), Q68 (never publishing the timezone), Q84 (Kani
+      on Linux), Q85 (live keystroke sessions in a separate Windows
+      session), Q102 (the chord-only keymap), Q106 (HEIC and AVIF), Q112
+      (the EXIF parser), Q114 and Q115 (identifier spans and device keys
+      in logs), Q116 and Q117 (the typeface and the design language),
+      Q119 (redirect hops left followed), Q120 (Tor gate delays) and
+      Q121 (the key request a pooled decryption can still queue). Done
+      when each has a recorded answer and the documents that link to it
+      are updated.
 
 ## Workspace
 
@@ -96,10 +96,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   [verification.md](docs/verification.md#order-of-work)'s order. Left:
   - identifier parsers: ID-9 and ID-11 (every kind but `matrix:` URIs
     was verified on 2026-11-30);
-  - the timing schedule (component 11): TM-2, TM-3, TM-6 to TM-8 and
-    TM-4 for schedules (TM-1, TM-4 for one delay, TM-5, TM-9 and TM-10
-    were verified on 2026-12-02);
-  - the key-share policy;
+  - the timing schedule (component 11): TM-2, TM-3, TM-6, TM-7 and TM-4
+    for schedules (TM-8 was withdrawn by D46) (TM-1, TM-4 for one delay,
+    TM-5, TM-9 and TM-10 were verified on 2026-12-02);
+  - the key-pool policy (KS-17 to KS-28; KS-0 to KS-16 were D12's copy,
+    superseded by D46);
   - device names;
   - the smaller decisions.
 
@@ -431,9 +432,29 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       kyubi writes the schemas at startup and an editor completes keys
       from them.
 
-- [ ] Key sharing between two local accounts by file export and import,
-      testing trust labelling, strict-mode decryption and backup upload.
-      Settles Q9 and Q10.
+- [ ] The local key pool between accounts of one profile
+      ([D46](docs/architecture.md#decision-records),
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#the-local-key-pool)):
+      an account that cannot decrypt an event has another signed-in
+      account of its profile decrypt it in its own client, shown with
+      the shared-key badge, with confirmation before replying, quoting
+      or reacting, and MSC4268's failed-share actions (Q70). Built:
+      nothing of the pool yet (2026-12-02); `encryption.backup_download`
+      is being added to `kyubi-settings`. Left: the key-pool policy in
+      `kyubi-core` (KS-17 to KS-28), the coordinator in
+      `kyubi-matrix/src/key_pool.rs`, the badge and confirmation in
+      `kyubi-ui`, the invite-without-history action; removing the
+      withdrawn `key_share` settings group and its uses in
+      `kyubi-settings`' tests, adding `key_pool.enabled`, changing
+      `clippy.toml`'s `export_room_keys` and `import_room_keys` reasons
+      and adding the `Room::decrypt_event` entry
+      ([rust.md](docs/implementation/rust.md#sanctioned-sites)), and the
+      batching-window wording in `kyubi-core/src/timing.rs`'s module
+      comment (TM-8 withdrawn). Q121 needs the owner's answer first.
+      Done when M5's pool scenario passes
+      ([testing-and-automation.md](docs/testing-and-automation.md#e2ee-scenarios)),
+      measuring Q10 and Q34, and the policy verifies with its ledger
+      entry.
 
 ## Done
 

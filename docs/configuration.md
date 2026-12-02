@@ -334,7 +334,7 @@ its condition hold ([the initial set](#the-initial-set)).
   environment and the account registry, never from room state or account
   data.
 - **Example.** A shared kiosk machine sets
-  `{ "key_share.allowed": false, "privacy.url_previews.server": false }`.
+  `{ "key_pool.enabled": false, "privacy.url_previews.server": false }`.
 
 #### Derived policy values
 
@@ -404,8 +404,8 @@ per-scope schemas leave such keys out, so external editors flag them as
 well.
 
 Security-relevant settings get a broad max scope. Tor and proxy
-settings, the key-share switch and settings sync are `application` or
-`account`, so no room or space state can reach them.
+settings, the key-pool switch and settings sync are `application`,
+`profile` or `account`, so no room or space state can reach them.
 
 ### Layer order
 
@@ -803,10 +803,10 @@ return acc
   only make the result safer.
 - **Non-empty values outside `nonempty_scopes`** are skipped like any
   other value a layer may not set, and that includes policy layers. A
-  policy file can therefore pin `key_share.share_with` to `[]`, which
-  forbids every grant, but cannot grant one. Session layers never hold
-  such a setting, because the derive rejects `nonempty_scopes` together
-  with `session = true`.
+  policy file can therefore pin such a set to `[]`, which forbids every
+  grant, but cannot grant one. Session layers never hold such a setting,
+  because the derive rejects `nonempty_scopes` together with
+  `session = true`.
 
 Worked examples:
 
@@ -827,15 +827,17 @@ Worked examples:
    says `never`: meet gives `never` in public rooms. To load everything
    in one direct chat, the user sets `all` in that room's table, which
    is trusted.
-4. The machine policy says `key_share.allowed = false`. Every other
-   layer is irrelevant and the result is `false`.
+4. The machine policy says `key_pool.enabled = false`. Every other layer
+   is irrelevant and the result is `false`.
 5. Account A uses `tor`. The user's application file sets
    `features.calls = true`. The derived policy values hold
    `features.calls = false` for A's contexts, so calls stay off in every
    room seen through A. For account B, which uses `direct`, the
    application value applies.
-6. `key_share.share_with` has `nonempty_scopes = [space, room]`. Account
-   A's top level says `["acct-…B"]`: the value is non-empty at account
+6. A set of `acct-id`s has `nonempty_scopes = [space, room]`. (The first
+   such key, `key_share.share_with`, was withdrawn by D46;
+   `kyubi-settings`' tests still exercise the rule with it.) Account A's
+   top level says `["acct-…B"]`: the value is non-empty at account
    scope, so the fold skips it and the diagnostic `nonempty-scope` names
    it. Room R's table says `["acct-…B"]`, which counts, and the result
    for R is `["acct-…B"]`. An unpinned space S says
@@ -1010,7 +1012,7 @@ The groups below are the first release's, plus the keys of a few paths
 marked "not in the first release" that the egress review needs named
 now. For `network.*`, `privacy.*`, `notifications.*`, `appearance.*`,
 `keymap.*`, `keyboard.*`, `ui.*`, `accounts.*`, `room_list.*`,
-`encryption.*` and `key_share.*` the table lists every key that
+`encryption.*` and `key_pool.*` the table lists every key that
 [privacy-and-security.md](privacy-and-security.md#defaults),
 [ui-and-keyboard.md](ui-and-keyboard.md) and
 [accounts-and-crypto.md](accounts-and-crypto.md#settings-introduced-here)
@@ -1024,8 +1026,7 @@ named here first and the sibling documents are to adopt them:
   the naming convention below), so the widget and integration-manager
   switches are flags;
 - `accounts.marker_color`, which replaces a `color` field in the
-  registry, and its `auto` default;
-- the value type of `key_share.link_acknowledged`.
+  registry, and its `auto` default.
 
 The other groups show examples only. `features.*` follows the module IDs
 of [features-and-mscs.md](features-and-mscs.md). "Ordered" means
@@ -1097,9 +1098,8 @@ security-ordered, with the safe end first.
 | `encryption.receive_from` | `cross-signed`, **`cross-signed-or-legacy`**, `any-device` | account | tighten-only | ordered |
 | `encryption.strict_shields` | **`false`**, `true` | account | tighten-only | ordered `true` ⊑ `false` |
 | `encryption.dehydrated_device` | **`false`**, `true` | account | replace | |
-| `key_share.allowed` | **`false`**, `true` | application | tighten-only | ordered; D12 master switch, so policy can forbid key sharing |
-| `key_share.share_with` | set of target `acct-id`s, default empty | room | replace | ordered `subset`; `nonempty_scopes = [space, room]`, so a non-empty value counts only in a space or room table ([worked example 6](#the-resolution-fold)); per-room grants of [accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts) |
-| `key_share.link_acknowledged` | set of target `acct-id`s, default empty | account | replace | ordered `subset`; `nonempty_scopes = [account]`; restricted; effect account. Set in the source account's file: a target in the set has the pair's linkability acknowledgement (rule 6 of [accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)). The set is the same information as a `true` or `false` per target |
+| `encryption.backup_download` | **`once`**, `once-and-per-message` | account | replace | ordered `once` ⊑ `once-and-per-message`; tag `security`. Fixed when the account's client is built, so a change applies at the account's next start. `once` downloads the whole key backup once after recovery; `once-and-per-message` also fetches a missing key per message, a request at the moment the account shows the message, which D46 accepts only when the user turns it on ([D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#backups-and-their-download)) |
+| `key_pool.enabled` | **`true`**, `false` | profile | replace | ordered `false` ⊑ `true`: off is the safe end; tag `security`. The local key pool: another signed-in account of the profile decrypts what an account cannot ([D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)). Editable in the settings editor; a policy file may lock it. It replaces the `key_share.*` keys of D12's copy, withdrawn by D46 on 2026-12-02: `key_share.allowed`, `key_share.share_with` and `key_share.link_acknowledged`. `kyubi-settings` still registers `key_share.share_with` (`src/groups.rs`) until its TODO.md item removes it |
 | `features.<id>` | bool, default from the module's maturity | room | replace, or tighten-only for modules that publish data about the user | the gate's *flag* check. A module that contacts any host other than the account's own homeserver has its flag off whatever its maturity, because the first requirement of [D16](architecture.md#decision-records)'s third-party egress review is "off by default" (decided); such a flag is `tighten-only` (proposed, [features-and-mscs.md](features-and-mscs.md#flag-tier)) |
 | `features.threads` | **`true`**, `false` | room | replace | the threads module's flag |
 | `features.polls` | bool | room | replace | |
@@ -1142,7 +1142,7 @@ document):
   an underscore in keys (`features.image_packs`).
 - A module ID may not equal a core group name (`appearance`, `keymap`,
   `keyboard`, `ui`, `network`, `privacy`, `notifications`, `timeline`,
-  `composer`, `accounts`, `encryption`, `key_share`, `room_list`,
+  `composer`, `accounts`, `encryption`, `key_pool`, `room_list`,
   `features`, `window`, `settings`) or a reserved top-level key. The
   registry test fails otherwise.
 - A path that sends data off the machine is switched by one setting. If

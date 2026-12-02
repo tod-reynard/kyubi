@@ -12,16 +12,17 @@ is planned. Status labels on each part mean:
 - **decided**: backed by an accepted decision record in
   [architecture.md](architecture.md#decision-records);
 - **proposed**: the recommendation, or backed by a proposed record
-  ([D11][dr], [D12][dr] and [D13][dr] are all proposed);
+  ([D11][dr], [D12][dr] and [D13][dr] are proposed; D12's local copy is
+  superseded by the accepted [D46][dr]);
 - **open**: waiting on a question in
   [open-questions.md](open-questions.md).
 
 Crate names, glossary terms (local account, account actor, context,
-panel, focus, key share, safety order, untrusted layer, verified) and
+panel, focus, key pool, safety order, untrusted layer, verified) and
 decision IDs are used exactly as [architecture.md](architecture.md)
 defines them. Setting keys follow [configuration.md](configuration.md)'s
 convention: snake_case key segments and kebab-case enum values. Under
-[D15][dr], every decision named here (the key-share policy, the send-as
+[D15][dr], every decision named here (the key-pool policy, the send-as
 check, which account may send a receipt, room-list order, notification
 choices, start delays, the account-state transition on `UnknownToken`)
 is a `kyubi-core` function over plain data. `kyubi-matrix` and
@@ -65,20 +66,12 @@ source for this document. Claims marked *[inferred]* were not.
   - [Excluding insecure devices (MSC4153)](#excluding-insecure-devices-msc4153)
   - [Shields](#shields)
 - [Sharing room keys between own accounts](#sharing-room-keys-between-own-accounts)
-  - [Why a copied key works](#why-a-copied-key-works)
+  - [Why another account's key decrypts](#why-another-accounts-key-decrypts)
   - [Route 1: MSC4268 history sharing on invite](#route-1-msc4268-history-sharing-on-invite)
-  - [Route 2: in-process export and import](#route-2-in-process-export-and-import)
+  - [The local key pool](#the-local-key-pool)
   - [Route 3: m.forwarded_room_key across users (not viable)](#route-3-mforwarded_room_key-across-users-not-viable)
   - [The same user ID logged in twice](#the-same-user-id-logged-in-twice)
-  - [The key-share policy](#the-key-share-policy)
-  - [Executing a share](#executing-a-share)
-  - [When shares run](#when-shares-run)
-  - [Trust and provenance display](#trust-and-provenance-display)
   - [History visibility and shared_history](#history-visibility-and-shared_history)
-  - [Linkability and blast radius](#linkability-and-blast-radius)
-  - [Tor accounts](#tor-accounts)
-  - [Key backup of shared keys (Q9)](#key-backup-of-shared-keys-q9)
-  - [Strict trust (Q10)](#strict-trust-q10)
   - [Revocation](#revocation)
 - [Cross-verifying own accounts (optional, off)](#cross-verifying-own-accounts-optional-off)
 - [Timing linkage (D11)](#timing-linkage-d11)
@@ -177,7 +170,6 @@ accounts (AG-1). Accounts are not restored at startup yet
 | `reqwest::Client` | built by `kyubi-net::make_http_client(EgressPermit)` | One per account, so connection pools and TLS session caches are never shared. For Tor accounts it also has its own SOCKS credentials and so its own isolated arti client ([D6][dr], [research/tor-privacy.md §5](research/tor-privacy.md)). |
 | `SyncService`, `RoomListService`, open `Timeline`s, `SpaceService`, `ThreadListService` | account actor | One of each per account ([D4][dr]). |
 | kyubi's own encrypted caches | `<data>/accounts/<acct-id>/media/` | Keyed by (account, mxc). No GPUI image-cache entry is shared between accounts ([research/tor-privacy.md §5](research/tor-privacy.md)). How the media fetcher keys its caches and never falls back to unauthenticated media is [Q73](open-questions.md#settled-by-a-test-or-prototype). |
-| Key-share ledger and temporary files | `<data>/accounts/<acct-id>/keyshare/`, with `tmp/` for the export file while a share runs | The ledger is encrypted and is not a cache ([Executing a share](#executing-a-share)). |
 | Account-scope settings | `<config>/accounts/<acct-id>/settings.*` | Includes the account's space and room tables ([configuration.md](configuration.md#scopes)). |
 | Log span | every tracing span of the actor carries `acct-id`, never the MXID | |
 
@@ -525,16 +517,17 @@ everything kyubi holds for the account.
    Panels that show all accounts, such as the navigator's all-accounts
    view, stay and drop the account's entries.
 4. Stop the actor and close the `Client`.
-5. Delete `<data>/accounts/<acct-id>/` (stores, caches, key-share ledger
-   and `session.enc`), `<cache>/accounts/<acct-id>/`, and the account's
+5. Delete `<data>/accounts/<acct-id>/` (stores, caches and
+   `session.enc`), `<cache>/accounts/<acct-id>/`, and the account's
    keyring entries or its keys in `<data>/keys.enc`.
 6. Ask whether to keep or delete `<config>/accounts/<acct-id>/`.
    Deleting is the default. Keeping lets the user re-add the account
    later with the same settings, by moving the folder to the new
    `acct-id`.
-7. Other accounts' key-share ledgers keep their entries naming the
-   removed `acct-id`. Their badges read "your removed account" from then
-   on ([Trust and provenance display](#trust-and-provenance-display)).
+7. Rows that the removed account decrypted for other accounts through
+   the key pool revert to undecryptable, because their plaintext lived
+   only in memory
+   ([When the pool is off](#when-the-pool-is-off-or-an-account-is-not-available)).
 8. Delete the registry entry.
 
 "Forget locally" does steps 3–8 without step 2. It exists for a
@@ -723,9 +716,11 @@ action cycles through the local accounts joined to that room. Switching
 does not relabel the composer. It
 **re-opens the panel in the other account's context**: that account's
 timeline, its draft and its read state. What the user sees is then
-exactly what the sending account sees, including what it can decrypt. A
-non-empty draft stays with the account it was written in. Carrying it
-over takes an explicit confirmation.
+exactly what the sending account sees: what it decrypts itself, and,
+under the shared-key badge, what the key pool decrypts for it
+([The local key pool](#the-local-key-pool)). A non-empty draft stays
+with the account it was written in. Carrying it over takes an explicit
+confirmation.
 
 ### Never sending from the wrong account
 
@@ -738,14 +733,16 @@ sends from the wrong account.
    room, its own `acct-id`, and its account's membership in the room.
    The check returns a send permit bound to that (account, room), or a
    refusal when the `acct-id` is not the actor's own or the room is not
-   joined. The permit is a capability token like the key-share permit:
+   joined. The permit is a capability token like the key-pool permit:
    private fields, no public constructor. The actor's send path takes
    one by value, so it cannot send without the check.
 2. **No cross-context composition.** Reply, quote, edit and react act
    only on events from the same context. The send-as check refuses a
    relation whose target event belongs to another context. "Reply as
    another account" re-opens the target event in the other account's
-   context first.
+   context first. Replying to, quoting or reacting to a row the key pool
+   decrypted asks for confirmation each time
+   ([Acting on a pooled message](#acting-on-a-pooled-message)).
 3. **Forwarding.** Forwarding from context A to a room through account B
    shows B's marker in the picker. Media is
    **re-uploaded through B's client** with fresh encryption keys.
@@ -816,10 +813,12 @@ automatic effect in another.
 
 Each account is a separate cryptographic identity: its own device keys,
 cross-signing keys, secret storage, recovery key and key backup. kyubi
-never copies secret storage, recovery keys or cross-signing private keys
-between accounts. The only crypto material that moves between accounts
-is Megolm room keys, under the
-[key-share policy](#the-key-share-policy).
+never copies secret storage, recovery keys, cross-signing private keys
+or room keys between accounts. The key pool decrypts with another
+account's keys inside that account's own client, and MSC4268 on invite
+is the one route by which room keys reach another account
+([Sharing room keys between own accounts](#sharing-room-keys-between-own-accounts),
+[D46][dr]).
 
 ### Settings fixed when the Client is built
 
@@ -831,11 +830,11 @@ settings when the actor builds the `Client`. Their SDK types are in
 | SDK setting | kyubi default | Reason |
 |---|---|---|
 | `EncryptionSettings::auto_enable_cross_signing` | `true` | Every account gets an identity. Without one, MSC4268 sharing and identity-based key distribution cannot work. |
-| `EncryptionSettings::auto_enable_backups` | `true` | A new device can read old history. For the interaction with key sharing, see [Key backup of shared keys](#key-backup-of-shared-keys-q9). |
-| `EncryptionSettings::backup_download_strategy` | `AfterDecryptionFailure` | Downloads one key when an event fails to decrypt. `OneShot` downloads every key at once, and `Manual` is the SDK default. |
+| `EncryptionSettings::auto_enable_backups` | `true` | A new device can read old history. Pooled decryption writes no key into a store, so nothing pooled reaches a backup ([Backups and their download](#backups-and-their-download)). |
+| `EncryptionSettings::backup_download_strategy` | from `encryption.backup_download`: `once` (default) is `OneShot`; `once-and-per-message` is proposed as `OneShot` plus kyubi's own per-message download | [D46][dr]: the whole backup is downloaded once after recovery, so a pooled decryption never fetches from the decrypting account's backup. The earlier design picked `AfterDecryptionFailure`. `Manual` is the SDK default. The mapping and its alternative are in [Backups and their download](#backups-and-their-download). |
 | Recipient strategy (`CollectStrategy`) | `IdentityBasedStrategy` | MSC4153 ([below](#excluding-insecure-devices-msc4153)). |
 | `DecryptionSettings::sender_device_trust_requirement` | `CrossSignedOrLegacy` | MSC4153. |
-| Share history on invite | on | MSC4268, [D12][dr]. |
+| Share history on invite | on | MSC4268, [D12][dr], kept by [D46][dr]. |
 
 ### Cross-signing bootstrap
 
@@ -888,11 +887,9 @@ set up" or "recovery incomplete" in the account marker. Before any
 action that would lose keys (remove, sign out everywhere, reset
 identity), kyubi checks `recovery().is_last_device()`.
 
-Backups belong to their account. A room key that reaches account B
-through a [key share](#sharing-room-keys-between-own-accounts) is
-uploaded to B's backup when B has one
-([Key backup of shared keys](#key-backup-of-shared-keys-q9),
-[Q9](open-questions.md#settled-by-a-test-or-prototype)).
+Backups belong to their account. The key pool copies no key, so another
+account's keys never reach this account's backup ([D46][dr],
+[Backups and their download](#backups-and-their-download)).
 
 ### Verification
 
@@ -980,10 +977,11 @@ description in the settings editor:
 Values are listed in their safety order, safest first. Both settings are
 `tighten-only` across scopes: a narrower scope may only move them toward
 the safe end ([configuration.md](configuration.md)). The defaults are
-the MSC4153 recommendation. `cross-signed` refuses all keys obtained by
-a key share ([Strict trust](#strict-trust-q10)). The settings editor
-says so beside it. Mapping a value to its SDK type is boundary
-conversion in `kyubi-matrix`.
+the MSC4153 recommendation. `encryption.receive_from` also decides which
+pooled results the account shows
+([Strict trust for pooled results](#strict-trust-for-pooled-results-q10)),
+and the settings editor says so beside it. Mapping a value to its SDK
+type is boundary conversion in `kyubi-matrix`.
 
 ### Shields
 
@@ -999,37 +997,42 @@ from an insecure source shows red instead of grey *[source]*
 [matrix-sdk-common deserialized_responses.rs](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-common/src/deserialized_responses.rs)).
 kyubi never hides or downgrades an SDK shield. Its own badges sit beside
 the shield and never replace it
-([Trust and provenance display](#trust-and-provenance-display)).
+([What a pooled row shows](#what-a-pooled-row-shows)).
 
 ## Sharing room keys between own accounts
 
 **The reading.** [architecture.md](architecture.md#requirements) reads
 R4's "sharing session keys" as making Megolm room keys that one of the
-user's local accounts holds usable by another local account, where both
-are members of the room. The reading is open until the user confirms it,
-and the other readings are listed there
-([Q1](open-questions.md#for-the-user)). Everything below follows this
-one.
+user's local accounts holds usable by another local account. The user
+confirmed that reading on 2026-11-29
+([Q1](open-questions.md#for-the-user)), and on 2026-12-02 chose how:
+another account's keys are used to decrypt locally and are never copied
+([D46][dr]).
 
-**Status: proposed ([D12][dr]).** Key sharing is opt-in, local and off
-by default. It uses MSC4268 on invite, and an in-process copy for rooms
-both accounts already share. Keys never travel over Matrix between the
-two accounts, except in MSC4268's own invite flow.
+**Status: decided ([D46][dr]); Route 1 is proposed ([D12][dr], kept by
+D46).** Two routes make one local account's keys useful to another.
+Route 1 is MSC4268 history sharing when one account invites the other.
+Route 2 is the **local key pool**: an event one account cannot decrypt
+is decrypted by another account of the same profile, inside that
+account's own client. Keys never move between own accounts over Matrix,
+except in MSC4268's own invite flow, and are never copied from one
+crypto store into another.
 
-### Why a copied key works
+### Why another account's key decrypts
 
 A Megolm inbound session is bound to a room ID and to the creator's
 claimed Curve25519 and Ed25519 keys, not to the recipient's user ID.
-Account B can decrypt any event that account A could, provided B can
-fetch the event: B is a member and the history visibility lets B see it
-([research/matrix-sdk.md §10](research/matrix-sdk.md)). The key does not
-make events visible. It only makes events that B can already fetch
-readable.
+Account A can decrypt any event of a room for which it holds the
+session, whichever account fetched the event
+([research/matrix-sdk.md §10](research/matrix-sdk.md)). The pool does
+not make events visible. It only makes readable the events that B's
+homeserver has already given B, so history visibility still decides what
+B sees.
 
 ### Route 1: MSC4268 history sharing on invite
 
-**Status: proposed ([D12][dr]; the SDK default).** MSC4268 has been in
-the spec since v1.19 ("Sharing keys between users",
+**Status: proposed ([D12][dr], kept by [D46][dr]; the SDK default).**
+MSC4268 has been in the spec since v1.19 ("Sharing keys between users",
 [spec v1.19 client-server API](https://spec.matrix.org/v1.19/client-server-api/)).
 When account A invites account B through kyubi,
 `Room::invite_user_by_id` calls `share_room_history`
@@ -1060,12 +1063,15 @@ B accepts the bundle only if all of these hold
 
 Sessions received this way carry `forwarder_data`. The timeline exposes
 the sharer through `EncryptionInfo::forwarder` and
-`EventTimelineItem::forwarder()`.
+`EventTimelineItem::forwarder()`. They are B's own keys from then on, so
+they enter B's store and, like any key B receives, B's backup. This is
+the one route by which room keys reach another account, and it goes over
+Matrix as the protocol defines it ([D46][dr]).
 
 The limits follow from that code: sharing happens only at invite time,
 covers only `shared_history` sessions, needs a cross-signed inviter, and
-must be accepted within a day. It does nothing for rooms both accounts
-already share.
+must be accepted within a day. Rooms both accounts already share are the
+key pool's.
 
 **Order of the share and the invite.** `invite_user_by_id` runs
 `share_room_history(..).await?` first and sends the invite request only
@@ -1074,13 +1080,7 @@ after it returns
 *[source]*). Two consequences follow:
 
 - A share that fails with an error aborts the invite: no invite is sent.
-  Whether kyubi then offers only a retry, or also an invite without
-  history, is [Q70](open-questions.md#for-the-user). The switch
-  `with_enable_share_history_on_invite` is a builder setting, kept in a
-  `pub(crate)` field of the `Client` with no setter, so it is fixed for
-  the `Client`'s lifetime *[source]* (client/mod.rs L420, builder/mod.rs
-  L580). An invite without history would have to send the invite request
-  some other way.
+  What kyubi then does is [below](#when-the-history-share-fails-q70).
 - The to-device message (step 6, `send_to_device` at
   [shared_room_history.rs L127](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/room/shared_room_history.rs#L127)
   *[source]*) is sent before the invite. If the invite request then
@@ -1098,76 +1098,306 @@ requests are the only link, and only the two homeservers see it.
 
 **Egress review ([D16][dr]).** Step 6's key query and one-time-key claim
 for B, the bundle upload (step 5) and the to-device message are egress
-paths that link two local accounts. They must be listed in the
-[egress inventory](privacy-and-security.md#egress-inventory), with what
-each homeserver learns, and must pass the
+paths that link two local accounts. They are listed in the
+[egress inventory](privacy-and-security.md#egress-inventory) (rows 31 to
+36), with what each homeserver learns, and must pass the
 [egress review](privacy-and-security.md#third-party-egress-review).
 Whether they may leave, and by which route, is `kyubi-core`'s egress
 decision under the sending account's network policy. All four go to A's
 own homeserver, which reaches B's homeserver over federation for the key
 query, the claim and the to-device message *[inferred]*.
 
-### Route 2: in-process export and import
+#### When the history share fails (Q70)
 
-**Status: proposed ([D12][dr]).** For rooms both accounts already share,
-the only route the public SDK API allows is the file-based export and
-import on `Encryption` *[source]*
-([encryption/mod.rs L1866, L1927](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/encryption/mod.rs#L1866)):
+**Status: decided ([D46][dr], the owner's answer to
+[Q70](open-questions.md#for-the-user), 2026-12-02); the mechanism is
+proposed.** When the share fails and the invite is aborted, kyubi shows
+the failure in the inviting account's context, with its cause, and two
+actions. It does nothing until the user picks one.
+
+- **Retry** (`invite::RetryWithHistory`, proposed name) calls
+  `invite_user_by_id` again, which runs the share and then the invite.
+- **Invite without history** (`invite::SendWithoutHistory`, proposed
+  name) sends the invite with no share. The dialog says that the invitee
+  may be unable to read the room's earlier encrypted messages. "May",
+  because a share that failed after step 6 has already delivered a
+  bundle, which B can still accept within a day of joining.
+
+Both are named actions with key bindings and palette entries
+([D25][dr]).
+
+With share-on-invite fixed on, `invite_user_by_id` cannot invite without
+sharing: it tests `self.client.inner.enable_share_history_on_invite` and
+shares whenever it is set
+([room/mod.rs L2140–2155](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/room/mod.rs#L2140)
+*[source]*). The flag is a `pub(crate)` field of the `Client` with no
+setter, fixed when the builder runs
+([client/mod.rs L420](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/client/mod.rs#L420),
+[builder/mod.rs L580](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/client/builder/mod.rs#L580)
+*[source]*). The only way in matrix-sdk 0.20 is therefore to send the
+raw invite request, as `invite_user_by_id` itself does after the share
+*[source]*:
 
 ```rust
-pub async fn export_room_keys(
-    &self,
-    path: PathBuf,
-    passphrase: &str,
-    predicate: impl FnMut(&InboundGroupSession) -> bool,
-) -> Result<()>;
-
-pub async fn import_room_keys(
-    &self,
-    path: PathBuf,
-    passphrase: &str,
-) -> Result<RoomKeyImportResult, RoomKeyImportError>;
+// kyubi-matrix (planned): the invite request alone, without share_room_history.
+let recipient = InvitationRecipient::UserId(InviteUserId::new(user_id.to_owned()));
+let request = invite_user::v3::Request::new(room.room_id().to_owned(), recipient);
+client.send(request).await?;    // Client::send, client/mod.rs L2371
+room.mark_members_missing();    // matrix-sdk-base room/members.rs L68, through Room's Deref (room/mod.rs L222)
 ```
 
-Mechanics, as read in source:
+The request is the same `/invite` that `invite_user_by_id` sends, so it
+is part of the account's ordinary homeserver traffic (inventory row 1)
+and needs no new row. The raw request is sent from one function in
+`kyubi-matrix` (proposed: `kyubi_matrix::room::invite_without_history`),
+reached only from the action above.
 
-- Export runs the predicate over every inbound group session in A's
-  store. It encrypts the result in the spec's key-export format, with
-  500,000 PBKDF2 rounds, on a blocking thread, and writes it with
-  `File::create(path)`. The file gets the process's default permissions,
-  so kyubi restricts the directory it is created in
-  ([Executing a share](#executing-a-share)).
-- Import decrypts the file and calls the store's
-  `import_exported_room_keys`, which keeps the better copy when B
-  already has the session. Then it calls
-  `self.backups().maybe_trigger_backup()`.
-- The import takes no filter. **The export predicate is the only point
-  where the set of moved sessions is chosen.**
-- `RoomKeyImportResult` has `imported_count`, `total_count` and `keys`,
-  a map from room ID to sender key to a set of session IDs
-  ([matrix-sdk-crypto lib.rs L67](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-crypto/src/lib.rs#L67)).
-- An imported session gets `imported: true`, `backed_up: false`, its
-  exported `shared_history` flag, and `SenderData::default()`, which is
-  `SenderData::legacy()` (`UnknownDevice { legacy_session: true, .. }`)
-  ([inbound.rs L816–855](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-crypto/src/olm/group_sessions/inbound.rs#L816)).
-- `Device::is_owner_of_session` returns `false` for every imported
-  session
-  ([device.rs L187–212](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-crypto/src/identities/device.rs#L187)).
-  Its authenticity can therefore never be upgraded later.
-- After the import, the crypto store notifies
-  `room_keys_received_stream`. The SDK's own test
-  `test_import_room_keys_notifies_stream` asserts this. The event
-  cache's redecryptor listens to that stream and re-decrypts events it
-  holds that failed to decrypt
-  ([redecryptor.rs module docs](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/event_cache/redecryptor.rs#L15)).
-  That open timelines update without a reload is inferred from this
-  chain and needs an integration test
-  ([Q34](open-questions.md#settled-by-a-test-or-prototype)).
+### The local key pool
 
-The in-memory functions (`OlmMachine::store().export_room_keys` and
-`import_exported_room_keys`) are not reachable, because
-`Client::olm_machine()` is `pub(crate)`. A store-to-store API without
-the temporary file is [Q15](open-questions.md#waiting-on-upstream).
+**Status: decided ([D46][dr]); the mechanism is proposed.** This is
+Route 2. Within one profile ([D37][dr]), when an account's timeline
+holds an event it cannot decrypt, kyubi asks the profile's other
+accounts to decrypt it, each in its own client, and shows the result in
+the requesting account's timeline. No key is copied, no store is
+written, and nothing is sent. Every decision named here is a function of
+the verified **key-pool policy** in `kyubi-core`
+([verification.md, 3](verification.md#3-key-pool-policy)); the shell
+gathers facts, calls it and carries out its answer ([D15][dr]).
+
+#### Which accounts are asked
+
+The requesting account R holds an undecryptable row in room X, with the
+event's session ID and claimed sender
+(`UnableToDecryptReason::MissingMegolmSession` and its kin). The
+**candidates** are exactly the other accounts of R's profile that are
+signed in and unlocked, never R itself, and none at all when R's profile
+resolves `key_pool.enabled` to `false`. They are tried in a fixed order:
+the registry's `order`, then the `acct-id`. Paused (`enabled: false`),
+locked and signed-out accounts have no running client, so they are not
+candidates ([States](#states)).
+
+The pool coordinator in `kyubi-matrix` (proposed:
+`kyubi_matrix::key_pool`) asks the candidates one at a time, through
+their actors, so no actor touches another account's `Client`. For a
+candidate C it does the following, on C's own client:
+
+1. `client.get_room(X)`
+   ([client/mod.rs L1742](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/client/mod.rs#L1742)
+   *[source]*). If C has no `Room` for X, the attempt fails and the next
+   candidate is asked. The candidate set does not change.
+2. `room.get_encryption_info(session_id, sender)`
+   ([room/mod.rs L2049](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/room/mod.rs#L2049)
+   *[source]*). It is a lookup in C's crypto store and returns `Some`
+   only when C holds the inbound session for that room and session ID
+   (`get_session_encryption_info`, matrix-sdk-crypto `machine/mod.rs`
+   L2797 *[source]*). On `None` the next candidate is asked.
+3. Only then `room.decrypt_event(&raw, None)`
+   ([room/mod.rs L1956](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/room/mod.rs#L1956)
+   *[source]*). The raw event comes from R's timeline item,
+   `EventTimelineItem::original_json()` (matrix-sdk-ui
+   `timeline/event_item/mod.rs` L516 *[source]*), cast to
+   `Raw<OriginalSyncRoomEncryptedEvent>` *[inferred]*: the cast is not
+   yet checked against ruma 0.18. The push context is `None`, so the
+   result carries no push actions.
+
+The first decryption that succeeds and that the policy lets R show
+([Strict trust](#strict-trust-for-pooled-results-q10)) is the answer.
+The decrypting actor holds a `KeyPoolPermit` that the core issued for
+(R, C, X), and its decrypt call takes it by value; the permit, its type
+invariant and the clippy entry that confines
+`matrix_sdk::Room::decrypt_event` to `kyubi-matrix/src/key_pool.rs` are
+proposed ([verification.md, 3](verification.md#3-key-pool-policy)).
+
+**Why step 2 comes first.** matrix-sdk's default feature
+`automatic-room-key-forwarding` is on in kyubi's build (the workspace
+`Cargo.toml` does not turn default features off). With it, a decryption
+that fails with `MissingRoomKey` or `UnknownMessageIndex` queues an
+`m.room_key_request` from the decrypting account to its own devices
+(`decrypt_room_event_inner`, matrix-sdk-crypto `machine/mod.rs`
+L2513–2525; `create_outgoing_key_request` in `gossiping/machine.rs`,
+which sends only when the account has a verified own device and has not
+asked for that session before, L797–810 *[source]*). The request would
+leave on C's next sync, at the moment the user reads as R, and its room
+and session ID are in clear. Step 2 means `decrypt_event` runs on C only
+when C holds the session, which closes the `MissingRoomKey` case. It
+cannot close `UnknownMessageIndex`, where C holds the session only from
+a later message index, because no public call reports the first known
+index. How to close that case (build matrix-sdk without the feature,
+which also stops own-device key forwarding, or accept and inventory the
+request) is [Q121](open-questions.md#for-the-user). A decryption refused
+for sender trust (`SenderIdentityNotTrusted`) queues no request.
+
+#### What a pooled row shows
+
+- **The shared-key badge.** The row shows the decrypted content with a
+  badge: "Decrypted with keys from your account ‹label›", with that
+  account's marker. It never looks like R's own decryption.
+- **The shield is the decrypting account's view.** kyubi computes the
+  shield from the `EncryptionInfo` of C's result with
+  `VerificationState::to_shield_state_strict` or `_lax`
+  (matrix-sdk-common `deserialized_responses.rs` L104, L139 *[source]*),
+  the conversion the timeline uses, with `strict` from R's
+  `encryption.strict_shields`. The verification state is C's view of the
+  sender: whether C has verified the sender's identity, not whether R
+  has. The details view says so, and names the decrypting account and
+  the session ID.
+- **Held in memory only.** The plaintext lives in R's actor for the
+  running session and is never written to R's stores, caches or logs.
+  R's event cache keeps the encrypted event. Reopening the timeline
+  after a restart asks the pool again.
+- **R's own key wins.** When R later obtains the key itself (from a
+  room-key event, its backup or MSC4268), the SDK's redecryptor decrypts
+  the event in R's own timeline, and the row drops the pooled result and
+  its badge.
+- **Notifications and counts are R's own.** A pooled result does not
+  change R's notifications, unread or highlight counts or mention
+  detection, which come from R's own data
+  ([Notifications and unread counts](#notifications-and-unread-counts));
+  proposed.
+
+#### Strict trust for pooled results (Q10)
+
+`Room::decrypt_event` applies the decrypting client's own
+`decryption_settings()`
+([room/mod.rs L1962–1969](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/room/mod.rs#L1962)
+*[source]*), so the SDK checks C's `encryption.receive_from`, never R's.
+The SDK's check (`check_sender_trust_requirement`,
+[machine/mod.rs L2326–2398](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-crypto/src/machine/mod.rs#L2326)
+*[source]*) accepts `Verified` under every requirement,
+`UnverifiedIdentity` under all three, and `UnsignedDevice` or `None(..)`
+under `CrossSignedOrLegacy` only for a legacy session. The legacy flag
+is on the session and is not in `EncryptionInfo`, so R cannot re-run the
+SDK's check on C's answer.
+
+kyubi therefore applies R's requirement in the core (proposed). A pooled
+result is shown only if C's requirement is at least as strict as R's in
+the safety order `cross-signed` ⊑ `cross-signed-or-legacy` ⊑
+`any-device` (the SDK's accepted sets nest, so C's check then implies
+R's), or the verification state C reports meets R's requirement without
+the legacy exception: `Verified` meets every requirement,
+`UnverifiedIdentity` meets `cross-signed` and `cross-signed-or-legacy`,
+and every other state meets only `any-device`. Otherwise the row stays
+undecryptable and says that account ‹label› could decrypt it but this
+account's trust setting hides it. The rule is conservative: R may hide a
+legacy session that R's own client would have accepted. Whether it
+behaves this way against a server is
+[Q10](open-questions.md#settled-by-a-test-or-prototype), measured in
+M5's pool scenario.
+
+#### Re-decryption when an account receives keys (Q34)
+
+The coordinator subscribes to every running account's
+`Encryption::room_keys_received_stream()`
+([encryption/mod.rs L1981](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/encryption/mod.rs#L1981)
+*[source]*), which yields each new session's room ID and session ID
+(`RoomKeyInfo`, matrix-sdk-crypto `store/types.rs` L498). When account C
+receives keys, the core picks the pending undecryptable rows of the
+other accounts in C's profile whose room and session match and for which
+C is a candidate, and the coordinator asks C for them. A candidate that
+becomes available (signed in, unlocked, resumed) or `key_pool.enabled`
+turning on retries every pending row of its profile. Whether open
+timelines update without a reload, and whether rows loaded by
+back-pagination are asked, is
+[Q34](open-questions.md#settled-by-a-test-or-prototype).
+
+#### When the pool is off, or an account is not available
+
+- `key_pool.enabled` resolved to `false` for the profile: no account is
+  asked, and rows already shown from the pool revert to undecryptable at
+  once, because their plaintext is dropped from memory.
+- A decrypting account that is paused, locked, signed out or removed
+  leaves the candidate set. Rows it decrypted revert, and the next
+  candidate, if any, is asked.
+- No candidate holds the session: the row stays undecryptable, as the
+  SDK shows it.
+
+#### Acting on a pooled message
+
+**Status: decided ([D46][dr]).** Replying to, quoting or reacting to a
+row decrypted by the pool asks for confirmation every time. The dialog
+names the risk: the room's members and servers will see account ‹R›
+respond to a message it had no visible way to read, which can link the
+two accounts. It offers to continue, or to re-open the event in the
+decrypting account's context, where the action needs no confirmation
+([Choosing send-as](#choosing-send-as)). Both choices are named actions
+([D25][dr]). Forwarding a pooled message from R's context is also an
+action on its content and asks the same confirmation (proposed; the
+owner's list names reply, quote and react).
+
+A read receipt never asks: an account sends receipts for messages it
+cannot read anyway, and receipts follow the focus rules
+([No side effects across accounts](#no-side-effects-across-accounts)).
+An action on a row R decrypted itself never asks. Whether an action
+needs the confirmation is the key-pool policy's answer, which the action
+path asks before the send-as check.
+
+#### Backups and their download
+
+Each account's key backup holds only the keys that account received:
+room-key events, its own backup, MSC4268 bundles. Pooled decryption
+writes nothing to any store, so nothing pooled reaches a backup, and
+[Q9](open-questions.md#settled-by-a-test-or-prototype) no longer arises.
+
+`encryption.backup_download` picks `EncryptionSettings`'
+`backup_download_strategy` when the account's client is built:
+
+- **`once` (default) maps to `BackupDownloadStrategy::OneShot`.** The
+  SDK downloads every key in the backup when a new backup key is enabled
+  (after recovery, or when a verification delivers the secret), and does
+  not repeat it on later starts, which resume from the stored key
+  (backups `mod.rs` L870–892 and L934–952 *[source]*). The SDK creates
+  no per-message download task under this strategy (`initialize_tasks`,
+  [encryption/mod.rs L235–245](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/encryption/mod.rs#L235)
+  *[source]*), so `maybe_download_room_key` does nothing, and a pooled
+  `decrypt_event` on C never fetches from C's backup. The SDK's own
+  comment warns that the download is unpaginated and "doesn't work for
+  any sizeable account", and a failed download is only logged, not
+  retried (L874–892 *[source]*). How it behaves with a large backup, and
+  how kyubi notices a failure, is
+  [Q122](open-questions.md#settled-by-a-test-or-prototype).
+- **`once-and-per-message` adds a fallback** for keys another client
+  writes to the backup later. Turning it on accepts the timing link D46
+  names. Proposed mapping: `OneShot`, plus kyubi's own call to
+  `Backups::download_room_key(room, session)` (backups `mod.rs` L503
+  *[source]*) for the account's own undecryptable rows only, never for a
+  pooled attempt. Under this mapping a pooled attempt still never
+  fetches from C's backup, so the link is only R's own fetch at the
+  moment it shows the row. The alternative is the SDK's
+  `AfterDecryptionFailure`: its download task and UTD handler
+  (encryption `mod.rs` L241–245, backups `mod.rs` L781–786) then also
+  fire inside `decrypt_event` for C's failed pooled attempts (room
+  `mod.rs` L1981–1986), which is the link D46 describes, and the whole
+  download is lost, because `download_all_room_keys` is private and runs
+  only under `OneShot`; kyubi would replace it with
+  `download_room_keys_for_room` (L471) per room. Which mapping to build
+  is open for the owner's review; the proposed one keeps the link
+  smaller than D46 assumed.
+
+#### Linkability and blast radius
+
+The entries marked *[inferred]* are reasoning from the protocol, not
+observations.
+
+| Mechanism | Who could link A and B | Record left behind |
+|---|---|---|
+| Route 1, MSC4268 invite | Every member and server in the room sees the invite. Both homeservers see a to-device message from A to B's devices, and A's homeserver stores the encrypted bundle. If the invite fails after the share, only the two homeservers see the link. | Invite in room state; the bundle file on A's media repository |
+| Route 2, pooled decryption | Nobody: nothing is sent and nothing is stored. The one SDK request that can still leave, a key request from the decrypting account to its own devices when it holds the session only from a later index, is [Q121](open-questions.md#for-the-user). With `once-and-per-message`, R's own backup fetch follows R's own undecryptable row. | None |
+| Acting on a pooled message | The room's members and servers see R reply to, quote or react to an event R had no visible key for *[inferred]*. Asked each time ([above](#acting-on-a-pooled-message)). | The reply or reaction |
+| Cross-verification, manual | A's homeserver receives A's key query for B and stores A's user-signing signature over B's master key. *[inferred]* If B is on another server, the query reaches B's homeserver over federation. | Signatures |
+| Cross-verification, interactive | Both homeservers, through a DM room and its verification events. | DM room |
+| Route 3 | Both homeservers, through to-device traffic. (Refused by the SDK anyway.) | — |
+
+**Blast radius.** The pool adds none to an account's stores or backups:
+compromise of B's store or B's backup exposes only B's own keys, and
+handing B's account to someone else hands over nothing of A's. While
+kyubi runs, every account's client is in one process, which an attacker
+on the machine reaches whether or not the pool is on.
+
+**Tor accounts.** The pool applies whatever the accounts' network
+policies, because it sends nothing ([D6][dr] is unaffected). The
+separation for accounts the user wants unlinked even on this machine is
+the profile: accounts in different profiles never pool ([D37][dr]).
+Acting on a pooled message asks the same confirmation for every policy.
 
 ### Route 3: m.forwarded_room_key across users (not viable)
 
@@ -1190,348 +1420,11 @@ before it is merged.
 When two local accounts have the same user ID, they are two devices of
 one user. Standard own-device mechanisms apply: verification between own
 devices, `automatic-room-key-forwarding` (a default matrix-sdk feature)
-and the shared key backup. Route 2 is unnecessary. The key-share policy
-refuses such a pair with the reason `SameUser`, and the opt-in UI points
-to own-device verification instead.
-
-### The key-share policy
-
-**Status: proposed ([D12][dr]; the extensions are marked).** The policy
-is a pure function in `kyubi-core::key_share`. It is verified with Verus
-([verification.md](verification.md)). Its answer is either a **permit**
-or a set of refusal reasons. Nothing else in kyubi can produce a permit.
-
-#### Inputs
-
-`kyubi-matrix` gathers the facts from both accounts' local state. It
-passes them as plain data: no matrix-sdk types, no I/O. The policy runs
-in two stages, because the public SDK API cannot list A's inbound
-sessions. The export predicate is the only public code that visits them
-(`Client::olm_machine()` is `pub(crate)`, and no other public
-`Encryption` method enumerates inbound sessions *[source]*).
-
-- **Stage 1, the pair decision**, runs before the export, on the pair
-  and room facts.
-- **Stage 2, admission**, runs inside the export predicate, once for
-  each session in A's store.
-
-| Fact | Stage | Source | Basis |
-|---|---|---|---|
-| `source`, `target`: `acct-id`s | 1 | the request | [D12][dr] |
-| Both accounts registered, signed in and unlocked | 1 | actor states | [D12][dr] ("accounts logged in on this client") |
-| Target accepts imported keys: its `encryption.receive_from` is not `cross-signed` | 1 | the target's resolved setting | [Strict trust](#strict-trust-q10) |
-| Source user ID ≠ target user ID | 1 | sessions | [Same user ID](#the-same-user-id-logged-in-twice) |
-| Room ID | 1 | the request | [D12][dr] |
-| Source membership and target membership | 1 | each account's room state | [D12][dr]: both must be `Joined` |
-| Current history visibility | 1 | source's room state | **extension**: refuse when `joined` or `invited`, as the SDK's MSC4268 path does |
-| Key sharing allowed at all | 1 | the resolved `key_share.allowed` (application scope, `tighten-only`, so a policy can forbid it) | [D12][dr]; [configuration.md](configuration.md) |
-| Opt-in for (source → target) at this room, or at a space containing it | 1 | the resolved `key_share.share_with` setting of the source's context | [D12][dr] |
-| Network policies of both accounts | 1 | registry | **extension** ([Tor accounts](#tor-accounts)) |
-| Linkability acknowledgement for the pair | 1 | whether the source's resolved `key_share.link_acknowledged` contains the target | **extension** |
-| Target backup enabled | 1 | target's backup state | **extension** ([Key backup](#key-backup-of-shared-keys-q9)) |
-| Withheld codes the target holds, by session ID | 1 | the target's undecryptable events in that room: `UnableToDecryptReason::MissingMegolmSession { withheld_code }` | **extension**: honour the sender's refusal |
-| Each session's room ID, session ID and `shared_history` | 2 | the `InboundGroupSession` the predicate is called with | [D12][dr] |
-
-The withheld facts are best effort. kyubi knows a withheld code only for
-sessions whose events B already holds as undecryptable. A session B has
-never seen an event for carries no code, and stage 2 then relies on
-`shared_history` alone.
-
-The opt-in is **directional** as proposed: sharing A's keys into B does
-not share B's keys into A. Whether it should be directional or symmetric
-is part of [Q21](open-questions.md#for-the-user). It is stored in the
-*source* account's settings, at space or room scope, as a list of target
-`acct-id`s:
-
-```jsonc
-// <config>/accounts/acct-…A/settings.jsonc (planned shape; names are proposed)
-{
-  "spaces": {
-    "!spaceid": { "key_share.share_with": ["acct-…B"] }  // rooms pinned to the space
-  },
-  "rooms": {
-    "!roomid": { "key_share.share_with": [] }             // except this one
-  }
-}
-```
-
-[D12][dr] scopes the opt-in to an account pair and a room or space. So
-`key_share.share_with` has max scope `room` and merge kind `replace`,
-and a non-empty value at account, profile or application scope is
-ignored with a diagnostic. Its safety order is `subset`: fewer targets
-is safer. A space layer whose binding to the room is not pinned is an
-untrusted layer, so its list is met with the default `[]` and grants
-nothing ([configuration.md](configuration.md#layer-trust)). A space
-admin who attaches a room to the space therefore cannot extend a share
-to it. A space-level opt-in covers only the rooms the user pinned to
-that space, and whether that is the right rule is part of
-[Q21](open-questions.md#for-the-user). A room's own value replaces its
-space's. A `policy` scope may lock the setting to `[]`, or lock
-`key_share.allowed` to `false`.
-
-#### Decisions
-
-**Stage 1** grants a permit only when every rule below holds. Otherwise
-it returns every reason that failed, so the UI can explain the refusal.
-
-1. `source ≠ target`, both are registered and usable, and the target's
-   `encryption.receive_from` is not `cross-signed`.
-2. The user IDs differ.
-3. Both memberships are `Joined`.
-4. `key_share.allowed` is `true`, and the resolved opt-in for (source,
-   room) names the target.
-5. The current history visibility is `shared` or `world_readable`
-   (extension).
-6. If either account's network policy is `tor` or `tor-external`, or the
-   target's backup is enabled, the pair's link acknowledgement is set:
-   the source account's `key_share.link_acknowledged` contains the
-   target (extension). The exact Tor rule is part of
-   [Q21](open-questions.md#for-the-user).
-
-**Stage 2** admits a session only if all three of these hold:
-
-7. its room ID is the permit's room;
-8. its `shared_history` flag is `true`;
-9. the target holds no withheld code for it that records the sender's
-   refusal (extension). The blocking codes are `m.blacklisted`,
-   `m.unverified`, `m.unauthorised`, `m.history_not_shared` and any
-   unknown code. `m.no_olm` and `m.unavailable` record delivery
-   failures, not refusals, and do not block. The codes are the variants
-   of `WithheldCode` in matrix-sdk-common
-   ([deserialized_responses.rs](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-common/src/deserialized_responses.rs)
-   *[source]*).
-
-If the export admits no session, nothing is imported and the result is
-reported as `NothingToShare`.
-
-#### The permit: a capability token
-
-```rust
-// kyubi-core::key_share (planned). Plain Rust shown; the Verus specs live with it.
-pub struct KeySharePermit {
-    source: AcctId,
-    target: AcctId,
-    room: RoomIdBuf,
-    withheld: WithheldBySession,    // stage-1 fact used by stage 2
-    admitted: SortedSessionIds,     // grows only through admit()
-    membership: MembershipSnapshot, // what the decision assumed
-}
-
-pub enum KeyShareDecision {
-    Permit(KeySharePermit),
-    Refuse(RefusalSet),
-}
-
-/// Reread just before the import: both memberships and the resolved
-/// facts that rules 4 and 6 read, for the permit's source, target and room.
-pub struct RecheckFacts {
-    membership: MembershipSnapshot,
-    allowed: bool,                    // key_share.allowed
-    share_with: Vec<AcctId>,          // key_share.share_with for (source, room)
-    source_network: NetworkKind,
-    target_network: NetworkKind,
-    link_acknowledged: bool,          // the target is in the source's key_share.link_acknowledged
-    target_backup_enabled: bool,
-}
-
-/// Stage 1: rules 1–6.
-pub fn decide(facts: &KeySharePairFacts) -> KeyShareDecision;
-
-impl KeySharePermit {
-    /// Stage 2: rules 7–9. Returns true and records the session iff they hold.
-    pub fn admit(&mut self, session: &SessionFact) -> bool;
-    pub fn admitted(&self) -> &SortedSessionIds;
-    pub fn source(&self) -> &AcctId;
-    pub fn target(&self) -> &AcctId;
-    pub fn membership(&self) -> &MembershipSnapshot;
-    /// Before the import: true iff `now.membership` equals the snapshot the
-    /// decision assumed and rules 4 and 6 hold for `now`.
-    pub fn still_holds(&self, now: &RecheckFacts) -> bool;
-    /// After the import: Ok iff every imported (room, session) is the permit's
-    /// room and in `admitted()`.
-    pub fn post_check(&self, imported: &ImportedKeys) -> Result<(), Mismatch>;
-}
-```
-
-The export predicate is a thin adapter:
-`|s| permit.admit(&SessionFact::from_sdk(s))`. `export_room_keys` takes
-an `FnMut` predicate, so the permit can record admissions while the
-export runs. A single export does both the choosing and the writing. The
-SDK still visits every inbound session in A's store on each export, and
-every export pays the 500,000-round KDF. The batching under
-[When shares run](#when-shares-run) keeps the number of exports low.
-
-The shell cannot get around the check, for these reasons:
-
-- **Private fields, no constructor.** The fields are private to
-  `kyubi-core`. The type has no public constructor, `Default`,
-  `Deserialize` or `From`. `decide` is the only function that returns
-  one, and `admit` is the only way to add a session to it.
-
-- **Not `Clone` or `Copy`.** The executor takes the permit by value and
-  consumes it, so one decision authorises one export and one import.
-
-- **Bound.** A permit names its source, target and room. After the
-  export it also names the exact session IDs the export wrote.
-
-- **Rechecked at execution.** Facts can go stale between the decision
-  and its use. Before the import the executor reads both memberships
-  again and rereads from the resolver the settings rules 4 and 6 depend
-  on: `key_share.allowed`, `key_share.share_with` for (source, room) and
-  `key_share.link_acknowledged`, with both network policies and the
-  target's backup state. It aborts unless `permit.still_holds(&now)` is
-  true. An opt-in turned off, `key_share.allowed` locked to `false`, or
-  a link acknowledgement withdrawn between the decision and the import
-  therefore stops the share. The comparison is in `kyubi-core`
-  ([D15][dr]); the executor only gathers `RecheckFacts`. A change made
-  while the import itself runs is not caught, because the import is one
-  SDK call, and keys already imported cannot be taken back
-  ([Revocation](#revocation)).
-
-- **Lint-enforced.** `Encryption::export_room_keys` and
-  `Encryption::import_room_keys` are listed in Clippy's
-  `disallowed-methods` everywhere in the workspace. The one exception is
-  `kyubi-matrix/src/key_share.rs`. It has four call sites:
-  - the permit-driven export;
-  - the permit-driven import;
-  - the user's own "export room keys to a file" and "import room keys
-    from a file" actions, for one account at a time. These take no
-    permit. Each is gated by a separate confirmation type that holds a
-    user-chosen path and a single `acct-id`, so it cannot move keys
-    between two local accounts in one step.
-
-  This is the same mechanism that confines `reqwest::Client`
-  construction to `kyubi-net`
-  ([architecture.md](architecture.md#shape-of-the-system), boundary 3).
-
-- **Post-checked.** After the import, the executor converts
-  `RoomKeyImportResult::keys` into plain `ImportedKeys` and calls
-  `permit.post_check`, which confirms that every session ID in it is in
-  `permit.admitted()` and that every room in it is the permit's room. A
-  mismatch cannot happen while the predicate is correct. If it does, the
-  executor logs an error, writes no ledger entries and disables key
-  sharing for the pair until the user re-enables it.
-
-#### What Verus proves and what it does not
-
-The proofs are **verified** in the glossary's sense:
-
-- `decide` returns `Permit(p)` only if rules 1–6 hold for its input. A
-  new permit has no admitted sessions.
-- `admit` returns `true` exactly when rules 7–9 hold for its argument.
-  Every session in `p.admitted()` was admitted by such a call, and no
-  call removes one.
-- `decide` is total, and on refusal its reason set is non-empty.
-- `still_holds` returns `true` exactly when its argument's memberships
-  equal `p.membership()` and rules 4 and 6 hold for its resolved
-  settings, networks and backup state (property KS-14 in
-  [verification.md](verification.md#3-key-share-policy)).
-- `post_check` returns `Ok` exactly when every imported (room, session)
-  pair has the permit's room and a session ID in `p.admitted()`.
-
-Fact gathering in `kyubi-matrix`, the conversions
-`SessionFact::from_sdk` and `ImportedKeys` from `RoomKeyImportResult`,
-and the file handling are **tested**, not verified: integration tests
-against a mock homeserver with two `Client`s
-([Q74](open-questions.md#settled-by-a-test-or-prototype) for its
-plain-HTTP loopback URL). They are boundary conversion and I/O, which
-[D15][dr] leaves to the shell. The proof covers the decisions, given the
-facts. It cannot prove that the facts describe the world.
-
-### Executing a share
-
-**Status: proposed.** The permit moves through the account actors in a
-fixed order, so no actor ever touches another account's `Client`.
-
-```mermaid
-sequenceDiagram
-    participant UI as kyubi-ui
-    participant KS as key-share coordinator<br/>(kyubi-matrix)
-    participant Core as kyubi-core::key_share
-    participant A as actor A (source)
-    participant B as actor B (target)
-    UI->>KS: share(A to B, room R)
-    KS->>A: gather facts (membership, visibility)
-    KS->>B: gather facts (membership, withheld codes, backup)
-    KS->>Core: decide(pair facts)
-    Core-->>KS: Permit(p) or Refuse(reasons)
-    KS->>A: export(p): predicate = p.admit, temp file, random passphrase
-    A-->>KS: p (admitted sessions), file
-    KS->>B: import(p, file): recheck memberships and opt-in, import, post-check
-    B-->>KS: RoomKeyImportResult
-    KS->>KS: delete file, zeroize passphrase, write ledger
-    KS-->>UI: report (n sessions shared)
-```
-
-- **Temporary file.** The file is created in
-  `<data>/accounts/<target>/keyshare/tmp/` with a random name. kyubi
-  sets owner-only permissions on that directory, and ACLs on Windows,
-  where arti's `fs-mistrust` does nothing
-  ([research/tor-privacy.md §2.7](research/tor-privacy.md)). The
-  passphrase is 32 random bytes, base64-encoded, held in `Zeroizing`
-  memory, and never written anywhere. A deleted file's remains are
-  useless once the passphrase is gone. At startup kyubi deletes any
-  leftover files in `keyshare/tmp/`.
-- **Ledger.** `<data>/accounts/<target>/keyshare/ledger` records, for
-  each imported session, the room ID, session ID, source `acct-id` and
-  time. It is encrypted with a key derived from the target's store key
-  ([D14][dr]). It is not a cache: the provenance badge depends on it,
-  and the SDK keeps no such record for file imports. It is also a local
-  record that links the two accounts. Removing the target deletes its
-  ledger with its data directory. Removing the source leaves the
-  target's entries in place, naming an `acct-id` that no longer exists,
-  and their badges then read "your removed account"
-  ([Removing an account](#removing-an-account)).
-- **No backup download on A.** Unlike the MSC4268 path, the executor
-  does not call `download_room_keys_for_room` on the source. A network
-  request on A followed by an upload on B is a correlated pair
-  ([Timing linkage](#timing-linkage-d11)). A key that A holds only in
-  its backup is shared once A has downloaded it for its own use.
-
-### When shares run
-
-**Status: proposed.**
-
-1. **On opt-in.** Turning sharing on for (A → B, room or space) runs one
-   bulk share per room after a random delay.
-2. **On decryption failure.** When B's timeline shows an event it cannot
-   decrypt (`MissingMegolmSession`) in a room where A → B is opted in,
-   the coordinator collects such sessions over a random window (5–60 s)
-   and runs one share for the batch.
-3. **On demand.** The action `key_share::ShareNow` in a panel's context.
-
-Whether an event triggers a share, and the length of each delay and
-window, are `kyubi-core` decisions; the window is computed from a seed
-the coordinator supplies ([D15][dr]). The coordinator only waits and
-then asks `decide` for a permit.
-
-New sessions created after both accounts joined normally reach B
-directly through `m.room_key`. Trigger 2 covers the gaps: sessions sent
-before B's device existed, or sent while B's device was excluded for a
-reason other than an explicit withheld code.
-
-### Trust and provenance display
-
-**Status: proposed ([D12][dr] requires the marking).**
-
-- **The SDK shield stays.** A session from a file import is permanently
-  `AuthenticityNotGuaranteed`: grey in lax mode, red in strict mode
-  ([Shields](#shields),
-  [research/matrix-sdk.md §10](research/matrix-sdk.md)). kyubi shows it
-  unchanged. The import cannot prove which device created the session,
-  and hiding that would misstate what B knows.
-- **kyubi's badge.** For an event whose `EncryptionInfo::session_id()`
-  is in B's ledger, the timeline shows a badge: "Decrypted with keys
-  from your account ‹label›", with the source account's marker. If the
-  source account has been removed, the badge reads "your removed
-  account". The badge explains the shield and does not replace it.
-- **MSC4268 sessions.** When `EncryptionInfo::forwarder` is a local
-  account's user ID, the badge reads "Keys shared on invite by your
-  account ‹label›". Otherwise it shows the forwarder's user ID, as the
-  SDK intends.
-- The event's details view lists the session ID, how B obtained the key
-  (direct, backup, invite bundle, key share) and, for key shares, the
-  ledger time.
+and the shared key backup. The pool works for them as for any two
+accounts of a profile, and is rarely needed. If
+[Q121](open-questions.md#for-the-user) is answered by building
+matrix-sdk without `automatic-room-key-forwarding`, own-device key
+forwarding goes with it, and the shared backup remains.
 
 ### History visibility and shared_history
 
@@ -1540,155 +1433,27 @@ that the session may be shared with future members. A client sets it
 when the room's history visibility is `shared` or `world_readable` at
 the time it sends the key. Recipients should record it
 ([spec v1.19, "Shareable encryption sessions"](https://spec.matrix.org/v1.19/client-server-api/)).
-A session counts as shareable if it came from a key export whose entry
-has `shared_history: true`.
 
-kyubi honours this in three places:
-
-- **Rule 8** admits only `shared_history` sessions. A copy therefore
-  never gives B what the sender meant for joined members only.
-- **Rule 5** refuses when the room is currently `joined` or `invited`,
-  even for sessions flagged `shared_history` under an earlier setting.
-  This matches the SDK's MSC4268 path and the spec's permission to share
-  nothing in that case.
-- **History visibility still applies to events.** The key share moves
-  keys, not events. B decrypts only what B's homeserver lets B fetch.
-
-### Linkability and blast radius
-
-The table shows who could link the two accounts, and how, for each
-mechanism. The entries marked *[inferred]* are reasoning from the
-protocol, not observations.
-
-| Mechanism | Who could link A and B | Record left behind |
-|---|---|---|
-| Route 1, MSC4268 invite | Every member and server in the room sees the invite. Both homeservers see a to-device message from A to B's devices, and A's homeserver stores the encrypted bundle. If the invite fails after the share, only the two homeservers see the link. | Invite in room state; the bundle file on A's media repository |
-| Route 2, in-process copy | Nothing at the time of the copy. *[inferred]* Later, B decrypts history without any visible key delivery. If B backs up the imported sessions, B's backup holds the same room ID and session IDs as A's backup. Those IDs are in clear (below). | B's backup; the local ledger |
-| Cross-verification, manual | A's homeserver receives A's key query for B and stores A's user-signing signature over B's master key. *[inferred]* If B is on another server, the query reaches B's homeserver over federation. | Signatures |
-| Cross-verification, interactive | Both homeservers, through a DM room and its verification events. | DM room |
-| Route 3 | Both homeservers, through to-device traffic. (Refused by the SDK anyway.) | — |
-
-Every row that sends something to a homeserver is an egress path under
-[D16][dr]. Route 1's key query, one-time-key claim, bundle upload and
-to-device message, and the manual cross-verification's key query and
-signature upload, must each have a row in the
-[egress inventory](privacy-and-security.md#egress-inventory) that names
-this linkage, and must pass the
-[egress review](privacy-and-security.md#third-party-egress-review)
-before the code that sends them is merged. Route 2 sends nothing at the
-time of the copy. B's later backup upload is B's ordinary key-backup
-path, whose inventory row should name the linkage in
-[Q9](#key-backup-of-shared-keys-q9).
-
-Session IDs are not secret. `m.room.encrypted` events carry `session_id`
-in clear, so every server in the room sees them. Key backup stores keys
-by room ID and session ID, alongside the clear fields
-`first_message_index`, `forwarded_count` and `is_verified`. Only
-`session_data` is encrypted
-([spec v1.19, server-side key backups](https://spec.matrix.org/v1.19/client-server-api/)).
-B's backup of an imported session therefore tells B's homeserver that B
-holds a key for an event sent before B could have received it through
-any visible channel. *[inferred]* An operator who also sees A's backup,
-because both accounts are on one server or the operators collude, can
-match the two.
-
-**Blast radius.** Each copy widens the exposure of A's history in that
-room:
-
-- compromise of B's local store exposes it;
-- so does compromise of B's backup together with B's recovery key;
-- handing B's account to someone else hands it over too.
-
-Removing the opt-in later does not take the keys back
-([Revocation](#revocation)). The opt-in dialog states each of these
-points in plain words before the first share.
-
-### Tor accounts
-
-**Status: proposed ([D6][dr], [D12][dr], and
-[research/tor-privacy.md §2.5, §7](research/tor-privacy.md)).** When
-either account in a pair uses `tor` or `tor-external`, the user probably
-wants the two accounts unlinkable, and the copy works against that.
-
-- The default stays off, like every pair
-  ([research/tor-privacy.md §7](research/tor-privacy.md)).
-- Opting in for such a pair takes a second confirmation, which adds the
-  target's `acct-id` to the source account's
-  `key_share.link_acknowledged` (rule 6). The confirmation names the
-  backup linkage when the target backs up keys. Whether this is the
-  right Tor rule is part of [Q21](open-questions.md#for-the-user).
-- Route 1 is not suppressed for Tor accounts. Inviting one's own account
-  is already the public link, and the invite dialog says so.
-- Cross-verification stays off for any pair that includes a Tor account
-  unless the user turns it on for that pair
-  ([below](#cross-verifying-own-accounts-optional-off)).
-
-### Key backup of shared keys (Q9)
-
-The first half of [Q9](open-questions.md#settled-by-a-test-or-prototype)
-is answered from source (2026-11-28, untested): imported sessions are
-uploaded to the target's backup whenever the target has backups enabled.
-
-- `import_room_keys` on `Client` passes no backup version. The store's
-  import therefore does not mark sessions as backed up, since only a
-  `from_backup_version` does that
-  ([crypto store/mod.rs L1581–1598](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-crypto/src/store/mod.rs#L1581)).
-  The import then calls `maybe_trigger_backup()`, which triggers the
-  upload task when one exists
-  ([encryption/mod.rs, body of `import_room_keys`](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/encryption/mod.rs#L1927);
-  [backups/mod.rs, `maybe_trigger_backup`](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/encryption/backups/mod.rs)).
-- So when B has backups enabled, every shared session is uploaded to B's
-  backup shortly after the import.
-- The public API offers no way to import without that upload. The
-  store-level `import_room_keys(.., from_backup_version, ..)` that could
-  mark sessions as backed up sits behind the `pub(crate)` `OlmMachine`.
-  Suppressing the upload, and confirming it against a server, are the
-  open half of Q9. An upstream API of the kind
-  [Q15](open-questions.md#waiting-on-upstream) asks for would also
-  remove the upload.
-
-**Consequence.** B's homeserver learns the room ID and session ID of
-every shared session, in clear, together with the fact that B holds keys
-for events sent before B could have received them through any visible
-channel. A's backup holds the same session IDs. An operator who sees
-both backups, because the accounts share a server or the operators
-collude, can link A and B
-([Linkability](#linkability-and-blast-radius)).
-
-**Design response.** kyubi treats the upload as given:
-
-- Rule 6 requires the link acknowledgement whenever the target backs up.
-- The opt-in dialog names the backup linkage and offers to turn off B's
-  backup. That affects all of B's keys, so the dialog says so.
-- An integration test confirms the upload against a mock homeserver
-  ([Q74](open-questions.md#settled-by-a-test-or-prototype)).
-- If the suppression half is answered, the executor imports without the
-  upload and rule 6 drops the backup condition. The Tor condition stays.
-
-### Strict trust (Q10)
-
-Under `CrossSignedOrLegacy`, `check_sender_trust_requirement` accepts a
-session whose sender data is `UnknownDevice { legacy_session: true }`
-([machine/mod.rs L2326–2385](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-crypto/src/machine/mod.rs#L2326)
-*[source]*). File-imported sessions start with exactly that value.
-Whether sender-data recalculation later changes it, and so stops the
-event decrypting, is
-[Q10](open-questions.md#settled-by-a-test-or-prototype), to be settled
-by an integration test. Under `CrossSigned`, imported sessions are
-refused, so `encryption.receive_from: cross-signed` and key sharing
-exclude each other. Rule 1 refuses a share into such a target, and the
-opt-in dialog shows that refusal instead of offering the share.
+- **Route 1** honours it: the SDK bundles only `shared_history`
+  sessions, and shares nothing when the room's current visibility is
+  `joined` or `invited`.
+- **The pool does not filter on it, nor on withheld codes** ([D46][dr]).
+  It decrypts only events R's homeserver has already served R, for the
+  person who holds both accounts, and gives no key to anyone. This is a
+  change from D12's copy, which admitted only `shared_history` sessions
+  and honoured the sender's withheld codes, because the copy put keys
+  into another account's store and backup.
+- **History visibility still applies to events.** R decrypts only what
+  R's homeserver lets R fetch.
 
 ### Revocation
 
-matrix-sdk 0.20's public API has no call that deletes an inbound group
-session. Neither `encryption/mod.rs` nor the crypto store's public
-functions offer one. Turning the opt-in off stops future shares only.
-Keys already in B's store, and in B's backup, stay there until B's
-account is removed or its backup is deleted. The opt-in dialog and the
-settings description both say that a share cannot be undone. An upstream
-API to forget imported sessions is
-[Q61](open-questions.md#waiting-on-upstream).
+There is nothing to revoke: no account holds another's keys. Turning
+`key_pool.enabled` off, or removing an account, drops the pooled
+plaintext at once
+([above](#when-the-pool-is-off-or-an-account-is-not-available)).
+[Q61](open-questions.md#waiting-on-upstream), which asked for a way to
+forget copied sessions, no longer arises.
 
 ## Cross-verifying own accounts (optional, off)
 
@@ -1702,8 +1467,9 @@ records that link the accounts on their homeservers.
 "verified identity", with no `UnverifiedIdentity` shield. If B's
 identity is later reset without the user's knowledge, A shows
 `VerificationViolation`, which is a useful alarm for an account the user
-controls. It does not change the `AuthenticityNotGuaranteed` shield on
-key-shared sessions.
+controls. A pooled row's shield is the decrypting account's view of the
+sender, so cross-verification changes it only where the decrypting
+account's view changes.
 
 **Mechanism.** Both clients run in one process, so kyubi can compare
 keys directly and needs no interactive SAS and no DM room.
@@ -1751,7 +1517,7 @@ setting below matches the review's off-by-default rule.
 
 Settings: `accounts.cross_verify` is a list of `acct-id` pairs, at
 application scope, default empty. Pairs that include a Tor account need
-the same second confirmation as key sharing.
+a second confirmation, which names the linkage on both homeservers.
 
 ## Timing linkage (D11)
 
@@ -1765,7 +1531,7 @@ mitigations in this document:
 | Application start | Each account's actor starts after an independent random delay of 0 to `privacy.timing.startup_delay_max_secs` seconds (default 30), in random order. |
 | Receipts, typing | Sent only from the focused panel's account. Reading a shared room in one context never marks it read in another. |
 | Explicit multi-account actions ("leave with all my accounts", mutual cross-verification) | Run one account at a time, separated by independent random delays. Never in the same instant. |
-| Key shares | Bulk shares start after a random delay. Shares triggered by decryption failures are batched over a random 5–60 s window. No backup download on the source. B's backup upload follows the import, which is separated from the triggering event by that window. |
+| Key pool | Sends nothing, so needs no delay ([D46][dr]). With `encryption.backup_download` at `once`, a pooled decryption never fetches from the decrypting account's backup ([Backups and their download](#backups-and-their-download)). The residual key request is [Q121](open-questions.md#for-the-user). |
 | Dehydrated-device rotation | A weekly timer per account, with a random per-account offset. |
 | Sign out everywhere, remove account | One account per action. Never fanned out. |
 | Pausing and resuming | Resuming several accounts at once staggers them with random start delays. |
@@ -1790,9 +1556,8 @@ on the same server is added with a Tor policy.
 **Status: proposed.** These names are proposals, written in
 [configuration.md](configuration.md)'s convention. configuration.md owns
 the setting registry, the scopes, the merge kinds and the safety orders.
-It also defines `key_share.allowed` (application scope, `tighten-only`,
-default `false`), the master switch that rule 4 reads. The D11 start
-delay is `privacy.timing.startup_delay_max_secs`, defined in
+The D11 start delay is `privacy.timing.startup_delay_max_secs`, defined
+in
 [privacy-and-security.md](privacy-and-security.md#defaults).
 
 | Setting | Max scope | Merge kind | Default |
@@ -1808,8 +1573,13 @@ delay is `privacy.timing.startup_delay_max_secs`, defined in
 | `encryption.receive_from` | account | tighten-only | `cross-signed-or-legacy` |
 | `encryption.strict_shields` | account | tighten-only | `false` |
 | `encryption.dehydrated_device` | account | replace | `false` |
-| `key_share.share_with` | room (non-empty only at space or room scope; safety order `subset`) | replace | `[]` |
-| `key_share.link_acknowledged` | account (a set of target `acct-id`s in the source account's file; non-empty only at account scope; safety order `subset`) | replace | `[]` |
+| `encryption.backup_download` | account (fixed when the client is built; safety order `once` ⊑ `once-and-per-message`) | replace | `once` |
+| `key_pool.enabled` | profile (safety order `false` ⊑ `true`) | replace | `true` |
+
+The `key_share.*` settings of D12's copy (`key_share.allowed`,
+`key_share.share_with`, `key_share.link_acknowledged`) are withdrawn by
+[D46][dr]
+([configuration.md](configuration.md#initial-registry-outline)).
 
 ## Open questions
 
@@ -1820,17 +1590,19 @@ document:
   - [Q1](open-questions.md#for-the-user): what "sharing session keys"
     means.
   - [Q21](open-questions.md#for-the-user): the shape of a key-share
-    opt-in: direction, the Tor rule, space bindings.
+    opt-in (answered 2026-12-02: no opt-in; the key pool, D46).
   - [Q70](open-questions.md#for-the-user): what kyubi offers when a
-    failed MSC4268 share aborts an invite.
+    failed MSC4268 share aborts an invite (answered 2026-12-02: retry,
+    or invite without history, at the user's choice).
+  - [Q121](open-questions.md#for-the-user): the key request a pooled
+    decryption can still queue.
 - Settled by a test or prototype:
   - [Q7](open-questions.md#settled-by-a-test-or-prototype): servers
     without simplified sliding sync.
   - [Q9](open-questions.md#settled-by-a-test-or-prototype): backup of
-    imported keys. The upload half is answered from source above;
-    confirmation and suppression are open.
-  - [Q10](open-questions.md#settled-by-a-test-or-prototype): imported
-    keys under `CrossSignedOrLegacy`.
+    imported keys (does not arise under D46, 2026-12-02).
+  - [Q10](open-questions.md#settled-by-a-test-or-prototype): pooled
+    results under the requesting account's strict trust.
   - [Q12](open-questions.md#settled-by-a-test-or-prototype): device
     names under OAuth, and whether a name the authorization server
     derived can be cleared.
@@ -1840,7 +1612,7 @@ document:
   - [Q33](open-questions.md#settled-by-a-test-or-prototype): memory and
     connections per account.
   - [Q34](open-questions.md#settled-by-a-test-or-prototype):
-    re-decryption after a key import.
+    re-decryption across the pool when an account receives keys.
   - [Q36](open-questions.md#settled-by-a-test-or-prototype): OAuth
     through Tor Browser (answered from source 2026-12-01: paste the
     redirect URL back).
@@ -1854,10 +1626,12 @@ document:
     authenticated-only media fetcher with per-account caches.
   - [Q74](open-questions.md#settled-by-a-test-or-prototype): loopback
     homeservers in tests (answered 2026-11-30: the harness allowlist).
+  - [Q122](open-questions.md#settled-by-a-test-or-prototype): the
+    one-time backup download on a large backup, and its failure.
 - Waiting on upstream:
   - [Q15](open-questions.md#waiting-on-upstream): an in-memory export
-    and import API.
+    and import API (no longer needed under D46).
   - [Q61](open-questions.md#waiting-on-upstream): forgetting imported
-    sessions.
+    sessions (does not arise under D46).
 
 [dr]: architecture.md#decision-records
