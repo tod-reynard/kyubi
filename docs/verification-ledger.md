@@ -5655,3 +5655,464 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     input, which was then made another way; the second was a stray
     command after a script that had already stopped on its own
     assertion.
+
+### 2026-12-02, Pending invites and verification actions, verified
+
+- **Component and properties**: two new components,
+  [24. Pending invites](verification.md#24-pending-invites) in the new
+  module `kyubi-core::invite` and
+  [25. Verification actions](verification.md#25-verification-actions) in
+  the new module `kyubi-core::key_verification`. Attempted and proved:
+  IV-1 to IV-10 and KV-1 to KV-8. Not proved: none. All eighteen are new
+  property IDs, written by this task from the lists in its brief and
+  sharpened where the reading called for it; what changed against the
+  brief is listed below. Until this entry the account actor in
+  `kyubi-matrix` made these decisions itself. `Actor::invite` and the
+  arms of `Command::Invite`, `RetryInvite` and `InviteWithoutHistory`
+  kept the failed invites and chose what to send, and the five
+  verification commands went to the SDK unasked, which ignores a call
+  its state does not take. The task edited no shell crate, so both still
+  stand there until the parent wires the actor to the core.
+
+  Pending invites. `step(&PendingInvites, InviteInput)` returns the next
+  state and at most one `InviteAction`. Its `ensures` says that the
+  answer is `spec_step`'s, and states over its arguments, one clause an
+  input: what `UserInvite` gets while a key is left and when none is,
+  what `UserRetry` and `UserWithoutHistory` get for a failed invite and
+  for any other key, and what an `Outcome` gets for an invite in flight,
+  sent or not, and for any other key. It also states that a `Send`
+  answers only one of the three user inputs and names that input's
+  invite, that a `Send` with `share` unset answers `UserWithoutHistory`
+  for an invite that was failed, that the invite sent is in flight
+  afterwards, that the counter never goes back and only `UserInvite`
+  moves it, and that the state is well formed before and after. Over the
+  spec model:
+  - IV-1: `lemma_iv1_new_invite_shares`.
+  - IV-2: `lemma_iv2_only_a_user_input_sends`.
+  - IV-3: `lemma_iv3_choices_need_a_failed_invite`.
+  - IV-4: `lemma_iv4_failed_outcome_keeps_the_invite`.
+  - IV-5: `lemma_iv5_successful_outcome_removes_only_its_key`.
+  - IV-6: `lemma_iv6_stray_outcome_does_nothing` and
+    `lemma_iv6_outcome_is_taken_once`.
+  - IV-7: `lemma_iv7_without_history_needs_the_choice`, for one step,
+    and `lemma_iv7_without_history_follows_a_failed_outcome`, over a
+    run, by induction in the private
+    `lemma_iv7_failed_follows_a_failed_outcome`: an invite that is
+    failed after a run from a state where it was not got there by a
+    failed outcome, reported, with no action that concerns it since.
+    `lemma_iv7_reported_failure_is_a_failed_outcome` says what the
+    predicate of the run lemma, `spec_reported_failed_at`, means. The
+    run lemma needs no well-formed state.
+  - IV-8: `lemma_iv8_counter_never_goes_back`, for one step, and
+    `lemma_iv8_key_is_never_reused`, over a run from a well-formed
+    state, by induction in the private `lemma_iv8_targets_stay`: after a
+    run, every invite an action of the run concerned has a key below the
+    counter, and while it is pending it has that action's room and user.
+  - IV-9: `lemma_iv9_other_invites_are_untouched` and
+    `lemma_iv9_room_and_user_never_change`.
+  - IV-10: `lemma_iv10_step_keeps_the_state_well_formed` and
+    `lemma_iv10_run_keeps_the_state_well_formed`. `step`,
+    `PendingInvites::empty`, `get` and `next_key` are public with no
+    `requires`.
+
+  What changed against the brief's sketch of `invite::step`:
+  - **At most one action.** The brief had a list of actions. No step
+    gets two, so the answer is an `Option`, and "at most one" is in the
+    type.
+  - **Two phases.** The brief's "pending" is two things here:
+    *in flight*, from the `Send` to its `Outcome`, and *failed*, from a
+    failed outcome to the user's choice. The state has to hold an invite
+    while it is being sent, or it could not say of a failed outcome
+    which room and user it was for. So the two choices act on a failed
+    invite only, and an outcome on one in flight only: a choice made
+    twice sends once, and an outcome that comes twice is reported once.
+  - **`ReportFailed` carries the room and the user**, which the shell's
+    `AccountEvent::InviteFailed` needs and the state would otherwise
+    have to be asked for.
+  - **`OutOfKeys`.** The key is a counter in the state, from 0. A new
+    invite is refused, with this third action, once the counter has
+    reached `u64::MAX`, so that key is never handed out and no `Send` is
+    promised that cannot be made. The brief's "`UserInvite` always
+    shares" is therefore "shares whenever it sends".
+  - **Keys of rooms and users.** `room` and `user` are `u64`: the
+    shell's interned `RoomKey` and `UserKey`.
+
+  Verification actions. `flow_step(request, sas)` says where a flow
+  stands from the two states the SDK keeps for it, `allowed(step)`
+  returns the set of actions the step takes as five flags, and
+  `permits(step, action)` is one flag of it. `allowed` and `permits`
+  state the table over their arguments, one equivalence an action;
+  `flow_step` states when the answer ends the flow, that the request
+  decides while there is no SAS, and when the answer is `Emoji` with the
+  emoji shown. Over the spec model:
+  - KV-1: `lemma_kv1_the_table`, the twelve rows.
+  - KV-2: `lemma_kv2_confirm_only_over_shown_emoji`.
+  - KV-3: `lemma_kv3_nothing_after_the_end`.
+  - KV-4: `lemma_kv4_cancel_until_the_end`.
+  - KV-5: `lemma_kv5_one_way_forward`.
+  - KV-6: no lemma. `permits` ensures both `spec_allows(step, action)`
+    and that it is the flag of `spec_allowed(step)`, and the three
+    functions are public with no `requires`.
+  - KV-7: `lemma_kv7_either_end_ends_the_flow` and
+    `lemma_kv7_the_sas_counts_once_there_is_one`.
+  - KV-8: `lemma_kv8_confirm_needs_exchanged_keys_and_emoji`.
+
+  What changed against the brief's list of steps. The brief had six:
+  Requested, Ready, SasStarted, Emoji, Done, Cancelled, and asked that
+  the list be checked against the SDK's flow in the locked source and
+  corrected if it did not match. It did not:
+  - **Twelve steps.** matrix-sdk 0.20.0 has six public request states
+    and seven public SAS states, sharing `Cancelled`. The brief's list
+    left out the request's `Created` (this side asked), a request that
+    moved to a method without a SAS (`OtherMethod` here), and four SAS
+    states: `Created` (this side started and waits), `Accepted` (the
+    keys are being exchanged), `Confirmed` (this side confirmed and
+    waits) and `Done`. Each of the first five takes `Cancel` alone, and
+    `SasDone` nothing. The shell's own `VerificationStep` has ten of the
+    twelve; it shows nothing for `Created` and for a method without a
+    SAS.
+  - **`Confirm` needs the emoji shown.** The SDK's `KeysExchanged`
+    carries `emojis: Option<..>`, and the shell turns `None` into an
+    empty list. `Emoji` therefore carries `shown`, and `Confirm` is
+    allowed only when it is set. The brief's "Emoji → {Confirm, Cancel}"
+    holds for shown emoji.
+  - **Two states, merged in the core.** The actor holds a request and,
+    later, a SAS, each with its own state. Which of the two counts is a
+    choice, so `flow_step` makes it and the actor passes both raw
+    (KV-7). The brief's `allowed(step)` is unchanged in shape.
+  - **`permits`** was added for the actor, and `ActionSet::has` and
+    `is_empty` for the panel.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, as the verus-prover in a T3
+  Code child task (Claude Code harness) in a git worktree. The agent
+  definition names `xhigh`; the session does not show the effort level
+  it ran at. No switch of model. The harness's advisor tool, a reviewer
+  model whose ID the session does not show, was called twice.
+  - After the reading and before any code. It accepted the plan: two new
+    components, a counter for the keys, two phases, the step list
+    widened to the SDK's public states, and `Confirm` only over shown
+    emoji. It added: a map from key to invite as the model, so that
+    "only that key changes" is one equality; `step` on a borrowed state,
+    as `restart_step` has it; the three cases the brief did not name
+    pinned in the `ensures` (a choice for an invite in flight, an
+    outcome for one that is not, an exhausted counter with an action of
+    its own); the two run-level properties proved over a run, with a
+    skeleton of the invariant; the room in `ReportFailed`; the merge of
+    the two states either in the core or listed as not proved; and the
+    baseline gate before any edit, one cargo command at a time. It was
+    followed, with one exception: the format check of the clean tree it
+    asked for before any edit was not run. The first format run came
+    after the two files were added, and changed only those two. The
+    invariant it sketched has three parts. The first two are the ones
+    `lemma_iv8_targets_stay` proves. The third, that a failed invite's
+    last event was its failed outcome, is `failed_since`.
+  - At the end, before the report. It asked for no change to the sources
+    and no further gate run, and had this entry and §25 corrected where
+    they said more than had been checked. The cause of the ninth round's
+    failure is an inference and is now marked so, as is the reading that
+    a module's functions share a solver. Its own earlier point, that the
+    SDK still cancels a request whose SAS has finished, rested on
+    `InnerRequest::cancel` alone; `machine.rs` was then read, and the
+    reading is corrected under *Spec review*. That `start_sas` acts on a
+    `Transitioned` request had been read from a signature; its body was
+    then read, and says so. The entry also said that both modules were
+    written during the baseline run, and it was one. It listed what the
+    report to the parent must carry: the checks that were not run, the
+    wiring the parent could miss, and the choices that are the owner's.
+
+- **Size**: 358 exec lines and 1,008 proof lines (241 spec, 767 proof),
+  ratio 2.8. `invite.rs` has 236 exec, 162 spec and 595 proof lines, and
+  `key_verification.rs` 122, 79 and 172. Counted by the definition the
+  first entry of 2026-11-29 gives. The script was written again, and
+  before it was used it reproduced the earlier figures of
+  `appearance.rs`, `capture.rs`, `timing.rs`, `egress/redirect.rs` and
+  `network/restart.rs` exactly. `fmt.rs` (138 lines added, outside
+  `verus!`) and the four lines of `lib.rs` are not counted. Of the 23
+  lemmas of `invite.rs`, 14 have an empty body, and of the 8 of
+  `key_verification.rs`, 7. The `ensures` of `step` is 108 lines.
+
+- **Effort**: one agent task on 2026-12-02, from about 16:15 to 18:50
+  UTC. The start is an estimate: the first timestamp, 16:43, was taken
+  after the reading. The parent and other agents were at work on the
+  machine, and a second prover was writing `key_pool` in another
+  worktree.
+  - The baseline gate run in the fresh worktree: 1,783 verified, 0
+    errors, in 3 minutes 52 seconds by cargo's clock, `vstd` built
+    first. `invite.rs` was written during it, and `key_verification.rs`
+    right after.
+  - The first focused run did not compile: `Map::new` takes a `Set` at
+    this pin, and the model was written from memory with a predicate
+    (under *Unsupported features met*). With `IMap` in its place the
+    second run gave 63 verified, 0 errors. No proof needed a second
+    attempt.
+  - The trim. A script took one hint out of every function in each round
+    and kept a removal where the function still verified: 81 hints in 9
+    rounds, 34 removed, 39 needed, 8 gone with a block that went. Three
+    shells the rounds left behind, ghost `let`s and empty `if`s, went in
+    one more run. Two lemmas that nothing called any more,
+    `lemma_map_at` and `lemma_view_is_ok`, were deleted, and a third
+    that never was called before that.
+  - In the ninth round
+    `lemma_iv7_without_history_follows_a_failed_outcome` exceeded its
+    resource limit, though no hint of its own was out in that round and
+    it had passed in the two rounds before. The cause was not profiled
+    and the failure was not reproduced. What the agent inferred: its
+    `ensures` held an `exists` whose trigger was `inputs[i]`, and the
+    instance for one index unfolds the run up to that index, which names
+    the input before it, which is the trigger again. The lemma was
+    restated over a named predicate, `spec_reported_failed_at`, as the
+    trigger, with `lemma_iv7_reported_failure_is_a_failed_outcome` to
+    say what the predicate means. It cost about 0.2 million units before
+    and after, so the cost shows nothing either way; the failure was not
+    seen again in the forty or so runs that followed. Its two new hints
+    were tested by hand and both are needed.
+  - Per-function costs were then measured. `lemma_iv8_targets_stay` took
+    0.63 million rlimit units before the trim and 0.84, 0.87 and 1.42
+    million after it, on runs between which its own text did not change.
+    Its case analysis moved into two private one-step lemmas,
+    `lemma_iv8_step_keeps_a_target` and
+    `lemma_iv8_step_sets_its_target`, and the run lemma then took under
+    0.1 million. A second round of the trim over the reworked lemmas (16
+    hints, 9 rounds) found that it passes without the calls to them.
+    They stay, for the cost, and a comment at the run lemma says so:
+    they are the two hints of this entry that are kept though the proof
+    passes without them. The same was tried for
+    `lemma_iv7_failed_follows_a_failed_outcome`, with a one-step lemma,
+    and for `lemma_map_remove`, with one assert put back. Neither moved
+    the cost beyond what the solver's seed moves it (0.56 to 1.03
+    million with, 0.69 to 0.94 without, for the first), so both went out
+    again, as the trim's rule says.
+  - Dropping `invites_ok(s)` from the two IV-7 run lemmas was tried
+    last, since their proofs had stopped using it, and they verify
+    without it. So IV-7 holds over a run from any state.
+  - Clippy, with warnings denied, refused three things on its first run:
+    a `match` it wanted as `Option::map`, which got the `#[expect]` the
+    crate uses where a closure would need a contract of its own, and
+    `&self` on the five-byte `ActionSet`, which became `self` in `has`
+    and `is_empty`. Rustdoc and the erasure build passed on their first
+    runs.
+  - The plants and the gate were run six times, after each change to the
+    sources that followed the first trim. Figures below are the last
+    runs'.
+  - Final gate run of `kyubi-core`, with `--no-cheating`,
+    `-V check-api-safety` and `--check-toolchain`: 1,846 verified, 0
+    errors, in 2 minutes 40 seconds by cargo's clock. The crate went
+    from 1,783 to 1,846 verified obligations. The format check, clippy
+    and rustdoc with warnings denied and the erasure build passed on the
+    same bytes. No function has a raised rlimit. `just verify` does not
+    pass `--time`, so there is no solver total for it.
+  - Verification of `invite` and `key_verification`, by
+    `--time-expanded` on a focused run of the final bytes with the
+    API-safety check: 63 verified, 42.7 s in all, of which 1.3 s in the
+    solver, and 3.70 million rlimit units. The costliest function is
+    `lemma_map_remove`, at 0.94 million. Under four other solver seeds
+    (`--smt-option smt.random_seed`, 1 to 4) all verify, and the
+    costliest function takes between 0.91 and 1.05 million.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma. The advisor's sketch of the run invariant is
+  under *Model and effort*.
+
+- **Unsupported features met**: nothing stopped the work. What a later
+  prover may want to know:
+  - **`Map` is finite at this pin.** `Map::new` takes a `Set<K>` and a
+    function, and `Set::new` returns an `Option`, `Some` for a finite
+    set. A map from a predicate is `IMap::new(|k| .., |k| ..)`, which is
+    what `layout` uses. The model here is an `IMap`.
+  - **A trigger that names the run's own input may make a loop.** See
+    the ninth round above, where this is inferred and not shown. A named
+    predicate is the safer trigger for an `exists` over the inputs of a
+    run than `inputs[i]`.
+  - **A function's cost depends on its neighbours.** One lemma, byte for
+    byte, took 0.56 and then 1.01 million units when two unused lemmas
+    elsewhere in the file were deleted, and a lemma exceeded its limit
+    in a run where another function failed. That a module's functions
+    are checked in one solver process is the agent's reading of this,
+    not something it looked up. A cost is a range, and a trim is judged
+    against the range.
+  - **`cargo` goes by modification times.** A source restored by a copy
+    keeps the copy's older time, and cargo then takes the last build, of
+    other bytes, as fresh: a run that follows prints no result, as
+    gotcha 10 of the companion says of an unchanged tree. Every restore
+    here is followed by a touch.
+  - **A trim leaves shells.** Taking the asserts out of a branch leaves
+    `if c { }` and `let i = ..;` behind, which the rounds do not see as
+    hints. The diff against the untrimmed file shows them.
+  - **Things that work and were not recorded before.**
+    `x matches Some(InviteAction::Send { key, share, .. }) ==> ..` in an
+    `ensures`, with `..` in the pattern. A `match` on the input inside a
+    lemma's `ensures`. `#[expect(clippy::manual_map, ..)]` on a method
+    inside `verus!`. `matches!(step, FlowStep::Emoji { shown: true })`
+    and a `matches!` with three alternatives in exec code, both under
+    the API-safety check. A `self` receiver by value on a `Copy` struct.
+    `--smt-option smt.random_seed=N` on a focused run.
+  - **Removing an entry from a `Vec`** is a loop that pushes the others,
+    since `Vec::remove` has a `requires` (gotcha 9). Its invariant is
+    stated entry by entry, and `Seq::remove` and `Seq::update` then
+    follow without a hint.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. The proofs lean
+  on `vstd`'s specifications of `Vec::new`, `Vec::push`,
+  `Vec::as_slice`, slice `len` and indexing, and on its `IMap` and `Seq`
+  lemmas.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each spec function and each `ensures` with D46, with Q70's
+    answer and the section *When the history share fails (Q70)* of
+    accounts-and-crypto.md, with its *Verification* section, and with
+    the actor as it stands: `Actor::invite`, the three invite arms, the
+    five verification arms, and `watch_flow`, `request_step` and
+    `sas_step` in `crypto.rs`;
+  - read the SDK's flow in the registry, at matrix-sdk 0.20.0 and
+    matrix-sdk-crypto 0.20.0: `VerificationRequestState` and
+    `InnerRequest`'s `accept`, `cancel` and `receive_done`,
+    `cancel_with_code` of the request, which also cancels the flow's
+    SAS, `SasState` and its conversion from `InnerSas`, and `InnerSas`'s
+    `accept`, `confirm` and `cancel`. verification.md, §25, lists what
+    each call does. Two things were read only after the advisor's last
+    call, and neither changed a statement of the core: the body of
+    `VerificationRequest::start_sas`, which acts on a request that is
+    `Ready` or `Transitioned` and on no other, as the table and the
+    scratch program had taken from its signature; and the `Done` arm of
+    `VerificationMachine`'s event handler in `machine.rs`, which marks
+    the request done first and its SAS second;
+  - planted `assert(false)` in both files, on the formatted final
+    sources: at the end of each of the 31 lemmas, before each of the 2
+    `return`s, and before the tail expression of each of the 17 exec
+    functions. Verus rejected all 50, at the 50 planted lines, and
+    nothing else, in one run with `--multiple-errors 200`. The count of
+    plants was checked against a count of the functions made apart from
+    the script. The files were restored from copies and compared byte
+    for byte and by SHA-256, and the gate ran on them;
+  - ran a scratch program outside the repository, not committed, against
+    the erased build. For the invites it runs 4,800,000 random steps in
+    46,000 runs against a model written again from the prose, which
+    keeps a hash map and a counter: three in ten steps are new invites,
+    the others retries, invites without history, outcomes of sends that
+    are owed, and stray outcomes for any key. After every step it
+    compares the action and, through `get`, every key within reach of
+    the counter. From the actions alone it checks that a key's first
+    `Send` shares and answers `UserInvite`, that every later `Send`
+    follows a report of that key and answers the matching choice, that a
+    key keeps its room and user, and that no key is reported twice in a
+    row. The runs saw 1,662,930 sends, 111,093 of them without history,
+    and 660,306 reports. 14 fixed cases are read off the design text.
+    For the verification actions it checks all 13 steps against the
+    table written again, with `permits`, `has` and `is_empty`, and all
+    54 pairs of a request state and a SAS state against the merge
+    written again. For every pair the SDK can be in it checks that each
+    action kyubi allows is one the SDK's call acts on, from the reading
+    above; the 30 places where the SDK would act and kyubi does not are
+    each one of the three narrowings §25 names. It also prints the new
+    `Debug` output. Every check passed on the first run.
+
+  `OutOfKeys` is not reached by the scratch program, which cannot build
+  a state with a high counter. It rests on the proof alone.
+
+  Readings and gaps, for the parent to record. On the invites:
+  - **One error for two failures.** `ok: false` is whatever made the
+    send fail. matrix-sdk 0.20 reports the share and the invite request
+    as one error, so an invite whose request failed after its share went
+    through is also offered "without history", and a retry shares again.
+  - **Nothing drops a failed invite.** It waits for one of the two
+    choices for as long as the actor lives. Q70's answer names two
+    actions and no third.
+  - **No input for a send that cannot start.** When the room of a `Send`
+    is not known to the account any more, the shell feeds
+    `Outcome { ok: false }`, and the invite stays, failed.
+  - **Two invites of one user to one room are two invites**, with two
+    keys, whether or not the first has ended.
+  - **No limit on pending invites.** The state grows by one entry an
+    invite that has not been sent, and each step copies it.
+  - **No capability token.** `Send` is plain data. The shell's function
+    for the invite request alone takes no permit, so nothing but review
+    and the actor test keeps it behind a `Send` with `share` unset.
+  - **The counter is the core's.** The actor's own `next_key`, shared
+    with the flow keys, is no longer where an `InviteKey` comes from.
+
+  On the verification actions:
+  - **Nothing after either end, whether or not the SDK gets there.** The
+    actor's `CancelVerification` calls `request.cancel()`, which at
+    matrix-sdk 0.20 acts on every request that is still `Transitioned`,
+    whatever its SAS says, and sends a cancellation. Whether a finished
+    SAS can stand beside such a request for longer than a moment was not
+    established. On the other side's `done` event the SDK marks the
+    request done before its SAS, in one handler, so for a flow that
+    began with a request the pair was not found to last; a SAS that
+    finishes without a `done` event is the SDK's older flow without a
+    request, which kyubi does not start. KV-7 ends the flow at either
+    end and does not rest on the answer.
+  - **A SAS beside a request that has not moved to one** is no pair the
+    SDK produces. `flow_step` lets the SAS count.
+  - **`OtherMethod` is reachable in type only.** The workspace turns the
+    `qrcode` feature on, so `Verification::QrV1` exists, and
+    `watch_flow` sends nothing for it. kyubi shows no QR code, so the
+    other side has nothing to scan.
+  - **No action for "they do not match".** The SDK has `mismatch()`,
+    which cancels with its own code. The table has `Cancel`.
+  - **Decimals.** When the two devices agree on decimals alone, the SDK
+    gives no emoji, and kyubi can only cancel.
+  - **The step the panel shows and the step the actor checks** can
+    differ for a moment: the panel holds the last one streamed, and the
+    actor reads the SDK's states when the command comes.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: feeding the user inputs only for the user's
+  commands and one `Outcome` for each `Send`; carrying out a `Send` by
+  the SDK's invite or by the invite request alone, as `share` says;
+  showing `ReportFailed` with its two actions; interning rooms and
+  users; converting the SDK's two states one to one and setting `emoji`
+  from `SasVerification::emoji()`; asking `permits` before every call
+  into a request or a SAS, and drawing the panel from `allowed` (all
+  EX-4, with the conversions around them); the `Debug` impls in
+  `fmt.rs`. Nothing in a shell crate calls `step`, `flow_step`,
+  `allowed` or `permits` yet.
+
+- **Notes**:
+  - Public items and their signatures are in the task's report, with
+    what the actor passes to each function and does with each answer.
+  - Every type derives `Clone`, `Copy`, `PartialEq` and `Eq`, except
+    `PendingInvites`, which holds a `Vec` and is copied only by `step`.
+    Their `Debug` impls are at the end of `fmt.rs`. None holds a Matrix
+    identifier: a room and a user are interned keys.
+  - Every public spec function is `closed`, under rule 16 of Proof
+    maintenance, except `only`, which names five flags and is open so
+    that KV-1's rows read as the table.
+  - The module is `key_verification`, after Matrix's name for the
+    feature, since "verification" alone means Verus in this repository.
+  - Neither decision was listed under *Decisions without a section yet*,
+    so that list is unchanged. Its entry on cross-verifying own accounts
+    is another decision.
+  - verification.md keeps property tests out of `kyubi-core`, and the
+    brief asked for no edit to a shell crate, TODO.md or
+    open-questions.md, so this task added no test. The table of property
+    tests in the shell has a row for each component.
+  - Left for the parent, since they describe the shell: the *Built*
+    paragraphs of *Verification* and of Q70 in accounts-and-crypto.md
+    and open-questions.md, which say that the actor keeps the failed
+    invites and that every verification step needs the user's command,
+    without the core; TODO.md's items on the verification panel and the
+    failed-invite notice; the sentence of `lib.rs`'s crate documentation
+    that lists the components, which another task was editing; and the
+    Contents list of verification.md, which stops at component 19.
+  - Not run by this task: `just reuse`, `just deny`, `just test` and
+    `just md-check` as recipes, and clippy and rustdoc on the whole
+    workspace. Clippy, rustdoc and the erasure build ran on `kyubi-core`
+    alone, with warnings denied, and rumdl on the three Markdown files
+    changed. No shell crate was built; the change adds two modules and
+    changes no existing item.
+  - Every cargo run used the worktree's own target directory, 655 MB at
+    the end, the scratch program's release build included. The disk had
+    8.2 GB free at the start and 7.6 GB at the end, with other agents
+    building.
+  - One shell command of the agent's hung in an interactive Python
+    prompt, an empty here-document left in the command, before it had
+    changed anything. It was stopped, the process list checked, and the
+    step run again from files.

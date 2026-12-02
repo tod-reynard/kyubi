@@ -61,10 +61,11 @@ and time is never read.
 [summary table](../verification.md#summary): `layout`, `settings`,
 `key_pool`, `ids`, `device_name`, `redact`, `gate`, `send`, `notify`,
 `timing`, `appearance`, `egress`, `network`, `room_list`, `keys`,
-`rich_text`, `attachment`, `account_state`, plus `trusted`. The names
-for components 8 to 18 are **proposed**. A new decision gets its own
-module, or a fold into an existing one as verification.md proposes,
-never a helper in the shell crate that needed it.
+`rich_text`, `attachment`, `account_state`, `invite`,
+`key_verification`, plus `trusted`. The names for components 8 to 18 are
+**proposed**. A new decision gets its own module, or a fold into an
+existing one as verification.md proposes, never a helper in the shell
+crate that needed it.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -183,7 +184,8 @@ From
   (timing), `AP-` (appearance), `SC-` (screen capture), `EG-`, `LA-`,
   `NP-` and `RS-` (network decisions), `RL-` (room list), `KT-`
   (keyboard tools), `HS-` (sanitizer), `AT-` (attachments), `AS-`
-  (account state). The ranges are in the
+  (account state), `IV-` (pending invites), `KV-` (verification
+  actions). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID

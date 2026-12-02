@@ -103,8 +103,10 @@ are listed there. Every attempt, successful or not, is recorded in
 | 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
 | 22 | Account markers and selection moves | `kyubi-core::markers`, `kyubi-core::navigator` | MK-1, NV-1 to NV-5 | An `auto` marker colour is the registry position mod 8; a navigator list's selection stays in the list, moves by one and clamps without wrapping |
 | 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-4 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)) |
+| 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
+| 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-8 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)) |
 
-Components 8 to 23 are decisions that
+Components 8 to 25 are decisions that
 [D15](architecture.md#decision-records) moves into the core
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
@@ -354,6 +356,8 @@ existing one:
 | Where a run's log filter comes from | [21. Log filter source](#21-log-filter-source) | [architecture.md, D34](architecture.md#decision-records) |
 | The `auto` account marker colour; moving a navigator list's selection | [22. Account markers and selection moves](#22-account-markers-and-selection-moves) | [accounts-and-crypto.md](accounts-and-crypto.md#account-markers), [D38](architecture.md#decision-records) |
 | Whether a window is hidden from screen capture, when the setting was read, when its read failed and when there are no settings | [23. Screen-capture exclusion](#23-screen-capture-exclusion) | [D42](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#screen-capture) |
+| Which invites are pending, what the user's invite, retry and invite-without-history and the outcome of a send do to them, and when an invite goes out without its history share | [24. Pending invites](#24-pending-invites) | [D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70) |
+| Which of the verification panel's actions a flow takes at its step, and which of the request's and the SAS's states says where the flow stands | [25. Verification actions](#25-verification-actions) | [D25](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
 
 #### Decisions without a section yet
 
@@ -4656,6 +4660,253 @@ hidden window.
 
 **Effort.** Under 30 exec lines and 50 proof lines; an hour.
 
+### 24. Pending invites
+
+**Purpose.** What an account does with an invite, from the user's
+command to the outcome of its send, and with an invite that failed.
+[D46](architecture.md#decision-records) records the owner's answer to
+[Q70](open-questions.md#for-the-user): a history share that fails aborts
+the invite, kyubi shows the failure with two actions, retry and invite
+without history, and does nothing without the user's choice
+([accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70)).
+Which invites are pending, what each input does to them, and when an
+invite may go out without the share are decisions over plain data, so
+they are core decisions under D15, in `kyubi-core::invite`. The actor's
+part is a sans-IO step ([Sans-IO shells](#sans-io-shells)). Added and
+verified 2026-12-02 (ledger entry "Pending invites and verification
+actions"); until then the account actor in `kyubi-matrix` decided them
+in `Actor::invite` and the three command arms that call it.
+
+*Sketch (as verified):*
+
+```rust
+pub enum InvitePhase { InFlight, Failed }
+pub struct PendingInvite { pub room: u64, pub user: u64, pub phase: InvitePhase }
+pub enum InviteInput { UserInvite { room: u64, user: u64 }, UserRetry { key: u64 },
+                       UserWithoutHistory { key: u64 }, Outcome { key: u64, ok: bool } }
+pub enum InviteAction { Send { key: u64, room: u64, user: u64, share: bool },
+                        ReportFailed { key: u64, room: u64, user: u64 }, OutOfKeys }
+
+impl PendingInvites {
+    pub fn empty() -> (s: PendingInvites);
+    pub fn get(&self, key: u64) -> (found: Option<PendingInvite>);
+    pub fn next_key(&self) -> (next: u64);
+}
+pub fn step(pending: &PendingInvites, input: InviteInput)
+    -> (r: (PendingInvites, Option<InviteAction>));
+```
+
+The actor keeps one `PendingInvites`, which starts empty. It turns each
+of the user's three commands and the end of each send into an
+`InviteInput`, calls `step`, keeps the state it gets back, and carries
+out the action if there is one: at most one a step. `room` and `user`
+are the shell's interned keys, never a Matrix identifier. The state
+holds a counter and, by key, the invites that are *in flight* (a send
+was ordered and has not reported its outcome) or *failed* (no invite
+went out, and the invite waits for the user's choice). `Send` with
+`share` set is the SDK's invite, which shares the room's history first;
+with `share` unset it is the invite request alone. `ok` is false when
+the share, the invite request or anything before them failed.
+
+- IV-1. A new invite shares. `UserInvite` takes the counter's value as
+  the invite's key, puts the invite in flight for its room and user, and
+  gets `Send` with `share` set. When the counter has no key left, the
+  state is unchanged and the answer is `OutOfKeys`: nothing is sent.
+- IV-2. No send without the user. A `Send` answers only `UserInvite`,
+  `UserRetry` or `UserWithoutHistory`, in the same step, and names that
+  input's invite. An `Outcome` never gets a `Send`, whatever it reports,
+  so no invite is ever sent again on its own. A step gets at most one
+  action.
+- IV-3. The two choices act on a failed invite only. `UserRetry` and
+  `UserWithoutHistory` for a failed invite put it in flight again and
+  get `Send` for the room and the user it had, with `share` set for a
+  retry and unset without history. For a key that names no invite, or
+  one in flight, the state is unchanged and there is no action.
+- IV-4. A failed outcome keeps the invite. `Outcome { ok: false }` for
+  an invite in flight leaves exactly that key pending, failed, with its
+  room and user unchanged, and gets `ReportFailed` for them.
+- IV-5. A successful outcome removes only its key.
+  `Outcome { ok: true }` for an invite in flight forgets that invite,
+  keeps every other and the counter, and gets no action.
+- IV-6. A stray outcome does nothing. An `Outcome` for a key that names
+  no invite in flight leaves the state unchanged and gets no action. So
+  an outcome that comes twice is reported once, and one for a failed
+  invite does not report it again.
+- IV-7. Without history only after a failure. In one step, a `Send` with
+  `share` unset answers `UserWithoutHistory` for an invite that was
+  failed. Over a run from a state in which that invite was not failed,
+  the empty one included, there is before it a failed `Outcome` for the
+  same invite, answered with `ReportFailed`, with no action that
+  concerns the invite in between: the user was told of the failure, and
+  nothing was done with the invite from then until the user's choice.
+- IV-8. A key is never reused. The counter never goes back, only
+  `UserInvite` moves it, and every pending key is below it. Over a run
+  from a well-formed state, any two actions that concern the same key,
+  each a `Send` or a `ReportFailed`, name the same room and the same
+  user.
+- IV-9. Other invites are untouched. A step changes at most one invite,
+  the one its input names or the new one. Every other key is pending
+  exactly when it was, with the room, the user and the phase it had, and
+  an invite that stays pending keeps its room and user.
+- IV-10. Determinism and totality. `step` has no precondition and never
+  panics, an input in a state has exactly one answer, and the state
+  stays well formed over every run.
+
+**Not proved.** That the actor feeds a user input only for the user's
+command, and never on its own; that it feeds exactly one `Outcome` for
+each `Send`, also when it could not start the send, as for a room it no
+longer knows, and says truthfully whether the invite went out; that it
+carries out a `Send` with `share` set by `Room::invite_user_by_id` and
+one with it unset by the invite request alone, and reaches that request
+from nowhere else; that the SDK shares before it invites; that the
+failure is shown with its two actions; that an interned key names the
+room and the user the user chose, and goes on naming them; what the
+shell tells the user on `OutOfKeys`. matrix-sdk 0.20 reports the share
+and the invite request as one error, so `ok: false` covers both, and an
+invite whose request failed after its share went through is offered
+"without history" as well. Two invites of one user to one room are two
+entries. A failed invite stays pending until one of the two choices: no
+input drops it, and the state is not stored, so it ends with the actor.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 25. Verification actions
+
+**Purpose.** Interactive verification of a device or a user
+([accounts-and-crypto.md](accounts-and-crypto.md#verification)) moves
+only by the user's commands, each a named action of the verification
+panel ([D25](architecture.md#decision-records)): accept the request,
+start emoji verification (SAS), accept the SAS the other side started,
+confirm that the emoji match, and cancel. Which of these a flow takes at
+the step it has reached, and which of the SDK's two states, the
+request's and the SAS's, says where the flow stands, are decisions over
+plain data, so they are core decisions under D15, in
+`kyubi-core::key_verification`. Added and verified 2026-12-02 (ledger
+entry "Pending invites and verification actions"); until then the
+account actor in `kyubi-matrix` passed every command to the SDK, which
+ignores a call its state does not take, and the panel is not built.
+
+*Sketch (as verified):*
+
+```rust
+pub enum RequestPhase { Created, Requested, Ready, Transitioned, Done, Cancelled }
+pub enum SasPhase { Created, Started, Accepted, KeysExchanged { emoji: bool },
+                    Confirmed, Done, Cancelled }
+pub enum FlowStep { Created, Requested, Ready, OtherMethod, SasCreated, SasStarted,
+                    SasAccepted, Emoji { shown: bool }, Confirmed, SasDone, Done, Cancelled }
+pub enum FlowAction { Accept, StartSas, AcceptSas, Confirm, Cancel }
+pub struct ActionSet { pub accept: bool, pub start_sas: bool, pub accept_sas: bool,
+                       pub confirm: bool, pub cancel: bool }
+
+pub fn flow_step(request: RequestPhase, sas: Option<SasPhase>) -> (step: FlowStep);
+pub fn allowed(step: FlowStep) -> (set: ActionSet);
+pub fn permits(step: FlowStep, action: FlowAction) -> (ok: bool);
+```
+
+`RequestPhase` and `SasPhase` are the public states of matrix-sdk
+0.20.0's `VerificationRequestState` and `SasState`, one to one, without
+what their variants carry; `emoji` says whether the SDK gave the emoji
+of the short authentication string, which the panel then shows. For a
+command the actor reads both states, asks `flow_step` where the flow
+stands and `permits` whether that step takes the action, and calls the
+SDK only if it does. The panel asks `allowed` which actions to offer.
+
+| Step | Actions |
+|---|---|
+| `Created`: this side asked, and the other has not answered | `Cancel` |
+| `Requested`: the other side asked | `Accept`, `Cancel` |
+| `Ready`: both accepted the request | `StartSas`, `Cancel` |
+| `OtherMethod`: the flow moved to a method other than SAS | `Cancel` |
+| `SasCreated`: this side started SAS | `Cancel` |
+| `SasStarted`: the other side started SAS | `AcceptSas`, `Cancel` |
+| `SasAccepted`: the keys are being exchanged | `Cancel` |
+| `Emoji`, shown: the emoji are there to compare | `Confirm`, `Cancel` |
+| `Emoji`, not shown: no emoji came with the keys | `Cancel` |
+| `Confirmed`: this side confirmed and waits for the other | `Cancel` |
+| `SasDone`, `Done`, `Cancelled`: the flow has ended | none |
+
+The steps are read from the locked source of matrix-sdk 0.20.0 and
+matrix-sdk-crypto 0.20.0 (2026-12-02, in the cargo registry:
+`matrix-sdk/src/encryption/verification/requests.rs` and `sas.rs`,
+`matrix-sdk-crypto/src/verification/requests.rs`, `sas/mod.rs` and
+`sas/inner_sas.rs`). What the SDK's calls do there:
+
+- `VerificationRequest::accept` acts only on a request that is
+  `Requested` (`InnerRequest::accept`), `start_sas` on one that is
+  `Ready` or `Transitioned`, and `cancel` on one that is `Created`,
+  `Requested`, `Ready` or `Transitioned` (`InnerRequest::cancel`). A
+  request answered by another of the user's devices shows as
+  `Cancelled`.
+- `SasVerification::accept` acts only on a SAS that is `Started`
+  (`InnerSas::accept`), `confirm` only once the keys are exchanged
+  (`InnerSas::confirm`), and `cancel` on every SAS that is neither done
+  nor cancelled (`InnerSas::cancel`). The public `SasState` folds the
+  inner `MacReceived` into `KeysExchanged` and `WaitingForDone` into
+  `Confirmed`, so a confirmation at `KeysExchanged` holds on both paths.
+- `KeysExchanged` carries `emojis: Option<..>`: there are none when the
+  two devices agreed on decimals alone.
+
+The table allows an action only where the SDK's call acts, and is
+narrower in three places. `StartSas` is allowed at `Ready` alone, though
+the SDK would also start SAS over another method. `Confirm` needs the
+emoji shown, though the SDK confirms a string that kyubi did not show.
+And nothing is allowed once either the request or the SAS has ended,
+though the SDK's call on the other of the two would still act:
+`VerificationRequest::cancel` acts on every request that is still
+`Transitioned`, whatever its SAS says, and sends the cancellation. How
+long such a pair lasts was not established. On the other side's `done`
+event the SDK marks the request done before its SAS, in one handler
+(`VerificationMachine`, `machine.rs`), so a finished SAS beside a
+request still `Transitioned` was not found to outlast that event. KV-7
+does not rest on it.
+
+- KV-1. The table. `allowed(step)` holds exactly the actions the table
+  gives for the step, and every action that moves the flow on comes with
+  `Cancel`.
+- KV-2. Confirm only over shown emoji. `Confirm` is allowed at `Emoji`
+  with the emoji shown, and at no other step. Keys exchanged without
+  emoji leave nothing to compare, and `Confirm` is not allowed there.
+- KV-3. Nothing after the end. `SasDone`, `Done` and `Cancelled` take no
+  action, and only they take none.
+- KV-4. Cancel until the end. `Cancel` is allowed exactly at the steps
+  that do not end the flow.
+- KV-5. One way forward. `Accept` is allowed exactly at `Requested`,
+  `StartSas` exactly at `Ready` and `AcceptSas` exactly at `SasStarted`.
+  So each action besides `Cancel` has one step, and a step takes at most
+  one of them.
+- KV-6. Agreement and totality. `permits(step, action)` is whether
+  `allowed(step)` holds the action. The three functions have no
+  precondition, never panic and depend only on their arguments.
+- KV-7. Which state counts. `flow_step` takes the first that fits: a
+  cancelled request or a cancelled SAS gives `Cancelled`, a finished SAS
+  gives `SasDone`, a finished request gives `Done`; otherwise the SAS's
+  state is the step once there is a SAS, and the request's state while
+  there is none, where a request that moved to a method without a SAS is
+  at `OtherMethod`. So the flow has ended exactly when either state says
+  so, and it then takes no action, `Cancel` included, whatever the other
+  state says.
+- KV-8. Confirm from the two states. For a flow as the actor reads it,
+  `Confirm` is allowed exactly when the SAS has exchanged keys, the SDK
+  gave emoji, and the request is neither done nor cancelled. `Accept`
+  and `StartSas` are allowed only while the flow has no SAS, and
+  `AcceptSas` only at a SAS that is `Started`.
+
+**Not proved.** That the actor asks `permits` before every call into the
+SDK's verification objects, and the panel offers only what `allowed`
+gives; that it converts the SDK's states one to one, and sets `emoji`
+exactly when `SasVerification::emoji()` gives the emoji the panel shows;
+that the two states do not move between the read and the call, which the
+SDK then ignores; that each SDK call does what its step says; what
+`Cancel` sends, and to which object; that nothing but a user's command
+advances a flow (the SDK itself cancels a flow that times out, which is
+a change of state and not an action); that the user compared the emoji.
+A request state other than `Transitioned` beside a SAS is no pair the
+SDK produces; the SAS's state counts there. The table has no action for
+"the emoji do not match" apart from `Cancel`, and no QR method: with the
+`qrcode` feature on, a flow can move to QR, which is `OtherMethod` here.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -4794,6 +5045,8 @@ island lands.
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation |
 | Account state | `kyubi-matrix` | An actor test that `UnknownToken`, soft and hard, from every state stops sync and sending and publishes the core's answer |
+| Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |
+| Verification actions | `kyubi-matrix`, `kyubi-ui` (the panel) | Every pair of a request state and a SAS state against the table; an actor test that a command its step does not take reaches no SDK call, `Cancel` after a finished SAS included; the SDK's own flow driven to each state, checking that every action the table allows there is one the SDK call acts on |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
