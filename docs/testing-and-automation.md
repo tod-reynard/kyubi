@@ -2725,8 +2725,8 @@ one ([Q81](open-questions.md#for-the-user)).
 | Job | Windows | Linux | macOS | When |
 |---|---|---|---|---|
 | fmt, Markdown, skill mirror | | yes | | every PR |
-| lint (clippy, canaries, deny) | yes | yes | yes | every PR |
-| test (nextest, doctests) | yes | yes | yes | every PR |
+| lint (clippy, canaries, deny) | yes | yes | nightly | every PR |
+| test (nextest, doctests) | yes | yes | nightly | every PR |
 | test-ui with `ITERATIONS=50` | yes | yes | | every PR |
 | insta `--check --unreferenced=reject` | yes | yes | | every PR |
 | verus verify and the jobs in verification.md | yes | yes | | every PR |
@@ -2742,6 +2742,18 @@ one ([Q81](open-questions.md#for-the-user)).
 | a11y smoke over UIA | interactive or self-hosted | | | manual until a runner exists |
 | automation smoke, a shell script over `kyubi-ctl`: `launch`, `snapshot`, one `do`, `wait idle`, `screenshot`, `shutdown`, then `replay` of the recording | Windows desktop runner (unconfirmed) | Xvfb (pending [Q100](open-questions.md#settled-by-a-test-or-prototype)) | | nightly |
 | release artifact (`-p kyubi`) lacks `kyubi-automation`, `kyubi-automation-proto`, `kyubi-ctl`, the dev features and the sentinel | yes | yes | yes | every release build |
+
+*Built, 2026-12-02:* `.github/workflows/ci.yml` runs on every push to
+`master` and every pull request, on Linux and Windows: fmt and the
+Markdown checks, lint, test, verify and erasure, and e2e on Linux. A
+newer push to the same ref cancels the run still going for an older one.
+macOS lint and test run in `.github/workflows/ci-macos.yml`, nightly at
+03:17 UTC and when started by hand, because GitHub's macOS arm64 runners
+turned every per-push macOS job away for capacity on 2026-12-02. A
+failed nightly run opens an issue labelled `ci-macos`, or comments on
+the open one; a run cancelled for want of a runner does not. The rows
+above marked for every PR are the plan; what `ci.yml` runs is the list
+in this paragraph.
 
 GitHub's Windows runners allow `auditpol` and firewall changes, and
 Filtering Platform event 5156 records loopback connections; a firewall

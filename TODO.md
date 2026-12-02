@@ -34,11 +34,19 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       Unix, the wire test's offline `cargo metadata`, `e2e.sh`'s count
       under coloured output, and rust-cache saving the Windows target
       directory); the macOS jobs were never acquired by a hosted runner
-      (GitHub's internal error under macOS arm64 capacity limits), so a
-      rerun is all they need. Left: a run that passes on every OS, macOS
-      included; the Linux system packages in
-      `.github/scripts/linux-deps.sh` checked against gpui-component's
-      CI. Done when a run passes everywhere it is meant to.
+      (GitHub's internal error under macOS arm64 capacity limits). Later
+      the same day the Linux lint job caught a rustdoc link to a
+      Windows-only function (fixed in efde730), and the run on efde730
+      passed everywhere except macOS, whose jobs were turned away again.
+      The owner made the repository public (standard runners are then
+      free) and moved macOS out of the per-push run: `ci.yml` runs on
+      Linux and Windows and a newer push cancels an older run, and
+      `ci-macos.yml` runs macOS lint and test nightly and by hand,
+      opening or updating a `ci-macos` issue when the nightly run fails.
+      Left: a first passing nightly macOS run; the Linux system packages
+      in `.github/scripts/linux-deps.sh` checked against
+      gpui-component's CI. Done when a run passes everywhere it is meant
+      to.
 
 - [ ] A `deny.toml` skip list for duplicate crate versions, one entry
       per duplicate with its reason. The first lockfiles have about 110
