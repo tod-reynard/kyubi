@@ -16,13 +16,19 @@
 //! argument, so no request can be put to the decision before the account has
 //! one.
 //!
+//! The submodule `redirect` holds the section's "Redirect hops", properties
+//! EG-16 to EG-20: [`redirect_hop`] says whether a client follows a redirect,
+//! under the permit it was built with.
+//!
 //! The submodule `link` holds the section's "Link actions", properties LA-1
 //! to LA-7: [`link_action`] says what a click on a link does.
 use vstd::prelude::*;
 
 mod link;
+mod redirect;
 
 pub use link::{LinkAction, LinkFacts, LinkModel, link_action};
+pub use redirect::{HopAnswer, HopRefusals, MAX_REDIRECT_HOPS, redirect_hop};
 
 verus! {
 

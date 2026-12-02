@@ -895,6 +895,7 @@ impl fmt::Debug for crate::network::PolicyRefusals {
             .field("proxy_scheme", &self.proxy_scheme)
             .field("require_tor", &self.require_tor)
             .field("tor_over_tor", &self.tor_over_tor)
+            .field("proxy_port", &self.proxy_port)
             .finish()
     }
 }
@@ -1479,3 +1480,35 @@ debug_model!(
     crate::settings::EditModel => "EditModel",
     crate::settings::ProfileModel => "ProfileModel",
 );
+
+// A redirect hop's answer is flags, and a capture read a value of one
+// setting: neither holds a URL, a host or any other identifier.
+impl fmt::Debug for crate::egress::HopRefusals {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HopRefusals")
+            .field("unsplit", &self.unsplit)
+            .field("downgrade", &self.downgrade)
+            .field("other_host", &self.other_host)
+            .field("too_many", &self.too_many)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::egress::HopAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HopAnswer")
+            .field("follow", &self.follow)
+            .field("refusals", &self.refusals)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::capture::CaptureRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Value(exclude) => f.debug_tuple("Value").field(exclude).finish(),
+            Self::Failed => f.write_str("Failed"),
+            Self::Absent { default } => f.debug_struct("Absent").field("default", default).finish(),
+        }
+    }
+}
