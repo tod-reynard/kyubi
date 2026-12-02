@@ -27,11 +27,18 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       [testing-and-automation.md](docs/testing-and-automation.md#commands-ci-and-the-pre-commit-gate)
       and [verification.md](docs/verification.md). Built (M0):
       `.github/workflows/ci.yml` (fmt, lint, test and deny, verify and
-      erasure, with pinned actions and the Verus zip's SHA-256). It has
-      never run, because the repository has no remote. Left: a first
-      run; the Linux system packages in `.github/scripts/linux-deps.sh`
-      checked against gpui-component's CI; NASM from Chocolatey on the
-      Windows runner. Done when a run passes everywhere it is meant to.
+      erasure, with pinned actions and the Verus zip's SHA-256). First
+      run (2026-12-02, on 3fec637, once the owner added the GitHub
+      remote): fmt and verify passed; lint, test and e2e failed, for
+      four causes fixed in 7848410 (clippy's `unnecessary_wraps` on
+      Unix, the wire test's offline `cargo metadata`, `e2e.sh`'s count
+      under coloured output, and rust-cache saving the Windows target
+      directory); the macOS jobs were never acquired by a hosted runner
+      (GitHub's internal error under macOS arm64 capacity limits), so a
+      rerun is all they need. Left: a run that passes on every OS, macOS
+      included; the Linux system packages in
+      `.github/scripts/linux-deps.sh` checked against gpui-component's
+      CI. Done when a run passes everywhere it is meant to.
 
 - [ ] A `deny.toml` skip list for duplicate crate versions, one entry
       per duplicate with its reason. The first lockfiles have about 110
