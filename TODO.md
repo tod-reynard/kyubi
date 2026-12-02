@@ -524,19 +524,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       T1a test shows a key backed up after recovery fetched for its row
       under `once-and-per-message` and not under `once`.
 
-- [ ] Verification steps through the core
-      ([Verification](docs/accounts-and-crypto.md#verification)). The
-      actor runs each verification command the user gives without asking
-      `kyubi-core`; the verus-prover's task P12 is writing
-      `allowed(step)` over the verification steps (D15). Left: once it
-      verifies, convert each command's flow state to its plain-data
-      input and call it before `RequestVerification`,
-      `AcceptVerification`, `StartSas`, `AcceptSas`, `ConfirmSas` and
-      `CancelVerification` (the `TODO` comments in
-      `kyubi-matrix/src/account/actor.rs`). Done when the actor refuses
-      a step the core refuses, shown by a test, and the T1a verification
-      tests still pass.
-
 - [ ] Refuse interactive verification between own accounts
       ([Cross-verifying own accounts](docs/accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)).
       The design says kyubi never runs interactive verification between
@@ -587,6 +574,34 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] Verification steps and invites through the core (M5, 2026-12-02;
+      [Verification](docs/accounts-and-crypto.md#verification),
+      [When the history share fails](docs/accounts-and-crypto.md#when-the-history-share-fails-q70)).
+      Shipped: the account actor asks the verified
+      `kyubi_core::key_verification` (`flow_step`, then `permits`; KV-1
+      to KV-8) before `AcceptVerification`, `StartSas`, `AcceptSas`,
+      `ConfirmSas` and `CancelVerification`, and answers a refused
+      command with `CryptoError::NotAllowed` without calling the SDK.
+      `RequestVerification` makes a new flow, so it has no step to ask.
+      The actor also keeps `kyubi_core::invite`'s `PendingInvites` in
+      place of its own map of failed invites, and carries out what
+      `step` answers (IV-1 to IV-10): one `Outcome` for each `Send`,
+      also when the room or the user is no longer known, and the new
+      `CryptoError::OutOfInviteKeys` for `OutOfKeys`. Evidence: the T1a
+      tests in `crates/kyubi-e2e/tests/e2ee.rs`.
+      `sas_verification_between_a_peer_device_and_kyubi_ends_trusted`
+      checks the refusals at `Requested`, `SasStarted` and `SasDone`.
+      `msc4268_failed_share_offers_retry_and_invite_without_history`
+      checks that a sent invite and a key never issued are unknown.
+      `just e2e --tier real` on 2026-12-02 gave
+      `RAN tier=real tests=14`. A first run had failed one test,
+      `a_second_device_recovers_and_reads_old_messages_from_the_backup`,
+      which timed out on an ordinary message send while every test of
+      the run took about twice its usual time; the rerun passed all 14.
+      The refusal tests run only in the real tier, not under
+      `just check`. Left elsewhere: the panel that asks `allowed`
+      (Encryption in the UI, above) and the own-accounts check before a
+      request.
 - [x] The local key pool between accounts of one profile (M5,
       2026-12-02; [D46](docs/architecture.md#decision-records),
       [accounts-and-crypto.md](docs/accounts-and-crypto.md#the-local-key-pool)).

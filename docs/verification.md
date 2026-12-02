@@ -4675,7 +4675,11 @@ they are core decisions under D15, in `kyubi-core::invite`. The actor's
 part is a sans-IO step ([Sans-IO shells](#sans-io-shells)). Added and
 verified 2026-12-02 (ledger entry "Pending invites and verification
 actions"); until then the account actor in `kyubi-matrix` decided them
-in `Actor::invite` and the three command arms that call it.
+in `Actor::invite` and the three command arms that call it. Since
+2026-12-02 the actor keeps a `PendingInvites` in place of its own map
+and carries out what `step` answers: `Actor::invite` feeds one user
+input, sends the `Send` it gets, and feeds that send's `Outcome`, also
+when the room or the user is no longer known.
 
 *Sketch (as verified):*
 
@@ -4784,7 +4788,10 @@ plain data, so they are core decisions under D15, in
 `kyubi-core::key_verification`. Added and verified 2026-12-02 (ledger
 entry "Pending invites and verification actions"); until then the
 account actor in `kyubi-matrix` passed every command to the SDK, which
-ignores a call its state does not take, and the panel is not built.
+ignores a call its state does not take. Since 2026-12-02 the actor asks
+`flow_step` and `permits` before each of its five verification commands
+and answers a refused one with `CryptoError::NotAllowed`, without
+calling the SDK. The panel, which is to ask `allowed`, is not built.
 
 *Sketch (as verified):*
 

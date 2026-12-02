@@ -351,6 +351,20 @@ impl Account {
         let outcome: CryptoOutcome = self.ask(make).await;
         outcome.expect("the verification command succeeds");
     }
+
+    /// Sends a verification command that the flow's step does not take and
+    /// checks that the actor refuses it.
+    async fn refused(
+        &mut self,
+        what: &str,
+        make: impl FnOnce(oneshot::Sender<CryptoOutcome>) -> Command,
+    ) {
+        let outcome: CryptoOutcome = self.ask(make).await;
+        assert!(
+            matches!(outcome, Err(CryptoError::NotAllowed)),
+            "{what} is refused at this step"
+        );
+    }
 }
 
 /// How a test account's client and actor are built.
@@ -484,7 +498,8 @@ async fn membership_is(
 /// Verification: a peer device of the kyubi account's own user asks to
 /// verify kyubi's device; kyubi accepts, accepts the emoji verification the
 /// peer starts, sees the same seven emoji and confirms; both sides end
-/// trusting each other's device.
+/// trusting each other's device. Along the way the actor refuses each
+/// command the flow's step does not take (`kyubi_core::key_verification`).
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
 async fn sas_verification_between_a_peer_device_and_kyubi_ends_trusted() {
@@ -531,6 +546,32 @@ async fn sas_verification_between_a_peer_device_and_kyubi_ends_trusted() {
             matches!(s, VerificationStep::Requested { own_user: true })
         })
         .await;
+    let unknown = FlowKey(u64::MAX);
+    let missing: CryptoOutcome = kyubi
+        .ask(|done| Command::ConfirmSas {
+            flow: unknown,
+            done,
+        })
+        .await;
+    assert!(
+        matches!(missing, Err(CryptoError::UnknownFlow)),
+        "a flow the actor does not hold is unknown"
+    );
+    kyubi
+        .refused("starting SAS before the request is accepted", |done| {
+            Command::StartSas { flow, done }
+        })
+        .await;
+    kyubi
+        .refused("accepting SAS before there is one", |done| {
+            Command::AcceptSas { flow, done }
+        })
+        .await;
+    kyubi
+        .refused("confirming before there are emoji", |done| {
+            Command::ConfirmSas { flow, done }
+        })
+        .await;
     kyubi
         .flow_command(|done| Command::AcceptVerification { flow, done })
         .await;
@@ -546,6 +587,16 @@ async fn sas_verification_between_a_peer_device_and_kyubi_ends_trusted() {
     kyubi
         .step("the peer's SAS start", |s| {
             matches!(s, VerificationStep::SasStarted)
+        })
+        .await;
+    kyubi
+        .refused("confirming before the keys are exchanged", |done| {
+            Command::ConfirmSas { flow, done }
+        })
+        .await;
+    kyubi
+        .refused("accepting the request again", |done| {
+            Command::AcceptVerification { flow, done }
         })
         .await;
     kyubi
@@ -594,6 +645,11 @@ async fn sas_verification_between_a_peer_device_and_kyubi_ends_trusted() {
             )),
         "kyubi trusts the peer's device"
     );
+    kyubi
+        .refused("cancelling a finished flow", |done| {
+            Command::CancelVerification { flow, done }
+        })
+        .await;
     let seen_by_peer = peer
         .client()
         .encryption()
@@ -1002,6 +1058,24 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
     assert!(
         matches!(done_again, Err(CryptoError::UnknownInvite)),
         "a sent invite is forgotten"
+    );
+    let plain_again: CryptoOutcome = inviter
+        .ask(|done| Command::InviteWithoutHistory { invite, done })
+        .await;
+    assert!(
+        matches!(plain_again, Err(CryptoError::UnknownInvite)),
+        "a sent invite cannot be sent again without history"
+    );
+    let never = InviteKey(u64::MAX);
+    let unknown: CryptoOutcome = inviter
+        .ask(|done| Command::InviteWithoutHistory {
+            invite: never,
+            done,
+        })
+        .await;
+    assert!(
+        matches!(unknown, Err(CryptoError::UnknownInvite)),
+        "a key that names no failed invite sends nothing"
     );
 
     // A second failure, sent without history: the invite reaches the peer
