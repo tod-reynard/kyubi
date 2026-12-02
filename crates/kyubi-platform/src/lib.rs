@@ -12,8 +12,9 @@
 //! here. The crate depends on no other kyubi crate.
 //!
 //! It carries out decisions and reports facts; it decides nothing. Whether
-//! an ACL read with [`read_acl`] is acceptable is a `kyubi-core` predicate
-//! over [`AclFacts`].
+//! an ACL read with `read_acl` (Windows only, so not linked here: rustdoc on
+//! other platforms cannot resolve it) is acceptable is a `kyubi-core`
+//! predicate over [`AclFacts`].
 
 use std::ffi::OsStr;
 use std::fs::File;
