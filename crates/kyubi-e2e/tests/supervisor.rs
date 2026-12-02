@@ -12,7 +12,6 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Duration;
 
 use kyubi_net::tor::{HelperCommand, Supervisor, TorConfig, TorDirs, TorStatus};
@@ -27,7 +26,8 @@ fn supervisor(name: &str, extra: &[&str]) -> Supervisor {
             cache: dir.join("cache"),
         },
         TorConfig::default(),
-        Arc::new(|| Duration::ZERO),
+        // Gates open at once (TM-10 with a bound of 0).
+        0,
     )
 }
 
@@ -106,4 +106,36 @@ async fn five_quick_exits_give_up() {
         lease.ready().await,
         Err(kyubi_net::tor::TorUnavailable::GaveUp)
     ));
+}
+
+/// A helper binary that cannot be started is fed as a failed spawn (RS-7):
+/// five failures give up like five exits, with the backoff doubling (1, 2,
+/// 4 and 8 s, as nothing became ready in between), and the supervisor never
+/// calls the Tor component out of date, which is the reading of exit code 1
+/// alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_helper_that_cannot_start_gives_up_without_blaming_its_version() {
+    let dir = std::env::temp_dir().join("kyubi-supervisor-no-binary");
+    let sup = Supervisor::start(
+        HelperCommand::harness(dir.join("no-such-helper.exe"), Vec::new()),
+        TorDirs {
+            state: dir.join("state"),
+            cache: dir.join("cache"),
+        },
+        TorConfig::default(),
+        0,
+    );
+    let lease = sup.lease().expect("randomness");
+    let gave_up = tokio::time::timeout(Duration::from_secs(40), async {
+        loop {
+            if let TorStatus::GaveUp { maybe_outdated } = sup.status() {
+                return maybe_outdated;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the supervisor gives up within 40 s");
+    assert!(!gave_up, "a failed spawn is not an outdated helper");
+    assert!(lease.access().is_none(), "no gate is open after giving up");
 }

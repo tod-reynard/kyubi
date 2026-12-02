@@ -243,8 +243,9 @@ fn start_supervisor(args: &Args) -> Result<Supervisor, &'static str> {
             cache: tor.join("cache"),
         },
         TorConfig::default(),
-        // No per-account delay: kyubi-core has no timing schedule yet.
-        Arc::new(|| Duration::ZERO),
+        // Gates open at once: a test measures routes, not timing (TM-10
+        // with a bound of 0).
+        0,
     ))
 }
 

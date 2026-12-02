@@ -90,9 +90,9 @@ are listed there. Every attempt, successful or not, is recorded in
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-7 | A feature module is active only when all four checks pass ([D10](architecture.md#decision-records)) |
 | 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-8 | Receipts and typing notices come only from the focused panel's account; a message is sent only by the account bound to its context ([D11](architecture.md#decision-records)) |
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-8 | A notification is shown only when the resolved settings allow it, and reveals no more than they allow |
-| 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-8 | Every delay stays within its bounds, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
+| 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
-| 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-20, LA-1 to LA-7, NP-1 to NP-8, RS-1 to RS-6 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper restarts by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
+| 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-20, LA-1 to LA-7, NP-1 to NP-8, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
 | 14 | Room list | `kyubi-core::room_list` | RL-1 to RL-9 | The merged order, the account filter and the folding of shared rooms show every matching context exactly once, and open through an account joined to the room; a panel's own account filter overrides a linked one |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
@@ -194,7 +194,7 @@ flowchart LR
     settings -- "layers, facts" --> core
     matrix -- "snapshots, share and send requests,<br/>event facts, room-list keys, token errors" --> core
     media -- "sniffed types, metadata inventories" --> core
-    net -- "policies, destinations, redirect hops,<br/>helper events" --> core
+    net -- "policies, destinations, redirect hops,<br/>helper events, lease questions, delay seeds" --> core
     tor -- "bytes, read sizes" --> socks
     core --- tcb1
     socks --- tcb2
@@ -342,9 +342,9 @@ existing one:
 | Which account may send a receipt or typing notice | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
 | The send-as check and its send permit | [9. Sending-account checks](#9-sending-account-checks) | [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account) |
 | Whether a notification is shown, and with what content | [10. Notification decision](#10-notification-decision) | [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts), [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls) |
-| Start, rotation, batching, leave and upload delays and orders, from a seed the shell supplies | [11. Timing schedule](#11-timing-schedule) | [accounts-and-crypto.md](accounts-and-crypto.md#timing-linkage-d11), [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob), [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated) |
+| Start, rotation, batching, leave and upload delays and orders, and the wait before a Tor account's connect gate reopens, from a seed the shell supplies | [11. Timing schedule](#11-timing-schedule) | [accounts-and-crypto.md](accounts-and-crypto.md#timing-linkage-d11), [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob), [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated) |
 | The theme mode | [12. Appearance resolution](#12-appearance-resolution) | [ui-and-keyboard.md](ui-and-keyboard.md#following-the-os) |
-| Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); whether a redirect hop is followed; which action a clicked link gets; which network policies an account may have; accepted homeserver and proxy URLs; the Tor helper's restart rule | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Redirects](privacy-and-security.md#the-one-http-client-constructor), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
+| Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); whether a redirect hop is followed; which action a clicked link gets; which network policies an account may have; accepted homeserver and proxy URLs; the Tor helper's restart rule, what a failed spawn counts as, when a lease is sent to the helper, and whether the helper is needed | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Redirects](privacy-and-security.md#the-one-http-client-constructor), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
 | The merged room-list order, the account filter and its override of a linked one, folding shared rooms, which account opens a shared entry, the space union and the space-edit power check | [14. Room list](#14-room-list) | [accounts-and-crypto.md](accounts-and-crypto.md#the-merged-room-list), [ui-and-keyboard.md](ui-and-keyboard.md#navigation-panels-and-links) |
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
@@ -3164,8 +3164,21 @@ in the core: the settings-sync upload delays
 the per-account refresh phase of server facts
 ([features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated)),
 and the delay before the second half of a mutual cross-verification
-([accounts-and-crypto.md](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)).
+([accounts-and-crypto.md](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)),
+and the wait before a Tor account's connect gate opens once the helper
+is ready again
+([privacy-and-security.md](privacy-and-security.md#restart), step 4).
 The shell only waits for the durations the core returns.
+
+**Status (2026-12-02).** The part the Tor helper's supervisor needs is
+written and verified: `delay_in` and `gate_open_delay`, with TM-1, TM-5,
+TM-9 and TM-10, and TM-4 as far as it speaks of one delay (ledger entry
+"Timing schedule (one delay) and Network decisions (failed spawns, lease
+admission, helper needed)"). `startup_schedule`, `fan_out_schedule` and
+`phase_in` are not written, so TM-2, TM-3, TM-6 and TM-7 are open, and
+so is what TM-4 says of a schedule. TM-8 is open too: its bounds are
+TM-1's for whoever calls `delay_in` with those constants, and neither
+the constants nor the callers exist yet.
 
 **Exec data structure.** *Unchecked sketch:*
 
@@ -3189,6 +3202,32 @@ triggered by decryption failures. `phase_in` gives the weekly
 dehydrated-device rotation offset and the server-facts refresh phase.
 Taking `lo > hi` and `period == 0` as fixed answers is a proposed choice
 that keeps the functions total.
+
+*As verified (2026-12-02):*
+
+```rust
+pub const GATE_OPEN_DELAY_MIN_SECS: u32 = 0;
+
+pub fn delay_in(seed: u64, lo: u32, hi: u32) -> (r: u32)
+    ensures r == spec_delay_in(seed, lo, hi),
+        lo <= hi ==> lo <= r <= hi, lo > hi ==> r == lo,
+        lo <= hi ==> r - lo == seed as int % (hi - lo + 1);
+pub fn gate_open_delay(seed: u64, max_secs: u32) -> (secs: u32)
+    ensures secs == spec_gate_open_delay(seed, max_secs),
+        GATE_OPEN_DELAY_MIN_SECS <= secs <= max_secs,
+        secs as int == seed as int % (max_secs + 1);
+```
+
+`delay_in` is in the unit of its bounds. `gate_open_delay` is
+`delay_in(seed, GATE_OPEN_DELAY_MIN_SECS, max_secs)`, in seconds: the
+wait before one Tor account's connect gate opens once the helper is
+ready. Its bounds are the startup delay's, which step 4 of the
+[restart rule](privacy-and-security.md#restart) asks for ("like the
+startup delay"): none to the resolved
+`privacy.timing.startup_delay_max_secs`, which the shell passes as
+`max_secs`. The core fixes no upper bound of its own, so the setting
+governs both delays, and a setting of 0 turns both off. The shell draws
+one seed for each account and each opening.
 
 The bounds (`privacy.timing.startup_delay_max_secs`, default 30; the key
 share batching window of 5 to 60 seconds; the per-account rotation
@@ -3230,12 +3269,42 @@ the timing table states.
   with a fresh seed per room, so it lies between 60 and 1,800 seconds
   (constants proposed in
   [privacy-and-security.md](privacy-and-security.md#isolation-between-accounts-over-tor)).
+- TM-9. Seeds (added 2026-12-02). With `lo <= hi`,
+  `delay_in(seed, lo, hi)` is `lo + seed mod (hi - lo + 1)`. So every
+  delay within the bounds is some seed's, two seeds get the same delay
+  exactly when they differ by a multiple of `hi - lo + 1`, and two
+  different seeds fewer than that apart get different delays. TM-1 alone
+  would be met by a function that always answered `lo`; this is not.
+- TM-10. Gate reopening (added 2026-12-02). The wait before one
+  account's connect gate opens once the Tor helper is ready is
+  `gate_open_delay(seed, max_secs)`, which is
+  `delay_in(seed, 0, max_secs)` in seconds. It lies between none and
+  `max_secs`, the startup delay's bounds, it is none when `max_secs` is
+  0, and every whole second in between is some seed's wait.
 
-**Not proved.** The seed's quality and the uniformity of the resulting
-distribution; that the shell draws an independent seed per account and
-per draw; that the shell waits as told; that random delays defeat a
-correlating observer, which they do not fully do (accounts-and-crypto.md
-says what they cannot fix).
+Readings fixed by proof (2026-12-02):
+
+- One delay is whole units of its bounds, and the gate's is whole
+  seconds, as the setting is. Two accounts therefore get the same second
+  with a chance of about one in `max_secs + 1`, one in 31 at the
+  default. That is what this section already accepts for start delays; a
+  finer unit would be a call to `delay_in` with bounds in milliseconds.
+- TM-4 is claimed for one delay only: the answer is a function of the
+  seed and the bounds. What it says of a schedule, that the order the
+  accounts are listed in does not matter, waits on the schedules.
+- The gates reopen by one `gate_open_delay` draw an account, each with
+  its own seed, and not by one `startup_schedule` call. So TM-6 is not
+  claimed for them. Whether it should cover them is for the design to
+  say when `startup_schedule` is written.
+- The core names no default for `max_secs`: 30 is the registered default
+  of the setting, which `kyubi-settings` owns.
+
+**Not proved.** The seed's quality, and how evenly the delays fall
+beyond what TM-9 says of the seeds; that the shell draws an independent
+seed per account and per draw; that the shell passes the resolved
+setting as `max_secs`; that the shell waits as told; that random delays
+defeat a correlating observer, which they do not fully do
+(accounts-and-crypto.md says what they cannot fix).
 
 **Effort.** 80 to 150 exec lines; 250 to 600 proof lines; 1 week.
 
@@ -3711,20 +3780,34 @@ and onboarding asking for the policy before the server name, which
 *Unchecked sketch:*
 
 ```rust
-pub enum HelperEvent { Exited { code: Option<i32>, at_secs: u64 }, Listening { port: u16 },
-                       Bootstrap { ready: bool, at_secs: u64 }, UserRestart }
+pub enum HelperEvent { Exited { code: Option<i32>, at_secs: u64 }, SpawnFailed { at_secs: u64 },
+                       Listening { port: u16 }, Bootstrap { ready: bool, at_secs: u64 },
+                       UserRestart }
 pub enum Command { CloseGates, Spawn { after_secs: u32, port_hint: u16 }, Resend,
                    RebuildClients, OpenGates, GiveUp { maybe_outdated: bool } }
+pub struct LeaseAdmission { pub send_now: bool, pub schedule_open: bool }
 
 pub fn restart_step(s: &SupervisorState, ev: HelperEvent) -> (r: (SupervisorState, Vec<Command>))
     ensures restart_ok(s@, ev, r.0@, r.1@);
+pub fn lease_admission(s: &SupervisorState) -> (r: LeaseAdmission)
+    ensures r == spec_lease_admission(s@);
+pub fn helper_needed(policies: &[NetworkPolicy]) -> (needed: bool)
+    ensures needed == spec_helper_needed(policies@);
 ```
 
-The supervisor in `kyubi-net` turns stdout EOF, child exits and helper
-messages into `HelperEvent`s with timestamps, calls `restart_step`, and
-carries out the commands in order. The rule is the **Restart** steps of
+The supervisor in `kyubi-net` turns stdout EOF, child exits, failed
+spawns and helper messages into `HelperEvent`s with timestamps, calls
+`restart_step`, and carries out the commands in order. When an account
+takes a lease, its slots and its connect gate, it asks `lease_admission`
+whether to send the lease's `add_client` messages now and whether to
+schedule the opening of its gate now. Whoever owns the supervisor asks
+`helper_needed`, with the network policy of every account, whether there
+is to be a helper at all. The rule is the **Spawn** paragraph and the
+**Restart** steps of
 [The kyubi-tor helper](privacy-and-security.md#the-kyubi-tor-helper) in
-privacy-and-security.md.
+privacy-and-security.md. `SpawnFailed`, `lease_admission` and
+`helper_needed` were added on 2026-12-02; until then the supervisor
+decided all three itself.
 
 - RS-1. Gates close at once. On `Exited`, the first command closes every
   Tor account's connect gate, before any spawn.
@@ -3749,6 +3832,33 @@ privacy-and-security.md.
   the port changed, after `RebuildClients`.
 - RS-6. Determinism and totality. `restart_step` never panics, and the
   exit history it keeps is bounded.
+- RS-7. Failed spawns (added 2026-12-02). A `SpawnFailed { at_secs }`
+  event is answered exactly as `Exited { code: None, at_secs }`, in
+  every state. So the gates close first (RS-1), the spawn after it waits
+  the backoff of that restart (RS-2), and it counts as one of the five
+  exits within ten minutes (RS-3). Over a run, replacing every failed
+  spawn by an exit without a code at the same time changes no state and
+  no command. It is never reported as outdated, which is a reading for
+  exit code 1 alone: the `GiveUp` it causes has `maybe_outdated` unset,
+  and so has every `GiveUp` while the history the state keeps holds it,
+  whatever the code of the exit that makes the supervisor give up.
+- RS-8. Lease admission (added 2026-12-02). `lease_admission` answers
+  `send_now` exactly when a helper instance has reported its port, and
+  `schedule_open` exactly when the gates are open; the helper then has a
+  port to open the gate on. No lease is left out. Every `Listening`
+  event the supervisor acts on gets `Resend`, and only such an event
+  brings it to a state where a lease is sent at once. Over a run from a
+  state that does not wait for a ready event, an event that gets
+  `OpenGates` comes after a `Listening` event that got `Resend`, with no
+  `Exited`, no `SpawnFailed` and no other `Listening` event in between:
+  the instance whose readiness opens the gates is the one that `Resend`
+  went to. The gates come to be open only by `OpenGates`.
+- RS-9. Helper needed (added 2026-12-02). `helper_needed(policies)` is
+  true exactly when at least one account has the policy `tor`. So it is
+  false for no account, and for `tor-external`, `proxy` and `direct`
+  accounts alone; with one more account it is true exactly when it was
+  or the new policy is `tor`; and when the only `tor` account goes away
+  it is false.
 
 Readings fixed by proof (2026-12-01, ledger entry "Network decisions
 (IPv4 family, link actions, helper restart)", which proves EG-15, LA-1
@@ -3783,9 +3893,41 @@ to LA-7 and RS-1 to RS-6):
     carry no instance identity, so the shell feeds an instance's events
     before its `Exited`.
 
-**Not proved.** That `kyubi-net` builds the reqwest client the permit
-names and that reqwest honours it, including redirects and every URL
-shape (the test `tor_policy_never_connects_directly`,
+Readings fixed by proof (2026-12-02, ledger entry "Timing schedule (one
+delay) and Network decisions (failed spawns, lease admission, helper
+needed)", which proves RS-7 to RS-9):
+
+- A failed spawn is an exit without a code in every phase, the ones it
+  cannot physically meet too: with the gates open it closes them, and
+  after giving up it gets `CloseGates` alone. The exit it leaves in the
+  history has no code, which is what keeps a later give-up from being
+  reported as outdated. It leaves the history as any exit does, once
+  four exits have come after it. The first spawn is still the shell's:
+  if it fails, the shell feeds `SpawnFailed` to the started state.
+- The shell feeds one `Exited` or one `SpawnFailed` for a spawn, never
+  both.
+- Seven clauses of RS-2, RS-3 and RS-5 named `Exited` as the only event
+  that spawns after a backoff, gives up, ends `Ready` or gets
+  `CloseGates` after giving up. Each now names `SpawnFailed` beside it,
+  and says of the four earlier events what it said before. The ledger
+  entry lists them, old and new.
+- A lease taken while the supervisor waits for a ready event (in
+  `Listening`) is sent at once, and its gate waits for `OpenGates`. One
+  taken after giving up is neither sent nor scheduled until the user
+  restarts Tor and the new instance listens.
+- `helper_needed` reads the policies and nothing else. Which accounts
+  are in the list, those of every profile or only enabled ones, is the
+  caller's.
+
+**Not proved.** That the supervisor feeds `SpawnFailed` exactly when it
+could not start an instance; that it keeps a lease where `Resend` reads
+it from the moment it asks `lease_admission`, sends it when told and
+schedules its gate when told, with a `gate_open_delay` of a fresh seed
+(TM-10); that the owner of the supervisor passes `helper_needed` every
+account's policy, and starts and stops the helper by its answer; that
+`kyubi-net` builds the reqwest client the permit names and that reqwest
+honours it, including redirects and every URL shape (the test
+`tor_policy_never_connects_directly`,
 [fail-closed rules](privacy-and-security.md#fail-closed-rules)); that
 every client sets the custom redirect policy, that its closure passes
 the attempt's own URLs and count under the client's own permit and
@@ -4575,9 +4717,9 @@ island lands.
 | Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md |
 | Sending-account checks | `kyubi-matrix`, `kyubi-ui` | Focus scenarios from ui-and-keyboard.md's focus rules; an actor test that a mismatched or relation-crossing send is refused |
 | Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level |
-| Timing schedule | `kyubi` | Many seeds: every delay in bounds, every account once, gaps respected |
+| Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
-| Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change) with the expected commands |
+| Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed` |
 | Room list | `kyubi-ui` | Random context sets for several accounts, with and without folding and filters, against a naive merge; the shared-room scenarios in accounts-and-crypto.md; an account list linked to a room list while the room list's own `a` filter cycles |
 | Keyboard tools | `kyubi-ui` | Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |

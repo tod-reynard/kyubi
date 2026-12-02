@@ -11,9 +11,9 @@
 //! policy and the Tor helper's restart rule ([`network`]), the
 //! identifier parsers ([`ids`]), the log redactor ([`redact`]), the `auto`
 //! account marker colour ([`markers`]), the navigator's selection moves
-//! ([`navigator`]) and the screen-capture exclusion ([`capture`]). The `fmt`
-//! module holds the `Debug` and `Display` impls of the core's types, outside
-//! `verus!` (D30).
+//! ([`navigator`]), the screen-capture exclusion ([`capture`]) and timed
+//! delays ([`timing`]). The `fmt` module holds the `Debug` and `Display`
+//! impls of the core's types, outside `verus!` (D30).
 #![forbid(unsafe_code)]
 #![warn(missing_docs, clippy::missing_errors_doc)]
 
@@ -53,5 +53,7 @@ pub mod network;
 pub mod redact;
 
 pub mod storage;
+
+pub mod timing;
 
 } // verus!

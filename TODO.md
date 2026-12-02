@@ -106,9 +106,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   carries the slot's kind since 2026-12-01
   ([privacy-and-security.md](docs/privacy-and-security.md#the-kyubi-tor-helper)).
   Network decisions (component 13) were verified in full on 2026-12-01:
-  EG-1 to EG-20, LA-1 to LA-7, NP-1 to NP-8 and RS-1 to RS-6
-  (`HelperEvent::Bootstrap` now carries its timestamp). Each one gets
-  its ledger entry. The log redactor was verified on 2026-11-30 (LR-1 to
+  EG-1 to EG-20, LA-1 to LA-7, NP-1 to NP-8 and RS-1 to RS-9
+  (`HelperEvent::Bootstrap` now carries its timestamp; RS-7 to RS-9 on
+  2026-12-02). The timing schedule (component 11) is partly verified
+  (2026-12-02): TM-1, TM-5, TM-9, TM-10 and TM-4 for one delay; TM-2,
+  TM-3, TM-6 to TM-8 and TM-4 for schedules are left. Each one gets its
+  ledger entry. The log redactor was verified on 2026-11-30 (LR-1 to
   LR-8, under D36), and the settings resolver on 2026-12-01 (SR-0 to
   SR-22). The screen-capture fallback (component 23, SC-1 to SC-4) was
   verified on 2026-12-01.
@@ -388,28 +391,30 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] The `kyubi-tor` helper and its supervisor, what is left after M4
       (Done, below;
       [privacy-and-security.md](docs/privacy-and-security.md#the-kyubi-tor-helper)):
-      the per-account delay before each connect gate opens, which waits
-      on `kyubi-core`'s timing schedule (D11; verification.md component
-      11, `delay_in`), so every caller passes none and a restart reopens
-      every Tor account in the same instant; `dormant`, which needs the
-      paused-account state and `network.tor.dormant_when_idle`;
-      rebuilding a running account's client when the helper's port
-      changes ([Restart](docs/privacy-and-security.md#restart), step 5);
+      passing `privacy.timing.startup_delay_max_secs` as the gate delay
+      bound (the supervisor draws each account's delay from the core,
+      TM-10, but its only callers are tests, which pass 0; delays are
+      whole seconds, so at the default bound two accounts share a second
+      about one time in 31); `dormant`, which needs the paused-account
+      state and `network.tor.dormant_when_idle`; rebuilding a running
+      account's client when the helper's port changes
+      ([Restart](docs/privacy-and-security.md#restart), step 5);
       starting the supervisor from the app when the first `tor` account
-      appears and stopping it with the last, with `network.tor.bridges`
-      and `network.tor.transports` as its `configure`; onboarding that
-      offers `tor` (the account manager adds `direct` accounts only);
-      the status-bar segment, "waiting for Tor" and the "Restart Tor"
-      action (D25); `.well-known` discovery over an onion server name
-      (Q14's remainder); packaging `kyubi-tor` beside the `kyubi`
-      executable, where `HelperCommand::beside_executable` looks and
-      which nothing tests yet; `build_client`, which waits for a `tor`
-      account's gate with no bound of its own, so only the caller's
-      timeout ends a wait on a helper that never becomes ready; the
-      `tor` tier in Linux CI; and the SOCKS handshake island in
-      verification.md, which stays tested code. Done when a `tor`
-      account added through the app survives a helper restart on a new
-      port, with each gate opening after its own delay.
+      appears and stopping it with the last, as `helper_needed` (RS-9)
+      answers, with `network.tor.bridges` and `network.tor.transports`
+      as its `configure`; onboarding that offers `tor` (the account
+      manager adds `direct` accounts only); the status-bar segment,
+      "waiting for Tor" and the "Restart Tor" action (D25);
+      `.well-known` discovery over an onion server name (Q14's
+      remainder); packaging `kyubi-tor` beside the `kyubi` executable,
+      where `HelperCommand::beside_executable` looks and which nothing
+      tests yet; `build_client`, which waits for a `tor` account's gate
+      with no bound of its own, so only the caller's timeout ends a wait
+      on a helper that never becomes ready; the `tor` tier in Linux CI;
+      and the SOCKS handshake island in verification.md, which stays
+      tested code. Done when a `tor` account added through the app
+      survives a helper restart on a new port, with each gate opening
+      after its own delay.
 
 - [ ] A fuzz target on `kyubi_socks::handshake::Handshake::feed`
       ([verification.md](docs/verification.md#property-tests-in-the-shell)).

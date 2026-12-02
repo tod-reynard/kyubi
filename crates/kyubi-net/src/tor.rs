@@ -23,12 +23,20 @@
 //! in memory for the life of the process and registered again with every
 //! new helper instance, and the account's [`ConnectGate`].
 //!
+//! The core also answers the supervisor's smaller questions: whether a new
+//! lease's `add_client` goes out now and whether its gate is scheduled to
+//! open ([`lease_admission`], RS-8), and how long each account's gate waits
+//! before it opens, from a fresh random seed per account and opening
+//! ([`gate_open_delay`], TM-10), so a helper restart never reopens every
+//! Tor account in the same instant (D11). A spawn that fails is fed as
+//! [`HelperEvent::SpawnFailed`] (RS-7). Whether a helper is needed at all
+//! is [`kyubi_core::network::helper_needed`] (RS-9), which the supervisor's
+//! owner asks.
+//!
 //! What the supervisor does not do yet (TODO.md, "The kyubi-tor helper"):
-//! the per-account delays before a gate opens come from the caller's
-//! [`GateDelay`], because `kyubi-core` has no timing schedule yet (D11,
-//! verification.md component 11); `dormant` is never sent; and a new port
-//! is announced through [`TorLease::access`], but nothing rebuilds a
-//! running account's client yet.
+//! `dormant` is never sent, and a new port is announced through
+//! [`TorLease::access`], but nothing rebuilds a running account's client
+//! yet.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -37,7 +45,10 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use kyubi_core::network::{Command, HelperEvent, Phase, SupervisorState, restart_step};
+use kyubi_core::network::{
+    Command, HelperEvent, Phase, SupervisorState, lease_admission, restart_step,
+};
+use kyubi_core::timing::gate_open_delay;
 use secrecy::ExposeSecret;
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -122,13 +133,6 @@ pub struct TorConfig {
     pub transports: BTreeMap<String, String>,
 }
 
-/// The delay before one account's gate opens after the helper is ready
-/// again. D11 asks for an independent random delay per account, which
-/// `kyubi-core`'s timing schedule is to compute (verification.md,
-/// component 11, `delay_in`); until it exists, callers pass their answer
-/// here, and kyubi's own callers pass none (TODO.md).
-pub type GateDelay = Arc<dyn Fn() -> Duration + Send + Sync>;
-
 /// What the supervisor reports, for the status bar and for clients.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TorStatus {
@@ -188,13 +192,16 @@ impl std::fmt::Debug for Supervisor {
 impl Supervisor {
     /// Spawns the first helper instance, with port hint 0, and supervises
     /// it on the current tokio runtime. The caller starts a supervisor only
-    /// while at least one account has policy `tor`.
+    /// while [`kyubi_core::network::helper_needed`] says one is needed (RS-9).
+    /// Each account's gate waits a delay of up to `gate_delay_max_secs`
+    /// seconds before it opens (TM-10): the resolved
+    /// `privacy.timing.startup_delay_max_secs`, or 0 in tests.
     #[must_use]
     pub fn start(
         command: HelperCommand,
         dirs: TorDirs,
         config: TorConfig,
-        delay: GateDelay,
+        gate_delay_max_secs: u32,
     ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
         let (status_tx, status) = watch::channel(TorStatus::Waiting {
@@ -205,7 +212,7 @@ impl Supervisor {
             command,
             dirs,
             config,
-            delay,
+            gate_delay_max_secs,
             core: SupervisorState::started(),
             started: Instant::now(),
             instance: 0,
@@ -411,8 +418,18 @@ pub(crate) enum HelperLine {
 
 /// What the helper's reader tasks report.
 enum Event {
-    Line { instance: u64, line: HelperLine },
-    Exited { instance: u64, code: Option<i32> },
+    Line {
+        instance: u64,
+        line: HelperLine,
+    },
+    Exited {
+        instance: u64,
+        code: Option<i32>,
+    },
+    /// The instance could not be started.
+    SpawnFailed {
+        instance: u64,
+    },
 }
 
 /// The running helper instance.
@@ -425,7 +442,7 @@ struct Actor {
     command: HelperCommand,
     dirs: TorDirs,
     config: TorConfig,
-    delay: GateDelay,
+    gate_delay_max_secs: u32,
     core: SupervisorState,
     started: Instant,
     instance: u64,
@@ -527,11 +544,23 @@ impl Actor {
     }
 
     fn schedule_opens(&mut self) {
-        let now = Instant::now();
         let ids: Vec<u64> = self.leases.keys().copied().collect();
         for id in ids {
-            self.pending_opens.push((now + (self.delay)(), id));
+            self.schedule_open(id);
         }
+    }
+
+    /// Schedules one account's gate to open after its own delay, drawn from
+    /// a fresh seed (TM-10, D11). Without a seed the gate stays closed: the
+    /// fail-closed answer, which the next opening retries.
+    fn schedule_open(&mut self, id: u64) {
+        let Ok(seed) = random_u64() else {
+            tracing::warn!(name: log_events::TOR_GATE_KEPT_CLOSED, reason = "seed");
+            return;
+        };
+        let secs = gate_open_delay(seed, self.gate_delay_max_secs);
+        self.pending_opens
+            .push((Instant::now() + Duration::from_secs(secs.into()), id));
     }
 
     fn open_due(&mut self) {
@@ -573,16 +602,17 @@ impl Actor {
                     throwaway_slot: Some(throwaway_slot),
                     gate,
                 };
-                // A helper that has listened was configured already; one
-                // that has not will get this lease in its `Resend`.
-                if matches!(self.core.phase(), Phase::Listening | Phase::Ready) {
-                    let lines = held_lines(&held);
+                // RS-8: a helper that has listened was configured already
+                // and gets the lease now; one that has not gets it in its
+                // `Resend`. The lease is held before any other event.
+                let admission = lease_admission(&self.core);
+                let lines = admission.send_now.then(|| held_lines(&held));
+                self.leases.insert(id, held);
+                if let Some(lines) = lines {
                     self.write_lines(lines).await;
                 }
-                self.leases.insert(id, held);
-                if self.core.gates_open() {
-                    self.pending_opens
-                        .push((Instant::now() + (self.delay)(), id));
+                if admission.schedule_open {
+                    self.schedule_open(id);
                 }
             }
             Msg::RemoveSlot { lease, slot } => {
@@ -648,13 +678,18 @@ impl Actor {
                 let at_secs = self.now_secs();
                 self.feed(HelperEvent::Exited { code, at_secs }).await;
             }
+            Event::SpawnFailed { instance } if instance == self.instance => {
+                self.child = None;
+                let at_secs = self.now_secs();
+                self.feed(HelperEvent::SpawnFailed { at_secs }).await;
+            }
             // An instance that is no longer current.
-            Event::Line { .. } | Event::Exited { .. } => {}
+            Event::Line { .. } | Event::Exited { .. } | Event::SpawnFailed { .. } => {}
         }
     }
 
     /// Starts a helper instance with the current port hint. A binary that
-    /// cannot be started is an instance that exited at once, without a code.
+    /// cannot be started is fed as `SpawnFailed` (RS-7).
     fn spawn(&mut self) {
         self.instance += 1;
         let instance = self.instance;
@@ -708,10 +743,7 @@ impl Actor {
 
     fn spawn_failed(&self, instance: u64, reason: &'static str) {
         tracing::warn!(name: log_events::TOR_HELPER_SPAWN_FAILED, reason);
-        let _sent = self.events.0.send(Event::Exited {
-            instance,
-            code: None,
-        });
+        let _sent = self.events.0.send(Event::SpawnFailed { instance });
     }
 
     /// `configure`, then `add_client` for every slot held.
