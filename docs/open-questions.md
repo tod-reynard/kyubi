@@ -390,8 +390,19 @@ document in brackets at the end of an entry is the one that raised it.
   logged in on the throwaway slot, and the account's own client answered
   `whoami` on its slot. The run of 2026-12-02 passed under `just e2e`.
   Not exercised: `.well-known` discovery, because `build_client` takes
-  the homeserver URL rather than a server name (TODO.md); and the public
-  Tor network, which the `tor-live` tier covers.
+  the homeserver URL rather than a server name (TODO.md).
+  *On the public Tor network, 2026-12-02:* the one `tor-live` run D44
+  allowed passed
+  (`RAN tier=tor-live tests=1 passed=tor_account_logs_in_to_an_onion_homeserver`).
+  The same test logged the account in to tuwunel published as an onion
+  service on the public network by tor 0.4.9.15 inside the harness's WSL
+  distribution, through the plain `kyubi-tor` build, which bootstrapped
+  from an empty state directory in about 10 s; the test took 21.2 s, and
+  the supervisor's log named neither the onion address nor any
+  credential. So `/versions`, password login and the account's own
+  client work end to end against an `http://….onion` homeserver through
+  the bridge. Left open: `.well-known` discovery over an onion server
+  name.
 - **Q33. Memory per account.** What do memory, file handles and SQLite
   connections cost per account with
   `SqliteStoreConfig::with_low_memory_config` versus the default (four
@@ -441,7 +452,10 @@ document in brackets at the end of an entry is the one that raised it.
   accounts' circuits through the same guard may share one TLS channel to
   it (inferred, not traced into tor-chanmgr); the guard sees the user's
   address either way. Not tested: the runs of the `tor` and `tor-live`
-  tiers each used one account.
+  tiers each used one account. The `tor-live` run of 2026-12-02 was also
+  meant to show the persisted guard sample, but arti had not written it
+  before the helper exited, 20 s after its bootstrap: the run's
+  `guards.json` held an empty sample, so it adds no evidence either way.
 - **Q36. OAuth through Tor Browser.** Does a loopback redirect URI reach
   kyubi when the user opens the authorization URL in Tor Browser, or
   must Tor accounts always paste the redirect URL back?

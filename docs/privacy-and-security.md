@@ -1016,9 +1016,9 @@ subset is small enough to prove.
   falls back to the clear web (fail-closed rule 4).
 - The versions check and password login work end to end against an
   `http://….onion` homeserver through the `kyubi-tor` helper, under the
-  production rule (tested on a private Tor network on 2026-12-02).
-  `.well-known` discovery over an onion server name is not exercised
-  yet: **partly answered,
+  production rule (tested on a private Tor network and, once, on the
+  public Tor network, both on 2026-12-02). `.well-known` discovery over
+  an onion server name is not exercised yet: **partly answered,
   [Q14](open-questions.md#settled-by-a-test-or-prototype)**.
 - Federation between an onion homeserver and others is the server's
   concern.
