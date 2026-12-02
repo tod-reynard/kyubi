@@ -1298,15 +1298,20 @@ Where the build differs from or adds to the text below:
   then `RoomEventCache::find_event`, whose
   `TimelineEventKind::UnableToDecrypt` holds the event and its
   `UnableToDecryptInfo`), not from `EventTimelineItem::original_json()`,
-  which carries no reason. ruma 0.21 has no checked cast from the
-  timeline union to `OriginalSyncRoomEncryptedEvent`, so the raw event
-  is cast with `Raw::cast_unchecked`; it is encrypted because the cache
-  holds it as undecryptable. A row the cache does not hold that way is
-  not pooled.
+  which carries no reason. ruma 0.18 (ruma-common 0.21) has no checked
+  cast from the timeline union to `OriginalSyncRoomEncryptedEvent`, so
+  the raw event is cast with `Raw::cast_unchecked`; it is encrypted
+  because the cache holds it as undecryptable. A row the cache does not
+  hold that way is not pooled.
 - **The members.** The pool lists every account the registry holds when
   the window starts and every account added since, each with its profile
   and `order`. An account counts as signed in and unlocked exactly while
-  its actor runs, since no other account runs a client.
+  its actor runs, since no other account runs a client. An actor whose
+  access token the server rejected (`TokenRejected`) keeps running until
+  it stops, so it stays a candidate meanwhile; its decryption is local
+  and still works, but the text above makes a signed-out account no
+  candidate. Whether a rejected token ends candidacy waits on the core's
+  answer to a rejected token (`after_unknown_token`, TODO.md).
   `encryption.receive_from` is fixed when the client is built
   (`ClientSpec::receive_from`) and the pool keeps the value each client
   was built with; it is not a registered setting yet, so every account
