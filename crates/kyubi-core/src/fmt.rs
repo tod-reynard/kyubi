@@ -1526,3 +1526,142 @@ impl fmt::Debug for crate::network::LeaseAdmission {
             .finish()
     }
 }
+
+// The key pool. An account is named by its `acct-id`, which may be written.
+// A room ID, a session ID and a profile name may not: a room's permit and a
+// list of members print none of them, and a key and a row print lengths.
+impl fmt::Debug for crate::key_pool::AcctId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "AcctId({:032x})", self.raw())
+    }
+}
+
+impl fmt::Debug for crate::key_pool::PoolMember {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // A profile name is text the user chose.
+        f.debug_struct("PoolMember")
+            .field("acct", &self.acct)
+            .field("profile_len", &self.profile.len())
+            .field("order", &self.order)
+            .field("signed_in", &self.signed_in)
+            .field("unlocked", &self.unlocked)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::key_pool::FactsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ListedTwice(acct) => f.debug_tuple("ListedTwice").field(acct).finish(),
+        }
+    }
+}
+
+impl fmt::Display for crate::key_pool::FactsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::ListedTwice(_) => "the list of accounts names an account twice",
+        })
+    }
+}
+
+impl fmt::Debug for crate::key_pool::PoolFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PoolFacts")
+            .field("requester", &self.requester())
+            .field("members", &self.member_count())
+            .field("enabled", &self.enabled())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::key_pool::ProfileFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProfileFacts")
+            .field("members", &self.member_count())
+            .field("enabled", &self.enabled())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::key_pool::KeyPoolPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KeyPoolPermit")
+            .field("requester", &self.requester())
+            .field("decrypter", &self.decrypter())
+            .finish_non_exhaustive()
+    }
+}
+
+debug_variants!(crate::key_pool::ReceiveFrom {
+    CrossSigned,
+    CrossSignedOrLegacy,
+    AnyDevice,
+});
+debug_variants!(crate::key_pool::Reported {
+    Verified,
+    UnverifiedIdentity,
+    UnsignedDevice,
+    NoDeviceInfo,
+    VerificationViolation,
+    MismatchedSender,
+});
+debug_variants!(crate::key_pool::RowAction {
+    Reply,
+    Quote,
+    React,
+    Forward,
+    ReadReceipt,
+});
+debug_variants!(crate::key_pool::Provenance { Own, Pooled });
+debug_variants!(crate::key_pool::BackupDownload {
+    Once,
+    OnceAndPerMessage,
+});
+debug_variants!(crate::key_pool::FetchCause {
+    OwnRow,
+    PooledAttempt
+});
+debug_variants!(crate::key_pool::UtdReason {
+    MissingSession,
+    UnknownIndex,
+    SenderNotTrusted,
+    Other,
+});
+
+impl fmt::Debug for crate::key_pool::DownloadPlan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DownloadPlan")
+            .field("one_shot", &self.one_shot)
+            .field("own_row_fetch", &self.own_row_fetch)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::key_pool::ReceivedKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReceivedKey")
+            .field("room", &self.room)
+            .field("session_len", &self.session.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::key_pool::PendingRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PendingRow")
+            .field("requester", &self.requester)
+            .field("room", &self.room)
+            .field("session_len", &self.session.len())
+            .finish()
+    }
+}
+
+debug_model!(
+    crate::key_pool::MemberModel => "MemberModel",
+    crate::key_pool::PoolModel => "PoolModel",
+    crate::key_pool::ProfileFactsModel => "ProfileFactsModel",
+    crate::key_pool::PermitModel => "PermitModel",
+    crate::key_pool::KeyModel => "KeyModel",
+    crate::key_pool::RowModel => "RowModel",
+);

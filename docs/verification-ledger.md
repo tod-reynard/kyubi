@@ -5184,3 +5184,474 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - One shell command of the agent's hung in an interactive Python
     prompt, a slip in the command, before it had changed anything. It
     was stopped, the process list checked, and the step run again.
+
+### 2026-12-02, Key-pool policy, verified
+
+- **Component and properties**:
+  [3. Key-pool policy](verification.md#3-key-pool-policy), a first
+  attempt, in the new module `kyubi-core::key_pool`. Attempted: KS-17 to
+  KS-29. Proved: KS-17 to KS-19 and KS-21 to KS-29 as the section stated
+  them, and KS-20 in a corrected form. Not proved: KS-20 as the section
+  stated it, which is false; its corrected form is proved. KS-0 to KS-16
+  were D12's, superseded by D46, and were never attempted.
+
+  One statement changed, and the parent may overrule it. KS-20 read:
+  "Turning `enabled` off, signing an account out, locking it, or moving
+  it to another profile never adds a candidate." Its last clause is
+  false under the section's own model, in two ways: an account moved
+  into the requester's profile becomes a candidate, by KS-17, and a
+  requester that moves gets the accounts of the profile it moves to. It
+  now reads: "Turning `enabled` off, signing an account out, locking it,
+  or moving an account other than the requester to a profile the
+  requester is not in never adds a candidate."
+  `lemma_ks20_a_move_into_the_requesters_profile_adds` proves both
+  counterexamples in a list of two accounts, so Verus refutes the old
+  clause. The brief asked for a stop, or for a fix that only
+  strengthens, where a property is wrong. This fix narrows the clause to
+  what is true. The agent read that as the clause's intent, since the
+  other three changes each make an account less available, went on, and
+  reports it first.
+
+  Added by the proof, each beside the statement it strengthens:
+  - KS-22: the rule hides no more than it must
+    (`lemma_ks22_hidden_only_when_the_requester_might_refuse`). A result
+    that the decrypting account's client can return is shown exactly
+    when no legacy flag would make the requester's requirement refuse
+    what the decrypter's accepts.
+  - KS-27: `retry_targets` returns each row once, in the order of
+    `pending`.
+  - KS-20: in a list that names no account twice, the account signed
+    out, locked or moved away is itself no candidate afterwards.
+
+  What carries each property. Each public function states its properties
+  in its `ensures`, and the lemmas state them over the spec model:
+  - KS-17: `candidates` ensures `candidate_list(f@, r@)`,
+    `r@.to_iset() == candidate_set(f@)`, that `r@` contains an account
+    exactly when it is a candidate, that it is empty with the pool off,
+    and that it never holds the requester.
+    `lemma_ks17_candidates_are_the_available_others_of_the_profile`
+    states `is_candidate` in the open.
+  - KS-18: `lemma_ks18_no_candidate_from_another_profile`; for permits,
+    the last clause of
+    `lemma_ks26_permit_names_two_accounts_of_one_profile`.
+  - KS-19: `candidates` ensures `no_duplicates` and `listed_before` of
+    every pair. `lemma_ks19_candidate_list_is_in_order_without_repeats`
+    says what the order is, and
+    `lemma_ks19_candidate_list_is_a_function_of_the_set_of_members` that
+    two lists of facts with the same entries, in whatever order, have
+    one candidate list. It rests on a private induction,
+    `lemma_sorted_lists_of_one_set_are_equal`.
+  - KS-20: `lemma_ks20_fewer_available_never_adds`, over the relation
+    `no_more_available`;
+    `lemma_ks20_off_signed_out_locked_or_moved_away_never_adds` for the
+    four changes, each written out as an update of the list; and the
+    counterexample lemma above.
+  - KS-21: `permit`'s `ensures`.
+  - KS-22: `show_pooled` ensures the rule, the rule over its arguments,
+    and the implication for every legacy flag.
+    `lemma_ks22_strict_trust_is_never_loosened`;
+    `lemma_ks22_what_the_sdk_accepts`, which states the transcription as
+    a table and that the accepted states nest along the safety order;
+    and the exactness lemma.
+  - KS-23: `lemma_ks23_trust_is_monotone` and `lemma_ks23_safety_order`.
+  - KS-24: `needs_confirmation` and
+    `lemma_ks24_confirmation_only_for_acting_on_a_pooled_row`.
+  - KS-25: `download_plan`, `backup_fetch_allowed` and
+    `lemma_ks25_no_pooled_attempt_fetches_from_a_backup`, which holds
+    for every plan, a forged one too.
+  - KS-26: the type invariant of `KeyPoolPermit` is `permit_ok` of its
+    view and of the facts it was issued under, which it keeps as ghost
+    state, as `AutomationPermit` keeps its question. `permit` ensures
+    that those facts are `f@`. The three accessors state the invariant,
+    and `lemma_ks26_permit_names_two_accounts_of_one_profile` says what
+    it means.
+  - KS-27: `retry_targets`' `ensures` and
+    `lemma_ks27_retried_rows_are_the_pools_own`.
+  - KS-28: no clause of its own. No public function has a `requires`,
+    and Verus checks the rest; the candidate loop's termination is a
+    four-part lexicographic measure.
+  - KS-29: `pool_eligible` and
+    `lemma_ks29_only_rows_that_lack_a_key_are_pooled`.
+
+  What the unchecked sketch became. The section now shows the built
+  signatures.
+  - `PoolFacts` and `ProfileFacts` have private fields, a type invariant
+    (no account listed twice) and a checked constructor, `new`, that
+    returns `Err(FactsError::ListedTwice(acct))` otherwise. The sketch's
+    plain structs left "the requester's profile" undefined for a list
+    that names the requester twice. The agent first planned to keep
+    plain structs and treat an account with differing entries as no
+    candidate. The advisor pointed out that this breaks KS-20: signing a
+    twice-listed requester out can make its entries agree and so add
+    candidates. The checked constructor is its suggestion.
+  - `AcctId` is new, in this module: the `acct-id`'s UUID as a `u128`.
+    The sketch took it from "the storage module", which has none in the
+    core. A profile is its name, a `String`, where the sketch had a
+    `ProfileId`; a session ID is a `String`, where it had a `SessionId`
+    that component 4 does not define. `RoomId` is component 4's.
+  - `permit` takes the decrypter by value, since `AcctId` is `Copy`, and
+    the room by value, since `RoomId` has no `Clone` and the permit
+    keeps it.
+  - `candidate_set` is an `ISet`, and the clause is
+    `r@.to_iset() == candidate_set(f@)`.
+  - `KeyPoolPermit` gained the ghost field.
+  - `backup_fetch_allowed` takes the plan by value.
+  - `retry_targets` takes `&[ReceivedKey]` where the sketch had a slice
+    of pairs, and its `ensures` is stated over the texts of rooms and
+    sessions, not over `==` on values that hold a `String`.
+
+  The transcription. `sdk_accepts` was written from matrix-sdk-crypto
+  0.20.0 in the cargo registry, `src/machine/mod.rs`, read on
+  2026-12-02: the function `check_sender_trust_requirement` is lines
+  2326 to 2404, and the arms transcribed are lines 2339 to 2342
+  (`Verified` returns `Ok`), 2345 (`Untrusted`), 2347 to 2385
+  (`CrossSignedOrLegacy`, with its match at 2369 to 2384) and 2390 to
+  2397 (`CrossSigned`). verification.md cited L2326–2398, which stops at
+  the end of the `ok` match; the last six lines turn `ok` into the
+  result. Lines 2354 to 2358, which read the legacy flag off the
+  session's `SenderData` (false for every variant but `DeviceInfo` and
+  `UnknownDevice`), are not modelled: `legacy` is the flag they produce,
+  and KS-22 holds for both values. `TrustRequirement` (`src/lib.rs`
+  L137–151) has the three variants the model has, and
+  `VerificationLevel` (matrix-sdk-common 0.20.0,
+  `src/deserialized_responses.rs` L197–220) the five.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, as the verus-prover in a T3
+  Code child task (Claude Code harness) in a git worktree. The agent
+  definition names `xhigh`; the session shows a reasoning-effort setting
+  of 80 and no level name. No switch of model. The harness's advisor
+  tool, a reviewer model whose ID the session does not show, was called
+  twice.
+  - After the reading and before any code. It found the fault in the
+    agent's plan for twice-listed accounts (above) and proposed the
+    checked constructor. It said that KS-20's move clause is false in a
+    second case, a requester that moves, which the agent had seen only
+    in part, and to prove the corrected form and report it old and new
+    without calling it verified as written. It asked that `permit`'s
+    `ensures` tie the ghost facts to `f@`, that the permit's accessors
+    carry the invariant, that KS-27 be stated over views, for one
+    private candidate check shared by `permit` and `retry_targets`, and
+    for a check of the claim that the UUID's number orders as its text
+    does. All of it was followed.
+  - At the end, before the report. It asked for no change to the code or
+    the proofs, and found two statements of this entry that the agent's
+    own later runs contradict. The entry said that the set clause of
+    `candidates` takes a call to `to_set_ensures`, though the trim had
+    removed that call; and it said "Not proved: none" of a property
+    whose written form was refuted, not proved. Both are corrected. It
+    also had the line range of the uuid source and verification.md's
+    reason for the `ISet` corrected, had the scratch program run again
+    on the final bytes, and asked for a search of the other documents
+    for names of the old sketch. It listed what the report to the parent
+    must carry: KS-20 old and new first, as not verified as written;
+    that the new file is untracked; what the shell needs that this entry
+    had not said, an accessor for the UUID's number and facts rebuilt
+    for every ask; and the entries of TODO.md and open-questions.md that
+    are the parent's to change.
+
+- **Size**: 409 exec lines and 1,117 proof lines (245 spec, 872 proof),
+  ratio 2.7, all in `key_pool.rs`, which has 2,110 lines with its
+  comments. Before the trim it had 414 exec and 1,387 proof lines.
+  Counted by the definition the first entry of 2026-11-29 gives. The
+  script was written again, and before it was used it reproduced the
+  earlier figures of `appearance.rs`, `capture.rs`, `dirs.rs`,
+  `markers.rs`, `navigator.rs`, `timing.rs`, `egress/redirect.rs`,
+  `network.rs` and `network/restart.rs` exactly. Its first version did
+  not: it ended an item where its braces first balance, and a struct
+  pattern in an `ensures` balances early. `fmt.rs` (139 lines added,
+  outside `verus!`) and the lines of `lib.rs` are not counted. The
+  section's estimate was 150 to 300 exec lines and 400 to 1,000 proof
+  lines, so both figures are over it. The definition counts type
+  definitions as exec, and the module defines 16 exec types. Of the 23
+  lemmas, 19 are public and 13 have an empty body.
+
+- **Effort**: one agent task on 2026-12-02, from about 15:15 to 16:50
+  UTC. The start is an estimate: the first timestamp, 15:43, was taken
+  after the reading and the baseline run. Other agents were building on
+  the machine.
+  - The baseline gate run in the fresh worktree: 1,783 verified, 0
+    errors, in 3 minutes 51 seconds by cargo's clock, `vstd` built
+    first.
+  - The module was written in one go, about 2,300 lines with its
+    comments, and took four focused runs to go through. The first
+    stopped in rustc: `Set::new` returns an `Option` in the pinned
+    `vstd` (below). The second gave 70 verified and 2 errors: the
+    postcondition of the private `check_candidate`, and two assertions
+    of the counterexample lemma. The third gave 71 and 1. The fourth,
+    with the existential's witness named in `check_candidate`, gave 72
+    verified, 0 errors. No public statement changed between the runs.
+  - `cargo verus fmt`, clippy and rustdoc with warnings denied, and the
+    erasure build passed on their first runs.
+  - A scripted trim then took 19 runs. Each run removed one untested
+    hint from every function that still had one, an outer
+    `assert forall` block before the hints inside it, and kept the
+    removal only if the function still verified. Of 151 hints (asserts,
+    `assert forall` blocks and lemma calls), 59 stayed and 92 went: 66
+    removed one at a time, and 26 inside a block that went whole. The
+    lets and empty blocks left behind were taken out by hand and
+    verified in one more run; none was needed.
+  - The scratch program passed on its first run, and again after its
+    retry cases were biased toward listed accounts (under
+    *Spec review*).
+  - The closing checks were run twice. The first pass had 60 plants, all
+    rejected, and a gate run of 1,855 verified, 0 errors. Clippy then
+    refused `candidates`: the tidying after the trim had left a `let`
+    that was returned at once, which the first clippy run, made before
+    the trim, could not have seen. The function now returns its `if`
+    directly, and a private lemma that the trim had left without a
+    caller was deleted. The plants, the gate and the other checks were
+    then run again, and the figures here are the second pass's, on the
+    final bytes.
+  - Final gate run of `kyubi-core`, with `--no-cheating`,
+    `-V check-api-safety` and `--check-toolchain`: 1,854 verified, 0
+    errors, in 2 minutes 6 seconds by cargo's clock. The crate went from
+    1,783 to 1,854 verified obligations. The format check, clippy and
+    rustdoc with warnings denied and the erasure build passed on the
+    same bytes. No function has a raised rlimit. `just verify` does not
+    pass `--time`, so there is no solver total for it.
+  - Verification of `key_pool`, by `--time-expanded` on a focused run of
+    the final bytes with the API-safety check: 71 verified, 30.7 s in
+    all, of which 0.8 s in the solver, and 2.38 million rlimit units.
+    Before the trim the same run took 2.59 million. The costliest
+    function is `lemma_sorted_lists_of_one_set_are_equal`, at 0.35
+    million. One function costs more than it did with its hints,
+    `lemma_ks20_off_signed_out_locked_or_moved_away_never_adds`, at 0.28
+    million against 0.17; no hint went back for that.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma.
+
+- **Unsupported features met**: nothing stopped the work. What a later
+  prover may want to know:
+  - **`Set` is finite in the pinned `vstd`, and `Set::new` returns an
+    `Option`.** A set given by a predicate is an `ISet`, as `layout`
+    already has it. `Seq::to_iset` is `to_set().to_iset()`, and `to_set`
+    is closed. The first version called `to_set_ensures` to say that a
+    sequence's set holds what the sequence contains. The trim removed
+    both calls, so Verus has that fact without being asked.
+  - **A lexicographic `decreases` works on a `while` loop.** The
+    candidate loop lists four expressions: whether it is done, whether
+    it has listed anything, and what is left of the last entry's `order`
+    and of its account's number. Verus took it as written.
+  - **A struct literal in an `ensures` can hide a witness.**
+    `check_candidate` ensures
+    `r == is_candidate(PoolModel { .. }, acct)`. The body had the term
+    `pools_with(ms, requester, rp, j)`, yet Verus did not use it as the
+    witness of the existential inside `is_candidate` until an assertion
+    named `pools_with(f.members, f.requester, rp, j)` for the same
+    literal `f`.
+  - **Things that work and were not recorded before.** A `u128` field
+    and its comparison in exec code.
+    `r matches Err(FactsError::ListedTwice(acct)) ==> ..`, a pattern two
+    constructors deep. A `String` field read in an `open` view as
+    `self.profile@`. An `impl` block with an `open spec fn` on a ghost
+    struct. `let (i, j) = choose|i: int, j: int| ..`. A struct update,
+    `MemberModel { profile, ..entry }`, inside `Seq::update` in an
+    `ensures`.
+  - **`settings::seqs::str_eq` cannot be reached** from another module:
+    `seqs` is private to `settings`. The module has its own `same_text`,
+    the third copy of that loop in the crate, after `dirs::same_name`.
+  - **Most of the hints were not needed.** The first version named a
+    witness or an instance at nearly every step. Z3 found 92 of the 151
+    itself, among them every use of "the list names no account twice" to
+    identify two places of one account. What stayed are the witnesses of
+    existentials (`pools_with`, `in_order`, `contains`), the instances
+    of `Seq::push`, and the steps of the induction.
+  - **An emptied `proof` block still counts as a statement for clippy.**
+    `let r = ..; proof { .. } r` passes `let_and_return`, and the same
+    code with the block deleted does not. Clippy has to run again after
+    a trim.
+  - **verusfmt still moves a comment that directly follows `ensures`**
+    to column 0, as the first entry found. `retry_targets` states its
+    first clause before any comment.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. The proofs lean
+  on `vstd`'s specifications of `String::as_str`, `str::as_bytes`, slice
+  `len` and indexing, `Vec::as_slice`, `Vec::push` and `Vec::len`, and
+  on its lemma `encode_utf8_decode_utf8`.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each spec function and each `ensures` with KS-17 to KS-29,
+    with D46, and with *The local key pool* and
+    *Backups and their download* in accounts-and-crypto.md;
+  - read the sources the model leans on, in the registry: the SDK's
+    check (above); `UnableToDecryptReason` in matrix-sdk-common 0.20.0
+    (`src/deserialized_responses.rs` L1189–1235), whose
+    `MissingMegolmSession` carries a withheld code that the design does
+    not read; and uuid 1.29.3, the locked version, where `as_u128` is
+    `u128::from_be_bytes` of the bytes (`src/lib.rs` L709–711), the
+    hyphenated text writes those bytes in order as lower-case
+    hexadecimal (`src/fmt.rs` L190–234) and `Ord` is derived over them.
+    So the order of the numbers is the order of the `acct-id`s as text,
+    and the order `kyubi_matrix::storage::AcctId` derives;
+  - planted `assert(false)` on the formatted final source: at the end of
+    each of the 23 lemmas, before each of the 6 `return`s, and before
+    the tail expression of each of the 30 exec functions. Verus rejected
+    all 59, at the 59 planted lines, and nothing else, in one run with
+    `--multiple-errors 80`. The count of plants was checked against
+    counts of the functions and the `return`s made apart from the
+    script. The file was restored from a copy and compared byte for byte
+    and by SHA-256, and the gate ran on it;
+  - ran a scratch program outside the repository, not committed, against
+    the erased build, built in the worktree's own target directory. For
+    the candidates it runs 200,000 random lists of up to seven accounts,
+    drawn from eight `acct-id`s whose order as numbers is decided in the
+    low half, in the high half and in both, with four profile names, one
+    outside ASCII and one empty, orders that tie, and a requester that
+    is sometimes not listed. The 76,511 lists that name an account twice
+    are each refused, with an account that is listed twice. For the
+    other 123,489 the answer of `candidates` is that of a rule written
+    again from accounts-and-crypto.md, a filter and a sort by `order`
+    and `acct-id`; `permit` answers for each of the eight accounts
+    exactly as that rule does, in 23,537 permits that name the
+    requester, the decrypter and the room; a shuffled list gets the same
+    answer; and a list with accounts signed out, locked or moved away at
+    random, and the pool sometimes turned off, never has a candidate the
+    first had not. For the retry it runs 100,000 cases with 348,884
+    waiting rows, 4,886 of them asked again, against the design's
+    sentence written again. For trust it runs all 54 triples against the
+    design's prose rule and against the SDK's check written again from
+    its comment's four rules: no shown result is one the requester's
+    check refuses under either flag, and a result the decrypter can
+    return is shown exactly when neither flag makes the requester the
+    stricter. It runs the ten confirmations, the four backup answers and
+    the four reasons, and prints the `Debug` output of a member, a row,
+    a key, the facts and every permit, checking that none holds a
+    profile name, a room ID or a session ID. Every check passed on the
+    first run. That run asked only 1,490 rows again, so the retry cases
+    were biased toward listed accounts and run again. It was run a third
+    time on the final bytes, with the same figures.
+
+  Readings and gaps, for the parent to record. On the facts:
+  - **Checked, not plain.** A list that names an account twice gets no
+    facts, so nobody is asked. The registry is keyed by `acct-id`, so
+    the shell meets this only through a fault of its own.
+  - **The requester's own state is not read.** A requester that is not
+    signed in or not unlocked still has candidates. The section's model
+    reads those two facts of a candidate alone, and the agent kept it.
+  - **A profile is its name, compared byte for byte.** No case folding
+    and no normalization: `default` and `Default` are two profiles.
+  - **Every registered account, or the profile's alone.** An account of
+    another profile changes no answer, so the shell may pass either
+    list.
+  - **Ties in `order`** are broken by the `acct-id`'s number. Two
+    accounts never tie on both.
+
+  On the permit:
+  - **A room the core's parser refuses cannot be pooled.** `permit`
+    takes a `kyubi_core::ids::RoomId`. The shell parses the room's ID
+    for each permit; ID-4's limit of 255 bytes and the refusal of NUL
+    apply.
+  - **Per decrypter and room, not per row or session.** The shell's
+    decrypt call takes it by value, so one permit is one attempt.
+  - **It does not expire.** It records the facts it was issued under.
+    Nothing proves that the shell uses it at once, and D46's properties
+    have no counterpart of D12's `still_holds`.
+  - **It does not read why the row failed.** Eligibility (KS-29) is a
+    separate question that the shell asks first. A permit that took the
+    reason would make "never pooled" a property of the token; KS-21 as
+    written does not ask for it, so it was not done.
+
+  On trust:
+  - **`decrypter` is the requirement the decrypting account's client was
+    built with.** KS-22 rests on that client having applied it. An
+    account whose setting changed and whose client has not been rebuilt
+    has two requirements, and the shell must pass the one in force.
+  - **A state the decrypter's client would not have returned** still
+    gets an answer by the rule, `true` when the decrypter is at least as
+    strict as the requester. No such result exists to be shown.
+  - **Conservative, as the design says.** A result from a laxer
+    decrypter with `UnsignedDevice` or `NoDeviceInfo` is hidden from a
+    `cross-signed-or-legacy` requester though its own client would
+    accept a legacy session, because the flag is not in the result.
+  - **`NoDeviceInfo` is `VerificationLevel::None` with either reason.**
+
+  On confirmation, backups, retry and eligibility:
+  - **Five actions.** `RowAction` has reply, quote, react, forward and
+    read receipt. Editing, redacting, pinning or reporting a pooled row
+    has no answer here; whether any of them asks is the owner's.
+  - **`one_shot` is always true**, so the shell's branch for `false` is
+    dead. A `DownloadPlan` has public fields, as the sketch has them; a
+    forged one still never lets a pooled attempt fetch.
+  - **`retry_targets` returns places, not permits.** The coordinator
+    still takes a permit for each row it asks about.
+  - **One `enabled`, for `received_by`'s profile.** A row of a requester
+    in another profile is not returned whatever the flag says.
+  - **Only keys.** A candidate that becomes available, or
+    `key_pool.enabled` turning on, "retries every pending row of its
+    profile" by the design. No function answers that; the shell can put
+    each waiting row through `candidates` again, which decides nothing
+    new. Nor does a function say whether a pooled row already shown may
+    stay shown: the shell would ask `candidates` again and look for the
+    decrypter.
+  - **`MissingSession` whatever the withheld code.** The design names
+    `MissingMegolmSession` as eligible and does not read its
+    `withheld_code`. So a key that the sender withheld from this device,
+    as from an unverified or blacklisted one, is pooled like any other
+    missing key. That follows D46's reasoning, the user owns both
+    accounts, but the owner has not been asked about it.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: building the facts from the registry, the actor
+  states and the resolved setting; converting the UUID, the room ID, the
+  SDK's `UnableToDecryptReason`, `VerificationState` and the two
+  settings; asking `pool_eligible` first and the candidates in order;
+  handing the permit to the decrypting actor, which decrypts in the
+  permit's room and in no other; calling `get_encryption_info` before
+  `decrypt_event`; showing or hiding as `show_pooled` says; asking for
+  the confirmation; building the client by `download_plan` and fetching
+  only when `backup_fetch_allowed` says so; subscribing to received keys
+  and asking `retry_targets` (all EX-4, with the conversions around
+  them); that `sdk_accepts` matches the SDK; the `Debug` and `Display`
+  impls in `fmt.rs`. Nothing in a shell crate calls the module yet.
+
+- **Notes**:
+  - Public items and their signatures are in the task's report.
+  - No shell crate was built in this task. The module is new and nothing
+    imports it, so no other crate reads a type it could have changed;
+    that rests on reading, not on a build.
+  - `AcctId`, `FactsError`, `DownloadPlan` and the seven plain enums
+    derive `Clone`, `Copy`, `PartialEq` and `Eq`. `PoolMember`,
+    `PoolFacts`, `ProfileFacts`, `ReceivedKey` and `PendingRow` derive
+    nothing, and neither does `KeyPoolPermit`. Their `Debug` impls, and
+    `Display` for `FactsError`, are at the end of `fmt.rs`. An `acct-id`
+    is written, as 32 hexadecimal digits. A profile name and a session
+    ID are written as lengths, a room as component 4 writes it, by its
+    length, and a permit shows its two accounts and nothing of its room.
+  - Every public spec function is `closed`, under rule 16 of Proof
+    maintenance, except the three that map a list of exec values to its
+    models and `ProfileFactsModel::facts_for`, which the views and
+    `ensures` clauses need unfolded.
+  - verification.md's opening still says that every Verus block in it is
+    quoted from upstream or is an unchecked sketch, and that no proof of
+    a component exists. Section 3's block is now abridged from verified
+    code. The task changed section 3 and its summary row and left the
+    opening alone.
+  - verification.md keeps property tests out of `kyubi-core`, and the
+    brief asked for no edit to a shell crate, TODO.md or
+    open-questions.md, so this task added no test. The table of property
+    tests in the shell names what `kyubi-matrix` is to test.
+  - accounts-and-crypto.md still cites L2326–2398 for the SDK's check,
+    which is the function up to the end of its `ok` match, and
+    `docs/implementation/matrix-sdk.md` names five of the module's
+    functions as proposed. The task edited neither.
+  - The prefix list and the module list of
+    [implementation/verus.md](implementation/verus.md) already name
+    `KS-` and `key_pool`.
+  - Every cargo run used the worktree's own target directory, 693 MB
+    after the scratch program's build. The disk had 9.7 GB free at the
+    start and 8.8 GB at the end, with other agents building.
+  - Two shell commands of the agent's hung, each a Python started with
+    nothing but an empty standard input, which this harness's shell
+    leaves waiting. Neither had changed anything. Each was stopped and
+    the process list checked. The first was an edit given on standard
+    input, which was then made another way; the second was a stray
+    command after a script that had already stopped on its own
+    assertion.

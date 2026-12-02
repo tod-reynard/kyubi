@@ -9,11 +9,11 @@
 //! resolver ([`settings`]), the appearance, data-root and keyboard decisions,
 //! the egress route, redirect hops and link actions ([`egress`]), account
 //! policy and the Tor helper's restart rule ([`network`]), the
-//! identifier parsers ([`ids`]), the log redactor ([`redact`]), the `auto`
-//! account marker colour ([`markers`]), the navigator's selection moves
-//! ([`navigator`]), the screen-capture exclusion ([`capture`]) and timed
-//! delays ([`timing`]). The `fmt` module holds the `Debug` and `Display`
-//! impls of the core's types, outside `verus!` (D30).
+//! identifier parsers ([`ids`]), the key-pool policy ([`key_pool`]), the log
+//! redactor ([`redact`]), the `auto` account marker colour ([`markers`]), the
+//! navigator's selection moves ([`navigator`]), the screen-capture exclusion
+//! ([`capture`]) and timed delays ([`timing`]). The `fmt` module holds the
+//! `Debug` and `Display` impls of the core's types, outside `verus!` (D30).
 #![forbid(unsafe_code)]
 #![warn(missing_docs, clippy::missing_errors_doc)]
 
@@ -39,6 +39,8 @@ pub mod dirs;
 pub mod egress;
 
 pub mod ids;
+
+pub mod key_pool;
 
 pub mod keys;
 

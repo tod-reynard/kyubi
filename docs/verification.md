@@ -82,7 +82,7 @@ are listed there. Every attempt, successful or not, is recorded in
 |---|---|---|---|---|
 | 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-42 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
-| 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-29 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does; under the proposed download mapping no pooled attempt fetches from a key backup ([D46](architecture.md#decision-records)) |
+| 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-29 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does; under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit` ([D46](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-11 | Accepted exactly when the spec grammar holds; round-trip |
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-8 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)) |
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
@@ -2256,32 +2256,59 @@ of them was verified, their numbers are not reused, and their text is in
 this file's history before the commit that recorded D46. The key-pool
 properties are KS-17 to KS-29.
 
-**Exec data structure.** *Unchecked sketch*; module
-`kyubi_core::key_pool` (proposed):
+**Status (2026-12-02).** Written and verified in `kyubi-core::key_pool`:
+KS-17 to KS-19 and KS-21 to KS-29 as stated below, and KS-20 in the
+corrected form given there (ledger entry "Key-pool policy"). Nothing in
+a shell crate calls the module yet.
+
+**Exec data structure.** *As built*: abridged from the verified module,
+`crates/kyubi-core/src/key_pool.rs` (2026-12-02), which is the
+authority. It replaces the unchecked sketch that stood here.
 
 ```rust
-pub struct PoolMember {
-    acct: AcctId, profile: ProfileId,
-    order: u32,                       // the registry's order
-    signed_in: bool, unlocked: bool,  // the actor is running a signed-in, unlocked client
+pub struct AcctId { raw: u128 }                 // the acct-id's UUID as a number; Copy
+pub struct PoolMember {                         // plain data, public fields
+    pub acct: AcctId,
+    pub profile: String,                        // the registry's profile name (D37)
+    pub order: u32,                             // the registry's order
+    pub signed_in: bool, pub unlocked: bool,    // the actor is running a signed-in, unlocked client
 }
+pub enum FactsError { ListedTwice(AcctId) }
 
-pub struct PoolFacts {
+pub struct PoolFacts {                          // private fields; type invariant: no account listed twice
     requester: AcctId,
-    members: Vec<PoolMember>,         // every registered account
-    enabled: bool,                    // key_pool.enabled, resolved for the requester's profile
+    members: Vec<PoolMember>,                   // every registered account
+    enabled: bool,                              // key_pool.enabled, resolved for the requester's profile
+}
+impl PoolFacts {
+    pub fn new(requester: AcctId, members: Vec<PoolMember>, enabled: bool) -> (r: Result<PoolFacts, FactsError>)
+        ensures r is Ok <==> listed_once(members_model(members@)),
+                r matches Ok(f) ==> f@ == PoolModel { requester, members: members_model(members@), enabled },
+                r matches Err(FactsError::ListedTwice(a)) ==> /* `members` names `a` at two places */;
+}
+pub struct ProfileFacts { members: Vec<PoolMember>, enabled: bool }   // the same, without a requester
+impl ProfileFacts {
+    pub fn new(members: Vec<PoolMember>, enabled: bool) -> (r: Result<ProfileFacts, FactsError>);
 }
 
-pub struct KeyPoolPermit {            // capability token: private fields, no Clone
+pub struct KeyPoolPermit {                      // capability token: private fields, no Clone
     requester: AcctId, decrypter: AcctId, room: RoomId,
+    _issued: Ghost<PoolModel>,                  // the facts it was issued under; type invariant: permit_ok
+}
+impl KeyPoolPermit {
+    pub fn requester(&self) -> AcctId;
+    pub fn decrypter(&self) -> AcctId;
+    pub fn room(&self) -> &RoomId;
 }
 
 pub fn candidates(f: &PoolFacts) -> (r: Vec<AcctId>)
-    ensures r@.to_set() == candidate_set(f@), r@.no_duplicates(),
-            sorted_by_order_then_id(r@, f@);
-pub fn permit(f: &PoolFacts, decrypter: &AcctId, room: &RoomId) -> (r: Option<KeyPoolPermit>)
-    ensures r is Some <==> candidate_set(f@).contains(decrypter@),
-            r is Some ==> r->Some_0@ == (f@.requester, decrypter@, room@);
+    ensures candidate_list(f@, r@), r@.to_iset() == candidate_set(f@), r@.no_duplicates(),
+            forall|x: int, y: int| 0 <= x < y < r@.len() ==> listed_before(f@.members, r@[x], r@[y]),
+            !f@.enabled ==> r@.len() == 0, !r@.contains(f@.requester);
+pub fn permit(f: &PoolFacts, decrypter: AcctId, room: RoomId) -> (r: Option<KeyPoolPermit>)
+    ensures r is Some <==> candidate_set(f@).contains(decrypter),
+            r matches Some(p) ==> p@ == PermitModel { requester: f@.requester, decrypter, room: room.text() }
+                && p.issued_under() == f@ && permit_ok(p@, f@);
 
 pub enum ReceiveFrom { CrossSigned, CrossSignedOrLegacy, AnyDevice }      // encryption.receive_from
 pub enum Reported {                    // VerificationState as the decrypting account reports it
@@ -2289,7 +2316,8 @@ pub enum Reported {                    // VerificationState as the decrypting ac
     VerificationViolation, MismatchedSender,
 }
 pub fn show_pooled(requester: ReceiveFrom, decrypter: ReceiveFrom, level: Reported) -> (r: bool)
-    ensures r == (at_least_as_strict(decrypter, requester) || meets_without_legacy(requester, level));
+    ensures r == (at_least_as_strict(decrypter, requester) || meets_without_legacy(requester, level)),
+            r ==> forall|legacy: bool| sdk_accepts(decrypter, level, legacy) ==> sdk_accepts(requester, level, legacy);
 
 pub enum RowAction { Reply, Quote, React, Forward, ReadReceipt }
 pub enum Provenance { Own, Pooled }
@@ -2298,53 +2326,74 @@ pub fn needs_confirmation(action: RowAction, row: Provenance) -> (r: bool)
 
 pub enum BackupDownload { Once, OnceAndPerMessage }                    // encryption.backup_download
 pub enum FetchCause { OwnRow, PooledAttempt }
-pub struct DownloadPlan { one_shot: bool, own_row_fetch: bool }
-pub fn download_plan(setting: BackupDownload) -> (p: DownloadPlan)
-    ensures p.one_shot, p.own_row_fetch == (setting is OnceAndPerMessage);
-pub fn backup_fetch_allowed(p: &DownloadPlan, cause: FetchCause) -> (r: bool)
-    ensures r == (cause is OwnRow && p.own_row_fetch);
+pub struct DownloadPlan { pub one_shot: bool, pub own_row_fetch: bool }
+pub fn download_plan(setting: BackupDownload) -> (plan: DownloadPlan)
+    ensures plan.one_shot, plan.own_row_fetch == (setting is OnceAndPerMessage);
+pub fn backup_fetch_allowed(plan: DownloadPlan, cause: FetchCause) -> (r: bool)
+    ensures r == (cause is OwnRow && plan.own_row_fetch);
 
 pub enum UtdReason { MissingSession, UnknownIndex, SenderNotTrusted, Other }   // from UnableToDecryptReason
 pub fn pool_eligible(reason: UtdReason) -> (r: bool)
     ensures r == (reason is MissingSession || reason is UnknownIndex);
 
-pub struct PendingRow { requester: AcctId, room: RoomId, session: SessionId }   // eligible rows only
-pub fn retry_targets(f: &ProfileFacts, received_by: &AcctId,
-                     keys: &[(RoomId, SessionId)], pending: &[PendingRow]) -> (r: Vec<usize>)
-    ensures forall|i| r@.contains(i) <==> (0 <= i < pending.len()
-                && keys@.contains((pending[i].room, pending[i].session))
-                && candidate_set(f@.facts_for(pending[i].requester)).contains(received_by@));
+pub struct ReceivedKey { pub room: RoomId, pub session: String }
+pub struct PendingRow { pub requester: AcctId, pub room: RoomId, pub session: String }   // eligible rows only
+pub fn retry_targets(f: &ProfileFacts, received_by: AcctId,
+                     keys: &[ReceivedKey], pending: &[PendingRow]) -> (r: Vec<usize>)
+    ensures forall|i: usize| r@.contains(i) <==> (i < pending@.len()
+                && retried(f@, received_by, keys_model(keys@), rows_model(pending@)[i as int])),
+            forall|a: int, b: int| 0 <= a < b < r@.len() ==> r@[a] < r@[b];
 ```
 
-`RoomId`, `SessionId` and `AcctId` are component 4's and the storage
-module's. `ProfileFacts` is `PoolFacts` without a requester; `facts_for`
-adds one. `kyubi-matrix` builds the facts from the registry, the actor
+`RoomId` is component 4's. The other identifiers are the module's own
+plain data. `AcctId` is the `acct-id`'s UUID as the 128-bit number its
+hexadecimal digits write (`Uuid::as_u128` in the shell), so the order of
+the numbers is the order of the `acct-id`s as text. A profile is its
+name, and a session ID is its text; the core compares both byte for
+byte. `ProfileFacts` is `PoolFacts` without a requester, and its model's
+`facts_for` adds one. Both hold a list that names no account twice,
+which `new` checks, so an account has one profile, one order and one
+state. `kyubi-matrix` builds the facts from the registry, the actor
 states and the resolved settings, asks `candidates`, takes a
 `KeyPoolPermit` from `permit` for each account it asks, and hands the
-permit by value to the decrypting actor's call. It converts the
-`VerificationState` of the result to `Reported` and asks `show_pooled`
-with both accounts' resolved `encryption.receive_from`. The action path
-asks `needs_confirmation` before the send-as check (component 9). The
-client builder asks `download_plan`, and the actor asks
-`backup_fetch_allowed` before any call to `Backups::download_room_key`.
-No key material and no message content passes through the core.
+permit by value to the decrypting actor's call, which reads the room and
+its own account from the permit. It converts the `VerificationState` of
+the result to `Reported` and asks `show_pooled` with both accounts'
+resolved `encryption.receive_from`. The action path asks
+`needs_confirmation` before the send-as check (component 9). The client
+builder asks `download_plan`, and the actor asks `backup_fetch_allowed`
+before any call to `Backups::download_room_key`. When an account
+receives keys, the coordinator asks `retry_targets` with
+`key_pool.enabled` as resolved for that account's profile. No key
+material and no message content passes through the core.
 
-**Spec model.** `candidate_set(f)` is the set of `m.acct` for members
-`m` with `m.acct != f.requester`, `m.profile` equal to the requester's
-profile, `m.signed_in` and `m.unlocked`, and is empty when `f.enabled`
-is false or the requester is not a member. `at_least_as_strict(a, b)`
-compares positions in the safety order `CrossSigned` ⊑
-`CrossSignedOrLegacy` ⊑ `AnyDevice`. `meets_without_legacy(req, l)` is
-true when `l` is `Verified` or `UnverifiedIdentity`, or when `req` is
-`AnyDevice`. `sdk_accepts(req, l, legacy)` transcribes
+**Spec model.** `is_candidate(f, c)` holds when `f.enabled` holds, `c`
+is not `f.requester`, and the list has an entry of the requester and an
+entry of `c` in the same profile, the second signed in and unlocked.
+`candidate_set(f)` is the set of those accounts, an `ISet`, because
+`Set::new` returns an `Option` in the pinned `vstd`. It is empty when
+`f.enabled` is false or the requester is not listed.
+`listed_once(members)` says that no account is named twice.
+`listed_before(members, a, b)` compares entries by `order` and then by
+`acct-id`, and `candidate_list(f, list)` says that `list` holds exactly
+the candidates, in that order. `permit_ok(p, f)` says that `f` names no
+account twice, that its requester is `p`'s, and that `p`'s decrypter is
+a candidate under `f`. `no_more_available(f, g)` is the relation KS-20
+is stated over. `at_least_as_strict(a, b)` compares positions in the
+safety order `CrossSigned` ⊑ `CrossSignedOrLegacy` ⊑ `AnyDevice`.
+`meets_without_legacy(req, l)` is true when `l` is `Verified` or
+`UnverifiedIdentity`, or when `req` is `AnyDevice`.
+`sdk_accepts(req, l, legacy)` transcribes
 `check_sender_trust_requirement` of matrix-sdk-crypto 0.20.0
-(`machine/mod.rs` L2326–2398) as a spec function: `Verified` always;
+(`machine/mod.rs` L2326–2404) as a spec function: `Verified` always;
 under `Untrusted` everything; under `CrossSignedOrLegacy`
 `UnverifiedIdentity`, and `UnsignedDevice` or `None(..)` when `legacy`;
 under `CrossSigned` `UnverifiedIdentity` only. It is a model of the SDK,
-re-read on every matrix-sdk bump, not a proof about it.
+re-read on every matrix-sdk bump, not a proof about it. The spec
+functions are `closed`, and the lemma of each property states what they
+mean.
 
-**Properties to prove.**
+**Properties to prove.** All are proved (2026-12-02).
 
 - KS-17. Candidates. `candidates(f)` holds exactly the accounts of
   `candidate_set(f)`: the other accounts of the requester's profile that
@@ -2357,8 +2406,14 @@ re-read on every matrix-sdk bump, not a proof about it.
   the registry's `order` and then by `acct-id`. It is a function of the
   set of members, independent of the order they are listed in.
 - KS-20. Anti-monotonicity. Turning `enabled` off, signing an account
-  out, locking it, or moving it to another profile never adds a
-  candidate.
+  out, locking it, or moving an account other than the requester to a
+  profile the requester is not in never adds a candidate. (Corrected on
+  2026-12-02. The clause read "or moving it to another profile", which
+  this section's own model refutes twice: an account moved into the
+  requester's profile becomes a candidate, by KS-17, and a requester
+  moved to another profile gets that profile's accounts.
+  `lemma_ks20_a_move_into_the_requesters_profile_adds` proves both
+  cases.)
 - KS-21. Permit. `permit(f, d, room)` returns a permit exactly when `d`
   is in `candidate_set(f)`, and the permit names `f`'s requester, `d`
   and `room`.
@@ -2371,7 +2426,10 @@ re-read on every matrix-sdk bump, not a proof about it.
   account's view of the sender, which may differ from the requester's
   (see "Not proved"). With `requester` `CrossSigned`, a result is shown
   only when `decrypter` is `CrossSigned` or the level is `Verified` or
-  `UnverifiedIdentity`.
+  `UnverifiedIdentity`. The rule also hides no more than it must: a
+  result that the decrypting account's client can return is shown
+  exactly when no legacy flag would make the requester's requirement
+  refuse what the decrypter's accepts (added by the proof, 2026-12-02).
 - KS-23. Trust is monotone. Tightening the requester's requirement, or
   loosening the decrypter's, never turns a hidden result into a shown
   one.
@@ -2390,33 +2448,66 @@ re-read on every matrix-sdk bump, not a proof about it.
 - KS-26. Token integrity. Every `KeyPoolPermit` satisfies its type
   invariant: requester and decrypter differ and belong to one profile,
   and the decrypter was a candidate when the permit was issued. Only
-  `permit` constructs one. (Unforgeability itself is Rust privacy plus
-  the absence of `Clone`, not a Verus proof.)
+  `permit` constructs one. The permit keeps the facts it was issued
+  under as ghost state, and the invariant is stated over them.
+  (Unforgeability itself is Rust privacy plus the absence of `Clone`,
+  not a Verus proof.)
 - KS-27. Retry. `retry_targets` returns exactly the waiting rows whose
   room and session are among the received keys and whose requester has
-  `received_by` as a candidate. It never returns a row of `received_by`
-  itself or of an account in another profile.
+  `received_by` as a candidate, each once and in the order they wait in.
+  It never returns a row of `received_by` itself or of an account in
+  another profile.
 - KS-28. Totality. No function panics or overflows.
 - KS-29. Eligibility. `pool_eligible(reason)` is true exactly for a
   missing session or an unknown message index. A row the requester
   refused for sender trust, or any other failure, is never pooled, so no
   candidate's laxer view overrides the requester's refusal.
 
+Readings fixed by proof (2026-12-02, ledger entry "Key-pool policy",
+which proves KS-17 to KS-29 in `kyubi-core::key_pool`):
+
+- The facts are checked. The sketch's `PoolFacts` was plain data, and
+  its model did not say which profile is the requester's when a list
+  names an account twice. `PoolFacts::new` and `ProfileFacts::new`
+  refuse such a list with `FactsError::ListedTwice`, and the shell then
+  asks nobody.
+- An account that is not signed in or not unlocked can still be a
+  requester. The model reads those two facts of a candidate only.
+- "By `acct-id`" is by the UUID's number, most significant digit first,
+  which is the order of the lower-case text.
+- A permit is issued per decrypter and room, not per row or session, and
+  `permit` does not read why the row failed. The shell asks
+  `pool_eligible` first.
+- `MissingSession` is the SDK's `MissingMegolmSession` whatever its
+  withheld code, as
+  [accounts-and-crypto.md](accounts-and-crypto.md#which-accounts-are-asked)
+  names the reason without one.
+- `retry_targets` takes one `enabled`, which is right when it is the
+  setting of `received_by`'s profile: a row of a requester in another
+  profile is not returned whatever the flag says.
+- KS-20 says nothing of an account that is signed in, unlocked or moved
+  into the requester's profile, each of which adds it by KS-17, nor of a
+  requester that moves. The orders may change freely.
+
 **Not proved.** That the facts are true: profile membership comes from
 the registry, and signed-in and unlocked from the actor states. That the
-shell asks the candidates in the returned order, calls
+shell passes the UUID's number as `Uuid::as_u128` gives it, parses the
+room ID it pools for, and passes `key_pool.enabled` as resolved for the
+right profile. That the shell asks `pool_eligible` before it asks for
+candidates, asks the candidates in the returned order, calls
 `get_encryption_info` before `decrypt_event`, drops the pooled plaintext
 when an account leaves the candidate set or the setting turns off, holds
 that plaintext only in memory, honours `needs_confirmation` and
 `show_pooled`, and calls `download_room_key` only when
 `backup_fetch_allowed` says so; integration tests in `kyubi-matrix`
-check these. That `sdk_accepts` matches the SDK, and that the decrypting
-account's reported verification state is its true view. That the
-decrypting account's view of the sender matches the requester's: it may
-not (one verified the sender's identity, the other did not), and KS-22
-speaks only of the state the decrypting account reports. The decryption
-itself, and the key request matrix-sdk can still queue when a candidate
-holds a session only from a later index
+check these. That the decrypting actor takes the permit and decrypts
+only in the room it names. That `sdk_accepts` matches the SDK, and that
+the decrypting account's reported verification state is its true view.
+That the decrypting account's view of the sender matches the
+requester's: it may not (one verified the sender's identity, the other
+did not), and KS-22 speaks only of the state the decrypting account
+reports. The decryption itself, and the key request matrix-sdk can still
+queue when a candidate holds a session only from a later index
 ([Q121](open-questions.md#for-the-user), accepted 2026-12-02). How
 pooled results behave against a server
 ([Q10](open-questions.md#settled-by-a-test-or-prototype),
