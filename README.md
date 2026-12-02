@@ -16,12 +16,13 @@ A desktop Matrix client, being designed:
   feature module;
 - configuration in the style of VS Code, with profiles and scopes down
   to a single room, editable in the UI or in JSONC, YAML or TOML files
+  with schema validation;
 - views arranged freely in docks and a tiling centre, as in Zed, VS Code
   or vim, linked so they still behave as one chat client;
 - built to be written by AI coding agents: testing and verification they
   can run themselves, including driving the live app;
 - an experiment in how far formal verification reaches in a practical
-  application, with every attempt recorded. with schema validation.
+  application, with every attempt recorded.
 
 The repository holds the design and, since milestone M0, an empty Cargo
 workspace with its checks (`just check`):
