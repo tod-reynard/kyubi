@@ -1024,8 +1024,11 @@ DM room that the two users already share, because of two findings
 into a new DM before the other user joins never reached a matrix-sdk
 peer against tuwunel v2.1.0. Second, right after kyubi joins a DM, the
 SDK does not yet count it as one, so a request then would open a second
-DM. Kyubi sometimes sees the other side's event about 30 seconds late,
-one sliding-sync long poll
+DM. The owner decided on 2026-12-02 that kyubi waits ([D47][dr]): when
+no DM exists, it creates one, shows that it is waiting for the other
+user to join, and sends the request once they have joined and `m.direct`
+has come back with a sync. Not built yet (TODO.md). Kyubi sometimes sees
+the other side's event about 30 seconds late, one sliding-sync long poll
 ([Q125](open-questions.md#settled-by-a-test-or-prototype)).
 
 The actor cannot tell whether the other user is another local account.

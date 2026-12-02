@@ -1541,3 +1541,19 @@ backup, its homeserver learned session IDs it had no visible way to
 receive, and the copy could not be undone (Q9, Q61). Under the pool each
 account's server-visible state is what it would be without the pool, and
 the one remaining link, acting on a pooled message, asks first.
+
+### D47. Verifying a user with no DM waits for them to join (accepted)
+
+The owner chose it on 2026-12-02, answering Q124. When the user asks to
+verify another user and no DM room exists between them, kyubi creates
+the DM room itself and shows that it is waiting for the other user to
+join, with a cancel action (D25). Only once the other user has joined,
+and `m.direct` has come back with a sync, does kyubi send the
+verification request into that room.
+
+Reason: against tuwunel v2.1.0, a request sent into a new DM before the
+other user joins never reached their matrix-sdk client: its sync after
+joining held only its own join. A request sent right after kyubi joined
+a DM opened a second DM, because the SDK learns of `m.direct` only from
+a later sync ([Q124](open-questions.md#waiting-on-upstream)). Waiting
+works on every server and needs no change upstream.

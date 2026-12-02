@@ -546,8 +546,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       room, before the other user joins, never reached a matrix-sdk peer
       against tuwunel v2.1.0. A request made right after kyubi joins a
       DM opens a second one, because `m.direct` returns only with a
-      later sync. Done when Q124 is answered and a T1a test verifies a
-      user who shares no DM room with the account.
+      later sync. Q124 was answered on 2026-12-02 (D47): create the DM,
+      wait for the other user's join and for `m.direct` to sync back,
+      then send the request; the wait is cancellable and shown. Left:
+      building it. Done when a T1a test verifies a user who shares no DM
+      room with the account.
 
 - [ ] Verification requested by another user in a DM, untested
       ([Verification](docs/accounts-and-crypto.md#verification)). The
