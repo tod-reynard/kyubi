@@ -3,9 +3,9 @@
 
 //! The sensors of the network-leak harness
 //! ([testing-and-automation.md](../../docs/testing-and-automation.md#11-the-network-leak-harness)):
-//! the fake SOCKS5 [`Recorder`], the [`Sentinel`] listeners that must see
-//! nothing, and [`read_helper_ready`], which reads the helper protocol's
-//! first events from a (fake) helper's stdout.
+//! the fake SOCKS5 [`Recorder`] and the [`Sentinel`] listeners that must see
+//! nothing. The fake helper's lines are read by `kyubi-net`'s supervisor,
+//! as a real helper's are.
 //!
 //! The recorder speaks the subset kyubi's clients use (RFC 1928 CONNECT with RFC
 //! 1929 username and password, or no authentication) and records every
@@ -89,21 +89,6 @@ fn count(listener: TcpListener, hits: Arc<AtomicUsize>) -> JoinHandle<()> {
     })
 }
 
-/// Reads the helper protocol's events from a helper's stdout until it is
-/// listening and ready, and returns the SOCKS port of its `listening`
-/// event. `None` if stdout ends first or an event does not parse.
-pub fn read_helper_ready<B: std::io::BufRead>(lines: &mut std::io::Lines<B>) -> Option<u16> {
-    let mut port = None;
-    for line in lines {
-        let event: serde_json::Value = serde_json::from_str(&line.ok()?).ok()?;
-        match event.get("type")?.as_str()? {
-            "listening" => port = Some(u16::try_from(event.get("port")?.as_u64()?).ok()?),
-            "bootstrap" if event.get("ready")?.as_bool()? => return port,
-            _ => {}
-        }
-    }
-    None
-}
 /// The address type of a SOCKS5 request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AddrType {

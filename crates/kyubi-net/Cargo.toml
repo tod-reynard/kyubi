@@ -14,14 +14,23 @@ workspace = true
 # The network-leak harness's tripwire resolver on Tor clients. Only the
 # harness's probe binary in kyubi-e2e enables it; never a shipping build.
 leak-harness = []
+# Lets `tor::HelperCommand::harness` start another helper binary with extra
+# arguments: the harness's fake helper, or the real one on the private Tor
+# network (D44, D45). Only kyubi-e2e enables it; a shipping build always
+# starts kyubi-tor beside its own executable.
+helper-override = []
 
 [dependencies]
 getrandom.workspace = true
 kyubi-core.workspace = true
 reqwest.workspace = true
 secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros", "process", "io-util"] }
+tower-layer.workspace = true
+tower-service.workspace = true
 tracing.workspace = true
 webpki-root-certs.workspace = true
 zeroize.workspace = true

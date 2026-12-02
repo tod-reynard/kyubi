@@ -2917,9 +2917,9 @@ proves SX-1 to SX-11):
   checked at the password and again at the end of the request, so a pair
   removed in between gets `X'01'`.
 - A slot is `{ id: u64, kind }`, and slot IDs are pairwise distinct;
-  passwords may repeat. The helper's `add_client` message carries only
-  `per_destination`, so it cannot yet tell an account slot from a
-  throwaway one (TODO.md).
+  passwords may repeat. The helper's `add_client` message carries the
+  slot's kind, one to one with `SlotKind`, since 2026-12-01
+  ([privacy-and-security.md](privacy-and-security.md#the-kyubi-tor-helper)).
 
 **Not proved.** Timing side channels; that the listener binds only to
 loopback; the async I/O and `copy_bidirectional` in `kyubi-tor`; arti's

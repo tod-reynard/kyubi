@@ -85,7 +85,7 @@ impl Account {
             dirs: &self.dirs,
             store_key: &self.key,
             socks: None,
-            tor_helper_port: None,
+            tor: None,
             ipv4_only: false,
         }
     }

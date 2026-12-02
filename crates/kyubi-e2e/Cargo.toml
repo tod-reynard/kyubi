@@ -32,7 +32,7 @@ kyubi-core.workspace = true
 kyubi-e2e-peer.workspace = true
 kyubi-matrix.workspace = true
 # The tripwire resolver on Tor clients; only this dev-only crate enables it.
-kyubi-net = { workspace = true, features = ["leak-harness"] }
+kyubi-net = { workspace = true, features = ["leak-harness", "helper-override"] }
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -41,5 +41,9 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
 [dev-dependencies]
 eyeball-im.workspace = true
 sha2.workspace = true
+# The tor tier captures kyubi-net's log, with the helper's stderr, to check
+# it names no destination or credential.
+tracing.workspace = true
+tracing-subscriber.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "net", "io-util", "sync", "process"] }
 matrix-sdk = { workspace = true, features = ["testing"] }

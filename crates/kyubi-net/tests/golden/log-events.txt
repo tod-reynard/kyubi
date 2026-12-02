@@ -1,0 +1,9 @@
+net.tor_helper_spawned info port_hint:number
+net.tor_helper_spawn_failed warn reason:string
+net.tor_helper_exited warn code:number,has_code:boolean
+net.tor_helper_listening info new_port:boolean
+net.tor_bootstrap info percent:number,ready:boolean
+net.tor_helper_error warn kind:string
+net.tor_helper_log debug line:string
+net.tor_gates info open:boolean
+net.tor_gave_up warn maybe_outdated:boolean

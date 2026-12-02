@@ -176,7 +176,7 @@ impl Kyubi {
             dirs: &dirs,
             store_key: &key,
             socks: None,
-            tor_helper_port: None,
+            tor: None,
             ipv4_only: false,
         };
         let (client, session) = login_password(&spec, &user.localpart, &user.password)

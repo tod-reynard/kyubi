@@ -49,6 +49,7 @@ fn direct_inputs() -> ClientInputs<'static> {
     ClientInputs {
         tor: None,
         os_revocation: Some(revocation),
+        gate: None,
     }
 }
 

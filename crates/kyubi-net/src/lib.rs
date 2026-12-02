@@ -39,9 +39,12 @@
     reason = "kyubi-net is the one crate that builds and names reqwest::Client (architecture boundary 3)"
 )]
 
+mod gate;
 #[cfg(feature = "leak-harness")]
 pub mod leak_harness;
+pub mod log_events;
 mod socks;
+pub mod tor;
 
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr};
@@ -49,11 +52,8 @@ use std::net::{IpAddr, Ipv4Addr};
 use kyubi_core::egress::{AddressFamily, Destination, EgressPermit, OsFetch, Route, Slot};
 use kyubi_core::network::{EnvFindings, Environment};
 
+pub use gate::{ConnectGate, GateClosed};
 pub use socks::{RandomError, SocksCredentials, SocksEndpoint, SocksSlots, TorAccess};
-
-// Linked for the Tor supervisor (M4).
-use tokio as _;
-use tracing as _;
 
 /// The User-Agent matrix-sdk 0.20.0 sends when it builds its own HTTP
 /// client: the literal in `HttpSettings::make_client`
@@ -143,6 +143,11 @@ pub struct ClientInputs<'a> {
     /// the same policy, if it gave one. With it the client uses the
     /// platform verifier; without it, the bundled roots.
     pub os_revocation: Option<EgressPermit>,
+    /// For a Tor permit: the account's connect gate from the supervisor
+    /// (fail-closed rule 7). A `tor` account's client always has one;
+    /// `kyubi_matrix::account::build_client` refuses to build one without
+    /// it. `tor-external` has no supervisor, so no gate.
+    pub gate: Option<ConnectGate>,
 }
 
 /// Why no client was built.
@@ -236,6 +241,10 @@ pub fn make_http_client(
             let url = socks::socks5h_url(access.endpoint, credentials);
             let proxy = reqwest::Proxy::all(url.as_str()).map_err(ClientError::Build)?;
             let builder = builder.proxy(proxy);
+            let builder = match inputs.gate {
+                Some(gate) => builder.connector_layer(gate::GateLayer(gate)),
+                None => builder,
+            };
             #[cfg(feature = "leak-harness")]
             let builder = builder.dns_resolver(std::sync::Arc::new(leak_harness::Tripwire));
             builder

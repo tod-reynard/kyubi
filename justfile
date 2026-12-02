@@ -123,15 +123,18 @@ erasure:
     cargo build -p kyubi-core --locked
     cargo build -p kyubi-socks --locked --manifest-path tor/Cargo.toml
 
-# Install the pinned tuwunel for the end-to-end harness: into the dedicated
-# WSL2 distribution `kyubi-harness` on Windows (Q81), natively on Linux.
+# Install the pinned tuwunel, tor and chutney for the end-to-end harness: into
+# the dedicated WSL2 distribution `kyubi-harness` on Windows (Q81), natively on
+# Linux.
 e2e-setup:
     sh e2e/harness/e2e.sh setup
 
 # The end-to-end tiers (docs/testing-and-automation.md, Tiers). With no
-# --tier it runs mock (T0), real (T1a) and gui (T1b, which builds the
-# automation binaries and opens a minimized window); each tier prints RAN,
-# SKIPPED or FAILED, and target/e2e/summary.json records the same.
+# --tier it runs mock (T0), real (T1a), gui (T1b, which builds the
+# automation binaries and opens a minimized window), leak (T3) and tor (the
+# real Tor helper on a private chutney network); `--tier tor-live` (the
+# public Tor network) runs only when named. Each tier prints RAN, SKIPPED or
+# FAILED, and target/e2e/summary.json records the same.
 e2e *args:
     sh e2e/harness/e2e.sh run {{ args }}
 

@@ -1,0 +1,13 @@
+in {"type":"configure","bridges":[],"transports":{}}
+in {"type":"configure","bridges":["obfs4 192.0.2.1:443 0123456789ABCDEF0123456789ABCDEF01234567 cert=x iat-mode=0"],"transports":{"obfs4":"C:/tools/lyrebird.exe"}}
+in {"type":"add_client","slot":18446744073709551615,"user":"00112233445566778899aabbccddeeff","pass":"ffeeddccbbaa99887766554433221100","kind":"account"}
+in {"type":"add_client","slot":7,"user":"0123456789abcdef0123456789abcdef","pass":"fedcba9876543210fedcba9876543210","kind":"throwaway"}
+in {"type":"add_client","slot":8,"user":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","pass":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","kind":"per_destination"}
+in {"type":"remove_client","slot":7}
+in {"type":"dormant","mode":"soft"}
+in {"type":"dormant","mode":"normal"}
+in {"type":"shutdown"}
+out {"type":"listening","port":9150,"protocol":1}
+out {"type":"bootstrap","frac":0.43,"ready":false,"blocked":null,"text":"43%: fetching microdescriptors"}
+out {"type":"bootstrap","frac":1.0,"ready":true,"blocked":null,"text":"done"}
+out {"type":"error","kind":"add_client","text":"duplicate username"}

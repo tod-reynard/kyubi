@@ -103,15 +103,15 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
   `kyubi-socks` (component 7) was verified on 2026-12-01: SX-1 to SX-11,
   with the per-destination pin as SX-9. The helper's `add_client`
-  message carries only `per_destination`, so it cannot yet tell an
-  account slot from a throwaway one; the helper's protocol needs a slot
-  kind, or a rule that `false` means account. Network decisions
-  (component 13) were verified in full on 2026-12-01: EG-1 to EG-20,
-  LA-1 to LA-7, NP-1 to NP-8 and RS-1 to RS-6 (`HelperEvent::Bootstrap`
-  now carries its timestamp). Each one gets its ledger entry. The log
-  redactor was verified on 2026-11-30 (LR-1 to LR-8, under D36), and the
-  settings resolver on 2026-12-01 (SR-0 to SR-22). The screen-capture
-  fallback (component 23, SC-1 to SC-4) was verified on 2026-12-01.
+  carries the slot's kind since 2026-12-01
+  ([privacy-and-security.md](docs/privacy-and-security.md#the-kyubi-tor-helper)).
+  Network decisions (component 13) were verified in full on 2026-12-01:
+  EG-1 to EG-20, LA-1 to LA-7, NP-1 to NP-8 and RS-1 to RS-6
+  (`HelperEvent::Bootstrap` now carries its timestamp). Each one gets
+  its ledger entry. The log redactor was verified on 2026-11-30 (LR-1 to
+  LR-8, under D36), and the settings resolver on 2026-12-01 (SR-0 to
+  SR-22). The screen-capture fallback (component 23, SC-1 to SC-4) was
+  verified on 2026-12-01.
 
 - [ ] Network decisions: what is left after the fail-open readings were
   closed on 2026-11-30 (trailing dots, harness schemes, revocation
@@ -245,12 +245,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       tcpdump and strace on Linux, Filtering Platform auditing and a
       block rule on Windows; Q90); the `proxy` policy once its route is
       wired; the refused `https` to `http` redirect once
-      `make_http_client` asks the core's hop rule (EG-16); the `tor` run
-      through the real supervisor once it exists, instead of the probe
-      reading the fake helper itself; and the two whole-process runs (a
-      dev build idling on a seeded data root, and an automation build
-      driven through every inventoried path). Done when each runs from
-      `just leak-test` and `just e2e`.
+      `make_http_client` asks the core's hop rule (EG-16); and the two
+      whole-process runs (a dev build idling on a seeded data root, and
+      an automation build driven through every inventoried path). Done
+      when each runs from `just leak-test` and `just e2e`.
 - [ ] The automation endpoint and `kyubi-ctl` (D25, D26): action listing
       and dispatch, keystrokes, layout and focus readout, the semantic
       snapshot, wait-for-idle, screenshots, the log outline, fixture
@@ -365,9 +363,37 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       added through the app restores after a restart with its stores
       opened under its key.
 
-- [ ] The `kyubi-tor` helper with per-account SOCKS credentials, and a
-      matrix-sdk client logging in through it, including an onion
-      homeserver (Q14).
+- [ ] The `kyubi-tor` helper and its supervisor, what is left after M4
+      (Done, below;
+      [privacy-and-security.md](docs/privacy-and-security.md#the-kyubi-tor-helper)):
+      the per-account delay before each connect gate opens, which waits
+      on `kyubi-core`'s timing schedule (D11; verification.md component
+      11, `delay_in`), so every caller passes none and a restart reopens
+      every Tor account in the same instant; `dormant`, which needs the
+      paused-account state and `network.tor.dormant_when_idle`;
+      rebuilding a running account's client when the helper's port
+      changes ([Restart](docs/privacy-and-security.md#restart), step 5);
+      starting the supervisor from the app when the first `tor` account
+      appears and stopping it with the last, with `network.tor.bridges`
+      and `network.tor.transports` as its `configure`; onboarding that
+      offers `tor` (the account manager adds `direct` accounts only);
+      the status-bar segment, "waiting for Tor" and the "Restart Tor"
+      action (D25); `.well-known` discovery over an onion server name
+      (Q14's remainder); `build_client`, which waits for a `tor`
+      account's gate with no bound of its own, so only the caller's
+      timeout ends a wait on a helper that never becomes ready; the
+      `tor` tier in Linux CI; and the SOCKS handshake island in
+      verification.md, which stays tested code. Done when a `tor`
+      account added through the app survives a helper restart on a new
+      port, with each gate opening after its own delay.
+
+- [ ] A fuzz target on `kyubi_socks::handshake::Handshake::feed`
+      ([verification.md](docs/verification.md#property-tests-in-the-shell)).
+      It needs cargo-fuzz and a nightly toolchain, which wait on the
+      user's go-ahead (AGENTS.md, The toolchain). The property tests in
+      `tor/kyubi-tor/tests/socks_properties.rs` cover random, truncated
+      and mutated inputs meanwhile. Done when `fuzz/` holds the target
+      and a run of it is recorded.
 
 - [ ] IPv4-only `direct` clients, what is left
       ([D43](docs/architecture.md#decision-records)): a change to
@@ -462,6 +488,26 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] The `kyubi-tor` helper with per-account SOCKS credentials, and a
+      matrix-sdk client logging in through it, including an onion
+      homeserver (Q14) (M4, 2026-12-01). Shipped: the helper
+      (`tor/kyubi-tor`: protocol v1 with `add_client`'s slot kind, one
+      `isolated_client()` per slot behind the verified `kyubi-socks`
+      handshake, bootstrap events, `remove_client` closing a slot's
+      streams); the supervisor and connect gate in `kyubi_net::tor` and
+      `kyubi_net::ConnectGate`, driven by `restart_step`; `kyubi-matrix`
+      taking a `tor` account's slots, port and gate from a
+      `kyubi_net::tor::TorLease`, the throwaway slot for the login and
+      its own slot after; `kyubi-socks`'s property tests with handshakes
+      recorded from reqwest; the leak harness's `tor` run through the
+      real supervisor with the fake helper; and the end-to-end `tor`
+      tier on a private chutney network (D44, D45). Evidence:
+      `cargo nextest run -p kyubi-tor` in `tor/`,
+      `a_closed_gate_opens_no_connection` in
+      `crates/kyubi-net/src/gate.rs`, `just leak-test`, and `just e2e`,
+      whose run of 2026-12-02 printed `RAN tier=tor tests=2`. What is
+      left is the open item "The `kyubi-tor` helper and its supervisor,
+      what is left after M4".
 - [x] IPv4-only `direct` clients
       ([D43](docs/architecture.md#decision-records), M4, 2026-12-01).
       `network.direct.ipv4_only` is registered (application scope,

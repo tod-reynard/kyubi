@@ -91,6 +91,9 @@ const CONSTRUCTORS: &[(&str, &[&str])] = &[
             "crates/kyubi-net/src/lib.rs",
             "crates/kyubi-matrix/src/account.rs",
             "crates/kyubi-e2e-peer/src/lib.rs",
+            // `arti_client::TorClient::builder()`: the helper's one Tor
+            // client, not an HTTP client (D5; rust.md, Sanctioned sites).
+            "tor/kyubi-tor/src/tor.rs",
         ],
     ),
     ("TcpStream::connect", &["crates/kyubi-e2e-peer/src/leak.rs"]),

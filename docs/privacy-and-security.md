@@ -389,11 +389,21 @@ session it just obtained, and the throwaway slot is removed with
 `remove_client` (**proposed**). The throwaway slot and the isolated
 slots ([The egress decision](#the-egress-decision)) are registered with
 `add_client` like an account's slot, each with its own random
-credentials. An isolated slot also carries the `per_destination` flag
-([Messages](#the-kyubi-tor-helper)), so the helper pins it to one
-destination host. The throwaway slot does not: one onboarding attempt
-legitimately reaches the server name's domain, the host it delegates to
-and the OAuth issuer.
+credentials. Each is registered with its kind
+([Messages](#the-kyubi-tor-helper)). An isolated slot's kind is
+`per_destination`, so the helper pins it to one destination host. The
+throwaway slot's kind is `throwaway`, and it is not pinned: one
+onboarding attempt legitimately reaches the server name's domain, the
+host it delegates to and the OAuth issuer.
+
+*Built, 2026-12-01 (M4), for `tor`.* `kyubi_net::tor::Supervisor::lease`
+registers an account's two slots, each with a random 64-bit slot ID and
+random credentials, and its connect gate. `kyubi_matrix::account`'s
+`build_client` takes a `tor` account's slots, the helper's port and the
+gate from that lease, waiting until the gate is open, and
+`login_password` removes the throwaway slot once the onboarding client
+is dropped. The app's account manager still adds `direct` accounts only:
+onboarding has no policy step yet (TODO.md).
 
 **In the core.** Which policies an account may have, and whether it may
 start, is one `kyubi-core` function. Its inputs are plain data: the
@@ -623,6 +633,12 @@ marked.
    gate cannot be built this way, the fallback is to drop every Tor
    account's `Client` and reqwest client as soon as the helper's stdout
    reaches EOF, and rebuild them once the new helper reports `ready`.
+   *Built and tested, 2026-12-01 (M4):* `kyubi_net::ConnectGate`, a
+   `connector_layer` over tower's `Layer` and `Service` traits that
+   refuses at once while closed. The unit test
+   `a_closed_gate_opens_no_connection` in `crates/kyubi-net/src/gate.rs`
+   shows a `tor` client with a closed gate reaching nothing, not even
+   its SOCKS server, and reaching the server once the gate opens.
 
 A dynamic proxy, `Proxy::custom` with a closure that reads the helper's
 current port, was considered and is **not** used. In reqwest 0.13.5, a
@@ -694,20 +710,20 @@ each affected account. A `blocked` reason links to the bridge settings
 | Direction | Message | Meaning |
 |---|---|---|
 | GUI to helper | `configure {bridges, transports}` | Sent before the first `add_client`. Applied with `TorClient::reconfigure` if sent again |
-| GUI to helper | `add_client {slot, user, pass, per_destination}` | Creates one `isolated_client()` and maps the credentials to it. `per_destination` is `true` only for an isolated slot: the helper then pins the slot to the host named by its first `CONNECT` and refuses a `CONNECT` to any other host ([The SOCKS5 subset](#the-socks5-subset)). It is `false` for account slots and the throwaway slot |
+| GUI to helper | `add_client {slot, user, pass, kind}` | Creates one `isolated_client()` and maps the credentials to it. `slot` is a random 64-bit ID. `kind` is `account`, `throwaway` or `per_destination`, one to one with `kyubi_socks::creds::SlotKind`. Only `per_destination` changes what the helper does: it pins the slot to the host named by its first `CONNECT` and refuses a `CONNECT` to any other host ([The SOCKS5 subset](#the-socks5-subset)). The other two are treated alike, and the kind travels so the helper never has to infer it (amended 2026-12-01; the first draft carried only a `per_destination` flag) |
 | GUI to helper | `remove_client {slot}` | Drops the mapping. Open streams of that slot are closed |
 | GUI to helper | `dormant {mode: "soft" or "normal"}` | Calls `TorClient::set_dormant` |
 | GUI to helper | `shutdown`, or EOF on stdin | Exit cleanly. EOF covers a crashed GUI, so no helper is left orphaned |
 | helper to GUI | `listening {port, protocol}` | Ready to accept SOCKS connections |
 | helper to GUI | `bootstrap {frac, ready, blocked, text}` | Bootstrap progress |
-| helper to GUI | `error {kind, text}` | A recoverable error, for example a pluggable transport that will not start |
+| helper to GUI | `error {kind, text}` | A recoverable error, for example a pluggable transport that will not start. `kind` is one of `protocol`, `configure`, `create`, `bootstrap`, `add_client` and `remove_client`; `text` names no host, credential or slot |
 
-The `per_destination` pin is a second barrier behind the redirect rule
-that refuses a hop to another host on an isolated slot
+The pin of a `per_destination` slot is a second barrier behind the
+redirect rule that refuses a hop to another host on an isolated slot
 ([Redirects](#the-one-http-client-constructor)). If a bug in `kyubi-net`
 sent a second host's request on an isolated slot's client, the helper
 would still keep it off that slot's circuit. Under `tor-external` the
-flag has no carrier, because the user's Tor speaks plain SOCKS5, so the
+kind has no carrier, because the user's Tor speaks plain SOCKS5, so the
 redirect rule is the only barrier there (**proposed**).
 
 <a id="restart"></a>**Restart.** The helper can die: a panic, or arti's
@@ -780,6 +796,78 @@ releases with security fixes; an obsolete arti stops working (see
 above). [Q6](open-questions.md#waiting-on-upstream) tracks embedding
 arti in process. D5 keeps the helper regardless.
 
+*Built, 2026-12-01 (M4).* The helper is `tor/kyubi-tor`; the supervisor
+is `kyubi_net::tor`. What the code does where this section left a
+choice, or departs from it:
+
+- **The client is made at the first `configure`**, with
+  `create_unbootstrapped_async` and `BootstrapBehavior::OnDemand`, and
+  the helper then starts `TorClient::bootstrap` itself. The supervisor
+  opens no gate before `ready`, so with bootstrap left to the first
+  request nothing would ever start it. A later `configure` goes to
+  `TorClient::reconfigure`. Bridges and transports reach arti through
+  the configuration builder's serde form, so arti parses the bridge
+  lines; the two directories are then set as
+  `TorClientConfigBuilder::from_directories` sets them.
+- **`bootstrap` events are sent when they change**: arti repeats
+  unchanged statuses, so the helper drops a status whose percentage,
+  readiness and blockage equal the last one's.
+- **The bridge** (`tor/kyubi-tor/src/bridge.rs`) drives
+  `kyubi_socks::handshake::Handshake::feed` as the `kyubi-socks` ledger
+  entry requires: it reads exactly `need()` bytes, each within 10 s;
+  writes and flushes each step's bytes before reading on or closing;
+  passes the one `CredentialMap` to every `feed`, locked for that call
+  only; and gives the `Authorized` token by value to the opener. The
+  opener turns a `Host` into text, never a resolved address: a name
+  stays a name, an IP literal becomes its text. It takes one of the
+  slot's 256 places and connects on the slot's isolated client with
+  `connect_to_onion_services(Explicit(true))`. The success reply is
+  written only after the stream is open. Removing a slot closes its open
+  streams.
+- **Which arti errors are "host unreachable"** (`X'04'`) is a choice
+  over a library type, so it lives in `kyubi-tor` (`tor::outcome`),
+  outside the verified crate: `RemoteHostNotFound`,
+  `RemoteHostResolutionFailed`, `RemoteConnectionRefused`,
+  `RemoteNetworkFailed`, `RemoteNetworkTimeout`, `OnionServiceNotFound`,
+  `OnionServiceNotRunning` and `OnionServiceConnectionFailed`, the
+  `tor-error` 0.48.0 kinds that say the destination could not be
+  reached. Every other kind is general failure (`X'01'`).
+- **stderr** carries the helper's own events at `info`, with fixed names
+  and no values beyond counts and kinds, and arti's at `warn`. No
+  environment variable changes the levels. The supervisor passes each
+  line on as the debug event `net.tor_helper_log`.
+- **The supervisor** spawns the helper with an empty environment
+  (`SystemRoot` alone is passed on, which Windows needs), so no proxy
+  variable or other setting of kyubi's environment reaches arti (D20),
+  and on Windows without a console window. It feeds the core as
+  `restart_step` requires: an instance's lines before its exit, one
+  `Exited` for an instance that ended by itself, none for one it
+  stopped, and nothing from an instance that is no longer current. A
+  binary that cannot be started counts as an instance that exited at
+  once without a code.
+- **Not built:** the per-account delay before each gate opens comes from
+  the caller, because `kyubi-core` has no timing schedule yet (D11,
+  verification.md component 11), and every caller passes none; `dormant`
+  is never sent; and a new port is published, but nothing rebuilds a
+  running account's client (step 5 of [Restart](#restart)). TODO.md
+  carries each.
+- **Tests:** the bridge against in-memory pipes and a fake opener, the
+  configuration, the error mapping and the protocol lines
+  (`cargo nextest run -p kyubi-tor`); the protocol examples both sides
+  read (`tor/kyubi-tor/tests/protocol-v1.jsonl`); `kyubi-socks`'s
+  property tests (`tor/kyubi-tor/tests/socks_properties.rs`); the leak
+  harness's `tor` run through the supervisor with the fake helper; and
+  the end-to-end `tor` tier, where an account logs in through the real
+  helper on a private Tor network
+  ([testing-and-automation.md](testing-and-automation.md#a-private-tor-network)).
+
+**Which network the helper joins.** A shipping helper joins the public
+Tor network with arti's built-in authorities and fallbacks: it has no
+argument or file that names another. The end-to-end harness builds it
+with the `test-network` feature, which adds `--test-network <file>` and
+refuses to start without it, and starts it through `kyubi-net`'s
+`helper-override` feature (D45). Neither feature is in a shipping build.
+
 ### The SOCKS5 subset
 
 `kyubi-socks` (in `tor/`, Verus) parses a fixed subset of SOCKS5
@@ -794,7 +882,7 @@ credentials to slots. `kyubi-tor` does the I/O around it. **Proposed.**
 | Subnegotiation | `VER = 1`, `ULEN` 1-255, `UNAME`, `PLEN` 1-255, `PASSWD` | |
 | Credential check | The pair matches a registered slot. Comparison is constant time against every registered pair | `STATUS` non-zero and close, as RFC 1929 requires |
 | Request | `VER = 5`, `CMD = X'01'` (CONNECT), `RSV = 0`; `ATYP` `X'03'` (domain name), `X'01'` (IPv4) or `X'04'` (IPv6) | Reply `X'07'` (command not supported) for BIND and UDP ASSOCIATE, `X'08'` (address type not supported) otherwise |
-| Destination pin | Only for a slot registered with `per_destination: true`: the first accepted request's host (the domain name, or the IP literal) becomes the slot's pinned host, and every later request must name the same host | Reply `X'02'` (connection not allowed by ruleset) and close |
+| Destination pin | Only for a slot registered with kind `per_destination`: the first accepted request's host (the domain name, or the IP literal) becomes the slot's pinned host, and every later request must name the same host | Reply `X'02'` (connection not allowed by ruleset) and close |
 | Connect | `connect_with_prefs((host, port), &prefs)` on the slot's isolated client, then `tokio::io::copy_bidirectional`, flushing arti's buffered writes | Reply `X'04'` (host unreachable) or `X'01'` (general failure) |
 
 Each phase has a read deadline of 10 s and a connection cap per slot
@@ -821,8 +909,12 @@ subset is small enough to prove.
 - One `TorClient` means one guard set for every account. The guard
   already sees the user's address, so separate guards would add
   exposure, not unlinkability. That isolated handles share the guard set
-  is inferred, not checked in source
-  ([Q35](open-questions.md#settled-by-a-test-or-prototype)).
+  was checked in arti-client and tor-circmgr 0.48.0 on 2026-12-01: every
+  handle holds the one client's `CircMgr`, built with its one
+  `GuardMgr`, and guard selection takes no isolation input
+  ([Q35](open-questions.md#settled-by-a-test-or-prototype), answered).
+  They share the channel manager too, so two accounts' circuits through
+  the same guard may share one TLS connection to it (inferred).
 - `tor-external` gives each account its own random SOCKS credentials
   too. C tor isolates streams by SOCKS authentication by default
   (`IsolateSOCKSAuth`, "On by default", checked in the
@@ -840,9 +932,9 @@ subset is small enough to prove.
   its own isolation is decided by D16; the slot mechanism is
   **proposed**. Each isolated slot is its own reqwest client with its
   own random SOCKS credentials, registered with the helper by
-  `add_client` with `per_destination: true` under `tor` and passed to
-  the user's Tor under `tor-external`. Separate credentials give
-  separate circuits under both policies, and a separate client shares no
+  `add_client` with kind `per_destination` under `tor` and passed to the
+  user's Tor under `tor-external`. Separate credentials give separate
+  circuits under both policies, and a separate client shares no
   connection pool or TLS session ticket with the account or with another
   destination. A redirect to another host is refused on such a client
   ([Redirects](#the-one-http-client-constructor)), because following it
@@ -922,9 +1014,12 @@ subset is small enough to prove.
   homeserver must use `https://`.
 - Such an account can only use `tor` or `tor-external`, and nothing
   falls back to the clear web (fail-closed rule 4).
-- Whether matrix-sdk discovery, the versions check and login work end to
-  end against an `http://….onion` homeserver is untested:
-  **open, [Q14](open-questions.md#settled-by-a-test-or-prototype)**.
+- The versions check and password login work end to end against an
+  `http://….onion` homeserver through the `kyubi-tor` helper, under the
+  production rule (tested on a private Tor network on 2026-12-02).
+  `.well-known` discovery over an onion server name is not exercised
+  yet: **partly answered,
+  [Q14](open-questions.md#settled-by-a-test-or-prototype)**.
 - Federation between an onion homeserver and others is the server's
   concern.
 
@@ -961,11 +1056,15 @@ For accounts with a Tor policy (**proposed**):
    through a browser, the view also advises "New Identity" in Tor
    Browser first, so the two logins share no cookies or circuit
    ([Linkage between local accounts](#linkage-between-local-accounts)).
-2. A loopback redirect may not reach kyubi from Tor Browser (untested;
-   [Q36](open-questions.md#settled-by-a-test-or-prototype)). kyubi
-   therefore also accepts the final redirect URL pasted back into the
-   login view and passes it to `OAuth::finish_login`, which takes a URL
-   or a query string.
+2. A loopback redirect does not reach kyubi from Tor Browser. Tor
+   Browser sends `localhost` and `127.0.0.1` through its Tor proxy, and
+   tor refuses to connect to an internal address
+   ([Q36](open-questions.md#settled-by-a-test-or-prototype), answered
+   from source on 2026-12-01, not tested). kyubi therefore accepts the
+   final redirect URL pasted back into the login view and passes it to
+   `OAuth::finish_login`, which takes a URL or a query string. For a Tor
+   account this is the only route, so the login view asks for it from
+   the start rather than as a fallback.
 3. **QR login** is offered first when the homeserver supports it:
    `oauth().login_with_qr_code(..)`. The user scans with a device that
    is already logged in. The rendezvous traffic goes through the
@@ -1670,6 +1769,7 @@ Rows not listed have no code yet. Rows 31 to 39 and 41 travel inside row
 | 1 | `kyubi_matrix::account::build_client`, `kyubi_net::make_http_client`, `kyubi_matrix::account::actor::start` |
 | 2 | `kyubi_matrix::account::login_password`, `kyubi_matrix::account::build_client` |
 | 3 | `kyubi_matrix::account::build_client` (media travels on the account's client) |
+| 6 | `kyubi_net::tor::start` (the supervisor, which spawns `tor/kyubi-tor`; arti makes the connections) |
 | 8 | `kyubi_matrix::account::admit` (the core's revocation answer), `kyubi_net::make_http_client` (platform verifier or bundled roots) |
 | 30 | `kyubi_automation::listen` |
 | 41 | `kyubi_matrix::account::login_password` (no `initial_device_display_name`) |

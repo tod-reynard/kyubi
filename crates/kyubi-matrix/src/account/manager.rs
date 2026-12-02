@@ -207,7 +207,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         dirs: &dirs,
         store_key: &key,
         socks: None,
-        tor_helper_port: None,
+        tor: None,
         ipv4_only,
     };
     let (client, session) = login_password(&spec, &login.user, &login.password)
