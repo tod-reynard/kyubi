@@ -293,6 +293,7 @@ async fn account(
             _ => None,
         },
         ipv4_only: false,
+        backup_download: kyubi_matrix::account::BackupDownload::Once,
     };
     let client = match login_password(&spec, &args.user, &args.password).await {
         Ok((client, _session)) => client,

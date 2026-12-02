@@ -18,7 +18,7 @@ use kyubi_core::network::{Environment, UrlParts};
 use tokio::sync::{mpsc, oneshot};
 
 use super::actor::{self, AccountEvent, ActorHandle, SessionWriter, StartError};
-use super::{AccountDirs, ClientSpec, LoginError, login_password};
+use super::{AccountDirs, BackupDownload, ClientSpec, LoginError, login_password};
 use crate::storage::{
     AccountBook, AcctId, Added, BookError, NetworkPolicy, SecretStore, SessionError, StoreError,
     StoreKey,
@@ -106,6 +106,7 @@ struct Shared {
     book: Arc<AccountBook>,
     known_servers: Option<KnownServerHook>,
     ipv4_only: bool,
+    backup_download: BackupDownload,
 }
 
 impl std::fmt::Debug for Manager {
@@ -139,6 +140,7 @@ impl Manager {
                 book,
                 known_servers: None,
                 ipv4_only: false,
+                backup_download: BackupDownload::Once,
             },
         }
     }
@@ -149,6 +151,14 @@ impl Manager {
     #[must_use]
     pub fn with_ipv4_only(mut self, ipv4_only: bool) -> Self {
         self.shared.ipv4_only = ipv4_only;
+        self
+    }
+
+    /// Applies the resolved `encryption.backup_download` to the accounts this
+    /// manager adds; their clients are built with it.
+    #[must_use]
+    pub fn with_backup_download(mut self, backup_download: BackupDownload) -> Self {
+        self.shared.backup_download = backup_download;
         self
     }
 
@@ -187,6 +197,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         book,
         known_servers: known,
         ipv4_only,
+        backup_download,
     } = shared;
     let harness: &[UrlParts] = &harness;
     let acct = AcctId::new_random();
@@ -209,6 +220,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         socks: None,
         tor: None,
         ipv4_only,
+        backup_download,
     };
     let (client, session) = login_password(&spec, &login.user, &login.password)
         .await

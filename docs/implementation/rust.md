@@ -661,7 +661,10 @@ Each sanctioned function carries
 - **Dev-only network sites** (M4, 2026-12-01): the scripted-peer
   constructor `kyubi_e2e_peer::Peer::build_client`, and the fake SOCKS
   recorder's `connect` in `kyubi-e2e-peer/src/leak.rs`, which opens a
-  socket only to an allowlisted loopback backend.
+  socket only to an allowlisted loopback backend, and the
+  fault-injecting relay's `connect` in `kyubi-e2e-peer/src/relay.rs`
+  (M5, 2026-12-02), which opens one only to the loopback harness
+  homeserver.
 - **Blocking waits with no executor**: `std::thread::sleep` in
   `kyubi-ctl` and in the T1b test's `pause`. Not network sites.
 - **The Tor helper** (M4, 2026-12-01; D5): no lint exception, because

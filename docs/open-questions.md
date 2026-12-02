@@ -207,6 +207,14 @@ document in brackets at the end of an entry is the one that raised it.
   sent with `Client::send`, followed by `mark_members_missing`, as
   [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70)
   records from source.
+  *Built and tested, 2026-12-02 (M5), in the account actor:* a failed
+  invite is kept as `AccountEvent::InviteFailed` until the user sends
+  `Command::RetryInvite` or `Command::InviteWithoutHistory`. The T1a
+  test `msc4268_failed_share_offers_retry_and_invite_without_history`
+  makes the bundle upload fail and shows that both work. matrix-sdk 0.20
+  returns one error for the share and the invite request, so a failure
+  of either is kept the same way. The notice and its two named actions
+  are not drawn yet (TODO.md).
 - **Q81.** *Answered by the user, 2026-11-29:* a conduwuit-family
   server, tuwunel or continuwuity. Both publish Linux-only binaries, so
   on Windows the harness runs one in a dedicated WSL2 distribution (not
@@ -1155,3 +1163,25 @@ document in brackets at the end of an entry is the one that raised it.
   OS version and device model. Will upstream accept a way to suppress
   them, or must kyubi fork its signalling crate?
   [research/privacy-third-party-egress.md]
+- **Q123. MSC4268 bundles under exclude-insecure-devices.** With
+  `encryption.receive_from` at its default `cross-signed-or-legacy`, an
+  invitee drops an MSC4268 bundle from an inviter whose identity it has
+  not fetched. matrix-sdk-crypto 0.20.0 checks the bundle's sender
+  device against the trust requirement like any to-device event other
+  than room keys and verification
+  (`is_from_verified_device_or_allowed_type`, `olm/account.rs`). The
+  device in its `sender_device_keys` cannot be shown cross-signed
+  without the inviter's identity, so the event fails with
+  `UnverifiedSenderDevice`. The bundle goes out before the invite, so
+  the invite cannot make the invitee fetch the identity in time.
+  *Observed by a test, 2026-12-02 (M5):* against tuwunel v2.1.0, kyubi
+  account A's share reached B's device and B logged the drop and read no
+  history. After B had sent in an encrypted room shared with A, which
+  made B fetch A's keys, B accepted the bundle and decrypted the history
+  (`crates/kyubi-e2e/tests/e2ee.rs`). Two accounts that share no
+  encrypted room therefore get no history on invite. Can upstream accept
+  a bundle whose sender is checked after the inviter's identity is
+  fetched, as `m.room_key` already defers its check? Or should the
+  invitee fetch an inviter's identity when an invite arrives and keep
+  the event until it can check it? Until then the invite dialog cannot
+  promise history. [accounts-and-crypto.md, Route 1]

@@ -694,6 +694,7 @@ D6 are claims about failure, so they are tested by causing failures.
 | Slow server | wiremock response delays on sync and send | The UI stays responsive; `kyubi-ctl wait idle` still converges |
 | Keyring unavailable | The fake keyring store returns errors | The passphrase fallback is offered; no secret is written in plain text |
 | Crash during a settings write | The adapter's atomic write is interrupted between temporary file and rename | The old file is intact; no half-written file is read |
+| A history share's upload fails (M5) | `kyubi_e2e_peer::relay::Relay`, a loopback HTTP/1.1 relay in front of the harness homeserver, answers media uploads with `413 M_TOO_LARGE` while armed | The invite is not sent; the failure waits for retry or invite without history (Q70; [E2EE scenarios](#e2ee-scenarios)) |
 
 The fake helper and the fault plan live in test support code. Kyubi
 itself gets no fault-injection hooks in release builds. Dev builds may
@@ -1377,7 +1378,8 @@ stack alone, for live automation sessions.
   `wsl.exe` call names that distribution, never the default one.
 - **Not built yet:** JUnit output, `KYUBI_E2E_BIN` (the GUI tier takes
   the binary from `kyubi-ctl launch`'s profile path instead),
-  continuwuity, the E2EE scenarios and the scenario files.
+  continuwuity and the scenario files. The E2EE scenarios exist at the
+  T1a level since M5 ([below](#e2ee-scenarios)).
 - **Kyubi's own account in T1a** (M2, 2026-11-30). The tests
   `kyubi_actor_logs_in_sends_and_a_peer_reads_it` and
   `a_peer_message_reaches_kyubis_timeline_rows` log the fixture's
@@ -1537,6 +1539,54 @@ in T1b.
 Complement-Crypto's scenario list (backup, rotation on leave,
 offline-server key fetch) is used as a checklist; the suite itself is
 not adopted.
+
+*Built, 2026-12-02 (M5), at the T1a level.* Three scenarios run in the
+`real` tier, in `crates/kyubi-e2e/tests/e2ee.rs`. Kyubi's accounts log
+in through `login_password` and `build_client`, and the tests drive them
+through `AccountHandle` commands only. Each test registers its own users
+(`<role>-<run-id><random>`), so the fixture's `kyubi-a`, which other
+tests log in to at the same time, never races a cross-signing bootstrap.
+The test names are:
+
+- `sas_verification_between_a_peer_device_and_kyubi_ends_trusted`. A
+  peer logged in as a second device of the kyubi account's user asks to
+  verify kyubi's device over to-device messages. Kyubi accepts, accepts
+  the SAS the peer starts, shows the same seven emoji and confirms.
+  Kyubi reports the peer's device verified, the peer trusts kyubi's
+  device, and the server serves kyubi's self-signing signature on the
+  peer's device. Verification with *another user* in a DM is not tested.
+  It depends on in-room events, and the room list's timeline limit may
+  drop some of them between polls *[inferred]* (TODO.md).
+- `a_second_device_recovers_and_reads_old_messages_from_the_backup`. The
+  account sends in an encrypted room and sets up recovery. A second
+  kyubi device of the same user recovers with the key, becomes
+  cross-signed, and shows the old messages decrypted (`OneShot`).
+- `msc4268_invite_shares_history_with_the_invitee` and
+  `msc4268_failed_share_offers_retry_and_invite_without_history`. One
+  kyubi account invites another into an encrypted room with `shared`
+  history, and the invitee, joining through its own actor, decrypts what
+  was sent before the invite. In the failure test the inviter talks to
+  tuwunel through a loopback relay (`kyubi_e2e_peer::relay`) that
+  answers media uploads with `413 M_TOO_LARGE` while armed. The bundle
+  upload fails, so no invite is sent (a peer sees no invite membership).
+  A retry while uploads still fail fails again under the same key, a
+  retry after they recover shares and invites, and a second failed
+  invite sent without history reaches its invitee with no upload and
+  leaves the old message unreadable to it.
+
+The MSC4268 tests first put the two accounts in a shared encrypted room
+where the invitee sends. Without that, the invitee drops the bundle.
+With `CrossSignedOrLegacy` the SDK refuses a to-device bundle from a
+device whose keys and identity it has not fetched
+(`UnverifiedSenderDevice`, matrix-sdk-crypto 0.20.0 `olm/account.rs`),
+and the bundle is sent before the invite
+([Q123](open-questions.md#waiting-on-upstream)).
+
+`just e2e` on 2026-12-02 printed `RAN tier=real tests=10`, the four
+tests above among the passes, with every other tier as before. Not
+built: the T0 level of these scenarios, the steps through named actions
+and the semantic snapshot (no encryption UI exists yet), key rotation,
+device names, and the key pool's scenario.
 
 ### An agent as another Matrix user
 

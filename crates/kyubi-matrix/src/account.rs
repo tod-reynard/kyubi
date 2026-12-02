@@ -16,6 +16,7 @@
 //! apply (D23).
 
 pub mod actor;
+pub mod crypto;
 pub mod manager;
 pub mod rows;
 
@@ -27,6 +28,7 @@ use kyubi_core::network::{Environment, PolicyRefusals, UrlParts};
 use kyubi_net::tor::{TorLease, TorUnavailable};
 use kyubi_net::{ClientInputs, ConnectGate, SocksEndpoint, SocksSlots, TorAccess};
 use matrix_sdk::authentication::matrix::MatrixSession;
+use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::sliding_sync::VersionBuilder;
 use matrix_sdk::{AuthSession, Client, ClientBuildError, SqliteStoreConfig, ThreadingSupport};
 use matrix_sdk_base::crypto::{CollectStrategy, DecryptionSettings, TrustRequirement};
@@ -102,6 +104,43 @@ pub struct ClientSpec<'a> {
     /// The resolved `network.direct.ipv4_only` (D43): an input of the core's
     /// egress decision, which then binds a `direct` client to IPv4 (EG-15).
     pub ipv4_only: bool,
+    /// The resolved `encryption.backup_download`, read when the client is
+    /// built: the SDK fixes its backup download strategy then.
+    pub backup_download: BackupDownload,
+}
+
+/// `encryption.backup_download`
+/// ([accounts-and-crypto.md](../../docs/accounts-and-crypto.md#backups-and-their-download)):
+/// when the account downloads room keys from its key backup. The setting's
+/// own type lives in `kyubi-settings`; the caller converts it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BackupDownload {
+    /// The whole backup once, when a new backup key is enabled.
+    #[default]
+    Once,
+    /// The whole backup once, and also a missing key per undecryptable row
+    /// of the account's own timeline. The per-row fetch is kyubi's own call
+    /// to `Backups::download_room_key`, asked of the core's key-pool policy
+    /// (KS-25), never the SDK's `AfterDecryptionFailure`, whose task would
+    /// also fetch for a pooled attempt (D46). It is not built yet (TODO.md,
+    /// the per-row backup fetch); until then this value downloads as
+    /// [`BackupDownload::Once`] does.
+    OnceAndPerMessage,
+}
+
+impl BackupDownload {
+    /// The SDK strategy the client is built with: `OneShot` for both values
+    /// (accounts-and-crypto.md, Backups and their download). One client has
+    /// one strategy, and only `OneShot` downloads the whole backup
+    /// (`Backups::maybe_enable_backups`, matrix-sdk 0.20.0
+    /// `encryption/backups/mod.rs`) without the per-message task that
+    /// `AfterDecryptionFailure` starts.
+    #[must_use]
+    pub fn strategy(self) -> BackupDownloadStrategy {
+        match self {
+            Self::Once | Self::OnceAndPerMessage => BackupDownloadStrategy::OneShot,
+        }
+    }
 }
 
 /// Why no client was built. Messages name the step, never the server.
@@ -286,6 +325,15 @@ pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
         .sqlite_store_with_config_and_cache_path(store, Some(&spec.dirs.cache))
         .sliding_sync_version_builder(VersionBuilder::Discover)
         .handle_refresh_tokens()
+        // Every account gets a cross-signing identity and a key backup at
+        // login, and downloads backed-up keys as `encryption.backup_download`
+        // says (accounts-and-crypto.md, Settings fixed when the Client is
+        // built).
+        .with_encryption_settings(EncryptionSettings {
+            auto_enable_cross_signing: true,
+            auto_enable_backups: true,
+            backup_download_strategy: spec.backup_download.strategy(),
+        })
         // MSC4153: kyubi's defaults for `encryption.send_to` and
         // `encryption.receive_from` (matrix-sdk.md, Building a Client).
         .with_room_key_recipient_strategy(CollectStrategy::IdentityBasedStrategy)
@@ -323,8 +371,9 @@ pub enum LoginError {
 /// Logs in with a password and returns the account's running client and
 /// its session (accounts-and-crypto.md, Adding an account, steps 1 to 5).
 /// The onboarding client logs in, sending no `initial_device_display_name`
-/// (D23); it is then dropped, and the account's client is built from the
-/// same stores on the account stage and restores the session.
+/// (D23), and finishes the SDK's encryption setup; it is then dropped, and
+/// the account's client is built from the same stores on the account stage
+/// and restores the session.
 ///
 /// # Errors
 ///
@@ -348,6 +397,17 @@ pub async fn login_password(
     let Some(AuthSession::Matrix(session)) = client.session() else {
         return Err(LoginError::NoSession);
     };
+    // The SDK's encryption setup runs in a task it spawned at login: the
+    // cross-signing bootstrap, with the only copy of the password it can
+    // answer the server's challenge with, then the backup and recovery
+    // setup. The task holds its own handle on this client, so it finishes
+    // here, on the onboarding route, before the account's client opens the
+    // same stores; left running, it would write them beside that client's
+    // own machine.
+    client
+        .encryption()
+        .wait_for_e2ee_initialization_tasks()
+        .await;
     drop(client);
     // The onboarding attempt is over: its throwaway slot goes
     // (privacy-and-security.md, Onboarding).
@@ -382,6 +442,7 @@ impl fmt::Debug for ClientSpec<'_> {
         f.debug_struct("ClientSpec")
             .field("network", self.network)
             .field("harness_entries", &self.harness.len())
+            .field("backup_download", &self.backup_download)
             .finish_non_exhaustive()
     }
 }

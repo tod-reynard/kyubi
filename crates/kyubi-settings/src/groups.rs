@@ -301,6 +301,36 @@ impl Default for ScreenCapture {
     }
 }
 
+/// When room keys are downloaded from the account's key backup. Variants are
+/// listed from the safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum BackupDownload {
+    /// Download the whole backup once, after you recover this device with
+    /// your recovery key. A message whose key reaches the backup later
+    /// stays unreadable on this device.
+    #[default]
+    Once,
+    /// Download the whole backup once after you recover, and also fetch a
+    /// missing key from the backup for each message that cannot be read,
+    /// for keys another of your devices backs up later. Each fetch is a
+    /// request to your homeserver about one message's key.
+    OnceAndPerMessage,
+}
+
+/// # Encryption
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "encryption", order = 690)]
+pub struct Encryption {
+    /// When this account downloads room keys from its key backup. Read when
+    /// the account starts, so a change applies to accounts added or started
+    /// after it.
+    #[setting(max_scope = "account", safe = "variants", tags = ["security"], keywords = ["backup", "recovery", "keys"])]
+    pub backup_download: BackupDownload,
+}
+
 /// # Key sharing
 /// Copying room keys between your own accounts on this machine. Never over
 /// Matrix.

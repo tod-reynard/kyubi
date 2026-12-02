@@ -178,6 +178,7 @@ impl Kyubi {
             socks: None,
             tor: None,
             ipv4_only: false,
+            backup_download: kyubi_matrix::account::BackupDownload::Once,
         };
         let (client, session) = login_password(&spec, &user.localpart, &user.password)
             .await
@@ -238,7 +239,12 @@ impl Kyubi {
                 }
                 AccountEvent::State(_)
                 | AccountEvent::Spaces(_)
-                | AccountEvent::TabRooms { .. } => {}
+                | AccountEvent::TabRooms { .. }
+                | AccountEvent::Verification { .. }
+                | AccountEvent::Recovery(_)
+                | AccountEvent::Backup(_)
+                | AccountEvent::Device(_)
+                | AccountEvent::InviteFailed { .. } => {}
             }
         }
     }

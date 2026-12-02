@@ -179,6 +179,14 @@ impl AccountModel {
                     diff.apply(rows);
                 }
             }
+            // The verification prompt, the recovery and backup marks and the
+            // failed-invite notice are not drawn yet (TODO.md, Encryption in
+            // the UI); the actor serves their commands already.
+            AccountEvent::Verification { .. }
+            | AccountEvent::Recovery(_)
+            | AccountEvent::Backup(_)
+            | AccountEvent::Device(_)
+            | AccountEvent::InviteFailed { .. } => {}
         }
     }
 

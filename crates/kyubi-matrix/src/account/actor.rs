@@ -25,7 +25,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
-use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
+use matrix_sdk::event_handler::EventHandlerHandle;
+use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
+use matrix_sdk::ruma::events::room::message::{
+    MessageType, OriginalSyncRoomMessageEvent, RoomMessageEventContent,
+};
 use matrix_sdk::ruma::presence::PresenceState;
 use matrix_sdk::{AuthSession, Client, SessionChange};
 use matrix_sdk_ui::room_list_service::filters::{
@@ -37,10 +41,16 @@ use matrix_sdk_ui::sync_service::{State as SyncState, SyncService};
 use matrix_sdk_ui::timeline::{
     Timeline, TimelineBuilder, TimelineFocus, TimelineReadReceiptTracking,
 };
+use secrecy::{ExposeSecret as _, SecretString};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
+use super::crypto::{
+    self, BackupStatus, CryptoError, CryptoOutcome, DeviceStatus, Flow, FlowKey, Incoming,
+    InviteHistory, InviteKey, Invitee, PendingInvite, RecoveryOutcome, RecoveryStatus,
+    VerificationStep,
+};
 use super::rows::{self, Keys, RoomEntry, RoomKey, SpaceTab, TimelineRow};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
@@ -108,6 +118,93 @@ pub enum Command {
         /// The tab.
         tab: Tab,
     },
+    /// Join a room the account was invited to. An invitee's client must be
+    /// the one that joins for it to accept the inviter's MSC4268 history
+    /// bundle.
+    Join {
+        /// The room.
+        room: RoomKey,
+        /// Answered when joined.
+        done: oneshot::Sender<CryptoOutcome>,
+    },
+    /// Invite a user, sharing the room's history first (MSC4268) or not. A
+    /// failed invite is kept as an [`AccountEvent::InviteFailed`] until
+    /// [`Command::RetryInvite`] or [`Command::InviteWithoutHistory`] (Q70).
+    Invite {
+        /// The room.
+        room: RoomKey,
+        /// Whom to invite.
+        user: Invitee,
+        /// Whether to share history: the SDK's invite, or the request alone.
+        history: InviteHistory,
+        /// Answered when sent, or with [`CryptoError::InviteFailed`].
+        done: oneshot::Sender<CryptoOutcome>,
+    },
+    /// Send a failed invite again, sharing history again (Q70).
+    RetryInvite {
+        /// The failed invite.
+        invite: InviteKey,
+        /// Answered when sent, or with [`CryptoError::InviteFailed`].
+        done: oneshot::Sender<CryptoOutcome>,
+    },
+    /// Send a failed invite without sharing history (Q70).
+    InviteWithoutHistory {
+        /// The failed invite.
+        invite: InviteKey,
+        /// Answered when sent, or with [`CryptoError::InviteFailed`].
+        done: oneshot::Sender<CryptoOutcome>,
+    },
+    /// Accept an incoming verification request.
+    AcceptVerification {
+        /// The flow.
+        flow: FlowKey,
+        /// Answered when the acceptance is sent.
+        done: oneshot::Sender<CryptoOutcome>,
+    },
+    /// Start emoji (SAS) verification on a ready flow.
+    StartSas {
+        /// The flow.
+        flow: FlowKey,
+        /// Answered when the start is sent.
+        done: oneshot::Sender<CryptoOutcome>,
+    },
+    /// Accept the emoji verification the other side started.
+    AcceptSas {
+        /// The flow.
+        flow: FlowKey,
+        /// Answered when the acceptance is sent.
+        done: oneshot::Sender<CryptoOutcome>,
+    },
+    /// Confirm that the emoji match.
+    ConfirmSas {
+        /// The flow.
+        flow: FlowKey,
+        /// Answered when the confirmation is sent.
+        done: oneshot::Sender<CryptoOutcome>,
+    },
+    /// Cancel a verification flow, for example because the emoji differ.
+    CancelVerification {
+        /// The flow.
+        flow: FlowKey,
+        /// Answered when the cancellation is sent.
+        done: oneshot::Sender<CryptoOutcome>,
+    },
+    /// Set up recovery: secret storage and a backup. The answer carries the
+    /// recovery key, the one time it is given out; kyubi never stores it.
+    EnableRecovery {
+        /// Answered with the recovery key once every key is backed up.
+        done: oneshot::Sender<RecoveryOutcome>,
+    },
+    /// Recover this device with the recovery key: import the cross-signing
+    /// keys and the backup key from secret storage. The SDK then downloads
+    /// the whole backup once (`OneShot`, accounts-and-crypto.md, Backups and
+    /// their download) before it answers.
+    Recover {
+        /// The recovery key the user typed.
+        key: SecretString,
+        /// Answered when recovered.
+        done: oneshot::Sender<CryptoOutcome>,
+    },
     /// Stop syncing and end every task.
     Shutdown,
 }
@@ -146,6 +243,29 @@ pub enum AccountEvent {
         room: RoomKey,
         /// The changes, in order.
         diffs: Vec<VectorDiff<TimelineRow>>,
+    },
+    /// A verification flow moved on.
+    Verification {
+        /// The flow.
+        flow: FlowKey,
+        /// Where it stands.
+        step: VerificationStep,
+    },
+    /// The account's recovery state changed.
+    Recovery(RecoveryStatus),
+    /// The account's key-backup state changed.
+    Backup(BackupStatus),
+    /// Whether this device is verified by the account's identity changed.
+    Device(DeviceStatus),
+    /// An invite failed and was not sent: the history share or the invite
+    /// request failed (matrix-sdk 0.20 reports both as one error). It waits
+    /// for [`Command::RetryInvite`] or [`Command::InviteWithoutHistory`];
+    /// nothing happens without one (Q70).
+    InviteFailed {
+        /// The failed invite.
+        invite: InviteKey,
+        /// Its room.
+        room: RoomKey,
     },
 }
 
@@ -281,7 +401,8 @@ pub enum StartError {
 /// Starts the actor for a client whose session is restored: privacy
 /// defaults first, then `SyncService` and its `RoomListService` (D13), then
 /// the tasks that forward state and room-list changes, write refreshed
-/// sessions, and serve commands.
+/// sessions, forward the encryption states and incoming verification
+/// requests, and serve commands.
 ///
 /// # Errors
 ///
@@ -432,6 +553,44 @@ pub async fn start(
         }
         .instrument(span.clone()),
     ));
+    // Encryption: the recovery, backup and own-device states, and incoming
+    // verification requests, which the SDK hands to event handlers: to-device
+    // requests between devices, and in-room requests from other users.
+    tasks.push(tokio::spawn(
+        crypto::watch_status(client.clone(), events.clone()).instrument(span.clone()),
+    ));
+    let (incoming, incoming_rx) = mpsc::unbounded_channel();
+    let to_device = incoming.clone();
+    let in_room = incoming.clone();
+    let handlers = vec![
+        client.add_event_handler(
+            move |event: ToDeviceKeyVerificationRequestEvent, client: Client| {
+                let to_device = to_device.clone();
+                async move {
+                    if let Some(request) = client
+                        .encryption()
+                        .get_verification_request(&event.sender, &event.content.transaction_id)
+                        .await
+                    {
+                        let _sent = to_device.send(Incoming::Request(request));
+                    }
+                }
+            },
+        ),
+        client.add_event_handler(move |event: OriginalSyncRoomMessageEvent, client: Client| {
+            let in_room = in_room.clone();
+            async move {
+                if let MessageType::VerificationRequest(_) = &event.content.msgtype
+                    && let Some(request) = client
+                        .encryption()
+                        .get_verification_request(&event.sender, &event.event_id)
+                        .await
+                {
+                    let _sent = in_room.send(Incoming::Request(request));
+                }
+            }
+        }),
+    ];
 
     sync.start().await;
     span.in_scope(|| tracing::info!(name: log_events::ACCOUNT_STARTED, presence_offline));
@@ -451,6 +610,12 @@ pub async fn start(
             tasks,
             tabs,
             commands: commands_rx,
+            incoming,
+            incoming_rx,
+            handlers,
+            flows: HashMap::new(),
+            invites: HashMap::new(),
+            next_key: 0,
         })
         .instrument(span),
     );
@@ -458,6 +623,12 @@ pub async fn start(
 }
 
 struct Actor {
+    incoming: mpsc::UnboundedSender<Incoming>,
+    incoming_rx: mpsc::UnboundedReceiver<Incoming>,
+    handlers: Vec<EventHandlerHandle>,
+    flows: HashMap<FlowKey, Flow>,
+    invites: HashMap<InviteKey, PendingInvite>,
+    next_key: u64,
     client: Client,
     sync: SyncService,
     keys: Keys,
@@ -548,9 +719,22 @@ fn tab_filter(tab: Tab, filters: &eyeball_im::Vector<SpaceFilter>, keys: &Keys) 
     }
 }
 
-/// The command loop.
+/// The command loop. What the SDK's event handlers hand over is taken
+/// first, so a flow's SAS is held before the UI, which hears of it only
+/// afterwards, can send a command for it.
 async fn serve(mut actor: Actor) {
-    while let Some(command) = actor.commands.recv().await {
+    loop {
+        let command = tokio::select! {
+            biased;
+            incoming = actor.incoming_rx.recv() => {
+                if let Some(incoming) = incoming {
+                    actor.take(incoming);
+                }
+                continue;
+            }
+            command = actor.commands.recv() => command,
+        };
+        let Some(command) = command else { break };
         match command {
             Command::OpenTimeline { room } => {
                 let _busy = actor.busy.raise();
@@ -572,10 +756,125 @@ async fn serve(mut actor: Actor) {
             Command::BrowseTab { tab } => {
                 let _sent = actor.tabs.send(tab);
             }
+            Command::Join { room, done } => {
+                let _busy = actor.busy.raise();
+                let _answered = done.send(logged("join", actor.join(room).await));
+            }
+            Command::Invite {
+                room,
+                user,
+                history,
+                done,
+            } => {
+                let _busy = actor.busy.raise();
+                let pending = PendingInvite { room, user };
+                let result = actor.invite(None, pending, history).await;
+                let _answered = done.send(result);
+            }
+            Command::RetryInvite { invite, done } => {
+                let _busy = actor.busy.raise();
+                let result = match actor.invites.get(&invite).cloned() {
+                    Some(pending) => {
+                        actor
+                            .invite(Some(invite), pending, InviteHistory::Share)
+                            .await
+                    }
+                    None => Err(CryptoError::UnknownInvite),
+                };
+                let _answered = done.send(result);
+            }
+            Command::InviteWithoutHistory { invite, done } => {
+                let _busy = actor.busy.raise();
+                let result = match actor.invites.get(&invite).cloned() {
+                    Some(pending) => {
+                        actor
+                            .invite(Some(invite), pending, InviteHistory::Skip)
+                            .await
+                    }
+                    None => Err(CryptoError::UnknownInvite),
+                };
+                let _answered = done.send(result);
+            }
+            Command::AcceptVerification { flow, done } => {
+                let result = match actor.flows.get(&flow) {
+                    Some(f) => f
+                        .request
+                        .accept()
+                        .await
+                        .map_err(CryptoError::at("verification acceptance")),
+                    None => Err(CryptoError::UnknownFlow),
+                };
+                let _answered = done.send(logged("accept_verification", result));
+            }
+            Command::StartSas { flow, done } => {
+                let result = match actor.flows.get(&flow) {
+                    Some(f) => f
+                        .request
+                        .start_sas()
+                        .await
+                        .map(|_sas| ())
+                        .map_err(CryptoError::at("emoji verification start")),
+                    None => Err(CryptoError::UnknownFlow),
+                };
+                let _answered = done.send(logged("start_sas", result));
+            }
+            Command::AcceptSas { flow, done } => {
+                let result = match actor.flows.get(&flow).and_then(|f| f.sas.as_ref()) {
+                    Some(sas) => sas
+                        .accept()
+                        .await
+                        .map_err(CryptoError::at("emoji verification acceptance")),
+                    None => Err(CryptoError::UnknownFlow),
+                };
+                let _answered = done.send(logged("accept_sas", result));
+            }
+            Command::ConfirmSas { flow, done } => {
+                let result = match actor.flows.get(&flow).and_then(|f| f.sas.as_ref()) {
+                    Some(sas) => sas
+                        .confirm()
+                        .await
+                        .map_err(CryptoError::at("emoji confirmation")),
+                    None => Err(CryptoError::UnknownFlow),
+                };
+                let _answered = done.send(logged("confirm_sas", result));
+            }
+            Command::CancelVerification { flow, done } => {
+                let result = match actor.flows.get(&flow) {
+                    Some(f) => f
+                        .request
+                        .cancel()
+                        .await
+                        .map_err(CryptoError::at("verification cancellation")),
+                    None => Err(CryptoError::UnknownFlow),
+                };
+                let _answered = done.send(logged("cancel_verification", result));
+            }
+            Command::EnableRecovery { done } => {
+                let _busy = actor.busy.raise();
+                let result = actor
+                    .client
+                    .encryption()
+                    .recovery()
+                    .enable()
+                    .wait_for_backups_to_upload()
+                    .await
+                    .map(crypto::recovery_key)
+                    .map_err(CryptoError::at("recovery setup"));
+                tracing::info!(name: log_events::ACCOUNT_RECOVERY_ENABLED, ok = result.is_ok());
+                let _answered = done.send(result);
+            }
+            Command::Recover { key, done } => {
+                let _busy = actor.busy.raise();
+                let result = actor.recover(&key).await;
+                let _answered = done.send(logged("recover", result));
+            }
             Command::Shutdown => break,
         }
     }
     actor.sync.stop().await;
+    for handler in actor.handlers.drain(..) {
+        actor.client.remove_event_handler(handler);
+    }
     for task in &actor.tasks {
         task.abort();
     }
@@ -584,7 +883,112 @@ async fn serve(mut actor: Actor) {
         .send(AccountEvent::State(AccountState::Stopped));
 }
 
+/// Logs a failed command by its name, never its cause, and passes the
+/// result on.
+fn logged(command: &'static str, result: CryptoOutcome) -> CryptoOutcome {
+    if result.is_err() {
+        tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command);
+    }
+    result
+}
+
 impl Actor {
+    fn fresh(&mut self) -> u64 {
+        self.next_key += 1;
+        self.next_key
+    }
+
+    /// Holds what an event handler or a flow's watcher handed over: a new
+    /// request gets a key and a watcher; a SAS joins its flow.
+    fn take(&mut self, incoming: Incoming) {
+        match incoming {
+            Incoming::Request(request) => {
+                let flow = FlowKey(self.fresh());
+                self.tasks.push(tokio::spawn(
+                    crypto::watch_flow(
+                        flow,
+                        request.clone(),
+                        self.events.clone(),
+                        self.incoming.clone(),
+                    )
+                    .in_current_span(),
+                ));
+                self.flows.insert(flow, Flow { request, sas: None });
+            }
+            Incoming::Sas(flow, sas) => {
+                if let Some(held) = self.flows.get_mut(&flow) {
+                    held.sas = Some(sas);
+                }
+            }
+        }
+    }
+
+    async fn join(&self, room: RoomKey) -> CryptoOutcome {
+        let room_id = self.keys.room_id(room).ok_or(CryptoError::UnknownRoom)?;
+        self.client
+            .join_room_by_id(&room_id)
+            .await
+            .map(|_room| ())
+            .map_err(CryptoError::at("join"))
+    }
+
+    /// Sends an invite, with the SDK's history share first or the invite
+    /// request alone. A failure is kept under its key, `existing` for a
+    /// retried one, until the user chooses again (Q70); a success forgets
+    /// it.
+    async fn invite(
+        &mut self,
+        existing: Option<InviteKey>,
+        pending: PendingInvite,
+        history: InviteHistory,
+    ) -> CryptoOutcome {
+        let room_id = self
+            .keys
+            .room_id(pending.room)
+            .ok_or(CryptoError::UnknownRoom)?;
+        let room = self
+            .client
+            .get_room(&room_id)
+            .ok_or(CryptoError::UnknownRoom)?;
+        let sent = match history {
+            InviteHistory::Share => room.invite_user_by_id(&pending.user.0).await,
+            InviteHistory::Skip => {
+                crate::room::invite_without_history(&self.client, &room, &pending.user.0)
+                    .await
+                    .map_err(matrix_sdk::Error::from)
+            }
+        };
+        let shared = history == InviteHistory::Share;
+        tracing::info!(name: log_events::ACCOUNT_INVITE_SENT, history = shared, ok = sent.is_ok());
+        if sent.is_ok() {
+            if let Some(key) = existing {
+                self.invites.remove(&key);
+            }
+            return Ok(());
+        }
+        let key = match existing {
+            Some(key) => key,
+            None => InviteKey(self.fresh()),
+        };
+        let room = pending.room;
+        self.invites.insert(key, pending);
+        let _sent = self
+            .events
+            .send(AccountEvent::InviteFailed { invite: key, room });
+        Err(CryptoError::InviteFailed(key))
+    }
+
+    /// Recovers with the user's key. Under `OneShot` the SDK downloads the
+    /// whole backup inside this call (`Backups::maybe_enable_backups`).
+    async fn recover(&self, key: &SecretString) -> CryptoOutcome {
+        self.client
+            .encryption()
+            .recovery()
+            .recover(key.expose_secret())
+            .await
+            .map_err(CryptoError::at("recovery"))
+    }
+
     /// Opens a room's live timeline once and streams its rows; a second
     /// open sends the current rows again as a reset.
     async fn open_timeline(&mut self, room: RoomKey) {

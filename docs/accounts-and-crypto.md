@@ -836,6 +836,17 @@ settings when the actor builds the `Client`. Their SDK types are in
 | `DecryptionSettings::sender_device_trust_requirement` | `CrossSignedOrLegacy` | MSC4153. |
 | Share history on invite | on | MSC4268, [D12][dr], kept by [D46][dr]. |
 
+*Built, 2026-12-02 (M5).* `kyubi_matrix::account::build_client` passes
+these values. The recipient strategy and the decryption settings are
+fixed at this table's defaults, because `encryption.send_to` and
+`encryption.receive_from` are not registered yet.
+`encryption.backup_download` reaches the builder as
+`ClientSpec::backup_download`, resolved for the window's profile when
+the account manager adds an account. Both of its values build with
+`OneShot` for now. The per-row fetch that `once-and-per-message` adds is
+not built: whether a row may fetch is the key-pool policy's answer
+(KS-25), which the shell will ask (TODO.md).
+
 ### Cross-signing bootstrap
 
 **Status: proposed.** After login the actor checks
@@ -864,6 +875,22 @@ identity:
 - A device logged in by QR (MSC4108) receives the secrets during login
   and skips this step.
 
+*Built, 2026-12-02 (M5), for password logins.* The SDK bootstraps
+cross-signing and creates the first key backup in a task it starts at
+login, holding the login's password for the server's challenge.
+`login_password` waits for that task
+(`wait_for_e2ee_initialization_tasks`) before it drops the onboarding
+client. Otherwise the task would keep writing the stores that the
+account's client then opens, and that client has no password to answer
+the challenge with. This setup therefore travels the onboarding route
+([privacy-and-security.md](privacy-and-security.md#egress-inventory),
+row 2), on the throwaway slot for a Tor account. Against tuwunel v2.1.0
+the device ends cross-signed, which the actor reports as
+`DeviceStatus::Verified`. The T1a tests in
+[testing-and-automation.md](testing-and-automation.md#e2ee-scenarios)
+show it. The status shown in the account marker and the identity-reset
+dialog are not built.
+
 Element X Android 26.10.1 fixed "duplicate key backup and lost
 cross-signing keys after adding an account"
 ([research/matrix-sdk.md §11](research/matrix-sdk.md)). kyubi's
@@ -891,6 +918,16 @@ Backups belong to their account. The key pool copies no key, so another
 account's keys never reach this account's backup ([D46][dr],
 [Backups and their download](#backups-and-their-download)).
 
+*Built, 2026-12-02 (M5), in the actor.* The command `EnableRecovery`
+calls `recovery().enable().wait_for_backups_to_upload()` and answers
+once with the recovery key, a `RecoveryKey` whose `Debug` prints
+nothing. `Recover` calls `recovery().recover(key)`; under `OneShot` the
+SDK downloads the whole backup before that call returns. The actor
+streams the recovery, backup and own-device states as
+`AccountEvent::Recovery`, `Backup` and `Device`. The key's display with
+the clipboard protections, the marker states and the `is_last_device()`
+check are not built.
+
 ### Verification
 
 **Status: proposed.** All verification uses the SDK's flows:
@@ -916,6 +953,19 @@ account's keys never reach this account's backup ([D46][dr],
   created by the account the user chose.
 - Verifying one local account from another has its own section:
   [Cross-verifying own accounts](#cross-verifying-own-accounts-optional-off).
+
+*Built, 2026-12-02 (M5), in the actor.* The SDK's event handlers for
+to-device requests (`ToDeviceKeyVerificationRequestEvent`) and in-room
+requests (an `m.room.message` of msgtype `m.key.verification.request`)
+hand each request to the actor. The actor names the flow with a
+`FlowKey`, never its flow ID, device or user, and streams its request
+and SAS states one to one as `AccountEvent::Verification`. Every step
+needs the user's command: `AcceptVerification`, `StartSas`, `AcceptSas`,
+`ConfirmSas`, `CancelVerification`. Nothing advances on its own. The T1a
+test covers own devices over to-device messages. Requests from other
+users in a DM are untested, because the room list syncs a room's latest
+event only, so some in-room verification events may be missed between
+polls *[inferred]*. The verification panel is not built.
 
 ### Dehydrated devices
 
@@ -1644,5 +1694,8 @@ document:
     and import API (no longer needed under D46).
   - [Q61](open-questions.md#waiting-on-upstream): forgetting imported
     sessions (does not arise under D46).
+  - [Q123](open-questions.md#waiting-on-upstream): an MSC4268 bundle
+    from an inviter whose identity the invitee has not fetched is
+    dropped under `cross-signed-or-legacy`.
 
 [dr]: architecture.md#decision-records
