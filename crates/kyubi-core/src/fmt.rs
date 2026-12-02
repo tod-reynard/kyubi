@@ -1803,3 +1803,57 @@ impl fmt::Debug for crate::key_verification::ActionSet {
             .finish()
     }
 }
+
+// The key pool's coordinator (KS-30 to KS-36). The rows an asker has seen are
+// event IDs: their count is written and nothing of them. The other types are
+// states and flags and hold no identifier.
+impl fmt::Debug for crate::key_pool::SeenRows {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SeenRows")
+            .field("rows", &self.count())
+            .finish()
+    }
+}
+
+debug_variants!(crate::key_pool::PoolResult {
+    Nothing,
+    Shown,
+    Hidden,
+});
+debug_variants!(crate::key_pool::RowStanding {
+    Own,
+    Pooled,
+    Hidden,
+    Waiting,
+});
+
+impl fmt::Debug for crate::key_pool::EnabledRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Value(enabled) => f.debug_tuple("Value").field(enabled).finish(),
+            Self::Failed => f.write_str("Failed"),
+            Self::Unresolved => f.write_str("Unresolved"),
+        }
+    }
+}
+
+debug_variants!(crate::key_pool::RowKind {
+    Message,
+    Undecryptable,
+    Other,
+    Virtual,
+});
+debug_variants!(crate::key_pool::ActorState {
+    Running,
+    TokenRejected,
+    Stopped,
+});
+
+impl fmt::Debug for crate::key_pool::Availability {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Availability")
+            .field("signed_in", &self.signed_in)
+            .field("unlocked", &self.unlocked)
+            .finish()
+    }
+}
