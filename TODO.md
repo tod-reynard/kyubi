@@ -224,6 +224,20 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       workspace-hack would need the tool installed. Done when a full
       `just check` plus `just e2e` leaves `target/` measurably smaller,
       with the sizes before and after recorded here.
+      *First change built, 2026-12-02:* `just sweep`
+      (`scripts/sweep.py`), run first by `just check`. It groups each
+      profile's unit directories by unit and by linked or metadata-only
+      output, keeps the most recently used of each group and anything
+      used within 72 hours, and deletes the rest and stale incremental
+      caches. "Used" counts access times, because cargo leaves a unit it
+      still uses unwritten for days but reads its fingerprint on every
+      run (NTFS records them here, with last-access updates "system
+      managed"). It holds cargo's locks while it works: tested both
+      ways, cargo printed "Blocking waiting for file lock", and a
+      running build made the sweep skip the profile. Its dry run then
+      found nothing to delete at 72 hours and 1.8 GB at 24: almost every
+      copy had been used within the day, so the duplication is real use,
+      which the other two changes address.
 - [ ] The test layers in
       [testing-and-automation.md](docs/testing-and-automation.md) as
       `just` recipes, added as the crates they test appear: unit and
