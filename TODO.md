@@ -201,49 +201,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Testing and automation
 
-- [ ] Keep the build directory from growing without bound. On 2026-12-02
-      `target/debug` held 43 GB, with 2 GB free on C:. Deleting kyubi's
-      own stale build directories and incremental caches by hand freed
-      10.9 GB. The rest is duplication: 13 linked copies of matrix-sdk
-      and of tokio, and 26 to 28 metadata-only copies of each. Cargo
-      keeps one copy per feature set that a `-p` selection gives, a
-      second dependency tree under the `automation-dev` profile, and one
-      test executable per integration-test file. The owner agreed on
-      2026-12-02 to three changes, after M4. First, a `just sweep`
-      recipe, possibly run at the start of `just check`. It deletes
-      stale build directories of workspace crates and incremental caches
-      older than some hours, and third-party ones untouched for days.
-      Second, one integration-test binary per crate instead of one per
-      file, with `e2e.sh` selecting by nextest filter. Third, automation
-      binaries built under `dev` and copied out at once, replacing the
-      `automation-dev` profile. This revises
-      [testing-and-automation.md](docs/testing-and-automation.md#gating-dev-builds-only),
-      which accepted a second dependency build as the cost. Feature
-      unification is not part of this: `resolver.feature-unification` is
-      unstable on cargo 1.100 (RFC 3692), and a `cargo-hakari`
-      workspace-hack would need the tool installed. Done when a full
-      `just check` plus `just e2e` leaves `target/` measurably smaller,
-      with the sizes before and after recorded here.
-      *First change built, 2026-12-02:* `just sweep`
-      (`scripts/sweep.py`), run first by `just check`. It groups each
-      profile's unit directories by unit and by linked or metadata-only
-      output, keeps the most recently used of each group and anything
-      used within 72 hours, and deletes the rest and stale incremental
-      caches. "Used" counts access times, because cargo leaves a unit it
-      still uses unwritten for days but reads its fingerprint on every
-      run (NTFS records them here, with last-access updates "system
-      managed"). It holds cargo's locks while it works: tested both
-      ways, cargo printed "Blocking waiting for file lock", and a
-      running build made the sweep skip the profile. Its dry run then
-      found nothing to delete at 72 hours and 1.8 GB at 24: almost every
-      copy had been used within the day, so the duplication is real use,
-      which the other two changes address.
-      *Second change built, 2026-12-02:* one test binary per crate,
-      `tests/it/main.rs`, as
-      [testing-and-automation.md](docs/testing-and-automation.md#3-unit-and-integration-tests)
-      already prescribed. The root workspace went from 46 test binaries
-      to 24 and `tor/` from 4 to 3, with the same 179 and 20 tests; the
-      old binaries go with the sweep once unused for 72 hours.
 - [ ] The test layers in
       [testing-and-automation.md](docs/testing-and-automation.md) as
       `just` recipes, added as the crates they test appear: unit and
@@ -532,6 +489,34 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] Keep the build directory from growing without bound (2026-12-02).
+      `target/debug` had reached 43 GB, with 2 GB free on drive C. The
+      causes: copies of each unit for every feature set a `-p` selection
+      gives, a second dependency tree under the `automation-dev`
+      profile, one test executable per integration-test file, and
+      nothing ever deleted. The owner agreed to three changes, all
+      shipped: `just sweep` (`scripts/sweep.py`, run first by
+      `just check`), which keeps each unit's most recently used copy and
+      anything used within 72 hours, counting access times, and drops a
+      profile nothing has used, all under cargo's lock (tested both
+      ways); one test binary per crate, `tests/it/main.rs` (46 test
+      binaries to 24 in the root workspace, 4 to 3 in `tor/`, same 179
+      and 20 tests); and automation builds under `dev`, copied to
+      `target/kyubi-ctl/bin/<profile>/` by
+      `e2e/harness/automation-build.sh`, replacing the `automation-dev`
+      profile
+      ([testing-and-automation.md](docs/testing-and-automation.md#gating-dev-builds-only)).
+      Measured before and after a full `just check` plus `just e2e`
+      (both exit 0, gui tier included): `target/` 43.8 GB to 38.5 GB,
+      `target/automation-dev/` 7.1 GB to gone, `tor/target/` 6.0 GB
+      unchanged; `target/debug` grew from 36.2 to 37.9 GB with the
+      automation build's feature-specific units and the merged test
+      binaries, and the superseded test binaries leave with the sweep
+      once unused for 72 hours. Not done: feature unification, which
+      would remove most of the remaining copies:
+      `resolver.feature-unification` is unstable on cargo 1.100 (RFC
+      3692), and a `cargo-hakari` workspace-hack needs the tool
+      installed, which waits on the owner.
 - [x] The `kyubi-tor` helper with per-account SOCKS credentials, and a
       matrix-sdk client logging in through it, including an onion
       homeserver (Q14) (M4, 2026-12-01). Shipped: the helper

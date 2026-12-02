@@ -204,12 +204,10 @@ mod_module_files = "warn"            # foo.rs plus foo/, never mod.rs
 error_impl_error = "warn"            # error types are named for their operation, not `Error`
 str_to_string = "warn"               # "x".to_owned(), not "x".to_string()
 
-# Automation builds (testing-and-automation.md, Gating): their output goes to
-# target/automation-dev/ and target/automation-opt/, so a plain `cargo build`
-# never replaces the binary `kyubi-ctl launch` starts.
-[profile.automation-dev]
-inherits = "dev"
-
+# The optimized automation build (testing-and-automation.md, Gating). The
+# usual one is built under `dev`; e2e/harness/automation-build.sh copies
+# either to target/kyubi-ctl/bin/<profile>/, so a plain `cargo build` never
+# replaces the binary `kyubi-ctl launch` starts.
 [profile.automation-opt]
 inherits = "release"
 debug-assertions = true

@@ -19,7 +19,8 @@ feature sets or dependency versions. The sweep keeps, of each such group,
 the most recently used directory and every directory used within the last
 `--hours` hours (default 72), and deletes the rest. It deletes incremental
 caches not used within that time. A directory without a fingerprint is a
-leftover and goes once it is that old. `just check` runs the sweep first.
+leftover and goes once it is that old, and a profile none of whose units
+was used within the window goes whole. `just check` runs the sweep first.
 
 What it deletes may be rebuilt: a copy last used before the window is built
 again if a command needs it after all.
@@ -142,6 +143,11 @@ def units(profile: Path) -> list[Unit]:
 
 
 def stale_units(found: list[Unit], cutoff: float) -> list[Unit]:
+    # A profile no command has used within the window (one that was
+    # removed, or `automation-opt` left alone) goes whole: keeping the newest
+    # copy of each unit would keep its entire tree for good.
+    if found and max(u.used for u in found) < cutoff:
+        return list(found)
     groups: dict[tuple[str, str | None, bool], list[Unit]] = {}
     for unit in found:
         groups.setdefault((unit.crate, unit.key, unit.linked), []).append(unit)

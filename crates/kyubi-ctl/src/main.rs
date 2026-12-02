@@ -61,8 +61,10 @@ struct Cli {
 enum Command {
     /// Start (or restart) the automation build on the fixture's isolated root.
     Launch {
-        /// The Cargo profile whose `kyubi` binary to start.
-        #[arg(long, default_value = "automation-dev")]
+        /// Which automation build to start: `dev` or `automation-opt`, as
+        /// `just automation-build <profile>` copied it to
+        /// `<target>/kyubi-ctl/bin/<profile>/`.
+        #[arg(long, default_value = "dev")]
         profile: String,
         /// Seconds to wait for the endpoint.
         #[arg(long, default_value_t = 60)]
@@ -388,13 +390,15 @@ fn launch(
         ));
     }
     let exe = target_dir()
+        .join("kyubi-ctl")
+        .join("bin")
         .join(profile)
         .join(format!("kyubi{}", std::env::consts::EXE_SUFFIX));
     let bytes = std::fs::read(&exe).map_err(|e| {
         Failure::new(
             3,
             "NotAutomationBuild",
-            format!("no binary at the {profile} profile's path ({e}); run `just automation-build`"),
+            format!("no {profile} automation build ({e}); run `just automation-build {profile}`"),
         )
     })?;
     if !bytes.windows(SENTINEL.len()).any(|w| w == SENTINEL) {

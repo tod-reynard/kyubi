@@ -157,12 +157,11 @@ e2e-up *args:
 e2e-down:
     sh e2e/harness/e2e.sh down
 
-# Build the automation binary (`kyubi --features automation` under the
-# automation-dev profile, or the one given) and `kyubi-ctl`, which
-# `kyubi-ctl launch` starts from <target>/<profile>/ (D25).
-automation-build profile="automation-dev":
-    cargo build -p kyubi --features automation --profile {{ profile }} --locked
-    cargo build -p kyubi-ctl --locked
+# Build the automation binary (`kyubi --features automation` under the dev
+# profile, or automation-opt) and `kyubi-ctl`, which `kyubi-ctl launch` starts
+# from the copy in <target>/kyubi-ctl/bin/<profile>/ (D25).
+automation-build profile="dev":
+    sh e2e/harness/automation-build.sh {{ profile }}
 
 # The network-leak harness (docs/testing-and-automation.md, 11): every clean
 # run must pass and a run with an injected direct request must be caught; it
