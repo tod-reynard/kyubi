@@ -130,6 +130,32 @@ async fn build_client_refuses_plain_http_outside_the_harness() {
     assert!(requests.is_empty(), "nothing reached the server");
 }
 
+/// NP-8: a `tor-external` SOCKS URL that names no port is refused by the
+/// core, before any request leaves, not guessed at in the shell.
+#[tokio::test]
+async fn build_client_refuses_a_tor_external_url_without_a_port() {
+    let server = server().await;
+    let account = Account::new("noport", &server.uri(), &[&server.uri()]);
+    let network = NetworkPolicy::TorExternal {
+        external_socks: "socks5h://127.0.0.1".to_owned(),
+    };
+    let spec = ClientSpec {
+        network: &network,
+        ..account.spec()
+    };
+    let refused = build_client(&spec).await;
+    assert!(
+        matches!(&refused, Err(BuildError::Refused(r)) if r.proxy_port),
+        "a portless tor-external URL is refused by NP-8"
+    );
+    let requests = server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default();
+    assert!(requests.is_empty(), "nothing reached the server");
+}
+
 /// D13: a server without simplified sliding sync is the `Unsupported`
 /// state.
 #[tokio::test]

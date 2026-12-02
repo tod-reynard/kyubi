@@ -267,11 +267,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       the OS-level tier (`just leak-test --os`: a network namespace with
       tcpdump and strace on Linux, Filtering Platform auditing and a
       block rule on Windows; Q90); the `proxy` policy once its route is
-      wired; the refused `https` to `http` redirect once
-      `make_http_client` asks the core's hop rule (EG-16); and the two
-      whole-process runs (a dev build idling on a seeded data root, and
-      an automation build driven through every inventoried path). Done
-      when each runs from `just leak-test` and `just e2e`.
+      wired; the refused `https` to `http` redirect under the hostile
+      environment (every client asks the core's hop rule since
+      2026-12-02; the run needs a TLS listener that redirects to the
+      plain one); and the two whole-process runs (a dev build idling on
+      a seeded data root, and an automation build driven through every
+      inventoried path). Done when each runs from `just leak-test` and
+      `just e2e`.
 - [ ] The automation endpoint and `kyubi-ctl` (D25, D26): action listing
       and dispatch, keystrokes, layout and focus readout, the semantic
       snapshot, wait-for-idle, screenshots, the log outline, fixture
@@ -331,9 +333,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     server's `soft_logout` unread;
   - the send-as check and its `SendPermit`, which the composer's send
     must take (SA-4 to SA-7);
-  - asking the redirect hop rule from every client: the rule is verified
-    (EG-16 to EG-20, 2026-12-01), but `make_http_client` still keeps
-    reqwest's default policy;
   - the timeline's `VectorDiff`-to-`ListState` mapping, selection and
     back-pagination trigger; the timeline panel draws its last 50 rows
     in a plain column and paginates once, 30 events, on open;

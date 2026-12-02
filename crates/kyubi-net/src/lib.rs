@@ -13,7 +13,8 @@
 //! reqwest's defaults otherwise, so a homeserver sees a plain
 //! matrix-rust-sdk client (D23). Kyubi adds what D20 and the privacy design
 //! require: exactly one `.no_proxy()` for a direct route, so reqwest never
-//! reads a proxy from the environment or the OS, and no `Referer`.
+//! reads a proxy from the environment or the OS, no `Referer`, and a
+//! redirect policy that asks the core on every hop (EG-16 to EG-20).
 //!
 //! A Tor permit is carried out through the SOCKS server and slot
 //! credentials the caller passes in [`ClientInputs::tor`]: exactly one
@@ -43,6 +44,7 @@ mod gate;
 #[cfg(feature = "leak-harness")]
 pub mod leak_harness;
 pub mod log_events;
+mod redirect;
 mod socks;
 pub mod tor;
 
@@ -53,6 +55,7 @@ use kyubi_core::egress::{AddressFamily, Destination, EgressPermit, OsFetch, Rout
 use kyubi_core::network::{EnvFindings, Environment};
 
 pub use gate::{ConnectGate, GateClosed};
+pub use redirect::HopRefused;
 pub use socks::{RandomError, SocksCredentials, SocksEndpoint, SocksSlots, TorAccess};
 
 /// The User-Agent matrix-sdk 0.20.0 sends when it builds its own HTTP
@@ -202,16 +205,15 @@ pub enum ClientError {
     clippy::disallowed_methods,
     reason = "the one sanctioned reqwest::Client constructor (architecture boundary 3)"
 )]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "the permits are consumed on purpose: one permit, one client (EG-13)"
-)]
 pub fn make_http_client(
     permit: EgressPermit,
     inputs: ClientInputs<'_>,
 ) -> Result<HttpClient, ClientError> {
     let facts = permit.facts();
     let route = facts.route;
+    // Every hop asks the core (EG-16 to EG-20); the permit moves into the
+    // policy, which judges each hop against the route read above.
+    let redirect = redirect::policy(permit);
     let verifier = match &inputs.os_revocation {
         Some(revocation) => {
             let r = revocation.facts();
@@ -227,7 +229,8 @@ pub fn make_http_client(
     let builder = reqwest::Client::builder()
         .user_agent(SDK_DEFAULT_USER_AGENT)
         .tls_version_min(reqwest::tls::Version::TLS_1_2)
-        .referer(false);
+        .referer(false)
+        .redirect(redirect);
     let builder = match route {
         Route::Direct => builder.no_proxy(),
         Route::UserProxy => return Err(ClientError::RouteNotWired("user proxy")),

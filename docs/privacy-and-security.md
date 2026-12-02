@@ -534,8 +534,15 @@ library gives it. "Isolated" is the permit's route,
 `Tor(PerDestination)`. The limit follows reqwest's own count: a hop is
 refused when the chain has requested more than 10 URLs, so the eleventh
 hop is the first refused. A URL that does not split into a scheme and a
-host is refused by the core too. `kyubi-net` does not set the policy
-yet.
+host is refused by the core too. *Built and tested, 2026-12-02:*
+`make_http_client` sets this policy on every client
+(`kyubi_net::redirect`), and a refused hop fails the request with
+`kyubi_net::HopRefused`, whose text names the broken rule and no host.
+reqwest 0.13.5 wraps it in its redirect error, which carries the URL of
+the hop's origin, as its own limit's error does. The test
+`a_client_stops_an_endless_redirect_at_the_cores_limit`
+(`crates/kyubi-net/tests/client.rs`) shows the eleventh hop of a
+loopback redirect loop refused by EG-18, not by reqwest's limit.
 
 **Enforcement (proposed details of a decided rule).** A workspace
 `clippy.toml` lists `disallowed-methods` entries, each with `path` and
@@ -1637,9 +1644,8 @@ Properties Verus proves:
    host (**proposed** as a rule; **verified** of the core's function
    `kyubi_core::egress::redirect_hop` on 2026-12-01, as
    [EG-16 to EG-20](verification.md#redirect-hops), with the limit of
-   ten hops). The proof is of the decision alone. No client asks it yet:
-   `make_http_client` still keeps reqwest's default policy
-   ([TODO.md](../TODO.md)).
+   ten hops). The proof is of the decision alone; every client built by
+   `make_http_client` asks it on each hop (tested, 2026-12-02).
 
 The properties beyond D16's three are proposals for
 [verification.md](verification.md).
