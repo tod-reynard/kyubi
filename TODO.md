@@ -456,6 +456,19 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       kyubi writes the schemas at startup and an editor completes keys
       from them.
 
+- [ ] Tests for the key pool's rejected-token and own-decryption paths
+      ([accounts-and-crypto.md](docs/accounts-and-crypto.md#the-local-key-pool),
+      KS-32, KS-33, KS-36). Since 2026-12-02 the account actor tells the
+      pool of a rejected token (`KeyPool::token_rejected`, which ends
+      the account's candidacy and drops the results it decrypted) and of
+      a row its own client decrypted (`Ask::Decrypted`, which stops the
+      row waiting). No test drives either: the T1a and T1b key-pool
+      tests pass without them, so both rest on reading. Done when a test
+      shows a rejected token reverting a row the account decrypted for
+      another and asking that row again of every candidate, and one
+      shows a row that stops waiting once the account's own client
+      decrypts it.
+
 - [ ] `encryption.receive_from` as a registered setting
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#settings-fixed-when-the-client-is-built)).
       `ClientSpec::receive_from` carries it into `build_client` and the

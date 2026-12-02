@@ -34,9 +34,8 @@
 //!   (KS-25);
 //! - [`retry_targets`] which waiting rows to ask an account for when it
 //!   receives keys, with a [`ProfileFacts`] (KS-27);
-//! - [`retry_all`] which waiting rows to ask an account for when it starts,
-//!   when its room-key stream lost batches, or when `key_pool.enabled` turns
-//!   on: the rows [`retry_targets`] would name had the account received
+//! - [`retry_all`] which waiting rows to ask an account for when it starts
+//!   or when its room-key stream lost batches: the rows [`retry_targets`] would name had the account received
 //!   every waiting row's key (KS-31);
 //! - [`keeps_result`] whether a result a row already has stays, which is
 //!   exactly while [`permit`] would still be issued to its decrypter (KS-32);
@@ -1890,9 +1889,11 @@ pub fn retry_targets(
 }
 
 /// Decides which waiting rows are asked again of `candidate` when every
-/// waiting row is: when `candidate`'s actor starts, when its room-key stream
-/// lost batches, and, for each account in turn, when `key_pool.enabled`
-/// turns on. `f` holds every registered account and `key_pool.enabled` as
+/// waiting row is: when `candidate`'s actor starts, and when its room-key
+/// stream lost batches. When `key_pool.enabled` turns on, the coordinator
+/// asks every waiting row of the profile again through [`candidates`]
+/// instead, so that one row's candidates are asked in KS-19's order. `f`
+/// holds every registered account and `key_pool.enabled` as
 /// resolved for `candidate`'s profile. The answer holds places in `pending`.
 ///
 /// KS-31: the answer holds exactly the rows whose requester has `candidate`
@@ -1976,8 +1977,9 @@ pub fn retry_all(f: &ProfileFacts, candidate: AcctId, pending: &[PendingRow]) ->
 /// Decides whether the result a row has stays: `by` is the account that
 /// decrypted the row for the requester of `f`, whether the requester shows
 /// the result or its trust requirement hides it. The coordinator asks for
-/// every such row whenever an account starts or stops, the server rejects an
-/// account's token, or `key_pool.enabled` changes, with facts built then.
+/// every such row whenever an account stops, the server rejects an account's
+/// token, or `key_pool.enabled` changes (a start adds candidates and drops
+/// none), with facts built then.
 /// On `false` it drops the result at once and asks for the row again, of
 /// every candidate.
 ///
