@@ -27,8 +27,18 @@ fmt:
     {{ rumdl }} fmt .
     just sync-skills
 
-# What a commit needs. Each step prints what it runs.
-check: md-check skills-check reuse fmt-check lint deny test verify erasure
+# What a commit needs. Each step prints what it runs. The sweep comes first, so
+# a check never builds on top of copies nobody has used for days.
+check: sweep md-check skills-check reuse fmt-check lint deny test verify erasure
+
+# Delete build output unused for `hours` hours (default 72) from target/ and
+# tor/target/: older copies of a unit built with other features or
+# dependencies, and stale incremental caches. It takes cargo's lock on each
+# profile and skips one a build holds (scripts/sweep.py; Python 3.10 or later
+# through uv, standard library only). `just sweep 72 --dry-run` says what
+# it would free.
+sweep hours="72" *args:
+    uv run --no-project python scripts/sweep.py --hours {{ hours }} {{ args }}
 
 # Fail on Markdown that is unformatted or breaks a lint rule.
 md-check:

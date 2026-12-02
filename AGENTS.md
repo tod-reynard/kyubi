@@ -30,6 +30,7 @@ yet. What exists:
 | [tor/](tor/) | The second workspace (D5): `kyubi-tor` and `kyubi-socks` |
 | `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `tor/clippy.toml`, `deny.toml`, `.cargo/config.toml` | The pinned toolchain (D1), formatter, lint, supply-chain and Cargo settings ([docs/implementation/rust.md](docs/implementation/rust.md)) |
 | `lint-canary/` | A crate outside both workspaces that clippy must reject (Q54) |
+| `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
 | `REUSE.toml`, [LICENSES/](LICENSES/) | REUSE licence metadata and texts |
 | `.github/workflows/ci.yml` | CI for Windows, Linux and macOS; not yet run, as there is no remote |
 | `justfile` | The recipes below (see *Committing*) |
@@ -298,9 +299,11 @@ What the recipes do:
 - `just fmt` formats Rust in both workspaces (verusfmt inside `verus!`,
   rustfmt elsewhere) and every Markdown file, and refreshes the skill
   mirror.
-- `just check` runs, in order: `md-check` (rumdl), `skills-check`,
-  `reuse` (REUSE compliance), `fmt-check`, `lint` (the lint canary, then
-  clippy and rustdoc on both workspaces with warnings denied), `deny`
+- `just check` runs, in order: `sweep` (deletes build output in
+  `target/` and `tor/target/` that no command has used for 72 hours,
+  under cargo's own lock), `md-check` (rumdl), `skills-check`, `reuse`
+  (REUSE compliance), `fmt-check`, `lint` (the lint canary, then clippy
+  and rustdoc on both workspaces with warnings denied), `deny`
   (cargo-deny on both), `test` (nextest and doctests on both), `verify`
   (`cargo verus verify` with `--no-cheating` and the API-safety check on
   `kyubi-core` and `kyubi-socks`) and `erasure` (plain `cargo build` of
