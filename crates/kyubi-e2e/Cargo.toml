@@ -6,9 +6,15 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 description = "Dev-only end-to-end tests against a throwaway local homeserver"
+# One test binary for all of tests/ (tests/it/main.rs).
+autotests = false
 
 [lints]
 workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [[bin]]
 name = "kyubi-e2e-seed"

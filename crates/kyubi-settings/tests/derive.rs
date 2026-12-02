@@ -11,7 +11,7 @@ use serde_json::json;
 /// Settings that exist only in this test.
 #[derive(Setting, Debug, Default)]
 #[setting(group = "fixture.derive", order = 5)]
-pub struct Fixture {
+pub(crate) struct Fixture {
     /// # Speed limit
     /// How fast, in `units`.
     #[setting(max_scope = "profile", safe = "lower", tags = ["security"], order = 2)]

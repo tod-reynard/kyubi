@@ -43,7 +43,8 @@ fn eof_delay_after_helper_exit(mode: &str) -> Duration {
     let (mut reader, writer) = std::io::pipe().expect("a pipe should be created");
     let exe = std::env::current_exe().expect("the test binary's path");
     let mut helper = Command::new(exe)
-        .args(["--exact", "spawn_helper", "--ignored", "--nocapture"])
+        // The test's name in the crate's one test binary (tests/it/main.rs).
+        .args(["--exact", "spawn::spawn_helper", "--ignored", "--nocapture"])
         .env(HELPER, mode)
         .stdin(Stdio::null())
         .stdout(writer)

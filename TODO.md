@@ -238,6 +238,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       found nothing to delete at 72 hours and 1.8 GB at 24: almost every
       copy had been used within the day, so the duplication is real use,
       which the other two changes address.
+      *Second change built, 2026-12-02:* one test binary per crate,
+      `tests/it/main.rs`, as
+      [testing-and-automation.md](docs/testing-and-automation.md#3-unit-and-integration-tests)
+      already prescribed. The root workspace went from 46 test binaries
+      to 24 and `tor/` from 4 to 3, with the same 179 and 20 tests; the
+      old binaries go with the sweep once unused for 72 hours.
 - [ ] The test layers in
       [testing-and-automation.md](docs/testing-and-automation.md) as
       `just` recipes, added as the crates they test appear: unit and
