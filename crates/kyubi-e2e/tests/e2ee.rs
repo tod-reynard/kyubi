@@ -23,13 +23,13 @@ use eyeball_im::Vector;
 use kyubi_core::egress::Stage;
 use kyubi_core::network::Environment;
 use kyubi_e2e_peer::relay::Relay;
-use kyubi_e2e_peer::{Fixture, Peer};
+use kyubi_e2e_peer::{Fixture, Peer, PeerError};
 use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, SessionWriter,
 };
 use kyubi_matrix::account::crypto::{
-    CryptoError, CryptoOutcome, DeviceStatus, FlowKey, InviteHistory, InviteKey, Invitee,
-    RecoveryKey, VerificationStep,
+    CryptoError, CryptoOutcome, DeviceStatus, FlowKey, InviteKey, Invitee, RecoveryKey,
+    VerificationStep,
 };
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RowContent, SendState, TimelineRow};
 use kyubi_matrix::account::{AccountDirs, BackupDownload, ClientSpec, login_password, url_parts};
@@ -599,7 +599,6 @@ async fn msc4268_invite_shares_history_with_the_invitee() {
         .ask(|done| Command::Invite {
             room,
             user: Invitee(b.user_id.clone()),
-            history: InviteHistory::Share,
             done,
         })
         .await;
@@ -644,7 +643,6 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
         .ask(|done| Command::Invite {
             room,
             user: Invitee(b.user_id.clone()),
-            history: InviteHistory::Share,
             done,
         })
         .await;
@@ -702,7 +700,6 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
         .ask(|done| Command::Invite {
             room,
             user: Invitee(c.user_id.clone()),
-            history: InviteHistory::Share,
             done,
         })
         .await;
@@ -740,7 +737,7 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
         .wait_for_text(&room_id, &body, Duration::from_secs(10))
         .await;
     assert!(
-        read.is_err(),
+        matches!(read, Err(PeerError::Timeout(_))),
         "an invitee without history cannot decrypt the old message"
     );
 }

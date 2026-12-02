@@ -407,6 +407,12 @@ before the account exists are the egress decision's onboarding stage
    device's name included, therefore leaves on the account's own route,
    and a running account never uses a throwaway slot (EG-12;
    [privacy-and-security.md](privacy-and-security.md#network-policies)).
+   One exception precedes the drop (2026-12-02, M5). After a password
+   login, kyubi waits for the encryption setup of step 7, which the SDK
+   runs on the onboarding `Client` with the login's password, so its
+   requests use the onboarding route, the throwaway slot under Tor
+   ([Cross-signing bootstrap](#cross-signing-bootstrap); inventory row
+   2). The owner has not reviewed this route change.
 6. **Privacy defaults before the first sync**: presence offline, private
    receipts, no typing notices
    ([privacy-and-security.md](privacy-and-security.md)).

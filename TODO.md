@@ -294,6 +294,14 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     the SDK's own direct client; Tor needs both (Q41). Still absent from
     `make_http_client` on 2026-12-02.
 
+  Since M5 (2026-12-02) `login_password` waits for the SDK's encryption
+  setup with no bound of its own. matrix-sdk 0.20.0 retries a request
+  that fails with a transient error (5xx, 429) for up to 15 minutes in
+  total when its `RequestConfig` has no retry limit (`make_backoff`,
+  `http_client/native.rs`), so a login against a failing server can
+  stall that long per request. Bound it with Q41's timeout values, or
+  report the wait to the UI.
+
 - [ ] Kyubi's state at rest wired into the app (D14, D32). Built (M2 and
       M3): `kyubi_matrix::storage` (the `SecretStore` trait, the OS
       keyring and the fixture store, the per-account store key, the
@@ -488,9 +496,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       verus-prover's `kyubi_core::key_pool` task) and, when it allows,
       call `Backups::download_room_key(room, session_id)` with the
       session from the row's `EncryptedMessage::MegolmV1AesSha2`; never
-      for a pooled attempt. Done when a T1a test shows a key backed up
-      after recovery fetched for its row under `once-and-per-message`
-      and not under `once`.
+      for a pooled attempt. Not settled: which rows may fetch again
+      after a fetch found nothing, which is a core decision too; and
+      whether an open timeline re-decrypts after `download_room_key`
+      (the SDK imports through the store, whose room-key stream the
+      redecryptor follows, inferred and not read through). Done when a
+      T1a test shows a key backed up after recovery fetched for its row
+      under `once-and-per-message` and not under `once`.
 
 - [ ] Verification with another user in a DM, untested
       ([Verification](docs/accounts-and-crypto.md#verification)). The
@@ -520,7 +532,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       takes incoming verification requests and serves
       `AcceptVerification`, `StartSas`, `AcceptSas`, `ConfirmSas`,
       `CancelVerification`, `EnableRecovery`, `Recover`, `Join`,
-      `Invite` (with or without history), `RetryInvite` and
+      `Invite` (always with history), `RetryInvite` and
       `InviteWithoutHistory` (Q70), and streams the verification,
       recovery, backup and own-device states. Evidence: the T1a tests in
       `crates/kyubi-e2e/tests/e2ee.rs`,

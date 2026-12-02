@@ -173,11 +173,11 @@ impl fmt::Debug for Invitee {
     }
 }
 
-/// Whether an invite shares the room's history (MSC4268). Sharing is the
-/// default; sending without it is one of the two choices after a failure
-/// (Q70).
+/// Whether the actor sends an invite with the room's history shared
+/// (MSC4268), or the request alone, which only the user's choice after a
+/// failed invite reaches (Q70).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InviteHistory {
+pub(super) enum InviteHistory {
     /// The SDK's invite, which shares history first.
     Share,
     /// The invite request alone.
