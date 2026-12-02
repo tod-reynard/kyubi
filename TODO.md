@@ -122,14 +122,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   entry "Network decisions (fail-open readings closed)",
   [verification.md](docs/verification.md#account-policy-and-accepted-urls)):
   - `network.tor.detect_environment` is not an input of `policy_check`;
-  - three redirect hops that EG-16 to EG-20 do not refuse, so they are
-    followed: `http` on a `.onion` host to `http` on another host, a hop
-    to a `.onion` host by a `direct` or `proxy` client, and a non-web
-    scheme (which reqwest refuses itself). The leak probe relies on an
-    `http` to `http` hop to another host being followed. Under
-    `tor-external`, with no helper pin, `host` to `host.` is followed on
-    an isolated slot, because hosts compare without trailing dots as
-    NP-1 does;
+  - the redirect hops that EG-16 to EG-20 leave followed
+    ([Q119](docs/open-questions.md#for-the-user)); a non-web scheme is
+    refused by reqwest itself;
   - onboarding asks for the policy before the server name, but
     `policy_check` needs both;
   - `http://name.onion.` is now accepted with an empty harness list.
@@ -394,10 +389,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       passing `privacy.timing.startup_delay_max_secs` as the gate delay
       bound (the supervisor draws each account's delay from the core,
       TM-10, but its only callers are tests, which pass 0; delays are
-      whole seconds, so at the default bound two accounts share a second
-      about one time in 31); `dormant`, which needs the paused-account
-      state and `network.tor.dormant_when_idle`; rebuilding a running
-      account's client when the helper's port changes
+      whole seconds; [Q120](docs/open-questions.md#for-the-user));
+      `dormant`, which needs the paused-account state and
+      `network.tor.dormant_when_idle`; rebuilding a running account's
+      client when the helper's port changes
       ([Restart](docs/privacy-and-security.md#restart), step 5);
       starting the supervisor from the app when the first `tor` account
       appears and stopping it with the last, as `helper_needed` (RS-9)

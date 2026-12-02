@@ -179,10 +179,10 @@ From
   prefix: `LT-` (layout), `SR-` (settings), `KS-` (key share), `ID-`
   (identifiers), `DN-` (device names), `LR-` (log redactor), `SX-`
   (kyubi-socks), `GT-` (gates), `SA-` (sending account), `NT-`
-  (notifications), `TM-` (timing), `AP-` (appearance), `EG-`, `LA-`,
-  `NP-` and `RS-` (network decisions), `RL-` (room list), `KT-`
-  (keyboard tools), `HS-` (sanitizer), `AT-` (attachments), `AS-`
-  (account state). The ranges are in the
+  (notifications), `TM-` (timing), `AP-` (appearance), `SC-` (screen
+  capture), `EG-`, `LA-`, `NP-` and `RS-` (network decisions), `RL-`
+  (room list), `KT-` (keyboard tools), `HS-` (sanitizer), `AT-`
+  (attachments), `AS-` (account state). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
