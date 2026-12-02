@@ -1188,8 +1188,8 @@ the skill.
   (with `lint-canary`), `deny` (errors only) and `deny-dups`, `test`,
   `verify`, `erasure` (plain `cargo build` of both verified crates) and
   `reuse`, and `check` runs
-  `md-check skills-check reuse fmt-check lint deny test verify erasure`.
-  The plan they follow is
+  `sweep md-check skills-check reuse fmt-check lint deny test verify erasure`
+  (`sweep` since 2026-12-02). The plan they follow is
   [testing-and-automation.md, Planned just recipes](../testing-and-automation.md#planned-just-recipes):
   `lint` runs clippy on both workspaces, the canaries and
   `cargo deny check`; `test` runs nextest on both workspaces, insta and
@@ -1200,7 +1200,14 @@ the skill.
   [Formatting](#formatting). Every recipe runs for both workspaces;
   `cargo deny` runs as `cargo deny check` and
   `cargo deny --manifest-path tor/Cargo.toml check`.
-- **Edit loop.** `cargo check`, then `just check` before a commit.
+- **Edit loop.** `cargo check`, then `just check` before a commit. For a
+  build or test you repeat, select by filter, not by `-p`:
+  `cargo nextest run --workspace -E 'package(kyubi-net)'` and
+  `cargo build --workspace --bin <name>` reuse what `just check` built,
+  while `-p` resolves features over that package alone and builds a
+  second copy of each dependency whose features differ
+  ([testing-and-automation.md, Unit and integration tests](../testing-and-automation.md#3-unit-and-integration-tests)).
+  Release builds are the exception: they stay `-p kyubi`.
 - **CI** is
   [testing-and-automation.md, CI matrix](../testing-and-automation.md#ci-matrix)
   and [verification.md, CI](../verification.md#ci).
