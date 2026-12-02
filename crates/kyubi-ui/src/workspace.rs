@@ -18,6 +18,7 @@ use gpui::{
 use gpui_base::input::{InputState, Textarea, TextareaState};
 use kyubi_core::appearance::{self, AppearanceMode, OsAppearance, ThemeMode};
 use kyubi_core::capture::CaptureRead;
+use kyubi_core::key_pool::EnabledRead;
 use kyubi_core::layout::{
     AcctRef, Axis, ContextKey, Dest, Direction, Drawn, EditError, Layout, NodeId, NodeView,
     OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Region, Side, Visibility,
@@ -458,9 +459,10 @@ impl Workspace {
         if failed {
             self.status = Some("An account marker could not be read from the settings".into());
         }
-        // `key_pool.enabled`, as resolved for each profile with an account
-        // here, goes to the key pool (D46); turning it off drops the pooled
-        // results at once.
+        // What reading `key_pool.enabled` gave for each profile with an
+        // account here goes to the key pool (D46), which asks the core's
+        // `pool_enabled` (KS-34); turning it off drops the pooled results
+        // at once.
         let pool = cx
             .try_global::<AccountsGlobal>()
             .map(|g| g.0.key_pool().clone());
@@ -475,10 +477,9 @@ impl Workspace {
                     .stack(&kyubi_settings::store::Context::Window { profile })
                     .and_then(|stack| stack.group::<kyubi_settings::groups::KeyPool>());
                 if let Ok(group) = read {
-                    pool.set_enabled(profile, group.enabled);
+                    pool.set_enabled(profile, EnabledRead::Value(group.enabled));
                 } else {
-                    // Off is the safe end when the value cannot be read.
-                    pool.set_enabled(profile, false);
+                    pool.set_enabled(profile, EnabledRead::Failed);
                     self.status =
                         Some("key_pool.enabled could not be read from the settings".into());
                 }

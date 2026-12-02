@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use eyeball_im::Vector;
 use kyubi_core::egress::Stage;
+use kyubi_core::key_pool::EnabledRead;
 use kyubi_core::network::Environment;
 use kyubi_e2e_peer::relay::Relay;
 use kyubi_e2e_peer::{Fixture, Peer, PeerError};
@@ -1226,7 +1227,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
     let a = new_user(&fixture, "pool-a").await;
     let b = new_user(&fixture, "pool-b").await;
     let pool = KeyPool::new();
-    pool.set_enabled(PROFILE, true);
+    pool.set_enabled(PROFILE, EnabledRead::Value(true));
     let how = |order| How::pooled(&pool, PROFILE, order, ReceiveFrom::CrossSignedOrLegacy);
     let mut first = Account::login_with(&fixture.homeserver, &a, "pool-a", how(0)).await;
     let mut second = Account::login_with(&fixture.homeserver, &b, "pool-b", how(1)).await;
@@ -1300,7 +1301,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
         .await;
 
     // Off: the row reverts at once, its plaintext dropped.
-    pool.set_enabled(PROFILE, false);
+    pool.set_enabled(PROFILE, EnabledRead::Value(false));
     second
         .until("B's row undecryptable again", |s| {
             s.row_by_key(at_b, row)
@@ -1308,7 +1309,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
         })
         .await;
     // On again: asked again and shown.
-    pool.set_enabled(PROFILE, true);
+    pool.set_enabled(PROFILE, EnabledRead::Value(true));
     second
         .until("B's row shown again", |s| {
             s.row_of(at_b, &secret).is_some_and(|r| shown_by(r, by))
@@ -1331,8 +1332,8 @@ async fn key_pool_hides_what_the_requesters_trust_setting_refuses() {
     let b = new_user(&fixture, "strict-b").await;
     let s = new_user(&fixture, "sender-s").await;
     let pool = KeyPool::new();
-    pool.set_enabled(PROFILE, true);
-    pool.set_enabled("other", true);
+    pool.set_enabled(PROFILE, EnabledRead::Value(true));
+    pool.set_enabled("other", EnabledRead::Value(true));
     let mut first = Account::login_with(
         &fixture.homeserver,
         &a,
@@ -1422,8 +1423,8 @@ async fn key_pool_asks_again_when_another_account_receives_the_key() {
     let b = new_user(&fixture, "wait-b").await;
     let s = new_user(&fixture, "share-s").await;
     let pool = KeyPool::new();
-    pool.set_enabled(PROFILE, true);
-    pool.set_enabled("other", true);
+    pool.set_enabled(PROFILE, EnabledRead::Value(true));
+    pool.set_enabled("other", EnabledRead::Value(true));
     let mut first = Account::login_with(
         &fixture.homeserver,
         &a,

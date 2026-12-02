@@ -2275,11 +2275,12 @@ KS-17 to KS-19 and KS-21 to KS-29 as stated below, and KS-20 in the
 corrected form given there (ledger entry "Key-pool policy"); and KS-30
 to KS-36, the coordinator's choices, sharpened as each says (ledger
 entry "Key-pool policy (the coordinator's decisions)"). The coordinator
-`kyubi_matrix::key_pool` calls the functions of KS-17 to KS-29. It does
-not call those of KS-30 to KS-36 yet and still makes these choices
-itself, in places against them: it keeps a row that the account has
-since decrypted itself among the waiting rows, and it counts an actor
-whose access token the server rejected as signed in.
+`kyubi_matrix::key_pool` calls the functions of KS-17 to KS-29, and
+since the wiring of 2026-12-02 the coordinator, the account actor and
+`kyubi-ui` call those of KS-30 to KS-36 in place of their own choices
+(TODO.md, Done). Before that the shell kept a row the account had since
+decrypted itself among the waiting rows, and counted an actor whose
+access token the server rejected as signed in.
 
 **Exec data structure.** *As built*: abridged from the verified module,
 `crates/kyubi-core/src/key_pool.rs` (2026-12-02), which is the
@@ -2447,11 +2448,13 @@ own client still holds the row as undecryptable and its `PoolResult`,
 and asks `row_pending` which rows wait, `row_standing` what a row shows
 and `row_provenance` what `needs_confirmation` is asked with. When an
 account's actor starts or its room-key stream lost batches it asks
-`retry_all` for that account, and when `key_pool.enabled` turns on, for
-each account in turn. Whenever the facts change it asks `keeps_result`
-for every row that has a result and drops the result on `false`.
-`kyubi-ui` converts what a row shows to a `RowKind` and asks
-`selectable` before the selection rests on it.
+`retry_all` for that account. When `key_pool.enabled` turns on for a
+profile it asks every pending row of the profile's accounts again of all
+its candidates, through `candidates`, so they are asked in KS-19's order
+(the ledger's reading "`retry_all` is per account"). Whenever the facts
+change it asks `keeps_result` for every row that has a result and drops
+the result on `false`. `kyubi-ui` converts what a row shows to a
+`RowKind` and asks `selectable` before the selection rests on it.
 
 **Spec model.** `is_candidate(f, c)` holds when `f.enabled` holds, `c`
 is not `f.requester`, and the list has an entry of the requester and an
@@ -2686,9 +2689,11 @@ Readings fixed by the proof of KS-30 to KS-36 (2026-12-02, ledger entry
 - `Other` rows are not selectable because the timeline does not draw
   them yet.
   [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-selection-and-focusable-rows)
-  proposes that the selection skips virtual items only, so KS-35 changes
-  when membership and state rows are drawn. KS-35 is the one part of
-  timeline selection that has landed
+  proposed that the selection skip virtual items only; since 2026-12-02
+  it says the selection skips every other event too, as KS-35 does.
+  KS-35 changes if membership and state rows, once drawn, are to be
+  selectable. KS-35 is the one part of timeline selection that has
+  landed
   ([Decisions without a section yet](#decisions-without-a-section-yet)).
 
 **Not proved.** That the facts are true: profile membership comes from
@@ -2717,16 +2722,18 @@ pooled results behave against a server
 understood the confirmation.
 
 For KS-30 to KS-36: that the coordinator and `kyubi-ui` call these
-functions at all, which they do not yet. That an asker asks `sight` for
-every row reported to it and takes a row up only on `true`. That the
-rows passed to `retry_targets` and `retry_all` are the pending ones by
-`row_pending`, and that the pool is told when an account's own client
-decrypts a row. That `retry_all` is asked on each of the three
-occasions, for the right account, with `key_pool.enabled` as resolved
-for that account's profile; and the order in which one row's candidates
-are asked when the pool turns on. That `keeps_result` is asked for every
-row with a result whenever an account starts or stops, a token is
-rejected or the setting changes, and that the plaintext is dropped on
+functions where they should (wired 2026-12-02; the T1a and T1b key-pool
+tests exercise the paths, which is tested, not verified). That an asker
+asks `sight` for every row reported to it and takes a row up only on
+`true`. That the rows passed to `retry_targets` and `retry_all` are the
+pending ones by `row_pending`, and that the pool is told when an
+account's own client decrypts a row. That `retry_all` is asked on each
+of its two occasions, for the right account, with `key_pool.enabled` as
+resolved for that account's profile; and that when the pool turns on,
+every pending row of the profile is asked again through `candidates`.
+That `keeps_result` is asked for every row with a result whenever an
+account stops, a token is rejected or the setting changes (a start adds
+candidates and drops nothing), and that the plaintext is dropped on
 `false`. That the `EnabledRead` is what reading the settings gave, and
 that a profile's rows are asked again when its read changes to
 `Value(true)`. That the pool hears of a rejected token and of a stopped

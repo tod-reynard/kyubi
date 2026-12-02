@@ -16,7 +16,8 @@
 //! It makes no decision over the data; the one choice an account makes on
 //! its own, the state after `SessionChange::UnknownToken`, is left to the
 //! core's `after_unknown_token` once it exists, and until then the actor
-//! only reports the token as rejected (TODO.md, the account actor).
+//! only reports the token as rejected, to the window and to the key pool
+//! (TODO.md, the account actor).
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -630,6 +631,7 @@ pub async fn start_with(
     let mut changes = client.subscribe_to_session_changes();
     let session_client = client.clone();
     let session_events = events.clone();
+    let session_pool = options.pool.clone();
     tasks.push(tokio::spawn(
         async move {
             while let Ok(change) = changes.recv().await {
@@ -648,6 +650,11 @@ pub async fn start_with(
                             state = state.name()
                         );
                         let _sent = session_events.send(AccountEvent::State(state));
+                        // The account is no longer signed in, so it stops
+                        // being a candidate (KS-36).
+                        if let Some(pool) = &session_pool {
+                            pool.token_rejected(acct);
+                        }
                     }
                 }
             }
@@ -1340,8 +1347,8 @@ impl Actor {
     }
 
     /// Replies to or reacts to a row. Whether that needs the user's
-    /// confirmation is the core's `needs_confirmation`, with `Pooled`
-    /// exactly when the row is shown from the key pool (KS-24); an
+    /// confirmation is the core's `needs_confirmation` (KS-24), with the
+    /// row's provenance from the core's `row_provenance` (KS-33); an
     /// unconfirmed action that needs it is refused.
     async fn act_on_row(
         &self,
@@ -1359,11 +1366,14 @@ impl Actor {
             .find(|i| self.keys.row(room, &i.unique_id().0) == row)
             .and_then(|i| i.as_event().cloned())
             .ok_or(SendError::NoSuchRow)?;
+        let own_undecryptable = item.content().is_unable_to_decrypt();
         let provenance = match (&self.seat, item.event_id()) {
-            (Some(seat), Some(event)) if item.content().is_unable_to_decrypt() => {
-                seat.provenance(event)
-            }
-            _ => kyubi_core::key_pool::Provenance::Own,
+            (Some(seat), Some(event)) => seat.provenance(event, own_undecryptable),
+            // Outside a pool, or a local echo: the pool holds nothing.
+            _ => kyubi_core::key_pool::row_provenance(
+                own_undecryptable,
+                kyubi_core::key_pool::PoolResult::Nothing,
+            ),
         };
         let core_action = match &action {
             RowAction::Reply(_) => kyubi_core::key_pool::RowAction::Reply,
@@ -1407,35 +1417,42 @@ struct Forward {
 }
 
 impl Forward {
+    /// Converts an item with what the pool holds for it; whether the item
+    /// is undecryptable is read from it now (KS-33).
     fn convert(&self, item: &Arc<TimelineItem>) -> TimelineRow {
-        let mark = self.seat.as_ref().and_then(|seat| {
-            let event = item.as_event()?;
-            if !event.content().is_unable_to_decrypt() {
-                return None;
-            }
-            seat.mark(event.event_id()?)
-        });
+        let mark = self
+            .seat
+            .as_ref()
+            .and_then(|seat| seat.mark(item.as_event()?.event_id()?));
         rows::row(&self.keys, self.room, item, mark)
     }
 
-    /// Hands an undecryptable Megolm event to the pool's asker.
+    /// Tells the pool's asker how an event stands in the account's own
+    /// client: an undecryptable Megolm event, or one that is not
+    /// undecryptable (any longer).
     fn report(&self, item: &Arc<TimelineItem>) {
         let Some(seat) = &self.seat else { return };
         let Some(event) = item.as_event() else { return };
-        let Some(EncryptedMessage::MegolmV1AesSha2 { session_id, .. }) =
-            event.content().as_unable_to_decrypt()
-        else {
-            return;
-        };
         let Some(event_id) = event.event_id() else {
             return;
         };
-        let _sent = seat.asks().send(Ask::Seen {
-            room: self.room_id.clone(),
-            event: event_id.to_owned(),
-            session: session_id.clone(),
-            sender: event.sender().to_owned(),
-        });
+        match event.content().as_unable_to_decrypt() {
+            Some(EncryptedMessage::MegolmV1AesSha2 { session_id, .. }) => {
+                let _sent = seat.asks().send(Ask::Seen {
+                    room: self.room_id.clone(),
+                    event: event_id.to_owned(),
+                    session: session_id.clone(),
+                    sender: event.sender().to_owned(),
+                });
+            }
+            // Another algorithm: the pool never takes it.
+            Some(_) => {}
+            None => {
+                let _sent = seat.asks().send(Ask::Decrypted {
+                    event: event_id.to_owned(),
+                });
+            }
+        }
     }
 
     fn send(&self, diffs: Vec<VectorDiff<TimelineRow>>) -> bool {

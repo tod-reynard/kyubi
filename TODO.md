@@ -287,7 +287,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   written and proved first (D15); M2's report gives their specs:
   - the account state after `SessionChange::UnknownToken`
     (`after_unknown_token`); the actor reports `TokenRejected` with the
-    server's `soft_logout` unread;
+    server's `soft_logout` unread, and tells the key pool, which ends
+    the account's candidacy (KS-36);
   - the send-as check and its `SendPermit`, which the composer's send
     must take (SA-4 to SA-7);
   - the timeline's `VectorDiff`-to-`ListState` mapping, selection and
@@ -455,22 +456,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       kyubi writes the schemas at startup and an editor completes keys
       from them.
 
-- [ ] The key pool's remaining shell choices, into the core
-      ([D15](docs/architecture.md#decision-records),
-      [accounts-and-crypto.md](docs/accounts-and-crypto.md#the-local-key-pool)).
-      `kyubi-matrix/src/key_pool.rs` (M5, 2026-12-02) makes four choices
-      over plain data that the verified policy does not answer yet: a
-      row is asked once when its timeline first shows it, and again only
-      through `retry_targets`; a candidate that starts, a lagged
-      room-key stream, and `key_pool.enabled` turning on are each
-      treated as if every waiting row's key had just arrived; a pooled
-      result is dropped when `permit` would no longer be issued for its
-      decrypter and room; and a row a decrypter could decrypt but the
-      requester hides stays waiting. Done when the verus-prover has
-      written them as core functions (or shown them to follow from KS-17
-      to KS-29), the coordinator calls them, and the ledger has the
-      entry.
-
 - [ ] `encryption.receive_from` as a registered setting
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#settings-fixed-when-the-client-is-built)).
       `ClientSpec::receive_from` carries it into `build_client` and the
@@ -574,6 +559,36 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] The key pool's remaining shell choices, into the core (M5,
+      2026-12-02; [D15](docs/architecture.md#decision-records),
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#the-local-key-pool)).
+      The verus-prover wrote the coordinator's seven choices as KS-30 to
+      KS-36 (ledger entry "Key-pool policy (the coordinator's
+      decisions)"), and the shell now calls them in place of its own
+      versions. `kyubi_matrix::key_pool`: the asker keeps a `SeenRows`
+      (KS-30); each profile's setting is stored as an `EnabledRead` and
+      read through `pool_enabled` (KS-34), and turning it on asks every
+      pending row of the profile again of all its candidates; every
+      entry is `PoolMember::new` of `Running`, `TokenRejected` or
+      `Stopped` (KS-36); each row keeps its `PoolResult` and whether the
+      account's own client still holds it as undecryptable, and
+      `row_pending` decides which rows wait (KS-33); `keeps_result`
+      decides which results stay (KS-32); `retry_all` names the rows a
+      starting candidate, or one whose key stream lagged, is asked for
+      (KS-31). The account actor tells the pool of an own decryption and
+      of a rejected token, and `rows::row` and `act_on_row` take
+      `row_standing` and `row_provenance` with the item's state at call
+      time. `kyubi-ui` passes `EnabledRead::Value` or `Failed`, filters
+      the selection with `selectable` (KS-35; ui-and-keyboard.md now
+      says membership and state rows are skipped too), and asks
+      `row_provenance` before `needs_confirmation`. Evidence: a full
+      `just e2e` on 2026-12-02 exited 0 with `RAN tier=real tests=15`,
+      the three key-pool tests, the MSC4268 and SAS tests and
+      `invite_into_an_unknown_room_keeps_nothing` among them, and
+      `RAN tier=gui tests=1`
+      (`two_accounts_send_read_and_pool_keys_in_their_own_panels`, badge
+      and confirmation). No test drives a rejected token or an own
+      decryption after a pooled one; those paths rest on reading.
 - [x] Verification steps and invites through the core (M5, 2026-12-02;
       [Verification](docs/accounts-and-crypto.md#verification),
       [When the history share fails](docs/accounts-and-crypto.md#when-the-history-share-fails-q70)).
