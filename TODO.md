@@ -505,9 +505,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `cargo nextest run -p kyubi-tor` in `tor/`,
       `a_closed_gate_opens_no_connection` in
       `crates/kyubi-net/src/gate.rs`, `just leak-test`, and `just e2e`,
-      whose run of 2026-12-02 printed `RAN tier=tor tests=2`. What is
-      left is the open item "The `kyubi-tor` helper and its supervisor,
-      what is left after M4".
+      whose run of 2026-12-02 printed `RAN tier=tor tests=2`; the one
+      `tor-live` run of 2026-12-02 printed `RAN tier=tor-live tests=1`
+      (Q14). What is left is the open item "The `kyubi-tor` helper and
+      its supervisor, what is left after M4".
 - [x] IPv4-only `direct` clients
       ([D43](docs/architecture.md#decision-records), M4, 2026-12-01).
       `network.direct.ipv4_only` is registered (application scope,

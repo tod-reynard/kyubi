@@ -1452,7 +1452,13 @@ this machine.
   The plain helper bootstraps on the public Tor network, and a tor
   inside the distribution publishes tuwunel as an onion service there;
   only the onion test runs. D44 allowed one run during M4, for Q14 and
-  Q35.
+  Q35. It ran on 2026-12-02 and printed
+  `RAN tier=tor-live tests=1 passed=tor_account_logs_in_to_an_onion_homeserver`:
+  the helper bootstrapped on the public network in about 10 s, the onion
+  host's descriptor was uploaded 4 s after its own bootstrap, and the
+  login took 21.2 s. arti's state from that run stays under
+  `target/e2e/artifacts/`, uncommitted. It is not to be run again
+  without the user's go-ahead.
 
 The run of 2026-12-02 on Windows:
 `RAN tier=tor tests=2 passed=tor_account_logs_in_through_the_helper_via_an_exit,tor_account_logs_in_to_an_onion_homeserver`.
