@@ -99,8 +99,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - the timing schedule (component 11): TM-2, TM-3, TM-6, TM-7 and TM-4
     for schedules (TM-8 was withdrawn by D46) (TM-1, TM-4 for one delay,
     TM-5, TM-9 and TM-10 were verified on 2026-12-02);
-  - the key-pool policy (KS-17 to KS-29; KS-0 to KS-16 were D12's copy,
-    superseded by D46);
   - device names;
   - the smaller decisions.
 
@@ -108,8 +106,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   LR-8, 2026-11-30, under D36), the settings resolver (SR-0 to SR-22,
   2026-12-01), `kyubi-socks` (component 7, SX-1 to SX-11, 2026-12-01),
   the network decisions (component 13: EG-1 to EG-20, LA-1 to LA-7, NP-1
-  to NP-8 and RS-1 to RS-9, 2026-12-01 and 2026-12-02) and the
-  screen-capture fallback (component 23, SC-1 to SC-4, 2026-12-01).
+  to NP-8 and RS-1 to RS-9, 2026-12-01 and 2026-12-02), the
+  screen-capture fallback (component 23, SC-1 to SC-4, 2026-12-01) and
+  the key-pool policy (component 3, KS-17 to KS-29, 2026-12-02; KS-0 to
+  KS-16 were D12's copy, superseded by D46, and KS-20's move clause was
+  corrected to what holds).
 
 - [ ] Network decisions not yet made
   ([verification.md](docs/verification.md#account-policy-and-accepted-urls);
@@ -444,10 +445,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       an account that cannot decrypt an event has another signed-in
       account of its profile decrypt it in its own client, shown with
       the shared-key badge, with confirmation before replying, quoting
-      or reacting, and MSC4268's failed-share actions (Q70). Built:
-      nothing of the pool yet (2026-12-02); `encryption.backup_download`
-      is registered in `kyubi-settings` (2026-12-02). Left: the key-pool
-      policy in `kyubi-core` (KS-17 to KS-29), the coordinator in
+      or reacting, and MSC4268's failed-share actions (Q70). Built
+      (2026-12-02): the key-pool policy, `kyubi_core::key_pool`,
+      verified (KS-17 to KS-29, ledger entry "Key-pool policy,
+      verified"); `encryption.backup_download` registered in
+      `kyubi-settings`. Left: the coordinator in
       `kyubi-matrix/src/key_pool.rs`, the badge and confirmation in
       `kyubi-ui`, the invite-without-history action in the UI (the
       actor's command exists since M5, Done below); removing the
@@ -461,11 +463,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `kyubi-matrix`'s `Cargo.toml` description and `src/lib.rs`; the
       `key_share_switch` test group in
       `kyubi-settings/tests/resolve.rs`, whose comment cites worked
-      example 4, which now uses `key_pool.enabled`. Q121 needs the
-      owner's answer first. Done when M5's pool scenario passes
+      example 4, which now uses `key_pool.enabled`; and the per-row
+      backup fetch, which asks `backup_fetch_allowed` (KS-25). Done when
+      M5's pool scenario passes
       ([testing-and-automation.md](docs/testing-and-automation.md#e2ee-scenarios)),
-      measuring Q10 and Q34, and the policy verifies with its ledger
-      entry.
+      measuring Q10 and Q34.
 
 - [ ] Encryption in the UI
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#encryption-per-account)).
