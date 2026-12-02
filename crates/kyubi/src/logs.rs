@@ -341,7 +341,7 @@ mod tests {
             let _entered = span.enter();
             tracing::warn!(
                 name: log_events::ACCOUNT_SEND_FAILED,
-                reason = "via hs.example.org: @alice:hs.example.org in !abc:hs.example.org"
+                reason = "via hs.example.org: @alice:hs.example.org in !xyzzy:hs.example.org"
             );
         });
         assert_eq!(records.len(), 1);
@@ -352,7 +352,9 @@ mod tests {
             panic!("reason is a string field");
         };
         assert_eq!(name, "reason");
-        for secret in ["alice", "abc", "hs.example.org"] {
+        // Each secret has a letter outside hex, so the keyed hash in a
+        // placeholder can never spell it by chance.
+        for secret in ["alice", "xyzzy", "hs.example.org"] {
             assert!(!text.contains(secret), "{secret} was redacted");
         }
         assert!(text.contains("<user::"), "the user ID became a placeholder");
