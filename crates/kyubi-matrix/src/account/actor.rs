@@ -127,16 +127,15 @@ pub enum Command {
         /// Answered when joined.
         done: oneshot::Sender<CryptoOutcome>,
     },
-    /// Invite a user, sharing the room's history first (MSC4268) or not. A
-    /// failed invite is kept as an [`AccountEvent::InviteFailed`] until
-    /// [`Command::RetryInvite`] or [`Command::InviteWithoutHistory`] (Q70).
+    /// Invite a user, sharing the room's history first (MSC4268). A failed
+    /// invite is kept as an [`AccountEvent::InviteFailed`] until
+    /// [`Command::RetryInvite`] or [`Command::InviteWithoutHistory`] (Q70):
+    /// an invite goes out without history only by that choice.
     Invite {
         /// The room.
         room: RoomKey,
         /// Whom to invite.
         user: Invitee,
-        /// Whether to share history: the SDK's invite, or the request alone.
-        history: InviteHistory,
         /// Answered when sent, or with [`CryptoError::InviteFailed`].
         done: oneshot::Sender<CryptoOutcome>,
     },
@@ -760,15 +759,10 @@ async fn serve(mut actor: Actor) {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(logged("join", actor.join(room).await));
             }
-            Command::Invite {
-                room,
-                user,
-                history,
-                done,
-            } => {
+            Command::Invite { room, user, done } => {
                 let _busy = actor.busy.raise();
                 let pending = PendingInvite { room, user };
-                let result = actor.invite(None, pending, history).await;
+                let result = actor.invite(None, pending, InviteHistory::Share).await;
                 let _answered = done.send(result);
             }
             Command::RetryInvite { invite, done } => {
