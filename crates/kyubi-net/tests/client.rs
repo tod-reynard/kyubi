@@ -11,7 +11,7 @@ use std::time::Duration;
 use kyubi_core::egress::{
     Destination, EgressPermit, EgressSettings, NetworkPolicy, OsFetch, Route, Stage, Transport,
 };
-use kyubi_net::{ClientInputs, SDK_DEFAULT_USER_AGENT, make_http_client};
+use kyubi_net::{ClientInputs, HopRefused, SDK_DEFAULT_USER_AGENT, make_http_client};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -120,6 +120,53 @@ async fn direct_client_sends_the_golden_get_headers() {
             "the request carries no {banned} header"
         );
     }
+}
+
+/// Every client asks the core on each redirect hop (EG-16 to EG-20): a
+/// loopback server that redirects to itself forever is followed ten times,
+/// and the eleventh hop fails with the core's refusal, not reqwest's own
+/// limit.
+#[tokio::test]
+async fn a_client_stops_an_endless_redirect_at_the_cores_limit() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("address");
+    let server = tokio::spawn(async move {
+        let mut served = 0usize;
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return served;
+            };
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                match socket.read(&mut chunk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                }
+            }
+            served += 1;
+            let answer = format!(
+                "HTTP/1.1 302 Found\r\nlocation: /hop/{served}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+            );
+            let _written = socket.write_all(answer.as_bytes()).await;
+        }
+    });
+    let client = make_http_client(permit(NetworkPolicy::Direct), direct_inputs())
+        .expect("a direct client builds")
+        .into_reqwest();
+    let error = client
+        .get(format!("http://{addr}/"))
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .expect_err("an endless redirect fails");
+    assert!(error.is_redirect(), "the failure is a refused redirect");
+    let refused = std::error::Error::source(&error)
+        .and_then(|source| source.downcast_ref::<HopRefused>())
+        .expect("the core's refusal is the cause");
+    assert!(refused.too_many, "EG-18 refused it: {refused}");
+    assert!(!refused.downgrade && !refused.other_host && !refused.unsplit);
+    server.abort();
 }
 
 /// The pinned User-Agent is the one every direct client sends.

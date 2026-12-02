@@ -8,7 +8,7 @@
 //!
 //! [`build_client`] asks the core twice before anything touches the
 //! network: `kyubi_core::network::policy_check` whether the account may
-//! start at all (NP-1 to NP-7, with the harness allowlist the caller
+//! start at all (NP-1 to NP-8, with the harness allowlist the caller
 //! passes), then `kyubi_core::egress::route` for the permit that
 //! `kyubi_net::make_http_client` turns into the account's HTTP client
 //! (D16, D20). The SDK client always gets that client through
@@ -110,7 +110,7 @@ pub enum BuildError {
     /// The homeserver or proxy URL does not parse.
     #[error("the {0} URL is not a valid URL")]
     BadUrl(&'static str),
-    /// The core refused the account (NP-1 to NP-7).
+    /// The core refused the account (NP-1 to NP-8).
     #[error("the account may not start: {0:?}")]
     Refused(PolicyRefusals),
     /// The core denied the request (EG-1 to EG-13).
@@ -225,10 +225,11 @@ async fn admit(spec: &ClientSpec<'_>) -> Result<Admitted, BuildError> {
             let access = lease.ready().await.map_err(|e| BuildError::Tor(Some(e)))?;
             (Some(access.endpoint), Some(access.gate))
         }
-        (NetworkPolicy::TorExternal { .. }, Some(parts)) => {
-            let port = parts.port.ok_or(BuildError::BadUrl("Tor SOCKS"))?;
-            (Some(SocksEndpoint::new(&parts.host, port)), None)
-        }
+        // The core refused a `tor-external` URL without a port (NP-8).
+        (NetworkPolicy::TorExternal { .. }, Some(parts)) => (
+            parts.port.map(|port| SocksEndpoint::new(&parts.host, port)),
+            None,
+        ),
         _ => (None, None),
     };
     Ok(Admitted {
