@@ -1527,8 +1527,10 @@ because pooled decryption sends nothing.
 Reading matrix-sdk 0.20.0 for this record found one SDK path that can
 still send a request when a pooled decryption fails on the decrypting
 account (an `m.room_key_request`, from the default
-`automatic-room-key-forwarding` feature). How kyubi keeps it shut is
-[Q121](open-questions.md#for-the-user);
+`automatic-room-key-forwarding` feature). The owner accepted it on
+2026-12-02 ([Q121](open-questions.md#for-the-user)): it is the one
+request the decrypting account's own client sends for that session
+anyway, and the pool can only make it come earlier;
 [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)
 holds the source reading.
 

@@ -429,7 +429,8 @@ reporting it, or after 100 turns.
 - Q21 (the shape of a key-share opt-in; answered 2026-12-02, D46);
 - Q70 (what a failed history share does to an invite; answered
   2026-12-02);
-- Q121 (the key request a pooled decryption can still queue).
+- Q121 (the key request a pooled decryption can still queue; answered
+  2026-12-02: accepted).
 
 **Goal.** Paste this into a Claude Code session in auto mode. It is the
 whole brief, because the goal text is also the first instruction:

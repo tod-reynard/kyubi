@@ -344,7 +344,16 @@ document in brackets at the end of an entry is the one that raised it.
   without `automatic-room-key-forwarding`, which also stops every
   account sending and answering own-device key requests; accept the
   request and give it an inventory row; or something else?
-  [accounts-and-crypto.md]
+  [accounts-and-crypto.md] *Answered by the user, 2026-12-02:* keep the
+  feature, and accept the request. The pool asks only an account that
+  holds the session, so one that was in the room when the session was
+  shared; the request is the one that account's own client sends for
+  that session the first time a decryption of it fails there, and the
+  SDK sends at most one per session and only when the account has a
+  verified own device (`gossiping/machine.rs` L797–816). The pool can
+  only make that one request happen earlier, while the user reads as the
+  other account; that timing is accepted. Own-device key forwarding
+  stays as matrix-sdk ships it.
 
 ## Settled by a test or prototype
 

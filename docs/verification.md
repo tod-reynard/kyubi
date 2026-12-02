@@ -2417,8 +2417,8 @@ not (one verified the sender's identity, the other did not), and KS-22
 speaks only of the state the decrypting account reports. The decryption
 itself, and the key request matrix-sdk can still queue when a candidate
 holds a session only from a later index
-([Q121](open-questions.md#for-the-user)). How pooled results behave
-against a server
+([Q121](open-questions.md#for-the-user), accepted 2026-12-02). How
+pooled results behave against a server
 ([Q10](open-questions.md#settled-by-a-test-or-prototype),
 [Q34](open-questions.md#settled-by-a-test-or-prototype)). That the user
 understood the confirmation.
