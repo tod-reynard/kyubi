@@ -968,10 +968,70 @@ hand each request to the actor. The actor names the flow with a
 and SAS states one to one as `AccountEvent::Verification`. Every step
 needs the user's command: `AcceptVerification`, `StartSas`, `AcceptSas`,
 `ConfirmSas`, `CancelVerification`. Nothing advances on its own. The T1a
-test covers own devices over to-device messages. Requests from other
-users in a DM are untested, because the room list syncs a room's latest
-event only, so some in-room verification events may be missed between
-polls *[inferred]*. The verification panel is not built.
+test covers own devices over to-device messages. The verification panel
+is not built.
+
+*Built, 2026-12-02 (M5): verifying another user.* `RequestVerification`
+fetches the user's identity from the account's homeserver
+(`request_user_identity`) and calls
+`UserIdentity::request_verification`, which sends the request in a DM
+room. The answer is the new `FlowKey`, and the commands above drive the
+flow. `IdentityStatus` reads the account's stored view of the user's
+identity (`is_verified`), and sends nothing. The route is the DM because
+spec v1.19 says that verifying between two different users "should be
+performed using in-room messages" (Key verification framework). The SDK
+would also complete a to-device SAS between two users' devices: nothing
+in matrix-sdk-crypto 0.20.0 restricts a to-device request to the own
+user (`receive_any_event`, `verification/machine.rs`), and nothing in
+the identity marking below depends on the transport
+*[source-read, not tested]*.
+
+How the identities end verified, in matrix-sdk-crypto 0.20.0 *[source]*:
+each side adds its own master key to the SAS MAC when its own identity
+is verified (`get_mac_content`, `verification/sas/helpers.rs` L298–308).
+The receiver checks that MAC against the other user's master key in its
+store (`receive_mac_event`, L231–242). The identity must already be in
+the store when the SAS starts (`get_identities`, `verification/mod.rs`
+L140–157). On success `mark_as_done` signs the other user's master key
+with the user-signing key (`sign_user`, `verification/mod.rs` L548–575)
+and the SDK uploads that signature. `is_verified()` holds when the own
+identity is verified and its user-signing key has signed the other
+user's master key (`identities/user.rs` L814–836). `sign_user` does not
+change the stored identity, so the stored view turns verified only once
+a later key query returns the signature. Against tuwunel v2.1.0 this
+happened within a second of the SAS ending, without a query from kyubi.
+
+While an in-room flow runs, the actor subscribes to its DM room
+(`RoomListService::set_room_subscriptions`) and drops the subscription
+when the flow's watcher ends. The room list carries each room's latest
+event only (`timeline_limit` 1, matrix-sdk-ui 0.20
+`DEFAULT_LIST_TIMELINE_LIMIT`). The SDK hands a verification event to
+its verification machine only when that event arrives, decrypted, in a
+sync response (`response_processors/verification.rs`, `e2ee/decrypt.rs`
+L53). A late decryption does not count. Without the subscription, one of
+two T1a runs stalled because kyubi never saw the peer's MAC, which the
+peer had sent immediately before its done (observed 2026-12-02). With
+it, every run passed. A room subscription carries up to 20 events. A
+request that a room subscription delivers again maps to the flow already
+held.
+
+The T1a test
+`sas_verification_between_two_users_verifies_both_identities` runs in a
+DM room that the two users already share, because of two findings
+([Q124](open-questions.md#waiting-on-upstream)). First, a request sent
+into a new DM before the other user joins never reached a matrix-sdk
+peer against tuwunel v2.1.0. Second, right after kyubi joins a DM, the
+SDK does not yet count it as one, so a request then would open a second
+DM. Kyubi sometimes sees the other side's event about 30 seconds late,
+one sliding-sync long poll
+([Q125](open-questions.md#settled-by-a-test-or-prototype)).
+
+The actor cannot tell whether the other user is another local account.
+So nothing yet enforces the rule against interactive verification
+between kyubi's own accounts
+([below](#cross-verifying-own-accounts-optional-off)). That check is a
+`kyubi-core` decision over the account list. Both it and the
+verification steps' `allowed(step)` (TODO.md) are marked in the actor.
 
 ### Dehydrated devices
 

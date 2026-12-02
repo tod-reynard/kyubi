@@ -28,13 +28,13 @@ use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, SessionWriter,
 };
 use kyubi_matrix::account::crypto::{
-    CryptoError, CryptoOutcome, DeviceStatus, FlowKey, InviteKey, Invitee, RecoveryKey,
-    VerificationStep,
+    CryptoError, CryptoOutcome, DeviceStatus, FlowKey, FlowOutcome, IdentityOutcome,
+    IdentityStatus, InviteKey, Invitee, OtherUser, RecoveryKey, VerificationStep,
 };
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RowContent, SendState, TimelineRow};
 use kyubi_matrix::account::{AccountDirs, BackupDownload, ClientSpec, login_password, url_parts};
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
-use matrix_sdk::encryption::verification::SasVerification;
+use matrix_sdk::encryption::verification::{SasVerification, Verification};
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId};
 use secrecy::SecretString;
@@ -42,6 +42,12 @@ use tokio::sync::{mpsc, oneshot};
 
 /// How long one scenario step may take.
 const STEP: Duration = Duration::from_secs(60);
+
+/// How long a step of an in-room verification may take. Against tuwunel
+/// v2.1.0 the peer's event sometimes reaches kyubi one sliding-sync long
+/// poll (30 seconds) late, and the emoji wait spans two of the peer's
+/// events (Q125).
+const IN_ROOM_STEP: Duration = Duration::from_secs(150);
 
 fn fixture() -> Fixture {
     let path = std::env::var_os("KYUBI_E2E_FIXTURE")
@@ -190,12 +196,17 @@ impl Account {
     }
 
     /// Applies events until `done` holds or a step's time passes.
+    async fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        self.until_within(what, STEP, done).await;
+    }
+
+    /// Applies events until `done` holds or `within` passes.
     #[expect(
         clippy::panic,
         reason = "a test helper that fails the test with what it waited for"
     )]
-    async fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
-        let deadline = tokio::time::Instant::now() + STEP;
+    async fn until_within(&mut self, what: &str, within: Duration, done: impl Fn(&Self) -> bool) {
+        let deadline = tokio::time::Instant::now() + within;
         while !done(self) {
             let event = tokio::time::timeout_at(deadline, self.events.recv())
                 .await
@@ -310,7 +321,17 @@ fn upstream(fixture: &Fixture) -> SocketAddr {
 
 /// Syncs a peer until `done` holds or a step's time passes.
 async fn peer_until(peer: &Peer, what: &str, done: impl AsyncFn() -> bool) {
-    let deadline = tokio::time::Instant::now() + STEP;
+    peer_until_within(peer, what, STEP, done).await;
+}
+
+/// Syncs a peer until `done` holds or `within` passes.
+async fn peer_until_within(
+    peer: &Peer,
+    what: &str,
+    within: Duration,
+    done: impl AsyncFn() -> bool,
+) {
+    let deadline = tokio::time::Instant::now() + within;
     loop {
         peer.sync_once().await.expect("the peer syncs");
         if done().await {
@@ -527,6 +548,227 @@ async fn sas_verification_between_a_peer_device_and_kyubi_ends_trusted() {
         },
     )
     .await;
+}
+
+/// Verification between two users: a kyubi account asks a peer user to
+/// verify, which sends the request in the direct room the two share (the
+/// spec has two users verify in a room); the peer accepts, kyubi starts
+/// SAS, the peer accepts it, both see the same seven emoji and confirm.
+/// Each ends trusting the other's device and, through a signature of its
+/// user-signing key, the other's identity.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn sas_verification_between_two_users_verifies_both_identities() {
+    let fixture = fixture();
+    let kyubi_user = new_user(&fixture, "verify-a").await;
+    let peer_user = new_user(&fixture, "peer-a").await;
+    // The peer needs a cross-signing identity of its own before kyubi
+    // fetches it: the SDK takes the identities a SAS verifies when the SAS
+    // starts.
+    let peer = Peer::login(
+        &fixture.homeserver,
+        &peer_user.localpart,
+        &peer_user.password,
+        None,
+    )
+    .await
+    .expect("the peer logs in");
+    peer.bootstrap_cross_signing(&peer_user.password)
+        .await
+        .expect("the peer sets up cross-signing");
+    let mut kyubi = Account::login(
+        &fixture.homeserver,
+        &kyubi_user,
+        "verify-a",
+        BackupDownload::Once,
+    )
+    .await;
+    kyubi
+        .until("kyubi's device to be cross-signed", |a| {
+            a.device == Some(DeviceStatus::Verified)
+        })
+        .await;
+    // The SDK drops an in-room request from a device it does not know, so
+    // the peer fetches kyubi's identity and devices first.
+    peer_until(&peer, "kyubi's identity at the peer", async || {
+        peer.client()
+            .encryption()
+            .request_user_identity(&kyubi_user.user_id)
+            .await
+            .ok()
+            .flatten()
+            .is_some()
+    })
+    .await;
+    // A direct room the two already share, which kyubi joined: a request
+    // sent while the other user is only invited to a new direct room never
+    // reached a matrix-sdk peer against tuwunel (Q124).
+    let name = format!("direct-{}", random_tag());
+    let direct = peer
+        .create_direct_room(&name, &kyubi_user.user_id)
+        .await
+        .expect("the peer opens a direct room with kyubi");
+    let at_kyubi = kyubi.room(&name).await;
+    kyubi.join(at_kyubi).await;
+    // The SDK finds the direct room through kyubi's `m.direct`, which the
+    // join uploads and only a later sync brings back: `Account::mark_as_dm`
+    // does not update the local copy.
+    kyubi
+        .until("kyubi to list the room as direct", |a| {
+            a.rooms.iter().any(|e| e.room == at_kyubi && e.direct)
+        })
+        .await;
+    let mut requests = peer.verification_requests();
+
+    let requested: FlowOutcome = kyubi
+        .ask(|done| Command::RequestVerification {
+            user: OtherUser(peer_user.user_id.clone()),
+            done,
+        })
+        .await;
+    let flow = requested.expect("kyubi asks the peer to verify");
+    let deadline = tokio::time::Instant::now() + STEP;
+    let request = loop {
+        peer.sync_once().await.expect("the peer syncs");
+        if let Ok(request) = requests.try_recv() {
+            break request;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for kyubi's request at the peer"
+        );
+    };
+    assert!(!request.is_self_verification(), "a request between users");
+    assert_eq!(
+        request.room_id(),
+        Some(direct.as_ref()),
+        "the request is in the direct room the two share"
+    );
+    request.accept().await.expect("the peer accepts");
+    kyubi
+        .until("the request to be ready", |a| {
+            a.steps
+                .iter()
+                .any(|(f, s)| *f == flow && matches!(s, VerificationStep::Ready))
+        })
+        .await;
+    kyubi
+        .flow_command(|done| Command::StartSas { flow, done })
+        .await;
+    let peer_sas = std::sync::Mutex::new(None);
+    peer_until(&peer, "kyubi's SAS start at the peer", async || {
+        let sas = peer
+            .client()
+            .encryption()
+            .get_verification(&kyubi_user.user_id, request.flow_id())
+            .await
+            .and_then(Verification::sas);
+        let seen = sas.is_some();
+        *peer_sas.lock().unwrap() = sas;
+        seen
+    })
+    .await;
+    let sas = peer_sas.into_inner().unwrap().expect("the peer's SAS");
+    sas.accept().await.expect("the peer accepts SAS");
+    // The peer moves on only while it syncs, so it waits first; kyubi's
+    // events reach it at once, and kyubi's wait covers the peer's.
+    peer_until_within(&peer, "the peer's emoji", IN_ROOM_STEP, async || {
+        sas.emoji().is_some()
+    })
+    .await;
+    kyubi
+        .until_within("kyubi's emoji", IN_ROOM_STEP, |a| {
+            a.steps
+                .iter()
+                .any(|(f, s)| *f == flow && matches!(s, VerificationStep::Emoji(_)))
+        })
+        .await;
+    let kyubi_emoji: Vec<String> = kyubi
+        .steps
+        .iter()
+        .find_map(|(f, s)| match s {
+            VerificationStep::Emoji(e) if *f == flow => {
+                Some(e.iter().map(|e| e.symbol.clone()).collect())
+            }
+            _ => None,
+        })
+        .expect("kyubi's emoji");
+    let peer_emoji: Vec<String> = sas
+        .emoji()
+        .expect("the peer's emoji")
+        .iter()
+        .map(|e| e.symbol.to_owned())
+        .collect();
+    assert_eq!(kyubi_emoji.len(), 7, "seven emoji");
+    assert_eq!(kyubi_emoji, peer_emoji, "both sides show the same emoji");
+
+    kyubi
+        .flow_command(|done| Command::ConfirmSas { flow, done })
+        .await;
+    sas.confirm().await.expect("the peer confirms");
+    peer_until_within(
+        &peer,
+        "the peer's SAS to finish",
+        IN_ROOM_STEP,
+        async || sas.is_done(),
+    )
+    .await;
+    kyubi
+        .until_within("kyubi's SAS to finish", IN_ROOM_STEP, |a| {
+            a.steps
+                .iter()
+                .any(|(f, s)| *f == flow && matches!(s, VerificationStep::SasDone { .. }))
+        })
+        .await;
+    assert!(
+        kyubi.steps.iter().any(|(f, s)| *f == flow
+            && matches!(
+                s,
+                VerificationStep::SasDone {
+                    other_device_verified: true
+                }
+            )),
+        "kyubi trusts the peer's device"
+    );
+
+    // Each side's trust in the other's identity is its own user-signing
+    // signature over the other's master key, which its store holds once its
+    // homeserver serves the signature back.
+    let deadline = tokio::time::Instant::now() + STEP;
+    loop {
+        let status: IdentityOutcome = kyubi
+            .ask(|done| Command::IdentityStatus {
+                user: OtherUser(peer_user.user_id.clone()),
+                done,
+            })
+            .await;
+        if status.expect("kyubi reads the peer's identity") == IdentityStatus::Verified {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for kyubi to trust the peer's identity"
+        );
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    peer_until(&peer, "the peer to trust kyubi's identity", async || {
+        peer.client()
+            .encryption()
+            .get_user_identity(&kyubi_user.user_id)
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|identity| identity.is_verified())
+    })
+    .await;
+    let kyubi_device = peer
+        .client()
+        .encryption()
+        .get_device(&kyubi_user.user_id, sas.other_device().device_id())
+        .await
+        .expect("the device")
+        .expect("kyubi's device");
+    assert!(kyubi_device.is_verified(), "the peer trusts kyubi's device");
 }
 
 /// Key backup and recovery: a kyubi account sends in an encrypted room and

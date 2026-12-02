@@ -18,19 +18,22 @@
 //! core's `after_unknown_token` once it exists, and until then the actor
 //! only reports the token as rejected (TODO.md, the account actor).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
+use matrix_sdk::encryption::identities::RequestVerificationError;
+use matrix_sdk::encryption::verification::VerificationRequest;
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::room::message::{
     MessageType, OriginalSyncRoomMessageEvent, RoomMessageEventContent,
 };
 use matrix_sdk::ruma::presence::PresenceState;
+use matrix_sdk::ruma::{OwnedRoomId, RoomId};
 use matrix_sdk::{AuthSession, Client, SessionChange};
 use matrix_sdk_ui::room_list_service::filters::{
     BoxedFilterFn, new_filter_all, new_filter_identifiers, new_filter_non_left, new_filter_not,
@@ -47,9 +50,9 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::crypto::{
-    self, BackupStatus, CryptoError, CryptoOutcome, DeviceStatus, Flow, FlowKey, Incoming,
-    InviteHistory, InviteKey, Invitee, PendingInvite, RecoveryOutcome, RecoveryStatus,
-    VerificationStep,
+    self, BackupStatus, CryptoError, CryptoOutcome, DeviceStatus, Flow, FlowKey, FlowOutcome,
+    IdentityOutcome, Incoming, InviteHistory, InviteKey, Invitee, OtherUser, PendingInvite,
+    RecoveryOutcome, RecoveryStatus, VerificationStep,
 };
 use super::rows::{self, Keys, RoomEntry, RoomKey, SpaceTab, TimelineRow};
 use crate::log_events;
@@ -152,6 +155,26 @@ pub enum Command {
         invite: InviteKey,
         /// Answered when sent, or with [`CryptoError::InviteFailed`].
         done: oneshot::Sender<CryptoOutcome>,
+    },
+    /// Ask another user to verify: fetch their identity from the account's
+    /// homeserver (`/keys/query`), then send the request in a direct room
+    /// shared with them, which the SDK creates when there is none
+    /// (`UserIdentity::request_verification`; the spec has two users verify
+    /// in a room). The answer names the new flow, whose steps follow as
+    /// [`AccountEvent::Verification`] from the other side's acceptance on.
+    RequestVerification {
+        /// The other user.
+        user: OtherUser,
+        /// Answered with the flow once the request is sent.
+        done: oneshot::Sender<FlowOutcome>,
+    },
+    /// Whether the account trusts another user's identity, from the
+    /// account's own store; nothing is sent.
+    IdentityStatus {
+        /// The other user.
+        user: OtherUser,
+        /// Answered with the status.
+        done: oneshot::Sender<IdentityOutcome>,
     },
     /// Accept an incoming verification request.
     AcceptVerification {
@@ -613,6 +636,7 @@ pub async fn start(
             incoming_rx,
             handlers,
             flows: HashMap::new(),
+            flow_rooms: HashMap::new(),
             invites: HashMap::new(),
             next_key: 0,
         })
@@ -626,6 +650,9 @@ struct Actor {
     incoming_rx: mpsc::UnboundedReceiver<Incoming>,
     handlers: Vec<EventHandlerHandle>,
     flows: HashMap<FlowKey, Flow>,
+    /// The direct room of each running in-room flow, subscribed to while
+    /// the flow runs.
+    flow_rooms: HashMap<FlowKey, OwnedRoomId>,
     invites: HashMap<InviteKey, PendingInvite>,
     next_key: u64,
     client: Client,
@@ -727,7 +754,7 @@ async fn serve(mut actor: Actor) {
             biased;
             incoming = actor.incoming_rx.recv() => {
                 if let Some(incoming) = incoming {
-                    actor.take(incoming);
+                    actor.take(incoming).await;
                 }
                 continue;
             }
@@ -789,7 +816,29 @@ async fn serve(mut actor: Actor) {
                 };
                 let _answered = done.send(result);
             }
+            Command::RequestVerification { user, done } => {
+                let _busy = actor.busy.raise();
+                // TODO(TODO.md, "Verification steps through the core", P12): ask the
+                // core's `allowed(step)` before sending the request.
+                // TODO(TODO.md, "Refuse interactive verification between own
+                // accounts"): the core decides whether the user is another
+                // local account, which this request must never verify.
+                let result = actor.request_verification(&user).await;
+                let _answered = done.send(logged("request_verification", result));
+            }
+            Command::IdentityStatus { user, done } => {
+                let result = actor
+                    .client
+                    .encryption()
+                    .get_user_identity(&user.0)
+                    .await
+                    .map(|identity| crypto::identity_status(identity.as_ref()))
+                    .map_err(CryptoError::at("identity lookup"));
+                let _answered = done.send(logged("identity_status", result));
+            }
             Command::AcceptVerification { flow, done } => {
+                // TODO(TODO.md, "Verification steps through the core", P12): ask the
+                // core's `allowed(step)` here and before each verification step below.
                 let result = match actor.flows.get(&flow) {
                     Some(f) => f
                         .request
@@ -879,7 +928,7 @@ async fn serve(mut actor: Actor) {
 
 /// Logs a failed command by its name, never its cause, and passes the
 /// result on.
-fn logged(command: &'static str, result: CryptoOutcome) -> CryptoOutcome {
+fn logged<T>(command: &'static str, result: Result<T, CryptoError>) -> Result<T, CryptoError> {
     if result.is_err() {
         tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command);
     }
@@ -893,28 +942,90 @@ impl Actor {
     }
 
     /// Holds what an event handler or a flow's watcher handed over: a new
-    /// request gets a key and a watcher; a SAS joins its flow.
-    fn take(&mut self, incoming: Incoming) {
+    /// request gets a key and a watcher; a SAS joins its flow; a flow that
+    /// ended drops its room subscription.
+    async fn take(&mut self, incoming: Incoming) {
         match incoming {
             Incoming::Request(request) => {
-                let flow = FlowKey(self.fresh());
-                self.tasks.push(tokio::spawn(
-                    crypto::watch_flow(
-                        flow,
-                        request.clone(),
-                        self.events.clone(),
-                        self.incoming.clone(),
-                    )
-                    .in_current_span(),
-                ));
-                self.flows.insert(flow, Flow { request, sas: None });
+                let _flow = self.hold(request).await;
             }
             Incoming::Sas(flow, sas) => {
                 if let Some(held) = self.flows.get_mut(&flow) {
                     held.sas = Some(sas);
                 }
             }
+            Incoming::Ended(flow) => {
+                if self.flow_rooms.remove(&flow).is_some() {
+                    self.subscribe_flow_rooms().await;
+                }
+            }
         }
+    }
+
+    /// Gives a request a key and a watcher, once: a room subscription
+    /// delivers an in-room request's event again, and the SDK then hands
+    /// back the request it already holds, which keeps its key.
+    ///
+    /// An in-room flow's direct room is subscribed to while the flow runs.
+    /// The room list carries each room's latest event only (`timeline_limit`
+    /// 1, matrix-sdk-ui 0.20 `room_list_service::DEFAULT_LIST_TIMELINE_LIMIT`)
+    /// and the SDK sees a verification event only in a sync response, so of
+    /// two events the other side sends back to back, such as its MAC and its
+    /// done, the first could go unseen. A room subscription carries up to 20.
+    async fn hold(&mut self, request: VerificationRequest) -> FlowKey {
+        if let Some((&flow, _)) = self.flows.iter().find(|(_, held)| {
+            held.request.flow_id() == request.flow_id()
+                && held.request.other_user_id() == request.other_user_id()
+        }) {
+            return flow;
+        }
+        let flow = FlowKey(self.fresh());
+        self.tasks.push(tokio::spawn(
+            crypto::watch_flow(
+                flow,
+                request.clone(),
+                self.events.clone(),
+                self.incoming.clone(),
+            )
+            .in_current_span(),
+        ));
+        if let Some(room) = request.room_id() {
+            self.flow_rooms.insert(flow, room.to_owned());
+            self.subscribe_flow_rooms().await;
+        }
+        self.flows.insert(flow, Flow { request, sas: None });
+        flow
+    }
+
+    /// Sets the room list's subscriptions to the direct rooms of the
+    /// in-room flows that are running. The SDK replaces the whole set; the
+    /// actor subscribes to no other room.
+    async fn subscribe_flow_rooms(&self) {
+        let rooms: BTreeSet<&RoomId> = self.flow_rooms.values().map(AsRef::as_ref).collect();
+        let rooms: Vec<&RoomId> = rooms.into_iter().collect();
+        self.sync
+            .room_list_service()
+            .set_room_subscriptions(&rooms)
+            .await;
+        tracing::info!(name: log_events::ACCOUNT_VERIFICATION_ROOMS, rooms = rooms.len());
+    }
+
+    /// Fetches the other user's identity from the account's homeserver and
+    /// asks them to verify in a direct room.
+    async fn request_verification(&mut self, user: &OtherUser) -> FlowOutcome {
+        let identity = self
+            .client
+            .encryption()
+            .request_user_identity(&user.0)
+            .await
+            .map_err(CryptoError::at("identity query"))?
+            .ok_or(CryptoError::NoIdentity)?;
+        let request = identity.request_verification().await.map_err(|e| match e {
+            RequestVerificationError::Sdk(e) => CryptoError::at("verification request")(e),
+            // Its message names the user.
+            RequestVerificationError::RoomCreation(_) => CryptoError::DirectRoom,
+        })?;
+        Ok(self.hold(request).await)
     }
 
     async fn join(&self, room: RoomKey) -> CryptoOutcome {

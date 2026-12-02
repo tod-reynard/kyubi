@@ -40,6 +40,9 @@ pub struct RoomEntry {
     pub room: RoomKey,
     /// The room's display name as the SDK computed it.
     pub name: String,
+    /// Whether the account's `m.direct` account data, as last synced,
+    /// lists the room as a direct room with someone.
+    pub direct: bool,
 }
 
 /// One space tab of the navigator: a top-level joined space.
@@ -116,6 +119,7 @@ impl std::fmt::Debug for RoomEntry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RoomEntry")
             .field("room", &self.room)
+            .field("direct", &self.direct)
             .finish_non_exhaustive()
     }
 }
@@ -201,6 +205,7 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
         name: item
             .cached_display_name()
             .map_or_else(String::new, |name| name.to_string()),
+        direct: item.direct_targets_length() != 0,
     }
 }
 

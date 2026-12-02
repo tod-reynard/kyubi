@@ -1732,6 +1732,7 @@ is open.
 | 39 | *Withdrawn (2026-12-02).* It was the server-side backup upload of sessions D12's key share copied into another account. D46 replaced the copy with the local key pool, which writes no key into another account's store, so nothing pooled reaches a backup. Sessions an MSC4268 bundle delivers are the invitee's own keys and are backed up as row 1 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | D46 |
 | 40 | OAuth dynamic client registration: the client metadata kyubi registers. Part of row 2, listed because it is the one request that describes the client by default | the authorization server the homeserver names | TCP | To the authorization server's operator, and on its consent page and in its admin views: `application_type`, the loopback redirect URI and the required `client_uri`, which names kyubi's project host. No `client_name`, never a `logo_uri`, and `policy_uri` or `tos_uri` only if the server requires one. Byte-identical metadata makes MAS reuse one `client_id` for every kyubi install, which hides each user among kyubi users but labels the session as kyubi's. This is the residual fingerprint D23 accepts ([OAuth client metadata](#oauth-client-metadata)) | throwaway slot | throwaway slot | proxy | direct | at each OAuth login | D23 (field list P) |
 | 41 | Device display name: `initial_device_display_name` at password or SSO `/login`, the name of a dehydrated device, and renames through `PUT /devices/{deviceId}`. Part of rows 1 and 2, listed because other users can read it | the account's homeserver, which returns the name to every local user who queries the account's keys, and over federation only if it opts in | TCP | By default no name kyubi chose: none at login, and the SDK's constant "Dehydrated device" for a dehydrated device. After an OAuth login, the name the authorization server derived (MAS: from the browser and OS) unless the server lets kyubi clear it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A name the user generates or types reaches the same audience ([Device display name](#matrix-leak-controls)) | throwaway slot at login, account slot after | throwaway slot at login, account slot after | proxy | direct | none; a name only when the user sets one after the spec's warning | D23, [Q12](open-questions.md#settled-by-a-test-or-prototype) |
+| 42 | Interactive verification with another user ([accounts-and-crypto.md](accounts-and-crypto.md#verification)): a key query for that user (`request_user_identity`, `/keys/query`); a direct room, created when the account shares none with them (`create_dm`: `createRoom` with `is_direct`, encrypted, inviting them, and the `m.direct` account data); the request and the SAS messages as encrypted events in that room, with the room keys to the other user's devices as to-device messages; and the upload of the user-signing signature over their master key when the SAS succeeds (`/keys/signatures/upload`). Part of row 1, listed because it creates a lasting record between two users | the account's homeserver, which reaches the other user's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that the two users verified each other, and when. The direct room and its events outlive the verification on both servers; the signature stays on the account's homeserver, and other users cannot see it ([spec v1.19, cross-signing](https://spec.matrix.org/v1.19/client-server-api/#cross-signing)). The event contents are encrypted | account slot | account slot | proxy | direct | only on the user's request in a context, or the user's acceptance of the other user's request | P |
 
 **Rows 31 to 38 can link two local accounts.** Every request in them
 goes to the sending account's own homeserver, so under D16 each needs
@@ -1812,8 +1813,8 @@ checks that each function named here exists, that the two shipping
 client constructors are named, and that every exception to the
 disallowed-path lints is a sanctioned site
 ([implementation/rust.md](implementation/rust.md#sanctioned-sites)).
-Rows not listed have no code yet. Rows 31 to 38 and 41 travel inside row
-1's client, so their requests are matrix-sdk's own calls on it.
+Rows not listed have no code yet. Rows 31 to 38, 41 and 42 travel inside
+row 1's client, so their requests are matrix-sdk's own calls on it.
 
 | Row | Code path |
 |---|---|
@@ -1824,6 +1825,7 @@ Rows not listed have no code yet. Rows 31 to 38 and 41 travel inside row
 | 8 | `kyubi_matrix::account::admit` (the core's revocation answer), `kyubi_net::make_http_client` (platform verifier or bundled roots) |
 | 30 | `kyubi_automation::listen` |
 | 41 | `kyubi_matrix::account::login_password` (no `initial_device_display_name`) |
+| 42 | `kyubi_matrix::account::actor::request_verification`, and `kyubi_matrix::account::actor::serve` for the verification commands on a request another user sent |
 
 **Row 6 against the
 [third-party egress review](#third-party-egress-review)** (M4,

@@ -4,6 +4,7 @@ account.session_persisted info ok:boolean
 account.timeline_opened info rows:number
 account.send_failed warn reason:string
 account.verification_changed info step:string
+account.verification_rooms info rooms:number
 account.recovery_changed info state:string
 account.backup_changed info state:string
 account.device_changed info state:string

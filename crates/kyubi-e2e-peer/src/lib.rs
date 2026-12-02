@@ -21,6 +21,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use matrix_sdk::config::SyncSettings;
+use matrix_sdk::encryption::verification::VerificationRequest;
 use matrix_sdk::room::MessagesOptions;
 use matrix_sdk::ruma::api::client::account::register::v3::Request as RegisterRequest;
 use matrix_sdk::ruma::api::client::room::create_room::v3::{
@@ -30,11 +31,14 @@ use matrix_sdk::ruma::api::client::uiaa::{
     AuthData, AuthType, MatrixUserIdentifier, Password, RegistrationToken, UserIdentifier,
 };
 use matrix_sdk::ruma::events::InitialStateEvent;
+use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::room::encryption::RoomEncryptionEventContent;
 use matrix_sdk::ruma::events::room::history_visibility::{
     HistoryVisibility, RoomHistoryVisibilityEventContent,
 };
-use matrix_sdk::ruma::events::room::message::{MessageType, RoomMessageEventContent};
+use matrix_sdk::ruma::events::room::message::{
+    MessageType, OriginalSyncRoomMessageEvent, RoomMessageEventContent,
+};
 use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
@@ -44,6 +48,7 @@ use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UInt, UserId};
 use matrix_sdk::sliding_sync::{SlidingSyncList, SlidingSyncMode, VersionBuilder};
 use matrix_sdk::{Client, Room};
+use tokio::sync::mpsc;
 
 mod fixture;
 pub mod leak;
@@ -293,6 +298,38 @@ impl Peer {
         Ok(room.room_id().to_owned())
     }
 
+    /// Creates an encrypted direct room named `name` with `user`, as
+    /// `Client::create_dm` does (trusted private chat, `is_direct`, marked
+    /// in this peer's `m.direct`), but named, so a test finds it in a room
+    /// list.
+    ///
+    /// # Errors
+    ///
+    /// When the request fails.
+    pub async fn create_direct_room(
+        &self,
+        name: &str,
+        user: &UserId,
+    ) -> Result<OwnedRoomId, PeerError> {
+        let mut request = CreateRoomRequest::new();
+        request.name = Some(name.to_owned());
+        request.preset = Some(RoomPreset::TrustedPrivateChat);
+        request.is_direct = true;
+        request.invite = vec![user.to_owned()];
+        request.initial_state = vec![
+            InitialStateEvent::with_empty_state_key(
+                RoomEncryptionEventContent::with_recommended_defaults(),
+            )
+            .to_raw_any(),
+        ];
+        let room = self
+            .client
+            .create_room(request)
+            .await
+            .map_err(PeerError::at("create-room"))?;
+        Ok(room.room_id().to_owned())
+    }
+
     /// Gives this peer a cross-signing identity, answering the server's
     /// password challenge: what a plain matrix-sdk client does when its user
     /// sets up encryption. Peers stay without one unless a test asks, so a
@@ -321,6 +358,46 @@ impl Peer {
             .bootstrap_cross_signing(Some(AuthData::Password(auth)))
             .await
             .map_err(PeerError::at("cross-signing"))
+    }
+
+    /// Hands over every verification request this peer receives from now
+    /// on: to-device requests from another device, and in-room requests
+    /// (an `m.room.message` of msgtype `m.key.verification.request`) from
+    /// another user. The peer must sync for them to arrive.
+    #[must_use]
+    pub fn verification_requests(&self) -> mpsc::UnboundedReceiver<VerificationRequest> {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        let to_device = sender.clone();
+        self.client.add_event_handler(
+            move |event: ToDeviceKeyVerificationRequestEvent, client: Client| {
+                let to_device = to_device.clone();
+                async move {
+                    if let Some(request) = client
+                        .encryption()
+                        .get_verification_request(&event.sender, &event.content.transaction_id)
+                        .await
+                    {
+                        let _sent = to_device.send(request);
+                    }
+                }
+            },
+        );
+        self.client.add_event_handler(
+            move |event: OriginalSyncRoomMessageEvent, client: Client| {
+                let in_room = sender.clone();
+                async move {
+                    if let MessageType::VerificationRequest(_) = &event.content.msgtype
+                        && let Some(request) = client
+                            .encryption()
+                            .get_verification_request(&event.sender, &event.event_id)
+                            .await
+                    {
+                        let _sent = in_room.send(request);
+                    }
+                }
+            },
+        );
+        receiver
     }
 
     /// Creates a private space named `name` whose children are `children`,

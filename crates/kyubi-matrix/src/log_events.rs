@@ -36,6 +36,9 @@ pub const ACCOUNT_TIMELINE_OPENED: &str = "account.timeline_opened";
 pub const ACCOUNT_SEND_FAILED: &str = "account.send_failed";
 /// A verification flow moved on; `step` is its step's name.
 pub const ACCOUNT_VERIFICATION_CHANGED: &str = "account.verification_changed";
+/// The room subscriptions of running in-room verifications were set;
+/// `rooms` counts them.
+pub const ACCOUNT_VERIFICATION_ROOMS: &str = "account.verification_rooms";
 /// The recovery state changed.
 pub const ACCOUNT_RECOVERY_CHANGED: &str = "account.recovery_changed";
 /// The key-backup state changed.
@@ -80,6 +83,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_VERIFICATION_CHANGED,
         level: "info",
         fields: &[("step", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_VERIFICATION_ROOMS,
+        level: "info",
+        fields: &[("rooms", "number")],
     },
     EventDecl {
         name: ACCOUNT_RECOVERY_CHANGED,
