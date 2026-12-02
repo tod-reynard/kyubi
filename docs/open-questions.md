@@ -554,15 +554,20 @@ document in brackets at the end of an entry is the one that raised it.
   a kyubi account of another profile, sends before A or B is in the
   room; B joins and its row waits, since A is not in the room. S then
   invites A with MSC4268 history sharing and A joins. Importing the
-  bundle fires A's `room_keys_received_stream` (the crypto store's
-  `save_inbound_group_sessions` broadcasts every saved session), the
+  bundle fires A's `room_keys_received_stream`: matrix-sdk-crypto
+  0.20.0's `import_room_key_bundle_sessions` imports through
+  `import_sessions_impl` (`store/mod.rs`), whose save is
+  `CryptoStoreWrapper::save_inbound_group_sessions`, which broadcasts
+  every saved session (`store/crypto_store_wrapper.rs`) *[source]*; the
   core's `retry_targets` names B's waiting row, and B's open timeline
   shows that row, with the same row key, decrypted by A, without being
   opened again. Rows loaded by back-pagination reach the same forwarding
   task as every other row, which reports each undecryptable row to the
   pool, so they are asked too; that is by construction and not a
   separate test. A timeline the SDK resets (a limited sync) gives its
-  rows new keys, and they are asked again as new rows.
+  rows new row keys, but the pool keeps each row by its event, so a
+  reloaded row shows its pooled result again at once and is not asked
+  again.
 - **Q35. arti guard sharing.** Do `isolated_client()` handles share one
   guard set, as the design assumes? Confirm in the `tor-circmgr` and
   `tor-guardmgr` source. [privacy-and-security.md] *Answered from
