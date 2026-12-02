@@ -1009,11 +1009,13 @@ event only (`timeline_limit` 1, matrix-sdk-ui 0.20
 its verification machine only when that event arrives, decrypted, in a
 sync response (`response_processors/verification.rs`, `e2ee/decrypt.rs`
 L53). A late decryption does not count. Without the subscription, one of
-two T1a runs stalled because kyubi never saw the peer's MAC, which the
-peer had sent immediately before its done (observed 2026-12-02). With
-it, every run passed. A room subscription carries up to 20 events. A
-request that a room subscription delivers again maps to the flow already
-held.
+two T1a runs stalled after kyubi confirmed, and the peer's SAS never
+finished (observed 2026-12-02). The likely cause is that kyubi missed
+the peer's MAC, which the peer sends immediately before its done
+*[inferred]*. With the subscription, every run passed. Only kyubi as the
+requester is tested; a request from the other user is not. A room
+subscription carries up to 20 events. A request that a room subscription
+delivers again maps to the flow already held.
 
 The T1a test
 `sas_verification_between_two_users_verifies_both_identities` runs in a

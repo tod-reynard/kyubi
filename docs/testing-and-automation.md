@@ -1566,9 +1566,11 @@ The test names are:
   verified. Kyubi's `IdentityStatus` for the peer and the peer's
   `UserIdentity::is_verified()` for kyubi both turn true, and the peer
   trusts kyubi's device. The actor subscribes to the DM while the flow
-  runs: without that, one of two runs lost the peer's MAC. Why the test
-  uses an existing DM is [Q124](open-questions.md#waiting-on-upstream).
-  Why its SAS steps allow 150 seconds is
+  runs. Without that, one of two runs stalled after kyubi confirmed,
+  most likely because kyubi missed the peer's MAC *[inferred]*. A
+  request from the peer user to kyubi is not tested. Why the test uses
+  an existing DM is [Q124](open-questions.md#waiting-on-upstream). Why
+  its SAS steps allow 150 seconds is
   [Q125](open-questions.md#settled-by-a-test-or-prototype).
 - `a_second_device_recovers_and_reads_old_messages_from_the_backup`. The
   account sends in an encrypted room and sets up recovery. A second
