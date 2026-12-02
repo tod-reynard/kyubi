@@ -1604,6 +1604,11 @@ The test names are:
   retry after they recover shares and invites, and a second failed
   invite sent without history reaches its invitee with no upload and
   leaves the old message unreadable to it.
+- `invite_into_an_unknown_room_keeps_nothing`. An invite into a room key
+  that names no room the account knows answers `UnknownRoom` before the
+  core's pending invites see it. No failure is reported, and a retry or
+  an invite without history under the key the invite would have taken,
+  or any other, answers `UnknownInvite`.
 
 The MSC4268 tests first put the two accounts in a shared encrypted room
 where the invitee sends. Without that, the invitee drops the bundle.

@@ -4973,20 +4973,23 @@ the share, the invite request or anything before them failed.
   stays well formed over every run.
 
 **Not proved.** That the actor feeds a user input only for the user's
-command, and never on its own; that it feeds exactly one `Outcome` for
-each `Send`, also when it could not start the send, as for a room it no
-longer knows, and says truthfully whether the invite went out; that it
-carries out a `Send` with `share` set by `Room::invite_user_by_id` and
-one with it unset by the invite request alone, and reaches that request
-from nowhere else; that the SDK shares before it invites; that the
-failure is shown with its two actions; that an interned key names the
-room and the user the user chose, and goes on naming them; what the
-shell tells the user on `OutOfKeys`. matrix-sdk 0.20 reports the share
-and the invite request as one error, so `ok: false` covers both, and an
-invite whose request failed after its share went through is offered
-"without history" as well. Two invites of one user to one room are two
-entries. A failed invite stays pending until one of the two choices: no
-input drops it, and the state is not stored, so it ends with the actor.
+command, and never on its own; that it feeds no `UserInvite` for a room
+key that names no room the account knows, answering `UnknownRoom`
+instead (a conversion of the command's input, since 2026-12-02); that it
+feeds exactly one `Outcome` for each `Send`, also when it could not
+start the send, as for a room that left the client after the `Send`, and
+says truthfully whether the invite went out; that it carries out a
+`Send` with `share` set by `Room::invite_user_by_id` and one with it
+unset by the invite request alone, and reaches that request from nowhere
+else; that the SDK shares before it invites; that the failure is shown
+with its two actions; that an interned key names the room and the user
+the user chose, and goes on naming them; what the shell tells the user
+on `OutOfKeys`. matrix-sdk 0.20 reports the share and the invite request
+as one error, so `ok: false` covers both, and an invite whose request
+failed after its share went through is offered "without history" as
+well. Two invites of one user to one room are two entries. A failed
+invite stays pending until one of the two choices: no input drops it,
+and the state is not stored, so it ends with the actor.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
