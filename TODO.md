@@ -203,6 +203,29 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Testing and automation
 
+- [ ] Keep the build directory from growing without bound. On 2026-12-02
+      `target/debug` held 43 GB, with 2 GB free on C:. Deleting kyubi's
+      own stale build directories and incremental caches by hand freed
+      10.9 GB. The rest is duplication: 13 linked copies of matrix-sdk
+      and of tokio, and 26 to 28 metadata-only copies of each. Cargo
+      keeps one copy per feature set that a `-p` selection gives, a
+      second dependency tree under the `automation-dev` profile, and one
+      test executable per integration-test file. The owner agreed on
+      2026-12-02 to three changes, after M4. First, a `just sweep`
+      recipe, possibly run at the start of `just check`. It deletes
+      stale build directories of workspace crates and incremental caches
+      older than some hours, and third-party ones untouched for days.
+      Second, one integration-test binary per crate instead of one per
+      file, with `e2e.sh` selecting by nextest filter. Third, automation
+      binaries built under `dev` and copied out at once, replacing the
+      `automation-dev` profile. This revises
+      [testing-and-automation.md](docs/testing-and-automation.md#gating-dev-builds-only),
+      which accepted a second dependency build as the cost. Feature
+      unification is not part of this: `resolver.feature-unification` is
+      unstable on cargo 1.100 (RFC 3692), and a `cargo-hakari`
+      workspace-hack would need the tool installed. Done when a full
+      `just check` plus `just e2e` leaves `target/` measurably smaller,
+      with the sizes before and after recorded here.
 - [ ] The test layers in
       [testing-and-automation.md](docs/testing-and-automation.md) as
       `just` recipes, added as the crates they test appear: unit and
