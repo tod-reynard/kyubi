@@ -1229,10 +1229,13 @@ and session ID are in clear. Step 2 means `decrypt_event` runs on C only
 when C holds the session, which closes the `MissingRoomKey` case. It
 cannot close `UnknownMessageIndex`, where C holds the session only from
 a later message index, because no public call reports the first known
-index. How to close that case (build matrix-sdk without the feature,
-which also stops own-device key forwarding, or accept and inventory the
-request) is [Q121](open-questions.md#for-the-user). A decryption refused
-for sender trust (`SenderIdentityNotTrusted`) queues no request.
+index. The owner accepted that request on 2026-12-02
+([Q121](open-questions.md#for-the-user)): C holds the session, so it was
+in the room, and the request is the one its own client sends for that
+session the first time a decryption of it fails there (at most one per
+session, and only with a verified own device); the pool can only make it
+come earlier. The feature stays on. A decryption refused for sender
+trust (`SenderIdentityNotTrusted`) queues no request.
 
 #### What a pooled row shows
 
@@ -1391,7 +1394,7 @@ observations.
 | Mechanism | Who could link A and B | Record left behind |
 |---|---|---|
 | Route 1, MSC4268 invite | Every member and server in the room sees the invite. Both homeservers see a to-device message from A to B's devices, and A's homeserver stores the encrypted bundle. If the invite fails after the share, only the two homeservers see the link. | Invite in room state; the bundle file on A's media repository |
-| Route 2, pooled decryption | Nobody: nothing is sent and nothing is stored. The one SDK request that can still leave, a key request from the decrypting account to its own devices when it holds the session only from a later index, is [Q121](open-questions.md#for-the-user). With `once-and-per-message`, R's own backup fetch follows R's own undecryptable row. | None |
+| Route 2, pooled decryption | Nobody: nothing is sent and nothing is stored. The one SDK request that can still leave, a key request from the decrypting account to its own devices when it holds the session only from a later index, accepted ([Q121](open-questions.md#for-the-user), 2026-12-02). With `once-and-per-message`, R's own backup fetch follows R's own undecryptable row. | None |
 | Acting on a pooled message | The room's members and servers see R reply to, quote or react to an event R had no visible key for *[inferred]*. Asked each time ([above](#acting-on-a-pooled-message)). | The reply or reaction |
 | Cross-verification, manual | A's homeserver receives A's key query for B and stores A's user-signing signature over B's master key. *[inferred]* If B is on another server, the query reaches B's homeserver over federation. | Signatures |
 | Cross-verification, interactive | Both homeservers, through a DM room and its verification events. | DM room |
@@ -1431,10 +1434,8 @@ When two local accounts have the same user ID, they are two devices of
 one user. Standard own-device mechanisms apply: verification between own
 devices, `automatic-room-key-forwarding` (a default matrix-sdk feature)
 and the shared key backup. The pool works for them as for any two
-accounts of a profile, and is rarely needed. If
-[Q121](open-questions.md#for-the-user) is answered by building
-matrix-sdk without `automatic-room-key-forwarding`, own-device key
-forwarding goes with it, and the shared backup remains.
+accounts of a profile, and is rarely needed. Own-device key forwarding
+stays on ([Q121](open-questions.md#for-the-user), answered 2026-12-02).
 
 ### History visibility and shared_history
 
@@ -1541,7 +1542,7 @@ mitigations in this document:
 | Application start | Each account's actor starts after an independent random delay of 0 to `privacy.timing.startup_delay_max_secs` seconds (default 30), in random order. |
 | Receipts, typing | Sent only from the focused panel's account. Reading a shared room in one context never marks it read in another. |
 | Explicit multi-account actions ("leave with all my accounts", mutual cross-verification) | Run one account at a time, separated by independent random delays. Never in the same instant. |
-| Key pool | Sends nothing, so needs no delay ([D46][dr]). With `encryption.backup_download` at `once`, a pooled decryption never fetches from the decrypting account's backup ([Backups and their download](#backups-and-their-download)). The residual key request is [Q121](open-questions.md#for-the-user). |
+| Key pool | Sends nothing, so needs no delay ([D46][dr]). With `encryption.backup_download` at `once`, a pooled decryption never fetches from the decrypting account's backup ([Backups and their download](#backups-and-their-download)). The residual key request was accepted ([Q121](open-questions.md#for-the-user), 2026-12-02). |
 | Dehydrated-device rotation | A weekly timer per account, with a random per-account offset. |
 | Sign out everywhere, remove account | One account per action. Never fanned out. |
 | Pausing and resuming | Resuming several accounts at once staggers them with random start delays. |
@@ -1605,7 +1606,7 @@ document:
     failed MSC4268 share aborts an invite (answered 2026-12-02: retry,
     or invite without history, at the user's choice).
   - [Q121](open-questions.md#for-the-user): the key request a pooled
-    decryption can still queue.
+    decryption can still queue (answered 2026-12-02: accepted).
 - Settled by a test or prototype:
   - [Q7](open-questions.md#settled-by-a-test-or-prototype): servers
     without simplified sliding sync.

@@ -1017,7 +1017,8 @@ subset is small enough to prove.
   D12's bulk-share delay (`BULK_SHARE_DELAY_MIN_SECS`,
   `BULK_SHARE_DELAY_MAX_SECS`) and the batching window that TM-8 bounded
   are withdrawn with the copy. The one request a pooled decryption can
-  still queue is [Q121](open-questions.md#for-the-user).
+  still queue was accepted on 2026-12-02
+([Q121](open-questions.md#for-the-user)).
 
 ### DNS
 
@@ -1749,11 +1750,13 @@ invite always publishes the link between the two user IDs in room state,
 and the invite dialog says so when the invitee is another local account.
 Cross-verification stays off until the user opts in for the pair. Row 39
 is withdrawn (D46). The local key pool adds no row: it decrypts inside
-the other account's client and sends nothing, apart from the key request
-of [Q121](open-questions.md#for-the-user). The backup downloads of
-`encryption.backup_download` (the whole backup once after recovery and,
-with `once-and-per-message`, one fetch for each undecryptable row of the
-account's own) are part of row 1.
+the other account's client and sends nothing of its own. The one
+own-device key request it can make come earlier, which the decrypting
+account's client sends for that session anyway, is part of row 1
+([Q121](open-questions.md#for-the-user), accepted 2026-12-02). The
+backup downloads of `encryption.backup_download` (the whole backup once
+after recovery and, with `once-and-per-message`, one fetch for each
+undecryptable row of the account's own) are part of row 1.
 
 Recall (row 25) honours the capture-exclusion flag. Microsoft's
 *Manage Recall* page says that with `WDA_EXCLUDEFROMCAPTURE` "the window
