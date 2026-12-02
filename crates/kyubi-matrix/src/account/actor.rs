@@ -31,6 +31,7 @@ use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::room::message::{
     MessageType, OriginalSyncRoomMessageEvent, RoomMessageEventContent,
+    RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::presence::PresenceState;
 use matrix_sdk::ruma::{OwnedRoomId, RoomId};
@@ -42,19 +43,22 @@ use matrix_sdk_ui::room_list_service::filters::{
 use matrix_sdk_ui::spaces::{SpaceFilter, SpaceService};
 use matrix_sdk_ui::sync_service::{State as SyncState, SyncService};
 use matrix_sdk_ui::timeline::{
-    Timeline, TimelineBuilder, TimelineFocus, TimelineReadReceiptTracking,
+    EncryptedMessage, Timeline, TimelineBuilder, TimelineFocus, TimelineItem,
+    TimelineReadReceiptTracking,
 };
 use secrecy::{ExposeSecret as _, SecretString};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
+use super::ReceiveFrom;
 use super::crypto::{
     self, BackupStatus, CryptoError, CryptoOutcome, DeviceStatus, Flow, FlowKey, FlowOutcome,
     IdentityOutcome, Incoming, InviteHistory, InviteKey, Invitee, OtherUser, PendingInvite,
     RecoveryOutcome, RecoveryStatus, VerificationStep,
 };
-use super::rows::{self, Keys, RoomEntry, RoomKey, SpaceTab, TimelineRow};
+use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow};
+use crate::key_pool::{self, Ask, KeyPool, Seat};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
 
@@ -227,8 +231,47 @@ pub enum Command {
         /// Answered when recovered.
         done: oneshot::Sender<CryptoOutcome>,
     },
+    /// Reply to a row with a plain-text message, through the room's
+    /// timeline (`Timeline::send_reply`). A row shown from the key pool is
+    /// refused unless `confirmed`: the core's `needs_confirmation` (KS-24).
+    SendReply {
+        /// The room; its timeline must be open.
+        room: RoomKey,
+        /// The row replied to.
+        row: RowKey,
+        /// The text.
+        body: String,
+        /// Whether the user confirmed acting on a pooled row.
+        confirmed: bool,
+        /// Answered when queued.
+        done: oneshot::Sender<Result<(), SendError>>,
+    },
+    /// Toggle a reaction on a row (`Timeline::toggle_reaction`), asking the
+    /// core as [`Command::SendReply`] does.
+    React {
+        /// The room; its timeline must be open.
+        room: RoomKey,
+        /// The row reacted to.
+        row: RowKey,
+        /// The reaction key, such as an emoji.
+        key: String,
+        /// Whether the user confirmed acting on a pooled row.
+        confirmed: bool,
+        /// Answered when the reaction is queued or removed.
+        done: oneshot::Sender<Result<(), SendError>>,
+    },
     /// Stop syncing and end every task.
     Shutdown,
+}
+
+/// What an actor is started with beside its client.
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    /// The key pool the account takes part in (D46); none for an account
+    /// outside any pool.
+    pub pool: Option<KeyPool>,
+    /// The `encryption.receive_from` the account's client was built with.
+    pub receive_from: ReceiveFrom,
 }
 
 /// A space tab of the navigator (D38).
@@ -300,6 +343,13 @@ pub enum SendError {
     /// The send queue refused the message.
     #[error("the message could not be queued")]
     Queue(#[source] Box<matrix_sdk_ui::timeline::Error>),
+    /// The row was decrypted with another account's keys, and acting on it
+    /// needs the user's confirmation, which the command did not carry.
+    #[error("acting on a row decrypted with another account's keys needs confirmation")]
+    NeedsConfirmation,
+    /// The row is not in the open timeline, or is not an event.
+    #[error("the row is not in the timeline")]
+    NoSuchRow,
     /// The actor has stopped.
     #[error("the account actor has stopped")]
     Gone,
@@ -433,6 +483,22 @@ pub async fn start(
     acct: AcctId,
     client: Client,
     sessions: SessionWriter,
+) -> Result<(ActorHandle, mpsc::UnboundedReceiver<AccountEvent>), StartError> {
+    start_with(acct, client, sessions, Options::default()).await
+}
+
+/// Starts the actor as [`start`] does, with `options`: in a key pool, the
+/// account's seat is taken once the actor runs, and its asker, decryption
+/// server and room-key watcher run beside its other tasks.
+///
+/// # Errors
+///
+/// When the sync service or the room list cannot be built.
+pub async fn start_with(
+    acct: AcctId,
+    client: Client,
+    sessions: SessionWriter,
+    options: Options,
 ) -> Result<(ActorHandle, mpsc::UnboundedReceiver<AccountEvent>), StartError> {
     let (events, events_rx) = mpsc::unbounded_channel();
     let _sent = events.send(AccountEvent::State(AccountState::Starting));
@@ -616,6 +682,17 @@ pub async fn start(
 
     sync.start().await;
     span.in_scope(|| tracing::info!(name: log_events::ACCOUNT_STARTED, presence_offline));
+    // The key pool: the seat is taken once sync runs, so a candidate that
+    // becomes available is asked for the rows that wait.
+    let seat = options
+        .pool
+        .as_ref()
+        .and_then(|pool| pool.attach(acct, options.receive_from));
+    let seat = seat.map(|(seat, seat_tasks)| {
+        let _entered = span.enter();
+        tasks.extend(key_pool::spawn(&seat, seat_tasks, acct, &client, &keys));
+        seat
+    });
     let handle = ActorHandle {
         acct,
         commands,
@@ -639,10 +716,18 @@ pub async fn start(
             flow_rooms: HashMap::new(),
             invites: HashMap::new(),
             next_key: 0,
+            seat,
         })
         .instrument(span),
     );
     Ok((handle, events_rx))
+}
+
+/// An open timeline and the route to its forwarding task.
+struct OpenTimeline {
+    timeline: Arc<Timeline>,
+    /// Asks the forwarding task to send its rows again as a reset.
+    resend: mpsc::UnboundedSender<()>,
 }
 
 struct Actor {
@@ -660,8 +745,10 @@ struct Actor {
     keys: Keys,
     busy: Busy,
     events: mpsc::UnboundedSender<AccountEvent>,
-    timelines: HashMap<RoomKey, Arc<Timeline>>,
+    timelines: HashMap<RoomKey, OpenTimeline>,
     tasks: Vec<JoinHandle<()>>,
+    /// The account's seat in the key pool, if it is in one.
+    seat: Option<Seat>,
     tabs: mpsc::UnboundedSender<Tab>,
     commands: mpsc::UnboundedReceiver<Command>,
 }
@@ -769,15 +856,7 @@ async fn serve(mut actor: Actor) {
             Command::SendText { room, body, done } => {
                 let _busy = actor.busy.raise();
                 let result = actor.send_text(room, body).await;
-                if let Err(e) = &result {
-                    let reason = match e {
-                        SendError::NotOpen => "not_open",
-                        SendError::Queue(_) => "queue",
-                        SendError::Gone => "gone",
-                    };
-                    tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, reason);
-                }
-                let _answered = done.send(result);
+                let _answered = done.send(sent_logged(result));
             }
             Command::BrowseTab { tab } => {
                 let _sent = actor.tabs.send(tab);
@@ -911,8 +990,37 @@ async fn serve(mut actor: Actor) {
                 let result = actor.recover(&key).await;
                 let _answered = done.send(logged("recover", result));
             }
+            Command::SendReply {
+                room,
+                row,
+                body,
+                confirmed,
+                done,
+            } => {
+                let _busy = actor.busy.raise();
+                let result = actor
+                    .act_on_row(room, row, RowAction::Reply(body), confirmed)
+                    .await;
+                let _answered = done.send(sent_logged(result));
+            }
+            Command::React {
+                room,
+                row,
+                key,
+                confirmed,
+                done,
+            } => {
+                let _busy = actor.busy.raise();
+                let result = actor
+                    .act_on_row(room, row, RowAction::React(key), confirmed)
+                    .await;
+                let _answered = done.send(sent_logged(result));
+            }
             Command::Shutdown => break,
         }
+    }
+    if let Some(seat) = &actor.seat {
+        seat.leave();
     }
     actor.sync.stop().await;
     for handler in actor.handlers.drain(..) {
@@ -924,6 +1032,30 @@ async fn serve(mut actor: Actor) {
     let _sent = actor
         .events
         .send(AccountEvent::State(AccountState::Stopped));
+}
+
+/// Logs a failed send by its reason, never its cause, and passes the
+/// result on.
+fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
+    if let Err(e) = &result {
+        let reason = match e {
+            SendError::NotOpen => "not_open",
+            SendError::Queue(_) => "queue",
+            SendError::NeedsConfirmation => "needs_confirmation",
+            SendError::NoSuchRow => "no_such_row",
+            SendError::Gone => "gone",
+        };
+        tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, reason);
+    }
+    result
+}
+
+/// What the user does with a row, as the actor carries it out.
+enum RowAction {
+    /// Reply with this text.
+    Reply(String),
+    /// Toggle this reaction.
+    React(String),
 }
 
 /// Logs a failed command by its name, never its cause, and passes the
@@ -1094,16 +1226,12 @@ impl Actor {
             .map_err(CryptoError::at("recovery"))
     }
 
-    /// Opens a room's live timeline once and streams its rows; a second
-    /// open sends the current rows again as a reset.
+    /// Opens a room's live timeline once and streams its rows from one
+    /// forwarding task; a second open asks that task to send its rows again
+    /// as a reset, so every diff for the room comes from one writer.
     async fn open_timeline(&mut self, room: RoomKey) {
-        if let Some(timeline) = self.timelines.get(&room) {
-            let items = timeline.items().await;
-            let values = items.iter().map(|i| rows::row(&self.keys, i)).collect();
-            let _sent = self.events.send(AccountEvent::Timeline {
-                room,
-                diffs: vec![VectorDiff::Reset { values }],
-            });
+        if let Some(open) = self.timelines.get(&room) {
+            let _asked = open.resend.send(());
             return;
         }
         let Some(room_id) = self.keys.room_id(room) else {
@@ -1127,42 +1255,237 @@ impl Actor {
         };
         let timeline = Arc::new(timeline);
         let (items, stream) = timeline.subscribe().await;
-        let values: eyeball_im::Vector<TimelineRow> =
-            items.iter().map(|i| rows::row(&self.keys, i)).collect();
-        tracing::info!(name: log_events::ACCOUNT_TIMELINE_OPENED, rows = values.len());
-        let _sent = self.events.send(AccountEvent::Timeline {
+        tracing::info!(name: log_events::ACCOUNT_TIMELINE_OPENED, rows = items.len());
+        let (resend, resends) = mpsc::unbounded_channel();
+        let forward = Forward {
             room,
-            diffs: vec![VectorDiff::Reset { values }],
-        });
-        let keys = self.keys.clone();
-        let events = self.events.clone();
+            room_id,
+            keys: self.keys.clone(),
+            events: self.events.clone(),
+            seat: self.seat.clone(),
+        };
         self.tasks.push(tokio::spawn(
-            async move {
-                let mut stream = std::pin::pin!(stream);
-                while let Some(diffs) = stream.next().await {
-                    let diffs = diffs
-                        .into_iter()
-                        .map(|diff| diff.map(|item| rows::row(&keys, &item)))
-                        .collect();
-                    if events.send(AccountEvent::Timeline { room, diffs }).is_err() {
-                        break;
-                    }
-                }
-            }
-            .in_current_span(),
+            forward.run(items, stream, resends).in_current_span(),
         ));
         // Fill the first screen from the event cache or the server.
         let _filled = timeline.paginate_backwards(30).await;
-        self.timelines.insert(room, timeline);
+        self.timelines
+            .insert(room, OpenTimeline { timeline, resend });
     }
 
     async fn send_text(&self, room: RoomKey, body: String) -> Result<(), SendError> {
-        let timeline = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-        timeline
+        let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
+        open.timeline
             .send(RoomMessageEventContent::text_plain(body).into())
             .await
             .map(|_handle| ())
             .map_err(|e| SendError::Queue(Box::new(e)))
+    }
+
+    /// Replies to or reacts to a row. Whether that needs the user's
+    /// confirmation is the core's `needs_confirmation`, with `Pooled`
+    /// exactly when the row is shown from the key pool (KS-24); an
+    /// unconfirmed action that needs it is refused.
+    async fn act_on_row(
+        &self,
+        room: RoomKey,
+        row: RowKey,
+        action: RowAction,
+        confirmed: bool,
+    ) -> Result<(), SendError> {
+        let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
+        let item = open
+            .timeline
+            .items()
+            .await
+            .iter()
+            .find(|i| self.keys.row(room, &i.unique_id().0) == row)
+            .and_then(|i| i.as_event().cloned())
+            .ok_or(SendError::NoSuchRow)?;
+        let provenance = match (&self.seat, item.event_id()) {
+            (Some(seat), Some(event)) if item.content().is_unable_to_decrypt() => {
+                seat.provenance(event)
+            }
+            _ => kyubi_core::key_pool::Provenance::Own,
+        };
+        let core_action = match &action {
+            RowAction::Reply(_) => kyubi_core::key_pool::RowAction::Reply,
+            RowAction::React(_) => kyubi_core::key_pool::RowAction::React,
+        };
+        if kyubi_core::key_pool::needs_confirmation(core_action, provenance) && !confirmed {
+            return Err(SendError::NeedsConfirmation);
+        }
+        match action {
+            RowAction::Reply(body) => {
+                let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
+                open.timeline
+                    .send_reply(
+                        RoomMessageEventContentWithoutRelation::text_plain(body),
+                        event,
+                    )
+                    .await
+                    .map(|_handle| ())
+                    .map_err(|e| SendError::Queue(Box::new(e)))
+            }
+            RowAction::React(key) => open
+                .timeline
+                .toggle_reaction(&item.identifier(), &key)
+                .await
+                .map(|_added| ())
+                .map_err(|e| SendError::Queue(Box::new(e))),
+        }
+    }
+}
+
+/// The one writer of an open timeline's rows: it converts the SDK's diffs,
+/// keeps a mirror of the items and of the rows it sent, reports the rows the
+/// account could not decrypt to the key pool's asker, and sends a row again
+/// as a `Set` when the pool changes how it stands.
+struct Forward {
+    room: RoomKey,
+    room_id: OwnedRoomId,
+    keys: Keys,
+    events: mpsc::UnboundedSender<AccountEvent>,
+    seat: Option<Seat>,
+}
+
+impl Forward {
+    fn convert(&self, item: &Arc<TimelineItem>) -> TimelineRow {
+        let mark = self.seat.as_ref().and_then(|seat| {
+            let event = item.as_event()?;
+            if !event.content().is_unable_to_decrypt() {
+                return None;
+            }
+            seat.mark(event.event_id()?)
+        });
+        rows::row(&self.keys, self.room, item, mark)
+    }
+
+    /// Hands an undecryptable Megolm event to the pool's asker.
+    fn report(&self, item: &Arc<TimelineItem>) {
+        let Some(seat) = &self.seat else { return };
+        let Some(event) = item.as_event() else { return };
+        let Some(EncryptedMessage::MegolmV1AesSha2 { session_id, .. }) =
+            event.content().as_unable_to_decrypt()
+        else {
+            return;
+        };
+        let Some(event_id) = event.event_id() else {
+            return;
+        };
+        let _sent = seat.asks().send(Ask::Seen {
+            room: self.room_id.clone(),
+            event: event_id.to_owned(),
+            session: session_id.clone(),
+            sender: event.sender().to_owned(),
+        });
+    }
+
+    fn send(&self, diffs: Vec<VectorDiff<TimelineRow>>) -> bool {
+        diffs.is_empty()
+            || self
+                .events
+                .send(AccountEvent::Timeline {
+                    room: self.room,
+                    diffs,
+                })
+                .is_ok()
+    }
+
+    async fn run(
+        self,
+        items: eyeball_im::Vector<Arc<TimelineItem>>,
+        stream: impl futures_util::Stream<Item = Vec<VectorDiff<Arc<TimelineItem>>>>,
+        mut resends: mpsc::UnboundedReceiver<()>,
+    ) {
+        let mut mirror = items;
+        let mut shown: eyeball_im::Vector<TimelineRow> =
+            mirror.iter().map(|i| self.convert(i)).collect();
+        for item in &mirror {
+            self.report(item);
+        }
+        if !self.send(vec![VectorDiff::Reset {
+            values: shown.clone(),
+        }]) {
+            return;
+        }
+        let mut changes = self.seat.as_ref().map(Seat::changes);
+        let mut stream = std::pin::pin!(stream);
+        loop {
+            tokio::select! {
+                diffs = stream.next() => {
+                    let Some(diffs) = diffs else { break };
+                    let mut out = Vec::with_capacity(diffs.len());
+                    for diff in diffs {
+                        for item in diff_values(&diff) {
+                            self.report(item);
+                        }
+                        let rows = diff.clone().map(|item| self.convert(&item));
+                        diff.apply(&mut mirror);
+                        rows.clone().apply(&mut shown);
+                        out.push(rows);
+                    }
+                    if !self.send(out) {
+                        break;
+                    }
+                }
+                change = next_change(&mut changes) => {
+                    match change {
+                        Ok(room) if room != self.room_id => continue,
+                        // A lagged signal lost changes: every row is checked.
+                        Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(broadcast::error::RecvError::Closed) => {
+                            changes = None;
+                            continue;
+                        }
+                    }
+                    let mut out = Vec::new();
+                    for (index, item) in mirror.iter().enumerate() {
+                        let row = self.convert(item);
+                        if shown.get(index) != Some(&row) {
+                            shown.set(index, row.clone());
+                            out.push(VectorDiff::Set { index, value: row });
+                        }
+                    }
+                    if !self.send(out) {
+                        break;
+                    }
+                }
+                resend = resends.recv() => {
+                    if resend.is_none()
+                        || !self.send(vec![VectorDiff::Reset { values: shown.clone() }])
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The items a diff brings in.
+fn diff_values(diff: &VectorDiff<Arc<TimelineItem>>) -> Vec<&Arc<TimelineItem>> {
+    match diff {
+        VectorDiff::Append { values } | VectorDiff::Reset { values } => values.iter().collect(),
+        VectorDiff::PushFront { value }
+        | VectorDiff::PushBack { value }
+        | VectorDiff::Insert { value, .. }
+        | VectorDiff::Set { value, .. } => vec![value],
+        VectorDiff::Clear
+        | VectorDiff::PopFront
+        | VectorDiff::PopBack
+        | VectorDiff::Remove { .. }
+        | VectorDiff::Truncate { .. } => Vec::new(),
+    }
+}
+
+/// The next change signal from the key pool; outside a pool, never.
+async fn next_change(
+    changes: &mut Option<broadcast::Receiver<OwnedRoomId>>,
+) -> Result<OwnedRoomId, broadcast::error::RecvError> {
+    match changes {
+        Some(rx) => rx.recv().await,
+        None => std::future::pending().await,
     }
 }
 

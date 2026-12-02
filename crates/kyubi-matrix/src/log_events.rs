@@ -52,6 +52,22 @@ pub const ACCOUNT_INVITE_SENT: &str = "account.invite_sent";
 /// A command the user gave failed; `command` names it.
 pub const ACCOUNT_COMMAND_FAILED: &str = "account.command_failed";
 
+/// `key_pool.enabled` changed for a profile.
+pub const KEY_POOL_ENABLED: &str = "key_pool.enabled";
+/// An open timeline showed a row the account could not decrypt;
+/// `eligible` is the core's `pool_eligible` answer.
+pub const KEY_POOL_ROW_SEEN: &str = "key_pool.row_seen";
+/// A candidate answered a pooled decryption; `answer` names the outcome.
+pub const KEY_POOL_ANSWERED: &str = "key_pool.answered";
+/// A candidate decrypted a row; `shown` is the core's `show_pooled`.
+pub const KEY_POOL_SETTLED: &str = "key_pool.settled";
+/// No candidate's decryption is shown for a row; `asked` counts the
+/// candidates asked.
+pub const KEY_POOL_UNANSWERED: &str = "key_pool.unanswered";
+/// The account received room keys; `keys` counts them and `retried` the
+/// waiting rows the core asks it for again.
+pub const KEY_POOL_KEYS_RECEIVED: &str = "key_pool.keys_received";
+
 /// Every event `kyubi-matrix` emits.
 pub const EVENTS: &[EventDecl] = &[
     EventDecl {
@@ -118,5 +134,35 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_COMMAND_FAILED,
         level: "warn",
         fields: &[("command", "string")],
+    },
+    EventDecl {
+        name: KEY_POOL_ENABLED,
+        level: "info",
+        fields: &[("enabled", "boolean")],
+    },
+    EventDecl {
+        name: KEY_POOL_ROW_SEEN,
+        level: "info",
+        fields: &[("eligible", "boolean")],
+    },
+    EventDecl {
+        name: KEY_POOL_ANSWERED,
+        level: "info",
+        fields: &[("answer", "string")],
+    },
+    EventDecl {
+        name: KEY_POOL_SETTLED,
+        level: "info",
+        fields: &[("shown", "boolean")],
+    },
+    EventDecl {
+        name: KEY_POOL_UNANSWERED,
+        level: "info",
+        fields: &[("asked", "number")],
+    },
+    EventDecl {
+        name: KEY_POOL_KEYS_RECEIVED,
+        level: "info",
+        fields: &[("keys", "number"), ("retried", "number")],
     },
 ];

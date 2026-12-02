@@ -570,7 +570,10 @@ fn main() -> ExitCode {
     let manager = Arc::new(
         account_manager(accounts, &dirs, handle.clone(), &redactor)
             .with_ipv4_only(ipv4_only)
-            .with_backup_download(backup_download),
+            .with_backup_download(backup_download)
+            // The window tells the pool `key_pool.enabled` for each profile
+            // (kyubi-ui, when an account starts and after a settings write).
+            .with_key_pool(kyubi_matrix::key_pool::KeyPool::new()),
     );
     let failed = std::rc::Rc::new(std::cell::Cell::new(false));
     let failed_in_app = std::rc::Rc::clone(&failed);

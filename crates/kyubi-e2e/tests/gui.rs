@@ -395,13 +395,209 @@ fn edit_settings(ctl: &Ctl) {
     });
 }
 
+/// The timeline model of `account` showing the room named `room`.
+fn timeline_in<'a>(snapshot: &'a Value, account: &str, room: &str) -> Option<&'a Value> {
+    panels(snapshot)
+        .into_iter()
+        .filter_map(|p| p.get("model"))
+        .find(|m| m["kind"] == "timeline" && m["account"] == account && m["room_name"] == room)
+}
+
+/// The settings editor model of `account`.
+fn editor_of<'a>(snapshot: &'a Value, account: &str) -> Option<&'a Value> {
+    panels(snapshot)
+        .into_iter()
+        .filter_map(|p| p.get("model"))
+        .find(|m| m["kind"] == "settings" && m["account"] == account)
+}
+
+/// Browses `n` on the navigator's rail, waits until its pinned tab lists
+/// `name`, moves the selection onto it and opens it with `open`.
+#[expect(
+    clippy::panic,
+    reason = "a test helper: a room that cannot be selected fails the test"
+)]
+fn open_room(ctl: &Ctl, n: usize, name: &str, open: &str) {
+    let account = format!("acct:{n}");
+    ctl.act("workspace::OpenNavigator", None);
+    ctl.act("navigator::BrowseAccount", Some(json!({ "account": n })));
+    ctl.until(
+        &format!("{name} in the pinned tab"),
+        Duration::from_secs(60),
+        |s| {
+            entry_names(s, &account)?
+                .iter()
+                .any(|e| e == name)
+                .then_some(())
+        },
+    );
+    for _ in 0..20 {
+        let snapshot = ctl.snapshot();
+        let selected = model(&snapshot, "navigator")
+            .and_then(|nav| nav["entries"].as_array())
+            .and_then(|entries| entries.iter().find(|e| e["selected"] == true))
+            .and_then(|e| e["name"].as_str())
+            .map(str::to_owned);
+        if selected.as_deref() == Some(name) {
+            ctl.act(open, None);
+            return;
+        }
+        ctl.act("navigator::SelectNext", None);
+    }
+    panic!("{name} could not be selected in the navigator");
+}
+
+/// Types `text` into the focused timeline's composer, as `send_from` does,
+/// for the panel of `account` showing `room`.
+fn send_in(ctl: &Ctl, account: &str, room: &str, text: &str) {
+    ctl.act("timeline::FocusComposer", None);
+    ctl.run(&["type", text]);
+    let chars = text.chars().count() as u64;
+    ctl.until("the draft", Duration::from_secs(10), |s| {
+        (timeline_in(s, account, room)?["draft_chars"].as_u64()? == chars).then_some(())
+    });
+    ctl.act("composer::Send", None);
+}
+
+/// The local key pool in the window (D46). `kyubi-a` sends in the
+/// encrypted room `vault` before `kyubi-b` is invited, so B's device never
+/// gets the key. B's panel shows the message decrypted with A's keys, with
+/// the shared-key badge naming Account 1. Replying as B asks first, and
+/// cancelling sends nothing; continuing sends the reply. With
+/// `key_pool.enabled` off in the profile the row is undecryptable.
+fn key_pool(ctl: &Ctl, fixture: &Fixture) {
+    ctl.run(&["peer", "peer-a", "invite", "vault", "kyubi-a"]);
+    ctl.run(&["peer", "kyubi-a", "join", "vault"]);
+    open_room(ctl, 1, "vault", "navigator::Open");
+    let secret = format!("pooled from kyubi-a {}", fixture.run_id);
+    send_in(ctl, "acct:1", "vault", &secret);
+    ctl.until("A's message sent", Duration::from_secs(60), |s| {
+        let a = timeline_in(s, "acct:1", "vault")?;
+        matches!(row(a, &secret)?["state"].as_str(), Some("sent" | "remote")).then_some(())
+    });
+
+    // B is invited only now: A's session was never shared with B.
+    ctl.run(&["peer", "peer-a", "invite", "vault", "kyubi-b"]);
+    ctl.run(&["peer", "kyubi-b", "join", "vault"]);
+    open_room(ctl, 2, "vault", "navigator::OpenRight");
+    let pooled = ctl.until("B's row from the pool", Duration::from_secs(90), |s| {
+        let b = timeline_in(s, "acct:2", "vault")?;
+        let r = row(b, &secret)?;
+        (r["pool"]["state"] == "shown").then(|| r.clone())
+    });
+    // The badge names the decrypting account by its label and rail place,
+    // never by a Matrix identifier.
+    assert_eq!(pooled["pool"]["by"], "acct:1");
+    assert_eq!(pooled["pool"]["by_label"], "Account 1");
+    assert_eq!(
+        pooled["pool"]["text"],
+        "Decrypted with keys from your account Account 1"
+    );
+    assert_eq!(pooled["undecryptable"], false);
+    let reference = pooled["ref"].as_str().expect("the row's ref").to_owned();
+
+    // Select the pooled row in B's panel, which has focus.
+    let mut found = false;
+    for _ in 0..30 {
+        let snapshot = ctl.snapshot();
+        if timeline_in(&snapshot, "acct:2", "vault").is_some_and(|b| b["selected"] == reference) {
+            found = true;
+            break;
+        }
+        ctl.act("timeline::SelectPrevRow", None);
+    }
+    assert!(found, "the pooled row could not be selected");
+
+    // Replying asks first, naming both accounts; cancelling sets nothing.
+    ctl.act("timeline::Reply", None);
+    let b = ctl.until("the confirmation", Duration::from_secs(10), |s| {
+        let b = timeline_in(s, "acct:2", "vault")?;
+        b["confirm"].is_object().then(|| b.clone())
+    });
+    assert_eq!(b["confirm"]["action"], "reply");
+    assert_eq!(b["confirm"]["by"], "acct:1");
+    assert_eq!(b["confirm"]["row"], reference.as_str());
+    let text = b["confirm"]["text"].as_str().expect("the dialog's text");
+    assert!(
+        text.contains("Account 1") && text.contains("Account 2"),
+        "the dialog names both accounts: {text}"
+    );
+    assert!(b["reply_to"].is_null(), "nothing is set before the answer");
+    ctl.act("pooled_row::Cancel", None);
+    ctl.until("the confirmation gone", Duration::from_secs(10), |s| {
+        let b = timeline_in(s, "acct:2", "vault")?;
+        (b["confirm"].is_null() && b["reply_to"].is_null()).then_some(())
+    });
+    // Continuing makes the next message the reply, sent as B.
+    ctl.act("timeline::Reply", None);
+    ctl.until("the confirmation again", Duration::from_secs(10), |s| {
+        timeline_in(s, "acct:2", "vault")?["confirm"]
+            .is_object()
+            .then_some(())
+    });
+    ctl.act("pooled_row::Continue", None);
+    ctl.until("the reply target", Duration::from_secs(10), |s| {
+        let b = timeline_in(s, "acct:2", "vault")?;
+        (b["confirm"].is_null() && b["reply_to"] == reference.as_str()).then_some(())
+    });
+    let reply = format!("reply from kyubi-b {}", fixture.run_id);
+    send_in(ctl, "acct:2", "vault", &reply);
+    ctl.until("B's reply sent", Duration::from_secs(60), |s| {
+        let b = timeline_in(s, "acct:2", "vault")?;
+        (matches!(row(b, &reply)?["state"].as_str(), Some("sent" | "remote"))
+            && b["reply_to"].is_null())
+        .then_some(())
+    });
+
+    // `key_pool.enabled` off in the profile: B's row reverts at once.
+    ctl.act("workspace::OpenSettings", None);
+    ctl.until("B's settings editor", Duration::from_secs(10), |s| {
+        editor_of(s, "acct:2").map(|_| ())
+    });
+    ctl.act(
+        "settings_editor::SetTarget",
+        Some(json!({ "scope": "profile" })),
+    );
+    ctl.act(
+        "settings_editor::Select",
+        Some(json!({ "key": "key_pool.enabled" })),
+    );
+    ctl.act("settings_editor::Edit", None);
+    ctl.run(&["type", "false"]);
+    ctl.until("the typed value", Duration::from_secs(10), |s| {
+        let editor = editor_of(s, "acct:2")?;
+        (editor["editing"] == true && editor["draft_chars"] == 5).then_some(())
+    });
+    ctl.act("settings_editor::Apply", None);
+    let editor = ctl.until("the write", Duration::from_secs(10), |s| {
+        let editor = editor_of(s, "acct:2")?;
+        (editor["editing"] == false && editor["message"].is_string()).then(|| editor.clone())
+    });
+    assert_eq!(editor["error"], false, "{editor}");
+    let reverted = ctl.until("B's row undecryptable", Duration::from_secs(30), |s| {
+        let b = timeline_in(s, "acct:2", "vault")?;
+        let rows = b["rows"].as_array()?;
+        rows.iter()
+            .find(|r| r["ref"] == reference.as_str())
+            .cloned()
+            .filter(|r| r["undecryptable"] == true && r["pool"].is_null())
+    });
+    assert!(
+        reverted["text"].is_null(),
+        "no plaintext is left in the row"
+    );
+}
+
 /// Two fixture accounts live in one window: each opens the shared room in
 /// its own timeline panel, side by side, and sends from its own composer.
 /// A scripted peer reads both messages with the right sender for each and
 /// replies, and each panel shows the reply in its own account's timeline.
+/// The settings editor then edits through `Settings::write`, and the local
+/// key pool shows, in the second account's panel, a message only the first
+/// account's keys decrypt ([`key_pool`]).
 #[test]
 #[ignore = "needs the T1b homeserver and the automation build; run it through `just e2e`"]
-fn two_accounts_send_and_read_in_their_own_panels() {
+fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     let fixture = fixture();
     let mut ctl = Ctl::new(&fixture);
     let launched = ctl.run(&["launch", "--window", "minimized", "--timeout", "120"]);
@@ -536,6 +732,7 @@ fn two_accounts_send_and_read_in_their_own_panels() {
     assert_eq!(row(b, &reply).expect("reply in b")["own"], false);
 
     edit_settings(&ctl);
+    key_pool(&ctl, &fixture);
 
     if let Some(dir) = std::env::var_os("KYUBI_E2E_ARTIFACTS") {
         let file = Path::new(&dir).join(format!("gui-{}.png", fixture.run_id));

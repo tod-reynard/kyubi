@@ -91,7 +91,7 @@ fn account_files_have_room_and_space_tables() {
         "rooms": { "!r:example.org": {
             "settings_parent": "!s:example.org",
             "composer.send_key": "ctrl-enter",
-            "key_share.share_with": ["acct-1"],
+            "grants.share_with": ["acct-1"],
             "[thread]": { "timeline.show_membership_events": false }
         } },
         "spaces": { "!s:example.org": { "timeline": { "show_membership_events": false } } }
@@ -114,13 +114,10 @@ fn account_files_have_room_and_space_tables() {
 #[test]
 fn empty_only_renders_as_max_items_zero() {
     let s = schema(SchemaFile::Account);
-    assert!(valid(&s, &json!({ "key_share.share_with": [] })));
-    assert!(!valid(&s, &json!({ "key_share.share_with": ["acct-1"] })));
+    assert!(valid(&s, &json!({ "grants.share_with": [] })));
+    assert!(!valid(&s, &json!({ "grants.share_with": ["acct-1"] })));
     let policy = schema(SchemaFile::Policy);
-    assert!(!valid(
-        &policy,
-        &json!({ "key_share.share_with": ["acct-1"] })
-    ));
+    assert!(!valid(&policy, &json!({ "grants.share_with": ["acct-1"] })));
     assert!(
         !valid(&policy, &json!({ "[dm]": {} })),
         "policy files hold plain values"

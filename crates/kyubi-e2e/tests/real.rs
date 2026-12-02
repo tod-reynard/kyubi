@@ -179,6 +179,7 @@ impl Kyubi {
             tor: None,
             ipv4_only: false,
             backup_download: kyubi_matrix::account::BackupDownload::Once,
+            receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
         };
         let (client, session) = login_password(&spec, &user.localpart, &user.password)
             .await

@@ -1304,9 +1304,13 @@ fixture as above, with three differences from the plan:
   written in the seeder rather than in `e2e/scenarios/default.toml`. It
   has the users `peer-a`, `peer-b`, `kyubi-a` and `kyubi-b` (since M3,
   2026-12-01, so two kyubi accounts share a room) and one unencrypted
-  room, `general`, that all four have joined. The users are registered
-  in that order, because tuwunel makes the first user a server admin and
-  kyubi's accounts should be ordinary users.
+  room, `general`, that all four have joined, with the space `team` and
+  its room `planning`. Since M5 (2026-12-02) it also has the encrypted
+  room `vault`, with `shared` history and only `peer-a` in it, so the
+  key pool's GUI scenario can invite each kyubi user at its own moment.
+  The users are registered in that order, because tuwunel makes the
+  first user a server admin and kyubi's accounts should be ordinary
+  users.
 - **No fixture user has a device.** Every seeding session logs out
   afterwards.
 - **The fixture carries the registration token,** so tests can register
@@ -1400,21 +1404,33 @@ stack alone, for live automation sessions.
   real window through `kyubi-ctl` alone, passing `--fixture-file` for
   the run's fixture and an instance named `gui-<run-id>`, so every run
   has a fresh root, which it shuts down and removes afterwards.
-  `two_accounts_send_and_read_in_their_own_panels` logs `kyubi-a` and
-  `kyubi-b` in, each by its own `fixture login`; checks the navigator's
-  rail, its pinned tab (`general` only) and the `team` space tab
-  (`planning` only); opens `general` through each account, the second
-  panel beside the first; types and sends from each panel's composer;
-  has `peer-a` read both messages with the right sender for each and
-  reply; and checks that each panel shows the reply in its own account's
-  timeline, that each panel's own message is `own` there and not in the
-  other, and that the snapshot names each panel's account. It ends with
-  a screenshot in `target/e2e/artifacts/`. Without the runtime the tier
-  is `SKIPPED reason=no-homeserver-runtime`, and on Linux without a
-  display `SKIPPED reason=no-display`. The real tier excludes the GUI
-  tier's tests (`not test(/^gui::/)`, the `gui` module of the crate's
-  one test binary), so it never runs the GUI test and still runs the
-  ignored T1a tests of every other module.
+  `two_accounts_send_read_and_pool_keys_in_their_own_panels` (named
+  `two_accounts_send_and_read_in_their_own_panels` until M5) logs
+  `kyubi-a` and `kyubi-b` in, each by its own `fixture login`; checks
+  the navigator's rail, its pinned tab (`general` only) and the `team`
+  space tab (`planning` only); opens `general` through each account, the
+  second panel beside the first; types and sends from each panel's
+  composer; has `peer-a` read both messages with the right sender for
+  each and reply; and checks that each panel shows the reply in its own
+  account's timeline, that each panel's own message is `own` there and
+  not in the other, and that the snapshot names each panel's account. It
+  then edits settings through the editor, and runs the key pool's
+  scenario (M5, 2026-12-02): `peer-a` invites `kyubi-a` to `vault`,
+  which joins through `kyubi-ctl peer kyubi-a join`; `kyubi-a` sends
+  there from its panel; only then is `kyubi-b` invited and joined.
+  `kyubi-b`'s panel must show the message with `pool.state` `shown`,
+  `by` `acct:1` and the badge "Decrypted with keys from your account
+  Account 1"; selecting the row and `timeline::Reply` must open the
+  confirmation naming both accounts, `pooled_row::Cancel` must set
+  nothing, and `pooled_row::Continue` must make the next message the
+  reply; with `key_pool.enabled` set to `false` in the profile file
+  through the settings editor, the row must turn `undecryptable` with no
+  text. It ends with a screenshot in `target/e2e/artifacts/`. Without
+  the runtime the tier is `SKIPPED reason=no-homeserver-runtime`, and on
+  Linux without a display `SKIPPED reason=no-display`. The real tier
+  excludes the GUI tier's tests (`not test(/^gui::/)`, the `gui` module
+  of the crate's one test binary), so it never runs the GUI test and
+  still runs the ignored T1a tests of every other module.
 
 On 2026-11-30 the run on Windows passed: `RAN tier=mock tests=3` and
 `RAN tier=real tests=3`.
@@ -2364,7 +2380,11 @@ session:
   account through the account-manager actions, so login itself is
   exercised; `kyubi-ctl fixture remove <account>` removes one;
 - `kyubi-ctl peer <peer> send`, `react`, `invite`, `join` and `verify`
-  act as a scripted peer, by automation alias;
+  act as a scripted peer, by automation alias; built so far, with the
+  fixture role and room name as arguments: `send` and `wait`, and since
+  M5 (2026-12-02) `invite <room> <other role>`, which shares no history,
+  and `join <room>`, after which the peer's device logs out; each call
+  logs in a new device rather than keeping a peer store;
 - `kyubi-ctl fixture reset` stops this instance's kyubi, deletes its
   isolated data root (never another instance's) and starts it again. The
   peer stores live in that root too, so after a reset the peers log in

@@ -9,8 +9,9 @@
 //! supervisor needs: one bounded delay ([`delay_in`], properties TM-1, TM-4,
 //! TM-5 and TM-9) and the delay before an account's connect gate opens once
 //! the helper is ready ([`gate_open_delay`], TM-10). The schedules over
-//! several accounts, the timer phases and the batching windows (TM-2, TM-3
-//! and TM-6 to TM-8) are not here yet.
+//! several accounts and the timer phases (TM-2, TM-3, TM-6 and TM-7) are not
+//! here yet. TM-8, which bounded the batching window of D12's key shares, is
+//! withdrawn: the key pool that replaced them (D46) sends nothing.
 //!
 //! The core draws nothing and reads no clock. The shell draws a seed from the
 //! operating system's random source, a fresh one for every delay, passes it

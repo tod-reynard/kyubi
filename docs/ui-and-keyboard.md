@@ -1631,6 +1631,24 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g s` | view the event source (JSON) | yes |
 | `.`, `shift-f10`, `menu` | the action menu for this event | yes for `.` |
 
+*Built (2026-12-02):* `j`/`down` and `k`/`up` (`timeline::SelectNextRow`
+and `timeline::SelectPrevRow`, over the rows the panel draws: messages
+and undecryptable events), `r` (`timeline::Reply`), `>`
+(`timeline::Quote`) and `+` (`timeline::React`, which takes the reaction
+key as its argument; `+` reacts with a thumbs-up until the reaction
+picker exists), bound in `Timeline && !Input` until the `TimelineEvent`
+context exists. On a row the key pool decrypted, each asks first
+([accounts-and-crypto.md](accounts-and-crypto.md#acting-on-a-pooled-message)):
+the panel's context adds `confirming`, and `enter`
+(`pooled_row::Continue`), `o` (`pooled_row::OpenInDecrypter`) and
+`escape` (`pooled_row::Cancel`) answer, in
+`Timeline && confirming && !Input`. The confirmation is the panel's
+`AlertDialog` (`kyubi.panel.timeline.<p>.confirm`), the shared-key badge
+a `Status` under its row (`kyubi.panel.timeline.<p>.row.<k>.badge`), and
+the reply target a `Status` above the composer
+(`kyubi.panel.timeline.<p>.reply`); `escape` in the composer cancels a
+pending reply before it leaves.
+
 #### Composer
 
 Context `Composer`, around the composer's multi-line text field,

@@ -25,17 +25,19 @@ use kyubi_core::layout::{
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::PasswordLogin;
-use kyubi_matrix::account::rows::{RoomKey, RowContent, SendState};
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState};
 
-use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, composer, navigator};
+use crate::accounts::{
+    self, AccountModel, AccountsGlobal, Marker, composer, navigator, pooled_row,
+};
 use crate::actions::{self, RegionArg};
 use crate::capture::{self, Capture};
 use crate::palette::Palette;
 use crate::settings::SettingsGlobal;
 use crate::settings_editor::{self, EditorState, Subject};
 use crate::snapshot::{
-    AccountSnap, EntrySnap, ModelSnap, NodeSnap, PanelSnap, RailSnap, RegionSnap, RowSnap,
-    SettingRowSnap, TabSnap, WorkspaceSnap,
+    AccountSnap, ConfirmSnap, EntrySnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap,
+    RegionSnap, RowSnap, SettingRowSnap, TabSnap, WorkspaceSnap,
 };
 use crate::theme::Tokens;
 use crate::views::ViewKind;
@@ -43,6 +45,10 @@ use crate::which_key::WhichKey;
 
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
+mod row_actions;
+
+use row_actions::{Act, TimelineUi};
+
 const RESIZE_STEP: u32 = 500;
 
 /// The first context key interned for a timeline or an account's settings
@@ -126,6 +132,9 @@ pub struct Workspace {
     nav: NavState,
     /// Each timeline panel's composer, by `PanelId`.
     composers: HashMap<u64, Entity<TextareaState>>,
+    /// Each timeline panel's selection, reply target and pending
+    /// confirmation, by `PanelId`.
+    timeline_ui: HashMap<u64, TimelineUi>,
     /// Logins in flight, for the idle signal.
     pending_logins: usize,
     /// Bumped by every change to account data, for the idle signal.
@@ -170,6 +179,7 @@ impl Workspace {
                 selection: 0,
             },
             composers: HashMap::new(),
+            timeline_ui: HashMap::new(),
             pending_logins: 0,
             data_revision: 0,
             _subscriptions: vec![appearance],
@@ -448,6 +458,32 @@ impl Workspace {
         if failed {
             self.status = Some("An account marker could not be read from the settings".into());
         }
+        // `key_pool.enabled`, as resolved for each profile with an account
+        // here, goes to the key pool (D46); turning it off drops the pooled
+        // results at once.
+        let pool = cx
+            .try_global::<AccountsGlobal>()
+            .map(|g| g.0.key_pool().clone());
+        if let (Some(pool), Some(settings)) = (pool, cx.try_global::<SettingsGlobal>()) {
+            let mut profiles: Vec<&str> =
+                self.accounts.iter().map(|a| a.profile.as_str()).collect();
+            profiles.sort_unstable();
+            profiles.dedup();
+            for profile in profiles {
+                let read = settings
+                    .0
+                    .stack(&kyubi_settings::store::Context::Window { profile })
+                    .and_then(|stack| stack.group::<kyubi_settings::groups::KeyPool>());
+                if let Ok(group) = read {
+                    pool.set_enabled(profile, group.enabled);
+                } else {
+                    // Off is the safe end when the value cannot be read.
+                    pool.set_enabled(profile, false);
+                    self.status =
+                        Some("key_pool.enabled could not be read from the settings".into());
+                }
+            }
+        }
         self.data_revision += 1;
         cx.notify();
     }
@@ -554,11 +590,23 @@ impl Workspace {
             return;
         };
         let (done, sent) = kyubi_matrix::account::actor::send_reply();
-        if model
-            .handle
-            .command(Command::SendText { room, body, done })
-            .is_err()
+        // A reply target set by `timeline::Reply` makes this message its
+        // reply, carrying the confirmation the user gave for a pooled row.
+        let command = match self
+            .timeline_ui
+            .get_mut(&panel.raw())
+            .and_then(|u| u.reply_to.take())
         {
+            Some((row, confirmed)) => Command::SendReply {
+                room,
+                row,
+                body,
+                confirmed,
+                done,
+            },
+            None => Command::SendText { room, body, done },
+        };
+        if model.handle.command(command).is_err() {
             self.status = Some("Refused: the account has stopped".into());
             cx.notify();
             return;
@@ -627,6 +675,7 @@ impl Workspace {
         let panels = self.layout.panels();
         let live: Vec<u64> = panels.iter().map(PanelId::raw).collect();
         self.composers.retain(|raw, _| live.contains(raw));
+        self.timeline_ui.retain(|raw, _| live.contains(raw));
         self.editors.retain(|raw, _| live.contains(raw));
         for panel in panels {
             match self.panel_kind(panel) {
@@ -977,11 +1026,35 @@ impl Workspace {
                             },
                             text: match &r.content {
                                 RowContent::Message { body } => Some(body.clone()),
-                                RowContent::Other | RowContent::Virtual => None,
+                                RowContent::Undecryptable
+                                | RowContent::Other
+                                | RowContent::Virtual => None,
                             },
+                            undecryptable: r.content == RowContent::Undecryptable,
+                            pool: r.pool.map(|pool| match pool {
+                                RowPool::Shown { by, .. } => {
+                                    let (place, label) = self.decrypter(by);
+                                    PoolSnap {
+                                        state: "shown",
+                                        by: place,
+                                        text: row_actions::badge_text(&label),
+                                        by_label: label,
+                                    }
+                                }
+                                RowPool::Hidden { by } => {
+                                    let (place, label) = self.decrypter(by);
+                                    PoolSnap {
+                                        state: "hidden",
+                                        by: place,
+                                        text: row_actions::hidden_text(&label),
+                                        by_label: label,
+                                    }
+                                }
+                            }),
                         })
                         .collect()
                 });
+                let ui = self.timeline_ui.get(&panel.raw());
                 let draft = self
                     .composers
                     .get(&panel.raw())
@@ -993,6 +1066,17 @@ impl Workspace {
                     room_name: model.room_name(room),
                     rows,
                     draft_chars: draft,
+                    selected: ui.and_then(|u| u.selected).map(|k| k.0),
+                    reply_to: ui.and_then(|u| u.reply_to).map(|(k, _)| k.0),
+                    confirm: ui.and_then(|u| u.confirm.as_ref()).map(|c| {
+                        let (by, by_label) = self.decrypter(c.by);
+                        ConfirmSnap {
+                            action: c.act.name(),
+                            row: c.row.0,
+                            by,
+                            text: row_actions::confirm_text(&c.act, &model.label, &by_label),
+                        }
+                    }),
                 })
             }
             PanelKind::Settings(account) => {
@@ -1226,6 +1310,14 @@ impl Workspace {
             let view = self.panel_view_name(panel);
             let key_context = match kind {
                 PanelKind::View(kind) => kind.key_context(),
+                PanelKind::Timeline(..)
+                    if self
+                        .timeline_ui
+                        .get(&panel.raw())
+                        .is_some_and(|u| u.confirm.is_some()) =>
+                {
+                    "Timeline confirming"
+                }
                 PanelKind::Timeline(..) => "Timeline",
                 PanelKind::Settings(_) => ViewKind::Settings.key_context(),
             };
@@ -1250,7 +1342,16 @@ impl Workspace {
                 .on_action(cx.listener(move |this, _: &composer::Send, w, cx| {
                     this.send_from(panel, w, cx);
                 }))
-                .on_action(cx.listener(|this, _: &composer::Leave, w, cx| {
+                .on_action(cx.listener(move |this, _: &composer::Leave, w, cx| {
+                    // A pending reply is cancelled first; then the
+                    // composer is left.
+                    if let Some(ui) = this.timeline_ui.get_mut(&panel.raw())
+                        && ui.reply_to.take().is_some()
+                    {
+                        this.data_revision += 1;
+                        cx.notify();
+                        return;
+                    }
                     this.sync_focus(w, cx);
                 }));
             let body = match kind {
@@ -1512,31 +1613,118 @@ impl Workspace {
             return div().into_any_element();
         };
         let room_name = model.room_name(room);
+        let ui = self.timeline_ui.get(&p);
+        let selected = ui.and_then(|u| u.selected);
         let rows: Vec<AnyElement> = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
-            let skip = rows.len().saturating_sub(ROWS_DRAWN);
-            rows.iter()
+            let listed = row_actions::listed(rows);
+            let skip = listed.len().saturating_sub(ROWS_DRAWN);
+            listed
+                .into_iter()
                 .skip(skip)
                 .filter_map(|r| {
-                    let RowContent::Message { body } = &r.content else {
-                        return None;
+                    // What the row shows, and the shared-key badge or the
+                    // trust notice the key pool adds (D46).
+                    let (text, muted) = match (&r.content, r.pool) {
+                        (RowContent::Message { body }, _) => (body.clone(), false),
+                        (RowContent::Undecryptable, Some(RowPool::Hidden { by })) => {
+                            (row_actions::hidden_text(&self.decrypter(by).1), true)
+                        }
+                        (RowContent::Undecryptable, _) => {
+                            (row_actions::UNDECRYPTABLE_TEXT.to_owned(), true)
+                        }
+                        (RowContent::Other | RowContent::Virtual, _) => return None,
+                    };
+                    let badge = match r.pool {
+                        Some(RowPool::Shown { by, .. }) => {
+                            let (_, label) = self.decrypter(by);
+                            Some(row_actions::badge_text(&label))
+                        }
+                        _ => None,
                     };
                     let pending = matches!(r.send_state, SendState::Sending | SendState::Failed);
+                    let is_selected = selected == Some(r.key);
+                    let label = match &badge {
+                        Some(b) => format!("{}, {text}, {b}", r.sender_name),
+                        None => format!("{}, {text}", r.sender_name),
+                    };
                     Some(
                         div()
                             .id(SharedString::from(format!("row-{p}-{}", r.key.0)))
                             .role(Role::ListItem)
-                            .aria_label(format!("{}, {body}", r.sender_name))
+                            .aria_label(label)
+                            .aria_selected(is_selected)
                             .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{}", r.key.0))
                             .flex()
-                            .flex_row()
-                            .gap_2()
-                            .when(pending, |d| d.text_color(t.muted))
-                            .child(div().text_color(t.accent).child(r.sender_name.clone()))
-                            .child(body.clone())
+                            .flex_col()
+                            .when(is_selected, |d| d.bg(t.accent_bg))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap_2()
+                                    .when(pending || muted, |d| d.text_color(t.muted))
+                                    .child(div().text_color(t.accent).child(r.sender_name.clone()))
+                                    .child(text),
+                            )
+                            .children(badge.map(|b| {
+                                div()
+                                    .id(SharedString::from(format!("badge-{p}-{}", r.key.0)))
+                                    .role(Role::Status)
+                                    .aria_label(b.clone())
+                                    .accessibility_id(format!(
+                                        "kyubi.panel.timeline.{p}.row.{}.badge",
+                                        r.key.0
+                                    ))
+                                    .text_sm()
+                                    .text_color(t.muted)
+                                    .child(b)
+                            }))
                             .into_any_element(),
                     )
                 })
                 .collect()
+        });
+        // The confirmation before acting on a pooled row, and the reply
+        // target above the composer.
+        let confirm = ui.and_then(|u| u.confirm.as_ref()).map(|pending| {
+            let (_, by) = self.decrypter(pending.by);
+            let text = row_actions::confirm_text(&pending.act, &model.label, &by);
+            div()
+                .id(SharedString::from(format!("confirm-{p}")))
+                .role(Role::AlertDialog)
+                .aria_label(text.clone())
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.confirm"))
+                .border_1()
+                .border_color(t.border)
+                .p_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(text)
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_2()
+                        .text_color(t.muted)
+                        .child(format!("enter: continue as {}", model.label))
+                        .child(format!("o: open as {by}"))
+                        .child("escape: cancel"),
+                )
+        });
+        let reply = ui.and_then(|u| u.reply_to).map(|(row, _)| {
+            let sender = model
+                .timelines
+                .get(&room)
+                .and_then(|rows| rows.iter().find(|r| r.key == row))
+                .map_or_else(String::new, |r| r.sender_name.clone());
+            div()
+                .id(SharedString::from(format!("reply-{p}")))
+                .role(Role::Status)
+                .aria_label(format!("Replying to {sender}"))
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.reply"))
+                .text_color(t.muted)
+                .child(format!("Replying to {sender}"))
         });
         // The composer's header names the sending account with its marker,
         // and the timeline's header names the account it is seen through,
@@ -1564,6 +1752,7 @@ impl Workspace {
                         .child("Sending as")
                         .child(self.marker(&model.marker, &model.label, true)),
                 )
+                .children(reply)
                 .child(Textarea::new(state))
         });
         div()
@@ -1593,6 +1782,7 @@ impl Workspace {
                     .overflow_hidden()
                     .children(rows),
             )
+            .children(confirm)
             .children(composer)
             .into_any_element()
     }
@@ -1916,6 +2106,30 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &accounts::FocusComposer, w, cx| {
                 this.focus_composer(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::SelectNextRow, _, cx| {
+                this.step_row(Step::Next, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::SelectPrevRow, _, cx| {
+                this.step_row(Step::Prev, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::Reply, w, cx| {
+                this.row_action(Act::Reply, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::Quote, w, cx| {
+                this.row_action(Act::Quote, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &accounts::React, w, cx| {
+                this.row_action(Act::React(a.key.clone()), w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &pooled_row::Continue, w, cx| {
+                this.confirm_continue(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &pooled_row::Cancel, _, cx| {
+                this.confirm_cancel(cx);
+            }))
+            .on_action(cx.listener(|this, _: &pooled_row::OpenInDecrypter, w, cx| {
+                this.confirm_open_in_decrypter(w, cx);
             }))
             .child(
                 div()

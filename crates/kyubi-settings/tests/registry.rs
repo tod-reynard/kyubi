@@ -41,7 +41,7 @@ fn inventory_collects_every_first_setting() {
         "privacy.attachments.unstrippable",
         "privacy.screen_capture.exclude",
         "encryption.backup_download",
-        "key_share.share_with",
+        "key_pool.enabled",
         "network.require_tor",
         "network.direct.ipv4_only",
         "network.tor.detect_environment",
@@ -74,7 +74,7 @@ fn defaults_are_the_documented_ones() {
         ("privacy.attachments.unstrippable", json!("ask")),
         ("privacy.screen_capture.exclude", json!(cfg!(windows))),
         ("encryption.backup_download", json!("once")),
-        ("key_share.share_with", json!([])),
+        ("key_pool.enabled", json!(true)),
         ("network.require_tor", json!(false)),
         ("network.direct.ipv4_only", json!(false)),
         ("network.tor.detect_environment", json!(true)),
@@ -103,6 +103,7 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(meta("accounts.marker_color").max_scope, Scope::Account);
     assert_eq!(meta("accounts.marker_tag").max_scope, Scope::Account);
     assert_eq!(meta("encryption.backup_download").max_scope, Scope::Account);
+    assert_eq!(meta("key_pool.enabled").max_scope, Scope::Profile);
     assert_eq!(meta("composer.send_key").max_scope, Scope::Room);
     assert_eq!(
         meta("privacy.screen_capture.exclude").max_scope,
@@ -121,8 +122,10 @@ fn documented_scopes_and_merge_kinds() {
         MergeKind::TightenOnly
     );
     assert_eq!(meta("network.require_tor").merge, MergeKind::TightenOnly);
+    // `grants.share_with` is the test binary's own (tests/resolve.rs), with
+    // the metadata of the withdrawn `key_share.share_with` (D46).
     assert_eq!(
-        meta("key_share.share_with").nonempty_scopes,
+        meta("grants.share_with").nonempty_scopes,
         Some(&[Scope::Space, Scope::Room][..])
     );
     assert!(meta("notifications.enabled").session);

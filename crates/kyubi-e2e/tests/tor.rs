@@ -142,6 +142,7 @@ async fn login_through_the_helper(name: &str, homeserver: &str, harness: &[UrlPa
         tor: Some(&lease),
         ipv4_only: false,
         backup_download: kyubi_matrix::account::BackupDownload::Once,
+        receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
     };
     // The outcome is kept, not asserted at once, so the log below is
     // written whatever happened. Ten minutes covers a cold bootstrap on the

@@ -123,6 +123,12 @@ pub enum ModelSnap {
         rows: Vec<RowSnap>,
         /// How many characters the draft holds.
         draft_chars: usize,
+        /// The selected row's key.
+        selected: Option<u64>,
+        /// The key of the row the next message replies to.
+        reply_to: Option<u64>,
+        /// The confirmation before acting on a pooled row, while it waits.
+        confirm: Option<ConfirmSnap>,
     },
     /// A settings editor: its context, its edited scope and its rows.
     Settings {
@@ -223,4 +229,36 @@ pub struct RowSnap {
     pub state: &'static str,
     /// The message text, for message rows.
     pub text: Option<String>,
+    /// Whether the account could not decrypt it and nothing shows it.
+    pub undecryptable: bool,
+    /// How the key pool stands for it (D46).
+    pub pool: Option<PoolSnap>,
+}
+
+/// A row's place in the key pool.
+#[derive(Debug)]
+pub struct PoolSnap {
+    /// `shown`, with the shared-key badge, or `hidden` by the account's
+    /// trust setting.
+    pub state: &'static str,
+    /// The decrypting account's position on the rail, from 1, if it is in
+    /// this window.
+    pub by: Option<usize>,
+    /// The decrypting account's label.
+    pub by_label: String,
+    /// The badge's or the notice's text, which names that account.
+    pub text: String,
+}
+
+/// The confirmation before acting on a pooled row.
+#[derive(Debug)]
+pub struct ConfirmSnap {
+    /// `reply`, `quote` or `react`.
+    pub action: &'static str,
+    /// The row's key.
+    pub row: u64,
+    /// The decrypting account's position on the rail, from 1.
+    pub by: Option<usize>,
+    /// The dialog's text, naming both accounts.
+    pub text: String,
 }

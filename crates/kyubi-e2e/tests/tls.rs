@@ -368,6 +368,7 @@ async fn connect(
         tor: None,
         ipv4_only: false,
         backup_download: kyubi_matrix::account::BackupDownload::Once,
+        receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
     };
     let built = build_client(&spec).await;
     assert!(built.is_err(), "the listener never completes the handshake");

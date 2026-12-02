@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
-description = "Account actors, one matrix-sdk Client each, and key-share execution"
+description = "Account actors, one matrix-sdk Client each, and the local key pool"
 # One test binary for all of tests/ (tests/it/main.rs).
 autotests = false
 

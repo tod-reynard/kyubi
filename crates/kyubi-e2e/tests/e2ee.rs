@@ -25,14 +25,20 @@ use kyubi_core::network::Environment;
 use kyubi_e2e_peer::relay::Relay;
 use kyubi_e2e_peer::{Fixture, Peer, PeerError};
 use kyubi_matrix::account::actor::{
-    self, AccountEvent, AccountHandle as _, ActorHandle, Command, SessionWriter,
+    self, AccountEvent, AccountHandle as _, ActorHandle, Command, SendError, SendOutcome,
+    SessionWriter,
 };
 use kyubi_matrix::account::crypto::{
     CryptoError, CryptoOutcome, DeviceStatus, FlowKey, FlowOutcome, IdentityOutcome,
     IdentityStatus, InviteKey, Invitee, OtherUser, RecoveryKey, VerificationStep,
 };
-use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RowContent, SendState, TimelineRow};
-use kyubi_matrix::account::{AccountDirs, BackupDownload, ClientSpec, login_password, url_parts};
+use kyubi_matrix::account::rows::{
+    RoomEntry, RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow,
+};
+use kyubi_matrix::account::{
+    AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, login_password, url_parts,
+};
+use kyubi_matrix::key_pool::KeyPool;
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
 use matrix_sdk::encryption::verification::{SasVerification, Verification};
 use matrix_sdk::ruma::events::room::member::MembershipState;
@@ -113,6 +119,7 @@ impl Drop for TempRoot {
 /// the UI would.
 struct Account {
     _root: TempRoot,
+    acct: AcctId,
     handle: ActorHandle,
     events: mpsc::UnboundedReceiver<AccountEvent>,
     rooms: Vector<RoomEntry>,
@@ -126,6 +133,21 @@ impl Account {
     /// Logs `user` in to `homeserver` (the fixture's, or a relay in front of
     /// it), with that URL as the harness allowlist, and starts the actor.
     async fn login(homeserver: &str, user: &User, name: &str, backup: BackupDownload) -> Self {
+        Self::login_with(
+            homeserver,
+            user,
+            name,
+            How {
+                backup,
+                ..How::default()
+            },
+        )
+        .await
+    }
+
+    /// Logs in as [`Account::login`] does, with the client and actor built
+    /// as `how` says.
+    async fn login_with(homeserver: &str, user: &User, name: &str, how: How) -> Self {
         let tag = random_tag();
         let root = TempRoot(std::env::temp_dir().join(format!("kyubi-e2ee-{name}-{tag}")));
         let acct = AcctId::new_random();
@@ -145,7 +167,8 @@ impl Account {
             socks: None,
             tor: None,
             ipv4_only: false,
-            backup_download: backup,
+            backup_download: how.backup,
+            receive_from: how.receive_from,
         };
         let (client, _session) = login_password(&spec, &user.localpart, &user.password)
             .await
@@ -156,11 +179,20 @@ impl Account {
             acct,
             key,
         };
-        let (handle, events) = actor::start(acct, client, writer)
+        let pool = how.pool.map(|(pool, profile, order)| {
+            pool.register(acct, profile, order);
+            pool
+        });
+        let options = actor::Options {
+            pool,
+            receive_from: how.receive_from,
+        };
+        let (handle, events) = actor::start_with(acct, client, writer, options)
             .await
             .expect("the actor starts");
         Self {
             _root: root,
+            acct,
             handle,
             events,
             rooms: Vector::new(),
@@ -283,6 +315,19 @@ impl Account {
         .await;
     }
 
+    /// The row of `room` showing `body`, if there is one.
+    fn row_of(&self, room: RoomKey, body: &str) -> Option<&TimelineRow> {
+        self.rows
+            .get(&room)?
+            .iter()
+            .find(|r| matches!(&r.content, RowContent::Message { body: b } if b == body))
+    }
+
+    /// The row of `room` with `key`, if there is one.
+    fn row_by_key(&self, room: RoomKey, key: RowKey) -> Option<&TimelineRow> {
+        self.rows.get(&room)?.iter().find(|r| r.key == key)
+    }
+
     fn shows(&self, body: &str) -> bool {
         self.rows
             .values()
@@ -305,6 +350,31 @@ impl Account {
     async fn flow_command(&mut self, make: impl FnOnce(oneshot::Sender<CryptoOutcome>) -> Command) {
         let outcome: CryptoOutcome = self.ask(make).await;
         outcome.expect("the verification command succeeds");
+    }
+}
+
+/// How a test account's client and actor are built.
+#[derive(Default)]
+struct How {
+    backup: BackupDownload,
+    receive_from: ReceiveFrom,
+    /// The pool, the account's profile and its registry order.
+    pool: Option<(KeyPool, &'static str, u32)>,
+}
+
+impl How {
+    /// In `pool`, in `profile`, at `order`.
+    fn pooled(
+        pool: &KeyPool,
+        profile: &'static str,
+        order: u32,
+        receive_from: ReceiveFrom,
+    ) -> Self {
+        Self {
+            receive_from,
+            pool: Some((pool.clone(), profile, order)),
+            ..Self::default()
+        }
     }
 }
 
@@ -981,5 +1051,321 @@ async fn msc4268_failed_share_offers_retry_and_invite_without_history() {
     assert!(
         matches!(read, Err(PeerError::Timeout(_))),
         "an invitee without history cannot decrypt the old message"
+    );
+}
+
+/// The profile the pool tests' accounts share.
+const PROFILE: &str = "default";
+
+/// A peer that creates an encrypted room with `shared` history, inviting
+/// `invite`, and the room's ID.
+async fn pool_room(fixture: &Fixture, name: &str, invite: &[OwnedUserId]) -> (Peer, OwnedRoomId) {
+    let creator = new_user(fixture, "creator").await;
+    let peer = Peer::login(
+        &fixture.homeserver,
+        &creator.localpart,
+        &creator.password,
+        None,
+    )
+    .await
+    .expect("the creator logs in");
+    let room = peer
+        .create_encrypted_room(name, invite)
+        .await
+        .expect("the creator makes an encrypted room");
+    (peer, room)
+}
+
+/// Whether `row` is shown from the pool, decrypted by `by`.
+fn shown_by(row: &TimelineRow, by: AcctId) -> bool {
+    matches!(row.pool, Some(RowPool::Shown { by: b, .. }) if b == by)
+}
+
+/// The local key pool (D46): A and B, two kyubi accounts of one profile.
+/// A sends in an encrypted room before B is invited, so B's server serves
+/// B the message and B's device never got its key. B's row is shown
+/// decrypted by A's client and marked with A as the decrypter. Replying to
+/// and reacting to it is refused until confirmed (KS-24). With
+/// `key_pool.enabled` off the row reverts to undecryptable at once; on
+/// again, it is asked again and shown.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn key_pool_decrypts_for_another_account_of_the_profile() {
+    let fixture = fixture();
+    let a = new_user(&fixture, "pool-a").await;
+    let b = new_user(&fixture, "pool-b").await;
+    let pool = KeyPool::new();
+    pool.set_enabled(PROFILE, true);
+    let how = |order| How::pooled(&pool, PROFILE, order, ReceiveFrom::CrossSignedOrLegacy);
+    let mut first = Account::login_with(&fixture.homeserver, &a, "pool-a", how(0)).await;
+    let mut second = Account::login_with(&fixture.homeserver, &b, "pool-b", how(1)).await;
+
+    let name = format!("pool-{}", random_tag());
+    let (peer, room_id) = pool_room(&fixture, &name, std::slice::from_ref(&a.user_id)).await;
+    let at_a = first.room(&name).await;
+    first.join(at_a).await;
+    first.open(at_a);
+    let secret = format!("pooled {}", random_tag());
+    first.send(at_a, &secret).await;
+
+    // B is invited only now, so A's session was never shared with B.
+    peer.invite(&room_id, &b.user_id)
+        .await
+        .expect("the creator invites B");
+    let at_b = second.room(&name).await;
+    second.join(at_b).await;
+    second.open(at_b);
+    let by = first.acct;
+    second
+        .until("B's row shown from the pool", |s| {
+            s.row_of(at_b, &secret).is_some_and(|r| shown_by(r, by))
+        })
+        .await;
+    let row = second.row_of(at_b, &secret).expect("the row").key;
+
+    // Acting on a pooled row asks first: unconfirmed, the actor refuses.
+    let refused: SendOutcome = second
+        .ask(|done| Command::SendReply {
+            room: at_b,
+            row,
+            body: "unconfirmed".to_owned(),
+            confirmed: false,
+            done,
+        })
+        .await;
+    assert!(
+        matches!(refused, Err(SendError::NeedsConfirmation)),
+        "an unconfirmed reply to a pooled row is refused"
+    );
+    let refused: SendOutcome = second
+        .ask(|done| Command::React {
+            room: at_b,
+            row,
+            key: "\u{1f44d}".to_owned(),
+            confirmed: false,
+            done,
+        })
+        .await;
+    assert!(
+        matches!(refused, Err(SendError::NeedsConfirmation)),
+        "an unconfirmed reaction to a pooled row is refused"
+    );
+    let reply = format!("reply {}", random_tag());
+    let sent: SendOutcome = second
+        .ask(|done| Command::SendReply {
+            room: at_b,
+            row,
+            body: reply.clone(),
+            confirmed: true,
+            done,
+        })
+        .await;
+    sent.expect("a confirmed reply is queued");
+    second
+        .until("the reply sent", |s| {
+            s.row_of(at_b, &reply)
+                .is_some_and(|r| r.send_state == SendState::Sent)
+        })
+        .await;
+
+    // Off: the row reverts at once, its plaintext dropped.
+    pool.set_enabled(PROFILE, false);
+    second
+        .until("B's row undecryptable again", |s| {
+            s.row_by_key(at_b, row)
+                .is_some_and(|r| r.content == RowContent::Undecryptable && r.pool.is_none())
+        })
+        .await;
+    // On again: asked again and shown.
+    pool.set_enabled(PROFILE, true);
+    second
+        .until("B's row shown again", |s| {
+            s.row_of(at_b, &secret).is_some_and(|r| shown_by(r, by))
+        })
+        .await;
+}
+
+/// Q10, strict trust for pooled results (KS-22): A on `any-device` and B on
+/// `cross-signed`, one profile. A peer whose device no identity signs sends
+/// first, then S, a cross-signed kyubi account of another profile; A
+/// decrypts both. B hides the first, which A accepted only because A
+/// trusts any device, and shows the second, which A reports as an
+/// unverified cross-signed identity. S holds the second message's session
+/// but is in another profile, so it is never asked.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn key_pool_hides_what_the_requesters_trust_setting_refuses() {
+    let fixture = fixture();
+    let a = new_user(&fixture, "lax-a").await;
+    let b = new_user(&fixture, "strict-b").await;
+    let s = new_user(&fixture, "sender-s").await;
+    let pool = KeyPool::new();
+    pool.set_enabled(PROFILE, true);
+    pool.set_enabled("other", true);
+    let mut first = Account::login_with(
+        &fixture.homeserver,
+        &a,
+        "lax-a",
+        How::pooled(&pool, PROFILE, 0, ReceiveFrom::AnyDevice),
+    )
+    .await;
+    let mut second = Account::login_with(
+        &fixture.homeserver,
+        &b,
+        "strict-b",
+        How::pooled(&pool, PROFILE, 1, ReceiveFrom::CrossSigned),
+    )
+    .await;
+    let mut sender = Account::login_with(
+        &fixture.homeserver,
+        &s,
+        "sender-s",
+        How::pooled(&pool, "other", 2, ReceiveFrom::CrossSignedOrLegacy),
+    )
+    .await;
+
+    let name = format!("trust-{}", random_tag());
+    let (peer, room_id) = pool_room(&fixture, &name, &[a.user_id.clone(), s.user_id.clone()]).await;
+    let at_a = first.room(&name).await;
+    first.join(at_a).await;
+    first.open(at_a);
+    let at_s = sender.room(&name).await;
+    sender.join(at_s).await;
+    sender.open(at_s);
+    peer_until(&peer, "A and S joined, as the peer sees them", async || {
+        membership_is(&peer, &room_id, &a.user_id, &MembershipState::Join).await
+            && membership_is(&peer, &room_id, &s.user_id, &MembershipState::Join).await
+    })
+    .await;
+    let unsigned = format!("from an unsigned device {}", random_tag());
+    peer.send_text(&room_id, &unsigned)
+        .await
+        .expect("the peer sends");
+    let signed = format!("from a cross-signed identity {}", random_tag());
+    sender.send(at_s, &signed).await;
+    first
+        .until("A decrypts both", |f| {
+            f.row_of(at_a, &unsigned).is_some() && f.row_of(at_a, &signed).is_some()
+        })
+        .await;
+
+    peer.invite(&room_id, &b.user_id)
+        .await
+        .expect("the creator invites B");
+    let at_b = second.room(&name).await;
+    second.join(at_b).await;
+    second.open(at_b);
+    let by = first.acct;
+    second
+        .until(
+            "B shows the signed sender's message, hides the other",
+            |s| {
+                let shown = s.row_of(at_b, &signed).is_some_and(|r| shown_by(r, by));
+                let hidden = s.rows.get(&at_b).is_some_and(|rows| {
+                    rows.iter().any(|r| {
+                        r.content == RowContent::Undecryptable
+                            && matches!(r.pool, Some(RowPool::Hidden { by: h }) if h == by)
+                    })
+                });
+                shown && hidden
+            },
+        )
+        .await;
+    assert!(
+        !second.shows(&unsigned),
+        "B never shows the unsigned sender's message"
+    );
+}
+
+/// Q34, re-decryption across the pool (KS-27): S, a kyubi account of
+/// another profile, sends before A or B is in the room; B joins later, so
+/// its row waits, and A, not in the room, cannot decrypt it. S then invites
+/// A with MSC4268 history sharing; A joins and receives the session, and
+/// B's open timeline shows the row decrypted by A without being opened
+/// again.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn key_pool_asks_again_when_another_account_receives_the_key() {
+    let fixture = fixture();
+    let a = new_user(&fixture, "late-a").await;
+    let b = new_user(&fixture, "wait-b").await;
+    let s = new_user(&fixture, "share-s").await;
+    let pool = KeyPool::new();
+    pool.set_enabled(PROFILE, true);
+    pool.set_enabled("other", true);
+    let mut first = Account::login_with(
+        &fixture.homeserver,
+        &a,
+        "late-a",
+        How::pooled(&pool, PROFILE, 0, ReceiveFrom::CrossSignedOrLegacy),
+    )
+    .await;
+    let mut second = Account::login_with(
+        &fixture.homeserver,
+        &b,
+        "wait-b",
+        How::pooled(&pool, PROFILE, 1, ReceiveFrom::CrossSignedOrLegacy),
+    )
+    .await;
+    let mut sender = Account::login_with(
+        &fixture.homeserver,
+        &s,
+        "share-s",
+        How::pooled(&pool, "other", 2, ReceiveFrom::CrossSignedOrLegacy),
+    )
+    .await;
+
+    let name = format!("later-{}", random_tag());
+    let (peer, room_id) = pool_room(&fixture, &name, std::slice::from_ref(&s.user_id)).await;
+    let at_s = sender.room(&name).await;
+    sender.join(at_s).await;
+    sender.open(at_s);
+    let secret = format!("before A or B {}", random_tag());
+    sender.send(at_s, &secret).await;
+
+    peer.invite(&room_id, &b.user_id)
+        .await
+        .expect("the creator invites B");
+    let at_b = second.room(&name).await;
+    second.join(at_b).await;
+    second.open(at_b);
+    second
+        .until("B's row undecryptable, waiting", |s| {
+            s.rows.get(&at_b).is_some_and(|rows| {
+                rows.iter()
+                    .any(|r| r.content == RowContent::Undecryptable && r.pool.is_none())
+            })
+        })
+        .await;
+    let waiting: Vec<RowKey> = second.rows.get(&at_b).map_or_else(Vec::new, |rows| {
+        rows.iter()
+            .filter(|r| r.content == RowContent::Undecryptable)
+            .map(|r| r.key)
+            .collect()
+    });
+
+    // A gets S's device keys first, as MSC4268 requires of the invitee.
+    acquaint(&peer, &mut sender, &s, &mut first, &a).await;
+    let invited: CryptoOutcome = sender
+        .ask(|done| Command::Invite {
+            room: at_s,
+            user: Invitee(a.user_id.clone()),
+            done,
+        })
+        .await;
+    invited.expect("S invites A, sharing history");
+    let at_a = first.room(&name).await;
+    first.join(at_a).await;
+
+    let by = first.acct;
+    second
+        .until_within("B's waiting row decrypted by A", IN_ROOM_STEP, |s| {
+            s.row_of(at_b, &secret).is_some_and(|r| shown_by(r, by))
+        })
+        .await;
+    let row = second.row_of(at_b, &secret).expect("the row").key;
+    assert!(
+        waiting.contains(&row),
+        "the same row that waited, in the timeline opened before"
     );
 }

@@ -442,13 +442,33 @@ document in brackets at the end of an entry is the one that raised it.
   of the sender, which can differ from the requesting account's (one
   verified the sender, the other did not); the test records how often
   that changes what is shown. M5's pool scenario tests it.
-  [accounts-and-crypto.md]
+  [accounts-and-crypto.md] *Answered by a test, 2026-12-02,* in part:
+  yes for an unsigned sender and a cross-signed one. T1a's
+  `e2ee::key_pool_hides_what_the_requesters_trust_setting_refuses`
+  (`crates/kyubi-e2e/tests/e2ee.rs`), against the harness tuwunel, puts
+  A on `any-device` and B on `cross-signed` in one profile. A peer
+  device that no cross-signing identity signs sends first, then S, a
+  cross-signed kyubi account of another profile; A decrypts both. B,
+  joined later without the keys, shows S's message decrypted by A (A
+  reports an unverified identity, which meets `cross-signed`) and hides
+  the peer's: A's client decrypts it, `show_pooled` refuses it (KS-22),
+  and the row stays undecryptable with a notice naming A. S holds the
+  session of its own message but is never asked, because it is in
+  another profile. Not tested: a legacy session, which a fresh server
+  cannot produce (the SDK sets `legacy_session` only for sessions
+  received before it recorded sender data), and how often A's and B's
+  views of a sender differ in practice, which needs real accounts with
+  verification histories.
 - **Q11. Screen readers and the virtualized timeline.** How do NVDA,
   Orca and VoiceOver handle GPUI AccessKit lists whose off-screen rows
   are not in the tree? Test with each.
 - **Q12. Device names under OAuth.** Does `rename_device` after an OAuth
   login stick on MAS-backed homeservers, or does MAS keep the name it
-  derived from the browser?
+  derived from the browser? *Not settled in M5, 2026-12-02:* kyubi has
+  no OAuth login yet, so there is nothing to measure; the device-names
+  scenario of
+  [testing-and-automation.md](testing-and-automation.md#e2ee-scenarios)
+  waits for it.
 - **Q13. Erased `vstd` on stable.** Does `kyubi-core` build with plain
   `cargo build` on the pinned toolchain, with ghost code erased, and do
   `#[derive(Debug)]` and similar derives inside `verus!` behave as
@@ -528,7 +548,21 @@ document in brackets at the end of an entry is the one that raised it.
   (`room_keys_received_stream`), are B's undecryptable rows in that room
   and session asked again and shown without a reload, and are rows
   loaded later by back-pagination asked too? M5's pool scenario tests it
-  (KS-27).
+  (KS-27). *Answered by a test, 2026-12-02,* for open timelines: yes.
+  T1a's
+  `e2ee::key_pool_asks_again_when_another_account_receives_the_key`: S,
+  a kyubi account of another profile, sends before A or B is in the
+  room; B joins and its row waits, since A is not in the room. S then
+  invites A with MSC4268 history sharing and A joins. Importing the
+  bundle fires A's `room_keys_received_stream` (the crypto store's
+  `save_inbound_group_sessions` broadcasts every saved session), the
+  core's `retry_targets` names B's waiting row, and B's open timeline
+  shows that row, with the same row key, decrypted by A, without being
+  opened again. Rows loaded by back-pagination reach the same forwarding
+  task as every other row, which reports each undecryptable row to the
+  pool, so they are asked too; that is by construction and not a
+  separate test. A timeline the SDK resets (a limited sync) gives its
+  rows new keys, and they are asked again as new rows.
 - **Q35. arti guard sharing.** Do `isolated_client()` handles share one
   guard set, as the design assumes? Confirm in the `tor-circmgr` and
   `tor-guardmgr` source. [privacy-and-security.md] *Answered from

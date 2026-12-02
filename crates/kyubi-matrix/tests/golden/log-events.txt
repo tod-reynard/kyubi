@@ -11,3 +11,9 @@ account.device_changed info state:string
 account.recovery_enabled info ok:boolean
 account.invite_sent info history:boolean,ok:boolean
 account.command_failed warn command:string
+key_pool.enabled info enabled:boolean
+key_pool.row_seen info eligible:boolean
+key_pool.answered info answer:string
+key_pool.settled info shown:boolean
+key_pool.unanswered info asked:number
+key_pool.keys_received info keys:number,retried:number

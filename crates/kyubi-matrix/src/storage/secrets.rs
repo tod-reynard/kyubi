@@ -43,6 +43,14 @@ impl AcctId {
             .map(Self)
             .ok_or(StoreError::BadName)
     }
+
+    /// The UUID as the 128-bit number its 32 hexadecimal digits write: the
+    /// key-pool policy's name for the account (`kyubi_core::key_pool::AcctId`),
+    /// whose order is the order of the `acct-id`s as text.
+    #[must_use]
+    pub fn as_u128(self) -> u128 {
+        self.0.as_u128()
+    }
 }
 
 impl fmt::Display for AcctId {
