@@ -1266,9 +1266,10 @@ loss of the capability check per socket. The proposal is a narrow
 exception: libwebrtc's sockets on `direct` accounts only, listed as rows
 15 and 17, with the egress decision's permit required to create the peer
 connection rather than each socket. On `proxy`, media cannot follow the
-proxy at all, so offering calls there contradicts D16's requirement
-outright. That is a design change, not only the product choice Q19 asks
-about. Both need a record that amends D16 and fail-closed rule 5, as D19
+proxy at all, so offering calls there would contradict D16's requirement
+outright; the owner decided on 2026-12-03 that `proxy` accounts never
+get calls ([D48](architecture.md#decision-records), Q19). The `direct`
+exception needs a record that amends D16 and fail-closed rule 5, as D19
 did for the automation socket (an exception D25 keeps). Until one
 exists, review item 2 blocks the calls module.
 
@@ -1286,10 +1287,8 @@ would say:
   connection, and it names the TURN servers that connection may use;
 - ICE is relay-only, as in the table below, and the module does not ship
   before [Q77](open-questions.md#settled-by-a-test-or-prototype)'s test;
-- `tor` and `tor-external` accounts never get calls (D6, D16), and
-  `proxy` accounts get none unless the owner's answer to
-  [Q19](open-questions.md#for-the-user) asks for them, in which case the
-  record says that their media leaves outside the proxy;
+- `tor`, `tor-external` and `proxy` accounts never get calls (D6, D16,
+  [D48](architecture.md#decision-records));
 - IPv6 on `direct` accounts follows the OS's routing
   ([Real-address leaks behind a VPN or Tor](#real-address-leaks-behind-a-vpn-or-tor)),
   so the module binds to IPv4 when the opt-in IPv4-only setting is on
@@ -1301,7 +1300,7 @@ would say:
 | Policy | Calls |
 |---|---|
 | `tor`, `tor-external` | Never (requirement 1) |
-| `proxy` | Off by default. Turning them on shows a warning that WebRTC does not go through the proxy, so the TURN or SFU operator sees the real address. Whether to offer them at all is [Q19](open-questions.md#for-the-user); offering them also needs the record above |
+| `proxy` | Never: WebRTC does not go through the proxy, so the TURN or SFU operator would see the real address ([D48](architecture.md#decision-records), Q19) |
 | `direct` | Off by default. Always relay-only; the module does not ship before Q77's test shows relay-only works, and needs the libwebrtc socket exception above |
 
 ### Tails and Whonix
@@ -1475,10 +1474,10 @@ it, like `privacy.presence.publish`, so one account can opt in under an
 application-wide `false`. The setting still has a safety order (`false`
 is the safe end), so an untrusted layer could only tighten it, and with
 max scope `account` no space or condition block reaches it. kyubi never
-reads the OS timezone to fill it. Whether to drop the setting and make
-"never published" a fixed rule, with a `kyubi-core` gate that refuses to
-write `m.tz`, is [Q68](open-questions.md#for-the-user). Other ways
-content reveals the timezone are in
+reads the OS timezone to fill it. The owner decided on 2026-12-03 to
+keep it an opt-in setting rather than a fixed "never"
+([Q68](open-questions.md#for-the-user)). Other ways content reveals the
+timezone are in
 [Timezone in content](#timezone-in-content).
 
 **Identity servers.** `privacy.identity_server.url` (account scope,
@@ -1705,9 +1704,9 @@ is open.
 | 12 | GIF search | a third party | TCP | The query, the address or exit, view and send timing, the shared app key. Giphy also asks clients for a stable per-user `customer_id` (search snippet only) | isolated slot | isolated slot | proxy | direct | absent; a picked GIF would be re-uploaded as `mxc://`, so recipients never contact the provider | P |
 | 13 | Map style and tiles, only from the homeserver's `m.tile_server` | a third party | TCP | The location shown (a high-zoom tile pins it to tens of metres, inferred) and the address or exit | isolated slot | isolated slot | proxy | direct | off; on click only; never a built-in key | P |
 | 14 | Policy server discovery, `/.well-known/matrix/policy_server` (MSC4284) | a third party: the policy server's domain. It is usually run by another homeserver, but kyubi contacts it directly, not through the account's homeserver, so it is not D16's "another homeserver reached through it" | TCP | The address or exit, and interest in a room | isolated slot | isolated slot | proxy | direct | module absent ([features-and-mscs.md](features-and-mscs.md)) | P |
-| 15 | Legacy 1:1 VoIP: TURN and peer media | a third party: the TURN operator and the peer | UDP or TCP, from libwebrtc's own sockets; the TURN host name through the system resolver | The real address, and LAN and IPv6 addresses through ICE candidates, to the peer and, in unencrypted rooms, every server in the room. Relay-only leaves only the TURN operator. The TURN host name, to the local resolver | refused | refused | off; warning ([Q19](open-questions.md#for-the-user)); needs a record amending D16 | relay-only; needs the libwebrtc socket exception ([Calls](#calls)) | module absent | P |
-| 16 | MatrixRTC signalling and region fetch (LiveKit) | a third party: the SFU operator, possibly another user's homeserver | TCP (WSS, HTTPS) | The address, the JWT identity, and the OS, OS version and device model unless patched out ([Q80](open-questions.md#waiting-on-upstream)) | refused | refused | off; warning (Q19) | injected `kyubi-net` transport | module absent | P |
-| 17 | MatrixRTC media through the SFU and TURN | a third party: the SFU or TURN operator | UDP, or TCP to TURN, from libwebrtc's own sockets; the TURN host name through the system resolver | The real address; host candidates unless relay-only. The TURN host name, to the local resolver | refused | refused | off; warning (Q19); needs a record amending D16 | relay-only, always; the module waits for [Q77](open-questions.md#settled-by-a-test-or-prototype)'s test and the libwebrtc socket exception | module absent | P |
+| 15 | Legacy 1:1 VoIP: TURN and peer media | a third party: the TURN operator and the peer | UDP or TCP, from libwebrtc's own sockets; the TURN host name through the system resolver | The real address, and LAN and IPv6 addresses through ICE candidates, to the peer and, in unencrypted rooms, every server in the room. Relay-only leaves only the TURN operator. The TURN host name, to the local resolver | refused | refused | refused ([D48](architecture.md#decision-records)) | relay-only; needs the libwebrtc socket exception ([Calls](#calls)) | module absent | P |
+| 16 | MatrixRTC signalling and region fetch (LiveKit) | a third party: the SFU operator, possibly another user's homeserver | TCP (WSS, HTTPS) | The address, the JWT identity, and the OS, OS version and device model unless patched out ([Q80](open-questions.md#waiting-on-upstream)) | refused | refused | refused (D48) | injected `kyubi-net` transport | module absent | P |
+| 17 | MatrixRTC media through the SFU and TURN | a third party: the SFU or TURN operator | UDP, or TCP to TURN, from libwebrtc's own sockets; the TURN host name through the system resolver | The real address; host candidates unless relay-only. The TURN host name, to the local resolver | refused | refused | refused (D48) | relay-only, always; the module waits for [Q77](open-questions.md#settled-by-a-test-or-prototype)'s test and the libwebrtc socket exception | module absent | P |
 | 18 | Element Call in a webview | a third party | anything a browser does | Everything a browser reveals, including its own WebRTC candidates | never | never | never | never | no webview exists | P |
 | 19 | Identity server: 3PID lookup and binding | a third party | TCP | Hashed 3PIDs, the MXID, the address or exit | isolated slot | isolated slot | proxy | direct | none configured; the `.well-known` advertisement is ignored | P |
 | 20 | Push gateway | the homeserver contacts it, not kyubi | n/a | Event IDs, to the gateway | n/a | n/a | n/a | n/a | no pusher registered | P |
@@ -2335,7 +2334,7 @@ default, each image goes through this pipeline:
    to, so the output has none. Lossy WebP input becomes JPEG, because
    `image`'s WebP encoder is lossless only.
 7. Re-parse the output with a parser independent of the writer
-   (`kamadak-exif`, or `nom-exif` once its licence is checked), and
+   (`kamadak-exif`, [D51](architecture.md#decision-records), Q112), and
    build an inventory of what remains.
 8. Issue the send permit only if that inventory is empty
    ([Core and shell](#core-and-shell)).
@@ -2367,9 +2366,16 @@ and animated WebP use the allow-lists above, because `image` cannot
 encode them.
 
 **HEIC and AVIF.** `image` has no HEIC decoder, and AVIF decoding needs
-a C library. kyubi offers to convert the image to JPEG through an
-optional decoder, or to send it as a file after a warning. The decoder,
-if any, is not chosen yet.
+a C library, so kyubi bundles neither
+([D51](architecture.md#decision-records), Q106). It converts the image
+through the user's own ffmpeg (below):
+`privacy.attachments.ffmpeg_path`, or when that key is unset an `ffmpeg`
+on `PATH` that the user approves once, its full path shown. ffmpeg reads
+the file on stdin and writes PNG to a pipe, and that PNG goes through
+steps 2 to 8 like any other image, so nothing of the original's metadata
+reaches the output and the re-parse still runs. Without ffmpeg, or for a
+`tor` or `tor-external` account while Q107 is open, the review panel
+lists the metadata found and offers to send the file as a plain file.
 
 The fixed quantization tables of kyubi's encoder mark images as sent
 from kyubi, as Signal's and Element's re-encoders do (inferred). That is
@@ -2391,10 +2397,12 @@ accepted.
   `-protocol_whitelist pipe`, `-format_whitelist mov,mp4`,
   `-map_metadata -1`, `-map_chapters -1`, `-c copy` and
   `-fflags +bitexact`, and its output is re-checked with kyubi's own
-  parser. It is not offered to `tor` and `tor-external` accounts until a
-  test shows the whitelist holds against crafted input, or ffmpeg runs
-  without network access. It needs its own inventory row before it
-  ships.
+  parser. For HEIC and AVIF the format whitelist is `mov` alone (the
+  ISO-BMFF demuxer reads HEIF and AVIF), and the output is PNG on
+  stdout, decoded and re-encoded by kyubi. It is not offered to `tor`
+  and `tor-external` accounts until a test shows the whitelist holds
+  against crafted input, or ffmpeg runs without network access. It needs
+  its own inventory row before it ships.
 - **Audio.** `lofty` removes ID3, APE, Vorbis comments, MP4 `ilst`, RIFF
   INFO and AIFF text tags. MP4 `udta` and the Vorbis vendor string may
   survive (inferred), so the panel lists what remains. kyubi records
@@ -2432,8 +2440,9 @@ file came from.
 
 ### Timezone in content
 
-- `m.tz` in the profile is off by default. Whether it becomes a fixed
-  "never" is [Q68](open-questions.md#for-the-user).
+- `m.tz` in the profile is off by default and published only through the
+  opt-in setting ([Q68](open-questions.md#for-the-user), answered
+  2026-12-03).
 - EXIF `OffsetTime*` is removed by the image pipeline. Video creation
   dates are listed in the panel.
 - Local times in file names are removed by neutral names.
@@ -2496,7 +2505,6 @@ matrix-sdk's attachment types and calling the profile API fall to
 | Generated fallback text. Proof: the output is a table constant joined with user-supplied fields only | Rendering the review panel (`kyubi-ui`) |
 | The orientation transform, and the eight synthetic EXIF byte strings | Decoding, resizing, colour conversion and encoding (`image`, `moxcms`); blurhash (`blurhash`) |
 | The **send permit**: a capability token issued only when the independently re-parsed inventory is clean, or the user explicitly confirmed an item that is not | Running ffmpeg; reading the clipboard |
-| The `m.tz` write gate, if Q68 makes the rule fixed | Profile API calls |
 
 The proofs belong in [verification.md](verification.md).
 
@@ -3018,7 +3026,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.receipts.public` | `false` (private receipts) | room | replace\* | P |
 | `privacy.typing.send` | `false` | room | replace\* | P |
 | `privacy.presence.publish` | `false` (offline before first sync) | account | replace\* | P |
-| `privacy.profile.publish_timezone` | `false`; a fixed "never" is [Q68](open-questions.md#for-the-user) | account | replace\* | P |
+| `privacy.profile.publish_timezone` | `false`; an opt-in, not a fixed "never" ([Q68](open-questions.md#for-the-user)) | account | replace\* | P |
 | `privacy.identity_server.url` | none; `.well-known` advertisement ignored | account | replace | P |
 | Fixed: pushers | None registered. A desktop client needs none | n/a | n/a | P |
 | Fixed: analytics | None. No code exists to configure | n/a | n/a | P |
@@ -3026,7 +3034,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | Fixed: MSC4268 history sharing on invite | On: the SDK default, kept by D12 and D46. A failed share waits for the user: retry, or invite without history (Q70). Sent to the inviter's own homeserver, so it needs only its inventory rows (31 to 36) | n/a | n/a | D12 (P) |
 | Fixed: Tor helper outdated report | Shown when every exit of a give-up run had code 1 within `HELPER_OUTDATED_WINDOW_SECS = 120` of that instance's first `ready`, or before it ([Restart](#restart)) | n/a | n/a | P |
 | Fixed: webviews | None. Element Call and widgets would bring their own network stack | n/a | n/a | P |
-| `features.calls` | Off until a calls module exists; a [derived policy value](configuration.md#derived-policy-values) pins `false` for `tor` and `tor-external` accounts; `proxy` is [Q19](open-questions.md#for-the-user) | room | tighten-only\* | D6, D16 (the pin P) |
+| `features.calls` | Off until a calls module exists; a [derived policy value](configuration.md#derived-policy-values) pins `false` for `tor`, `tor-external` and `proxy` accounts ([D48](architecture.md#decision-records)) | room | tighten-only\* | D6, D16, D48 (the pin P) |
 | Fixed: call ICE | Relay-only, with no `NoHost` or `All` value; TURN over TLS or TCP, no host or IPv6 candidates. The module does not ship before Q77's test ([Calls](#calls); Q77, Q80) | n/a | n/a | P |
 | Fixed: links | `matrix:` and matrix.to parsed locally, never fetched; other links copy-only on Tor accounts and confirmed with the full URL otherwise; `file:` and UNC paths never linkified | n/a | n/a | P |
 | Fixed: client-side third-party fetches (previews, GIFs, map tiles) | None in the first release. If added: off by default, only on an explicit user action, isolated slot per destination under Tor | n/a | n/a | P |
@@ -3044,7 +3052,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.attachments.keep_filenames` | `false` (neutral names) | room | replace\* | P |
 | `privacy.attachments.unstrippable` | `ask`; values `ask`, `refuse` | room | tighten-only\* | P |
 | `privacy.attachments.review` | `always`; values `always`, `when-unclean` | application | replace | P |
-| `privacy.attachments.ffmpeg_path` | none; never used for `tor` and `tor-external` accounts until tested | application | replace | P |
+| `privacy.attachments.ffmpeg_path` | unset: an `ffmpeg` on `PATH` is used once the user approves it, and the answer is saved here (`none` stops asking); never used for `tor` and `tor-external` accounts until tested (D51) | application | replace | P |
 | Fixed: attachment source | `AttachmentSource::Data` only, through a wrapper API; never `File(path)` | n/a | n/a | P |
 | Fixed: thumbnails and blurhash | Computed from the processed pixels only | n/a | n/a | P |
 | Fixed: generated fallback text | English constants from one `kyubi-core` table; UTC ISO 8601 when a time is needed | n/a | n/a | P |

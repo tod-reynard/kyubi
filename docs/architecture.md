@@ -1557,3 +1557,73 @@ joining held only its own join. A request sent right after kyubi joined
 a DM opened a second DM, because the SDK learns of `m.direct` only from
 a later sync ([Q124](open-questions.md#waiting-on-upstream)). Waiting
 works on every server and needs no change upstream.
+
+### D48. Calls are never offered to proxied accounts (accepted)
+
+The owner chose it on 2026-12-03, answering Q19. Once a calls module
+exists, it is offered only to `direct` accounts. `proxy`, `tor` and
+`tor-external` accounts never get calls: `features.calls` is pinned
+`false` for them by a derived policy value, and there is no warning
+dialog that turns calls on behind a proxy. The calls module still waits
+on the libwebrtc exception record that
+[privacy-and-security.md](privacy-and-security.md#calls) proposes, which
+now covers `direct` accounts only.
+
+Reason: WebRTC media cannot follow an HTTP or SOCKS proxy, so a call on
+a proxied account would reveal the real address to the media server, and
+offering it would contradict D16 outright.
+
+### D49. Polls and thread subscriptions ship on by default in the first release (accepted)
+
+The owner chose it on 2026-12-03, answering Q20 for the first release.
+The two first-release modules that use identifiers no released spec
+version contains are enabled by default: polls (MSC3381, the
+`org.matrix.msc3381.poll.*` event types) and thread subscriptions
+(MSC4306 and MSC4308, unstable endpoints), the latter used only when the
+server advertises it. Both remain modules the user can turn off, and
+neither sends a kyubi-specific identifier (D23). Later releases decide
+Q20 again for their own modules.
+
+Reason: MSC3381 has passed FCP and other clients send its events, so
+leaving polls off would hide messages users already receive; thread
+subscriptions act only on the user's own subscriptions and only where
+the server offers them.
+
+### D50. The chord-only preset gives the common `space` actions single shifted chords (accepted)
+
+The owner chose it on 2026-12-03, answering Q102. The `standard` keymap
+preset (D28) has no `space`-led sequences. The common ones (focusing the
+docks, opening and saving layouts, settings, the navigator) each get one
+`secondary-shift-<letter>` chord, or the platform's own settings chord,
+and every other `space` action is reached through the palette. The
+letters, which are proposed, are in
+[ui-and-keyboard.md](ui-and-keyboard.md#the-standard-preset).
+
+Reason: a leader chord would bring back multi-stroke sequences in a
+preset chosen to avoid them; few free letters remain, so only the
+frequent actions get one.
+
+### D51. HEIC and AVIF go through the user's own ffmpeg; kamadak-exif re-parses images (accepted)
+
+The owner chose both on 2026-12-03, answering Q106 and Q112. Kyubi
+bundles no HEIC or AVIF decoder. To convert one to JPEG it runs the
+user's ffmpeg: the one `privacy.attachments.ffmpeg_path` names, or, when
+the key is unset, an `ffmpeg` found on `PATH`, which kyubi shows with
+its full path and uses only after the user approves it once (the answer
+is saved to the key, and `none` stops the question). ffmpeg reads the
+file on stdin under the existing whitelists, with `-format_whitelist`
+naming only the ISO-BMFF demuxer, and writes PNG to a pipe; kyubi
+decodes that with `image` and re-encodes it with its own encoder, so no
+metadata of the original can survive. Without ffmpeg, and for `tor` and
+`tor-external` accounts while
+[Q107](open-questions.md#settled-by-a-test-or-prototype) is open, the
+image is offered as a plain file after the review panel lists its
+metadata. The independent re-parse of every encoded image uses
+`kamadak-exif`; `nom-exif` stays the video reader.
+
+Reason: the decoders on offer were a C library under the LGPL, a C AV1
+decoder for AVIF only, or platform codecs with no Linux equivalent,
+while ffmpeg decodes both formats and is already an optional, reviewed
+process in the attachment path. A second parser, independent of the one
+that reads video, keeps one parser's blind spot from hiding a leak in
+both.

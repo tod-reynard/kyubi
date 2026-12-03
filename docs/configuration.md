@@ -354,7 +354,7 @@ form the third policy source (proposed). Its rules are compiled in, and
 | Rule | Fact | Value | Applies to |
 |---|---|---|---|
 | Tor is required on Tails and Whonix | Tails or Whonix found, and `network.tor.detect_environment` resolves to `true` | `network.require_tor = true` | every context |
-| No calls over Tor | the account's network policy is `tor` or `tor-external` | `features.calls = false` | every context of that account |
+| No calls over Tor or a proxy | the account's network policy is `tor` or `tor-external`, and, by [D48](architecture.md#decision-records), `proxy` (not built yet: [TODO.md](../TODO.md)) | `features.calls = false` | every context of that account |
 
 - Each value is the safe end of its setting's
   [safety order](#safety-orders), so pinning it can never make a result
@@ -383,10 +383,10 @@ Two related behaviours are not locks. On Tails and Whonix, onboarding
 preselects `tor-external` for a new account instead of the value of
 `network.default_policy`. That is an onboarding choice, made in
 `kyubi-core` from the same environment facts, and the setting itself is
-unchanged. Calls on `proxy` accounts are off by default with a warning.
-Whether to offer them there at all is
-[Q19](open-questions.md#for-the-user), and how that default is expressed
-waits on the answer.
+unchanged. Calls are never offered to `proxy` accounts
+([D48](architecture.md#decision-records), from
+[Q19](open-questions.md#for-the-user)); the derived policy value that
+pins `features.calls` for Tor accounts is to pin it for them too.
 
 ### Max scope
 
@@ -1060,12 +1060,12 @@ security-ordered, with the safe end first.
 | `privacy.attachments.unstrippable` | `refuse`, **`ask`** | room | tighten-only | ordered `refuse` ⊑ `ask`; what happens to a file whose metadata kyubi cannot remove |
 | `privacy.attachments.review` | **`always`**, `when-unclean` | application | replace | when the pre-send review panel appears |
 | `privacy.attachments.max_dimension` | pixels, bounded, default 2048 | application | replace | long-edge cap when re-encoding |
-| `privacy.attachments.ffmpeg_path` | path, default none | application | replace | restricted; never used for `tor` and `tor-external` accounts until a test shows ffmpeg's whitelists stop all network access ([Q107](open-questions.md#settled-by-a-test-or-prototype)). ffmpeg needs its own egress inventory row before it ships |
+| `privacy.attachments.ffmpeg_path` | path or `none`, default unset | application | replace | restricted. Unset, kyubi looks for `ffmpeg` on `PATH` when an image needs it (HEIC or AVIF, [D51](architecture.md#decision-records)) and uses it only after the user approves its full path once; the answer is written here, a path or `none`, so it is asked once. Never used for `tor` and `tor-external` accounts until a test shows ffmpeg's whitelists stop all network access ([Q107](open-questions.md#settled-by-a-test-or-prototype)). ffmpeg needs its own egress inventory row before it ships |
 | `privacy.media.autoload` | `never`, **`joined`**, `all` | room | replace | ordered; also limited by `m.media_preview_config` |
 | `privacy.receipts.public` | **`false`**, `true` | room | replace | ordered |
 | `privacy.typing.send` | **`false`**, `true` | room | replace | ordered |
 | `privacy.presence.publish` | **`false`**, `true` | account | replace | ordered; effect account |
-| `privacy.profile.publish_timezone` | **`false`**, `true` | account | replace | ordered; effect account, since one publish acts on the account whatever window asks. Opts in to publishing the `m.tz` profile field, filled only from a value the user enters; kyubi never reads the OS timezone. `replace`, like `privacy.presence.publish`, so one account can opt in under an application-wide `false`. With max scope `account` no space or condition block can reach it, and the safety order would clamp an untrusted layer anyway. Whether to drop the setting and never publish `m.tz` is [Q68](open-questions.md#for-the-user); the merge kind holds until it is answered |
+| `privacy.profile.publish_timezone` | **`false`**, `true` | account | replace | ordered; effect account, since one publish acts on the account whatever window asks. Opts in to publishing the `m.tz` profile field, filled only from a value the user enters; kyubi never reads the OS timezone. `replace`, like `privacy.presence.publish`, so one account can opt in under an application-wide `false`. With max scope `account` no space or condition block can reach it, and the safety order would clamp an untrusted layer anyway. The owner kept it an opt-in rather than a fixed "never" on 2026-12-03 ([Q68](open-questions.md#for-the-user)) |
 | `privacy.identity_server.url` | URL, default none | account | replace | |
 | `privacy.at_rest.key_storage` | **`keyring`**, `passphrase` | application | replace | `keyring` falls back to a passphrase where no keyring exists (D14) |
 | `log.filter` | `EnvFilter` directives; default `info` for kyubi's crates and `warn` for `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*` | application | replace | [D34](architecture.md#decision-records): the level filter. `kyubi --log-filter` overrides it for one run in every build, and `RUST_LOG` overrides it in development builds only. No filter disables the redactor |
@@ -1104,7 +1104,7 @@ security-ordered, with the safe end first.
 | `features.<id>` | bool, default from the module's maturity | room | replace, or tighten-only for modules that publish data about the user | the gate's *flag* check. A module that contacts any host other than the account's own homeserver has its flag off whatever its maturity, because the first requirement of [D16](architecture.md#decision-records)'s third-party egress review is "off by default" (decided); such a flag is `tighten-only` (proposed, [features-and-mscs.md](features-and-mscs.md#flag-tier)) |
 | `features.threads` | **`true`**, `false` | room | replace | the threads module's flag |
 | `features.polls` | bool | room | replace | |
-| `features.calls` | **`false`**, `true` | room | tighten-only | ordered `false` ⊑ `true`; restricted; tag `third-party`. Off whatever the calls module's maturity, by [D16](architecture.md#decision-records)'s review rule (see `features.<id>`). A [derived policy value](#derived-policy-values) pins `false` for `tor` and `tor-external` accounts. Calls on `proxy` accounts are [Q19](open-questions.md#for-the-user) |
+| `features.calls` | **`false`**, `true` | room | tighten-only | ordered `false` ⊑ `true`; restricted; tag `third-party`. Off whatever the calls module's maturity, by [D16](architecture.md#decision-records)'s review rule (see `features.<id>`). A [derived policy value](#derived-policy-values) pins `false` for `tor`, `tor-external` and `proxy` accounts ([D48](architecture.md#decision-records), Q19) |
 | `features.gifs` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release |
 | `features.widgets` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release, and no module is planned. A widget runs in a webview with its own network stack, and kyubi embeds none ([features-and-mscs.md](features-and-mscs.md#modules-that-reach-third-parties)) |
 | `features.integration_manager` | **`false`**, `true` | room | tighten-only | ordered; restricted; tag `third-party`; not in the first release, and no module is planned. An integration manager receives an OpenID token and so learns the MXID. Its address would be the module's own key `integration_manager.url`, default none ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)) |
@@ -1198,7 +1198,8 @@ cited below as "egress §n" and "content-metadata §n".
   ([worked example 1](#the-resolution-fold)).
 - Generated text never contains a locale-formatted date, and the
   timezone is published only through `privacy.profile.publish_timezone`
-  ([Q68](open-questions.md#for-the-user)). Neither is a further setting.
+  ([Q68](open-questions.md#for-the-user), answered 2026-12-03: the
+  opt-in stays). Neither is a further setting.
 
 ## JSON Schemas
 
@@ -2209,12 +2210,13 @@ Versions were checked on crates.io on 2026-11-28.
 
 ## Open points
 
-For the user:
+Answered by the user on 2026-12-03:
 
-- [Q19](open-questions.md#for-the-user): calls on `proxy` accounts.
-- [Q68](open-questions.md#for-the-user): whether
-  `privacy.profile.publish_timezone` is dropped and `m.tz` is never
-  published.
+- [Q19](open-questions.md#for-the-user): no calls on `proxy` accounts
+  (D48).
+- [Q68](open-questions.md#for-the-user):
+  `privacy.profile.publish_timezone` stays, an opt-in that defaults to
+  off.
 
 Settled by a test:
 

@@ -9,17 +9,15 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 ## Decisions waiting on the user
 
 - [ ] Answer the user-owned questions still open in
-      [open-questions.md](docs/open-questions.md#for-the-user) (15 on
-      2026-12-02): Q19 (calls on proxy accounts), Q20 (accepted but
-      unreleased MSCs), Q68 (never publishing the timezone), Q84 (Kani
-      on Linux), Q85 (live keystroke sessions in a separate Windows
-      session), Q102 (the chord-only keymap), Q106 (HEIC and AVIF), Q112
-      (the EXIF parser), Q114 and Q115 (identifier spans and device keys
-      in logs), Q116 and Q117 (the typeface and the design language),
-      Q119 (redirect hops left followed), Q120 (Tor gate delays) and
-      Q121 (the key request a pooled decryption can still queue). Done
-      when each has a recorded answer and the documents that link to it
-      are updated.
+      [open-questions.md](docs/open-questions.md#for-the-user) (9 on
+      2026-12-03, after Q19, Q20, Q68, Q102, Q106 and Q112 were answered
+      for M6): Q84 (Kani on Linux), Q85 (live keystroke sessions in a
+      separate Windows session), Q114 and Q115 (identifier spans and
+      device keys in logs), Q116 and Q117 (the typeface and the design
+      language), Q119 (redirect hops left followed), Q120 (Tor gate
+      delays) and Q121 (the key request a pooled decryption can still
+      queue). Done when each has a recorded answer and the documents
+      that link to it are updated.
 
 ## Workspace
 
@@ -65,6 +63,28 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       kyubi rather than guessed by `image`, and a test feeds it a TIFF
       or EXR file and sees a refusal.
 
+- [ ] HEIC and AVIF through the user's ffmpeg, and `kamadak-exif` as the
+      image re-parser ([D51](docs/architecture.md#decision-records),
+      from Q106 and Q112, 2026-12-03). Not built. Done when an attached
+      HEIC or AVIF file is converted by the configured ffmpeg, or by one
+      found on `PATH` after the user approves its path once (the answer
+      saved to `privacy.attachments.ffmpeg_path`), its PNG output goes
+      through the image pipeline and the `kamadak-exif` re-parse, ffmpeg
+      has its egress inventory row, a `tor` account is offered only the
+      plain-file route while
+      [Q107](docs/open-questions.md#settled-by-a-test-or-prototype) is
+      open, and tests cover each route.
+
+- [ ] The chord-only `standard` keymap preset
+      ([D28](docs/architecture.md#decision-records),
+      [D50](docs/architecture.md#decision-records)). Only the vim-like
+      preset is built (`kyubi-ui`'s `keymap.rs`), and
+      `keymap.preset = standard` has nothing behind it. Done when
+      `standard` loads the chords of
+      [The standard preset](docs/ui-and-keyboard.md#the-standard-preset)
+      with no bare-key or `space` binding, and a test shows each listed
+      chord dispatching its action and the palette reaching the rest.
+
 - [ ] The feature-unification audits as a recipe and a CI job
       ([dependencies.md](docs/dependencies.md#feature-unification-audits)).
       M0 ran them by hand on 2026-11-29 (Q52). Done when `just audit`
@@ -106,6 +126,18 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       ([D23](docs/architecture.md#decision-records)).
 
 ## Verified core
+
+- [ ] Tighten EG-6 and SR-15 for D48 (no calls on `proxy` accounts, from
+      [Q19](docs/open-questions.md#for-the-user), 2026-12-03).
+      `kyubi-core`'s egress decision still allows a `proxy` account a
+      UDP permit to a third party whose setting is on (with
+      `bypasses_proxy`), and `derived_policy` pins `features.calls` only
+      for `tor` and `tor-external`. Both properties are amended in
+      [verification.md](docs/verification.md) and not proved. Done when
+      a `proxy` account gets no UDP permit at all, `derived_policy` pins
+      `features.calls = false` for `proxy` too, both verify under
+      `just verify`, the shell's tests are updated, and the ledger has
+      the entry. Proof work for the verus-prover subagent.
 
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order. Left:
