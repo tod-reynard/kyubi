@@ -284,6 +284,37 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             panel.child(grid)
         }
+        PanelModel::SpaceBrowser {
+            account,
+            account_label: _,
+            space,
+            space_name,
+            paging,
+            entries,
+            confirm,
+        } => {
+            let mut rooms = Node::new("listbox", space_name.clone());
+            for entry in entries {
+                rooms = rooms.child(
+                    Node::new("option", entry.name.clone())
+                        .with_ref(entry.reference.clone())
+                        .flag("selected", entry.selected)
+                        .attr("kind", entry.kind.clone())
+                        .attr("membership", entry.membership.clone())
+                        .attr("join-rule", entry.join_rule.clone())
+                        .attr("members", entry.members.to_string()),
+                );
+            }
+            let mut panel = panel
+                .attr("account", account.clone())
+                .attr("space", space.clone())
+                .attr("paging", paging.clone())
+                .child(rooms);
+            if let Some(room) = confirm {
+                panel = panel.child(Node::new("alertdialog", "join").attr("room", room.clone()));
+            }
+            panel
+        }
     }
 }
 

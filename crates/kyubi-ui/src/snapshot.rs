@@ -149,6 +149,54 @@ pub enum ModelSnap {
         /// Every setting, in the editor's order.
         rows: Vec<SettingRowSnap>,
     },
+    /// A space browser (features-and-mscs.md, Spaces): one space's
+    /// children, browsed as one account.
+    SpaceBrowser {
+        /// The account's position, from 1: the panel's account.
+        account: usize,
+        /// That account's label.
+        account_label: String,
+        /// The space, as the window interns it; kept when the panel browses
+        /// as another account.
+        space: u64,
+        /// The space's display name, once its first page loaded.
+        space_name: String,
+        /// `more`, `loading`, `end` or `failed`.
+        paging: &'static str,
+        /// The children loaded so far, in the SDK's order.
+        entries: Vec<SpaceEntrySnap>,
+        /// The room key of the child the browser asks to join, while it
+        /// waits.
+        confirm: Option<u64>,
+    },
+}
+
+/// One child of a space browser.
+#[derive(Debug)]
+pub struct SpaceEntrySnap {
+    /// The per-process interned (account, room) context, which its
+    /// accessibility ID carries.
+    pub entry: u64,
+    /// The child's key in the account's interner.
+    pub room: u64,
+    /// Its display name.
+    pub name: String,
+    /// Its topic.
+    pub topic: Option<String>,
+    /// Whether it is a space.
+    pub is_space: bool,
+    /// How many members have joined it.
+    pub members: u64,
+    /// Its join rule: `public`, `invite`, `knock`, `restricted`,
+    /// `knock_restricted`, `private` or `other`.
+    pub join_rule: &'static str,
+    /// The account's membership: `joined`, `invited`, `knocked`, `left`,
+    /// `banned` or `none`.
+    pub membership: &'static str,
+    /// Whether the space suggests it.
+    pub suggested: bool,
+    /// Whether it is selected.
+    pub selected: bool,
 }
 
 /// One row of a settings editor.

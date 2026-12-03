@@ -24,13 +24,14 @@ use kyubi_matrix::account::actor::{
     self, AccountEvent, AccountHandle as _, ActorHandle, Command, SessionWriter,
 };
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RowContent, SendState, TimelineRow};
+use kyubi_matrix::account::spaces::HierarchyUpdate;
 use kyubi_matrix::account::{AccountDirs, ClientSpec, login_password, url_parts};
 use kyubi_matrix::storage::{
     AcctId, FileStore, NetworkPolicy, SecretStore, SessionPlace, StoreKey,
 };
 use tokio::sync::{mpsc, oneshot};
 
-fn fixture() -> Fixture {
+pub(crate) fn fixture() -> Fixture {
     let path = std::env::var_os("KYUBI_E2E_FIXTURE")
         .map(PathBuf::from)
         .expect("KYUBI_E2E_FIXTURE should name the fixture file `just e2e` wrote");
@@ -134,12 +135,14 @@ async fn simplified_sliding_sync_lists_a_new_room() {
 /// (`login_password`, `build_client`, `make_http_client`) and its actor,
 /// reached only through `AccountHandle`, with the session persisted in a
 /// fixture credential store in a temporary root.
-struct Kyubi {
+pub(crate) struct Kyubi {
     _root: TempRoot,
-    handle: ActorHandle,
+    pub(crate) handle: ActorHandle,
     events: mpsc::UnboundedReceiver<AccountEvent>,
-    rooms: Vector<RoomEntry>,
+    pub(crate) rooms: Vector<RoomEntry>,
     rows: Vector<TimelineRow>,
+    /// Every space browser update, in arrival order (`spaces.rs`).
+    pub(crate) hierarchy: Vec<(u64, HierarchyUpdate)>,
 }
 
 /// A temporary data root, removed on drop.
@@ -156,9 +159,15 @@ impl Kyubi {
     /// the harness allowlist naming the fixture's homeserver, persists the
     /// session, and starts the actor.
     async fn login(fixture: &Fixture, name: &str) -> Self {
+        Self::login_as(fixture, "kyubi-a", name).await
+    }
+
+    /// Logs the fixture's user `role` in, as [`Self::login`] does
+    /// `kyubi-a`.
+    pub(crate) async fn login_as(fixture: &Fixture, role: &str, name: &str) -> Self {
         let user = fixture
-            .user("kyubi-a")
-            .expect("the default scenario seeds kyubi-a");
+            .user(role)
+            .expect("the default scenario seeds the kyubi users");
         let root =
             TempRoot(std::env::temp_dir().join(format!("kyubi-t1a-{name}-{}", fixture.run_id)));
         let acct = AcctId::new_random();
@@ -212,6 +221,7 @@ impl Kyubi {
             events,
             rooms: Vector::new(),
             rows: Vector::new(),
+            hierarchy: Vec::new(),
         }
     }
 
@@ -220,7 +230,7 @@ impl Kyubi {
         clippy::panic,
         reason = "a test helper that fails the test with what it waited for"
     )]
-    async fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+    pub(crate) async fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         while !done(self) {
             let event = tokio::time::timeout_at(deadline, self.events.recv())
@@ -249,12 +259,15 @@ impl Kyubi {
                 | AccountEvent::ServerFacts(_)
                 | AccountEvent::RoomFacts { .. }
                 | AccountEvent::ServiceStatus { .. } => {}
+                AccountEvent::Hierarchy { browser, update } => {
+                    self.hierarchy.push((browser, update));
+                }
             }
         }
     }
 
     /// Waits for the room list to show `name` and opens its timeline.
-    async fn open(&mut self, name: &str) -> RoomKey {
+    pub(crate) async fn open(&mut self, name: &str) -> RoomKey {
         self.until("the room in the room list", |k| {
             k.rooms.iter().any(|e| e.name == name)
         })

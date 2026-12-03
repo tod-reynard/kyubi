@@ -1121,7 +1121,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Thread | `ThreadPanel` around `Timeline` | (account, room) plus the thread root event | `TimelineFocus::Thread { thread_id }` | `kyubi-ui`, enabled by `kyubi-feature-threads` | |
 | Thread list | `ThreadList` | (account, room) | `ThreadListService` | `kyubi-ui`, enabled by `kyubi-feature-threads` | yes |
 | Members | `Members` | (account, room) | room membership, as a `uniform_list` | `kyubi-ui` | yes; opens the DM with a member |
-| Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID | `SpaceService::space_room_list` | `kyubi-ui`, enabled by `kyubi-feature-spaces` | yes; opens joined rooms |
+| Space browser | `SpaceBrowser` | (account, space), or all accounts merged by space ID; as built (2026-12-03), (account, space) only | `SpaceRoomList` per browser, paged under the core's `HierarchyPermit` ([Space browser](#spacebrowser)) | `kyubi-ui`, enabled by `kyubi-feature-spaces` (built 2026-12-03) | yes; opens joined rooms |
 | Room info | `RoomInfo` | (account, room) | room state; a link to the room's settings scope | `kyubi-ui` | |
 | Search | `Search` | (account, room), one account, or all accounts | matrix-sdk-ui `SearchService` (behind `experimental-search`) | `kyubi-ui` | yes |
 | Settings editor | `SettingsEditor` | A scope: application, profile, account, space or room (space and room through an account) | `kyubi-settings` registry ([configuration.md](configuration.md)) | `kyubi-ui` | |
@@ -1537,6 +1537,26 @@ the core's `kyubi_core::navigator::move_selection` (NV-1 to NV-5,
 and each entry's marker show the account's colour and its tag, or its
 label where no tag is set
 ([Account identity markers](#account-identity-markers)).
+
+#### SpaceBrowser
+
+Context `SpaceBrowser`, inside `Navigation`, and
+`SpaceBrowser confirming` while a join waits for the user
+([features-and-mscs.md, Spaces](features-and-mscs.md#spaces)).
+*Built, 2026-12-03 (M6):* a panel of context (account, space) that lists
+the space's direct children, page by page, through the panel's account
+only (SH-1). It opens only where the `spaces` module is active for the
+account. Its header and every entry name the account it browses as.
+
+| Keys | Action | Not in text |
+|---|---|---|
+| `space o b` | open the browser of the navigator's space tab, or of the subspace selected in a browser (`workspace::OpenSpaceBrowser`) | yes |
+| `j` / `down`, `k` / `up` | next / previous child (`space_browser::SelectNext`, `SelectPrev`); reaching the last child loads the next page | yes |
+| `enter`, `o`, `l` | open the selected child (`space_browser::Open`): a joined room's timeline, a subspace's own browser, or the join question for an unjoined room | yes |
+| `shift-enter` | ask to join the selected room through the panel's account (`space_browser::Join`) | yes |
+| `y` / `enter`, `n` / `escape` | while the question waits: join (`space_browser::ConfirmJoin`) or not (`space_browser::CancelJoin`) | yes |
+| `m` | load the next page (`space_browser::LoadMore`) | yes |
+| `a` / `shift-a` | browse the space as the next / previous account of the rail (`space_browser::NextAccount`, `PrevAccount`): the panel is replaced through `replace_context` and pages through that account from then on (SH-3) | yes |
 
 #### SettingsEditor
 
@@ -2678,23 +2698,26 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   are `kyubi.panel.navigator.<p>.account.<n>`, with `<n>` the account's
   place on the rail, and its tabs
   `kyubi.panel.navigator.<p>.tab.outside` and `.tab.<k>`, with `<k>` the
-  space's interned key. The settings editor (built M3, 2026-12-01) names
-  its rows `kyubi.panel.settings.<p>.setting.<key>`, with `<key>` the
-  setting's registered key, which is a public name and no identifier;
-  its scope tabs `.target.application`, `.target.profile` and
-  `.target.account`; and its value field, YAML notice and message
-  `.value`, `.notice` and `.message`. Timeline rows append a per-process
-  interned integer too (`.row.<k>`), not the `TimelineRow` stable ID
-  their element IDs use, because the in-process element ID never leaves
-  the process and this one does. The accessibility pass (M6, 2026-12-03)
-  added `kyubi.status` for the status line, `kyubi.palette` for the
-  palette, `kyubi.palette.query` for its query field, and
-  `kyubi.which_key` for the which-key overlay. The composer's and the
-  settings value field's IDs sit on the input itself, not on a group
-  around it, so `SetValue` reaches the control that holds them. The
-  value leaves the process, so no Matrix identifier, `acct-id` or
-  message text ever appears in it. A change to the scheme is a change to
-  the tests that select on it.
+  space's interned key. The space browser (built M6, 2026-12-03) is
+  `kyubi.panel.space_browser.<p>`; its children are `.entry.<k>`, with
+  `<k>` the interned (account, room) context as in the navigator, its
+  join question `.confirm` and its paging state `.paging`. The settings
+  editor (built M3, 2026-12-01) names its rows
+  `kyubi.panel.settings.<p>.setting.<key>`, with `<key>` the setting's
+  registered key, which is a public name and no identifier; its scope
+  tabs `.target.application`, `.target.profile` and `.target.account`;
+  and its value field, YAML notice and message `.value`, `.notice` and
+  `.message`. Timeline rows append a per-process interned integer too
+  (`.row.<k>`), not the `TimelineRow` stable ID their element IDs use,
+  because the in-process element ID never leaves the process and this
+  one does. The accessibility pass (M6, 2026-12-03) added `kyubi.status`
+  for the status line, `kyubi.palette` for the palette,
+  `kyubi.palette.query` for its query field, and `kyubi.which_key` for
+  the which-key overlay. The composer's and the settings value field's
+  IDs sit on the input itself, not on a group around it, so `SetValue`
+  reaches the control that holds them. The value leaves the process, so
+  no Matrix identifier, `acct-id` or message text ever appears in it. A
+  change to the scheme is a change to the tests that select on it.
 - **One accessibility action for every user-facing action.** Each
   palette entry and menu item is an option or menu item with a `Click`
   action that dispatches the same GPUI action as its key; each panel has

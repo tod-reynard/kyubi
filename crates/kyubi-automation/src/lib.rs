@@ -29,7 +29,7 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, ConfirmSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot,
     ErrorCode, FieldOutline, LogOutline, NodeSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
     PoolRowSnapshot, RailSnapshot, RegionSnapshot, Request, Response, RowSnapshot, SENTINEL,
-    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, TabSnapshot,
+    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, TabSnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, RootSource};
 use kyubi_ui::Workspace;
@@ -920,6 +920,37 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                     selected: r.selected,
                 })
                 .collect(),
+        },
+        ModelSnap::SpaceBrowser {
+            account,
+            account_label,
+            space,
+            space_name,
+            paging,
+            entries,
+            confirm,
+        } => PanelModel::SpaceBrowser {
+            account: format!("acct:{account}"),
+            account_label: shown(account_label, unredacted),
+            space: format!("space:{space}"),
+            space_name: shown(space_name, unredacted),
+            paging: (*paging).to_owned(),
+            entries: entries
+                .iter()
+                .map(|e| SpaceEntrySnapshot {
+                    reference: format!("room:{}", e.room),
+                    entry: e.entry,
+                    name: shown(&e.name, unredacted),
+                    topic: e.topic.as_deref().map(|t| shown(t, unredacted)),
+                    kind: if e.is_space { "space" } else { "room" }.to_owned(),
+                    members: e.members,
+                    join_rule: e.join_rule.to_owned(),
+                    membership: e.membership.to_owned(),
+                    suggested: e.suggested,
+                    selected: e.selected,
+                })
+                .collect(),
+            confirm: confirm.map(|r| format!("room:{r}")),
         },
     }
 }

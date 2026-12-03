@@ -559,6 +559,42 @@ What is left:
 - [ ] `AccountHooks::on_removed` is never called, because no account can
       be removed yet. Done when account removal calls it for every
       module.
+- [ ] Spaces: the rest of the module
+  ([Spaces](docs/features-and-mscs.md#spaces)). Built 2026-12-03:
+  `kyubi-feature-spaces` (gate, flag, event types), the space browser in
+  `kyubi-ui/src/workspace/space_browser.rs` (paging under the core's
+  `HierarchyPermit`, open, join over `via`, browse as), and the actor's
+  `kyubi_matrix::account::spaces`, with mock-server and T1a tests. Left:
+  - The space browser's actions are `kyubi-ui`'s (`space_browser::*`),
+    because a module's handler gets no view selection, no confirmation
+    state and no way to open a panel in `ActionCx`. A host interface for
+    views `kyubi-ui` hosts for a module (`kyubi_feature_api::host`,
+    written for the threads module's `threads::Open`) is the way to move
+    them: once it is on master, add `HostRequest` variants for the
+    browser and register the actions as `spaces::*` in the module.
+  - In-place expansion of subspaces: `hierarchy_permit` grants a permit
+    for the panel's own space only, so a subspace opens its own browser.
+    A tree needs a core decision: whether a panel's context may page a
+    descendant space, with the property that it is still one account.
+  - Each row's "whether each local account has joined": other accounts'
+    membership from their local room lists, with no request (D11). Room
+    keys are per actor, so this needs a cross-account room identity (the
+    opaque `SpaceRef` compares rooms) and a core function over each
+    account's joined set; until then a row shows the panel account's
+    membership only.
+  - `Preview` (a room summary), `AddChild` and `RemoveChild` where
+    `editable_spaces` lists the space (the power-level check is RL-7, a
+    core decision not written), `Leave` with the `LeaveSpaceHandle`
+    choice, and the browser's context menu into the settings editor at
+    the (account, space) scope.
+  - The space list view and `FilterBy`, `ClearFilter`, `NextSpace`,
+    `PrevSpace`. The merged space list and the union of filtered room
+    lists lean on the superseded merged room list (verification.md §14,
+    D38); decide whether the navigator's space tabs replace them, then
+    write the core functions or drop the view.
+  - A T1b check of the browser through `kyubi-ctl` (`space o b` on the
+    navigator's `team` tab, snapshot, join). Done when each is built
+    with its test, or recorded as not planned.
 
 ## Spikes that settle open questions
 

@@ -49,8 +49,11 @@ use crate::which_key::WhichKey;
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
 mod row_actions;
+mod space_browser;
 
 use row_actions::{Act, TimelineUi};
+use space_browser::BrowserUi;
+pub use space_browser::actions as space_browser_actions;
 
 const RESIZE_STEP: u32 = 500;
 
@@ -87,6 +90,8 @@ enum PanelKind {
     /// A settings editor: for an account, by its index in
     /// `Workspace::accounts`, or for the window when `None`.
     Settings(Option<usize>),
+    /// A space browser, by its context key in `Workspace::browsers`.
+    SpaceBrowser(u64),
 }
 
 /// What the navigator browses (D38): an account of the rail, by its index
@@ -144,6 +149,8 @@ pub struct Workspace {
     data_revision: u64,
     /// The feature modules' gate state for each account.
     features: FeatureState,
+    /// Each space browser's state, by its context key (`space_browser.rs`).
+    browsers: HashMap<u64, BrowserUi>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -188,6 +195,7 @@ impl Workspace {
             pending_logins: 0,
             data_revision: 0,
             features: FeatureState::default(),
+            browsers: HashMap::new(),
             _subscriptions: vec![appearance],
         };
         this.apply_appearance(window, cx);
@@ -377,7 +385,19 @@ impl Workspace {
             };
             while let Some(event) = events.recv().await {
                 let applied = this.update(cx, |this, cx| {
-                    if let Some(account) = this.accounts.get_mut(index) {
+                    // A space browser's hierarchy belongs to the browser,
+                    // not to the account's mirror.
+                    let event = match event {
+                        kyubi_matrix::account::actor::AccountEvent::Hierarchy {
+                            browser,
+                            update,
+                        } => {
+                            this.apply_hierarchy(index, browser, update);
+                            None
+                        }
+                        event => Some(event),
+                    };
+                    if let (Some(event), Some(account)) = (event, this.accounts.get_mut(index)) {
                         let acct = account.acct.to_string();
                         this.features.before_event(
                             index,
@@ -567,6 +587,15 @@ impl Workspace {
         ContextKey::new(key)
     }
 
+    /// The context key of (account, room), if it was interned: what
+    /// snapshots, which cannot intern, read.
+    fn interned_context(&self, account: usize, room: RoomKey) -> Option<u64> {
+        self.timeline_contexts
+            .iter()
+            .find(|(_, v)| **v == (account, room))
+            .map(|(key, _)| *key)
+    }
+
     /// Opens the selected room's timeline through the browsed account, from
     /// the focused panel, by the core's rules for where an open lands, and
     /// asks that account's actor, and no other, to stream it (D11, D38).
@@ -582,6 +611,20 @@ impl Workspace {
             cx.notify();
             return;
         };
+        self.open_room(account, room, kind, window, cx);
+    }
+
+    /// Opens the timeline of (`account`, `room`) from the focused panel, by
+    /// the core's rules for where an open lands, and asks that account's
+    /// actor, and no other, to stream it (D11, D38).
+    fn open_room(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        kind: OpenKind,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let context = self.timeline_context(account, room);
         let Ok(raw) = u32::try_from(account + 1) else {
             return;
@@ -673,6 +716,11 @@ impl Workspace {
         if let Some(account) = self.settings_contexts.get(&facts.context.raw()) {
             return PanelKind::Settings(Some(*account));
         }
+        if self.browsers.contains_key(&facts.context.raw()) {
+            return PanelKind::SpaceBrowser(facts.context.raw());
+        }
+            return kind;
+        }
         if facts.context == ViewKind::Settings.key() {
             return PanelKind::Settings(None);
         }
@@ -685,6 +733,7 @@ impl Workspace {
             PanelKind::View(kind) => kind.name(),
             PanelKind::Timeline(..) => "timeline",
             PanelKind::Settings(_) => ViewKind::Settings.name(),
+            PanelKind::SpaceBrowser(_) => "space_browser",
         }
     }
 
@@ -699,6 +748,7 @@ impl Workspace {
                 |a| format!("{} - {}", a.room_name(room), a.label),
             ),
             // An account's editor names its account (D11).
+            PanelKind::SpaceBrowser(context) => self.browser_title(context),
             PanelKind::Settings(account) => match account.and_then(|a| self.accounts.get(a)) {
                 Some(a) => format!("{} - {}", ViewKind::Settings.title(), a.label),
                 None => ViewKind::Settings.title().to_owned(),
@@ -1221,6 +1271,7 @@ impl Workspace {
                         .collect(),
                 })
             }
+            PanelKind::SpaceBrowser(context) => self.browser_model(context),
             PanelKind::View(_) => None,
         }
     }
@@ -1415,6 +1466,15 @@ impl Workspace {
                 }
                 PanelKind::Timeline(..) => "Timeline",
                 PanelKind::Settings(_) => ViewKind::Settings.key_context(),
+                PanelKind::SpaceBrowser(context)
+                    if self
+                        .browsers
+                        .get(&context)
+                        .is_some_and(|b| b.confirm.is_some()) =>
+                {
+                    "Navigation SpaceBrowser confirming"
+                }
+                PanelKind::SpaceBrowser(_) => "Navigation SpaceBrowser",
             };
             let handle = self.handle_for(panel, cx);
             let body = div()
@@ -1478,6 +1538,9 @@ impl Workspace {
                 }
                 PanelKind::Settings(account) => {
                     body.child(self.render_settings(panel, account, cx))
+                }
+                PanelKind::SpaceBrowser(context) => {
+                    body.child(self.render_space_browser(panel, context))
                 }
                 PanelKind::View(kind) => {
                     let p = panel.raw();
@@ -2070,6 +2133,7 @@ fn window_units(window: &Window) -> (u32, u32) {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.reconcile_composers(window, cx);
+        self.reconcile_browsers();
         let win = window_units(window);
         let t = self.tokens.clone();
         let left = self.render_dock(Region::Left, win, cx);
@@ -2319,6 +2383,52 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &navigator::OpenBelow, w, cx| {
                 this.open_selected_room(OpenKind::Beside(Axis::Vertical, Side::After), w, cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &space_browser_actions::OpenSpaceBrowser, w, cx| {
+                    this.open_space_browser(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &space_browser_actions::SelectNext, _, cx| {
+                    this.browser_select(Step::Next, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &space_browser_actions::SelectPrev, _, cx| {
+                    this.browser_select(Step::Prev, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &space_browser_actions::Open, w, cx| {
+                this.browser_open(w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &space_browser_actions::LoadMore, _, cx| {
+                    this.browser_load_more(cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &space_browser_actions::Join, _, cx| {
+                this.browser_join(cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &space_browser_actions::ConfirmJoin, _, cx| {
+                    this.browser_confirm_join(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &space_browser_actions::CancelJoin, _, cx| {
+                    this.browser_cancel_join(cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &space_browser_actions::NextAccount, w, cx| {
+                    this.browser_browse_as(Step::Next, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &space_browser_actions::PrevAccount, w, cx| {
+                    this.browser_browse_as(Step::Prev, w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &accounts::FocusComposer, w, cx| {
                 this.focus_composer(w, cx);
             }))

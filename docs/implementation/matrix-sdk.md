@@ -394,7 +394,13 @@ make kyubi stand out among SDK clients; privacy wins there
   [Spaces across accounts](../accounts-and-crypto.md#spaces-across-accounts)).
   Only the panel's own account pages a hierarchy; never page one space
   through several accounts. The union of children and the power-level
-  check for edits are core decisions over what each actor reports.
+  check for edits are core decisions over what each actor reports. Built
+  2026-12-03 in `kyubi_matrix::account::spaces`: one
+  `SpaceRoomList::new(client, space_id)` per open browser, paged only by
+  `Hierarchies::page`, which takes the core's `HierarchyPermit` by
+  value; joins call `join_room_by_id_or_alias` with the child's `via`
+  servers. `SpaceRoomList` asks for `max_depth` 1 and no `limit`, so the
+  server picks the page size.
 
 ## Encryption and key sharing
 

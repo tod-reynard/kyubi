@@ -15,6 +15,7 @@ account.command_failed warn command:string
 account.server_facts info versions:number,flags:number,capabilities:number
 account.services_started info module:string,services:number
 account.services_stopped info module:string
+account.hierarchy_paged info ok:boolean,end:boolean
 key_pool.enabled info enabled:boolean
 key_pool.row_seen info eligible:boolean
 key_pool.answered info answer:string

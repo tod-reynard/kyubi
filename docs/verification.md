@@ -5782,7 +5782,11 @@ pagination and D11"), and which account may page is a core decision
 under D15, in `kyubi-core::space`. The answer authorizes an effect, so
 it is a capability token ([rule 4](#how-the-shell-uses-the-core)).
 Specified and verified 2026-12-03 for milestone M6 (ledger entry "Space
-hierarchy paging"); no shell code calls it yet.
+hierarchy paging"). Called since 2026-12-03 by the space browser in
+`kyubi-ui` (`workspace/space_browser.rs`, which asks `hierarchy_permit`
+and `browse_as`), and the permit is consumed by
+`kyubi_matrix::account::spaces::Hierarchies::page`, the one caller of
+`SpaceRoomList::paginate`.
 
 *Sketch (as verified):*
 

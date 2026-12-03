@@ -1,0 +1,542 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Space hierarchies for the space browser
+//! ([features-and-mscs.md, Spaces](../../../docs/features-and-mscs.md#spaces)):
+//! one matrix-sdk-ui `SpaceRoomList` per open browser, which pages
+//! `GET /v1/rooms/{roomId}/hierarchy` (MSC2946) through this account's own
+//! client, and the joins made from it.
+//!
+//! [`Hierarchies::page`] is the only place in kyubi that calls
+//! `SpaceRoomList::paginate`, and it takes the core's
+//! [`HierarchyPermit`] by value (`kyubi_core::space`, SH-1 to SH-4 in
+//! [verification.md](../../../docs/verification.md#28-space-hierarchy-paging)).
+//! The UI asks the core for the permit and sends it to the actor of the
+//! account it names, so a hierarchy is paged only through the browser's own
+//! account (D11). The permit is also checked here against the browser it is
+//! for: a permit for another account or another space pages nothing.
+//!
+//! Joins use the `via` servers of the child's `m.space.child` event, never a
+//! server name taken from the room ID, which room version 12 does not have
+//! (MSC4291). The hierarchy of a remote space and a join over `via` servers
+//! are requests to the account's own homeserver, which reaches the other
+//! servers itself (egress inventory rows 1 and 29 in
+//! [privacy-and-security.md](../../../docs/privacy-and-security.md#the-inventory)).
+//!
+//! No room ID crosses to the UI. A child is named by its [`RoomKey`] in this
+//! account's interner, and by a [`SpaceRef`], an opaque handle the UI may
+//! hold, compare and hand to another account's actor (for "browse as"),
+//! but never read.
+
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex};
+
+use eyeball_im::VectorDiff;
+use futures_util::StreamExt as _;
+use kyubi_core::space::{BrowserContext, HierarchyPermit};
+use matrix_sdk::ruma::room::{JoinRuleSummary, RoomType};
+use matrix_sdk::ruma::{OwnedRoomId, OwnedServerName, RoomOrAliasId};
+use matrix_sdk::{Client, RoomState};
+use matrix_sdk_ui::spaces::SpaceRoom;
+use matrix_sdk_ui::spaces::room_list::{SpaceRoomList, SpaceRoomListPaginationState};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+
+use super::actor::AccountEvent;
+use super::rows::{Keys, RoomKey};
+use crate::log_events;
+
+/// A space, or a space's child, as the UI may hold it: an opaque handle
+/// with equality, so one room seen through two accounts is recognised as
+/// one, and so another account's actor can be asked to open it. Its room ID
+/// is private, and its `Debug` prints none.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SpaceRef(OwnedRoomId);
+
+impl Hash for SpaceRef {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.as_str().hash(state);
+    }
+}
+
+impl std::fmt::Debug for SpaceRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SpaceRef(..)")
+    }
+}
+
+impl SpaceRef {
+    /// The handle of a room this account's interner holds.
+    pub fn of(keys: &Keys, room: RoomKey) -> Option<Self> {
+        keys.room_id(room).map(Self)
+    }
+}
+
+/// Which space a browser opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SpaceTarget {
+    /// A room this account's interner holds, such as a navigator tab's.
+    Room(RoomKey),
+    /// A space handle, possibly from another account's browser.
+    Ref(SpaceRef),
+}
+
+/// The account's membership of a child, as the account's own client knows
+/// it. `None` when the account does not know the room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Membership {
+    /// Joined.
+    Joined,
+    /// Invited.
+    Invited,
+    /// Knocked.
+    Knocked,
+    /// Left.
+    Left,
+    /// Banned.
+    Banned,
+    /// Not known to the account.
+    None,
+}
+
+impl Membership {
+    /// The membership's written-out name, for snapshots.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Joined => "joined",
+            Self::Invited => "invited",
+            Self::Knocked => "knocked",
+            Self::Left => "left",
+            Self::Banned => "banned",
+            Self::None => "none",
+        }
+    }
+}
+
+/// A child's join rule, as the hierarchy reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JoinRule {
+    /// Anyone may join.
+    Public,
+    /// Invite only.
+    Invite,
+    /// Knock to ask for an invite.
+    Knock,
+    /// Members of listed rooms may join.
+    Restricted,
+    /// Restricted, or knock.
+    KnockRestricted,
+    /// Reserved by the spec.
+    Private,
+    /// Not reported, or a rule ruma does not know.
+    Other,
+}
+
+impl JoinRule {
+    /// The rule's written-out name, for snapshots.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Public => "public",
+            Self::Invite => "invite",
+            Self::Knock => "knock",
+            Self::Restricted => "restricted",
+            Self::KnockRestricted => "knock_restricted",
+            Self::Private => "private",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// One child of a space, as a browser row shows it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SpaceChild {
+    /// The child's key in this account's interner.
+    pub room: RoomKey,
+    /// The child's handle, to open it as a space or through another
+    /// account.
+    pub handle: SpaceRef,
+    /// Its display name as the SDK computed it.
+    pub name: String,
+    /// Its topic, if it has one.
+    pub topic: Option<String>,
+    /// How many members have joined it.
+    pub members: u64,
+    /// Its join rule.
+    pub join_rule: JoinRule,
+    /// Whether it is a space itself.
+    pub is_space: bool,
+    /// The account's membership of it.
+    pub membership: Membership,
+    /// Whether the space's administrators suggest it.
+    pub suggested: bool,
+    /// How many children it has, if it is a space.
+    pub children: u64,
+}
+
+impl std::fmt::Debug for SpaceChild {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpaceChild")
+            .field("room", &self.room)
+            .field("is_space", &self.is_space)
+            .field("membership", &self.membership)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Where a browser's paging stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Paging {
+    /// No page is loading; `end` says whether the last page was loaded.
+    Idle {
+        /// Whether every page was loaded.
+        end: bool,
+    },
+    /// A page is loading.
+    Loading,
+    /// The last page request failed; paging again retries it.
+    Failed,
+}
+
+/// What a browser's hierarchy tells the UI.
+#[derive(Debug)]
+pub enum HierarchyUpdate {
+    /// The browser opened: its space's key in this account's interner and
+    /// its handle.
+    Opened {
+        /// The space's key.
+        space: RoomKey,
+        /// The space's handle.
+        handle: SpaceRef,
+    },
+    /// The space's own summary, from the first page.
+    Space {
+        /// Its display name.
+        name: String,
+        /// Its topic, if it has one.
+        topic: Option<String>,
+        /// How many members have joined it.
+        members: u64,
+    },
+    /// The children changed, in order.
+    Rooms(Vec<VectorDiff<SpaceChild>>),
+    /// The paging state changed.
+    Paging(Paging),
+}
+
+/// Why a hierarchy command did nothing.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum HierarchyError {
+    /// No browser with that number is open on this account.
+    #[error("no space browser with that number is open")]
+    NotOpen,
+    /// The space is unknown to this account's interner.
+    #[error("the space is not known to the account")]
+    UnknownSpace,
+    /// The permit is for another account or another space than the
+    /// browser's.
+    #[error("the permit is not for this browser")]
+    WrongPermit,
+    /// The child is not in the browser's list.
+    #[error("the room is not a child the browser lists")]
+    UnknownChild,
+    /// The server refused or failed the request.
+    #[error("the request failed")]
+    Failed,
+}
+
+/// The children's `via` servers, by key, as the last page gave them.
+type Vias = Arc<Mutex<HashMap<RoomKey, Vec<OwnedServerName>>>>;
+
+/// One open browser.
+struct Open {
+    list: Arc<SpaceRoomList>,
+    /// The account and space the browser's context names, as the UI's
+    /// layout interns them: what a permit must name.
+    context: BrowserContext,
+    vias: Vias,
+    task: JoinHandle<()>,
+}
+
+/// The open browsers of one account, by the number the UI gave each.
+#[derive(Default)]
+pub struct Hierarchies {
+    open: HashMap<u64, Open>,
+}
+
+impl std::fmt::Debug for Hierarchies {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Hierarchies")
+            .field("open", &self.open.len())
+            .finish()
+    }
+}
+
+/// Converts a hierarchy room for the UI.
+fn child(keys: &Keys, room: &SpaceRoom) -> SpaceChild {
+    SpaceChild {
+        room: keys.room(&room.room_id),
+        handle: SpaceRef(room.room_id.clone()),
+        name: room.display_name.clone(),
+        topic: room.topic.clone(),
+        members: room.num_joined_members,
+        join_rule: match &room.join_rule {
+            Some(JoinRuleSummary::Public) => JoinRule::Public,
+            Some(JoinRuleSummary::Invite) => JoinRule::Invite,
+            Some(JoinRuleSummary::Knock) => JoinRule::Knock,
+            Some(JoinRuleSummary::Restricted(_)) => JoinRule::Restricted,
+            Some(JoinRuleSummary::KnockRestricted(_)) => JoinRule::KnockRestricted,
+            Some(JoinRuleSummary::Private) => JoinRule::Private,
+            _ => JoinRule::Other,
+        },
+        is_space: matches!(room.room_type, Some(RoomType::Space)),
+        membership: match room.state {
+            Some(RoomState::Joined) => Membership::Joined,
+            Some(RoomState::Invited) => Membership::Invited,
+            Some(RoomState::Knocked) => Membership::Knocked,
+            Some(RoomState::Left) => Membership::Left,
+            Some(RoomState::Banned) => Membership::Banned,
+            None => Membership::None,
+        },
+        suggested: room.suggested,
+        children: room.children_count,
+    }
+}
+
+/// Converts the SDK's paging state.
+fn paging(state: &SpaceRoomListPaginationState) -> Paging {
+    match state {
+        SpaceRoomListPaginationState::Idle { end_reached } => Paging::Idle { end: *end_reached },
+        SpaceRoomListPaginationState::Loading => Paging::Loading,
+    }
+}
+
+/// Forwards a browser's children, paging state and space summary to the
+/// UI until the browser closes.
+async fn forward(
+    list: Arc<SpaceRoomList>,
+    browser: u64,
+    keys: Keys,
+    vias: Vias,
+    events: mpsc::UnboundedSender<AccountEvent>,
+) {
+    let send = |update: HierarchyUpdate| {
+        events
+            .send(AccountEvent::Hierarchy { browser, update })
+            .is_ok()
+    };
+    let note_vias = |rooms: &[&SpaceRoom]| {
+        if let Ok(mut map) = vias.lock() {
+            for room in rooms {
+                map.insert(keys.room(&room.room_id), room.via.clone());
+            }
+        }
+    };
+    let (initial, rooms) = list.subscribe_to_room_updates().await;
+    note_vias(&initial.iter().collect::<Vec<_>>());
+    let values = initial.iter().map(|r| child(&keys, r)).collect();
+    if !send(HierarchyUpdate::Rooms(vec![VectorDiff::Reset { values }])) {
+        return;
+    }
+    let mut rooms = std::pin::pin!(rooms);
+    let mut states = std::pin::pin!(list.subscribe_to_pagination_state_updates());
+    let mut spaces = std::pin::pin!(list.subscribe_to_space_updates());
+    loop {
+        let update = tokio::select! {
+            diffs = rooms.next() => {
+                let Some(diffs) = diffs else { break };
+                let mut seen: Vec<&SpaceRoom> = Vec::new();
+                for diff in &diffs {
+                    match diff {
+                        VectorDiff::Append { values } | VectorDiff::Reset { values } => {
+                            seen.extend(values.iter());
+                        }
+                        VectorDiff::PushFront { value }
+                        | VectorDiff::PushBack { value }
+                        | VectorDiff::Insert { value, .. }
+                        | VectorDiff::Set { value, .. } => seen.push(value),
+                        _ => {}
+                    }
+                }
+                note_vias(&seen);
+                HierarchyUpdate::Rooms(
+                    diffs
+                        .into_iter()
+                        .map(|diff| diff.map(|r| child(&keys, &r)))
+                        .collect(),
+                )
+            }
+            state = states.next() => {
+                let Some(state) = state else { break };
+                HierarchyUpdate::Paging(paging(&state))
+            }
+            space = spaces.next() => {
+                let Some(space) = space else { break };
+                let Some(space) = space else { continue };
+                HierarchyUpdate::Space {
+                    name: space.display_name,
+                    topic: space.topic,
+                    members: space.num_joined_members,
+                }
+            }
+        };
+        if !send(update) {
+            break;
+        }
+    }
+}
+
+impl Hierarchies {
+    /// Opens browser `browser` on `target` for the context (account and
+    /// space) the UI's layout gave it, and starts forwarding its
+    /// hierarchy as [`AccountEvent::Hierarchy`]. Nothing is requested yet:
+    /// the first page waits for a permit. A browser already open under the
+    /// number is closed first.
+    ///
+    /// # Errors
+    ///
+    /// [`HierarchyError::UnknownSpace`] when `target` is a key this
+    /// account's interner does not hold.
+    pub async fn open(
+        &mut self,
+        client: &Client,
+        keys: &Keys,
+        events: &mpsc::UnboundedSender<AccountEvent>,
+        browser: u64,
+        target: SpaceTarget,
+        context: BrowserContext,
+    ) -> Result<(), HierarchyError> {
+        let room_id = match target {
+            SpaceTarget::Room(key) => keys.room_id(key).ok_or(HierarchyError::UnknownSpace)?,
+            SpaceTarget::Ref(handle) => handle.0,
+        };
+        self.close(browser);
+        let key = keys.room(&room_id);
+        let _sent = events.send(AccountEvent::Hierarchy {
+            browser,
+            update: HierarchyUpdate::Opened {
+                space: key,
+                handle: SpaceRef(room_id.clone()),
+            },
+        });
+        let list = Arc::new(SpaceRoomList::new(client.clone(), room_id).await);
+        let vias: Vias = Arc::default();
+        let task = tokio::spawn(forward(
+            Arc::clone(&list),
+            browser,
+            keys.clone(),
+            Arc::clone(&vias),
+            events.clone(),
+        ));
+        self.open.insert(
+            browser,
+            Open {
+                list,
+                context,
+                vias,
+                task,
+            },
+        );
+        Ok(())
+    }
+
+    /// Loads the next page of browser `browser`'s hierarchy under
+    /// `permit`, through this account's client. The permit must name the
+    /// browser's own account and space; any other pages nothing. Once the
+    /// last page is loaded, paging again requests nothing (the SDK's
+    /// `paginate` returns at once).
+    ///
+    /// # Errors
+    ///
+    /// [`HierarchyError::NotOpen`], [`HierarchyError::WrongPermit`], or
+    /// [`HierarchyError::Failed`] when the request failed; the UI then sees
+    /// [`Paging::Failed`].
+    pub async fn page(
+        &self,
+        events: &mpsc::UnboundedSender<AccountEvent>,
+        browser: u64,
+        permit: HierarchyPermit,
+    ) -> Result<(), HierarchyError> {
+        let open = self.open.get(&browser).ok_or(HierarchyError::NotOpen)?;
+        if permit.account() != open.context.account || permit.space() != open.context.space {
+            return Err(HierarchyError::WrongPermit);
+        }
+        let list = Arc::clone(&open.list);
+        let result = list.paginate().await;
+        let end = matches!(
+            list.pagination_state(),
+            SpaceRoomListPaginationState::Idle { end_reached: true }
+        );
+        tracing::info!(name: log_events::ACCOUNT_HIERARCHY_PAGED, ok = result.is_ok(), end);
+        if result.is_err() {
+            let _sent = events.send(AccountEvent::Hierarchy {
+                browser,
+                update: HierarchyUpdate::Paging(Paging::Failed),
+            });
+            return Err(HierarchyError::Failed);
+        }
+        Ok(())
+    }
+
+    /// Joins child `room` of browser `browser` through this account, over
+    /// the `via` servers its `m.space.child` event names.
+    ///
+    /// # Errors
+    ///
+    /// [`HierarchyError::NotOpen`], [`HierarchyError::UnknownChild`] when the
+    /// browser does not list the room, or [`HierarchyError::Failed`] when the
+    /// join failed.
+    pub async fn join(
+        &self,
+        client: &Client,
+        keys: &Keys,
+        browser: u64,
+        room: RoomKey,
+    ) -> Result<(), HierarchyError> {
+        let open = self.open.get(&browser).ok_or(HierarchyError::NotOpen)?;
+        let via = open
+            .vias
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&room).cloned())
+            .ok_or(HierarchyError::UnknownChild)?;
+        let room_id = keys.room_id(room).ok_or(HierarchyError::UnknownChild)?;
+        client
+            .join_room_by_id_or_alias(<&RoomOrAliasId>::from(&*room_id), &via)
+            .await
+            .map(|_room| ())
+            .map_err(|_e| HierarchyError::Failed)
+    }
+
+    /// Closes browser `browser`, if it is open, and stops forwarding.
+    pub fn close(&mut self, browser: u64) {
+        if let Some(open) = self.open.remove(&browser) {
+            open.task.abort();
+        }
+    }
+
+    /// Closes every browser.
+    pub fn close_all(&mut self) {
+        for (_, open) in self.open.drain() {
+            open.task.abort();
+        }
+    }
+}
+
+impl Drop for Hierarchies {
+    fn drop(&mut self) {
+        self.close_all();
+    }
+}
+
+/// What [`super::actor::Command::JoinChild`] answers with.
+pub type JoinOutcome = Result<(), HierarchyError>;
+
+/// A reply channel for [`super::actor::Command::JoinChild`], so the UI
+/// needs no tokio of its own.
+pub fn join_reply() -> (
+    tokio::sync::oneshot::Sender<JoinOutcome>,
+    tokio::sync::oneshot::Receiver<JoinOutcome>,
+) {
+    tokio::sync::oneshot::channel()
+}

@@ -352,6 +352,55 @@ pub enum PanelModel {
         /// Every registered setting, in the editor's order.
         rows: Vec<SettingRowSnapshot>,
     },
+    /// A space browser: one space's children, browsed as one account
+    /// (features-and-mscs.md, Spaces).
+    SpaceBrowser {
+        /// `acct:<n>`: the account the panel browses as, which alone pages
+        /// the space's hierarchy.
+        account: String,
+        /// That account's label, or a length marker.
+        account_label: String,
+        /// `space:<k>`: the space as the window interns it; kept when the
+        /// panel browses as another account.
+        space: String,
+        /// The space's name, or a length marker.
+        space_name: String,
+        /// `more`, `loading`, `end` or `failed`.
+        paging: String,
+        /// The children loaded so far, in the SDK's order.
+        entries: Vec<SpaceEntrySnapshot>,
+        /// `room:<k>`: the child the browser asks to join, while it waits.
+        confirm: Option<String>,
+    },
+}
+
+/// One child of a space browser.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SpaceEntrySnapshot {
+    /// `room:<k>`, the child's key in the panel account's interner.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// The interned (account, room) context its accessibility ID carries:
+    /// `kyubi.panel.space_browser.<p>.entry.<entry>`.
+    pub entry: u64,
+    /// Its name, or a length marker.
+    pub name: String,
+    /// Its topic, or a length marker.
+    pub topic: Option<String>,
+    /// `space` or `room`.
+    pub kind: String,
+    /// How many members have joined it.
+    pub members: u64,
+    /// `public`, `invite`, `knock`, `restricted`, `knock_restricted`,
+    /// `private` or `other`.
+    pub join_rule: String,
+    /// The panel account's membership: `joined`, `invited`, `knocked`,
+    /// `left`, `banned` or `none`.
+    pub membership: String,
+    /// Whether the space suggests it.
+    pub suggested: bool,
+    /// Whether it is selected.
+    pub selected: bool,
 }
 
 /// One scope a settings editor can edit.

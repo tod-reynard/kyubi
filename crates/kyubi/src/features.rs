@@ -36,3 +36,7 @@ pub(crate) fn modules(debug_build: bool) -> Result<Modules, String> {
     }
     Ok(checked.modules)
 }
+
+// The spaces module (features-and-mscs.md, Spaces).
+#[cfg(feature = "feature-spaces")]
+use kyubi_feature_spaces as _;

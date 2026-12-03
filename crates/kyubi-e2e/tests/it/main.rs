@@ -23,6 +23,8 @@ mod leak;
 mod mock;
 #[path = "../real.rs"]
 mod real;
+#[path = "../spaces.rs"]
+mod spaces;
 #[path = "../supervisor.rs"]
 mod supervisor;
 #[path = "../tls.rs"]

@@ -5108,6 +5108,7 @@ dependencies = [
  "kyubi-automation",
  "kyubi-core",
  "kyubi-feature-api",
+ "kyubi-feature-spaces",
  "kyubi-matrix",
  "kyubi-media",
  "kyubi-net",
@@ -5219,6 +5220,17 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "kyubi-feature-spaces"
+version = "0.0.0"
+dependencies = [
+ "kyubi-core",
+ "kyubi-feature-api",
+ "kyubi-matrix",
+ "kyubi-settings",
+ "serde_json",
 ]
 
 [[package]]
