@@ -143,6 +143,32 @@ What M6 built is under Done. What is left of the rules in
       carry, and the unread count in a room entry's, which the navigator
       model does not carry. Done when both are in the labels and the GUI
       tier reads them.
+- [ ] The rest of "one a11y action per user-facing action" and "truthful
+      state": `Status` nodes for sync and send state (today an account's
+      state is in its rail marker's label and a row's send state in its
+      label); `aria_keyshortcuts` on every bound element, not only
+      palette entries; and handlers behind the UIA `Select` that
+      AccessKit offers on tabs, rail markers, space tabs, room entries,
+      timeline rows and settings rows (it does nothing today). Each
+      handler dispatches the named action the key does (D25). Done when
+      the contract test checks that every node with a selected state has
+      a Click handler and every bound element has its key shortcut.
+- [ ] Widen the contract test. The change was written on 2026-12-03 but
+      not run, because every build in the checkout then failed on
+      LNK1104 (rust-analyzer's proc-macro server held the proc-macro
+      DLLs open); the patch is with the M6 report. It has the `a11y`
+      tier check which-key's hints, and assert after
+      `settings_editor::SelectNext` that the dump's
+      `active_descendant_focus` is the selected setting, and the GUI
+      tier run the same contract check over two timelines, the navigator
+      with entries and the composers. Until it runs, the
+      active-descendant wiring is unverified: the only dump read had
+      `active_descendant_focus: null`, with no selection made.
+- [ ] Q88's open half: whether UIA Invoke reaches an `on_click` through
+      GPUI's fallback (a synthesized mouse click at the node's centre)
+      in a minimized window. No kyubi control is invocable in
+      AccessKit's sense yet (clickable, with no selected, toggled or
+      expanded state). Done when one is, and the `a11y` tier presses it.
 - [ ] Masked inputs. No password, passphrase or recovery-key field
       exists yet; login takes its password as action arguments. Done
       when each such field sets `InputAccessibility::with_value_exposed
@@ -1300,6 +1326,7 @@ What is left:
       test and the Q88 smoke test, both passing on Windows 11), the
       composer and row checks in the GUI tier
       (`crates/kyubi-e2e/tests/gui.rs`), and
-      `.github/workflows/a11y-linux.yml` for Linux, not yet run. Q87 and
-      Q88 are answered in [open-questions.md](docs/open-questions.md);
-      the open items are under Accessibility.
+      `.github/workflows/a11y-linux.yml` for Linux, not yet run. Q87 is
+      answered and Q88 partly (Invoke reaching `on_click` is open) in
+      [open-questions.md](docs/open-questions.md); the open items are
+      under Accessibility.

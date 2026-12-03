@@ -159,6 +159,9 @@ fn answer(request: &Request) -> Response {
             revision: 7,
             data_revision: 9,
         },
+        // Not a fixture session, so the OS-channel `a11y` subcommands
+        // must refuse before they touch the OS tree.
+        Request::Session => Response::Session { fixture: false },
         _ => Response::Done,
     }
 }
@@ -329,6 +332,24 @@ fn snapshot_as_aria_text_is_ascii_and_names_refs() {
         ),
         "{aria}"
     );
+    let _gone = std::fs::remove_file(recording(&root, started_at));
+    let _gone = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a11y_reads_the_os_tree_only_in_a_fixture_session() {
+    let root = temp_root("a11y-gate");
+    let started_at = fake_app(&root);
+    let r = root_arg(&root);
+    // `--timeout` after the subcommand, as the CI probe passes it.
+    for args in [
+        ["a11y", "find", "*", "--timeout", "1s"],
+        ["a11y", "press", "kyubi.status", "--timeout", "1s"],
+    ] {
+        let (code, value, _) = ctl(&[&["--data-root", r.as_str()][..], &args[..]].concat());
+        assert_eq!(code, 1, "{value}");
+        assert_eq!(value["error"]["kind"], "NotFixtureSession", "{value}");
+    }
     let _gone = std::fs::remove_file(recording(&root, started_at));
     let _gone = std::fs::remove_dir_all(&root);
 }

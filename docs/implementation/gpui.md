@@ -634,9 +634,10 @@ summarises them for tests. In code:
   - **Click.** An AccessKit Click with no handler of its own becomes a
     synthesized mouse click at the node's centre
     (`Window::handle_a11y_action`), despite the guide's claim that
-    `on_click` registers a Click handler. Controls that must react to
-    assistive technology register `on_a11y_action(Click)` themselves, as
-    palette entries do.
+    `on_click` registers a Click handler. Whether that fallback reaches
+    `on_click` in a minimized window is untested (Q88). Palette entries
+    register `on_a11y_action(Click)` themselves, so they do not depend
+    on hit-testing.
   - **Invoke.** UIA Invoke exists only on clickable nodes with no
     selected, toggled or expanded state. A selectable option gets
     SelectionItem, whose `Select` sends Click only when the option is

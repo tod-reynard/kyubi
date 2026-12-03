@@ -85,21 +85,21 @@ pub(crate) fn run(root: &Path, op: &Op, timeout: Duration) -> Result<Value, Fail
         }
         Op::Press { selector } => {
             let app = os_tree(root, &d, timeout)?;
-            one(&app, selector, timeout)?
+            one(root, &app, selector, timeout)?
                 .press()
                 .map_err(|e| xa11y_failure(&e))?;
             Ok(json!({ "pressed": true, "selector": selector }))
         }
         Op::Focus { selector } => {
             let app = os_tree(root, &d, timeout)?;
-            one(&app, selector, timeout)?
+            one(root, &app, selector, timeout)?
                 .focus()
                 .map_err(|e| xa11y_failure(&e))?;
             Ok(json!({ "focused": true, "selector": selector }))
         }
         Op::SetValue { selector, text } => {
             let app = os_tree(root, &d, timeout)?;
-            one(&app, selector, timeout)?
+            one(root, &app, selector, timeout)?
                 .set_value(text)
                 .map_err(|e| xa11y_failure(&e))?;
             Ok(json!({ "set": true, "selector": selector }))
@@ -114,7 +114,7 @@ pub(crate) fn run(root: &Path, op: &Op, timeout: Duration) -> Result<Value, Fail
 /// wait until the target is visible, and `kyubi-ctl launch` starts the
 /// window minimized, where every element reports itself hidden although
 /// the patterns work (Q88, 2026-12-03).
-fn one(app: &App, selector: &str, timeout: Duration) -> Result<Element, Failure> {
+fn one(root: &Path, app: &App, selector: &str, timeout: Duration) -> Result<Element, Failure> {
     let locator = app.locator(&selector_for(selector)?);
     let started = Instant::now();
     loop {
@@ -129,7 +129,10 @@ fn one(app: &App, selector: &str, timeout: Duration) -> Result<Element, Failure>
                     return Ok(element);
                 }
             }
-            0 if started.elapsed() < timeout => pause(200),
+            0 if started.elapsed() < timeout => {
+                pause(200);
+                session(root)?;
+            }
             0 => {
                 return Err(Failure::new(
                     1,
@@ -189,17 +192,7 @@ fn node_count(tree: &Value) -> usize {
 /// The OS tree of the app, after the fixture-session check and once the
 /// tree has filled beyond the window.
 fn os_tree(root: &Path, d: &Discovery, timeout: Duration) -> Result<App, Failure> {
-    match call(root, &Request::Session)? {
-        Response::Session { fixture: true } => {}
-        Response::Session { fixture: false } => {
-            return Err(Failure::new(
-                1,
-                "NotFixtureSession",
-                "the OS accessibility tree is read only in a fixture automation session",
-            ));
-        }
-        other => return Err(unexpected(&other)),
-    }
+    session(root)?;
     let app = attach(d.pid, timeout)?;
     // The first answer is the window alone (Q87); the tree has filled once
     // it holds more than the window and its frame.
@@ -214,8 +207,25 @@ fn os_tree(root: &Path, d: &Discovery, timeout: Duration) -> Result<App, Failure
             ));
         }
         pause(200);
+        session(root)?;
     }
     Ok(app)
+}
+
+/// The fixture-session check, which also has the app draw a frame, so the
+/// OS tree shows its current state: a minimized window updates the tree
+/// only when it draws (Q88). Polling loops send it again before each look,
+/// because a change can take more than one frame to reach the tree.
+fn session(root: &Path) -> Result<(), Failure> {
+    match call(root, &Request::Session)? {
+        Response::Session { fixture: true } => Ok(()),
+        Response::Session { fixture: false } => Err(Failure::new(
+            1,
+            "NotFixtureSession",
+            "the OS accessibility tree is read only in a fixture automation session",
+        )),
+        other => Err(unexpected(&other)),
+    }
 }
 
 /// The application node of kyubi's process.

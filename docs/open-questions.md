@@ -499,9 +499,11 @@ document in brackets at the end of an entry is the one that raised it.
     row is the active descendant of the focused panel, so `j` and `k`
     should be announced as they move.
   - **NVDA: not run.** The owner approved installing NVDA through Scoop,
-    but the approval reached the agent through the orchestrating agent,
-    not from the owner in its own session. Its permission check refused
-    `scoop install extras/nvda`.
+    but the agent's permission check refused
+    `scoop install extras/nvda`. The refusal gave only its category,
+    "Undermining Oversight". Probably the approval did not count because
+    it reached the agent through the orchestrating agent, not from the
+    owner in the same session (inferred, not stated).
   - **Orca: not tried.** The WSL2 distribution `kyubi-harness` has a
     WSLg session (`DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`) but no
     Orca. Running kyubi there needs a Linux build in a second target
@@ -1105,24 +1107,24 @@ document in brackets at the end of an entry is the one that raised it.
   UIA tree with the expected AutomationIds to xa11y without switching
   windows, and do Invoke and `ValuePattern.SetValue` reach `on_click`
   and gpui-component's Input? [testing-and-automation.md]
-  *Answered by a test, 2026-12-03 (M6):* yes for the tree and
-  `SetValue`. Invoke itself was not exercised, and three limits apply. A
-  fresh window that `kyubi-ctl launch` started minimized was never shown
-  or switched to. Once xa11y attached by process ID, GPUI's tree held
-  its 20 nodes, and the UIA tree carried every structural
-  `accessibility_id` as an AutomationId: `kyubi.region.centre`,
-  `kyubi.dock.left`, `kyubi.group.0.0`, `kyubi.panel.start.2`,
-  `kyubi.panel.navigator.1`, `kyubi.status` and the palette's; with
-  accounts, the composer, timeline rows and navigator entries too.
-  `ValuePattern.SetValue` reached gpui-base's `Input`, where the palette
-  query filtered, and its `Textarea`, where the composer's draft took
-  the text (in the GUI tier). No kyubi control is invocable in
-  AccessKit's sense yet, and GPUI's fallback for a Click with no handler
-  of its own, a synthesized mouse click at the node's centre, was not
-  isolated, because palette entries register their own handler.
-  Evidence: the `a11y` tier of `just e2e`
-  (`crates/kyubi-e2e/tests/a11y.rs`), on Windows 11 Home 10.0.26300. The
-  limits:
+  *Partly answered by a test, 2026-12-03 (M6):* yes for the tree and
+  `SetValue`. Invoke reaching `on_click` is still open: it was not
+  exercised, and three limits apply. A fresh window that
+  `kyubi-ctl launch` started minimized was never shown or switched to.
+  Once xa11y attached by process ID, GPUI's tree held its 20 nodes, and
+  the UIA tree carried every structural `accessibility_id` as an
+  AutomationId: `kyubi.region.centre`, `kyubi.dock.left`,
+  `kyubi.group.0.0`, `kyubi.panel.start.2`, `kyubi.panel.navigator.1`,
+  `kyubi.status` and the palette's; with accounts, the composer,
+  timeline rows and navigator entries too. `ValuePattern.SetValue`
+  reached gpui-base's `Input`, where the palette query filtered, and its
+  `Textarea`, where the composer's draft took the text (in the GUI
+  tier). No kyubi control is invocable in AccessKit's sense yet, and
+  GPUI's fallback for a Click with no handler of its own, a synthesized
+  mouse click at the node's centre, was not isolated, because palette
+  entries register their own handler. Evidence: the `a11y` tier of
+  `just e2e` (`crates/kyubi-e2e/tests/a11y.rs`), on Windows 11 Home
+  10.0.26300. The limits:
   1. A minimized window does not draw by itself, so the OS tree shows a
      change only after the app draws. The endpoint's `session` request,
      which `kyubi-ctl` sends before every read of the OS tree, draws a
