@@ -267,9 +267,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       rotation, device names and the key pool's; the other scenario
       rooms (DMs, encrypted rooms, the 500-message room, a pending
       invite) and `e2e/scenarios/*.toml`; JUnit output; the T2 tier and
-      the parts of T3 that are left; peer state between `kyubi-ctl peer`
-      calls (each call logs in as a new device). Done when `just e2e`
-      runs on Windows and in Linux CI with those tiers.
+      the parts of T3 that are left; a run of the peer store that
+      `kyubi-ctl peer` keeps between calls since 2026-12-03. Done when
+      `just e2e` runs on Windows and in Linux CI with those tiers.
 
 - [ ] The network-leak harness beyond its in-process tier
       ([testing-and-automation.md](docs/testing-and-automation.md#11-the-network-leak-harness)):
@@ -297,19 +297,70 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       accounts), with text redacted to a length marker unless
       `--unredacted` in a fixture automation session. `do` and
       `screenshot` draw a frame first, because GPUI routes actions and
-      rasterizes from the last frame drawn (found 2026-11-30). Left: the
-      idle engine's frame-settled part and `do`'s settle (still a fixed
-      150 ms); `find`, `a11y`, `fixture load|remove|reset`, peer
-      `react|invite|join|verify` and peer state, `replay`, session
-      recording, the stale-build sidecar, `--panel` and `--format aria`;
-      Unix peer-credential checks; the release-artifact check; the
-      skill; and a reveal decision in the core for `--unredacted` and
-      `logs --show`, which today ask
-      `kyubi_core::dirs::automation_may_start` again with the session's
-      accounts. Done when an agent can launch a dev build against the
-      harness, open a room, send a message and read it back with
-      `kyubi-ctl` alone, and the release-artifact check proves the
-      endpoint is absent from release builds.
+      rasterizes from the last frame drawn (found 2026-11-30). Built in
+      M6 (2026-12-03): `--data-root`; session recordings under
+      `target/kyubi-ctl/sessions/` and `replay` (volatile fields
+      ignored); `find`; `snapshot --format aria` and `--panel`; the
+      stale-build check (`just automation-build` writes a SHA-256
+      sidecar, `launch` notes it in the root, and every later call adds
+      `stale_build: true` when they differ, rather than comparing
+      `hello`'s `build_id`, which is the same for every build); the idle
+      engine (the app answers `idle` after drawing a frame, and
+      `kyubi-ctl`'s settle rule waits for busy 0 and both revisions
+      still for the quiet period; `do`, `keys` and `type` settle through
+      it, with `--no-settle`, `--timeout` and `SettleTimeout`, in place
+      of the fixed 150 ms); `fixture load` (a check of the seeded
+      scenario, not a seeder) and `fixture reset`; peer state (session
+      and crypto store per peer in `<root>/peers/<role>/` under a lock,
+      `Busy`) and `peer react`; the Unix peer-credential check
+      (`peer_creds().euid()` against the owner of the 0700 automation
+      directory, under `cfg(unix)`, with a test only Linux CI compiles);
+      `screenshot` refused outside a fixture automation session; the
+      [app-automation skill](.agents/skills/app-automation/SKILL.md) and
+      its companion [kyubi-ctl.md](docs/implementation/kyubi-ctl.md).
+      Tested: `crates/kyubi-ctl/tests/ctl.rs` runs the binary against a
+      fake endpoint (usage errors, `--data-root`, ASCII output, `aria`,
+      `find`, `--panel`, recording and `replay`, `stale_build`), and the
+      settle rule has unit tests. Not yet run: these subcommands in the
+      T1b tier against the live window, and the peer store against the
+      harness. Left: `do --panel` (the app's `is_action_available_in`
+      on the panel's `FocusHandle`); `snapshot --root`, `--depth` and
+      `--only`; `wait gone|focus|layout|action|account|revision`;
+      `actions --available`, `--filter`, a name and argument schemas;
+      `{revision, frame}` in every response; `--pid`, `KYUBI_DATA_ROOT`
+      and the bare scan with `AmbiguousInstance`; `fixture load` as a
+      seeder; `fixture remove`, which waits on an action that removes
+      an account ("Removing an account" above); `peer verify`; `just
+      ctl` and `just dev-run`; the release-artifact check's local binary
+      scan and first CI run (`just release-check` and
+      `.github/workflows/release-check.yml`, built 2026-12-03: the
+      graph checks and their controls pass; the release build did not
+      fit the disk beside other builds); and two `kyubi-core`
+      decisions (D15) that the shell holds or borrows today, below.
+      Done when an agent can launch a dev build against the harness,
+      open a room, send a message and read it back with `kyubi-ctl`
+      alone, and the release-artifact check proves the endpoint is
+      absent from release builds.
+
+  - [ ] The reveal decision. `--unredacted`, `logs --show`, `screenshot`
+        and the OS-channel `a11y` subcommands ask
+        `kyubi_core::dirs::automation_may_start` again with the
+        session's accounts, which is the predicate but not a decision of
+        its own. Inputs: the build kind, the root's source, the harness
+        file's allowlist, the homeservers of every account the session
+        holds now, and what is asked (snapshot text, a named log field,
+        pixels, the OS tree). Property: it reveals only in a development
+        build, under an override root with a harness file, with a
+        non-empty allowlist that holds every account's homeserver; it
+        returns a permit the converters require, so no path reveals
+        without asking. A section in
+        [verification.md](docs/verification.md) first, then the proof.
+  - [ ] The settle rule (`kyubi-ctl`'s `settle::Settle`): from the
+        previous state, an observation (busy count, revision, data
+        revision) and its time, whether the app has settled. Property:
+        settled only when busy is 0 and both revisions were equal at two
+        observations at least the quiet period apart, with busy 0
+        throughout. A candidate for `kyubi-core`, or a verified island.
 
 ## Spikes that settle open questions
 

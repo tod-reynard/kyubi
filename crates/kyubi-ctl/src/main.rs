@@ -37,6 +37,12 @@ const SENTINEL: &[u8] = kyubi_automation_proto::SENTINEL.as_bytes();
 /// come from `kyubi_e2e_peer`, so every harness tool agrees on them.
 const WORKSPACE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
+mod fixture;
+mod peer;
+mod session;
+mod settle;
+mod view;
+
 #[derive(Parser)]
 #[command(
     name = "kyubi-ctl",
@@ -53,6 +59,14 @@ struct Cli {
     /// (`<target>/e2e/fixture.json`), such as a `just e2e` run's.
     #[arg(long, global = true)]
     fixture_file: Option<PathBuf>,
+    /// The instance's data root, given directly instead of by fixture and
+    /// instance. Not for `launch`, which creates its roots itself.
+    #[arg(long, global = true, conflicts_with_all = ["fixture", "instance"])]
+    data_root: Option<PathBuf>,
+    /// Do not append this call to the session recording (`replay` passes
+    /// it to the calls it runs).
+    #[arg(long, global = true, hide = true)]
+    no_record: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -86,11 +100,15 @@ enum Command {
         /// Read the arguments from a file, or `-` for stdin.
         #[arg(long)]
         args_file: Option<PathBuf>,
+        #[command(flatten)]
+        settle: settle::Args,
     },
     /// Send keystrokes through the real keymap, such as "ctrl-w v".
     Keys {
         /// The keystrokes, space-separated.
         keys: String,
+        #[command(flatten)]
+        settle: settle::Args,
     },
     /// Type text into the focused element, one keystroke per character.
     Type {
@@ -99,6 +117,8 @@ enum Command {
         /// Read the text from a file, or `-` for stdin, as UTF-8.
         #[arg(long)]
         file: Option<PathBuf>,
+        #[command(flatten)]
+        settle: settle::Args,
     },
     /// Print the semantic snapshot: regions, groups, panels, focus and the
     /// panels' view models.
@@ -106,6 +126,34 @@ enum Command {
         /// Show display text in clear; only in a fixture automation session.
         #[arg(long)]
         unredacted: bool,
+        /// `json` (the default), or `aria`: the tree as Playwright's ARIA
+        /// snapshot text, in the `aria` field of the JSON object.
+        #[arg(long, default_value = "json", value_parser = ["json", "aria"])]
+        format: String,
+        /// Print one panel's view model instead: `panel:<view>#<id>` or the
+        /// panel's ID.
+        #[arg(long)]
+        panel: Option<String>,
+    },
+    /// Find the refs whose name or text contains a text (ignoring case).
+    Find {
+        /// The text to look for.
+        text: String,
+        /// Only nodes with this role, such as `option`, `article` or `panel`.
+        #[arg(long)]
+        role: Option<String>,
+        /// Search display text in clear; only in a fixture automation session.
+        #[arg(long)]
+        unredacted: bool,
+    },
+    /// Run a session recording's calls again and report, per step, whether
+    /// each matched the recording.
+    Replay {
+        /// The recording, a `.jsonl` file under `<target>/kyubi-ctl/sessions/`.
+        file: PathBuf,
+        /// Stop at the first step that differs.
+        #[arg(long)]
+        stop_on_diff: bool,
     },
     /// Wait for a condition: `idle`, or `text <text>` in the unredacted
     /// snapshot.
@@ -117,15 +165,22 @@ enum Command {
         /// How long to wait, with a unit: `500ms`, `30s`, `2m`.
         #[arg(long, default_value = "30s")]
         timeout: String,
+        /// For `idle`: how long the revisions must stay still, with a unit.
+        #[arg(long, default_value = "50ms")]
+        quiet: String,
     },
     /// Fixture accounts: `login <role>` adds the seeded user through the
     /// account manager's login action.
     Fixture {
-        /// `login`.
+        /// `login <role>`; `load <scenario>`, which checks that `just e2e-up`
+        /// seeded that scenario and lists its users and rooms; or `reset`,
+        /// which stops this instance, deletes its root and launches it again.
         verb: String,
-        /// The user's role in the fixture, such as `kyubi-a`.
-        role: String,
-        /// How long to wait for the account to sync, with a unit.
+        /// The user's role in the fixture, such as `kyubi-a`, for `login`;
+        /// the scenario, for `load`.
+        name: Option<String>,
+        /// How long to wait for the account to sync, or for the relaunch,
+        /// with a unit.
         #[arg(long, default_value = "60s")]
         timeout: String,
     },
@@ -141,20 +196,26 @@ enum Command {
         show: Vec<String>,
     },
     /// Act as a scripted peer on the harness: `<role> send <room> <text>`;
-    /// `<role> wait <room> <text>` to wait until the text arrives;
-    /// `<role> invite <room> <other-role>` to invite another fixture user,
-    /// sharing no history; or `<role> join <room>` to join a room the user
-    /// was invited to, after which the peer's device logs out.
+    /// `<role> wait <room> <text>` to wait until the text arrives; `<role>
+    /// react <room> <text> --key <key>` to react to the message with that
+    /// text; `<role> invite <room> <other-role>` to invite another fixture
+    /// user, sharing no history; or `<role> join <room>` to join a room the
+    /// user was invited to, after which the peer's device logs out. A peer
+    /// keeps one device and its keys across calls, in the instance root.
     Peer {
         /// The peer's role in the fixture, such as `peer-a`.
         role: String,
-        /// `send`, `wait`, `invite` or `join`.
+        /// `send`, `wait`, `react`, `invite` or `join`.
         verb: String,
         /// The room's name in the fixture, such as `general`.
         room: String,
-        /// The text for `send` and `wait`; the invited role for `invite`.
+        /// The text for `send` and `wait`; the text of the message to react
+        /// to, for `react`; the invited role for `invite`.
         text: Option<String>,
-        /// How long to wait, with a unit.
+        /// The reaction's key, for `react`.
+        #[arg(long, default_value = "\u{1f44d}")]
+        key: String,
+        /// How long to wait, for the text and for a busy peer, with a unit.
         #[arg(long, default_value = "30s")]
         timeout: String,
     },
@@ -172,6 +233,8 @@ struct Failure {
     code: u8,
     kind: &'static str,
     message: String,
+    /// More fields for the error object, such as `replay`'s steps.
+    detail: Option<Value>,
 }
 
 impl Failure {
@@ -180,7 +243,22 @@ impl Failure {
             code,
             kind,
             message: message.into(),
+            detail: None,
         }
+    }
+
+    fn with_detail(mut self, detail: Value) -> Self {
+        self.detail = Some(detail);
+        self
+    }
+
+    /// The error object the shell contract prints.
+    fn to_json(&self) -> Value {
+        let mut error = json!({ "kind": self.kind, "message": self.message });
+        if let (Some(Value::Object(more)), Some(map)) = (&self.detail, error.as_object_mut()) {
+            map.extend(more.clone());
+        }
+        json!({ "error": error })
     }
 }
 
@@ -199,16 +277,41 @@ fn main() -> ExitCode {
             return ExitCode::from(if out.get("help").is_some() { 0 } else { 2 });
         }
     };
-    match run(&cli) {
-        Ok(out) => {
-            emit(&out);
-            ExitCode::SUCCESS
+    // The instance this call talks to, for the recording and the stale-build
+    // check; `launch` replaces it, `shutdown` removes it.
+    let root = resolve_root(&cli).ok();
+    let before = root.as_deref().and_then(|r| discover(r).ok());
+    let (mut out, code) = match run(&cli) {
+        Ok(out) => (out, 0),
+        Err(f) => (f.to_json(), f.code),
+    };
+    if let Some(root) = &root {
+        if !matches!(cli.command, Command::Launch { .. })
+            && out.get("error").is_none()
+            && session::stale_build(root)
+            && let Some(map) = out.as_object_mut()
+        {
+            map.insert("stale_build".to_owned(), Value::Bool(true));
         }
-        Err(f) => {
-            emit(&json!({ "error": { "kind": f.kind, "message": f.message } }));
-            ExitCode::from(f.code)
+        if !cli.no_record
+            && !matches!(cli.command, Command::Replay { .. })
+            && let Some(d) = discover(root).ok().or(before)
+        {
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            let (_, args) = session::split_instance_args(&args);
+            let name = root
+                .file_name()
+                .map_or_else(|| "root".to_owned(), |n| n.to_string_lossy().into_owned());
+            session::record(
+                &session::recording_path(&name, d.started_at),
+                &args,
+                code,
+                &out,
+            );
         }
     }
+    emit(&out);
+    ExitCode::from(code)
 }
 
 /// Prints one JSON object as ASCII: every non-ASCII character becomes a
@@ -234,9 +337,24 @@ fn emit(value: &Value) {
     let _ignored = writeln!(stdout, "{out}");
 }
 
+/// The instance root: `--data-root` as given, or the fixture and instance's
+/// root under the per-user fixture parent.
+fn resolve_root(cli: &Cli) -> Result<PathBuf, Failure> {
+    match &cli.data_root {
+        Some(root) => std::path::absolute(root)
+            .map_err(|e| Failure::new(2, "Usage", format!("bad data root: {e}"))),
+        None => instance_root(&cli.fixture, &cli.instance),
+    }
+}
+
 fn run(cli: &Cli) -> Result<Value, Failure> {
-    let root = instance_root(&cli.fixture, &cli.instance)?;
+    let root = resolve_root(cli)?;
     match &cli.command {
+        Command::Launch { .. } if cli.data_root.is_some() => Err(Failure::new(
+            2,
+            "Usage",
+            "launch creates its roots under the fixture parent; give --fixture and --instance",
+        )),
         Command::Launch {
             profile,
             timeout,
@@ -258,37 +376,64 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             action,
             args,
             args_file,
+            settle,
         } => {
             let args = read_args(args.as_deref(), args_file.as_deref())?;
-            dispatched(call(&root, &Request::Do { action: action.clone(), args })?)
-                .map(|changed| json!({ "dispatched": true, "action": action, "revision_changed": changed }))
+            let request = Request::Do {
+                action: action.clone(),
+                args,
+            };
+            settle.run(&root, &request, json!({ "action": action }))
         }
-        Command::Keys { keys } => dispatched(call(&root, &Request::Keys { keys: keys.clone() })?)
-            .map(
-                |changed| json!({ "dispatched": true, "keys": keys, "revision_changed": changed }),
-            ),
-        Command::Type { text, file } => {
+        Command::Keys { keys, settle } => settle.run(
+            &root,
+            &Request::Keys { keys: keys.clone() },
+            json!({ "keys": keys }),
+        ),
+        Command::Type { text, file, settle } => {
             let text = read_text(text.as_deref(), file.as_deref())?;
-            dispatched(call(&root, &Request::Type { text })?)
-                .map(|changed| json!({ "dispatched": true, "revision_changed": changed }))
+            settle.run(&root, &Request::Type { text }, json!({}))
         }
         Command::Wait {
             condition,
             text,
             timeout,
-        } => wait(&root, condition, text.as_deref(), parse_duration(timeout)?),
+            quiet,
+        } => wait(
+            &root,
+            condition,
+            text.as_deref(),
+            parse_duration(timeout)?,
+            parse_duration(quiet)?,
+        ),
         Command::Fixture {
             verb,
-            role,
+            name,
             timeout,
-        } => fixture_login(
-            &root,
-            cli.fixture_file.as_deref(),
-            &cli.fixture,
-            verb,
-            role,
-            parse_duration(timeout)?,
-        ),
+        } => match (verb.as_str(), name.as_deref()) {
+            ("login", Some(role)) => fixture_login(
+                &root,
+                cli.fixture_file.as_deref(),
+                &cli.fixture,
+                verb,
+                role,
+                parse_duration(timeout)?,
+            ),
+            ("load", Some(scenario)) => fixture::load(cli.fixture_file.as_deref(), scenario),
+            ("reset", None) if cli.data_root.is_none() => {
+                fixture::reset(cli, &root, parse_duration(timeout)?)
+            }
+            ("reset", None) => Err(Failure::new(
+                2,
+                "Usage",
+                "reset deletes only roots launch created; give --fixture and --instance",
+            )),
+            _ => Err(Failure::new(
+                2,
+                "Usage",
+                "fixture takes `login <role>`, `load <scenario>` or `reset`",
+            )),
+        },
         Command::Logs { since, show } => match call(
             &root,
             &Request::Logs {
@@ -304,27 +449,40 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             verb,
             room,
             text,
+            key,
             timeout,
-        } => peer(
+        } => peer::run(
+            &root,
             cli.fixture_file.as_deref(),
             &cli.fixture,
-            role,
-            verb,
-            room,
-            text.as_deref(),
+            &peer::Call {
+                role,
+                verb,
+                room,
+                text: text.as_deref(),
+                key,
+            },
             parse_duration(timeout)?,
         ),
-        Command::Snapshot { unredacted } => match call(
-            &root,
-            &Request::Snapshot {
-                unredacted: *unredacted,
-            },
-        )? {
-            Response::Snapshot(snapshot) => serde_json::to_value(snapshot).map_err(|e| {
-                Failure::new(1, "Failed", format!("could not encode the snapshot: {e}"))
-            }),
-            other => Err(unexpected(&other)),
-        },
+        Command::Snapshot {
+            unredacted,
+            format,
+            panel,
+        } => view::snapshot(&root, *unredacted, format, panel.as_deref()),
+        Command::Find {
+            text,
+            role,
+            unredacted,
+        } => {
+            let snap = view::fetch_snapshot(&root, *unredacted)?;
+            let matches = view::find(&view::tree(&snap), text, role.as_deref());
+            Ok(json!({ "matches": matches, "unredacted": snap.unredacted }))
+        }
+        Command::Replay { file, stop_on_diff } => {
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            let (instance, _) = session::split_instance_args(&args);
+            session::replay(file, *stop_on_diff, &instance)
+        }
         Command::Screenshot { file } => screenshot(&root, file.as_deref()),
         Command::Shutdown => {
             expect_done(call(&root, &Request::Shutdown)?).map(|()| json!({ "shutdown": true }))
@@ -497,6 +655,7 @@ fn launch(
         Some(stderr),
     )
     .map_err(|e| Failure::new(3, "CannotDetach", format!("could not start the app: {e}")))?;
+    session::note_launch(root, profile);
 
     let deadline = Instant::now() + Duration::from_secs(timeout);
     loop {
@@ -872,44 +1031,30 @@ fn pause(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
-/// `wait idle`: the busy counter at zero and both revisions unchanged over
-/// two polls 50 ms apart. `wait text <t>`: the text in the unredacted
-/// snapshot, which needs a fixture automation session.
+/// `wait idle`: the idle engine (`settle`): the busy counter at zero and
+/// both revisions still for the quiet period, each observed after a frame.
+/// `wait text <t>`: the text in the unredacted snapshot, which needs a
+/// fixture automation session.
 fn wait(
     root: &Path,
     condition: &str,
     text: Option<&str>,
     timeout: Duration,
+    quiet: Duration,
 ) -> Result<Value, Failure> {
     let started = Instant::now();
     let waited =
         |started: Instant| u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     match (condition, text) {
-        ("idle", None) => {
-            let mut last: Option<(u64, u64)> = None;
-            loop {
-                if let Response::Idle {
-                    busy,
-                    revision,
-                    data_revision,
-                } = call(root, &Request::Idle)?
-                {
-                    if busy == 0 && last == Some((revision, data_revision)) {
-                        return Ok(json!({
-                            "matched": true,
-                            "waited_ms": waited(started),
-                            "revision": revision,
-                            "data_revision": data_revision,
-                        }));
-                    }
-                    last = (busy == 0).then_some((revision, data_revision));
-                }
-                if started.elapsed() > timeout {
-                    return Err(Failure::new(1, "Timeout", "the app did not settle in time"));
-                }
-                pause(50);
-            }
-        }
+        ("idle", None) => match settle::until_idle(root, quiet, timeout)? {
+            Some(s) => Ok(json!({
+                "matched": true,
+                "waited_ms": s.waited_ms,
+                "revision": s.revision,
+                "data_revision": s.data_revision,
+            })),
+            None => Err(Failure::new(1, "Timeout", "the app did not settle in time")),
+        },
         ("text", Some(wanted)) => loop {
             if let Response::Snapshot(snapshot) =
                 call(root, &Request::Snapshot { unredacted: true })?
@@ -1028,88 +1173,4 @@ fn fixture_login(
         }
         pause(250);
     }
-}
-
-/// `peer <role> send|wait|invite|join <room> [<text>]`: a scripted
-/// matrix-sdk user on the harness named in the fixture file, and nowhere
-/// else.
-fn peer(
-    fixture_file: Option<&Path>,
-    fixture: &str,
-    role: &str,
-    verb: &str,
-    room: &str,
-    text: Option<&str>,
-    timeout: Duration,
-) -> Result<Value, Failure> {
-    let needs_text = || text.ok_or_else(|| Failure::new(2, "Usage", "this verb takes a text"));
-    let seeded = load_fixture(fixture_file, fixture)?;
-    let user = seeded
-        .user(role)
-        .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no user with that role"))?;
-    let target = seeded
-        .room(room)
-        .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no room with that name"))?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| Failure::new(1, "Failed", format!("no async runtime: {e}")))?;
-    let failed = |e: kyubi_e2e_peer::PeerError| Failure::new(1, "Failed", e.to_string());
-    runtime.block_on(async {
-        let peer = kyubi_e2e_peer::Peer::login(
-            &seeded.homeserver,
-            &user.localpart,
-            &user.password,
-            None,
-        )
-        .await
-        .map_err(failed)?;
-        peer.sync_once().await.map_err(failed)?;
-        match verb {
-            "send" => {
-                peer.send_text(&target.room_id, needs_text()?)
-                    .await
-                    .map_err(failed)?;
-                Ok(json!({ "peer": role, "room": format!("room:{room}"), "sent": true }))
-            }
-            "wait" => {
-                let (_, sender) = peer
-                    .wait_for_text(&target.room_id, needs_text()?, timeout)
-                    .await
-                    .map_err(|e| match e {
-                        kyubi_e2e_peer::PeerError::Timeout(_) => {
-                            Failure::new(1, "Timeout", "the text did not arrive in time")
-                        }
-                        other => failed(other),
-                    })?;
-                let from = seeded
-                    .users
-                    .iter()
-                    .find(|(_, u)| u.user_id == sender)
-                    .map_or_else(|| "user:unknown".to_owned(), |(r, _)| format!("user:{r}"));
-                Ok(json!({ "peer": role, "room": format!("room:{room}"), "found": true, "from": from }))
-            }
-            "invite" => {
-                let other = seeded
-                    .user(needs_text()?)
-                    .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no user with that role"))?;
-                peer.invite(&target.room_id, &other.user_id)
-                    .await
-                    .map_err(failed)?;
-                Ok(json!({ "peer": role, "room": format!("room:{room}"), "invited": true }))
-            }
-            "join" => {
-                peer.join(&target.room_id).await.map_err(failed)?;
-                // The device this command logged in goes, so the user keeps
-                // only the devices it had (an app's, for a kyubi role).
-                peer.logout().await.map_err(failed)?;
-                Ok(json!({ "peer": role, "room": format!("room:{room}"), "joined": true }))
-            }
-            _ => Err(Failure::new(
-                2,
-                "Usage",
-                "peer takes `send`, `wait`, `invite` or `join`",
-            )),
-        }
-    })
 }

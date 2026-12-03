@@ -38,4 +38,13 @@ if [ -f "$TARGET/$dir/kyubi.exe" ]; then
 fi
 mkdir -p "$TARGET/kyubi-ctl/bin/$profile"
 cp "$TARGET/$dir/kyubi$exe" "$TARGET/kyubi-ctl/bin/$profile/kyubi$exe"
+# The build-ID sidecar: the copy's SHA-256. `launch` notes it in the instance
+# root, and every later kyubi-ctl call adds "stale_build": true while the
+# sidecar names another build than the one running.
+if command -v sha256sum >/dev/null 2>&1; then
+    sum=$(sha256sum <"$TARGET/kyubi-ctl/bin/$profile/kyubi$exe")
+else
+    sum=$(shasum -a 256 <"$TARGET/kyubi-ctl/bin/$profile/kyubi$exe")
+fi
+printf '%s\n' "${sum%% *}" >"$TARGET/kyubi-ctl/bin/$profile/kyubi.build-id"
 cargo build --workspace --bin kyubi-ctl --locked

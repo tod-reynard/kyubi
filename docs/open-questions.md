@@ -1176,7 +1176,11 @@ document in brackets at the end of an entry is the one that raised it.
   kyubi runs as) through interprocess's safe
   `SecurityDescriptor::deserialize`, beside interprocess's own
   `PIPE_REJECT_REMOTE_CLIENTS`. Comparing the client's SID would need
-  `unsafe` token calls (Q28). Unix peer checks are not wired yet.
+  `unsafe` token calls (Q28). Unix peer checks are wired since
+  2026-12-03: `kyubi-automation` drops a client whose
+  `peer_creds().euid()` differs from the owner of its 0700 automation
+  directory, which it reads with `std` alone, so no `unsafe` is needed;
+  it is compiled and tested only in Linux CI.
 - **Q107. ffmpeg's network whitelist.** Do `-protocol_whitelist` and
   `-format_whitelist` stop all network access on crafted input, such as
   an HLS playlist disguised as MP4? Until a test shows they do, ffmpeg

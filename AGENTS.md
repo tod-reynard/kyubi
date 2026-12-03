@@ -408,6 +408,7 @@ source wins. Kyubi facts go in the companion, never back into a skill.
 | `rust` | [rust.md](docs/implementation/rust.md) | Writing, reviewing or configuring any Rust in kyubi: the house style and its formatter and lint settings, modern idioms, library choices, errors, async, tests, dependencies, security, logging, Windows |
 | `verus` | [verus.md](docs/implementation/verus.md) | Writing or changing specs, proofs or exec code in a verified crate (`kyubi-core`, `kyubi-socks`), or debugging a verification failure |
 | `gpui` | [gpui.md](docs/implementation/gpui.md) | Writing or changing GPUI views, actions, key bindings, focus, lists, text input, themes, accessibility or UI tests in `kyubi-ui` and feature-module views |
+| `app-automation` | [kyubi-ctl.md](docs/implementation/kyubi-ctl.md) | Running, checking or debugging a change in the live app with `kyubi-ctl`: launching an instance on the harness, snapshots, actions, waiting for idle, peers, screenshots and replaying a recorded session |
 | `matrix-sdk` | [matrix-sdk.md](docs/implementation/matrix-sdk.md) | Code that drives `matrix_sdk::Client`: sync, timelines, threads, spaces, encryption, key sharing, custom events and MSCs, or Matrix transport and Tor |
 
 The companions describe intended conventions while the code does not yet

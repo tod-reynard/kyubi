@@ -20,6 +20,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::config::SyncSettings;
 use matrix_sdk::encryption::verification::VerificationRequest;
 use matrix_sdk::room::MessagesOptions;
@@ -32,6 +33,8 @@ use matrix_sdk::ruma::api::client::uiaa::{
 };
 use matrix_sdk::ruma::events::InitialStateEvent;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
+use matrix_sdk::ruma::events::reaction::ReactionEventContent;
+use matrix_sdk::ruma::events::relation::Annotation;
 use matrix_sdk::ruma::events::room::encryption::RoomEncryptionEventContent;
 use matrix_sdk::ruma::events::room::history_visibility::{
     HistoryVisibility, RoomHistoryVisibilityEventContent,
@@ -45,8 +48,9 @@ use matrix_sdk::ruma::events::{
 };
 use matrix_sdk::ruma::room::RoomType;
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UInt, UserId};
+use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UInt, UserId};
 use matrix_sdk::sliding_sync::{SlidingSyncList, SlidingSyncMode, VersionBuilder};
+use matrix_sdk::store::RoomLoadSettings;
 use matrix_sdk::{Client, Room};
 use tokio::sync::mpsc;
 
@@ -88,6 +92,10 @@ pub enum PeerError {
     /// A request body could not be encoded.
     #[error("the {0} could not be encoded")]
     Encode(&'static str),
+    /// The peer's saved session could not be used: the step that failed
+    /// (`parse`, `encode`, `write` or `missing`).
+    #[error("the peer's saved session failed at {0}")]
+    Session(&'static str),
 }
 
 impl PeerError {
@@ -213,6 +221,69 @@ impl Peer {
             .await
             .map_err(PeerError::at("login"))?;
         Ok(Self { client })
+    }
+
+    /// Opens the peer kept in `dir` across processes: its session in
+    /// `dir/session.json` and its SQLite store, crypto state included, in
+    /// `dir/store/`. The first call logs in with a password and saves the
+    /// session; later calls restore it, so the peer keeps one device and its
+    /// keys (testing-and-automation.md, Peer state between calls). The
+    /// caller keeps `dir` owner-only and holds a lock on it while the peer
+    /// is open.
+    ///
+    /// # Errors
+    ///
+    /// When the client cannot be built, the login fails, or the session
+    /// file cannot be read or written.
+    pub async fn open(
+        homeserver: &str,
+        username: &str,
+        password: &str,
+        dir: &Path,
+    ) -> Result<Self, PeerError> {
+        let store = dir.join("store");
+        let saved = dir.join("session.json");
+        let client = Self::build_client(homeserver, Some(&store)).await?;
+        if let Ok(text) = std::fs::read_to_string(&saved) {
+            let session: MatrixSession =
+                serde_json::from_str(&text).map_err(|_parse| PeerError::Session("parse"))?;
+            client
+                .matrix_auth()
+                .restore_session(session, RoomLoadSettings::default())
+                .await
+                .map_err(PeerError::at("restore"))?;
+            return Ok(Self { client });
+        }
+        client
+            .matrix_auth()
+            .login_username(username, password)
+            .send()
+            .await
+            .map_err(PeerError::at("login"))?;
+        let session = client
+            .matrix_auth()
+            .session()
+            .ok_or(PeerError::Session("missing"))?;
+        let text =
+            serde_json::to_string(&session).map_err(|_encode| PeerError::Session("encode"))?;
+        std::fs::write(&saved, text).map_err(|_write| PeerError::Session("write"))?;
+        Ok(Self { client })
+    }
+
+    /// Reacts to `event` in `room` with `key`, such as an emoji.
+    ///
+    /// # Errors
+    ///
+    /// When the room is unknown or the request fails.
+    pub async fn react(&self, room: &RoomId, event: &EventId, key: &str) -> Result<(), PeerError> {
+        self.room(room)?
+            .send(ReactionEventContent::new(Annotation::new(
+                event.to_owned(),
+                key.to_owned(),
+            )))
+            .await
+            .map_err(PeerError::at("react"))?;
+        Ok(())
     }
 
     /// Logs out, which deletes this peer's device on the server. The seeder

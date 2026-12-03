@@ -1,0 +1,447 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What `kyubi-ctl` builds from the app's semantic snapshot without asking the
+//! app anything more: the ARIA-style text of `snapshot --format aria`, the refs
+//! `find` returns, and one panel's view model for `snapshot --panel`
+//! ([testing-and-automation.md](../../../docs/testing-and-automation.md#the-semantic-snapshot)).
+//!
+//! The snapshot is already redacted by the app unless it was asked for
+//! unredacted text in a fixture automation session; nothing here reveals
+//! more than the JSON snapshot holds.
+
+use std::fmt::Write as _;
+
+use kyubi_automation_proto::{NodeSnapshot, PanelModel, PanelSnapshot, Snapshot};
+use serde_json::{Value, json};
+
+/// One node of the semantic tree: a role, a name, attributes, an optional
+/// text value and children, as Playwright's ARIA snapshot writes them.
+pub(crate) struct Node {
+    pub(crate) role: &'static str,
+    pub(crate) name: String,
+    /// The node's stable ref, such as `panel:timeline#2` or `room:3`.
+    pub(crate) reference: Option<String>,
+    /// `[key]` flags and `[key=value]` attributes, in order.
+    attrs: Vec<(String, Option<String>)>,
+    /// A message's or a setting's text, after the attributes.
+    pub(crate) text: Option<String>,
+    children: Vec<Node>,
+}
+
+impl Node {
+    fn new(role: &'static str, name: impl Into<String>) -> Self {
+        Self {
+            role,
+            name: name.into(),
+            reference: None,
+            attrs: Vec::new(),
+            text: None,
+            children: Vec::new(),
+        }
+    }
+
+    fn with_ref(mut self, reference: impl Into<String>) -> Self {
+        self.reference = Some(reference.into());
+        self
+    }
+
+    fn flag(mut self, key: &str, on: bool) -> Self {
+        if on {
+            self.attrs.push((key.to_owned(), None));
+        }
+        self
+    }
+
+    fn attr(mut self, key: &str, value: impl Into<String>) -> Self {
+        self.attrs.push((key.to_owned(), Some(value.into())));
+        self
+    }
+
+    fn attr_opt(self, key: &str, value: Option<impl Into<String>>) -> Self {
+        match value {
+            Some(v) => self.attr(key, v),
+            None => self,
+        }
+    }
+
+    fn child(mut self, node: Node) -> Self {
+        self.children.push(node);
+        self
+    }
+}
+
+/// The panel's ref: `panel:<view>#<id>`.
+fn panel_ref(panel: &PanelSnapshot) -> String {
+    format!("panel:{}#{}", panel.view, panel.id)
+}
+
+/// The whole window as a tree of nodes.
+pub(crate) fn tree(snapshot: &Snapshot) -> Node {
+    let focused = find_panel(snapshot, &snapshot.focus_panel.to_string()).map(panel_ref);
+    let mut window = Node::new("window", "kyubi")
+        .attr("appearance", snapshot.appearance.clone())
+        .attr_opt("focused-panel", focused)
+        .attr_opt(
+            "zoomed",
+            snapshot.zoomed.as_ref().map(|z| format!("group:{z}")),
+        )
+        .flag("redacted", !snapshot.unredacted);
+    for region in &snapshot.regions {
+        let (role, reference) = if region.region == "centre" {
+            ("region", "region:centre".to_owned())
+        } else {
+            ("dock", format!("dock:{}", region.region))
+        };
+        let mut node = Node::new(role, region.region.clone()).with_ref(reference);
+        if region.visibility != "shown" {
+            node = node.flag(&region.visibility, true);
+        }
+        if let Some(root) = &region.tree {
+            node = node.child(layout_node(root, snapshot));
+        }
+        window = window.child(node);
+    }
+    let mut accounts = Node::new("list", "accounts");
+    for account in &snapshot.accounts {
+        accounts = accounts.child(
+            Node::new("listitem", account.label.clone())
+                .with_ref(account.reference.clone())
+                .attr("state", account.state.clone())
+                .attr("rooms", account.rooms.to_string()),
+        );
+    }
+    window.child(accounts)
+}
+
+fn layout_node(node: &NodeSnapshot, snapshot: &Snapshot) -> Node {
+    match node {
+        NodeSnapshot::Split {
+            id,
+            axis,
+            weights,
+            children,
+        } => {
+            let weights: Vec<String> = weights.iter().map(u32::to_string).collect();
+            let mut split = Node::new("split", axis.clone())
+                .with_ref(format!("node:{id}"))
+                .attr("weights", weights.join(","));
+            for child in children {
+                split = split.child(layout_node(child, snapshot));
+            }
+            split
+        }
+        NodeSnapshot::TabGroup {
+            id,
+            panels,
+            active,
+            collapsed,
+        } => {
+            let mut group = Node::new("tablist", format!("group {id}"))
+                .with_ref(format!("group:{id}"))
+                .flag("focused", snapshot.focus_group == *id)
+                .flag("collapsed", *collapsed);
+            for (at, panel) in panels.iter().enumerate() {
+                group = group.child(panel_node(panel, at == *active, snapshot));
+            }
+            group
+        }
+    }
+}
+
+fn panel_node(panel: &PanelSnapshot, active: bool, snapshot: &Snapshot) -> Node {
+    let node = Node::new("panel", panel.label.clone())
+        .with_ref(panel_ref(panel))
+        .flag("focused", panel.id == snapshot.focus_panel)
+        .flag("active", active);
+    match &panel.model {
+        None => node,
+        Some(model) => model_nodes(node, model),
+    }
+}
+
+fn model_nodes(panel: Node, model: &PanelModel) -> Node {
+    match model {
+        PanelModel::Navigator {
+            account,
+            rail,
+            tabs,
+            entries,
+        } => {
+            let mut accounts = Node::new("toolbar", "accounts");
+            for marker in rail {
+                accounts = accounts.child(
+                    Node::new("button", marker.label.clone())
+                        .with_ref(marker.reference.clone())
+                        .flag("selected", marker.selected)
+                        .attr("colour", marker.colour.to_string())
+                        .attr_opt("tag", marker.tag.clone()),
+                );
+            }
+            let mut spaces = Node::new("tablist", "spaces");
+            for tab in tabs {
+                spaces = spaces.child(
+                    Node::new("tab", tab.name.clone())
+                        .with_ref(tab.reference.clone())
+                        .flag("selected", tab.selected),
+                );
+            }
+            let mut rooms = Node::new("listbox", "rooms");
+            for entry in entries {
+                rooms = rooms.child(
+                    Node::new("option", entry.name.clone())
+                        .with_ref(entry.reference.clone())
+                        .flag("selected", entry.selected)
+                        .attr("account", entry.account.clone()),
+                );
+            }
+            panel
+                .attr_opt("account", account.clone())
+                .child(accounts)
+                .child(spaces)
+                .child(rooms)
+        }
+        PanelModel::Timeline {
+            account,
+            account_label: _,
+            room,
+            room_name: _,
+            rows,
+            draft_chars,
+            selected,
+            reply_to,
+            confirm,
+        } => {
+            let mut panel = panel
+                .attr("account", account.clone())
+                .attr("room", room.clone())
+                .attr("draft", format!("{draft_chars} chars"))
+                .attr_opt("selected", selected.clone())
+                .attr_opt("reply-to", reply_to.clone());
+            for row in rows {
+                let mut article = Node::new("article", row.reference.clone())
+                    .with_ref(row.reference.clone())
+                    .attr_opt("from", row.from.clone())
+                    .flag("own", row.own)
+                    .attr("state", row.state.clone())
+                    .flag("undecryptable", row.undecryptable);
+                if let Some(pool) = &row.pool {
+                    article = article
+                        .attr("pool", pool.state.clone())
+                        .attr_opt("pool-by", pool.by.clone());
+                }
+                article.text.clone_from(&row.text);
+                panel = panel.child(article);
+            }
+            if let Some(confirm) = confirm {
+                panel = panel.child(
+                    Node::new("alertdialog", confirm.text.clone())
+                        .attr("action", confirm.action.clone())
+                        .attr("row", confirm.row.clone())
+                        .attr_opt("by", confirm.by.clone()),
+                );
+            }
+            panel
+        }
+        PanelModel::Settings {
+            account,
+            targets,
+            format,
+            notice,
+            editing,
+            draft_chars,
+            message,
+            error,
+            rows,
+        } => {
+            let mut scopes = Node::new("tablist", "scopes");
+            for target in targets {
+                scopes = scopes
+                    .child(Node::new("tab", target.name.clone()).flag("selected", target.selected));
+            }
+            let mut panel = panel
+                .attr_opt("account", account.clone())
+                .attr("format", format.clone())
+                .flag("editing", *editing)
+                .attr("draft", format!("{draft_chars} chars"))
+                .child(scopes);
+            if let Some(notice) = notice {
+                panel = panel.child(Node::new("note", notice.clone()));
+            }
+            if let Some(message) = message {
+                panel = panel.child(Node::new("status", message.clone()).flag("error", *error));
+            }
+            let mut grid = Node::new("grid", "settings");
+            for row in rows {
+                let mut node = Node::new("row", row.key.clone())
+                    .flag("selected", row.selected)
+                    .attr("origin", row.origin.clone())
+                    .attr_opt("here", row.here.clone())
+                    .attr_opt("refusal", row.refusal.clone())
+                    .attr_opt("managed-by", row.managed_by.clone());
+                node.text = Some(row.value.clone());
+                grid = grid.child(node);
+            }
+            panel.child(grid)
+        }
+    }
+}
+
+/// Quotes `text` for the ARIA format: `"` and `\` escaped, newlines as `\n`.
+fn quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The tree in Playwright's ARIA snapshot form, `- role "name" [attr]`, one
+/// node per line, two spaces of indent per level.
+pub(crate) fn aria(node: &Node) -> String {
+    let mut out = String::new();
+    write_aria(node, 0, &mut out);
+    out
+}
+
+fn write_aria(node: &Node, depth: usize, out: &mut String) {
+    // Writing to a String cannot fail.
+    let _infallible = write!(
+        out,
+        "{:indent$}- {} {}",
+        "",
+        node.role,
+        quoted(&node.name),
+        indent = depth * 2
+    );
+    if let Some(reference) = &node.reference {
+        let _infallible = write!(out, " [ref={reference}]");
+    }
+    for (key, value) in &node.attrs {
+        let _infallible = match value {
+            Some(v) => write!(out, " [{key}={v}]"),
+            None => write!(out, " [{key}]"),
+        };
+    }
+    if let Some(text) = &node.text {
+        let _infallible = write!(out, " text={}", quoted(text));
+    }
+    out.push('\n');
+    for child in &node.children {
+        write_aria(child, depth + 1, out);
+    }
+}
+
+/// Every node with a ref whose name or text contains `text` (ignoring case),
+/// and whose role is `role` when one is given, in document order.
+pub(crate) fn find(node: &Node, text: &str, role: Option<&str>) -> Vec<Value> {
+    let wanted = text.to_lowercase();
+    let mut found = Vec::new();
+    walk_find(node, &wanted, role, &mut found);
+    found
+}
+
+fn walk_find(node: &Node, wanted: &str, role: Option<&str>, found: &mut Vec<Value>) {
+    let matches = |s: &str| s.to_lowercase().contains(wanted);
+    if let Some(reference) = &node.reference
+        && role.is_none_or(|r| r == node.role)
+        && (matches(&node.name) || node.text.as_deref().is_some_and(matches))
+    {
+        found.push(json!({
+            "ref": reference,
+            "role": node.role,
+            "name": node.name,
+            "text": node.text,
+        }));
+    }
+    for child in &node.children {
+        walk_find(child, wanted, role, found);
+    }
+}
+
+/// The panel `wanted` names: its full ref (`panel:timeline#2`), `panel:#2`,
+/// or its bare `PanelId` (`2`).
+pub(crate) fn find_panel<'a>(snapshot: &'a Snapshot, wanted: &str) -> Option<&'a PanelSnapshot> {
+    let id = wanted
+        .rsplit_once('#')
+        .map_or(wanted, |(_, id)| id)
+        .parse::<u64>()
+        .ok()?;
+    let panel = snapshot
+        .regions
+        .iter()
+        .filter_map(|r| r.tree.as_ref())
+        .find_map(|root| panel_in(root, id))?;
+    // A full ref must name the panel's own view as well.
+    let view_matches = match wanted.strip_prefix("panel:") {
+        Some(rest) => {
+            rest.starts_with('#') || rest.split_once('#').is_some_and(|(v, _)| v == panel.view)
+        }
+        None => true,
+    };
+    view_matches.then_some(panel)
+}
+
+fn panel_in(node: &NodeSnapshot, id: u64) -> Option<&PanelSnapshot> {
+    match node {
+        NodeSnapshot::Split { children, .. } => children.iter().find_map(|c| panel_in(c, id)),
+        NodeSnapshot::TabGroup { panels, .. } => panels.iter().find(|p| p.id == id),
+    }
+}
+
+/// The app's snapshot, redacted unless `unredacted` is asked for and the
+/// session is a fixture automation session.
+pub(crate) fn fetch_snapshot(
+    root: &std::path::Path,
+    unredacted: bool,
+) -> Result<Snapshot, crate::Failure> {
+    match crate::call(
+        root,
+        &kyubi_automation_proto::Request::Snapshot { unredacted },
+    )? {
+        kyubi_automation_proto::Response::Snapshot(snapshot) => Ok(*snapshot),
+        other => Err(crate::unexpected(&other)),
+    }
+}
+
+/// `snapshot`: the JSON snapshot; with `--format aria`, the tree as ARIA
+/// text in the `aria` field; with `--panel`, that panel alone.
+pub(crate) fn snapshot(
+    root: &std::path::Path,
+    unredacted: bool,
+    format: &str,
+    panel: Option<&str>,
+) -> Result<Value, crate::Failure> {
+    let snap = fetch_snapshot(root, unredacted)?;
+    let failed = |e: serde_json::Error| {
+        crate::Failure::new(1, "Failed", format!("could not encode the snapshot: {e}"))
+    };
+    if let Some(wanted) = panel {
+        let found = find_panel(&snap, wanted).ok_or_else(|| {
+            crate::Failure::new(1, "NotFound", "no panel with that ref in the layout")
+        })?;
+        return Ok(json!({
+            "ref": panel_ref(found),
+            "panel": serde_json::to_value(found).map_err(failed)?,
+            "unredacted": snap.unredacted,
+        }));
+    }
+    if format == "aria" {
+        return Ok(json!({
+            "aria": aria(&tree(&snap)),
+            "revision": snap.revision,
+            "data_revision": snap.data_revision,
+            "unredacted": snap.unredacted,
+        }));
+    }
+    serde_json::to_value(&snap).map_err(failed)
+}
