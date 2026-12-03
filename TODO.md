@@ -140,6 +140,21 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `just verify`, the shell's tests are updated, and the ledger has
       the entry. Proof work for the verus-prover subagent.
 
+- [ ] The two feature-registry decisions the M6 F2 task left without
+      properties (2026-12-03).
+      [features-and-mscs.md](docs/features-and-mscs.md#egress-needs)
+      gives the startup registry check three rules for each module's
+      egress declaration, and
+      [Timeline filter composition](docs/features-and-mscs.md#timeline-filter-composition)
+      reopens a timeline when a gate change alters its claim set. The
+      design names the core for the first only; the second is listed by
+      the placement test and is the owner's to confirm. Neither has
+      properties in
+      [verification.md](docs/verification.md#decisions-without-a-section-yet)
+      or code in `kyubi-core`. Done when each has properties, in
+      component 29 and component 30 or in a section of its own, verifies
+      under `just verify`, and has its ledger entry.
+
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order. Left:
   - identifier parsers: ID-9 and ID-11 (every kind but `matrix:` URIs
@@ -1092,3 +1107,19 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       [verification-ledger.md](docs/verification-ledger.md). The shell
       does not call the four modules yet; wiring them is the feature
       modules' work in M6.
+- [x] Specify and prove the core decisions of the feature registries for
+      M6, and widen the thread fallback to mentions on the owner's
+      decision of 2026-12-03: the registry's duplicate check (component
+      29, RG-1 to RG-8), terms 2 and 3 of the timeline filter with the
+      claim set and the protocol deny table (30, EF-1 to EF-9), the
+      renderer key, the choice between a renderer and the fallback and
+      the fallback's row (31, RN-1 to RN-9), and TH-2 and TH-10 of the
+      thread rules (27). Verified on 2026-12-03 against the
+      specifications frozen in "M6 F2 specs" (`415e046`), with no
+      `spec fn`, `requires` or `ensures` of that commit changed:
+      `just verify` gives 2,169 verified, 0 errors in `kyubi-core` and
+      124 in `kyubi-socks`. Evidence: the four ledger entries of that
+      task in [verification-ledger.md](docs/verification-ledger.md). The
+      shell does not call the three new modules yet, and the test that
+      pins the deny table against ruma is not written; both are the
+      feature modules' work in M6.

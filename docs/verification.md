@@ -68,6 +68,9 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [26. Poll tally](#26-poll-tally)
   - [27. Thread rules](#27-thread-rules)
   - [28. Space hierarchy paging](#28-space-hierarchy-paging)
+  - [29. Registry duplicates](#29-registry-duplicates)
+  - [30. Timeline filter](#30-timeline-filter)
+  - [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -115,10 +118,13 @@ are listed there. Every attempt, successful or not, is recorded in
 | 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
 | 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-8 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)) |
 | 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-12 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters |
-| 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-12 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in count as subscribed |
+| 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-12 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-4 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts ([D11](architecture.md#decision-records)) |
+| 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-8 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key ([D10](architecture.md#decision-records)) |
+| 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-9 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing ([D10](architecture.md#decision-records)) |
+| 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-9 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)) |
 
-Components 8 to 28 are decisions that
+Components 8 to 31 are decisions that
 [D15](architecture.md#decision-records) moves into the core
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
@@ -373,6 +379,9 @@ existing one:
 | Which responses to a poll count and for which answers, when a poll closed, who may end it, and whether its results are shown | [26. Poll tally](#26-poll-tally) | [features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), MSC3381 |
 | Which threads are treated as subscribed, what a thread adds to its own and its room's badge, whether a thread reply notifies, which threads the thread list's filter shows, and whether the subscription toggle is offered | [27. Thread rules](#27-thread-rules) | [features-and-mscs.md](features-and-mscs.md#threads), MSC4306 |
 | Which account pages a space's hierarchy, and the `HierarchyPermit` | [28. Space hierarchy paging](#28-space-hierarchy-paging) | [features-and-mscs.md](features-and-mscs.md#spaces), [D11](architecture.md#decision-records) |
+| Which of the feature modules' registrations are kept when two name the same thing, which are reported, and whether kyubi then starts | [29. Registry duplicates](#29-registry-duplicates) | [features-and-mscs.md](features-and-mscs.md#the-featuremodule-trait), [D10](architecture.md#decision-records) |
+| Terms 2 and 3 of the timeline filter: the claim set of a timeline, the deny list, and whether an event is admitted | [30. Timeline filter](#30-timeline-filter) | [features-and-mscs.md](features-and-mscs.md#timeline-filter-composition), [D10](architecture.md#decision-records) |
+| Which renderer key a row is looked up by, whether the key's holder or the generic fallback draws it, and which row of the fallback's table applies | [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) | [features-and-mscs.md](features-and-mscs.md#renderer-registry), [D10](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -399,16 +408,22 @@ may be written in a shell crate meanwhile:
   attachment (strip, re-encode, ask, refuse), the keep allow-lists for
   segments and chunks, the orientation transform and the eight synthetic
   EXIF byte strings; the saved-file name and extension rule;
-- from [features-and-mscs.md](features-and-mscs.md): filter terms 2 and
-  3, the claim set and the deny-list table; the renderer key and
-  fallback-row choice; duplicate detection at startup, with the check of
-  each module's egress declaration; the slash-command split; module-side
-  aggregation other than the poll tally, which landed as component 26 on
-  2026-12-03: which edit of a custom event applies and how a reaction
-  row is grouped (the room predicates, "can send" in rooms of version 12
-  included, are GT-6; which account pages a space's hierarchy is
-  component 28 and the thread badge, notify and treat-as-subscribed
-  rules are component 27, both since 2026-12-03);
+- from [features-and-mscs.md](features-and-mscs.md): the check of each
+  module's egress declaration, which the design gives to the registry
+  check and which component 29 does not make yet; whether a gate change
+  altered an open timeline's claim set, so that it is reopened, which
+  the design gives to `kyubi-ui` without naming the core and which the
+  M6 F2 task lists here by the placement test; the slash-command split;
+  module-side aggregation other than the poll tally, which landed as
+  component 26 on 2026-12-03: which edit of a custom event applies and
+  how a reaction row is grouped (the room predicates, "can send" in
+  rooms of version 12 included, are GT-6; which account pages a space's
+  hierarchy is component 28 and the thread badge, notify and
+  treat-as-subscribed rules are component 27, both since 2026-12-03;
+  duplicate detection at startup is component 29, filter terms 2 and 3
+  with the claim set and the deny-list table are component 30, and the
+  renderer key and fallback-row choice are component 31, all three since
+  2026-12-03);
 
 Until a decision has property IDs, nothing checks that its code is
 properly verified, so this list is the record of that gap and shrinks
@@ -5622,7 +5637,9 @@ server offers no thread subscriptions are decisions over counts and
 flags ([features-and-mscs.md](features-and-mscs.md#threads)), so they
 are core decisions under D15, in `kyubi-core::thread_rules`. Specified
 and verified 2026-12-03 for milestone M6 (ledger entry "Thread rules");
-no shell code calls it yet.
+no shell code calls it yet. The fallback of TH-2 was widened to mentions
+on the owner's decision of the same day, which also confirmed TH-8 as
+written (ledger entry "Thread rules, the fallback counts mentions").
 
 The subscription rules are MSC4306's, read on 2026-12-03 from
 [the proposal's text](https://github.com/matrix-org/matrix-spec-proposals/blob/rei/msc_thread_subscriptions/proposals/4306-thread-subscriptions.md)
@@ -5645,18 +5662,20 @@ pub struct UnreadCounts { pub messages: u64, pub notifications: u64, pub mention
 pub enum Subscription { Unavailable, Unknown, Unsubscribed, Subscribed }
 pub enum ThreadNotify { Subscribed, All, Mentions }
 pub struct ThreadFacts { pub subscription: Subscription, pub participated: bool,
-                         pub counts: UnreadCounts }
+                         pub mentioned: bool, pub counts: UnreadCounts }
 pub enum ThreadMark { None, Quiet, Unread, Mention }
 pub struct ThreadBadge { pub mark: ThreadMark, pub count: u64, pub mentions: u64 }
 pub struct RoomBadge { pub unread: bool, pub count: u64, pub mentions: u64 }
 pub enum ThreadFilter { All, Mine }
 
-pub fn treated_as_subscribed(subscription: Subscription, participated: bool) -> (subscribed: bool);
+pub fn treated_as_subscribed(subscription: Subscription, participated: bool, mentioned: bool)
+    -> (subscribed: bool);
 pub fn thread_badge(thread: ThreadFacts) -> (badge: ThreadBadge);
 pub fn room_badge(main: UnreadCounts, threads: &[ThreadFacts]) -> (badge: RoomBadge);
 pub fn reply_notifies(mode: ThreadNotify, subscription: Subscription, push_notify: bool,
                       mention: bool) -> (notifies: bool);
-pub fn listed(filter: ThreadFilter, subscription: Subscription, participated: bool) -> (shown: bool);
+pub fn listed(filter: ThreadFilter, subscription: Subscription, participated: bool,
+              mentioned: bool) -> (shown: bool);
 pub fn subscription_offered(subscription: Subscription) -> (offered: bool);
 ```
 
@@ -5668,7 +5687,9 @@ where the account does not use thread subscriptions, because its server
 does not advertise `org.matrix.msc4306` or `threads.subscriptions` is
 off; otherwise it is the server's answer for the thread, or `Unknown`
 while that is not loaded. `participated` says whether the user started
-the thread or replied in it. `ThreadNotify` is the resolved
+the thread or replied in it. `mentioned` says whether someone mentioned
+the user in the thread at any time: a mention the user has read counts
+as much as an unread one. `ThreadNotify` is the resolved
 `threads.notify` of the room. `push_notify` and `mention` say whether
 the push rules notify for a reply and whether they highlight it.
 
@@ -5679,10 +5700,13 @@ the push rules notify for a reply and whether they highlight it.
   server says the account is subscribed, whatever the user did in the
   thread. A thread whose answer is not known yet is not subscribed.
 - TH-2. The fallback. Where the account does not use them, a thread is
-  treated as subscribed exactly when the user started or replied in it.
-  This is kyubi's own reckoning, "for local badges only": it counts for
-  the badges (TH-3 to TH-7) and the thread list (TH-10), never for
-  notifications (TH-8), and nothing is sent to the server.
+  treated as subscribed exactly when the user started or replied in it,
+  or someone mentioned the user in it, at any time and not only in an
+  unread event. This is kyubi's own reckoning, "for local badges only":
+  it counts for the badges (TH-3 to TH-7) and the thread list (TH-10),
+  never for notifications (TH-8), and nothing is sent to the server. The
+  owner decided on 2026-12-03 that a mention counts, as it does where
+  the server offers subscriptions and the SDK subscribes on one.
 - TH-3. A subscribed thread counts in full. A thread treated as
   subscribed adds its notifications to its room's count, and never less
   than its mentions.
@@ -5708,7 +5732,10 @@ the push rules notify for a reply and whether they highlight it.
   a thread that `threads.notify` follows: every thread under `all`, a
   thread the server says the account is subscribed to under
   `subscribed`, none under `mentions`. A thread that is only treated as
-  subscribed by TH-2 is not followed.
+  subscribed by TH-2 is not followed: on a server without thread
+  subscriptions the fallback raises badges and never notifications, so a
+  reply there notifies only if it mentions the user or `threads.notify`
+  is `all` (confirmed by the owner, 2026-12-03).
 - TH-9. The rule only narrows. A thread reply notifies only when the
   push rules say so, as NT-1 requires of every notification, and a
   mention the push rules notify for always does. Where the account uses
@@ -5716,8 +5743,11 @@ the push rules notify for a reply and whether they highlight it.
   the rule here then repeats their answer under `subscribed` and narrows
   it under `mentions`.
 - TH-10. The list filter. The thread list's `Mine` filter shows exactly
-  the threads the server says the account is subscribed to and the
-  threads the user started or replied in; `All` shows every thread.
+  the threads treated as subscribed (TH-1, TH-2) and the threads the
+  user started or replied in: those the server says the account is
+  subscribed to, those the user took part in and, where the account does
+  not use thread subscriptions, those the user was mentioned in. `All`
+  shows every thread.
 - TH-11. The toggle. Subscribing and unsubscribing are offered exactly
   where the account uses thread subscriptions.
 - TH-12. Determinism and totality. The six functions have no
@@ -5726,25 +5756,19 @@ the push rules notify for a reply and whether they highlight it.
 
 **Not proved.** The SDK's push-rule evaluation and its unread counts,
 per thread and for the main timeline, and that the main timeline's
-counts leave thread events out; that `participated` and the server's
-answer are reported truthfully and refreshed; that the module asks
-`reply_notifies` for every thread reply before the notification decision
-(component 10) and for no other event; that the SDK's automatic
-subscriptions follow MSC4306, which says a subscription on sending is a
-manual one where the SDK sends an automatic one; the server's ordering
-of an automatic subscription against an unsubscription. Under `all` an
-account that uses thread subscriptions still gets no notification for a
-reply in an unsubscribed thread, because the push rules say none and
-TH-9 never notifies against them.
-
-Two readings here are choices the owner may want otherwise (2026-12-03).
-TH-2 follows features-and-mscs.md word for word: the fallback is
-participation alone, and a mention does not make a thread subscribed,
-though MSC4306 subscribes on a mention where the server offers
-subscriptions. TH-8 reads "for local badges only" as leaving
-notifications out, so on a server without thread subscriptions a reply
-in a thread the user took part in raises the badge and notifies only if
-it mentions the user, unless `threads.notify` is `all`.
+counts leave thread events out; that `participated`, `mentioned` and the
+server's answer are reported truthfully and refreshed, and in particular
+that `mentioned` is set for a thread that holds an unread mention and
+stays set once the mention is read (the SDK keeps a count of unread
+mentions only, so the threads module has to remember the rest); that the
+module asks `reply_notifies` for every thread reply before the
+notification decision (component 10) and for no other event; that the
+SDK's automatic subscriptions follow MSC4306, which says a subscription
+on sending is a manual one where the SDK sends an automatic one; the
+server's ordering of an automatic subscription against an
+unsubscription. Under `all` an account that uses thread subscriptions
+still gets no notification for a reply in an unsubscribed thread,
+because the push rules say none and TH-9 never notifies against them.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -5804,6 +5828,322 @@ of other accounts' membership from their local room lists, with no
 request; that it re-targets the panel only on the user's "browse as";
 that two panels showing one space through two accounts are not paged at
 the same moment, which is the timing schedule's matter (component 11).
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 29. Registry duplicates
+
+**Purpose.** Every linked feature module registers an ID, event types,
+action names and renderer keys. Before `kyubi` freezes the registries it
+has a `kyubi-core` function find the names registered twice
+([features-and-mscs.md](features-and-mscs.md#the-featuremodule-trait)):
+"A duplicate is a startup error in debug builds, and a diagnostic plus
+'first registered wins' in release builds." Which registration is kept,
+which is reported and whether kyubi starts are decisions over the list
+of names, so they are core decisions under D15, in
+`kyubi-core::registry`. Specified and verified 2026-12-03 for milestone
+M6 (ledger entry "Registry duplicates"); no shell code calls it yet.
+
+*Sketch (as verified):*
+
+```rust
+pub enum EventKind { MessageLike, State, RoomAccountData, GlobalAccountData, ToDevice, Ephemeral }
+pub enum RendererSlot { Content, EventType, MsgType }
+pub enum KeyKind { Module, Event(EventKind), Action, Renderer(RendererSlot) }
+pub struct RegistryKey { pub kind: KeyKind, pub name: String }
+pub struct Duplicate { pub index: usize, pub first: usize, pub kind: KeyKind }
+pub struct RegistryCheck { pub kept: Vec<usize>, pub duplicates: Vec<Duplicate> }
+pub enum RegistryOutcome { Clean, FirstWins, Refuse }
+
+pub fn check_registry(keys: &[RegistryKey]) -> (r: RegistryCheck);
+pub fn outcome(check: &RegistryCheck, debug_build: bool) -> (o: RegistryOutcome);
+```
+
+`keys` lists every registration in registration order: each module's ID,
+each name of each of its event types with the type's kind, each action
+name, and each renderer key with its slot. A key is a kind and a name,
+and the names are ones kyubi's own code declares. The answer gives
+positions in that list. `debug_build` says whether the build has debug
+assertions on.
+
+**Properties.**
+
+- RG-1. Keys. Two registrations have the same key exactly when they name
+  the same kind of thing by the same name. A module ID, an action name,
+  an event type of one kind and a renderer key of one slot never clash
+  with one another, and an event type clashes only with the same name of
+  the same kind.
+- RG-2. First registered is kept. The kept registrations are exactly the
+  first registration of each key, each once, in registration order.
+- RG-3. Kept registrations are duplicate-free. No two of them have the
+  same key.
+- RG-4. Every dropped registration is reported. The report lists exactly
+  the registrations that are not the first of their key, each once, in
+  registration order. Each names the first registration of its key,
+  which is kept, and what the key names.
+- RG-5. Partition. Every registration is kept or reported and none is
+  both. Nothing is reported exactly when no key is registered twice.
+- RG-6. Outcome. With nothing reported the registries are frozen as
+  given. With something reported, a debug build refuses to start. A
+  release build writes a diagnostic and freezes the kept registrations
+  alone, unless RG-7 applies.
+- RG-7. A renderer clash is refused in every build. When a reported
+  registration is a renderer key, the outcome is a refusal to start, so
+  that the order modules register in never changes what a row is drawn
+  with.
+- RG-8. Determinism and totality. The two functions have no
+  precondition, never panic, and their answers depend only on their
+  arguments.
+
+Where the design's two passages said different things, they were
+reconciled on 2026-12-03 as follows. "The FeatureModule trait" gives the
+debug and release rule for "module IDs, event-type claims and action
+names". "Renderer registry" says of a renderer key held twice that "a
+clash is a startup error, found by the same `kyubi-core` duplicate
+check", and that kyubi rejects clashes "so that the order modules link
+in can never change rendering", which first-registered-wins would not
+give. RG-6 and RG-7 keep both passages as written: one check, and a
+renderer clash refused in every build. Neither passage says whether an
+event type that two modules only read (`EventRole::Hidden`) is a clash;
+the check answers for the keys it is given, and which names the shell
+passes is listed below.
+
+**Not proved.** That the shell passes every registration, in the order
+the modules registered, and passes the core timeline's own renderers
+first, which is what makes "a module may claim a core kind only if no
+core renderer exists for it" a case of RG-7; that it registers a
+renderer under every name of an event type, stable and unstable, which
+is what makes a lookup by event type match both; which event types it
+passes, and so whether a type two modules only read is reported; that it
+freezes the registries from the kept registrations and carries the
+outcome out; that the order `inventory` yields is the same from one
+build to the next, on which "first registered" rests; the check of each
+module's egress declaration, which the design gives to the same check
+and which has no properties yet
+([Decisions without a section yet](#decisions-without-a-section-yet)).
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 30. Timeline filter
+
+**Purpose.** kyubi installs a filter of three terms on every timeline
+([features-and-mscs.md](features-and-mscs.md#timeline-filter-composition)).
+Term 1 is the SDK's `default_event_filter`, a library call the shell's
+closure makes. Terms 2 and 3, the claim set and the deny list are core
+decisions under D15, in `kyubi-core::timeline`. Specified and verified
+2026-12-03 for milestone M6 (ledger entry "Timeline filter"); no shell
+code calls it yet.
+
+*Sketch (as verified):*
+
+```rust
+pub enum EventRole { Item, Aggregation, Hidden }
+pub struct EventTypeEntry { pub kind: EventKind, pub name: String, pub role: EventRole,
+                            pub module: usize }
+pub struct EventFacts { pub kind: EventKind, pub event_type: String }
+pub struct ClaimSet { /* private */ }
+
+pub fn claim_set(table: &[EventTypeEntry], active: &[bool]) -> (claims: ClaimSet)
+    ensures claims.built_from(table@, active@);
+pub fn admits(facts: &EventFacts, claims: &ClaimSet) -> (admitted: bool)
+    ensures forall|table, active| claims.built_from(table, active)
+        ==> admitted == spec_admits(table, active, facts.kind, facts.event_type@);
+pub fn protocol_denied(name: &str) -> (denied: bool);
+pub fn protocol_deny_list() -> (list: Vec<&'static str>);
+```
+
+`table` is the modules' event-type tables flattened into one list, one
+entry for each name of each type, stable and unstable, in registration
+order. `module` is the declaring module's position in `active`, the
+resolved gates of the timeline's (account, room): `active[m]` is
+`Resolution::active` of module `m` there
+([8. Gate evaluation](#8-gate-evaluation)). `claim_set` is computed once
+for a timeline, and the filter closure asks `admits` for each event,
+with the event's kind and type string as `EventFacts`. `ClaimSet` has
+private fields and no constructor other than `claim_set`.
+
+The protocol deny table holds 21 type strings, classified from
+ruma-events 0.36.0's table of message-like types (`src/enums.rs`, read
+in the cargo registry on 2026-12-03):
+`m.key.verification.{ready,start,cancel,accept,key,mac,done}`;
+`m.call.{answer,hangup,candidates,negotiate,reject,select_answer,sdp_stream_metadata_changed}`
+and `org.matrix.call.sdp_stream_metadata_changed`; `m.call.notify` and
+`org.matrix.msc4075.call.notify`; `m.encrypted` and
+`org.matrix.msc1767.encrypted`; `m.poll.response` and `m.poll.end`.
+
+**Properties.**
+
+- EF-1. First registered wins. Where a type, a kind and a name, is
+  declared by more than one entry, the first entry decides its role and
+  its module, as the registry check keeps it (RG-2). A type has at most
+  one first entry.
+- EF-2. Active claims. A type is claimed exactly when its first entry
+  declares it as an item and that entry's module is active for the
+  timeline's context. A module the resolved gates do not list is not
+  active, and with no active module nothing is claimed.
+- EF-3. The deny list. A message-like type is denied exactly when it is
+  on the protocol deny table or its first entry declares it as an
+  aggregation. Which modules are active plays no part: an inactive
+  module's aggregations are denied too. The table is the 21 names above,
+  and the list `protocol_deny_list` returns holds exactly the names
+  `protocol_denied` accepts.
+- EF-4. Terms 2 and 3. An event is admitted exactly when its type is
+  claimed, or it is message-like and its type is not denied.
+- EF-5. The claim is tested first. A type an active module claims as an
+  item is admitted even when the protocol deny table lists it, as the
+  closure is written.
+- EF-6. Only a claim admits an event that is not message-like. State
+  events are term 1's.
+- EF-7. The fallback and the aggregations. A message-like type that no
+  entry declares is admitted exactly when the protocol table does not
+  deny it. So is a type whose first entry is an item of an inactive
+  module, which is then not claimed and goes to the generic fallback. A
+  type whose first entry is an aggregation is never admitted, whichever
+  modules are active.
+- EF-8. A claim set answers as its table does. For the claim set of a
+  table and a list of resolved gates, `admits` answers what EF-4 says of
+  that table and those gates.
+- EF-9. Determinism and totality. The four functions have no
+  precondition, never panic, and their answers depend only on their
+  arguments.
+
+Where this section and features-and-mscs.md say different things, they
+were reconciled on 2026-12-03 as follows. The design lists the event's
+`msgtype` among the facts the closure converts; no rule of terms 2 and 3
+reads it, since an `m.room.message` is message-like and not denied
+whatever its `msgtype`, so `EventFacts` holds none until a rule does.
+The design's table names `m.call.notify` and `m.encrypted`; ruma 0.36.0
+knows each under an unstable name too, and the core's table lists both
+names of each, as the design does for `sdp_stream_metadata_changed`. The
+design's closure tests the claim before the deny list, and its table
+says of the denied class "never an item"; the two differ for a type that
+an active module claims as an item and the protocol table denies, and
+EF-5 follows the closure. No module of the first release claims such a
+type.
+
+**Not proved.** That the closure calls `default_event_filter` and ors it
+with `admits`; that `EventFacts` gives the event's kind and type as ruma
+reports them; that `table` holds every name of every module's
+`EventTypeSpec` in registration order and `active` the gates resolved
+for the timeline's (account, room); that the claim set is recomputed,
+and the timeline reopened, when a gate change alters it
+([Decisions without a section yet](#decisions-without-a-section-yet));
+that the protocol table matches ruma's message-like types, which a test
+in `kyubi-matrix` is to pin; that the SDK applies an aggregation
+whatever the filter answers, and builds an item for every event the
+filter admits.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 31. Renderer choice and fallback row
+
+**Purpose.** Each timeline row is drawn by one renderer or by the
+generic fallback. "Which `RendererKey` a row gets, and whether it goes
+to the fallback, is a `kyubi-core` decision"
+([features-and-mscs.md](features-and-mscs.md#renderer-registry)), and so
+is which row of the fallback's table applies
+([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
+They are core decisions under D15, in `kyubi-core::renderer`. Specified
+and verified 2026-12-03 for milestone M6 (ledger entry "Renderer choice
+and fallback row"); no shell code calls it yet.
+
+*Sketch (as verified):*
+
+```rust
+pub enum RowShape { Typed, OtherMessageLike, OtherState, UnknownMsgType }
+pub struct RendererKey<'a> { pub slot: RendererSlot, pub name: &'a str }
+pub enum Holder { None, Core, Module { active: bool } }
+pub enum FallbackReason { NoRenderer, Inactive, ParseFailed }
+pub enum Rendering { Renderer, Fallback(FallbackReason) }
+pub enum UnsupportedEvents { Show, Stub, Hide }
+pub struct FallbackFacts { pub state: bool, pub replaces: bool, pub has_body: bool,
+                           pub text: Vec<bool> }
+pub enum FallbackRow { Body, Text(usize), MessageStub, StateStub, Hidden }
+
+pub fn renderer_key<'a>(shape: RowShape, content_kind: &'a str, event_type: &'a str,
+                        msgtype: &'a str) -> (key: RendererKey<'a>);
+pub fn render_with(holder: Holder, parse_failed: bool) -> (r: Rendering);
+pub fn fallback_row(facts: &FallbackFacts, setting: UnsupportedEvents) -> (row: FallbackRow);
+```
+
+`RowShape` is the shape of the row's content as the account actor
+converted it: content the SDK understands (`Typed`), an event that keeps
+only its type (`MsgLikeKind::Other` and `OtherState`), or an
+`m.room.message` whose `msgtype` the SDK does not know. `Holder` says
+who holds the row's key in the registry: nobody, a renderer of the core
+timeline, or a module's renderer with whether the module's gate is
+active for the row's context. `parse_failed` is set when the holder
+reported that it could not parse the row's JSON. `FallbackFacts` is what
+the shell extracted of the event: whether it is a state event, whether
+its `m.relates_to` has `rel_type` `m.replace`, whether its content has a
+string `body`, and for each representation of its `m.text` or
+`org.matrix.msc1767.text` whether it is `text/plain`, a string counting
+as one such representation. `UnsupportedEvents` is the resolved
+`timeline.unsupported_events`.
+
+**Properties.**
+
+- RN-1. The key. Content the SDK understands is looked up by its content
+  kind (`Content`). An event that keeps only its type is looked up by
+  that type (`EventType`), whether it is message-like or a state event.
+  An `m.room.message` with an unknown `msgtype` is looked up by the
+  `msgtype` (`MsgType`). The key's name is the row's own string for the
+  slot, unchanged.
+- RN-2. Who draws. The holder of the key draws the row exactly when a
+  renderer holds the key, it is a core renderer or its module is active
+  for the row's context, and it parsed the row. A module that is
+  inactive for the context never draws.
+- RN-3. The fallback's reason. Every other row goes to the generic
+  fallback, for the first reason that applies: no renderer holds the
+  key, the holder's module is inactive, the holder could not parse the
+  row. Only the last adds the "could not parse" note.
+- RN-4. Unknown state events. A state event that reaches the fallback is
+  the one-line stub "`<sender>` changed `<type>`", whatever the setting
+  says and whatever else was extracted.
+- RN-5. Relation-only events. Any other event that replaces another is
+  hidden, whatever the setting says.
+- RN-6. `show`. Under `show` any other event shows its `body` when it
+  has a string one. Without one it shows a representation of its
+  `m.text`: the first that is `text/plain`, or the first of all when
+  none is. Without that either, or with an empty list of
+  representations, it is the stub of a message-like event.
+- RN-7. `stub` and `hide`. Under `stub` every row RN-6 governs is the
+  stub, and under `hide` it is hidden. The setting governs nothing else.
+- RN-8. One row. The table gives every event exactly one row.
+- RN-9. Determinism and totality. The three functions have no
+  precondition, never panic, and their answers depend only on their
+  arguments.
+
+Where the design did not speak, these choices were made on 2026-12-03.
+The fallback's table lists its rows without an order between them: RN-4
+to RN-6 take a state event first, then a replacement, then `body` before
+`m.text`. A state event comes first, so that a change of room state is
+never hidden for what its content says about a relation. That is a
+choice of this section: the Matrix rules for which events may replace
+which were not read for it. "Relation-only event" is read as the case
+[Limits of the module path](features-and-mscs.md#limits-of-the-module-path)
+describes, an edit of a custom event (`rel_type` `m.replace`); an event
+with another relation is drawn as any other. The design says the setting
+controls the table's first four rows, so under `hide` an unknown state
+event still shows its stub (RN-4). The design gives the row of an
+`m.room.message` with an unknown `msgtype` as "`body`, as above"; such
+an event without a `body` falls through to `m.text` and the stub like
+any other. The `Parse` step is the module's own and stays in the shell;
+the core decides what follows a failure (RN-3).
+
+**Not proved.** That the account actor reports a row's shape and strings
+truthfully, and the registry the holder of the key and its module's
+activity for the row's context; that the registry asks `render_with`
+before it calls a renderer and again when the renderer reports a parse
+failure, and calls no renderer on another answer; that a renderer is
+registered under every name of its type and that the core's renderers
+are in the registry (component 29, **Not proved**); the extraction of
+`body`, `m.text` and `m.relates_to`, and which representation is
+`text/plain`; that the fallback draws the chosen row as the table says,
+sanitizes a representation like a formatted message, adds the note for a
+failed parse, never fetches media and never follows a URL from an
+unknown event; the resolution of `timeline.unsupported_events`
+(component 2).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -5948,8 +6288,11 @@ island lands.
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |
 | Verification actions | `kyubi-matrix`, `kyubi-ui` (the panel) | Every pair of a request state and a SAS state against the table; an actor test that a command its step does not take reaches no SDK call, `Cancel` after a finished SAS included; the SDK's own flow driven to each state, checking that every action the table allows there is one the SDK call acts on |
 | Poll tally | `kyubi-feature-polls` | Random end events and responses against ruma's `compile_poll_results`, the function matrix-sdk tallies unstable polls with, leaving out timestamps of 0; the cases MSC3381 names: a changed vote, a vote withdrawn with an empty selection, a spoiled vote, a vote after the end, an end by a user who may not end the poll, a second end |
-| Thread rules | `kyubi-feature-threads` | Tables of subscription state, participation, counts and `threads.notify` written from features-and-mscs.md's prose; random thread sets against a naive sum; a module test that no thread reply notifies when the push rules say none |
+| Thread rules | `kyubi-feature-threads` | Tables of subscription state, participation, mention, counts and `threads.notify` written from features-and-mscs.md's prose; random thread sets against a naive sum; a module test that no thread reply notifies when the push rules say none |
 | Space hierarchy paging | `kyubi-feature-spaces` | A module test that no page of a hierarchy is requested without a permit, and that a space two accounts have joined is paged through the panel's account alone, before and after "browse as" |
+| Registry duplicates | `kyubi-feature-api` | Random lists of keys against a naive first-seen map; the registry test of features-and-mscs.md's "Adding a module" over the linked modules; a renderer key held twice refused under both values of `debug_build` |
+| Timeline filter | `kyubi-matrix` (the deny table), `kyubi-feature-api` | The pin test: every message-like type of ruma's enum is classified, and every name of `protocol_deny_list` is one ruma knows; tables of events (claimed, declared by an inactive module, an aggregation, denied, unknown) against the classification in features-and-mscs.md; a timeline test that an unknown message-like event reaches the fallback and a denied one makes no item |
+| Renderer choice and fallback row | `kyubi-feature-api`, `kyubi-ui` | Every shape and holder against the matching order in features-and-mscs.md; every row of the fallback's table under each value of `timeline.unsupported_events`, with mixed lists of representations |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

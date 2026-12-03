@@ -2157,6 +2157,7 @@ impl fmt::Debug for crate::thread_rules::ThreadFacts {
         f.debug_struct("ThreadFacts")
             .field("subscription", &self.subscription)
             .field("participated", &self.participated)
+            .field("mentioned", &self.mentioned)
             .field("counts", &self.counts)
             .finish()
     }
@@ -2208,5 +2209,169 @@ impl fmt::Debug for crate::space::HierarchyPermit {
             .field("account", &self.account())
             .field("space", &self.space())
             .finish()
+    }
+}
+
+// The registry check (RG-1 to RG-8). A key's name is one kyubi's own code
+// declares, and still only its length is written, as for the gate's names.
+debug_variants!(crate::registry::EventKind {
+    MessageLike,
+    State,
+    RoomAccountData,
+    GlobalAccountData,
+    ToDevice,
+    Ephemeral,
+});
+debug_variants!(crate::registry::RendererSlot {
+    Content,
+    EventType,
+    MsgType,
+});
+
+impl fmt::Debug for crate::registry::KeyKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Module => f.write_str("Module"),
+            Self::Event(kind) => f.debug_tuple("Event").field(kind).finish(),
+            Self::Action => f.write_str("Action"),
+            Self::Renderer(slot) => f.debug_tuple("Renderer").field(slot).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::registry::RegistryKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RegistryKey")
+            .field("kind", &self.kind)
+            .field("name_len", &self.name.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::registry::Duplicate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Duplicate")
+            .field("index", &self.index)
+            .field("first", &self.first)
+            .field("kind", &self.kind)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::registry::RegistryCheck {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RegistryCheck")
+            .field("kept", &self.kept.len())
+            .field("duplicates", &self.duplicates)
+            .finish()
+    }
+}
+
+debug_variants!(crate::registry::RegistryOutcome {
+    Clean,
+    FirstWins,
+    Refuse,
+});
+
+// The timeline filter (EF-1 to EF-9). An event's type may come from the
+// wire: lengths and counts are written, never a type string.
+debug_variants!(crate::timeline::EventRole {
+    Item,
+    Aggregation,
+    Hidden,
+});
+
+impl fmt::Debug for crate::timeline::EventTypeEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EventTypeEntry")
+            .field("kind", &self.kind)
+            .field("name_len", &self.name.len())
+            .field("role", &self.role)
+            .field("module", &self.module)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::timeline::EventFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EventFacts")
+            .field("kind", &self.kind)
+            .field("event_type_len", &self.event_type.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::timeline::ClaimSet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ClaimSet").finish_non_exhaustive()
+    }
+}
+
+// The renderer choice (RN-1 to RN-9): shapes, flags and names of states. A
+// key's name may be a type or a `msgtype` from the wire, so its length is
+// written.
+debug_variants!(crate::renderer::RowShape {
+    Typed,
+    OtherMessageLike,
+    OtherState,
+    UnknownMsgType,
+});
+
+impl fmt::Debug for crate::renderer::RendererKey<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RendererKey")
+            .field("slot", &self.slot)
+            .field("name_len", &self.name.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::renderer::Holder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::None => f.write_str("None"),
+            Self::Core => f.write_str("Core"),
+            Self::Module { active } => f.debug_struct("Module").field("active", active).finish(),
+        }
+    }
+}
+
+debug_variants!(crate::renderer::FallbackReason {
+    NoRenderer,
+    Inactive,
+    ParseFailed,
+});
+
+impl fmt::Debug for crate::renderer::Rendering {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Renderer => f.write_str("Renderer"),
+            Self::Fallback(reason) => f.debug_tuple("Fallback").field(reason).finish(),
+        }
+    }
+}
+
+debug_variants!(crate::renderer::UnsupportedEvents { Show, Stub, Hide });
+
+impl fmt::Debug for crate::renderer::FallbackFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FallbackFacts")
+            .field("state", &self.state)
+            .field("replaces", &self.replaces)
+            .field("has_body", &self.has_body)
+            .field("text", &self.text.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::renderer::FallbackRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Body => f.write_str("Body"),
+            Self::Text(index) => f.debug_tuple("Text").field(index).finish(),
+            Self::MessageStub => f.write_str("MessageStub"),
+            Self::StateStub => f.write_str("StateStub"),
+            Self::Hidden => f.write_str("Hidden"),
+        }
     }
 }

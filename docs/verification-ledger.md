@@ -7288,3 +7288,283 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   components, were then proved without touching it, which is one data
   point for writing the specification first: the only statements that
   needed thought twice were helper lemmas, never a frozen one.
+
+### 2026-12-03, Thread rules, the fallback counts mentions, verified
+
+- **Component and properties**:
+  [27. Thread rules](verification.md#27-thread-rules), a change to
+  `kyubi-core::thread_rules`, which the entry "Thread rules" of this
+  date verified. Attempted and proved: TH-1 to TH-12 again, with TH-2
+  and TH-10 changed. Not proved: none.
+  - This is a change of specification, made on the owner's decision of
+    2026-12-03 and not to get a proof through: where the account does
+    not use thread subscriptions, a thread someone mentioned the user in
+    counts as subscribed, as one the user took part in does. The owner
+    also confirmed TH-8 as the earlier entry had it: the fallback raises
+    badges and never notifications. The earlier entry's two flagged
+    readings are settled by that decision.
+  - `ThreadFacts` gains `mentioned`. `spec_treated_subscribed` and
+    `treated_as_subscribed` take it as a third argument, and
+    `spec_listed` and `listed` as a fourth. `Mine` now shows the threads
+    treated as subscribed and those the user took part in, so on a
+    server without subscriptions a thread the user was mentioned in is
+    listed. `lemma_th2_fallback_is_participation` became
+    `lemma_th2_fallback_is_participation_or_mention`, and the lemmas of
+    TH-1 and TH-10 take the new argument. `spec_follows` and
+    `reply_notifies` are unchanged and read neither flag.
+  - The change went into the commit "M6 F2 specs" (`415e046`) with its
+    proofs, which needed no new hint.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, in Claude Code under T3
+  Code, as the `verus-prover` subagent's role (effort as the harness set
+  it for the task; the role file asks for `xhigh`). No switch of model.
+  The harness's advisor tool, a reviewer model whose ID the session does
+  not show, reviewed the plan for this task's four components once,
+  before any code was written.
+- **Size**: 171 exec lines and 370 proof lines (94 spec, 276 proof),
+  ratio 2.2, in `thread_rules.rs`; the same script gives 153, 89 and 251
+  for the file as the earlier entry left it. Counted by a script written
+  again for this task after the definition in the first entry of
+  2026-11-29. It does not reproduce the earlier figures exactly: for the
+  earlier file that entry has 135, 96 and 259. `fmt.rs` is not counted.
+- **Effort**: part of one agent task on 2026-12-03. The edit took a few
+  minutes from 15:20 UTC. The module verified on the first run that
+  reached it, the focused run of the frozen text at 16:27 UTC. Most of
+  the hour between was waiting: the worktree's first run built `vstd`
+  cold, and cargo waited on its package cache, which other builds on the
+  machine held.
+- **Human help**: none. The decision itself is the owner's.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the owner decided TH-2's fallback and confirmed TH-8;
+  nobody has reviewed the changed `spec fn`s and `ensures` against that
+  decision. Where the account uses thread subscriptions a mention still
+  decides nothing here, since the server's answer does (TH-1).
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. The shell has to supply
+  `mentioned`, and the SDK keeps a count of unread mentions only, so the
+  threads module must remember that a thread held a mention once it is
+  read (section 27, **Not proved**). The module does not exist yet.
+- **Notes**: a thread on a server without subscriptions whose only
+  mention was read long ago now counts every later reply in its room's
+  badge. That is what "at any time" asks for.
+
+### 2026-12-03, Registry duplicates, verified
+
+- **Component and properties**:
+  [29. Registry duplicates](verification.md#29-registry-duplicates), a
+  new component, `kyubi-core::registry`. Attempted and proved: RG-1 to
+  RG-8. Not proved: none. Specified in "M6 F2 specs" (`415e046`),
+  frozen, and proved against it without a change to a `spec fn`,
+  `requires` or `ensures` of that commit.
+  - RG-2 to RG-5 are `check_registry`'s `ensures`, stated in quantifiers
+    over the two lists it returns, with
+    `lemma_rg2_one_first_registration`, `lemma_rg4_reported` and
+    `lemma_rg5_duplicate_free_is_all_first`. RG-1 is
+    `lemma_rg1_same_key`. RG-6 and RG-7 are `outcome` and
+    `lemma_rg6_outcome`. RG-8 is the absence of a `requires`.
+  - At the specification commit three functions failed:
+    `check_registry`, whose loop had no invariant yet, and the lemmas of
+    RG-2 and RG-5. `first_of`, `outcome` and the other three lemmas
+    verified as written.
+  - The proof added the loop's invariant, which is the postcondition
+    over the registrations seen so far, one private lemma
+    (`lemma_first_exists`, an induction that follows an entry back to
+    the first registration of its key) and two `assert forall` blocks in
+    the lemma of RG-5.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, in Claude Code under T3
+  Code, as the `verus-prover` subagent's role (effort as the harness set
+  it). No switch of model.
+- **Size**: 146 exec lines and 277 proof lines (29 spec, 248 proof),
+  ratio 1.9, in `registry.rs`. Counted as the entry above says.
+- **Effort**: part of the same agent task. The proofs were written while
+  the run of the frozen text waited, and applied in one edit after the
+  freeze. Five focused runs between 16:29 and 16:37 UTC:
+  - the first left one failure, `check_registry`'s clause that every
+    first registration is kept;
+  - with `--expand-errors` that was the only clause of the nine;
+  - a hint that such a registration is in range verified and changed
+    nothing, so the facts held of the loop's list and were not carried
+    to the returned struct's;
+  - naming the witness for the returned list closed it;
+  - the last run, of the task's four modules with the range hint removed
+    again, gave 92 verified, 0 errors.
+- **Human help**: none.
+- **Unsupported features met**: an `exists` over `r.kept@[k]`, proved of
+  the local `kept` before it moved into the returned struct, was not
+  found again for the struct's field; the same shape over
+  `r.duplicates@[d]` was. The witness is named by hand. `matches!` on a
+  pair of enum values stands in for `==`, which the crate does not use
+  on derived types in exec code.
+- **Trusted assumptions added**: none. `same_text` is the third copy of
+  the comparison by UTF-8 bytes, after `dirs.rs` and `gate.rs`, and is
+  `pub(crate)` here so that `timeline.rs` uses it.
+- **Spec review**: none by a person. The agent wrote the specification
+  from features-and-mscs.md, "The FeatureModule trait" and "Renderer
+  registry", and section 29 records where the two passages differ and
+  what was chosen: one check, and a renderer clash refused in every
+  build (RG-7). The task's brief asked for three properties, kept
+  entries duplicate-free, each the first of its key, every dropped one
+  reported; an empty answer has all three, so RG-2 and RG-5 add the
+  converses, on the advisor's review.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing of the duplicate check. The check of each
+  module's egress declaration, which the design gives to the same
+  startup check, has no properties and no code yet (verification.md,
+  "Decisions without a section yet"). Building the list of keys and
+  carrying the outcome out are the shell's (section 29, **Not proved**).
+  No shell code calls the module yet.
+- **Notes**: the specification is one layer, quantifiers over the
+  returned lists, where the poll tally's was two, recursive functions
+  the loops equal and lemmas over them. The loop's invariant is then the
+  postcondition with `keys.len()` replaced by the position, and no
+  induction over a spec function was needed for `check_registry`.
+
+### 2026-12-03, Timeline filter, verified
+
+- **Component and properties**:
+  [30. Timeline filter](verification.md#30-timeline-filter), a new
+  component, `kyubi-core::timeline`. Attempted and proved: EF-1 to EF-9.
+  Not proved: none. Specified in "M6 F2 specs" (`415e046`), frozen, and
+  proved against it without a change to a `spec fn`, `requires` or
+  `ensures` of that commit.
+  - EF-1 is `lemma_ef1_first_registration_decides`, EF-2
+    `lemma_ef2_active_claims`, EF-3 `lemma_ef3_deny_list` with
+    `protocol_denied` and `protocol_deny_list`, EF-4 to EF-6
+    `lemma_ef4_claim_first_then_fallback` and `admits`'s `ensures`, EF-7
+    `lemma_ef7_fallback_and_aggregations`, EF-8
+    `lemma_ef8_claim_set_answers_as_its_table` and the clause of
+    `admits` that quantifies over every table a claim set was built
+    from. EF-9 is the absence of a `requires`.
+  - At the specification commit two functions failed: `claim_set`, whose
+    loop had no invariant yet, and `protocol_deny_list`. The six lemmas
+    verified with empty bodies, the ones of EF-7 and EF-8 included, and
+    so did `admits`, `protocol_denied` and the four private helpers.
+  - The proof of `claim_set` added two private spec functions, term 2
+    and the modules' aggregations over the first `n` entries, and three
+    private lemmas: what a list holds after a push, for the two lists,
+    and what one more entry adds to the two functions, whose body is
+    empty. The loop's invariant equates what the lists hold with those
+    functions at the position.
+  - `protocol_deny_list` builds its list with 21 pushes. Its proof
+    asserts each entry and then gives, for each name of the table, the
+    position that holds it.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, in Claude Code under T3
+  Code, as the `verus-prover` subagent's role (effort as the harness set
+  it). No switch of model.
+- **Size**: 211 exec lines and 501 proof lines (114 spec, 387 proof),
+  ratio 2.4, in `timeline.rs`. Counted as the first entry of this task
+  says.
+- **Effort**: part of the same agent task. Both open proofs were written
+  before the freeze commit, held back, and applied after it. They went
+  through on the first focused run, at 16:30 UTC. The body of
+  `claim_set`'s loop was rewritten before the freeze, from a `match` on
+  the role to two flags, so that the proof would have one case for each
+  list.
+- **Human help**: none.
+- **Unsupported features met**: none. The table is written as string
+  literals compared through their views, and nothing needed
+  `reveal_strlit`: no property says that a name is absent from the
+  table, which would need the literals to be told apart.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. The agent read
+  features-and-mscs.md, "Timeline filter composition", and ruma-events
+  0.36.0's `enums.rs` in the cargo registry on 2026-12-03, and section
+  30 records three places where the specification departs from or
+  chooses between the design's words: no `msgtype` among the facts, both
+  names of `m.call.notify` and `m.encrypted` in the table, and the claim
+  tested before the deny list (EF-5). The advisor's review asked for the
+  last to be a numbered property.
+- **Upgrade breakage**: none yet. A ruma upgrade that adds a
+  message-like type changes the table, which a test in `kyubi-matrix` is
+  to pin; that test does not exist yet.
+- **Left unverified**: nothing in the core. The closure that calls
+  `default_event_filter` and `admits`, the conversion of an event to
+  `EventFacts`, and the flattening of the modules' tables are the
+  shell's (section 30, **Not proved**). Whether a gate change altered an
+  open timeline's claim set, so that it is reopened, is a decision with
+  no properties yet. No shell code calls the module yet.
+- **Notes**: "first registered wins" is stated here once more, for types
+  and not for keys, so that the filter is right in a release build that
+  started with a duplicate, whether or not the shell dropped the later
+  entry (EF-1). `ClaimSet` has private fields and no type invariant: the
+  fact that makes it a claim set is a relation to a table it does not
+  hold, which `built_from` states and `claim_set` ensures.
+
+### 2026-12-03, Renderer choice and fallback row, verified
+
+- **Component and properties**:
+  [31. Renderer choice and fallback row](verification.md#31-renderer-choice-and-fallback-row),
+  a new component, `kyubi-core::renderer`. Attempted and proved: RN-1 to
+  RN-9. Not proved: none. Specified in "M6 F2 specs" (`415e046`),
+  frozen, and proved against it without a change to a `spec fn`,
+  `requires` or `ensures` of that commit.
+  - RN-1 is `renderer_key` and `lemma_rn1_key_from_shape`; RN-2 and RN-3
+    are `render_with` and `lemma_rn2_renderer_or_fallback`; RN-4 to RN-7
+    are `fallback_row`, `lemma_rn4_rows_and_the_setting` and
+    `lemma_rn6_body_then_text`; RN-8 is `lemma_rn8_one_row`; RN-9 is the
+    absence of a `requires`.
+  - Every function and lemma verified at the specification commit, the
+    five lemmas with empty bodies. Nothing was added after it.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, in Claude Code under T3
+  Code, as the `verus-prover` subagent's role (effort as the harness set
+  it). No switch of model.
+- **Size**: 128 exec lines and 189 proof lines (60 spec, 129 proof),
+  ratio 1.5, in `renderer.rs`. Counted as the first entry of this task
+  says. The three new components together: 485 exec, 203 spec and 764
+  proof lines. `fmt.rs` (165 lines added, outside `verus!`) is not
+  counted.
+- **Effort**: part of the same agent task. No proof was written: the
+  solver closed all of it on the first run.
+  - The gate run at the end, `just verify`: 2,169 verified, 0 errors in
+    `kyubi-core` (2,106 at the base of this task, and 83 verified with 5
+    errors in the task's four modules at the specification commit) and
+    124 verified, 0 errors in `kyubi-socks`, whose sources did not
+    change. The run of `kyubi-core` took about three and a half minutes
+    by the clock on a machine busy with other builds.
+  - Clippy on the crate, with warnings denied as CI runs it, refused
+    nine places in the new exec code after the first gate run: three
+    `match`es it wants as `matches!` or with merged arms, a `proof`
+    block as the last statement of a branch, twice, `len() == 0` and
+    `len() > 0`, where the length is now bound to a name as in the poll
+    tally, and the deny list built by pushes, which keeps its pushes
+    under `#[expect]` because the API-safety check rejects `vec!`. The
+    fixes changed exec bodies only, and the gate, the erasure build and
+    rustdoc were run again on the text after them.
+  - The hints of the other two components were not trimmed, beyond the
+    one removed from `check_registry`: the task's budget went to the
+    specifications first.
+- **Human help**: none.
+- **Unsupported features met**: none. `RendererKey<'a>` borrows its
+  name, and a struct with a lifetime parameter that derives `Clone` and
+  `Copy` inside `verus!` verified and built as written.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. The agent wrote the specification
+  from features-and-mscs.md, "Renderer registry" and "The generic
+  fallback and view source". The fallback's row is a relation,
+  `spec_fallback_row`, and not a function, because which representation
+  of an `m.text` is shown is stated by quantifiers; RN-8 proves the
+  relation picks one row. Section 31 lists the choices made where the
+  design did not speak, which the owner may want otherwise: a state
+  event before a replacement, "relation-only" read as `rel_type`
+  `m.replace`, an unknown state event's stub shown even under `hide`.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. The `Parse` step, the
+  extraction of `body`, `m.text` and `m.relates_to`, and the drawing are
+  the shell's (section 31, **Not proved**). No shell code calls the
+  module yet.
+- **Notes**: `renderer_key` decides little, a slot for each shape of
+  content, and returns the row's own string. It is in the core so that
+  the lookup key has one definition, which the registry check's
+  `KeyKind::Renderer` shares (RG-1).

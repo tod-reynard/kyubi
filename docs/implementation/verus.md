@@ -62,10 +62,11 @@ and time is never read.
 `key_pool`, `ids`, `device_name`, `redact`, `gate`, `send`, `notify`,
 `timing`, `appearance`, `egress`, `network`, `room_list`, `keys`,
 `rich_text`, `attachment`, `account_state`, `invite`,
-`key_verification`, `poll`, `thread_rules`, `space`, plus `trusted`. The
-names for components 8 to 18 are **proposed**. A new decision gets its
-own module, or a fold into an existing one as verification.md proposes,
-never a helper in the shell crate that needed it.
+`key_verification`, `poll`, `thread_rules`, `space`, `registry`,
+`timeline`, `renderer`, plus `trusted`. The names for components 8 to 18
+are **proposed**. A new decision gets its own module, or a fold into an
+existing one as verification.md proposes, never a helper in the shell
+crate that needed it.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -186,8 +187,9 @@ From
   (keyboard tools), `HS-` (sanitizer), `AT-` (attachments), `AS-`
   (account state), `IV-` (pending invites), `KV-` (verification
   actions), `PL-` (poll tally), `TH-` (thread rules), `SH-` (space
-  hierarchy paging). The ranges are in the
-  [summary table](../verification.md#summary).
+  hierarchy paging), `RG-` (registry duplicates), `EF-` (timeline
+  filter), `RN-` (renderer choice and fallback row). The ranges are in
+  the [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
