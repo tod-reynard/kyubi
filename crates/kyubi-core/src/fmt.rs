@@ -1919,3 +1919,294 @@ impl fmt::Debug for crate::key_pool::ActorStep {
 }
 
 debug_model!(crate::key_pool::AskModel => "AskModel");
+
+// The feature gate (GT-1 to GT-7). Flag names, capability keys and event
+// types are text a server or a room supplies: their lengths and counts are
+// written, never the text. Versions, tiers and reasons are numbers and names.
+impl fmt::Debug for crate::gate::SpecVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "v{}.{}", self.major, self.minor)
+    }
+}
+
+debug_variants!(crate::gate::TransportNeeds {
+    HttpOnly,
+    MediaOutsideHttp,
+    Webview,
+});
+
+impl fmt::Debug for crate::gate::ServerRequirement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ClientOnly { stable_since } => f
+                .debug_struct("ClientOnly")
+                .field("stable_since", stable_since)
+                .finish(),
+            Self::Tiered {
+                version,
+                stable_flag,
+                unstable_flag,
+            } => f
+                .debug_struct("Tiered")
+                .field("version", version)
+                .field("stable_flag", &stable_flag.is_some())
+                .field("unstable_flag", &unstable_flag.is_some())
+                .finish(),
+        }
+    }
+}
+
+debug_variants!(crate::gate::RoomFeature {
+    ExtensibleEvents,
+    PrivilegedCreators,
+});
+
+impl fmt::Debug for crate::gate::RoomPredicate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CanSend(_) => f.write_str("CanSend(..)"),
+            Self::CanSendState(_) => f.write_str("CanSendState(..)"),
+            Self::RoomVersionFeature(feature) => {
+                f.debug_tuple("RoomVersionFeature").field(feature).finish()
+            }
+            Self::IsSpace => f.write_str("IsSpace"),
+            Self::Encrypted => f.write_str("Encrypted"),
+            Self::All(parts) => f.debug_tuple("All").field(parts).finish(),
+            Self::Any(parts) => f.debug_tuple("Any").field(parts).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::gate::CoreGate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CoreGate")
+            .field("server", &self.server)
+            .field("capability", &self.capability.is_some())
+            .field("transport", &self.transport)
+            .field("room", &self.room)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::gate::AdvertisedFlag {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AdvertisedFlag")
+            .field("name_len", &self.name.len())
+            .field("enabled", &self.enabled)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::gate::Capability {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Capability")
+            .field("key_len", &self.key.len())
+            .field("enabled", &self.enabled)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::gate::ServerFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ServerFacts")
+            .field("versions", &self.versions)
+            .field("unstable_features", &self.unstable_features.len())
+            .field("capabilities", &self.capabilities.len())
+            .field("policy", &self.policy)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::gate::SendLevel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SendLevel")
+            .field("event_type_len", &self.event_type.len())
+            .field("state", &self.state)
+            .field("level", &self.level)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::gate::RoomFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomFacts")
+            .field("creators_unlimited", &self.creators_unlimited)
+            .field("is_creator", &self.is_creator)
+            .field("power", &self.power)
+            .field("levels", &self.levels.len())
+            .field("extensible_events", &self.extensible_events)
+            .field("encrypted", &self.encrypted)
+            .field("is_space", &self.is_space)
+            .finish()
+    }
+}
+
+debug_variants!(crate::gate::ServerTier {
+    Spec,
+    StableFlag,
+    Unstable,
+    Unsupported,
+});
+
+impl fmt::Debug for crate::gate::GateReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Flag => f.write_str("Flag"),
+            Self::NetworkPolicy => f.write_str("NetworkPolicy"),
+            Self::Server => f.write_str("Server"),
+            Self::Capability => f.write_str("Capability"),
+            Self::Room => f.write_str("Room"),
+            Self::Active(tier) => f.debug_tuple("Active").field(tier).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::gate::Resolution {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Resolution")
+            .field("active", &self.active)
+            .field("tier", &self.tier)
+            .field("reason", &self.reason)
+            .finish()
+    }
+}
+
+debug_variants!(crate::gate::NameSet { Stable, Unstable });
+
+impl fmt::Debug for crate::gate::IdentifierUse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IdentifierUse")
+            .field("receives", &self.receives)
+            .field("sends", &self.sends)
+            .field("migrates_unstable", &self.migrates_unstable)
+            .finish()
+    }
+}
+
+// The poll tally (PL-1 to PL-12). Users and answers are the shell's interned
+// keys, and who voted for what is still not written: a poll, a response and
+// a tally print counts.
+impl fmt::Debug for crate::poll::Poll {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Poll")
+            .field("answers", &self.answers.len())
+            .field("max_selections", &self.max_selections)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::poll::PollEnd {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PollEnd")
+            .field("ts", &self.ts)
+            .field("can_redact", &self.can_redact)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::poll::PollResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PollResponse")
+            .field("ts", &self.ts)
+            .field("selections", &self.selections.len())
+            .finish_non_exhaustive()
+    }
+}
+
+debug_variants!(crate::poll::PollKind {
+    Disclosed,
+    Undisclosed,
+    Unknown,
+});
+
+impl fmt::Debug for crate::poll::PollTally {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PollTally")
+            .field("closed", &self.closed_at.is_some())
+            .field("answers", &self.votes.len())
+            .field("voters", &self.voters.len())
+            .finish()
+    }
+}
+
+// The thread rules (TH-1 to TH-12): counts, flags and names of states.
+impl fmt::Debug for crate::thread_rules::UnreadCounts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UnreadCounts")
+            .field("messages", &self.messages)
+            .field("notifications", &self.notifications)
+            .field("mentions", &self.mentions)
+            .finish()
+    }
+}
+
+debug_variants!(crate::thread_rules::Subscription {
+    Unavailable,
+    Unknown,
+    Unsubscribed,
+    Subscribed,
+});
+debug_variants!(crate::thread_rules::ThreadNotify {
+    Subscribed,
+    All,
+    Mentions,
+});
+
+impl fmt::Debug for crate::thread_rules::ThreadFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ThreadFacts")
+            .field("subscription", &self.subscription)
+            .field("participated", &self.participated)
+            .field("counts", &self.counts)
+            .finish()
+    }
+}
+
+debug_variants!(crate::thread_rules::ThreadMark {
+    None,
+    Quiet,
+    Unread,
+    Mention,
+});
+
+impl fmt::Debug for crate::thread_rules::ThreadBadge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ThreadBadge")
+            .field("mark", &self.mark)
+            .field("count", &self.count)
+            .field("mentions", &self.mentions)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::thread_rules::RoomBadge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomBadge")
+            .field("unread", &self.unread)
+            .field("count", &self.count)
+            .field("mentions", &self.mentions)
+            .finish()
+    }
+}
+
+debug_variants!(crate::thread_rules::ThreadFilter { All, Mine });
+
+// Space hierarchy paging (SH-1 to SH-4): an interned account and an interned
+// space key.
+impl fmt::Debug for crate::space::BrowserContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BrowserContext")
+            .field("account", &self.account)
+            .field("space", &self.space)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::space::HierarchyPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HierarchyPermit")
+            .field("account", &self.account())
+            .field("space", &self.space())
+            .finish()
+    }
+}
