@@ -156,11 +156,18 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.status = Some("Sending the report…".into());
+        self.notice = Some("Sending the report…".into());
         cx.spawn(async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
-                this.status = Some(outcome_text(outcome).into());
+                // A report taken is a notice; one not sent is a refusal.
+                match outcome {
+                    Ok(Ok(())) => {
+                        this.status = None;
+                        this.notice = Some(outcome_text(outcome).into());
+                    }
+                    _ => this.status = Some(outcome_text(outcome).into()),
+                }
                 this.data_revision += 1;
                 cx.notify();
             });
