@@ -17,8 +17,10 @@
 
 pub mod actor;
 pub mod crypto;
+pub mod facts;
 pub mod manager;
 pub mod rows;
+pub mod services;
 
 use std::fmt;
 use std::path::{Path, PathBuf};

@@ -208,6 +208,10 @@ pub struct RowView {
     pub managed_by: Option<String>,
     /// Other file sections that set the key ("Also set in").
     pub also_set_in: Vec<String>,
+    /// The title of the setting's group when a feature module contributes
+    /// it, such as a module's `features.<id>` flag: the editor lists it
+    /// under the module (features-and-mscs.md, Settings contributions).
+    pub module: Option<&'static str>,
 }
 
 /// The editor's contents for one context and edited scope.
@@ -290,7 +294,9 @@ pub fn edit_text(value: &Value) -> String {
 /// `order`, then each group's settings by theirs.
 pub fn ordered(settings: &Settings) -> Vec<&'static SettingMeta> {
     let mut groups: Vec<_> = settings.registry().groups().collect();
-    groups.sort_by_key(|g| g.order);
+    // Ties, such as the one-setting groups of module flags, go by prefix and
+    // title, so the order modules link in changes nothing.
+    groups.sort_by_key(|g| (g.order, g.prefix, g.title));
     groups
         .into_iter()
         .flat_map(|group| {
@@ -411,6 +417,11 @@ fn row(
             .locked
             .then(|| winner.map_or_else(|| "policy".to_owned(), |l| l.origin.name())),
         also_set_in,
+        module: settings
+            .registry()
+            .groups()
+            .find(|g| g.metas.iter().any(|m| m.key == meta.key))
+            .and_then(|g| g.feature.map(|_| g.title)),
     })
 }
 
@@ -483,6 +494,9 @@ pub fn render(
         }
         if let Some(policy) = &row.managed_by {
             notes.push(format!("managed by {policy}"));
+        }
+        if let Some(module) = row.module {
+            notes.push(format!("from the {module} module"));
         }
         if !row.overridden_by.is_empty() {
             notes.push(format!("overridden by {}", row.overridden_by.join(", ")));

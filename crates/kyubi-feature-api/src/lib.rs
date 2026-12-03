@@ -1,23 +1,179 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The contract every feature module implements: `FeatureModule`, `Gate` and
-//! the registries ([features-and-mscs.md](../../docs/features-and-mscs.md)).
+//! The contract every feature module implements: [`FeatureModule`], its
+//! [`Gate`] and the registries
+//! ([features-and-mscs.md](../../docs/features-and-mscs.md); D10).
 //!
-//! The crate is empty until its milestone ([milestones.md](../../docs/milestones.md)).
-//! The `use ... as _` lines link its planned dependencies, so the whole graph
-//! builds, lints and passes `cargo deny` from the first workspace commit.
+//! A module is a `kyubi-feature-<name>` crate. It implements
+//! [`FeatureModule`] on a unit struct, registers it with
+//! `inventory::submit!(ModuleRegistration(&Module))`, and declares its flag
+//! with [`feature_flag!`]. At startup `kyubi` freezes every linked module
+//! into [`registry::Modules`]. `kyubi-ui` asks `kyubi-core` which modules
+//! are active for each context and wires in only those: their action
+//! handlers on panels, their services on the account actor, their hooks.
+//!
+//! A module's decisions are not made here or in its crate. Its gate is data
+//! that `kyubi_core::gate::resolve` evaluates, and every rule it applies
+//! over plain data is a `kyubi-core` function it calls (D15).
+//!
+//! - [`gate`]: the declared gate and its conversion to the core's;
+//! - [`events`]: the module's event types, under every name;
+//! - [`render`]: renderer keys and the renderer registry;
+//! - [`actions`]: actions with palette entries and handlers;
+//! - [`keys`]: default key binding fragments;
+//! - [`flag`]: the `features.<id>` flag;
+//! - [`composer`]: slash commands;
+//! - [`hooks`]: account lifecycle hooks and background services;
+//! - [`widgets`]: the widget kit `kyubi-ui` implements for renderers;
+//! - [`registry`]: the frozen registries and the per-context resolution.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs, clippy::missing_errors_doc)]
 #![warn(clippy::iter_over_hash_type)]
 
-use gpui as _;
-use inventory as _;
-use kyubi_core as _;
-use kyubi_matrix as _;
-use kyubi_settings as _;
+pub mod actions;
+pub mod composer;
+pub mod events;
+pub mod flag;
+pub mod gate;
+pub mod hooks;
+pub mod keys;
+pub mod registry;
+pub mod render;
+pub mod widgets;
+
+use kyubi_settings::SettingGroup;
+
+use crate::actions::ActionRegistry;
+use crate::composer::SlashCommand;
+use crate::events::EventTypeSpec;
+use crate::gate::Gate;
+use crate::hooks::{AccountHooks, ServiceSpec};
+use crate::keys::KeyBindingSpec;
+use crate::render::RendererRegistry;
+
+// Planned dependencies not used yet: modules parse content with ruma types
+// and derive action arguments with serde.
 use ruma as _;
-use schemars as _;
 use serde as _;
-use serde_json as _;
+
+/// A module's stable `snake_case` identifier: `threads`, `polls`,
+/// `image_packs`. It names the flag (`features.<id>`), the action namespace
+/// (`<id>::Name`) and the settings prefix (`<id>.`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ModuleId(&'static str);
+
+impl ModuleId {
+    /// The ID `id`.
+    pub const fn new(id: &'static str) -> Self {
+        Self(id)
+    }
+
+    /// The ID as written.
+    pub const fn as_str(self) -> &'static str {
+        self.0
+    }
+
+    /// The key of the module's flag, `features.<id>`.
+    pub fn flag_key(self) -> String {
+        format!("features.{}", self.0)
+    }
+}
+
+/// What the settings editor, the Features view and the palette say about
+/// a module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModuleInfo {
+    /// The title, such as "Polls".
+    pub title: &'static str,
+    /// One line describing it.
+    pub description: &'static str,
+    /// The MSC numbers it implements, if any.
+    pub mscs: &'static [u32],
+    /// The anchor of its section in features-and-mscs.md, such as
+    /// `threads`.
+    pub docs: &'static str,
+}
+
+/// A feature module (glossary). Every method but [`Self::id`],
+/// [`Self::info`] and [`Self::gate`] has an empty default.
+///
+/// | Contribution | Runs on | Called when |
+/// |---|---|---|
+/// | `event_types`, `gate`, `keybindings`, `settings`, `composer_commands`, `renderers`, `actions` | main thread, once | startup, to build the registries |
+/// | renderers | main thread | each frame a row is visible |
+/// | action handlers | main thread | on dispatch, where the module is active |
+/// | account hooks | main thread | account ready, gate change, removal |
+/// | services | tokio, owned by the account actor | while the module is active for that account |
+pub trait FeatureModule: Send + Sync + 'static {
+    /// The module's ID.
+    fn id(&self) -> ModuleId;
+
+    /// Its title, description, MSC numbers and docs anchor.
+    fn info(&self) -> &ModuleInfo;
+
+    /// Its gate, as data. `kyubi-core` evaluates it.
+    fn gate(&self) -> &Gate;
+
+    /// Every event type it reads or writes, with all its names.
+    fn event_types(&self) -> &'static [EventTypeSpec] {
+        &[]
+    }
+
+    /// Registers renderers for the rows it claims.
+    fn renderers(&self, _reg: &mut RendererRegistry) {}
+
+    /// Registers its actions, with palette entries and handlers.
+    fn actions(&self, _reg: &mut ActionRegistry) {}
+
+    /// Its default key binding fragments.
+    fn keybindings(&self) -> &'static [KeyBindingSpec] {
+        &[]
+    }
+
+    /// Its setting groups: its flag, from [`feature_flag!`], and the groups
+    /// under its `<id>.` prefix, from `#[derive(Setting)]` with
+    /// `feature = "<id>"`. The settings editor shows them under its title.
+    fn settings(&self) -> &'static [&'static SettingGroup] {
+        &[]
+    }
+
+    /// Its composer slash commands.
+    fn composer_commands(&self) -> &'static [SlashCommand] {
+        &[]
+    }
+
+    /// Its per-account lifecycle callbacks.
+    fn account_hooks(&self) -> Option<&dyn AccountHooks> {
+        None
+    }
+
+    /// Its long-running per-account tasks.
+    fn services(&self) -> &'static [ServiceSpec] {
+        &[]
+    }
+}
+
+/// The item `inventory` collects: one per linked module.
+pub struct ModuleRegistration(pub &'static dyn FeatureModule);
+
+inventory::collect!(ModuleRegistration);
+
+/// What [`feature_flag!`] expands to. Not API.
+#[doc(hidden)]
+pub mod __private {
+    pub use inventory;
+    pub use kyubi_settings::{GroupRef, SettingGroup, Tag};
+}
+
+/// Registers a module with `inventory`, so `kyubi` finds it at startup:
+/// `register_module!(Polls);` for a unit struct `Polls` implementing
+/// [`FeatureModule`]. It is `inventory::submit!(ModuleRegistration(&Polls))`
+/// without a direct `inventory` dependency in the module crate.
+#[macro_export]
+macro_rules! register_module {
+    ($module:expr) => {
+        $crate::__private::inventory::submit! { $crate::ModuleRegistration(&$module) }
+    };
+}

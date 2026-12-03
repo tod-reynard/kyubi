@@ -60,10 +60,16 @@ use super::crypto::{
     IdentityOutcome, Incoming, InviteKey, Invitee, OtherUser, RecoveryOutcome, RecoveryStatus,
     VerificationStep,
 };
+use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
+use super::services::ServiceStart;
 use crate::key_pool::{self, Ask, KeyPool, Seat};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
+
+mod gate;
+
+use gate::GateInputs;
 
 /// The account's state, as the account manager and the account markers
 /// show it ([accounts-and-crypto.md](../../../docs/accounts-and-crypto.md#states)).
@@ -274,6 +280,48 @@ pub enum Command {
         /// Answered when the reaction is queued or removed.
         done: oneshot::Sender<Result<(), SendError>>,
     },
+    /// Read the account's server facts again and send
+    /// [`AccountEvent::ServerFacts`] if they differ from the last ones sent
+    /// (features-and-mscs.md, When the gate is re-evaluated). The UI sends
+    /// it when the account starts and after a module endpoint answers
+    /// `M_UNRECOGNIZED`; the actor repeats it with the same inputs when
+    /// sync recovers from an error.
+    RefreshServerFacts {
+        /// The account's network policy, carried into the facts.
+        policy: kyubi_core::egress::NetworkPolicy,
+        /// The `/capabilities` keys the compiled-in modules' gates name.
+        /// Empty, as for every first-release module, makes no request.
+        capabilities: Vec<String>,
+    },
+    /// Send [`AccountEvent::RoomFacts`] for a room now and whenever its
+    /// state changes (create, power levels, encryption, join rules,
+    /// tombstone), until [`Command::UnwatchRoomFacts`]. Read from local
+    /// state only: watching sends nothing.
+    WatchRoomFacts {
+        /// The room.
+        room: RoomKey,
+        /// The types whose required power levels the facts carry.
+        send: Vec<SendType>,
+    },
+    /// Stop watching a room's facts.
+    UnwatchRoomFacts {
+        /// The room.
+        room: RoomKey,
+    },
+    /// Run a feature module's background services for this account, until
+    /// [`Command::StopServices`] or the account stops. A module whose
+    /// services already run is left as it is.
+    StartServices {
+        /// The module's ID.
+        module: &'static str,
+        /// Its services.
+        services: Vec<ServiceStart>,
+    },
+    /// Stop a module's services: each is asked to stop, then aborted.
+    StopServices {
+        /// The module's ID.
+        module: &'static str,
+    },
     /// Stop syncing and end every task.
     Shutdown,
 }
@@ -345,6 +393,27 @@ pub enum AccountEvent {
         invite: InviteKey,
         /// Its room.
         room: RoomKey,
+    },
+    /// The account's server facts, after [`Command::RefreshServerFacts`]
+    /// or a sync recovery, when they differ from the last ones sent.
+    ServerFacts(ServerFactsData),
+    /// A watched room's facts, when they are first read and when they
+    /// change.
+    RoomFacts {
+        /// The room.
+        room: RoomKey,
+        /// Its facts.
+        facts: RoomFactsData,
+    },
+    /// A module's background service reported a status: a written-out
+    /// word, never data.
+    ServiceStatus {
+        /// The module's ID.
+        module: &'static str,
+        /// The service's name.
+        service: &'static str,
+        /// The status.
+        status: &'static str,
     },
 }
 
@@ -547,11 +616,15 @@ pub async fn start_with(
     let (commands, commands_rx) = mpsc::unbounded_channel();
 
     let mut tasks: Vec<JoinHandle<()>> = Vec::new();
-    // Sync state.
+    // Sync state. A return to running after an error or going offline asks
+    // the actor to read the server facts again (features-and-mscs.md, When
+    // the gate is re-evaluated).
     let mut states = sync.state();
     let state_events = events.clone();
+    let (recovered, recovered_rx) = mpsc::unbounded_channel();
     tasks.push(tokio::spawn(
         async move {
+            let mut last = AccountState::Starting;
             while let Some(state) = states.next().await {
                 let state = match state {
                     SyncState::Idle => AccountState::Starting,
@@ -560,6 +633,12 @@ pub async fn start_with(
                     SyncState::Terminated => AccountState::Stopped,
                     SyncState::Error(_) => AccountState::Error,
                 };
+                if state == AccountState::Syncing
+                    && matches!(last, AccountState::Error | AccountState::Offline)
+                {
+                    let _asked = recovered.send(());
+                }
+                last = state;
                 tracing::info!(name: log_events::ACCOUNT_STATE_CHANGED, state = state.name());
                 if state_events.send(AccountEvent::State(state)).is_err() {
                     break;
@@ -741,6 +820,7 @@ pub async fn start_with(
             invites: PendingInvites::empty(),
             next_key: 0,
             seat,
+            gate: GateInputs::new(recovered_rx),
         })
         .instrument(span),
     );
@@ -779,6 +859,8 @@ struct Actor {
     seat: Option<Seat>,
     tabs: mpsc::UnboundedSender<Tab>,
     commands: mpsc::UnboundedReceiver<Command>,
+    /// What the feature-module gate reads, and the modules' services.
+    gate: GateInputs,
 }
 
 /// Streams the browsed tab's rooms. The tab's SDK filter is rebuilt when
@@ -871,6 +953,10 @@ async fn serve(mut actor: Actor) {
                 if let Some(incoming) = incoming {
                     actor.take(incoming).await;
                 }
+                continue;
+            }
+            Some(()) = actor.gate.recovered.recv() => {
+                actor.refresh_server_facts().await;
                 continue;
             }
             command = actor.commands.recv() => command,
@@ -1043,9 +1129,23 @@ async fn serve(mut actor: Actor) {
                     .await;
                 let _answered = done.send(sent_logged(result));
             }
+            Command::RefreshServerFacts {
+                policy,
+                capabilities,
+            } => {
+                actor.gate.set_facts_inputs(policy, capabilities);
+                actor.refresh_server_facts().await;
+            }
+            Command::WatchRoomFacts { room, send } => actor.watch_room_facts(room, send),
+            Command::UnwatchRoomFacts { room } => actor.gate.unwatch(room),
+            Command::StartServices { module, services } => {
+                actor.start_services(module, &services);
+            }
+            Command::StopServices { module } => actor.gate.stop_services(module),
             Command::Shutdown => break,
         }
     }
+    actor.gate.stop_all();
     actor.sync.stop().await;
     // The session task is stopped, and waited for, before the pool hears of
     // the stop: a token rejection it reported after the stop would be noted

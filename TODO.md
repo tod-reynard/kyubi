@@ -382,6 +382,105 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] The account actor against Synapse and continuwuity (Q7). M2 ran it
       against tuwunel only (Done, below).
 
+## Feature modules
+
+The module path is built (2026-12-03): `kyubi-feature-api` (trait, gate,
+registries, flag macro, widget-kit trait), the freeze in
+`crates/kyubi/src/features.rs`, server and room facts and services in
+`kyubi-matrix`, and the gate's evaluation and wiring in
+`kyubi-ui/src/features.rs`
+([features-and-mscs.md](docs/features-and-mscs.md#the-featuremodule-trait)).
+What is left:
+
+- [ ] The registry duplicate check in `kyubi-core`
+      ([The FeatureModule trait](docs/features-and-mscs.md#the-featuremodule-trait)),
+      specified by the verus-prover's M6 task. `kyubi` freezes the
+      registries without it. Inputs, as `Modules::claims` gives them:
+      every module ID; every name (stable and unstable) of every
+      `EventRole::Item` type; every renderer key; every action name;
+      every slash command name; every default binding as (context,
+      keystrokes); each paired with its module's ID. Property: it
+      reports each value claimed twice, and the result does not depend
+      on the order the lists come in. The same check should hold the
+      egress declaration rules in
+      [Egress needs](docs/features-and-mscs.md#egress-needs) (a
+      `ThirdParty` entry names a switch and no other does; a `Udp` entry
+      needs a transport other than `HttpOnly`), over each module's
+      `Gate::egress` and `transport`. Done when `kyubi` calls it before
+      `kyubi_ui::features::install`, a duplicate is a startup error in
+      debug builds and a diagnostic plus first-wins in release builds,
+      and the registry test in `kyubi-feature-api` checks it.
+- [ ] The timeline filter's terms 2 and 3 in `kyubi-core`
+      ([Timeline filter composition](docs/features-and-mscs.md#timeline-filter-composition)),
+      by the verus-prover's M6 task, and the shell that installs it.
+      Core inputs: the event's facts (kind, type string, `msgtype` for
+      `m.room.message`), the claim set (every name of every
+      `EventRole::Item` type of the modules active for the (account,
+      room), from `Modules::event_types` and the room's resolutions),
+      and the protocol deny list, whose module part is
+      `Claims::aggregation_types`. Shell left: an `OpenTimeline`
+      carrying the composed `Arc<dyn Fn>` filter, and the reopen when
+      the claim set changes (Q47). Done when a custom event reaches a
+      module renderer through the filter, and the same event reaches the
+      generic fallback with the module's flag off.
+- [ ] The renderer-key and fallback-row choice in `kyubi-core`
+      ([Renderer registry](docs/features-and-mscs.md#renderer-registry);
+      [The generic fallback](docs/features-and-mscs.md#the-generic-fallback-and-view-source)),
+      by the verus-prover's M6 task, and the timeline's lookup. Core
+      inputs: the row's content kind, event type and `msgtype`, the keys
+      registered by modules active for the context (from
+      `Modules::renderers` and the resolutions), and for the fallback
+      the extracted facts (a string `body`, an `m.text` representation,
+      neither; state or message-like). `TimelineRow` also needs the
+      row's latest JSON and event type for `RenderCx`. Done when the
+      timeline draws a row through the chosen `RenderFn` with the widget
+      kit, and through the fallback otherwise.
+- [ ] The flag consistency check in `kyubi-core`
+      ([Flag tier](docs/features-and-mscs.md#flag-tier)).
+      `feature_flag!` takes the default and merge kind as written.
+      Inputs: the module's `Maturity`, `TransportNeeds`, whether
+      `Gate::egress` has a `ThirdParty` entry, and the flag's default,
+      merge kind and restricted bit. Property: a module that reaches a
+      third party, or whose transport is not `HttpOnly`, has its flag
+      off by default and `tighten-only`; an `Experimental` module's flag
+      is off by default. Done when the startup check calls it beside the
+      duplicate check.
+- [ ] The composer's slash commands
+      ([Composer slash commands](docs/features-and-mscs.md#composer-slash-commands)):
+      the `/name rest` split and the `//` escape as a `kyubi-core`
+      function over the composer's text, then the composer calling a
+      registered command's `parse` and dispatching its action, with the
+      "not available in this room" hint for inactive modules. The
+      registry keeps the commands (`Modules::commands`). Done when a
+      test module's command dispatches its action from the composer.
+- [ ] Room-scope module flags. `kyubi-ui/src/features.rs` resolves
+      `features.<id>` at account scope for every context, because the
+      UI's settings lookups have no room context yet (`Place::Room`
+      needs the room ID, its condition facts and the space graph). Done
+      when a room's own `features.<id>` value changes the room's
+      resolution, with a test.
+- [ ] The periodic server-facts refresh
+      ([When the gate is re-evaluated](docs/features-and-mscs.md#when-the-gate-is-re-evaluated)).
+      Missing: the period, which the design does not name, and a random
+      seed per actor for the phase, which `kyubi_core::timing::delay_in`
+      turns into a delay (D11). Done when each actor refreshes on its
+      own phase and a test shows two accounts' phases differ.
+- [ ] The rest of the module UI: the widget kit's `kyubi-ui`
+      implementation (`kyubi_feature_api::widgets::WidgetKit`); the
+      settings editor's "inactive here" mark on a module's settings and
+      its "Experimental" grouping and "takes effect at next start" note
+      ([Settings contributions](docs/features-and-mscs.md#settings-contributions));
+      the Features diagnostics view of account by module with the
+      `GateReason`; drawing `AccountEvent::ServiceStatus`; and module
+      action handlers on panels other than timelines (thread panel,
+      thread list, space browser) once those views exist. The editor
+      already lists module flags with "from the <module> module" and
+      shows a flag pinned by a derived policy value as managed. Done
+      when each has its view test.
+- [ ] `AccountHooks::on_removed` is never called, because no account can
+      be removed yet. Done when account removal calls it for every
+      module.
+
 - [ ] The account actor's next steps. Each needs a `kyubi-core` decision
   written and proved first (D15); M2's report gives their specs:
   - the account state after `SessionChange::UnknownToken`

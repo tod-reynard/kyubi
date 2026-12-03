@@ -51,6 +51,14 @@ pub const ACCOUNT_RECOVERY_ENABLED: &str = "account.recovery_enabled";
 pub const ACCOUNT_INVITE_SENT: &str = "account.invite_sent";
 /// A command the user gave failed; `command` names it.
 pub const ACCOUNT_COMMAND_FAILED: &str = "account.command_failed";
+/// The account's server facts changed and were sent to the UI; the fields
+/// count the versions, `unstable_features` flags and capabilities read.
+pub const ACCOUNT_SERVER_FACTS: &str = "account.server_facts";
+/// A feature module's services started; `module` is its ID, `services`
+/// counts them.
+pub const ACCOUNT_SERVICES_STARTED: &str = "account.services_started";
+/// A feature module's services were stopped; `module` is its ID.
+pub const ACCOUNT_SERVICES_STOPPED: &str = "account.services_stopped";
 
 /// `key_pool.enabled` changed for a profile.
 pub const KEY_POOL_ENABLED: &str = "key_pool.enabled";
@@ -134,6 +142,25 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_COMMAND_FAILED,
         level: "warn",
         fields: &[("command", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_SERVER_FACTS,
+        level: "info",
+        fields: &[
+            ("versions", "number"),
+            ("flags", "number"),
+            ("capabilities", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_SERVICES_STARTED,
+        level: "info",
+        fields: &[("module", "string"), ("services", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_SERVICES_STOPPED,
+        level: "info",
+        fields: &[("module", "string")],
     },
     EventDecl {
         name: KEY_POOL_ENABLED,

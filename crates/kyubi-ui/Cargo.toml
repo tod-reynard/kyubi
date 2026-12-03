@@ -32,4 +32,6 @@ raw-window-handle.workspace = true
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
+# GPUI's test dispatcher for the feature-module tests (`features::tests`).
+gpui = { workspace = true, features = ["test-support"] }
 proptest.workspace = true

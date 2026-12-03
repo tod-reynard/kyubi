@@ -13,6 +13,7 @@ use gpui::{
 use gpui_base::input::{Input, InputEvent, InputState};
 
 use crate::actions;
+use crate::features::{self, PaletteOffer};
 use crate::theme::Tokens;
 use crate::workspace::Workspace;
 use kyubi_core::appearance::ThemeMode;
@@ -65,12 +66,24 @@ impl Palette {
             .iter()
             .copied()
             .filter(|name| !name.starts_with("palette::") && cx.build_action(name, None).is_ok())
-            .map(|name| Entry {
-                name,
-                doc: docs
-                    .get(name)
-                    .map(|d| SharedString::from(d.lines().next().unwrap_or("").to_owned())),
-                folded: fold(name),
+            // A feature module's action is offered only where its handler is
+            // on the focused panel's path, which is still the panel's while
+            // the palette opens; it is listed with its palette entry's words
+            // (features-and-mscs.md, Actions and palette entries).
+            .filter_map(|name| match features::palette_offer(name, window, cx) {
+                PaletteOffer::Core => Some(Entry {
+                    name,
+                    doc: docs
+                        .get(name)
+                        .map(|d| SharedString::from(d.lines().next().unwrap_or("").to_owned())),
+                    folded: fold(name),
+                }),
+                PaletteOffer::Module { title, description } => Some(Entry {
+                    name,
+                    doc: Some(SharedString::from(format!("{title}: {description}"))),
+                    folded: fold(name),
+                }),
+                PaletteOffer::Unavailable => None,
             })
             .collect();
         entries.sort_by(|a, b| a.name.cmp(b.name));

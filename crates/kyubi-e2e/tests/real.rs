@@ -245,7 +245,10 @@ impl Kyubi {
                 | AccountEvent::Recovery(_)
                 | AccountEvent::Backup(_)
                 | AccountEvent::Device(_)
-                | AccountEvent::InviteFailed { .. } => {}
+                | AccountEvent::InviteFailed { .. }
+                | AccountEvent::ServerFacts(_)
+                | AccountEvent::RoomFacts { .. }
+                | AccountEvent::ServiceStatus { .. } => {}
             }
         }
     }

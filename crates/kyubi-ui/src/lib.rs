@@ -10,6 +10,7 @@
 pub mod accounts;
 pub mod actions;
 pub mod capture;
+pub mod features;
 pub mod keymap;
 pub mod logs;
 pub mod palette;
@@ -30,8 +31,6 @@ use kyubi_core::appearance::{AppearanceMode, OsAppearance, ThemeMode};
 
 pub use workspace::Workspace;
 
-// Linked for the views that come with accounts and settings.
-use kyubi_feature_api as _;
 use thiserror as _;
 use tracing as _;
 

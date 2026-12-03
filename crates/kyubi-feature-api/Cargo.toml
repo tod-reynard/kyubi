@@ -6,9 +6,15 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 description = "The feature-module contract: FeatureModule, gates and registries"
+# One test binary for all of tests/ (tests/it/main.rs).
+autotests = false
 
 [lints]
 workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [dependencies]
 gpui.workspace = true
@@ -20,3 +26,4 @@ ruma.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
