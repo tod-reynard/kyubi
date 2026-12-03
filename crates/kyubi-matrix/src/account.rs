@@ -18,6 +18,7 @@
 pub mod actor;
 pub mod crypto;
 pub mod facts;
+pub mod filter;
 pub mod manager;
 pub mod rows;
 pub mod services;

@@ -13,6 +13,7 @@ pub mod capture;
 pub mod features;
 pub mod keymap;
 pub mod logs;
+mod module_rows;
 pub mod palette;
 pub mod settings;
 pub mod settings_editor;
@@ -20,6 +21,7 @@ pub mod snapshot;
 pub mod theme;
 pub mod views;
 pub mod which_key;
+pub mod widgets;
 pub mod workspace;
 
 use gpui::{

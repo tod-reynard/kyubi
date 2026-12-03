@@ -93,7 +93,15 @@ impl WhichKey {
         };
         let os = cx.platform_info().os;
         let pending_text: Vec<String> = pending.iter().map(|k| k.unparse(os)).collect();
-        let candidates: Vec<KeyBinding> = window.possible_bindings_for_input(&pending);
+        // Only bindings whose action has a handler on the focused path: a
+        // feature module's fragment is bound everywhere, and acts only
+        // where its module is active (features-and-mscs.md, Key binding
+        // fragments).
+        let candidates: Vec<KeyBinding> = window
+            .possible_bindings_for_input(&pending)
+            .into_iter()
+            .filter(|b| window.is_action_available(b.action(), cx))
+            .collect();
 
         // Conversion: keystrokes and actions become integers. Keystroke IDs
         // are assigned in sorted text order, so the core's order by ID is the

@@ -34,6 +34,7 @@ use crate::accounts::{
 use crate::actions::{self, RegionArg};
 use crate::capture::{self, Capture};
 use crate::features::FeatureState;
+use crate::module_rows;
 use crate::palette::Palette;
 use crate::settings::SettingsGlobal;
 use crate::settings_editor::{self, EditorState, Subject};
@@ -594,8 +595,8 @@ impl Workspace {
         let from = self.layout.focused_panel();
         self.edit(window, cx, |l| l.open(from, facts, kind));
         if let Some(model) = self.accounts.get(account) {
-            let _sent = model.handle.command(Command::OpenTimeline { room });
-            FeatureState::room_opened(&model.handle, room, cx);
+            self.features
+                .open_timeline(account, &model.handle, room, cx);
         }
     }
 
@@ -712,6 +713,21 @@ impl Workspace {
         let live: Vec<u64> = panels.iter().map(PanelId::raw).collect();
         self.composers.retain(|raw, _| live.contains(raw));
         self.timeline_ui.retain(|raw, _| live.contains(raw));
+        // A room no timeline panel shows any more is no longer watched.
+        let shown: Vec<(usize, RoomKey)> = panels
+            .iter()
+            .filter_map(|panel| match self.panel_kind(*panel) {
+                PanelKind::Timeline(account, room) => Some((account, room)),
+                _ => None,
+            })
+            .collect();
+        let handles: Vec<_> = self
+            .accounts
+            .iter()
+            .map(|a| Arc::clone(&a.handle))
+            .collect();
+        self.features
+            .keep_rooms(&shown, &|index| handles.get(index).cloned());
         self.editors.retain(|raw, _| live.contains(raw));
         for panel in panels {
             match self.panel_kind(panel) {
@@ -1090,9 +1106,10 @@ impl Workspace {
                             },
                             text: match &r.content {
                                 RowContent::Message { body } => Some(body.clone()),
-                                RowContent::Undecryptable
-                                | RowContent::Other
-                                | RowContent::Virtual => None,
+                                // A module's or the fallback's row: what it
+                                // shows is the renderer's (TODO.md, the rest
+                                // of the module UI).
+                                _ => None,
                             },
                             undecryptable: r.content == RowContent::Undecryptable,
                             pool: r.pool.map(|pool| match pool {
@@ -1457,7 +1474,7 @@ impl Workspace {
                     body.child(self.render_account_manager(panel))
                 }
                 PanelKind::Timeline(account, room) => {
-                    body.child(self.render_timeline(panel, account, room))
+                    body.child(self.render_timeline(panel, account, room, cx))
                 }
                 PanelKind::Settings(account) => {
                     body.child(self.render_settings(panel, account, cx))
@@ -1674,6 +1691,18 @@ impl Workspace {
         ) {
             (Some(subject), Some(settings), Some(state)) => {
                 settings_editor::view(&settings.0, &subject, state.target)
+                    .map(|mut view| {
+                        // An account's editor marks the settings of a module
+                        // whose gate is closed for the account.
+                        if let Some(account) = account {
+                            for row in &mut view.rows {
+                                row.inactive_here = row.module_id.is_some_and(|id| {
+                                    self.features.account_active(account, id) == Some(false)
+                                });
+                            }
+                        }
+                        view
+                    })
                     .map_err(|e| e.to_string())
             }
             (_, None, _) => Err("No settings store in this window".to_owned()),
@@ -1718,7 +1747,13 @@ impl Workspace {
 
     /// A timeline panel: its header naming the room and the sending
     /// account, its newest rows, and its composer.
-    fn render_timeline(&self, panel: PanelId, account: usize, room: RoomKey) -> AnyElement {
+    fn render_timeline(
+        &self,
+        panel: PanelId,
+        account: usize,
+        room: RoomKey,
+        cx: &gpui::App,
+    ) -> AnyElement {
         let t = self.tokens.clone();
         let p = panel.raw();
         let Some(model) = self.accounts.get(account) else {
@@ -1727,15 +1762,57 @@ impl Workspace {
         let room_name = model.room_name(room);
         let ui = self.timeline_ui.get(&p);
         let selected = ui.and_then(|u| u.selected);
+        // What draws the rows the core timeline does not: a module's
+        // renderer or the generic fallback, as the core chooses for the
+        // room's resolutions (features-and-mscs.md, Renderer registry).
+        let no_modules;
+        let modules = if let Some(global) = cx.try_global::<crate::features::ModulesGlobal>() {
+            &*global.0
+        } else {
+            no_modules = kyubi_feature_api::registry::Modules::freeze(std::iter::empty());
+            &no_modules
+        };
+        let resolutions = self.features.resolutions(account, Some(room));
+        let setting = crate::features::unsupported_events(&model.acct.to_string(), cx);
         let rows: Vec<AnyElement> = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
-            let listed = row_actions::listed(rows);
-            let loaded = listed.len();
+            // The rows the panel draws: those the core's selection rests on
+            // (KS-35), and the dispatched rows the core did not hide.
+            let drawn: Vec<_> = rows
+                .iter()
+                .filter_map(|r| {
+                    if r.content.is_dispatched() {
+                        let choice = modules.choose(r, resolutions, setting)?;
+                        Some((r, Some(module_rows::prepare(r, choice, setting, &t, p)?)))
+                    } else {
+                        row_actions::is_listed(r).then_some((r, None))
+                    }
+                })
+                .collect();
+            let loaded = drawn.len();
             let skip = loaded.saturating_sub(ROWS_DRAWN);
-            listed
+            drawn
                 .into_iter()
                 .enumerate()
                 .skip(skip)
-                .filter_map(|(at, r)| {
+                .filter_map(|(at, (r, dispatched))| {
+                    if let Some(drawn) = dispatched {
+                        return Some(
+                            div()
+                                .id(SharedString::from(format!("row-{p}-{}", r.key.0)))
+                                .role(Role::Article)
+                                .aria_label(drawn.label)
+                                .aria_position_in_set(at + 1)
+                                .aria_size_of_set(loaded)
+                                .accessibility_id(format!(
+                                    "kyubi.panel.timeline.{p}.row.{}",
+                                    r.key.0
+                                ))
+                                .flex()
+                                .flex_col()
+                                .child(drawn.body)
+                                .into_any_element(),
+                        );
+                    }
                     // What the row shows, and the shared-key badge or the
                     // trust notice the key pool adds (D46).
                     let (text, muted) = match (&r.content, r.pool) {
@@ -1746,7 +1823,7 @@ impl Workspace {
                         (RowContent::Undecryptable, _) => {
                             (row_actions::UNDECRYPTABLE_TEXT.to_owned(), true)
                         }
-                        (RowContent::Other | RowContent::Virtual, _) => return None,
+                        _ => return None,
                     };
                     let badge = match r.pool {
                         Some(RowPool::Shown { by, .. }) => {
@@ -1914,6 +1991,7 @@ impl Workspace {
                     .overflow_hidden()
                     .children(rows),
             )
+            .children(self.render_source(p, account, room))
             .children(confirm)
             .children(composer)
             .into_any_element()
@@ -2255,6 +2333,12 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &accounts::Quote, w, cx| {
                 this.row_action(Act::Quote, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::ViewSource, _, cx| {
+                this.view_source(cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::CopySource, _, cx| {
+                this.copy_source(cx);
             }))
             .on_action(cx.listener(|this, a: &accounts::React, w, cx| {
                 this.row_action(Act::React(a.key.clone()), w, cx);

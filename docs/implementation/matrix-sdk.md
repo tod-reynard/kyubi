@@ -112,7 +112,7 @@ Placement follows the [crate map](../architecture.md#crate-map)
 | `kyubi-core` | Every decision over plain data, inside `verus!` ([D15][dr]); see [below](#decisions-that-live-in-kyubi-core) |
 | `kyubi-feature-api` | `FeatureModule`, `Gate`, the registries; its signatures name `AccountHandle`, `TimelineRow` and `matrix_sdk::Client` (in `ServiceCtx`) |
 | `kyubi-feature-*` | One feature or MSC each. Reaches Matrix only through `kyubi-matrix` and `kyubi-feature-api`, never through another module or `kyubi-ui` internals |
-| `kyubi-ui` | Views. Sees accounts only through `AccountHandle`, builds the composed event filter for `OpenTimeline` |
+| `kyubi-ui` | Views. Sees accounts only through `AccountHandle`, computes the claim set `OpenTimeline` carries |
 | `kyubi-e2e-peer` | Dev-only scripted peers; the one sanctioned `matrix_sdk::Client::builder` call outside `build_client` |
 
 kyubi's names for things the skill describes generically:
@@ -124,7 +124,7 @@ kyubi's names for things the skill describes generically:
 | `SDK_DEFAULT_USER_AGENT` | `kyubi-net` constant `"matrix-rust-sdk"` | decided ([D23][dr]) |
 | `AccountHandle`, `FakeAccount` | The UI's only view of an account, and its test fake. Commands go to the actor over an mpsc channel; `VectorDiff` streams and status values come back and are drained by a GPUI-side `cx.spawn` loop. No tokio future is awaited on GPUI's executor | [Runtimes and threads](../architecture.md#runtimes-and-threads) |
 | `TimelineRow` | The glossary's **row**: kyubi's representation of one timeline item. An item in the room list is an **entry** | [glossary](../architecture.md#glossary) |
-| `OpenTimeline`, `StartServices` | Actor commands carrying the composed filter, and module service functions | `StartServices`, `StopServices`, `RefreshServerFacts` and `WatchRoomFacts` built 2026-12-03 (`ServiceCtx` and the fact mirrors live in `kyubi_matrix::account`); the filter on `OpenTimeline` proposed; [Shape of a feature module](../features-and-mscs.md#shape-of-a-feature-module) |
+| `OpenTimeline`, `StartServices` | Actor commands carrying the claim set the filter is built around, and module service functions | All built 2026-12-03 (`ServiceCtx`, the fact mirrors and `filter::TimelineClaims` live in `kyubi_matrix::account`); [Shape of a feature module](../features-and-mscs.md#shape-of-a-feature-module) |
 | `AccountHooks` (`on_ready`, `on_gate_changed`, `on_removed`) | A module's account hook, run on the main thread | proposed; [Account lifecycle hooks](../features-and-mscs.md#account-lifecycle-hooks) |
 | `kyubi-core::egress`, `EgressPermit` | Whether a request may leave and by which route | decided ([D16][dr]); [The egress decision](../privacy-and-security.md#the-egress-decision) |
 | `kyubi-core::key_pool::candidates`, `permit`, `show_pooled`, `needs_confirmation`, `download_plan` | Which accounts the pool asks, the `KeyPoolPermit`, strict trust for a pooled result, the confirmation on acting on one, and the backup download | proposed; [The local key pool](../accounts-and-crypto.md#the-local-key-pool), [verification.md, 3](../verification.md#3-key-pool-policy) |
@@ -354,16 +354,18 @@ make kyubi stand out among SDK clients; privacy wins there
 
 ## Timelines, threads and spaces
 
-- **Opening.** The UI sends `OpenTimeline { room_id, focus, filter }`
-  (proposed; field names illustrative). The actor builds the timeline
-  with `TimelineBuilder` and every option set explicitly; it never
-  builds the filter. `kyubi-ui` builds the composed closure around the
-  claim set `kyubi-core` computed
+- **Opening.** The UI sends `OpenTimeline { room, claims }` (built
+  2026-12-03). The actor builds the timeline with `TimelineBuilder` and
+  every option set explicitly, and the filter with
+  `account::filter::compose` around the claim set `kyubi-core` computed
+  for the room
   ([Timeline filter composition](../features-and-mscs.md#timeline-filter-composition)):
-  `default_event_filter` OR the core's `admits` over the event's kind,
-  type string and `msgtype`. The filter is fixed at build, so when the
-  active modules change, `kyubi-ui` closes and reopens the timeline and
-  restores the scroll anchor by event ID; the cost is [Q47][qt].
+  `default_event_filter` OR the core's `admits` over the event's kind
+  and type string. The filter is fixed at build, so when the active
+  modules change, `kyubi-ui` sends `OpenTimeline` with a new claim set
+  and the actor builds the timeline again, its rows under new keys;
+  restoring the scroll anchor by event ID is not built, and the cost is
+  [Q47][qt].
 - **Focus.** Main timeline:
   `TimelineFocus::Live { hide_threaded_events }`, `true` when the
   threads module is active for the context. Thread panel:
@@ -468,8 +470,8 @@ route by which keys reach another account.
 checklist to follow for a new module.
 
 - **Boundary.** A module reaches Matrix only through `kyubi-matrix` and
-  `kyubi-feature-api`. The actor never sees a module; it receives
-  closures and futures in `OpenTimeline` and `StartServices`. A module
+  `kyubi-feature-api`. The actor never sees a module; it receives a
+  claim set in `OpenTimeline` and futures in `StartServices`. A module
   registers its event handlers in its `AccountHooks::on_ready` for each
   account it is active on (proposed).
 - **Identifiers** ([Event types](../features-and-mscs.md#event-types)).
@@ -782,9 +784,9 @@ the proposed sanctioned site for its clippy entry
    than by naming its URL in the allowlist, has weakened a production
    check.
 7. **The actor never sees feature modules.** It must not import a
-   `kyubi-feature-*` crate or build the event filter; the filter arrives
-   with `OpenTimeline`, and a gate change is `kyubi-ui`'s
-   close-and-reopen.
+   `kyubi-feature-*` crate or compute a claim set; the claim set arrives
+   with `OpenTimeline`, and a gate change is `kyubi-ui`'s `OpenTimeline`
+   with a new one.
 8. **No `/v3/sync` fallback.** A server without MSC4186 is `Unsupported`
    for the first release ([D13][dr]); do not add a fallback path while
    [Q7][qt] is open.

@@ -37,6 +37,7 @@ fn inventory_collects_every_first_setting() {
         "composer.spellcheck.languages",
         "timeline.show_membership_events",
         "timeline.event_visibility",
+        "timeline.unsupported_events",
         "privacy.receipts.public",
         "privacy.attachments.unstrippable",
         "privacy.screen_capture.exclude",
@@ -70,6 +71,7 @@ fn defaults_are_the_documented_ones() {
         ("composer.spellcheck.languages", json!([])),
         ("timeline.show_membership_events", json!(true)),
         ("timeline.event_visibility", json!({})),
+        ("timeline.unsupported_events", json!("show")),
         ("privacy.receipts.public", json!(false)),
         ("privacy.attachments.unstrippable", json!("ask")),
         ("privacy.screen_capture.exclude", json!(cfg!(windows))),
@@ -105,6 +107,11 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(meta("encryption.backup_download").max_scope, Scope::Account);
     assert_eq!(meta("key_pool.enabled").max_scope, Scope::Profile);
     assert_eq!(meta("composer.send_key").max_scope, Scope::Room);
+    assert_eq!(meta("timeline.unsupported_events").max_scope, Scope::Room);
+    assert_eq!(
+        meta("timeline.unsupported_events").merge,
+        MergeKind::Replace
+    );
     assert_eq!(
         meta("privacy.screen_capture.exclude").max_scope,
         Scope::Profile

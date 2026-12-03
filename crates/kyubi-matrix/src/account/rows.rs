@@ -7,20 +7,31 @@
 //! here and views, renderers and test fakes see only these types
 //! ([architecture.md](../../../docs/architecture.md#runtimes-and-threads)).
 //!
-//! No room ID, user ID or event ID crosses to the UI: each is interned to a
-//! per-process integer key ([`RoomKey`], [`UserKey`], [`RowKey`]), which is
-//! also what accessibility IDs and automation aliases use. The display
-//! strings a view must show (a room's name, a sender's name, a message's
-//! text) are carried as text; snapshots redact them.
+//! No room ID, user ID or event ID crosses to the UI as a field: each is
+//! interned to a per-process integer key ([`RoomKey`], [`UserKey`],
+//! [`RowKey`]), which is also what accessibility IDs and automation aliases
+//! use. The display strings a view must show (a room's name, a sender's
+//! name, a message's text) are carried as text; snapshots redact them.
+//!
+//! One exception carries identifiers on purpose: an event row's
+//! [`RowSource`], the event's JSON as the server sent it, which holds its
+//! sender and event ID. A feature module's renderer parses it, and view
+//! source shows it ([features-and-mscs.md, Renderer registry](../../../../docs/features-and-mscs.md#renderer-registry)).
+//! It is never in a row's `Debug` output, a label, a snapshot or a log.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::key_pool::{PoolResult, RowStanding, row_standing};
+use matrix_sdk::ruma::events::room::message::MessageType;
+use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::spaces::SpaceRoom;
-use matrix_sdk_ui::timeline::{EventSendState, TimelineDetails, TimelineItem};
+use matrix_sdk_ui::timeline::{
+    AnyOtherStateEventContentChange, EventSendState, EventTimelineItem, MsgLikeKind,
+    TimelineDetails, TimelineEventShieldState, TimelineItem, TimelineItemContent,
+};
 
 use crate::key_pool::PooledContent;
 use crate::storage::AcctId;
@@ -87,11 +98,43 @@ pub enum SendState {
     Failed,
 }
 
+/// A kind of content the SDK understands and the core timeline has no
+/// renderer for: what a feature module may claim with a renderer key of
+/// the `Content` slot
+/// ([features-and-mscs.md, Renderer registry](../../../../docs/features-and-mscs.md#renderer-registry)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ContentKind {
+    /// matrix-sdk-ui's `MsgLikeKind::Poll`.
+    Poll,
+    /// matrix-sdk-ui's `MsgLikeKind::LiveLocation`.
+    LiveLocation,
+    /// matrix-sdk-ui's `MsgLikeKind::Sticker`.
+    Sticker,
+    /// matrix-sdk-ui's `TimelineItemContent::CallInvite`.
+    CallInvite,
+    /// matrix-sdk-ui's `TimelineItemContent::RtcNotification`.
+    RtcNotification,
+}
+
+impl ContentKind {
+    /// The kind's name: the name of its renderer key, as the registry and
+    /// `kyubi_core::renderer::renderer_key` compare it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Poll => "poll",
+            Self::LiveLocation => "live_location",
+            Self::Sticker => "sticker",
+            Self::CallInvite => "call_invite",
+            Self::RtcNotification => "rtc_notification",
+        }
+    }
+}
+
 /// What a row shows.
 #[derive(Clone, PartialEq, Eq)]
 pub enum RowContent {
     /// A message with a text body (`m.text`, `m.notice`, `m.emote` and the
-    /// other msgtypes' fallback body).
+    /// other msgtypes the SDK knows, by their fallback body).
     Message {
         /// The body text.
         body: String,
@@ -99,10 +142,182 @@ pub enum RowContent {
     /// An encrypted event the account could not decrypt, and that the key
     /// pool does not show.
     Undecryptable,
-    /// Any other event: membership, state.
+    /// Any other event the core timeline draws itself: membership, profile
+    /// changes, the state types the SDK has a case for, redactions.
     Other,
     /// A day divider, the read marker or the start of the timeline.
     Virtual,
+    /// Content the SDK understands that the core timeline has no renderer
+    /// for. A module's renderer draws it, or the generic fallback.
+    Typed {
+        /// The kind.
+        kind: ContentKind,
+    },
+    /// A message-like event that keeps only its type (the SDK's
+    /// `MsgLikeKind::Other`).
+    OtherMessageLike {
+        /// The event type, from the wire.
+        event_type: String,
+    },
+    /// A state event that keeps only its type (the SDK's `OtherState` of a
+    /// type it has no case for).
+    OtherState {
+        /// The event type, from the wire.
+        event_type: String,
+    },
+    /// An `m.room.message` whose `msgtype` the SDK does not know.
+    UnknownMsgType {
+        /// The `msgtype`, from the wire.
+        msgtype: String,
+        /// Its `body`.
+        body: String,
+    },
+}
+
+impl RowContent {
+    /// Whether a module's renderer or the generic fallback draws the row,
+    /// rather than the core timeline.
+    pub fn is_dispatched(&self) -> bool {
+        matches!(
+            self,
+            Self::Typed { .. }
+                | Self::OtherMessageLike { .. }
+                | Self::OtherState { .. }
+                | Self::UnknownMsgType { .. }
+        )
+    }
+}
+
+/// What the actor extracted of an event's content for the generic
+/// fallback: parsing, which stays in the shell
+/// ([features-and-mscs.md, The generic fallback](../../../../docs/features-and-mscs.md#the-generic-fallback-and-view-source)).
+/// `kyubi_core::renderer::fallback_row` decides from it which row applies.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct FallbackText {
+    /// The event's `type`, for the fallback's "unsupported" tag.
+    pub event_type: Option<String>,
+    /// The content's string `body`, if it has one.
+    pub body: Option<String>,
+    /// The representations of its `m.text` or `org.matrix.msc1767.text`,
+    /// in order: whether each is `text/plain`, and its text. A string
+    /// counts as one `text/plain` representation.
+    pub text: Vec<(bool, String)>,
+    /// Whether its `m.relates_to` has `rel_type` `m.replace`.
+    pub replaces: bool,
+}
+
+impl std::fmt::Debug for FallbackText {
+    /// Without the text, which is message content.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FallbackText")
+            .field("event_type", &self.event_type)
+            .field("has_body", &self.body.is_some())
+            .field(
+                "text",
+                &self
+                    .text
+                    .iter()
+                    .map(|(plain, _)| *plain)
+                    .collect::<Vec<_>>(),
+            )
+            .field("replaces", &self.replaces)
+            .finish()
+    }
+}
+
+impl FallbackText {
+    /// Extracts the fallback's facts from an event's JSON. Content that is
+    /// not an object, or JSON that does not parse, gives none of them.
+    pub fn from_json(json: &str) -> Self {
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(json) else {
+            return Self::default();
+        };
+        let event_type = event
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        let Some(content) = event.get("content").and_then(serde_json::Value::as_object) else {
+            return Self {
+                event_type,
+                ..Self::default()
+            };
+        };
+        let body = content
+            .get("body")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        let text = content
+            .get("m.text")
+            .or_else(|| content.get("org.matrix.msc1767.text"))
+            .map_or_else(Vec::new, representations);
+        let replaces = content
+            .get("m.relates_to")
+            .and_then(|r| r.get("rel_type"))
+            .and_then(serde_json::Value::as_str)
+            == Some("m.replace");
+        Self {
+            event_type,
+            body,
+            text,
+            replaces,
+        }
+    }
+}
+
+/// The representations of an `m.text` value: a string, or a list of
+/// objects with a `body` and an optional `mimetype` (absent means
+/// `text/plain`, MSC1767). An entry without a string `body` is skipped.
+fn representations(value: &serde_json::Value) -> Vec<(bool, String)> {
+    match value {
+        serde_json::Value::String(text) => vec![(true, text.clone())],
+        serde_json::Value::Array(list) => list
+            .iter()
+            .filter_map(|entry| {
+                let body = entry.get("body")?.as_str()?;
+                let plain = entry
+                    .get("mimetype")
+                    .and_then(serde_json::Value::as_str)
+                    .is_none_or(|m| m == "text/plain");
+                Some((plain, body.to_owned()))
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The shield matrix-sdk-ui gives an event, without its message
+/// (`TimelineEventShieldState`, non-strict).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shield {
+    /// No shield.
+    None,
+    /// A grey shield, with the SDK's code.
+    Grey(&'static str),
+    /// A red shield, with the SDK's code.
+    Red(&'static str),
+}
+
+/// An event row's source, for renderers and for view source: the event's
+/// JSON as the server sent it, and how it was encrypted. It holds Matrix
+/// identifiers (see the module's documentation).
+#[derive(Clone, PartialEq, Eq)]
+pub struct RowSource {
+    /// The original event's JSON; `None` for a local echo.
+    pub original: Option<Arc<str>>,
+    /// The latest edit's JSON, if the event was edited.
+    pub latest_edit: Option<Arc<str>>,
+    /// Whether the event arrived encrypted.
+    pub encrypted: bool,
+    /// The event's shield.
+    pub shield: Shield,
+}
+
+impl RowSource {
+    /// The row's latest JSON: the latest edit's, or else the original
+    /// event's (`EventTimelineItem::latest_json`).
+    pub fn latest(&self) -> Option<&str> {
+        self.latest_edit.as_deref().or(self.original.as_deref())
+    }
 }
 
 /// One timeline row (glossary: *row*).
@@ -123,6 +338,19 @@ pub struct TimelineRow {
     /// Whether the key pool decrypted it (D46): shown with the shared-key
     /// badge, or hidden by this account's trust setting.
     pub pool: Option<RowPool>,
+    /// The event's source, for an event row the account's own client
+    /// holds; `None` for virtual rows and rows the key pool decrypted.
+    pub source: Option<Arc<RowSource>>,
+    /// What the generic fallback reads, for a row that a module's renderer
+    /// or the fallback draws ([`RowContent::is_dispatched`]).
+    pub fallback: Option<Arc<FallbackText>>,
+}
+
+impl TimelineRow {
+    /// The row's latest JSON, for a module's renderer.
+    pub fn json(&self) -> Option<&str> {
+        self.source.as_deref().and_then(RowSource::latest)
+    }
 }
 
 /// How a row stands in the key pool, for the timeline to show.
@@ -210,7 +438,7 @@ struct KeysInner {
     user_ids: HashMap<UserKey, OwnedUserId>,
     /// Per room: a timeline item's unique ID is unique within its
     /// timeline only (matrix-sdk-ui numbers each timeline's items from 0).
-    rows: HashMap<(RoomKey, String), RowKey>,
+    rows: HashMap<(RoomKey, u64, String), RowKey>,
     next: u64,
 }
 
@@ -257,10 +485,12 @@ impl Keys {
     }
 
     /// The key of a timeline item's unique ID in `room`'s timeline, made on
-    /// first sight.
-    pub(crate) fn row(&self, room: RoomKey, unique: &str) -> RowKey {
+    /// first sight. `generation` counts the times the room's timeline was
+    /// built: a rebuilt timeline numbers its items from 0 again, so its
+    /// rows get keys of their own rather than the keys of other events.
+    pub(crate) fn row(&self, room: RoomKey, generation: u64, unique: &str) -> RowKey {
         let mut inner = self.inner.lock().unwrap();
-        let id = (room, unique.to_owned());
+        let id = (room, generation, unique.to_owned());
         if let Some(key) = inner.rows.get(&id) {
             return *key;
         }
@@ -281,17 +511,103 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
     }
 }
 
-/// Converts an item of `room`'s timeline, with what the key pool holds for
-/// it, if anything. What the row shows follows the core's `row_standing`
-/// (KS-33), from whether the item is undecryptable now and what the pool
-/// holds: the account's own decryption wins.
+/// What the account's own client shows of an event: its content, as the
+/// core timeline or the renderer dispatch reads it.
+fn own_content(event: &EventTimelineItem) -> RowContent {
+    match event.content() {
+        TimelineItemContent::MsgLike(msg) => match &msg.kind {
+            // A `msgtype` the SDK does not know is ruma's `_Custom`, which
+            // is hidden from ruma's docs but is the one way it says so.
+            MsgLikeKind::Message(message) => match message.msgtype() {
+                MessageType::_Custom(_) => RowContent::UnknownMsgType {
+                    msgtype: message.msgtype().msgtype().to_owned(),
+                    body: message.body().to_owned(),
+                },
+                _ => RowContent::Message {
+                    body: message.body().to_owned(),
+                },
+            },
+            MsgLikeKind::Sticker(_) => RowContent::Typed {
+                kind: ContentKind::Sticker,
+            },
+            MsgLikeKind::Poll(_) => RowContent::Typed {
+                kind: ContentKind::Poll,
+            },
+            MsgLikeKind::LiveLocation(_) => RowContent::Typed {
+                kind: ContentKind::LiveLocation,
+            },
+            MsgLikeKind::Other(other) => RowContent::OtherMessageLike {
+                event_type: other.event_type().to_string(),
+            },
+            MsgLikeKind::Redacted | MsgLikeKind::UnableToDecrypt(_) => RowContent::Other,
+        },
+        // The SDK's catch-all for a state type it has no case for; hidden
+        // from its docs, like ruma's `_Custom`.
+        TimelineItemContent::OtherState(state) => match state.content() {
+            AnyOtherStateEventContentChange::_Custom { event_type } => RowContent::OtherState {
+                event_type: event_type.clone(),
+            },
+            _ => RowContent::Other,
+        },
+        TimelineItemContent::CallInvite => RowContent::Typed {
+            kind: ContentKind::CallInvite,
+        },
+        TimelineItemContent::RtcNotification { .. } => RowContent::Typed {
+            kind: ContentKind::RtcNotification,
+        },
+        TimelineItemContent::MembershipChange(_)
+        | TimelineItemContent::ProfileChange(_)
+        | TimelineItemContent::FailedToParseMessageLike { .. }
+        | TimelineItemContent::FailedToParseState { .. } => RowContent::Other,
+    }
+}
+
+/// The JSON of a raw event, as text.
+fn json_text<T>(raw: &Raw<T>) -> Arc<str> {
+    Arc::from(raw.json().get())
+}
+
+/// An event's source, as the account's own client holds it.
+fn source(event: &EventTimelineItem) -> RowSource {
+    RowSource {
+        original: event.original_json().map(json_text),
+        latest_edit: event.latest_edit_json().map(json_text),
+        encrypted: event.encryption_info().is_some(),
+        shield: match event.get_shield(false) {
+            TimelineEventShieldState::None => Shield::None,
+            TimelineEventShieldState::Grey { code } => Shield::Grey(shield_code(code)),
+            TimelineEventShieldState::Red { code } => Shield::Red(shield_code(code)),
+        },
+    }
+}
+
+/// A shield code's name.
+fn shield_code(code: matrix_sdk_ui::timeline::TimelineEventShieldStateCode) -> &'static str {
+    use matrix_sdk_ui::timeline::TimelineEventShieldStateCode as Code;
+    match code {
+        Code::AuthenticityNotGuaranteed => "authenticity not guaranteed",
+        Code::UnknownDevice => "unknown device",
+        Code::UnsignedDevice => "unsigned device",
+        Code::UnverifiedIdentity => "unverified identity",
+        Code::VerificationViolation => "verification violation",
+        Code::MismatchedSender => "mismatched sender",
+        Code::SentInClear => "sent in clear",
+    }
+}
+
+/// Converts an item of `room`'s timeline, built for the `generation`th
+/// time, with what the key pool holds for it, if anything. What the row
+/// shows follows the core's `row_standing` (KS-33), from whether the item
+/// is undecryptable now and what the pool holds: the account's own
+/// decryption wins.
 pub fn row(
     keys: &Keys,
     room: RoomKey,
+    generation: u64,
     item: &Arc<TimelineItem>,
     mark: Option<PoolMark>,
 ) -> TimelineRow {
-    let key = keys.row(room, &item.unique_id().0);
+    let key = keys.row(room, generation, &item.unique_id().0);
     let Some(event) = item.as_event() else {
         return TimelineRow {
             key,
@@ -301,6 +617,8 @@ pub fn row(
             send_state: SendState::Remote,
             content: RowContent::Virtual,
             pool: None,
+            source: None,
+            fallback: None,
         };
     };
     let sender_name = match event.sender_profile() {
@@ -319,15 +637,7 @@ pub fn row(
     let undecryptable = event.content().is_unable_to_decrypt();
     let result = mark.as_ref().map_or(PoolResult::Nothing, PoolMark::result);
     let (content, pool) = match (row_standing(undecryptable, result), mark) {
-        (RowStanding::Own, _) => (
-            event
-                .content()
-                .as_message()
-                .map_or(RowContent::Other, |message| RowContent::Message {
-                    body: message.body().to_owned(),
-                }),
-            None,
-        ),
+        (RowStanding::Own, _) => (own_content(event), None),
         (RowStanding::Pooled, Some(PoolMark::Shown { by, room, content })) => (
             match content {
                 PooledContent::Message(body) => RowContent::Message { body },
@@ -344,6 +654,18 @@ pub fn row(
             (RowContent::Undecryptable, None)
         }
     };
+    // The source is the account's own client's; a pooled row's is not
+    // held here.
+    let source = pool.is_none().then(|| Arc::new(source(event)));
+    let fallback = content
+        .is_dispatched()
+        .then(|| {
+            source
+                .as_deref()
+                .and_then(RowSource::latest)
+                .map(|json| Arc::new(FallbackText::from_json(json)))
+        })
+        .flatten();
     TimelineRow {
         key,
         sender: Some(keys.user(event.sender())),
@@ -352,5 +674,7 @@ pub fn row(
         send_state,
         content,
         pool,
+        source,
+        fallback,
     }
 }

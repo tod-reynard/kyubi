@@ -95,7 +95,7 @@ flowchart LR
     reg -- "inventory::submit!" --> api
     api -- "gates as data" --> core
     core -- "active modules per context" --> ui
-    ui -- "composed event filter<br/>(OpenTimeline command)" --> matrix
+    ui -- "claim set for the filter<br/>(OpenTimeline command)" --> matrix
     matrix -- "VectorDiff of TimelineRows" --> ui
     ui -- "row to renderer lookup" --> api
 ```
@@ -113,8 +113,9 @@ types modules use. There is no cycle: `kyubi-matrix` depends only on
 sees a module. It receives plain functions and values in commands
 (`OpenTimeline`, `StartServices`) that `kyubi-ui` builds from the
 registry. `StartServices`, `StopServices`, `RefreshServerFacts` and
-`WatchRoomFacts` are built (2026-12-03); the filter-carrying
-`OpenTimeline` is **proposed**.
+`WatchRoomFacts` are built (2026-12-03), and so is `OpenTimeline`
+carrying the claim set its timeline's filter is built around
+([Timeline filter composition](#timeline-filter-composition)).
 
 A module crate needs `kyubi-settings` only for settings of its own under
 its `<id>.` prefix, because `#[derive(Setting)]` expands to
@@ -198,25 +199,34 @@ registries. At startup `kyubi` iterates
 (`registry::Modules::collect`, called from
 `crates/kyubi/src/features.rs`). The frozen registries keep every entry,
 sorted by module ID and then in registration order, so link order
-changes nothing. Before freezing, `kyubi` is to pass the module IDs,
-event-type claims and action names to a `kyubi-core` function that finds
-duplicates. A duplicate is a startup error in debug builds, and a
-diagnostic plus "first registered wins" in release builds. The function
-is `kyubi-core::registry`'s `check_registry`, with `outcome` for what
-startup then does, properties RG-1 to RG-8 in
+changes nothing. Before the window opens, `kyubi` passes the module IDs,
+the names of item and aggregation event types (each with its kind),
+action names and renderer keys to a `kyubi-core` function that finds
+duplicates (`Modules::check`, built 2026-12-03). A duplicate is a
+startup error in debug builds, and a diagnostic plus "first registered
+wins" in release builds. The function is `kyubi-core::registry`'s
+`check_registry`, with `outcome` for what startup then does, properties
+RG-1 to RG-8 in
 [verification.md](verification.md#29-registry-duplicates), specified on
 2026-12-03. A renderer key held twice is refused in every build
-([Renderer registry](#renderer-registry), RG-7). `Modules::claims` gives
-it its inputs as plain data. Registries are immutable after startup. The
-gate changes which entries are *active*; it does not add or remove
-entries.
+([Renderer registry](#renderer-registry), RG-7). A refusal stops `kyubi`
+with a message naming every clash; a release build's diagnostic is the
+log event `features.duplicate`. In a release build a module whose ID was
+registered twice is dropped whole, with everything it registered, since
+its other entries name an ID that is now another module's. A type a
+module only reads (`EventRole::Hidden`) is not passed: two modules may
+read the same state. Slash command names and default bindings have no
+kind of key in the core's check yet, so they are not checked at startup
+([TODO.md](../TODO.md), slash commands and default bindings in the
+startup check). Registries are immutable after startup. The gate changes
+which entries are *active*; it does not add or remove entries.
 
-**Proposed:** renderers draw with plain `gpui` elements plus a small
-widget kit that `kyubi-feature-api` defines as a trait and `kyubi-ui`
-implements (message bubble, sender line, reaction row, media thumbnail,
-button). Module crates do not import `gpui-component`. That keeps D2's
-facade intact and keeps a module's look consistent with the core
-timeline.
+**Built (2026-12-03):** renderers draw with plain `gpui` elements plus a
+small widget kit that `kyubi-feature-api` defines as a trait and
+`kyubi-ui` implements (message bubble, sender line, reaction row, media
+thumbnail, button). Module crates do not import `gpui-component`. That
+keeps D2's facade intact and keeps a module's look consistent with the
+core timeline.
 
 ## Registries
 
@@ -367,14 +377,23 @@ events are admitted, and the renderer stage hides them
 
 The filter is fixed when the timeline is built. The account actor in
 `kyubi-matrix` builds timelines, but it does not know about modules. The
-`OpenTimeline` command therefore carries the composed filter as an
-`Arc<dyn Fn(..) -> bool + Send + Sync>`. `kyubi-ui` builds the closure
-around the claim set `kyubi-core` computed for that context. When a gate
-change alters the claim set for an open timeline, `kyubi-ui` closes and
-reopens it with the new filter, then restores the scroll anchor by event
-ID. Status: **proposed**. What a reopen costs, and whether the anchor
-survives it, is
-[Q47](open-questions.md#settled-by-a-test-or-prototype).
+`OpenTimeline` command therefore carries the claim set `kyubi-core`
+computed for that context (`TimelineClaims`), and the actor builds the
+closure around it in `kyubi_matrix::account::filter`, the one crate that
+sees the SDK's event types. When a gate change alters which modules are
+active for a room whose timeline is open, `kyubi-ui` sends
+`OpenTimeline` again with a new claim set, and the actor drops the
+timeline and builds it with the new filter. The rebuilt timeline's rows
+get new keys, so a selection or reply target on the old rows lapses.
+Status: built (2026-12-03), except restoring the scroll anchor by event
+ID, which waits on the timeline's `ListState`. A room's timeline opens
+before its room facts arrive, with no module active, and is built again
+when they make one active. Whether "the active list changed" is the
+right trigger, rather than "the claim set changed", is a choice of the
+shell's for now. What a rebuild costs, and whether the anchor survives
+it, is [Q47](open-questions.md#settled-by-a-test-or-prototype). A test
+in `kyubi-matrix` (`tests/filter.rs`) pins the deny table against
+ruma-events 0.36.0's message-like types and the locked version.
 
 ### Renderer registry
 
@@ -392,7 +411,12 @@ RN-1 to RN-3 in
 [verification.md](verification.md#31-renderer-choice-and-fallback-row),
 specified on 2026-12-03.
 
-Each row is matched in this order. Status: **proposed**.
+Each row is matched in this order. Status: built (2026-12-03), in
+`kyubi_feature_api::dispatch` and `kyubi-ui`'s timeline. The core
+timeline registers no renderer key: its renderers are for the content
+kinds outside `ContentKind`, which no module may claim. Rows the core
+timeline draws (messages, undecryptable events, membership and the state
+types the SDK has a case for) never reach the lookup.
 
 1. **Typed content.** A row whose content the SDK already understands
    (converted from a `TimelineItemContent` or `MsgLikeKind` variant such
@@ -498,10 +522,14 @@ core defaults, then module defaults, then the user keymap, and the user
 keymap wins. They are loaded with the fallible `KeyBinding::load`, which
 resolves `secondary-` per OS
 ([research/gpui.md §3](research/gpui.md#3-actions-keybindings-dispatch-tree-keymaps-v)).
-Fragments are installed for every compiled-in module whose user flag is
-on. Gating per account and per room happens through action availability,
-not through the key context: a panel registers a module's action
-handlers only where the module's gate is open for its context
+Fragments are installed for every compiled-in module, whatever its flag
+(built 2026-12-03): a flag that is off closes the module's gate in every
+context its value reaches, so its handlers are absent there, and a flag
+that changes needs no rebinding. The which-key overlay lists only
+bindings whose action is available on the focused path. Gating per
+account, per room and by flag happens through action availability, not
+through the key context: a panel registers a module's action handlers
+only where the module's gate is open for its context
 ([Actions and palette entries](#actions-and-palette-entries)). Where a
 fragment's action has no handler on the dispatch path, GPUI tries the
 next matching binding or lets the key through to text input
@@ -525,7 +553,9 @@ scope and merge kind and registers them through `inventory`
 [configuration.md](configuration.md)). `FeatureModule::settings` lists
 the same metadata so that the settings editor can group the module's
 settings under its title, and mark them "inactive here" when the gate is
-closed for the context being edited.
+closed for the context being edited. Built (2026-12-03) for an account's
+editor, by the account-level resolution; the window's and a profile's
+editors have no single context to mark.
 
 Rules. Status: **proposed**.
 
@@ -1176,7 +1206,8 @@ The generic fallback renders every admitted event that no active module
 claims. By D10, that is every event no module claims except SDK
 aggregations (an edit, a reaction) and protocol traffic the design
 deliberately hides (the deny list above). Status: **decided** by D10
-that it exists; this behaviour is **proposed**.
+that it exists; this behaviour is built (2026-12-03) as below, except
+where a paragraph says otherwise.
 
 Extracting `body` or `m.text` from the JSON is parsing and stays in the
 shell. Which row of the table applies, given the extracted facts, is a
@@ -1202,7 +1233,9 @@ every row) and `hide` (a zero-height row), default `show`, max scope
 `room`, merge kind `replace`
 ([configuration.md](configuration.md#initial-registry-outline)). The
 fallback never fetches media and never follows URLs from an unknown
-event. Formatted content is sanitized like any other message.
+event. Formatted content is sanitized like any other message; until the
+core timeline has a formatted-message sanitizer, a representation that
+is not `text/plain` is drawn as plain text with its markup removed.
 
 **View source** is the core action `timeline::ViewSource`, bound in the
 `Timeline` key context and available on every event row, including
@@ -1211,7 +1244,16 @@ and its latest edit's JSON if any (taken by the actor from
 `original_json()` and `latest_edit_json()`), the encryption info and
 shield state, and a copy button. Nothing from it is written to logs. It
 is the first tool for debugging a new module, and for telling the user
-what an unsupported event was.
+what an unsupported event was. Built (2026-12-03) as a part of the
+timeline panel below its rows rather than a panel of its own: `g s`
+(`timeline::ViewSource`) shows or hides the selected row's source, and
+`g c` (`timeline::CopySource`) or its button copies it. The JSON is
+drawn as text with no role or label, so neither the accessibility tree
+nor a snapshot holds it. It reaches only the rows the selection rests on
+(messages and undecryptable events): module and fallback rows are not
+selectable under the core's `selectable` (KS-35), which a new core
+decision would have to change ([TODO.md](../TODO.md), the rest of the
+module UI).
 
 ## Limits of the module path
 

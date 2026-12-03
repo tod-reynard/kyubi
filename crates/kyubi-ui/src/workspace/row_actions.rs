@@ -12,14 +12,21 @@
 //! refuses an unconfirmed reply or reaction that needs it. Which rows the
 //! selection rests on is the core's `selectable` (KS-35).
 
-use gpui::{Context, Window};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div,
+};
 use kyubi_core::key_pool::{
     PoolResult, RowAction, RowKind, needs_confirmation, row_provenance, selectable,
 };
 use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelRole};
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, TimelineRow};
+use kyubi_matrix::account::rows::{
+    RoomKey, RowContent, RowKey, RowPool, RowSource, Shield, TimelineRow,
+};
 use kyubi_matrix::storage::AcctId;
 
 use super::{PanelKind, Workspace, move_in};
@@ -34,6 +41,8 @@ pub(super) struct TimelineUi {
     pub(super) reply_to: Option<(RowKey, bool)>,
     /// An action on a pooled row that waits for the user's confirmation.
     pub(super) confirm: Option<Pending>,
+    /// The row whose source the panel shows (`timeline::ViewSource`).
+    pub(super) source: Option<RowKey>,
 }
 
 /// What the user does with a row, as the panel carries it out.
@@ -74,22 +83,30 @@ pub(super) struct Pending {
     pub(super) by_room: RoomKey,
 }
 
-/// The core's form of what a row shows.
+/// The core's form of what a row shows. A row a module's renderer or the
+/// generic fallback draws is `Other` to the core's selection (KS-35).
 fn row_kind(content: &RowContent) -> RowKind {
     match content {
         RowContent::Message { .. } => RowKind::Message,
         RowContent::Undecryptable => RowKind::Undecryptable,
-        RowContent::Other => RowKind::Other,
+        RowContent::Other
+        | RowContent::Typed { .. }
+        | RowContent::OtherMessageLike { .. }
+        | RowContent::OtherState { .. }
+        | RowContent::UnknownMsgType { .. } => RowKind::Other,
         RowContent::Virtual => RowKind::Virtual,
     }
 }
 
-/// The rows a timeline panel draws and selects, oldest first: those the
-/// core's `selectable` takes (KS-35).
+/// Whether the selection rests on a row: the core's `selectable` (KS-35).
+pub(super) fn is_listed(row: &TimelineRow) -> bool {
+    selectable(row_kind(&row.content))
+}
+
+/// The rows a timeline panel selects, oldest first: those the core's
+/// `selectable` takes (KS-35).
 pub(super) fn listed(rows: &eyeball_im::Vector<TimelineRow>) -> Vec<&TimelineRow> {
-    rows.iter()
-        .filter(|r| selectable(row_kind(&r.content)))
-        .collect()
+    rows.iter().filter(|r| is_listed(r)).collect()
 }
 
 impl Workspace {
@@ -249,9 +266,8 @@ impl Workspace {
             )
         });
         if let Some(model) = self.accounts.get(account) {
-            let _sent = model.handle.command(Command::OpenTimeline {
-                room: pending.by_room,
-            });
+            self.features
+                .open_timeline(account, &model.handle, pending.by_room, cx);
         }
     }
 
@@ -371,6 +387,149 @@ impl Workspace {
                         .map_or_else(String::new, |a| a.label.clone()),
                 )
             },
+        )
+    }
+}
+
+/// A JSON text, indented when it parses.
+fn pretty(json: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(json)
+        .and_then(|v| serde_json::to_string_pretty(&v))
+        .unwrap_or_else(|_| json.to_owned())
+}
+
+/// The source text view source shows and copies: the original event's
+/// JSON and the latest edit's, if any.
+pub(super) fn source_text(source: &RowSource) -> String {
+    let mut text = match source.original.as_deref() {
+        Some(json) => pretty(json),
+        None => "(a local echo: the server has not sent the event back yet)".to_owned(),
+    };
+    if let Some(edit) = source.latest_edit.as_deref() {
+        text.push_str("\n\nLatest edit:\n");
+        text.push_str(&pretty(edit));
+    }
+    text
+}
+
+/// How a row was encrypted, as view source says it.
+fn encryption_text(source: &RowSource) -> String {
+    let shield = match source.shield {
+        Shield::None => "no shield".to_owned(),
+        Shield::Grey(code) => format!("grey shield: {code}"),
+        Shield::Red(code) => format!("red shield: {code}"),
+    };
+    let sent = if source.encrypted {
+        "Encrypted"
+    } else {
+        "Not encrypted"
+    };
+    format!("{sent}, {shield}")
+}
+
+impl Workspace {
+    /// The focused timeline's row whose source is shown.
+    fn source_row(&self) -> Option<(u64, TimelineRow)> {
+        let (panel, account, room) = self.focused_timeline()?;
+        let key = self.timeline_ui.get(&panel)?.source?;
+        let row = self
+            .accounts
+            .get(account)?
+            .timelines
+            .get(&room)?
+            .iter()
+            .find(|r| r.key == key)?
+            .clone();
+        Some((panel, row))
+    }
+
+    /// Shows the selected row's source, or hides the shown one
+    /// (`timeline::ViewSource`; features-and-mscs.md, The generic fallback
+    /// and view source).
+    pub(super) fn view_source(&mut self, cx: &mut Context<'_, Self>) {
+        let Some((panel, ..)) = self.focused_timeline() else {
+            return;
+        };
+        let ui = self.timeline_ui.entry(panel).or_default();
+        ui.source = match (ui.source, ui.selected) {
+            (Some(shown), Some(selected)) if shown == selected => None,
+            (_, selected) => selected,
+        };
+        if ui.source.is_none() && ui.selected.is_none() {
+            self.status = Some("Refused: no row selected".into());
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Copies the shown source to the clipboard (`timeline::CopySource`).
+    pub(super) fn copy_source(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(source) = self.source_row().and_then(|(_, row)| row.source) else {
+            self.status = Some("Refused: no source is shown".into());
+            cx.notify();
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(source_text(&source)));
+        self.status = Some("Source copied".into());
+        cx.notify();
+    }
+
+    /// The source panel part of timeline panel `p`, when it shows a row's
+    /// source. The JSON holds Matrix identifiers, so it is drawn as text
+    /// that carries no label or role: the accessibility tree, snapshots
+    /// and logs never hold it.
+    pub(super) fn render_source(
+        &self,
+        p: u64,
+        account: usize,
+        room: RoomKey,
+    ) -> Option<AnyElement> {
+        let key = self.timeline_ui.get(&p)?.source?;
+        let row = self
+            .accounts
+            .get(account)?
+            .timelines
+            .get(&room)?
+            .iter()
+            .find(|r| r.key == key)?;
+        let t = &self.tokens;
+        let (encryption, text) = match row.source.as_deref() {
+            Some(source) => (encryption_text(source), source_text(source)),
+            None => (
+                "This row's source is not held by this account".to_owned(),
+                String::new(),
+            ),
+        };
+        Some(
+            div()
+                .id(SharedString::from(format!("source-{p}")))
+                .role(Role::Group)
+                .aria_label(format!("Event source, {encryption}"))
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.source"))
+                .border_1()
+                .border_color(t.border)
+                .p_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .max_h(gpui::px(320.))
+                .overflow_hidden()
+                .child(div().text_color(t.muted).child(encryption))
+                .when(!text.is_empty(), |d| d.child(div().text_sm().child(text)))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("source-copy-{p}")))
+                        .role(Role::Button)
+                        .aria_label("Copy source")
+                        .accessibility_id(format!("kyubi.panel.timeline.{p}.source.copy"))
+                        .cursor_pointer()
+                        .text_color(t.accent)
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(Box::new(crate::accounts::CopySource), cx);
+                        })
+                        .child("g c: copy source"),
+                )
+                .into_any_element(),
         )
     }
 }

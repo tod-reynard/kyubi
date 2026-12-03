@@ -212,6 +212,13 @@ pub struct RowView {
     /// it, such as a module's `features.<id>` flag: the editor lists it
     /// under the module (features-and-mscs.md, Settings contributions).
     pub module: Option<&'static str>,
+    /// The ID of that module, such as `polls`.
+    pub module_id: Option<&'static str>,
+    /// Whether the module's gate is closed for the context being edited:
+    /// the editor marks its settings "inactive here" (features-and-mscs.md,
+    /// Settings contributions). The caller sets it from the core's
+    /// resolution; [`view`] leaves it unset.
+    pub inactive_here: bool,
 }
 
 /// The editor's contents for one context and edited scope.
@@ -350,6 +357,10 @@ fn row(
     edited: Option<&Target>,
 ) -> Result<RowView, SettingsError> {
     let inspection = stack.inspect(meta.key)?;
+    let group = settings
+        .registry()
+        .groups()
+        .find(|g| g.metas.iter().any(|m| m.key == meta.key));
     let origin_of = edited.and_then(target_origin);
     let own = inspection
         .layers
@@ -417,11 +428,9 @@ fn row(
             .locked
             .then(|| winner.map_or_else(|| "policy".to_owned(), |l| l.origin.name())),
         also_set_in,
-        module: settings
-            .registry()
-            .groups()
-            .find(|g| g.metas.iter().any(|m| m.key == meta.key))
-            .and_then(|g| g.feature.map(|_| g.title)),
+        module: group.and_then(|g| g.feature.map(|_| g.title)),
+        module_id: group.and_then(|g| g.feature),
+        inactive_here: false,
     })
 }
 
@@ -497,6 +506,9 @@ pub fn render(
         }
         if let Some(module) = row.module {
             notes.push(format!("from the {module} module"));
+        }
+        if row.inactive_here {
+            notes.push("inactive here".to_owned());
         }
         if !row.overridden_by.is_empty() {
             notes.push(format!("overridden by {}", row.overridden_by.join(", ")));

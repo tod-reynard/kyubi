@@ -222,6 +222,21 @@ pub enum EventVisibility {
     Hidden,
 }
 
+/// How the timeline shows an event that no feature module draws: the
+/// generic fallback
+/// ([features-and-mscs.md](../../../docs/features-and-mscs.md#the-generic-fallback-and-view-source)).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum UnsupportedEvents {
+    /// Its text, when it has some, with an "unsupported" tag.
+    #[default]
+    Show,
+    /// A one-line note naming the event's type.
+    Stub,
+    /// Nothing.
+    Hide,
+}
+
 /// # Timeline
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "timeline", order = 400)]
@@ -234,6 +249,13 @@ pub struct Timeline {
     /// merged; a type you do not list keeps its value from a broader scope.
     #[setting(merge = "deep-merge")]
     pub event_visibility: BTreeMap<String, EventVisibility>,
+
+    /// How an event kyubi cannot show is drawn: its text with an
+    /// "unsupported" tag, a one-line note, or nothing. An unknown change
+    /// of room state always gets its note, and an edit of an unknown event
+    /// is never shown.
+    #[setting(keywords = ["unknown", "custom", "fallback"])]
+    pub unsupported_events: UnsupportedEvents,
 }
 
 impl Default for Timeline {
@@ -241,6 +263,7 @@ impl Default for Timeline {
         Self {
             show_membership_events: true,
             event_visibility: BTreeMap::new(),
+            unsupported_events: UnsupportedEvents::Show,
         }
     }
 }
