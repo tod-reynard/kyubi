@@ -5513,7 +5513,10 @@ itself for the events matrix-sdk does not aggregate
 Which responses count, for which answers, and when the poll closed are
 decisions over plain data, so they are core decisions under D15, in
 `kyubi-core::poll`. Specified and verified 2026-12-03 for milestone M6
-(ledger entry "Poll tally"); no shell code calls it yet.
+(ledger entry "Poll tally"). Called since 2026-12-03 by
+`kyubi-feature-polls` (`convert.rs`: `tally`, `may_end`,
+`results_visible`) and by the account actor before it sends an end
+(`kyubi_matrix::account::polls`: `may_end`).
 
 The rules are MSC3381's, read on 2026-12-03 from
 [the proposal's text](https://github.com/matrix-org/matrix-spec-proposals/blob/main/proposals/3381-polls.md)

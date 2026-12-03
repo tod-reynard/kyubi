@@ -33,6 +33,7 @@ use matrix_sdk_ui::timeline::{
     TimelineDetails, TimelineEventShieldState, TimelineItem, TimelineItemContent,
 };
 
+use super::polls::PollRelations;
 use crate::key_pool::PooledContent;
 use crate::storage::AcctId;
 
@@ -344,6 +345,11 @@ pub struct TimelineRow {
     /// What the generic fallback reads, for a row that a module's renderer
     /// or the fallback draws ([`RowContent::is_dispatched`]).
     pub fallback: Option<Arc<FallbackText>>,
+    /// What the actor knows of a poll's related events, for a poll's row
+    /// in a room where the polls module is active
+    /// ([`super::polls`]); `None` for every other row, and until the
+    /// module asks for the room's polls.
+    pub poll: Option<Arc<PollRelations>>,
 }
 
 impl TimelineRow {
@@ -619,6 +625,7 @@ pub fn row(
             pool: None,
             source: None,
             fallback: None,
+            poll: None,
         };
     };
     let sender_name = match event.sender_profile() {
@@ -676,5 +683,6 @@ pub fn row(
         pool,
         source,
         fallback,
+        poll: None,
     }
 }

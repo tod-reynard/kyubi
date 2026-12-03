@@ -662,6 +662,75 @@ What is left:
     own and from replies the user sent through kyubi or saw in an open
     thread timeline; the bundled `current_user_participated` is not
     read, because `ThreadListService` does not pass it on.
+- [ ] The polls module's create dialog
+      ([features-and-mscs.md, Roadmap](docs/features-and-mscs.md#roadmap),
+      MSC3381). `polls::Create` takes its question and answers as
+      arguments, so `kyubi-ctl do` and tests can start a poll, but the
+      palette dispatches it with none, and ruma then refuses it
+      (`PollError::Answers`). Needed: a dialog `kyubi-ui` hosts
+      (question, one answer per line, disclosed or not, how many
+      answers) behind a `HostRequest` the module's handler sends when
+      the action has no question; then the `/poll` slash command, once
+      the composer's slash split is in the core (the item above).
+      Whether the dialog may send at all (a question, 1 to 20 answers,
+      `max_selections` in range) is a decision over plain data for
+      `kyubi-core`, not the dialog. Done when the palette's "Create
+      poll" opens the dialog and a test sends a poll from it.
+- [ ] Key bindings for `polls::Vote` and `polls::End` (D25). Both act on
+      a row named in their arguments, because module rows are not
+      selectable under the core's `selectable` (KS-35,
+      [Q129](docs/open-questions.md#for-the-user)); their buttons and
+      `kyubi-ctl do` reach them, no binding does. Done when a poll row
+      can be selected and the two actions, given no row, act on the
+      selection, with bindings in the `Timeline` context.
+- [ ] Voting for more than one answer. `polls::Vote` sends exactly one
+      answer, which is a valid ballot for any poll; a poll with
+      `max_selections` above 1 cannot be given several from the UI.
+      Toggling an answer in or out of the account's current ballot, and
+      capping it at `max_selections`, is a decision over plain data for
+      `kyubi-core::poll` (inputs: the account's counted selections from
+      `tally`, the answer toggled, `max_selections`; property: the
+      result is the old ballot with the answer added or removed, no
+      longer than `max_selections`, with no answer the poll lacks). Done
+      when the core has it and the renderer offers toggles.
+- [ ] Poll text that leaves the machine. The end event's required
+      fallback is the English constant
+      `kyubi_matrix::account::polls::END_TEXT`, which belongs in the
+      core's one table of generated text
+      ([privacy-and-security.md](docs/privacy-and-security.md#file-names-bodies-and-generated-text);
+      `Generated::PollFallback` in verification.md §17), which does not
+      exist yet. A new unstable poll is sent with no
+      `org.matrix.msc1767.text`, which ruma writes as `null`. If other
+      matrix-rust-sdk clients send a fallback made of the question and
+      the answers (recalled of Element X, not checked), the null may
+      single kyubi out among them (D23). Needs the owner's choice
+      between the two, then the core table.
+- [ ] A poll row's accessible label. `kyubi-ui` labels a renderer's row
+      "sender, event type"; the polls module has a better one
+      (`PollView::label`: the question, open or closed, how many voted,
+      whether the account voted) but the renderer registry has no way to
+      give it. Done when a renderer can supply its row's label and the
+      a11y tier reads it.
+- [ ] Poll rows in thread timelines. The thread timelines' converter
+      (`kyubi_matrix::account::threads`) does not call
+      `PollWatch::attach`, so a poll in a thread carries no relations,
+      and `polls::Vote` and `polls::End` find no poll there
+      (`NoSuchPoll`): they look only in the room's live timeline. Done
+      when a thread timeline's poll row shows its tally and takes a
+      vote, with a test.
+- [ ] The encrypted poll round
+      ([Q48](docs/open-questions.md#settled-by-a-test-or-prototype)).
+      `kyubi-e2e`'s T1a polls test runs in an unencrypted room. Run on
+      2026-12-03 in a room `create_encrypted_room` made, with a freshly
+      registered peer, kyubi-a's row for the peer's poll start stayed
+      undecryptable for 30 s, and a text kyubi-a sent there did not
+      reach the peer either, so the gap is in the E2EE set-up between a
+      fresh `kyubi-e2e-peer` and kyubi's account, before polls. A lead:
+      `e2ee.rs`'s `Account` and `new_user` harness, whose exchanges
+      pass, may set kyubi's account up differently from the seeded
+      `kyubi-a`. Done when the same round passes in an encrypted room,
+      which answers Q48 for a renderer's JSON and for what `/relations`
+      returns.
 
 ## Spikes that settle open questions
 
@@ -958,6 +1027,28 @@ What is left:
 
 ## Done
 
+- [x] The polls module (M6, 2026-12-03; MSC3381;
+      [features-and-mscs.md](docs/features-and-mscs.md#limits-of-the-module-path)).
+      `kyubi-feature-polls` declares the gate (client-only, `Accepted`,
+      homeserver only), `features.polls` on by default (D49), the start
+      under both names as an item with renderers for the SDK's poll
+      content and the stable `m.poll.start`, and responses and ends as
+      aggregations; it converts a row into `kyubi_core::poll`'s inputs
+      and draws the core's `tally`, `may_end` and `results_visible` with
+      the widget kit, with `polls::Vote`, `polls::End` and
+      `polls::Create` as named actions that send the names
+      `identifier_use` chooses. The account actor
+      (`kyubi_matrix::account::polls`) keeps every poll's related events
+      for rooms the module's hook marks active: back-filled from
+      `/relations`, added from sync, redactions dropped, each end's
+      `can_redact` from the power levels and re-published when they
+      change; it refuses an end the core's `may_end` refuses. Evidence:
+      the module's tests (conversion, the MSC3381 cases, gate across
+      tiers and policies, registration, hook, a property test against
+      ruma's `compile_unstable_poll_results`), the actor's
+      `MatrixMockServer` tests (`crates/kyubi-matrix/tests/polls.rs`),
+      and the T1a test `polls::a_poll_is_tallied_voted_on_and_ended`
+      against tuwunel. What is left is in the open polls items above.
 - [x] The feature modules' verified decisions, wired (M6, 2026-12-03;
       [features-and-mscs.md](docs/features-and-mscs.md#the-featuremodule-trait)).
       Startup: `kyubi` runs `Modules::check` before the window opens,

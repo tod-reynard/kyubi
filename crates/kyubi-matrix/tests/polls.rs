@@ -1,0 +1,667 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! T0 tests of the actor's poll path (`kyubi_matrix::account::polls`)
+//! against matrix-sdk's `MatrixMockServer`: a poll row in a room where the
+//! polls module is active carries its related events, back-filled from
+//! `/relations` and kept from sync, each once and none redacted, with each
+//! end's `can_redact` from the room's power levels; a room where the module
+//! is not active makes no request; and creating, answering and ending a
+//! poll send the identifier set the command names, with no generated text
+//! but the end's fixed one.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use kyubi_matrix::account::filter::{self, TimelineClaims};
+use kyubi_matrix::account::polls::{
+    END_TEXT, NewPollKind, PollCommand, PollError, PollNames, PollRelations, Polls,
+};
+use kyubi_matrix::account::rows::{self, ContentKind, Keys, RoomKey, RowContent, TimelineRow};
+use matrix_sdk::Client;
+use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent};
+use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::ruma::{RoomId, event_id, room_id};
+use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomRelationsResponseTemplate};
+use matrix_sdk_test::JoinedRoomBuilder;
+use matrix_sdk_ui::timeline::{Timeline, TimelineBuilder, TimelineItem};
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+
+const ROOM: &str = "!polls:hs.test";
+const POLL: &str = "$poll:hs.test";
+const CREATOR: &str = "@carol:hs.test";
+const MODERATOR: &str = "@mod:hs.test";
+const MEMBER: &str = "@dave:hs.test";
+
+fn sync_event(value: &Value) -> Raw<AnySyncTimelineEvent> {
+    serde_json::from_value(value.clone()).expect("a raw event")
+}
+
+/// An unstable poll start with two answers, `a` and `b`.
+fn poll_start() -> Value {
+    json!({
+        "type": "org.matrix.msc3381.poll.start",
+        "event_id": POLL,
+        "sender": CREATOR,
+        "origin_server_ts": 1_000,
+        "content": {
+            "org.matrix.msc3381.poll.start": {
+                "question": { "org.matrix.msc1767.text": "Lunch?" },
+                "kind": "org.matrix.msc3381.poll.disclosed",
+                "max_selections": 1,
+                "answers": [
+                    { "id": "a", "org.matrix.msc1767.text": "Pizza" },
+                    { "id": "b", "org.matrix.msc1767.text": "Soup" },
+                ],
+            },
+        },
+    })
+}
+
+fn create() -> Value {
+    json!({
+        "type": "m.room.create",
+        "state_key": "",
+        "event_id": "$create:hs.test",
+        "sender": CREATOR,
+        "origin_server_ts": 0,
+        "content": { "room_version": "11", "creator": CREATOR },
+    })
+}
+
+fn power_levels(own: &str, own_level: i64) -> Value {
+    json!({
+        "type": "m.room.power_levels",
+        "state_key": "",
+        "event_id": "$pl:hs.test",
+        "sender": CREATOR,
+        "origin_server_ts": 1,
+        "content": {
+            "users": { CREATOR: 100, MODERATOR: 50, own: own_level },
+            "users_default": 0,
+            "events_default": 0,
+            "redact": 50,
+        },
+    })
+}
+
+fn reference() -> Value {
+    json!({ "rel_type": "m.reference", "event_id": POLL })
+}
+
+fn response(id: &str, sender: &str, ts: u64, stable: bool, answers: &[&str]) -> Value {
+    let (kind, content) = if stable {
+        (
+            "m.poll.response",
+            json!({ "m.relates_to": reference(), "m.selections": answers }),
+        )
+    } else {
+        (
+            "org.matrix.msc3381.poll.response",
+            json!({
+                "m.relates_to": reference(),
+                "org.matrix.msc3381.poll.response": { "answers": answers },
+            }),
+        )
+    };
+    json!({
+        "type": kind, "event_id": id, "sender": sender, "origin_server_ts": ts,
+        "room_id": ROOM, "content": content,
+    })
+}
+
+fn end(id: &str, sender: &str, ts: u64) -> Value {
+    json!({
+        "type": "org.matrix.msc3381.poll.end", "event_id": id, "sender": sender,
+        "origin_server_ts": ts, "room_id": ROOM,
+        "content": {
+            "m.relates_to": reference(),
+            "org.matrix.msc1767.text": "Ended",
+            "org.matrix.msc3381.poll.end": {},
+        },
+    })
+}
+
+/// The test room.
+fn room() -> &'static RoomId {
+    room_id!("!polls:hs.test")
+}
+
+struct Account {
+    server: MatrixMockServer,
+    client: Client,
+    keys: Keys,
+    polls: Polls,
+    room: RoomKey,
+    timeline: Arc<Timeline>,
+}
+
+async fn account() -> Account {
+    account_with(0, &poll_start()).await
+}
+
+/// An account whose user has `own_level` in the room's power levels.
+async fn account_with(own_level: i64, start: &Value) -> Account {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let own = client.user_id().expect("logged in").to_string();
+    let room_id = room_id!("!polls:hs.test");
+    let sdk_room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .add_state_event(
+                    serde_json::from_value::<Raw<AnySyncStateEvent>>(create()).expect("raw state"),
+                )
+                .add_state_event(
+                    serde_json::from_value::<Raw<AnySyncStateEvent>>(power_levels(&own, own_level))
+                        .expect("raw state"),
+                )
+                .add_timeline_event(sync_event(start)),
+        )
+        .await;
+    let timeline = Arc::new(
+        // kyubi's own filter, with no module's claims: the stable start
+        // reaches the timeline through its fallback term.
+        TimelineBuilder::new(&sdk_room)
+            .event_filter(filter::compose(TimelineClaims::none()))
+            .build()
+            .await
+            .expect("a timeline"),
+    );
+    let keys = Keys::default();
+    let room = keys.room(room_id);
+    let polls = Polls::new(client.clone(), keys.clone());
+    Account {
+        server,
+        client,
+        keys,
+        polls,
+        room,
+        timeline,
+    }
+}
+
+impl Account {
+    /// The poll's item in the open timeline.
+    async fn poll_item(&self) -> Arc<TimelineItem> {
+        self.timeline
+            .items()
+            .await
+            .iter()
+            .find(|i| {
+                i.as_event()
+                    .and_then(|e| e.event_id())
+                    .is_some_and(|e| e == event_id!("$poll:hs.test"))
+            })
+            .cloned()
+            .expect("the poll's item")
+    }
+
+    /// The poll's row as the forwarding task converts it.
+    async fn row(&self) -> TimelineRow {
+        let item = self.poll_item().await;
+        let mut row = rows::row(&self.keys, self.room, 0, &item, None);
+        self.polls.watch().attach(room(), &item, &mut row);
+        row
+    }
+
+    /// Waits until the poll's row carries relations that `done` accepts.
+    #[expect(
+        clippy::panic,
+        reason = "a test helper that fails the test with what it waited for"
+    )]
+    async fn until(&self, what: &str, done: impl Fn(&PollRelations) -> bool) -> PollRelations {
+        for _ in 0..200 {
+            if let Some(poll) = self.row().await.poll
+                && done(&poll)
+            {
+                return (*poll).clone();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("timed out waiting for {what}");
+    }
+
+    async fn activate(&mut self) {
+        let room = self.room;
+        self.polls
+            .command(PollCommand::Room { room, active: true }, None)
+            .await;
+    }
+
+    async fn relation_requests(&self) -> usize {
+        self.server
+            .server()
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r.url.path().contains("/relations/"))
+            .count()
+    }
+
+    /// The bodies of the events sent, with their types.
+    async fn sent(&self) -> Vec<(String, Value)> {
+        self.server
+            .server()
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r.method.as_str() == "PUT" && r.url.path().contains("/send/"))
+            .map(|r| {
+                let parts: Vec<&str> = r.url.path().split('/').collect();
+                let kind = parts
+                    .iter()
+                    .position(|p| *p == "send")
+                    .and_then(|i| parts.get(i + 1))
+                    .map_or_else(String::new, |k| (*k).to_owned());
+                (kind, serde_json::from_slice(&r.body).unwrap_or(Value::Null))
+            })
+            .collect()
+    }
+
+    async fn until_sent(&self, count: usize) -> Vec<(String, Value)> {
+        for _ in 0..200 {
+            let sent = self.sent().await;
+            if sent.len() >= count {
+                return sent;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        self.sent().await
+    }
+
+    async fn command(
+        &mut self,
+        make: impl FnOnce(oneshot::Sender<Result<(), PollError>>) -> PollCommand,
+    ) -> Result<(), PollError> {
+        let (done, answer) = oneshot::channel();
+        let timeline = Some((Arc::clone(&self.timeline), 0));
+        self.polls.command(make(done), timeline).await;
+        answer.await.expect("answered")
+    }
+}
+
+/// The SDK shows the unstable start as a poll, which the row keeps.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unstable_start_is_a_poll_row() {
+    let a = account().await;
+    let row = a.row().await;
+    assert!(matches!(
+        row.content,
+        RowContent::Typed {
+            kind: ContentKind::Poll
+        }
+    ));
+    assert!(row.poll.is_none(), "the module is not active in the room");
+}
+
+/// Where the module is not active, a poll row carries nothing and nothing
+/// is asked of `/relations`.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_inactive_room_asks_for_nothing() {
+    let a = account().await;
+    let _row = a.row().await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(a.row().await.poll.is_none());
+    assert_eq!(a.relation_requests().await, 0);
+}
+
+/// The back-fill keeps both identifier sets, every response and end once,
+/// in the server's order, with each end's sender power from the room's
+/// power levels and the account's own.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_backfill_keeps_both_names_and_the_redaction_power() {
+    let mut a = account().await;
+    a.server
+        .mock_room_relations()
+        .match_target_event(event_id!("$poll:hs.test").to_owned())
+        .ok(RoomRelationsResponseTemplate::default().events(vec![
+            serde_json::from_value::<Raw<_>>(response("$r1:hs.test", MEMBER, 2_000, false, &["a"]))
+                .expect("raw"),
+            serde_json::from_value::<Raw<_>>(response(
+                "$r2:hs.test",
+                MODERATOR,
+                2_100,
+                true,
+                &["b"],
+            ))
+            .expect("raw"),
+            serde_json::from_value::<Raw<_>>(end("$e1:hs.test", MEMBER, 2_200)).expect("raw"),
+            serde_json::from_value::<Raw<_>>(end("$e2:hs.test", MODERATOR, 2_300)).expect("raw"),
+        ]))
+        .mount()
+        .await;
+    a.activate().await;
+    let poll = a.until("the back-fill", |p| p.complete).await;
+    assert_eq!(poll.responses.len(), 2);
+    let member = a.keys.user(matrix_sdk::ruma::user_id!("@dave:hs.test"));
+    let moderator = a.keys.user(matrix_sdk::ruma::user_id!("@mod:hs.test"));
+    assert_eq!(poll.responses[0].sender, member);
+    assert_eq!(poll.responses[0].ts, 2_000);
+    assert_eq!(poll.responses[0].answers, vec!["a".to_owned()]);
+    assert_eq!(poll.responses[1].sender, moderator);
+    assert_eq!(poll.responses[1].answers, vec!["b".to_owned()]);
+    assert_eq!(poll.ends.len(), 2);
+    assert_eq!(
+        (poll.ends[0].sender, poll.ends[0].can_redact),
+        (member, false)
+    );
+    assert_eq!(
+        (poll.ends[1].sender, poll.ends[1].can_redact),
+        (moderator, true)
+    );
+    assert_eq!(poll.own, a.client.user_id().map(|u| a.keys.user(u)));
+    assert!(
+        !poll.own_can_redact,
+        "the account's user has the default level"
+    );
+    assert_eq!(a.relation_requests().await, 1, "one page, asked once");
+}
+
+/// A response that arrives by sync is kept once, and a redaction of it
+/// drops it (MSC3381: the vote before it counts again).
+#[tokio::test(flavor = "multi_thread")]
+async fn sync_adds_responses_and_redactions_drop_them() {
+    let mut a = account().await;
+    a.server
+        .mock_room_relations()
+        .ok(RoomRelationsResponseTemplate::default())
+        .mount()
+        .await;
+    a.activate().await;
+    let _empty = a.until("the back-fill", |p| p.complete).await;
+    let live = response("$live:hs.test", MEMBER, 3_000, false, &["b"]);
+    for _ in 0..2 {
+        a.server
+            .sync_room(
+                &a.client,
+                JoinedRoomBuilder::new(room()).add_timeline_event(sync_event(&live)),
+            )
+            .await;
+    }
+    let poll = a
+        .until("the live response", |p| !p.responses.is_empty())
+        .await;
+    assert_eq!(poll.responses.len(), 1, "kept once");
+    let redaction = json!({
+        "type": "m.room.redaction", "event_id": "$x:hs.test", "sender": MEMBER,
+        "origin_server_ts": 3_100, "redacts": "$live:hs.test", "content": {},
+    });
+    a.server
+        .sync_room(
+            &a.client,
+            JoinedRoomBuilder::new(room()).add_timeline_event(sync_event(&redaction)),
+        )
+        .await;
+    let poll = a.until("the redaction", |p| p.responses.is_empty()).await;
+    assert!(poll.complete);
+}
+
+/// Turning the module off for a room forgets its polls' relations.
+#[tokio::test(flavor = "multi_thread")]
+async fn turning_the_room_off_forgets_its_polls() {
+    let mut a = account().await;
+    a.server
+        .mock_room_relations()
+        .ok(RoomRelationsResponseTemplate::default())
+        .mount()
+        .await;
+    a.activate().await;
+    let _loaded = a.until("the back-fill", |p| p.complete).await;
+    let room = a.room;
+    a.polls
+        .command(
+            PollCommand::Room {
+                room,
+                active: false,
+            },
+            None,
+        )
+        .await;
+    assert!(a.row().await.poll.is_none());
+}
+
+/// Creating, answering and ending send the names the command carries: the
+/// unstable start with random answer IDs and no text fallback, the
+/// response with exactly the answers chosen, and the end with its fixed
+/// text.
+#[tokio::test(flavor = "multi_thread")]
+async fn sends_use_the_names_given() {
+    let mut a = account_with(50, &poll_start()).await;
+    a.server.mock_room_state_encryption().plain().mount().await;
+    a.server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    let room = a.room;
+    let created = a
+        .command(|done| PollCommand::Create {
+            room,
+            names: PollNames::Unstable,
+            question: "Tea?".to_owned(),
+            answers: vec!["Yes".to_owned(), "No".to_owned()],
+            kind: NewPollKind::Undisclosed,
+            max_selections: 1,
+            done,
+        })
+        .await;
+    created.expect("the poll is queued");
+    let row = a.row().await.key;
+    let answered = a
+        .command(|done| PollCommand::Respond {
+            room,
+            row,
+            names: PollNames::Unstable,
+            answers: vec!["a".to_owned()],
+            done,
+        })
+        .await;
+    answered.expect("the response is queued");
+    let ended = a
+        .command(|done| PollCommand::End {
+            room,
+            row,
+            names: PollNames::Stable,
+            done,
+        })
+        .await;
+    ended.expect("the end is queued");
+    let sent = a.until_sent(3).await;
+    let start = sent
+        .iter()
+        .find(|(k, _)| k == "org.matrix.msc3381.poll.start")
+        .map(|(_, v)| v)
+        .expect("the start was sent");
+    let block = &start["org.matrix.msc3381.poll.start"];
+    assert_eq!(block["question"]["org.matrix.msc1767.text"], "Tea?");
+    assert_eq!(block["kind"], "org.matrix.msc3381.poll.undisclosed");
+    let ids: Vec<&str> = block["answers"]
+        .as_array()
+        .expect("answers")
+        .iter()
+        .filter_map(|a| a["id"].as_str())
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    assert!(
+        ids.iter().all(|id| id.len() > 4),
+        "random IDs, not positions"
+    );
+    assert!(
+        start
+            .get("org.matrix.msc1767.text")
+            .is_none_or(Value::is_null),
+        "no generated fallback (ruma writes the empty one as null)"
+    );
+    let response = sent
+        .iter()
+        .find(|(k, _)| k == "org.matrix.msc3381.poll.response")
+        .map(|(_, v)| v)
+        .expect("the response was sent");
+    assert_eq!(
+        response["org.matrix.msc3381.poll.response"]["answers"],
+        json!(["a"])
+    );
+    assert_eq!(response["m.relates_to"]["event_id"], POLL);
+    let end = sent
+        .iter()
+        .find(|(k, _)| k == "m.poll.end")
+        .map(|(_, v)| v)
+        .expect("the end was sent under the stable name");
+    assert_eq!(end["m.relates_to"]["event_id"], POLL);
+    assert_eq!(end["m.text"][0]["body"], END_TEXT);
+}
+
+/// ruma refuses a poll without answers, and nothing is sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_poll_needs_an_answer() {
+    let mut a = account().await;
+    let room = a.room;
+    let refused = a
+        .command(|done| PollCommand::Create {
+            room,
+            names: PollNames::Unstable,
+            question: "Tea?".to_owned(),
+            answers: Vec::new(),
+            kind: NewPollKind::Disclosed,
+            max_selections: 1,
+            done,
+        })
+        .await;
+    assert!(matches!(refused, Err(PollError::Answers)));
+    assert_eq!(a.sent().await, Vec::new());
+}
+
+/// A row that is not a poll is refused for a response.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_poll_rows_take_responses() {
+    let mut a = account().await;
+    let room = a.room;
+    let refused = a
+        .command(|done| PollCommand::Respond {
+            room,
+            row: rows::RowKey(u64::MAX),
+            names: PollNames::Unstable,
+            answers: vec!["a".to_owned()],
+            done,
+        })
+        .await;
+    assert!(matches!(refused, Err(PollError::NoSuchPoll)));
+}
+
+/// PL-1 in the actor: an account that neither created the poll nor may
+/// redact others' events is refused, and nothing is sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_creator_or_a_moderator_ends() {
+    let mut a = account().await;
+    a.server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    let room = a.room;
+    let row = a.row().await.key;
+    let refused = a
+        .command(|done| PollCommand::End {
+            room,
+            row,
+            names: PollNames::Unstable,
+            done,
+        })
+        .await;
+    assert!(matches!(refused, Err(PollError::NotAllowed)));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(a.sent().await, Vec::new());
+}
+
+/// A change of the room's power levels is published at once: the account's
+/// own `can_redact`, which the module's `may_end` reads, follows it.
+#[tokio::test(flavor = "multi_thread")]
+async fn new_power_levels_are_published() {
+    let mut a = account().await;
+    a.server
+        .mock_room_relations()
+        .ok(RoomRelationsResponseTemplate::default())
+        .mount()
+        .await;
+    a.activate().await;
+    let before = a.until("the back-fill", |p| p.complete).await;
+    assert!(!before.own_can_redact);
+    let own = a.client.user_id().expect("logged in").to_string();
+    let mut raised = power_levels(&own, 50);
+    raised["event_id"] = json!("$pl2:hs.test");
+    a.server
+        .sync_room(
+            &a.client,
+            JoinedRoomBuilder::new(room()).add_timeline_event(sync_event(&raised)),
+        )
+        .await;
+    let after = a.until("the new power levels", |p| p.own_can_redact).await;
+    assert!(after.complete);
+}
+
+/// A stable `m.poll.start`, which the SDK keeps as `Other`, reaches the
+/// timeline through kyubi's filter, carries its relations under the stable
+/// names, and takes a response.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stable_poll_is_read_and_answered() {
+    let stable = json!({
+        "type": "m.poll.start",
+        "event_id": POLL,
+        "sender": CREATOR,
+        "origin_server_ts": 1_000,
+        "content": {
+            "m.text": [{ "body": "Lunch?" }],
+            "m.poll": {
+                "question": { "m.text": [{ "body": "Lunch?" }] },
+                "kind": "m.disclosed",
+                "max_selections": 1,
+                "answers": [
+                    { "m.id": "a", "m.text": [{ "body": "Pizza" }] },
+                    { "m.id": "b", "m.text": [{ "body": "Soup" }] },
+                ],
+            },
+        },
+    });
+    let mut a = account_with(0, &stable).await;
+    let row = a.row().await;
+    assert!(matches!(
+        &row.content,
+        RowContent::OtherMessageLike { event_type } if event_type == "m.poll.start"
+    ));
+    a.server
+        .mock_room_relations()
+        .ok(RoomRelationsResponseTemplate::default().events(vec![
+            serde_json::from_value::<Raw<_>>(response("$r1:hs.test", MEMBER, 2_000, true, &["a"]))
+                .expect("raw"),
+        ]))
+        .mount()
+        .await;
+    a.activate().await;
+    let poll = a.until("the stable back-fill", |p| p.complete).await;
+    assert_eq!(poll.responses.len(), 1);
+    assert_eq!(poll.responses[0].answers, ["a"]);
+    a.server.mock_room_state_encryption().plain().mount().await;
+    a.server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    let room = a.room;
+    let key = row.key;
+    let answered = a
+        .command(|done| PollCommand::Respond {
+            room,
+            row: key,
+            names: PollNames::Unstable,
+            answers: vec!["b".to_owned()],
+            done,
+        })
+        .await;
+    answered.expect("a stable poll takes a response");
+}

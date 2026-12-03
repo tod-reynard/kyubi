@@ -20,6 +20,7 @@ pub mod crypto;
 pub mod facts;
 pub mod filter;
 pub mod manager;
+pub mod polls;
 pub mod rows;
 pub mod services;
 pub mod spaces;

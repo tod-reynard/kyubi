@@ -15,6 +15,8 @@ mod facts;
 mod filter;
 #[path = "../log_events.rs"]
 mod log_events;
+#[path = "../polls.rs"]
+mod polls;
 #[path = "../spaces.rs"]
 mod spaces;
 #[path = "../storage.rs"]

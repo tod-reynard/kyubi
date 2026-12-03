@@ -21,6 +21,8 @@ mod keyring;
 mod leak;
 #[path = "../mock.rs"]
 mod mock;
+#[path = "../polls.rs"]
+mod polls;
 #[path = "../real.rs"]
 mod real;
 #[path = "../spaces.rs"]

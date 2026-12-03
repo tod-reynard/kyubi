@@ -1,0 +1,36 @@
+[package]
+name = "kyubi-feature-polls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "The polls feature module: polls (MSC3381)"
+# One test binary for all of tests/ (tests/it/main.rs).
+autotests = false
+
+[lints]
+workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[dependencies]
+# The action macros expand to literal `gpui::` paths.
+gpui.workspace = true
+kyubi-core.workspace = true
+kyubi-feature-api.workspace = true
+kyubi-matrix.workspace = true
+# Only to name the type of the flag group `FeatureModule::settings` returns.
+kyubi-settings.workspace = true
+# The poll content types, under both names (MSC3381).
+ruma = { workspace = true, features = ["events", "unstable-msc3381"] }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+# GPUI's test dispatcher, for the hook test.
+gpui = { workspace = true, features = ["test-support"] }

@@ -1282,7 +1282,19 @@ A module cannot add a kind. Consequences:
   `MsgLikeKind::Other`, and stable responses get no aggregation. The
   polls module therefore sends unstable identifiers and aggregates
   stable responses itself until the SDK handles stable ones
-  ([Q63](open-questions.md#waiting-on-upstream)).
+  ([Q63](open-questions.md#waiting-on-upstream)). The SDK's unstable
+  aggregation is not enough for the core's tally either (read 2026-12-03
+  in matrix-sdk-ui 0.20.0, `event_item/content/polls.rs` and
+  `event_handler.rs`): it keeps the first end event it sees whoever sent
+  it, so PL-1 and PL-2 cannot be applied, and it keeps the responses it
+  aggregated private, giving only ruma's result. So the account actor
+  keeps every poll's related events itself, under both names, for rooms
+  where the module is active (`kyubi_matrix::account::polls`, built
+  2026-12-03): it back-fills them from `/relations` when a poll row
+  first shows and adds each new one from a room event handler, drops
+  redacted ones, and carries them on the poll's row as plain data with
+  interned users and each end's `can_redact`. The module converts them
+  and asks `kyubi-core::poll`.
 - **Reactions on custom items.** The SDK aggregates `m.reaction` by
   target event ID. Whether that fills the reaction list of a
   `MsgLikeKind::Other` item is
@@ -1854,7 +1866,7 @@ with what each one reveals and how each network policy routes it.
 | 4142, 4210 | Mentions | `m.mentions` changed in v1.7; 4142 v1.16; 4210 v1.17 | `m.mentions` / none | ruma `RoomMessageEventContent::mentions`, passed through by the timeline | core | core | v1.16: do not copy the replied-to event's mentions. v1.17: body-based mention push rules removed |
 | 2867 | Marked unread | v1.12 | `m.marked_unread` / `com.famedly.marked_unread` | `Room::set_unread_flag` (writes the stable type) | core | core | Read both names |
 | (not found) | Pinned events | In spec (`m.room.pinned_events`) | `m.room.pinned_events` / none | `Room::pin_event`, `unpin_event`, `load_pinned_events`; `TimelineFocus::PinnedEvents` | `pins` | first release | Origin MSC not found; MSC3088 is room subtyping. MSC4238 (pinned read marker) in review |
-| 3381 | Polls | FCP done, spec PR missing | `m.poll.start`, `m.poll.response`, `m.poll.end` / `org.matrix.msc3381.poll.*` with `org.matrix.msc1767.text` | timeline aggregates unstable polls only (`MsgLikeKind::Poll`); stable start lands in `Other` | `polls` | first release | Send unstable until the SDK handles stable ([Q63](open-questions.md#waiting-on-upstream)); read both |
+| 3381 | Polls | FCP done, spec PR missing | `m.poll.start`, `m.poll.response`, `m.poll.end` / `org.matrix.msc3381.poll.*` with `org.matrix.msc1767.text` | timeline aggregates unstable polls only (`MsgLikeKind::Poll`); stable start lands in `Other` | `polls` | first release | Send unstable until the SDK handles stable ([Q63](open-questions.md#waiting-on-upstream)); read both . Built 2026-12-03: `kyubi-feature-polls`, with the related events kept by the account actor for both names ([Limits](#limits-of-the-module-path)) |
 | 2545 | Image packs | v1.19 | `m.room.image_pack`, `m.image_pack.rooms` / `im.ponies.room_emotes`, `im.ponies.emote_rooms` | `matrix_sdk_ui::image_packs::image_packs`; `Account::set_image_pack_enabled_globally` | `image_packs` | later | v1.19 has no per-user pack type, only references to room packs ([spec](https://spec.matrix.org/v1.19/client-server-api/#image-packs)) |
 | 1767 | Extensible events | FCP done, spec PR missing; sub-MSCs in review | `m.text` blocks / prefix `org.matrix.msc1767`, room version `org.matrix.msc1767.10` | none (ruma `unstable-extensible-events`) | fallback renderer | later (read); not planned (send) | The fallback reads `m.text` |
 | 3489 (+3488) | Live location | In review | `m.beacon_info`, `m.beacon` / `org.matrix.msc3672.beacon_info`, `org.matrix.msc3672.beacon`, `org.matrix.msc3488.*` keys | `Room::start_live_location_share`, `stop_live_location_share`, `send_location_beacon`, `live_locations_observer`; `MsgLikeKind::LiveLocation` | `location` | later | Experimental, off by default, `tighten-only`. Coordinates shown as text; map tiles only on click, after the egress review ([third parties](#modules-that-reach-third-parties)) |
