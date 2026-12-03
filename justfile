@@ -163,6 +163,13 @@ e2e-down:
 automation-build profile="dev":
     sh e2e/harness/automation-build.sh {{ profile }}
 
+# Prove that a release build lacks the automation endpoint: builds
+# `cargo build --release -p kyubi`, then checks its dependency graph and its
+# binary, with an automation build as the positive control
+# (scripts/release-check.py). `--no-build` checks target/release as it is.
+release-check *args:
+    uv run --no-project python scripts/release-check.py {{ args }}
+
 # The network-leak harness (docs/testing-and-automation.md, 11): every clean
 # run must pass and a run with an injected direct request must be caught; it
 # prints each run's verdict, then RAN or FAILED. --os adds the OS-level tier,

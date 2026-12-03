@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The release-artifact check (docs/testing-and-automation.md, CI matrix and
+# Gating: dev builds only): `cargo build --release -p kyubi`, then
+# `just release-check`, which fails if the release build's dependency graph
+# names kyubi-automation, kyubi-automation-proto, kyubi-ctl, kyubi-e2e,
+# kyubi-e2e-peer or wiremock, enables a dev feature, or if the binary holds
+# the endpoint's sentinel, and fails unless the same checks find all of them
+# in an automation build (the positive control).
+#
+# A release build takes long (thin LTO, one codegen unit), so this is not a
+# job of ci.yml: it runs on a version tag, when started by hand, and on every
+# push or pull request that touches what decides the release feature set
+# (the manifests, the lockfile, the automation crates, the check itself).
+# macOS joins on a tag and by hand only: GitHub's macOS runners turned every
+# per-push job away for capacity on 2026-12-02 (ci-macos.yml). Actions are
+# pinned by commit SHA; each comment names the tag the SHA was read from.
+name: release-check
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/*/Cargo.toml"
+      - "crates/kyubi-automation/**"
+      - "crates/kyubi-automation-proto/**"
+      - "scripts/release-check.py"
+      - "e2e/harness/automation-build.sh"
+      - ".github/workflows/release-check.yml"
+  pull_request:
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/*/Cargo.toml"
+      - "crates/kyubi-automation/**"
+      - "crates/kyubi-automation-proto/**"
+      - "scripts/release-check.py"
+      - "e2e/harness/automation-build.sh"
+      - ".github/workflows/release-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_BUILD_WARNINGS: deny
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  release-check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["ubuntu-26.04","windows-2025","macos-26"]' || '["ubuntu-26.04","windows-2025"]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: runner.os == 'Linux'
+        run: .github/scripts/linux-deps.sh
+      - if: runner.os == 'Windows'
+        run: choco install nasm --no-progress
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # The release and automation target directories run to tens of
+          # GB on Windows (ci.yml); every runner keeps only the registry.
+          cache-targets: false
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: just@1.59.0
+      # The release build first, then the automation control build, which
+      # the check makes with `just automation-build` when it is missing.
+      - run: just release-check
+        shell: bash

@@ -1895,7 +1895,28 @@ mechanics below are this document's and proposed.
   artifact. **Positive control:** the same job runs both checks against
   an automation build and fails unless *both find* the crate, the
   features and the sentinel, so a broken check cannot pass vacuously,
-  the same rule as the lint canaries.
+  the same rule as the lint canaries. *Built, 2026-12-03:*
+  `just release-check` (`scripts/release-check.py`) reads
+  `cargo tree -p kyubi -e normal --format '{p}|{f}'`, which lists each
+  package once with the features enabled on it; the `-e features` tree
+  sketched above omitted `gpui-pre-platform`'s `test-support` node under
+  `--features automation` (seen 2026-12-03), so it is not used. It fails
+  on any dev crate or wiremock in the graph, on kyubi's `automation` or
+  `automation-tcp` feature, and on any package with a `test-support` or
+  `testing` feature. Then it builds `cargo build --release -p kyubi` and
+  fails if the binary holds the sentinel, which it reads from
+  `kyubi-automation-proto`'s source. The controls: the matcher must find
+  `kyubi-automation`, `kyubi-automation-proto`, kyubi's `automation` and
+  `gpui-pre-platform`'s `test-support` in
+  `-p kyubi --features automation`, and `kyubi-ctl`, `kyubi-e2e`,
+  `kyubi-e2e-peer`, wiremock and matrix-sdk's `testing` in the dev
+  crates' own graph (an automation build of `kyubi` reaches none of
+  those), and the automation binary in `<target>/kyubi-ctl/bin/dev/`
+  must hold the sentinel; the script runs `just automation-build` when
+  that binary is missing. On 2026-12-03 the graph checks and every graph
+  control passed locally (`--no-build`); the release build did not
+  finish, because the disk filled while other builds ran beside it, so
+  the binary scan has not run yet.
 - **Runtime opt-in, harness only.** Even in a dev build, the endpoint
   starts only when all of these hold: kyubi was started with
   `--automation` (D25); a data-root override is in effect, so the
@@ -2759,6 +2780,7 @@ one ([Q81](open-questions.md#for-the-user)).
 | `just kani` | Kani harnesses, if Kani is adopted | Linux or WSL |
 | `just automation-build [profile]` | `kyubi --features automation` and `kyubi-ctl` under the given profile, `dev` by default or `automation-opt`, with the `kyubi` binary copied to `<target>/kyubi-ctl/bin/<profile>/`, then the build-ID sidecar beside each copy | toolchain |
 | `just ctl <args>` | runs the already built `kyubi-ctl` with the arguments given, without building, and fails with "run `just automation-build`" if it is absent; a convenience for people, since the skill and the other recipes run the binary directly | `just automation-build` |
+| `just release-check [--no-build]` | the [release-artifact check](#gating-dev-builds-only): `cargo build --release -p kyubi`, its dependency graph and binary, and the automation build as the positive control; exists since 2026-12-03 | toolchain, uv; the automation build, which it makes when missing |
 | `just dev-run [scenario]` | `just automation-build`, `just e2e-up --scenario <scenario>`, then `kyubi-ctl launch --fixture <scenario>` and `kyubi-ctl fixture login` for each fixture user; prints `launch`'s JSON | the above, and the harness runtime |
 
 ### CI matrix
@@ -2799,6 +2821,16 @@ failed nightly run opens an issue labelled `ci-macos`, or comments on
 the open one; a run cancelled for want of a runner does not. The rows
 above marked for every PR are the plan; what `ci.yml` runs is the list
 in this paragraph.
+
+*Built, 2026-12-03:* the release-artifact row is
+`.github/workflows/release-check.yml`, which runs `just release-check`
+on Linux and Windows on every push and pull request that changes a
+manifest, the lockfile, the automation crates, the check or its
+workflow, and on macOS too on a version tag and when started by hand. A
+release build takes long (thin LTO, one codegen unit), so it is not a
+job of `ci.yml`. Its control builds the automation binary after the
+release build, and whether both fit a hosted runner's disk is untested:
+the workflow had not run when it was committed.
 
 GitHub's Windows runners allow `auditpol` and firewall changes, and
 Filtering Platform event 5156 records loopback connections; a firewall
