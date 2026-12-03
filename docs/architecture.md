@@ -1648,3 +1648,22 @@ format whitelist keeps out every demuxer that follows references (HLS,
 concat and the like), and `-enable_drefs 0` keeps the mov demuxer from
 opening the external data references a crafted file may name. Whether
 these hold against crafted input on Tor accounts is still Q107.
+
+### D53. Without thread subscriptions, kyubi follows the threads the user took part in or was mentioned in, for badges only (accepted)
+
+The owner chose it on 2026-12-03. Where an account does not use MSC4306
+thread subscriptions (its server does not offer them, as Synapse does
+not by default, or `threads.subscriptions` is off), kyubi treats a
+thread as the user's own when the user started it, replied in it, or was
+mentioned in it at any time. Such a thread counts in full in its badges
+and is listed under the thread list's `Mine` filter, but a reply in it
+that mentions nobody does not notify unless `threads.notify` is `all`.
+Nothing is sent to the server. The rule is `kyubi-core::thread_rules`
+(TH-2, TH-8 and TH-10 in
+[verification.md](verification.md#27-thread-rules)).
+
+Reason: on a server with MSC4306, matrix-sdk subscribes the account to a
+thread when the user is mentioned in it, so counting mentions keeps the
+two cases alike; keeping notifications to what the server and the push
+rules decide stops a local reckoning from making kyubi louder than the
+server would.
