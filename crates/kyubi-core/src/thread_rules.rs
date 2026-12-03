@@ -7,13 +7,15 @@
 //! properties TH-1 to TH-12. The threads module reads, for each thread, the
 //! account's subscription to it (MSC4306, read 2026-12-03 from the
 //! proposal's branch `rei/msc_thread_subscriptions`), whether the user
-//! started or replied in it, and the per-thread unread counts matrix-sdk
-//! keeps (MSC3773), and asks here (D15):
+//! started or replied in it, whether someone mentioned the user in it, and
+//! the per-thread unread counts matrix-sdk keeps (MSC3773), and asks here
+//! (D15):
 //!
 //! - [`treated_as_subscribed`]: the server's answer where the account uses
 //!   thread subscriptions; where it does not, a thread the user started or
-//!   replied in counts as subscribed, for kyubi's own badges and thread list
-//!   only;
+//!   replied in, or was mentioned in at any time, counts as subscribed, for
+//!   kyubi's own badges and thread list only (the owner's decision of
+//!   2026-12-03);
 //! - [`thread_badge`] and [`room_badge`]: a subscribed thread counts in
 //!   full, any other thread counts its mentions alone, and a thread that is
 //!   not subscribed and holds no mention never makes its room unread;
@@ -31,9 +33,13 @@ verus! {
 /// and its thread list. Where the account uses thread subscriptions the
 /// server's answer decides, and a thread whose answer is not known yet is
 /// not subscribed. Where it does not, a thread the user started or replied
-/// in is.
-pub closed spec fn spec_treated_subscribed(subscription: Subscription, participated: bool) -> bool {
-    subscription is Subscribed || (subscription is Unavailable && participated)
+/// in is, and so is a thread someone mentioned the user in, at any time.
+pub closed spec fn spec_treated_subscribed(
+    subscription: Subscription,
+    participated: bool,
+    mentioned: bool,
+) -> bool {
+    subscription is Subscribed || (subscription is Unavailable && (participated || mentioned))
 }
 
 /// TH-3. What a timeline that counts in full adds to a badge: its
@@ -49,7 +55,7 @@ pub closed spec fn spec_full_count(counts: UnreadCounts) -> u64 {
 /// TH-3, TH-4. What a thread adds to a badge: its full count when it is
 /// treated as subscribed, and its mentions alone when it is not.
 pub closed spec fn spec_thread_count(thread: ThreadFacts) -> u64 {
-    if spec_treated_subscribed(thread.subscription, thread.participated) {
+    if spec_treated_subscribed(thread.subscription, thread.participated, thread.mentioned) {
         spec_full_count(thread.counts)
     } else {
         thread.counts.mentions
@@ -65,7 +71,7 @@ pub closed spec fn spec_thread_mark(thread: ThreadFacts) -> ThreadMark {
         ThreadMark::Mention
     } else if thread.counts.messages == 0 && thread.counts.notifications == 0 {
         ThreadMark::None
-    } else if spec_treated_subscribed(thread.subscription, thread.participated) {
+    } else if spec_treated_subscribed(thread.subscription, thread.participated, thread.mentioned) {
         ThreadMark::Unread
     } else {
         ThreadMark::Quiet
@@ -164,8 +170,9 @@ pub closed spec fn spec_listed(
     filter: ThreadFilter,
     subscription: Subscription,
     participated: bool,
+    mentioned: bool,
 ) -> bool {
-    filter is All || participated || spec_treated_subscribed(subscription, participated)
+    filter is All || participated || spec_treated_subscribed(subscription, participated, mentioned)
 }
 
 /// TH-11. Whether kyubi offers to subscribe to or unsubscribe from a
@@ -220,6 +227,9 @@ pub struct ThreadFacts {
     pub subscription: Subscription,
     /// Whether the user started the thread or replied in it.
     pub participated: bool,
+    /// Whether someone mentioned the user in the thread, at any time: a
+    /// mention the user has read counts as much as an unread one.
+    pub mentioned: bool,
     /// The thread's unread counts.
     pub counts: UnreadCounts,
 }
@@ -265,7 +275,9 @@ pub struct RoomBadge {
 pub enum ThreadFilter {
     /// Every thread of the room.
     All,
-    /// The threads the user is subscribed to or took part in.
+    /// The threads the user is subscribed to or took part in and, where the
+    /// account does not use thread subscriptions, those the user was
+    /// mentioned in.
     Mine,
 }
 
@@ -275,23 +287,27 @@ pub enum ThreadFilter {
 /// - TH-1: where the account uses thread subscriptions the server's answer
 ///   decides, whatever the user did in the thread, and a thread whose answer
 ///   is not known yet is not subscribed.
-/// - TH-2: where it does not, a thread the user started or replied in is
-///   treated as subscribed, and no other.
+/// - TH-2: where it does not, a thread the user started or replied in, or
+///   was mentioned in at any time, is treated as subscribed, and no other.
 ///
 /// The function has no precondition and never panics.
-pub fn treated_as_subscribed(subscription: Subscription, participated: bool) -> (subscribed: bool)
+pub fn treated_as_subscribed(
+    subscription: Subscription,
+    participated: bool,
+    mentioned: bool,
+) -> (subscribed: bool)
     ensures
-        subscribed == spec_treated_subscribed(subscription, participated),
+        subscribed == spec_treated_subscribed(subscription, participated, mentioned),
         // TH-1. The server's answer decides.
         subscription is Subscribed ==> subscribed,
         subscription is Unsubscribed || subscription is Unknown ==> !subscribed,
-        // TH-2. Without one, taking part does.
-        subscription is Unavailable ==> subscribed == participated,
+        // TH-2. Without one, taking part or being mentioned does.
+        subscription is Unavailable ==> subscribed == (participated || mentioned),
 {
     match subscription {
         Subscription::Subscribed => true,
         Subscription::Unsubscribed | Subscription::Unknown => false,
-        Subscription::Unavailable => participated,
+        Subscription::Unavailable => participated || mentioned,
     }
 }
 
@@ -326,21 +342,32 @@ pub fn thread_badge(thread: ThreadFacts) -> (badge: ThreadBadge)
         badge.mentions == thread.counts.mentions,
         badge.count >= thread.counts.mentions,
         // TH-4. A thread that is not treated as subscribed adds nothing else.
-        !spec_treated_subscribed(thread.subscription, thread.participated) ==> badge.count
-            == thread.counts.mentions,
+        !spec_treated_subscribed(thread.subscription, thread.participated, thread.mentioned)
+            ==> badge.count == thread.counts.mentions,
         // TH-3. A thread treated as subscribed counts in full.
-        spec_treated_subscribed(thread.subscription, thread.participated) ==> badge.count
-            >= thread.counts.notifications && (badge.count == thread.counts.notifications
-            || badge.count == thread.counts.mentions),
+        spec_treated_subscribed(thread.subscription, thread.participated, thread.mentioned)
+            ==> badge.count >= thread.counts.notifications && (badge.count
+            == thread.counts.notifications || badge.count == thread.counts.mentions),
         // TH-5. The mark.
         badge.mark is Mention <==> thread.counts.mentions > 0,
         badge.mark is None <==> thread.counts.messages == 0 && thread.counts.notifications == 0
             && thread.counts.mentions == 0,
-        badge.mark is Unread ==> spec_treated_subscribed(thread.subscription, thread.participated),
-        badge.mark is Quiet ==> !spec_treated_subscribed(thread.subscription, thread.participated)
-            && badge.count == 0,
+        badge.mark is Unread ==> spec_treated_subscribed(
+            thread.subscription,
+            thread.participated,
+            thread.mentioned,
+        ),
+        badge.mark is Quiet ==> !spec_treated_subscribed(
+            thread.subscription,
+            thread.participated,
+            thread.mentioned,
+        ) && badge.count == 0,
 {
-    let subscribed = treated_as_subscribed(thread.subscription, thread.participated);
+    let subscribed = treated_as_subscribed(
+        thread.subscription,
+        thread.participated,
+        thread.mentioned,
+    );
     let count = if subscribed {
         full_count(thread.counts)
     } else {
@@ -528,18 +555,30 @@ pub fn reply_notifies(
 
 /// Decides whether the thread list shows a thread under a filter.
 ///
-/// TH-10: every thread under `All`; under `Mine` exactly the threads the
-/// server says the account is subscribed to and the threads the user started
-/// or replied in. The function has no precondition and never panics.
-pub fn listed(filter: ThreadFilter, subscription: Subscription, participated: bool) -> (shown: bool)
+/// TH-10: every thread under `All`; under `Mine` exactly the threads treated
+/// as subscribed and the threads the user started or replied in: those the
+/// server says the account is subscribed to, those the user took part in
+/// and, where the account does not use thread subscriptions, those the user
+/// was mentioned in. The function has no precondition and never panics.
+pub fn listed(
+    filter: ThreadFilter,
+    subscription: Subscription,
+    participated: bool,
+    mentioned: bool,
+) -> (shown: bool)
     ensures
-        shown == spec_listed(filter, subscription, participated),
+        shown == spec_listed(filter, subscription, participated, mentioned),
         filter is All ==> shown,
-        filter is Mine ==> (shown <==> subscription is Subscribed || participated),
+        filter is Mine ==> (shown <==> subscription is Subscribed || participated || (
+        subscription is Unavailable && mentioned)),
 {
     match filter {
         ThreadFilter::All => true,
-        ThreadFilter::Mine => participated || matches!(subscription, Subscription::Subscribed),
+        ThreadFilter::Mine => participated || treated_as_subscribed(
+            subscription,
+            participated,
+            mentioned,
+        ),
     }
 }
 
@@ -559,23 +598,36 @@ pub fn subscription_offered(subscription: Subscription) -> (offered: bool)
 
 /// TH-1. The server's answer decides: where the account uses thread
 /// subscriptions, a thread is treated as subscribed exactly when the server
-/// says the account is subscribed, whether or not the user took part in it.
-pub proof fn lemma_th1_server_answer_decides(subscription: Subscription, participated: bool)
+/// says the account is subscribed, whether or not the user took part in it
+/// or was mentioned in it.
+pub proof fn lemma_th1_server_answer_decides(
+    subscription: Subscription,
+    participated: bool,
+    mentioned: bool,
+)
     ensures
-        !(subscription is Unavailable) ==> (spec_treated_subscribed(subscription, participated)
-            <==> subscription is Subscribed),
-        spec_treated_subscribed(Subscription::Subscribed, participated),
-        !spec_treated_subscribed(Subscription::Unsubscribed, participated),
-        !spec_treated_subscribed(Subscription::Unknown, participated),
+        !(subscription is Unavailable) ==> (spec_treated_subscribed(
+            subscription,
+            participated,
+            mentioned,
+        ) <==> subscription is Subscribed),
+        spec_treated_subscribed(Subscription::Subscribed, participated, mentioned),
+        !spec_treated_subscribed(Subscription::Unsubscribed, participated, mentioned),
+        !spec_treated_subscribed(Subscription::Unknown, participated, mentioned),
 {
 }
 
 /// TH-2. The fallback: where the account does not use thread subscriptions,
 /// a thread is treated as subscribed exactly when the user started or
-/// replied in it.
-pub proof fn lemma_th2_fallback_is_participation(participated: bool)
+/// replied in it or someone mentioned the user in it. A mention is enough
+/// alone, and so is taking part.
+pub proof fn lemma_th2_fallback_is_participation_or_mention(participated: bool, mentioned: bool)
     ensures
-        spec_treated_subscribed(Subscription::Unavailable, participated) <==> participated,
+        spec_treated_subscribed(Subscription::Unavailable, participated, mentioned)
+            <==> participated || mentioned,
+        spec_treated_subscribed(Subscription::Unavailable, false, true),
+        spec_treated_subscribed(Subscription::Unavailable, true, false),
+        !spec_treated_subscribed(Subscription::Unavailable, false, false),
 {
 }
 
@@ -586,13 +638,12 @@ pub proof fn lemma_th2_fallback_is_participation(participated: bool)
 pub proof fn lemma_th4_mentions_always_count(thread: ThreadFacts)
     ensures
         spec_thread_count(thread) >= thread.counts.mentions,
-        spec_treated_subscribed(thread.subscription, thread.participated) ==> spec_thread_count(
+        spec_treated_subscribed(thread.subscription, thread.participated, thread.mentioned)
+            ==> spec_thread_count(thread) >= thread.counts.notifications && (spec_thread_count(
             thread,
-        ) >= thread.counts.notifications && (spec_thread_count(thread)
-            == thread.counts.notifications || spec_thread_count(thread) == thread.counts.mentions),
-        !spec_treated_subscribed(thread.subscription, thread.participated) ==> spec_thread_count(
-            thread,
-        ) == thread.counts.mentions,
+        ) == thread.counts.notifications || spec_thread_count(thread) == thread.counts.mentions),
+        !spec_treated_subscribed(thread.subscription, thread.participated, thread.mentioned)
+            ==> spec_thread_count(thread) == thread.counts.mentions,
         spec_thread_badge(thread).count == spec_thread_count(thread),
         spec_thread_badge(thread).mentions == thread.counts.mentions,
 {
@@ -611,11 +662,13 @@ pub proof fn lemma_th5_marks(thread: ThreadFacts)
         thread.counts.messages > 0 || thread.counts.notifications > 0) && spec_treated_subscribed(
             thread.subscription,
             thread.participated,
+            thread.mentioned,
         ),
         spec_thread_mark(thread) is Quiet <==> thread.counts.mentions == 0 && (
         thread.counts.messages > 0 || thread.counts.notifications > 0) && !spec_treated_subscribed(
             thread.subscription,
             thread.participated,
+            thread.mentioned,
         ),
         spec_thread_mark(thread) is Quiet ==> spec_thread_count(thread) == 0,
         spec_thread_active(thread) <==> spec_thread_mark(thread) is Unread || spec_thread_mark(
@@ -663,7 +716,7 @@ pub proof fn lemma_th7_quiet_thread_changes_nothing(
     quiet: ThreadFacts,
 )
     requires
-        !spec_treated_subscribed(quiet.subscription, quiet.participated),
+        !spec_treated_subscribed(quiet.subscription, quiet.participated, quiet.mentioned),
         quiet.counts.mentions == 0,
     ensures
         spec_room_badge(main, threads.push(quiet)) == spec_room_badge(main, threads),
@@ -718,22 +771,29 @@ pub proof fn lemma_th8_notify_rule(
 }
 
 /// TH-10, TH-11. The list filter and the subscription toggle: `Mine` shows
-/// exactly the threads the server says the account is subscribed to and the
-/// threads the user started or replied in, and the toggle is offered exactly
-/// where the account uses thread subscriptions.
+/// exactly the threads treated as subscribed and the threads the user
+/// started or replied in, which are the threads the server says the account
+/// is subscribed to, those the user took part in and, where the account
+/// does not use thread subscriptions, those the user was mentioned in. The
+/// toggle is offered exactly where the account uses thread subscriptions.
 pub proof fn lemma_th10_filter_and_toggle(
     filter: ThreadFilter,
     subscription: Subscription,
     participated: bool,
+    mentioned: bool,
 )
     ensures
-        spec_listed(ThreadFilter::All, subscription, participated),
-        spec_listed(ThreadFilter::Mine, subscription, participated) <==> subscription is Subscribed
-            || participated,
-        spec_treated_subscribed(subscription, participated) ==> spec_listed(
+        spec_listed(ThreadFilter::All, subscription, participated, mentioned),
+        spec_listed(ThreadFilter::Mine, subscription, participated, mentioned)
+            <==> spec_treated_subscribed(subscription, participated, mentioned) || participated,
+        spec_listed(ThreadFilter::Mine, subscription, participated, mentioned)
+            <==> subscription is Subscribed || participated || (subscription is Unavailable
+            && mentioned),
+        spec_treated_subscribed(subscription, participated, mentioned) ==> spec_listed(
             filter,
             subscription,
             participated,
+            mentioned,
         ),
         spec_subscription_offered(subscription) <==> !(subscription is Unavailable),
 {

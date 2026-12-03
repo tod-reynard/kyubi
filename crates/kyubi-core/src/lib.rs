@@ -15,9 +15,12 @@
 //! redactor ([`redact`]), the `auto` account marker colour ([`markers`]), the
 //! navigator's selection moves ([`navigator`]), the screen-capture exclusion
 //! ([`capture`]), timed delays ([`timing`]), the feature gate ([`gate`]), the
-//! poll tally ([`poll`]), the thread rules ([`thread_rules`]) and which
-//! account pages a space's hierarchy ([`space`]). The `fmt` module holds the
-//! `Debug` and `Display` impls of the core's types, outside `verus!` (D30).
+//! poll tally ([`poll`]), the thread rules ([`thread_rules`]), which
+//! account pages a space's hierarchy ([`space`]), the duplicate check of the
+//! feature modules' registrations ([`registry`]), terms 2 and 3 of the
+//! timeline filter ([`timeline`]) and the choice of a row's renderer or
+//! fallback row ([`renderer`]). The `fmt` module holds the `Debug` and
+//! `Display` impls of the core's types, outside `verus!` (D30).
 #![forbid(unsafe_code)]
 #![warn(missing_docs, clippy::missing_errors_doc)]
 
@@ -66,11 +69,17 @@ pub mod poll;
 
 pub mod redact;
 
+pub mod registry;
+
+pub mod renderer;
+
 pub mod space;
 
 pub mod storage;
 
 pub mod thread_rules;
+
+pub mod timeline;
 
 pub mod timing;
 

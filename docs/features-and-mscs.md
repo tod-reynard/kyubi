@@ -180,7 +180,11 @@ names to a `kyubi-core` function that finds duplicates. A duplicate is a
 startup error in debug builds, and a diagnostic plus "first registered
 wins" in release builds. Registries are immutable after startup. The
 gate changes which entries are *active*; it does not add or remove
-entries.
+entries. The function is `kyubi-core::registry`'s `check_registry`, with
+`outcome` for what startup then does, properties RG-1 to RG-8 in
+[verification.md](verification.md#29-registry-duplicates), specified on
+2026-12-03. A renderer key held twice is refused in every build
+([Renderer registry](#renderer-registry), RG-7).
 
 **Proposed:** renderers draw with plain `gpui` elements plus a small
 widget kit that `kyubi-feature-api` defines as a trait and `kyubi-ui`
@@ -269,7 +273,14 @@ Terms 2 and 3 are a `kyubi-core` decision (D15). The closure converts
 the event into plain facts (its kind, its type string and, for
 `m.room.message`, its `msgtype`) and calls the core. It calls
 `default_event_filter` itself, because that is a library call. The
-`kyubi_core::timeline` path is illustrative.
+core's side is `kyubi-core::timeline`: `claim_set` and `admits`, with
+the deny table behind `protocol_denied`, properties EF-1 to EF-9 in
+[verification.md](verification.md#30-timeline-filter), specified on
+2026-12-03. As specified there, `EventFacts` holds the kind and the type
+string and no `msgtype`, because no rule of terms 2 and 3 reads one; the
+deny table lists both names of `m.call.notify` and of `m.encrypted`; and
+a type an active module claims as an item is admitted even when the deny
+table lists it, since the closure tests the claim first (EF-5).
 
 1. **SDK default.** This term is unchanged, so core behaviour matches
    every other matrix-sdk-ui client.
@@ -350,7 +361,11 @@ and access to the event's raw JSON. The SDK facts below describe what
 the actor converts from. Which `RendererKey` a row gets, and whether it
 goes to the fallback, is a `kyubi-core` decision over the row's content
 kind, event type and `msgtype` (D15). `kyubi-feature-api` holds the map
-from key to renderer and calls the one the core chose.
+from key to renderer and calls the one the core chose. The decisions are
+`kyubi-core::renderer`'s `renderer_key` and `render_with`, properties
+RN-1 to RN-3 in
+[verification.md](verification.md#31-renderer-choice-and-fallback-row),
+specified on 2026-12-03.
 
 Each row is matched in this order. Status: **proposed**.
 
@@ -1044,7 +1059,12 @@ that it exists; this behaviour is **proposed**.
 
 Extracting `body` or `m.text` from the JSON is parsing and stays in the
 shell. Which row of the table applies, given the extracted facts, is a
-`kyubi-core` decision.
+`kyubi-core` decision: `kyubi-core::renderer`'s `fallback_row`,
+properties RN-4 to RN-8 in
+[verification.md](verification.md#31-renderer-choice-and-fallback-row),
+specified on 2026-12-03. As specified there, an unknown state event
+comes first, then a relation-only event, which is read as an edit of a
+custom event (`rel_type` `m.replace`), then `body` before `m.text`.
 
 | Event | Rendering |
 |---|---|
@@ -1375,8 +1395,10 @@ event, latest event and reply count
 ([research/matrix-sdk.md §3](research/matrix-sdk.md#3-matrix-sdk-ui-building-blocks-verified-source)).
 Rows show the root snippet, reply count, last activity, unread and
 mention markers, and subscription state. A filter toggles "all" or
-"subscribed or participated". Enter opens the thread panel. Pagination
-runs only while the panel is visible and only for its own account.
+"subscribed or participated", which without thread subscriptions also
+shows the threads the user was mentioned in (TH-10). Enter opens the
+thread panel. Pagination runs only while the panel is visible and only
+for its own account.
 
 **Threaded receipts.** The SDK picks the receipt's thread from the
 timeline's focus: `ReceiptThread::Thread(root)` in a thread timeline,
@@ -1425,14 +1447,14 @@ locked source, read 2026-12-03). kyubi does not call it.
 `threads::ToggleSubscription` subscribes or unsubscribes by hand. Where
 the server does not advertise the flag, as on Synapse by default
 ([research/matrix-sdk.md §4](research/matrix-sdk.md#4-sliding-sync-status)),
-subscription UI is hidden. kyubi then treats threads the user started or
-replied in as subscribed, for local badges only. That rule is part of
-the same core decision (TH-2). As specified on 2026-12-03 it is read
-word for word: a mention does not make a thread subscribed, and the
-fallback counts for the badges and the thread list, never for
-notifications, so there a reply notifies only if it mentions the user or
-`threads.notify` is `all` (TH-8). Both readings are the owner's to
-change.
+subscription UI is hidden. kyubi then treats as subscribed the threads
+the user started or replied in and the threads someone mentioned the
+user in, at any time and not only in an unread event, for local badges
+only. That rule is part of the same core decision (TH-2). The fallback
+counts for the badges and the thread list, never for notifications, so
+there a reply notifies only if it mentions the user or `threads.notify`
+is `all` (TH-8). The owner decided both points on 2026-12-03: a mention
+counts as taking part does, and the fallback raises badges only.
 
 **Settings.** Illustrative names: `features.threads`, `threads.open_in`
 (`split` / `tab`, max scope profile, as
