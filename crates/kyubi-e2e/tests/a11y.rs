@@ -309,7 +309,14 @@ fn a_fresh_window_exposes_its_tree_and_takes_press_and_set_value() {
     } else {
         r#"[name="Filter actions"]"#.to_owned()
     };
-    ctl.run(&["a11y", "set-value", &query, "tab_group::split"]);
+    if cfg!(windows) {
+        ctl.run(&["a11y", "set-value", &query, "tab_group::split"]);
+    } else {
+        // accesskit_atspi_common 0.19.1 offers no AT-SPI EditableText,
+        // which xa11y's set-value writes through, so on Linux the value goes
+        // in through the keymap instead (Q89, 2026-12-03).
+        ctl.run(&["type", "tab_group::split"]);
+    }
     let entry = if cfg!(windows) {
         "kyubi.palette.item.tab_group::SplitRight".to_owned()
     } else {
