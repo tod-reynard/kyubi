@@ -126,6 +126,55 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       bundled resource, never fetched
       ([D23](docs/architecture.md#decision-records)).
 
+## Accessibility
+
+What M6 built is under Done. What is left of the rules in
+[ui-and-keyboard.md](docs/ui-and-keyboard.md#accessibility):
+
+- [ ] Split dividers as `Splitter`s with `aria_numeric_value` (the
+      weight as a percentage) and Increment and Decrement. The core edit
+      exists (`Layout::resize(split, child, delta)`), but D25 needs a
+      named action for one divider, with arguments that name the split
+      and the child, before an a11y action may call it. Done when the
+      contract test sees a labelled `Splitter` per divider and
+      `kyubi-ctl a11y` can change a weight through it.
+- [ ] Labels that need data the models lack: the time in a timeline
+      row's label ("sender, time, text"), which `TimelineRow` does not
+      carry, and the unread count in a room entry's, which the navigator
+      model does not carry. Done when both are in the labels and the GUI
+      tier reads them.
+- [ ] Masked inputs. No password, passphrase or recovery-key field
+      exists yet; login takes its password as action arguments. Done
+      when each such field sets `InputAccessibility::with_value_exposed
+      (false)` and the contract test checks that it has no value.
+- [ ] The live-region announcer: a `Status` element with `live` written
+      from `write_a11y_info`. Which events are announced, how they are
+      coalesced and rate-limited, and at which politeness is a
+      `kyubi-core` decision that does not exist yet (D15). Its inputs
+      are the focused panel's account and room, the events since the
+      last announcement (new messages with sender, send failures, Tor
+      connection loss), the last announcement's time, and the clock. Its
+      property: only the focused panel's room and account are announced,
+      polite announcements come at most once every 2 s and coalesce,
+      failures and Tor loss are assertive, and typing is never
+      announced. A section in [verification.md](docs/verification.md)
+      first, then the proof.
+- [ ] The in-process contract layer over gpui-base's `test_support`
+      ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype)):
+      the live-window test covers roles, labels and IDs, but runs only
+      under `just e2e`. Done when `just test` checks role and label per
+      view without a window, or when Q75 is answered no.
+- [ ] Q11 with NVDA: install NVDA (Scoop `extras/nvda`, which needs the
+      owner's own go-ahead in the session that installs it), then step
+      the timeline with `j` and `k` and with NVDA's object navigation,
+      and record what the speech viewer shows. Orca needs a Linux build
+      that the disk cannot hold today; VoiceOver is
+      [Q127](docs/open-questions.md#settled-by-a-test-or-prototype).
+- [ ] Q89: record the answer from the first run of
+      `.github/workflows/a11y-linux.yml` (its `Q89-RESULT` line) in
+      [open-questions.md](docs/open-questions.md), and in the documents
+      that link Q89.
+
 ## Verified core
 
 - [ ] Tighten EG-6 and SR-15 for D48 (no calls on `proxy` accounts, from
@@ -1238,3 +1287,19 @@ What is left:
       shell does not call the three new modules yet, and the test that
       pins the deny table against ruma is not written; both are the
       feature modules' work in M6.
+- [x] The accessibility pass and its out-of-process checks (M6,
+      2026-12-03). Every view in `kyubi-ui` has its roles, labels,
+      states and `accessibility_id`s per
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#accessibility), which
+      lists the roles, the IDs added to the scheme and the selected rows
+      as active descendants. `kyubi-ctl a11y` is built: `dump` through
+      the endpoint's `a11y_dump`, and `find`, `press`, `focus` and
+      `set-value` through xa11y, scoped to the app's process ID and
+      refused outside a fixture automation session. Evidence: the `a11y`
+      tier of `just e2e` (`crates/kyubi-e2e/tests/a11y.rs`, the contract
+      test and the Q88 smoke test, both passing on Windows 11), the
+      composer and row checks in the GUI tier
+      (`crates/kyubi-e2e/tests/gui.rs`), and
+      `.github/workflows/a11y-linux.yml` for Linux, not yet run. Q87 and
+      Q88 are answered in [open-questions.md](docs/open-questions.md);
+      the open items are under Accessibility.

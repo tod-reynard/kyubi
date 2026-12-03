@@ -8,7 +8,7 @@
 //! exits with the documented code: 0 success, 1 the app refused or failed, 2 a
 //! usage error, 3 no usable instance or build. The subcommands so far:
 //! `launch`, `actions`, `do`, `keys`, `type`, `snapshot`, `wait`,
-//! `screenshot`, `shutdown`, `fixture login`, `peer` and `logs`.
+//! `screenshot`, `shutdown`, `fixture login`, `peer`, `logs` and `a11y`.
 
 #![forbid(unsafe_code)]
 #![warn(dead_code_pub_in_binary)]
@@ -25,8 +25,7 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, Stream};
 use kyubi_automation_proto::{DISCOVERY_DIR, Discovery, PROTOCOL_VERSION, Request, Response};
 use serde_json::{Value, json};
 
-// Linked for the a11y subcommands, which come later.
-use xa11y as _;
+mod a11y;
 
 /// The sentinel an automation build's `hello` carries in its build ID, which
 /// `launch` also looks for in the binary (testing-and-automation.md, Gating).
@@ -226,6 +225,17 @@ enum Command {
     },
     /// Ask the app to quit.
     Shutdown,
+    /// The accessibility tree: `dump` from the app; `find`, `press`,
+    /// `focus` and `set-value` on the OS tree, in a fixture automation
+    /// session only.
+    A11y {
+        #[command(subcommand)]
+        op: a11y::Op,
+        /// How long to wait for the tree and for a selector to match, with
+        /// a unit; given before or after the subcommand.
+        #[arg(long, global = true, default_value = "10s")]
+        timeout: String,
+    },
 }
 
 /// A failure with its exit code and JSON error kind.
@@ -487,6 +497,7 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
         Command::Shutdown => {
             expect_done(call(&root, &Request::Shutdown)?).map(|()| json!({ "shutdown": true }))
         }
+        Command::A11y { op, timeout } => a11y::run(&root, op, parse_duration(timeout)?),
     }
 }
 
@@ -877,6 +888,7 @@ fn app_error(code: kyubi_automation_proto::ErrorCode, message: &str) -> Failure 
         E::Refused => (1, "Refused"),
         E::Failed => (1, "Failed"),
         E::NotFixtureSession => (1, "NotFixtureSession"),
+        E::A11yInactive => (1, "A11yInactive"),
     };
     Failure::new(exit, kind, message.to_owned())
 }

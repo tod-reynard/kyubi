@@ -561,6 +561,94 @@ async fn handle(
             cx.update(|cx| cx.quit());
             Response::Done
         }
+        Request::Session => cx.update(|cx| {
+            // `kyubi-ctl` asks this before each read of the OS tree, which
+            // GPUI updates only when it draws, and a minimized window does
+            // not draw by itself (Q88): draw one frame so the tree is
+            // current.
+            let _gone = window.update(cx, |_, window, cx| window.draw(cx).clear(cx));
+            Response::Session {
+                fixture: fixture_session(reveal, &workspace.read(cx).account_homeservers()),
+            }
+        }),
+        Request::A11yDump { unredacted } => cx.update(|cx| {
+            if unredacted && !fixture_session(reveal, &workspace.read(cx).account_homeservers()) {
+                return error(
+                    ErrorCode::NotFixtureSession,
+                    "text is revealed only in a fixture automation session",
+                );
+            }
+            // The dump is of the last frame GPUI built a tree for, so draw
+            // one now: a background window may not have drawn since the
+            // last edit.
+            let dumped = window.update(cx, |_, window, cx| {
+                window.draw(cx).clear(cx);
+                window.debug_a11y_tree_json()
+            });
+            match dumped {
+                Err(_) => error(ErrorCode::Failed, "the window is gone"),
+                Ok(None) => error(
+                    ErrorCode::A11yInactive,
+                    "no assistive-technology client has activated the accessibility tree",
+                ),
+                Ok(Some(text)) => match serde_json::from_str::<serde_json::Value>(&text) {
+                    Ok(mut tree) => {
+                        if !unredacted {
+                            redact_a11y(&mut tree);
+                        }
+                        Response::A11yTree { tree, unredacted }
+                    }
+                    Err(e) => error(
+                        ErrorCode::Failed,
+                        &format!("GPUI's accessibility dump is not JSON: {e}"),
+                    ),
+                },
+            }
+        }),
+    }
+}
+
+/// The text fields of GPUI's accessibility dump: what a node says to a
+/// screen reader, which carries room names, labels and message text.
+const A11Y_TEXT_FIELDS: [&str; 6] = [
+    "label",
+    "description",
+    "value",
+    "placeholder",
+    "tooltip",
+    "role_description",
+];
+
+/// Redacts the dump's text to length markers: every node's text fields
+/// and the window title. Element IDs, view type names and source locations
+/// stay, because kyubi's element IDs hold no Matrix identifier
+/// (ui-and-keyboard.md, Accessibility).
+fn redact_a11y(tree: &mut serde_json::Value) {
+    if let Some(title) = tree.pointer_mut("/frame/window_title")
+        && let Some(text) = title.as_str()
+    {
+        *title = serde_json::Value::String(shown(text, false));
+    }
+    let Some(nodes) = tree
+        .get_mut("nodes")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return;
+    };
+    for node in nodes.values_mut() {
+        let Some(aria) = node
+            .get_mut("aria")
+            .and_then(serde_json::Value::as_object_mut)
+        else {
+            continue;
+        };
+        for field in A11Y_TEXT_FIELDS {
+            if let Some(value) = aria.get_mut(field)
+                && let Some(text) = value.as_str()
+            {
+                *value = serde_json::Value::String(shown(text, false));
+            }
+        }
     }
 }
 

@@ -318,9 +318,11 @@ What the recipes do:
   a mock server, T1a against a throwaway tuwunel that it starts on
   loopback, and T1b, which builds the automation binaries (as
   `just automation-build` does) and drives the real window, minimized,
-  through `kyubi-ctl`, then the leak tier (T3), then the `tor` tier,
-  where an account logs in through the real `kyubi-tor` helper on a
-  private Tor network that chutney runs beside tuwunel. On Windows
+  through `kyubi-ctl`, then the `a11y` tier, which reads the live
+  window's accessibility tree through `kyubi-ctl a11y` and needs a
+  desktop but no homeserver, then the leak tier (T3), then the `tor`
+  tier, where an account logs in through the real `kyubi-tor` helper on
+  a private Tor network that chutney runs beside tuwunel. On Windows
   tuwunel, tor and chutney run in the WSL2 distribution `kyubi-harness`;
   `just e2e-setup` installs them there. Each tier prints `RAN`,
   `SKIPPED` or `FAILED`; `just e2e --tier mock` or `--tier real` runs

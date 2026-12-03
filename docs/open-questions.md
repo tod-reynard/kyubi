@@ -492,7 +492,23 @@ document in brackets at the end of an entry is the one that raised it.
   verification histories.
 - **Q11. Screen readers and the virtualized timeline.** How do NVDA,
   Orca and VoiceOver handle GPUI AccessKit lists whose off-screen rows
-  are not in the tree? Test with each.
+  are not in the tree? Test with each. *Not settled, 2026-12-03 (M6):*
+  what is built and what is not.
+  - **Built.** The accessibility pass makes the timeline a `Feed` of
+    `Article`s with their place and size in the loaded set. The selected
+    row is the active descendant of the focused panel, so `j` and `k`
+    should be announced as they move.
+  - **NVDA: not run.** The owner approved installing NVDA through Scoop,
+    but the approval reached the agent through the orchestrating agent,
+    not from the owner in its own session. Its permission check refused
+    `scoop install extras/nvda`.
+  - **Orca: not tried.** The WSL2 distribution `kyubi-harness` has a
+    WSLg session (`DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`) but no
+    Orca. Running kyubi there needs a Linux build in a second target
+    directory of about 10 GB. The distribution's disk image lives on the
+    Windows drive, which had about 10 GB free, so the build was not
+    attempted.
+  - **VoiceOver** needs a Mac: [Q127](#settled-by-a-test-or-prototype).
 - **Q12. Device names under OAuth.** Does `rename_device` after an OAuth
   login stick on MAS-backed homeservers, or does MAS keep the name it
   derived from the browser? *Not settled in M5, 2026-12-02:* kyubi has
@@ -1078,13 +1094,61 @@ document in brackets at the end of an entry is the one that raised it.
   the state. So the in-app endpoint needs an external client such as
   xa11y over UI Automation (or an in-process `WM_GETOBJECT`, which is
   `unsafe`, Q28), or an upstream switch. Untested.
+  *Answered by a test, 2026-12-03 (M6):* an external client is enough,
+  and it is deterministic. `kyubi-ctl a11y` attaches to the app's
+  process through xa11y (`App::by_pid`, over UI Automation), which
+  activates the tree even of a minimized window. It then polls the
+  endpoint's `a11y_dump` until the tree holds more than its root, which
+  took under a second on Windows. The app still has no switch of its
+  own. Linux is [Q89](#settled-by-a-test-or-prototype).
 - **Q88.** On Windows 11, does a fresh kyubi window expose a populated
   UIA tree with the expected AutomationIds to xa11y without switching
   windows, and do Invoke and `ValuePattern.SetValue` reach `on_click`
   and gpui-component's Input? [testing-and-automation.md]
+  *Answered by a test, 2026-12-03 (M6):* yes for the tree and
+  `SetValue`. Invoke itself was not exercised, and three limits apply. A
+  fresh window that `kyubi-ctl launch` started minimized was never shown
+  or switched to. Once xa11y attached by process ID, GPUI's tree held
+  its 20 nodes, and the UIA tree carried every structural
+  `accessibility_id` as an AutomationId: `kyubi.region.centre`,
+  `kyubi.dock.left`, `kyubi.group.0.0`, `kyubi.panel.start.2`,
+  `kyubi.panel.navigator.1`, `kyubi.status` and the palette's; with
+  accounts, the composer, timeline rows and navigator entries too.
+  `ValuePattern.SetValue` reached gpui-base's `Input`, where the palette
+  query filtered, and its `Textarea`, where the composer's draft took
+  the text (in the GUI tier). No kyubi control is invocable in
+  AccessKit's sense yet, and GPUI's fallback for a Click with no handler
+  of its own, a synthesized mouse click at the node's centre, was not
+  isolated, because palette entries register their own handler.
+  Evidence: the `a11y` tier of `just e2e`
+  (`crates/kyubi-e2e/tests/a11y.rs`), on Windows 11 Home 10.0.26300. The
+  limits:
+  1. A minimized window does not draw by itself, so the OS tree shows a
+     change only after the app draws. The endpoint's `session` request,
+     which `kyubi-ctl` sends before every read of the OS tree, draws a
+     frame.
+  2. xa11y's `Locator` actions refuse every element of a minimized
+     window as not visible (`hidden_reason` `window_minimized`),
+     although the patterns work. `kyubi-ctl` acts on the resolved
+     `Element` instead.
+  3. AccessKit 0.24 gives InvokePattern only to clickable nodes with no
+     selected, toggled or expanded state (`accesskit_consumer` 0.38,
+     `Node::is_invocable`). Palette options carry `aria_selected`, so
+     they get SelectionItem instead. Its `Select` sends AccessKit's
+     Click only when the option is not already selected, and is a silent
+     no-op on the selected one. `Select` on an unselected option reached
+     its Click handler, and the palette ran the action.
 - **Q89.** Does Xvfb with `at-spi-bus-launcher` and `IsEnabled = true`
   activate `accesskit_unix` without Orca, so the AT-SPI smoke test can
   run on a stock GitHub runner? [testing-and-automation.md]
+  *Not settled, 2026-12-03 (M6):* `.github/workflows/a11y-linux.yml`
+  runs exactly that variant (Xvfb with Mesa lavapipe, a session bus,
+  `at-spi-bus-launcher`, `IsEnabled` set and read back, no Orca),
+  nightly, by hand and on a push to master that touches the
+  accessibility code. Its log's `Q89-RESULT` line answers this once it
+  has run: `populated`, `tree-root-only`, `tree-not-activated`, or
+  `window-did-not-start`, which answers
+  [Q100](#settled-by-a-test-or-prototype) instead.
 - **Q90.** Do GitHub's Windows runners allow `auditpol` and firewall
   changes, and do Filtering Platform events 5156 and 5157 record
   loopback connections? [testing-and-automation.md]
@@ -1232,6 +1296,13 @@ document in brackets at the end of an entry is the one that raised it.
   seekable input (`read_image_grid` returns `AVERROR_PATCHWELCOME`
   otherwise, FFmpeg commit 41e349c). Recorded as D52, which replaces
   D51's stdin clause with a private temporary file.
+- **Q127. VoiceOver and the virtualized timeline.** How does VoiceOver
+  on macOS read kyubi's timeline, a feed whose off-screen rows are not
+  in the tree, while `j` and `k` move the selected row and with
+  VoiceOver's own cursor? This is
+  [Q11](#settled-by-a-test-or-prototype)'s macOS part, split out on
+  2026-12-03 because there is no Mac to test on. It needs a signed
+  `.app` bundle and a Mac with VoiceOver. [ui-and-keyboard.md]
 
 ## Waiting on upstream
 

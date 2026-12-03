@@ -2676,9 +2676,15 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   `.value`, `.notice` and `.message`. Timeline rows append a per-process
   interned integer too (`.row.<k>`), not the `TimelineRow` stable ID
   their element IDs use, because the in-process element ID never leaves
-  the process and this one does. The value leaves the process, so no
-  Matrix identifier, `acct-id` or message text ever appears in it. A
-  change to the scheme is a change to the tests that select on it.
+  the process and this one does. The accessibility pass (M6, 2026-12-03)
+  added `kyubi.status` for the status line, `kyubi.palette` for the
+  palette, `kyubi.palette.query` for its query field, and
+  `kyubi.which_key` for the which-key overlay. The composer's and the
+  settings value field's IDs sit on the input itself, not on a group
+  around it, so `SetValue` reaches the control that holds them. The
+  value leaves the process, so no Matrix identifier, `acct-id` or
+  message text ever appears in it. A change to the scheme is a change to
+  the tests that select on it.
 - **One accessibility action for every user-facing action.** Each
   palette entry and menu item is an option or menu item with a `Click`
   action that dispatches the same GPUI action as its key; each panel has
@@ -2717,6 +2723,39 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   nightly over AT-SPI and, until a Windows desktop runner exists, by
   hand over UIA
   ([testing-and-automation.md](testing-and-automation.md#ci-matrix)).
+
+*Built, 2026-12-03 (M6).* Every view in `kyubi-ui` follows the rules
+above, with the gaps listed below. The roles in use:
+
+- The workspace is an `Application`, the centre `Main` and each dock a
+  labelled `Group`. A tab group is a `Group` with its `TabList`
+  (expanded state, collapsed as a strip) of `Tab`s with selected state,
+  place and size, and the active panel is a `TabPanel` with
+  `track_focus`, so it has `Focus`.
+- The navigator's content is `Navigation`, and an empty view's lines are
+  a `Heading` and `Paragraph`s.
+- The timeline is a `Feed` of `Article`s labelled "sender, text", plus
+  the shared-key badge and "sending" or "not sent".
+- The palette is a `Dialog` with a `ListBox` of `ListBoxOption`s, each
+  with its selected state, its binding as `aria_keyshortcuts`, its
+  documentation as description, and a Click handler that runs it.
+- Which-key is a `Status` of hints, each labelled "key: action", and the
+  status line is a `Status` labelled with its text.
+
+The selected entry, row or setting is the focused panel's active
+descendant (`aria_active_descendant`), because `j` and `k` move the
+selection while focus stays on the panel. The checks are in
+[testing-and-automation.md](testing-and-automation.md#the-os-accessibility-channel).
+
+Not built yet (TODO.md, Accessibility):
+
+- the `Splitter` dividers, whose Increment and Decrement need a named
+  resize action for one divider;
+- the time in a timeline row's label, and the unread count in a room
+  entry's, neither of which is in the row or room model yet;
+- masked inputs, because no password, passphrase or recovery-key field
+  exists yet (login takes its password as action arguments);
+- the live-region announcer, which waits on its core decision (D15).
 
 **Live regions.** Core GPUI has no live-region API, and `LiveRegion` is
 not in the pinned gpui-component: it exists only on gpui-kit's `main`
@@ -2822,6 +2861,16 @@ the test boundary in
   of the CI gate and catches what the helpers miss. Screen-reader
   behaviour is tested by hand
   ([Q11](open-questions.md#settled-by-a-test-or-prototype)).
+  *Built differently, 2026-12-03 (M6):* the contract test runs on the
+  live window, not `test_support`. It is the `a11y` tier of `just e2e`.
+  It opens each view, reads GPUI's own AccessKit tree through
+  `kyubi-ctl a11y dump`, and fails on any node whose role a reader
+  announces and which has no label. On Windows it also reads the OS tree
+  and fails on any `accessibility_id` outside the scheme or used twice.
+  GPUI's dump records no author ID, so the scheme can only be read from
+  the OS tree. The live tree is what assistive technology reads, actions
+  and key shortcuts included. The `test_support` layer is not built
+  (TODO.md, Accessibility).
 - **Rich text.** Proofs of the core sanitizer, fuzzing of the HTML
   parsing in `kyubi-ui`, and golden tests of representative
   `formatted_body` samples.
@@ -2835,7 +2884,8 @@ Questions this document depends on, all held in
   editing, for the keymap editor and named layouts in YAML. Answered
   2026-12-01: not losslessly; YAML is editable under D40 anyway.
 - [Q11](open-questions.md#settled-by-a-test-or-prototype): screen
-  readers and the virtualized timeline.
+  readers and the virtualized timeline; its VoiceOver part is
+  [Q127](open-questions.md#settled-by-a-test-or-prototype).
 - [Q12](open-questions.md#settled-by-a-test-or-prototype): whether a
   device name an OAuth authorization server derived can be cleared, for
   the account manager's device names.

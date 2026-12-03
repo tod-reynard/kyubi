@@ -15,7 +15,7 @@ use gpui::{
     Pixels, Render, Role, SharedString, Styled, Subscription, Window, WindowAppearance, div,
     prelude::*, px, relative, rems,
 };
-use gpui_base::input::{InputState, Textarea, TextareaState};
+use gpui_base::input::{InputAccessibility, InputState, Textarea, TextareaState};
 use kyubi_core::appearance::{self, AppearanceMode, OsAppearance, ThemeMode};
 use kyubi_core::capture::CaptureRead;
 use kyubi_core::key_pool::EnabledRead;
@@ -721,12 +721,39 @@ impl Workspace {
                 }
                 PanelKind::Settings(account) if !self.editors.contains_key(&panel.raw()) => {
                     if let Some(subject) = self.subject(account) {
-                        let input = cx.new(|cx| InputState::new(window, cx));
+                        let id = format!("kyubi.panel.settings.{}.value", panel.raw());
+                        let input = cx.new(|cx| {
+                            let mut state = InputState::new(window, cx);
+                            state.set_accessibility(
+                                InputAccessibility::new(Some(Role::TextInput))
+                                    .with_label(Some("New value".into()))
+                                    .with_accessibility_id(Some(id.into())),
+                            );
+                            state
+                        });
                         self.editors
                             .insert(panel.raw(), EditorState::new(&subject, input));
                     }
                 }
                 _ => {}
+            }
+            // The composer's input is the control a screen reader and the
+            // OS tree reach: it carries the label naming room and account
+            // (D38), and the panel-scoped ID. Both can change while the
+            // panel lives, so they are set again on every frame.
+            if let (PanelKind::Timeline(account, room), Some(state)) =
+                (self.panel_kind(panel), self.composers.get(&panel.raw()))
+                && let Some(model) = self.accounts.get(account)
+            {
+                let label = format!("Message to {} as {}", model.room_name(room), model.label);
+                let id = format!("kyubi.panel.timeline.{}.composer", panel.raw());
+                state.update(cx, |state, _| {
+                    state.set_accessibility(
+                        InputAccessibility::new(Some(Role::MultilineTextInput))
+                            .with_label(Some(label.into()))
+                            .with_accessibility_id(Some(id.into())),
+                    );
+                });
             }
         }
     }
@@ -1288,6 +1315,7 @@ impl Workspace {
         if drawn == Drawn::Hidden {
             return div().into_any_element();
         }
+        let count = panels.len();
         let tabs: Vec<AnyElement> = panels
             .iter()
             .enumerate()
@@ -1298,6 +1326,9 @@ impl Workspace {
                     .id(SharedString::from(format!("tab-{}", p.raw())))
                     .role(Role::Tab)
                     .aria_label(title.clone())
+                    .aria_selected(is_active)
+                    .aria_position_in_set(i + 1)
+                    .aria_size_of_set(count)
                     .px_2()
                     .py_0p5()
                     .when(is_active, |d| {
@@ -1313,6 +1344,7 @@ impl Workspace {
             .id(SharedString::from(format!("group-{group_name}")))
             .role(Role::Group)
             .aria_label(format!("Tab group {group_name}"))
+            .accessibility_id(format!("kyubi.group.{group_name}"))
             .key_context("TabGroup")
             .flex()
             .flex_col()
@@ -1320,18 +1352,27 @@ impl Workspace {
             .border_1()
             .border_color(if focused { t.accent } else { t.border });
         if drawn == Drawn::Strip {
+            // A collapsed group is its tab list, drawn as a strip and
+            // reported collapsed.
+            let text = format!("{count} tabs");
             return group
                 .child(
                     div()
+                        .id(SharedString::from(format!("tabs-{group_name}")))
+                        .role(Role::TabList)
+                        .aria_label(format!("{text}, collapsed"))
+                        .aria_expanded(false)
                         .px_1()
                         .text_color(t.muted)
-                        .child(format!("{} tabs", panels.len())),
+                        .child(text),
                 )
                 .into_any_element();
         }
         let tab_bar = div()
             .id(SharedString::from(format!("tabs-{group_name}")))
             .role(Role::TabList)
+            .aria_label("Tabs")
+            .aria_expanded(true)
             .flex()
             .flex_row()
             .gap_1()
@@ -1422,8 +1463,16 @@ impl Workspace {
                     body.child(self.render_settings(panel, account, cx))
                 }
                 PanelKind::View(kind) => {
+                    let p = panel.raw();
                     body.children(kind.empty_state().iter().enumerate().map(|(i, line)| {
                         div()
+                            .id(SharedString::from(format!("empty-{p}-{i}")))
+                            .role(if i == 0 {
+                                Role::Heading
+                            } else {
+                                Role::Paragraph
+                            })
+                            .aria_label(*line)
                             .when(i == 0, gpui::Styled::text_lg)
                             .when(i > 0, |d| d.text_color(t.muted).text_sm())
                             .child(*line)
@@ -1549,6 +1598,10 @@ impl Workspace {
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
                     .accessibility_id(format!("kyubi.panel.navigator.{p}.entry.{k}"))
+                    // Focus stays on the panel while j and k move the
+                    // selection, so the selected entry is the active
+                    // descendant a screen reader announces.
+                    .when(selected, StatefulInteractiveElement::aria_active_descendant)
                     .px_1()
                     .flex()
                     .flex_row()
@@ -1560,6 +1613,9 @@ impl Workspace {
             })
             .collect();
         div()
+            .id(SharedString::from(format!("navigator-{p}")))
+            .role(Role::Navigation)
+            .aria_label(format!("Navigator, {label}"))
             .flex()
             .flex_col()
             .gap_1()
@@ -1648,6 +1704,8 @@ impl Workspace {
                     .id(SharedString::from(format!("account-{p}-{i}")))
                     .role(Role::ListItem)
                     .aria_label(format!("{}, {state}", a.label))
+                    .aria_position_in_set(i + 1)
+                    .aria_size_of_set(self.accounts.len())
                     .accessibility_id(format!("kyubi.panel.account_manager.{p}.entry.{}", i + 1))
                     .flex()
                     .flex_row()
@@ -1671,11 +1729,13 @@ impl Workspace {
         let selected = ui.and_then(|u| u.selected);
         let rows: Vec<AnyElement> = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
             let listed = row_actions::listed(rows);
-            let skip = listed.len().saturating_sub(ROWS_DRAWN);
+            let loaded = listed.len();
+            let skip = loaded.saturating_sub(ROWS_DRAWN);
             listed
                 .into_iter()
+                .enumerate()
                 .skip(skip)
-                .filter_map(|r| {
+                .filter_map(|(at, r)| {
                     // What the row shows, and the shared-key badge or the
                     // trust notice the key pool adds (D46).
                     let (text, muted) = match (&r.content, r.pool) {
@@ -1697,16 +1757,31 @@ impl Workspace {
                     };
                     let pending = matches!(r.send_state, SendState::Sending | SendState::Failed);
                     let is_selected = selected == Some(r.key);
-                    let label = match &badge {
-                        Some(b) => format!("{}, {text}, {b}", r.sender_name),
-                        None => format!("{}, {text}", r.sender_name),
-                    };
+                    // "sender, text", then the badge and the send state.
+                    // The time is not in the row model yet (TODO.md,
+                    // accessibility).
+                    let mut label = format!("{}, {text}", r.sender_name);
+                    if let Some(b) = &badge {
+                        label.push_str(", ");
+                        label.push_str(b);
+                    }
+                    match r.send_state {
+                        SendState::Sending => label.push_str(", sending"),
+                        SendState::Failed => label.push_str(", not sent"),
+                        _ => {}
+                    }
                     Some(
                         div()
                             .id(SharedString::from(format!("row-{p}-{}", r.key.0)))
-                            .role(Role::ListItem)
+                            .role(Role::Article)
                             .aria_label(label)
                             .aria_selected(is_selected)
+                            .aria_position_in_set(at + 1)
+                            .aria_size_of_set(loaded)
+                            .when(
+                                is_selected,
+                                StatefulInteractiveElement::aria_active_descendant,
+                            )
                             .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{}", r.key.0))
                             .flex()
                             .flex_col()
@@ -1785,11 +1860,12 @@ impl Workspace {
         // so the acting account is never in doubt (D38; accounts-and-crypto.md,
         // Never sending from the wrong account).
         let composer = self.composers.get(&p).map(|state| {
+            // The input itself carries the composer's label and ID
+            // (`reconcile_composers`); this group holds it with its header.
             div()
                 .id(SharedString::from(format!("composer-{p}")))
                 .role(Role::Group)
-                .aria_label(format!("Message to {room_name} as {}", model.label))
-                .accessibility_id(format!("kyubi.panel.timeline.{p}.composer"))
+                .aria_label(format!("Composer, sending as {}", model.label))
                 .key_context("Composer")
                 .border_t_1()
                 .border_color(t.border)
@@ -1827,8 +1903,10 @@ impl Workspace {
             .child(
                 div()
                     .id(SharedString::from(format!("rows-{p}")))
-                    .role(Role::List)
-                    .aria_label("Messages")
+                    // A feed: rows are added and removed at either end as
+                    // history loads (WAI-ARIA 1.2, feed).
+                    .role(Role::Feed)
+                    .aria_label(format!("Messages in {room_name}"))
                     .flex()
                     .flex_col()
                     .flex_grow(1.)
@@ -1855,8 +1933,13 @@ impl Workspace {
         let tree = self.render_node(root, win, cx);
         let dock = div()
             .id(SharedString::from(format!("region-{}", region_name(r))))
-            .role(Role::Region)
-            .aria_label(format!("{} dock", region_name(r)))
+            .role(Role::Group)
+            .aria_label(match r {
+                Region::Left => "Left dock",
+                Region::Right => "Right dock",
+                _ => "Bottom dock",
+            })
+            .accessibility_id(format!("kyubi.dock.{}", region_name(r)))
             .flex()
             .flex_shrink_0()
             .bg(self.tokens.dock_bg);
@@ -2201,8 +2284,9 @@ impl Render for Workspace {
                             .child(
                                 div()
                                     .id("region-centre")
-                                    .role(Role::Region)
-                                    .aria_label("centre")
+                                    .role(Role::Main)
+                                    .aria_label("Centre")
+                                    .accessibility_id("kyubi.region.centre")
                                     .flex()
                                     .flex_grow(1.)
                                     .min_h_0()
@@ -2216,7 +2300,8 @@ impl Render for Workspace {
                 div()
                     .id("status-line")
                     .role(Role::Status)
-                    .aria_label("status")
+                    .aria_label(status.clone())
+                    .accessibility_id("kyubi.status")
                     .px_2()
                     .h(px(22.))
                     .flex()

@@ -10,7 +10,7 @@ use gpui::{
     App, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Render, Role,
     SharedString, Styled, Subscription, WeakEntity, Window, div, prelude::*, px,
 };
-use gpui_base::input::{Input, InputEvent, InputState};
+use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
 use crate::actions;
 use crate::features::{self, PaletteOffer};
@@ -59,7 +59,16 @@ impl Palette {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Run an action"));
+        let input = cx.new(|cx| {
+            let mut state = InputState::new(window, cx).placeholder("Run an action");
+            state.set_accessibility(
+                InputAccessibility::new(Some(Role::TextInput))
+                    .with_label(Some("Filter actions".into()))
+                    .with_placeholder(Some("Run an action".into()))
+                    .with_accessibility_id(Some("kyubi.palette.query".into())),
+            );
+            state
+        });
         let docs = cx.action_documentation().clone();
         let mut entries: Vec<Entry> = cx
             .all_action_names()
@@ -161,20 +170,58 @@ impl Focusable for Palette {
 }
 
 impl Render for Palette {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let t = &self.tokens;
-        let rows = self
+        let shown = self.order.len().min(SHOWN);
+        let palette = cx.entity().downgrade();
+        let rows: Vec<_> = self
             .order
             .iter()
             .take(SHOWN)
             .enumerate()
             .filter_map(|(row, i)| {
                 let entry = self.entries.get(*i)?;
+                let selected = row == self.selected;
+                // The binding in force, so a screen reader can say it.
+                let keys = cx
+                    .build_action(entry.name, None)
+                    .ok()
+                    .map(|action| window.keystroke_text_for(action.as_ref(), cx))
+                    .filter(|keys| !keys.is_empty());
                 Some(
                     div()
                         .id(SharedString::from(format!("palette-entry-{row}")))
-                        .role(Role::ListItem)
+                        .role(Role::ListBoxOption)
                         .aria_label(entry.name)
+                        .aria_selected(selected)
+                        .aria_position_in_set(row + 1)
+                        .aria_size_of_set(shown)
+                        .when_some(keys, StatefulInteractiveElement::aria_keyshortcuts)
+                        .when_some(
+                            entry.doc.clone(),
+                            StatefulInteractiveElement::aria_description,
+                        )
+                        .accessibility_id(format!("kyubi.palette.item.{}", entry.name))
+                        // A click runs the entry as enter does: the palette
+                        // closes and the action is dispatched.
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.selected = row;
+                            this.confirm(window, cx);
+                        }))
+                        // So does the accessibility Click (UIA SelectionItem
+                        // Select on an unselected entry, AT-SPI `click`).
+                        // Without a handler of its own GPUI turns it into a
+                        // mouse click at the node's centre, which depends on
+                        // hit-testing the last frame drawn; this does not.
+                        .on_a11y_action(gpui::AccessibleAction::Click, {
+                            let palette = palette.clone();
+                            move |_, window, cx| {
+                                let _gone = palette.update(cx, |this, cx| {
+                                    this.selected = row;
+                                    this.confirm(window, cx);
+                                });
+                            }
+                        })
                         .flex()
                         .flex_row()
                         .justify_between()
@@ -190,11 +237,13 @@ impl Render for Palette {
                                 .map(|d| div().text_color(t.muted).child(d)),
                         ),
                 )
-            });
+            })
+            .collect();
         div()
             .id("palette")
             .role(Role::Dialog)
             .aria_label("Command palette")
+            .accessibility_id("kyubi.palette")
             .key_context("Palette mode=commands")
             .absolute()
             .top(px(48.))
@@ -220,6 +269,14 @@ impl Render for Palette {
             )
             .on_action(cx.listener(|this, _: &actions::palette::Close, w, cx| this.close(w, cx)))
             .child(div().h(px(32.)).child(Input::new(&self.input)))
-            .child(div().flex().flex_col().children(rows))
+            .child(
+                div()
+                    .id("palette-entries")
+                    .role(Role::ListBox)
+                    .aria_label("Actions")
+                    .flex()
+                    .flex_col()
+                    .children(rows),
+            )
     }
 }

@@ -516,6 +516,7 @@ pub fn render(
             .aria_selected(selected)
             .aria_position_in_set(i + 1)
             .aria_size_of_set(count)
+            .when(selected, StatefulInteractiveElement::aria_active_descendant)
             .accessibility_id(format!("kyubi.panel.settings.{p}.setting.{}", row.key))
             .flex()
             .flex_col()
@@ -551,7 +552,7 @@ pub fn render(
             .id(SharedString::from(format!("settings-value-{p}")))
             .role(Role::Group)
             .aria_label(format!("New value of {key} in {scope}"))
-            .accessibility_id(format!("kyubi.panel.settings.{p}.value"))
+            // The input inside carries `kyubi.panel.settings.<p>.value`.
             .border_1()
             .border_color(t.accent)
             .px_1()

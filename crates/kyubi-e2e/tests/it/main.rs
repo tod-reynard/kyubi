@@ -7,6 +7,8 @@
 //! disk and link time. Select one file's tests with a nextest filter on
 //! its module, such as `test(/^gui::/)`.
 
+#[path = "../a11y.rs"]
+mod a11y;
 #[path = "../e2ee.rs"]
 mod e2ee;
 #[path = "../gui.rs"]
