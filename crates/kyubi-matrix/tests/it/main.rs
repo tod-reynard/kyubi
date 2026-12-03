@@ -9,6 +9,8 @@
 
 #[path = "../account.rs"]
 mod account;
+#[path = "../facts.rs"]
+mod facts;
 #[path = "../log_events.rs"]
 mod log_events;
 #[path = "../storage.rs"]

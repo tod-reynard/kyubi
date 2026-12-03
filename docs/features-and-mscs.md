@@ -882,11 +882,20 @@ matrix-sdk itself checks thread subscriptions with
 As built (2026-12-03, `kyubi_matrix::account::facts`), checked in the
 pinned source:
 
-- The actor reads `Client::supported_versions_cached()` only, never a
-  fetching call. ruma keeps `MatrixVersion`'s parts private (ruma-common
-  0.21.0 `api/metadata.rs`, `into_parts`), so each version is read from
-  `as_str()` (`"v1.4"`); `V1_0` has no string and is `(1, 0)`. The SDK's
-  `SupportedVersions::features` keeps only flags advertised as `true`.
+- The actor reads `Client::supported_versions()`: the SDK's cache, or
+  else one `/versions` request. matrix-sdk 0.20 caches only an
+  authenticated response, and `build()` asks before the session is
+  restored, so the cache is empty at the account's first reading; a
+  cache-only read would leave every `Tiered` module `Unsupported` until
+  the next trigger (`refresh_supported_versions_cache` in
+  [client/mod.rs](https://docs.rs/crate/matrix-sdk/0.20.0/source/src/client/mod.rs);
+  tested by `facts::server_facts_read_versions_flags_and_capabilities`
+  in `kyubi-matrix`, 2026-12-03). The request is the one the SDK makes
+  itself on its first authenticated use. ruma keeps `MatrixVersion`'s
+  parts private (ruma-common 0.21.0 `api/metadata.rs`, `into_parts`), so
+  each version is read from `as_str()` (`"v1.4"`); `V1_0` has no string
+  and is `(1, 0)`. The SDK's `SupportedVersions::features` keeps only
+  flags advertised as `true`.
 - `Client::homeserver_capabilities()` exposes typed accessors only, and
   they fetch when the cache is empty
   ([homeserver_capabilities.rs](https://docs.rs/crate/matrix-sdk/0.20.0/source/src/client/homeserver_capabilities.rs)),

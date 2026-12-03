@@ -106,6 +106,10 @@ pub struct ModuleInfo {
 /// | action handlers | main thread | on dispatch, where the module is active |
 /// | account hooks | main thread | account ready, gate change, removal |
 /// | services | tokio, owned by the account actor | while the module is active for that account |
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a feature module",
+    note = "implement FeatureModule and register it with register_module! (docs/features-and-mscs.md, Adding a module)"
+)]
 pub trait FeatureModule: Send + Sync + 'static {
     /// The module's ID.
     fn id(&self) -> ModuleId;

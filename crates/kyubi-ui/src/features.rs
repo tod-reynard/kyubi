@@ -19,7 +19,7 @@
 //! facts from the actor ([`FeatureState::before_event`]). A change of
 //! network policy restarts the account, which starts over.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -133,7 +133,7 @@ struct AccountGate {
     /// The server facts the actor sent last.
     server: Option<ServerFactsData>,
     /// The facts of each watched room.
-    rooms: HashMap<RoomKey, RoomFactsData>,
+    rooms: BTreeMap<RoomKey, RoomFactsData>,
     /// The account-level resolutions: what services follow.
     account: Vec<(ModuleId, Resolution)>,
     /// Each watched room's resolutions: what panels install handlers by.
@@ -239,6 +239,11 @@ impl FeatureState {
             AccountEvent::ServerFacts(facts) => {
                 self.gate(index).server = Some(facts.clone());
                 self.resolve_account(index, acct, handle, state, cx);
+                // The server tier is part of every room's answer too.
+                let rooms: Vec<RoomKey> = self.gate(index).rooms.keys().copied().collect();
+                for room in rooms {
+                    self.resolve_room(index, acct, handle, room, cx);
+                }
             }
             AccountEvent::RoomFacts { room, facts } => {
                 self.gate(index).rooms.insert(*room, facts.clone());

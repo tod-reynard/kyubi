@@ -12,11 +12,14 @@
 //! called. Nothing here decides whether a module is active: the core does,
 //! from these facts (D15).
 //!
-//! Every reading here is local: the cached `/versions` response, the room's
-//! synced state and its power levels from the state store. The one request
-//! is `/capabilities`, made only when a compiled-in module's gate names a
-//! capability, and then to the account's own homeserver through its own
-//! client.
+//! The room facts are read from local state: the room's synced state and
+//! its power levels from the state store. The server facts come from the
+//! SDK's `/versions` cache, which matrix-sdk 0.20 fills only from an
+//! authenticated request: when it is empty, as it is right after session
+//! restore, one `/versions` request fills it, the request the SDK makes
+//! itself on its first authenticated use. `/capabilities` is requested
+//! only when a compiled-in module's gate names a capability. Every request
+//! goes to the account's own homeserver through its own client.
 
 use matrix_sdk::Client;
 use matrix_sdk::ruma::api::client::discovery::get_capabilities;
@@ -168,8 +171,8 @@ pub fn version_parts(text: &str) -> Option<(u64, u64)> {
     Some((major.parse().ok()?, minor.parse().ok()?))
 }
 
-/// The account's server facts, read from its client: the cached
-/// `/versions` response, and, when `capability_keys` is not empty, the
+/// The account's server facts, read from its client: the `/versions`
+/// response, from the SDK's cache or else fetched once, and, when `capability_keys` is not empty, the
 /// server's `/capabilities` for those keys. A reading that fails leaves its
 /// part empty: the gate then sees nothing advertised for it, and a module
 /// that needs it stays inactive.
@@ -179,7 +182,7 @@ pub async fn server_facts(
     capability_keys: &[String],
 ) -> ServerFactsData {
     let mut facts = ServerFactsData::none(policy);
-    if let Ok(Some(supported)) = client.supported_versions_cached().await {
+    if let Ok(supported) = client.supported_versions().await {
         facts.versions = supported
             .versions
             .iter()
