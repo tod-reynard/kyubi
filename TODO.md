@@ -509,10 +509,17 @@ What is left:
       `ListState`, and measure what a rebuild costs
       ([Q47](docs/open-questions.md#settled-by-a-test-or-prototype)).
       The rebuild itself is built (`OpenTimeline` with a new
-      `TimelineClaims`; rows get new keys). Whether to rebuild when the
-      active list changes, as now, or only when the claim set does, is a
-      candidate core decision. Done when the selected event is still
-      selected after a gate change, with a test.
+      `TimelineClaims`; rows get new keys). A rebuild is the common
+      path, not a rare one: a room's timeline opens before its room
+      facts arrive, with no module active, so in a room where any module
+      is active every open builds and paginates twice. The panel's reply
+      target, pending confirmation and shown source survive a rebuild
+      and name keys of the old timeline, so a pending reply then fails
+      with `NoSuchRow`. Whether to rebuild when the active list changes,
+      as now, or only when the claim set does, is a candidate core
+      decision. Done when the selected event is still selected after a
+      gate change, the panel's other row references follow it, and a
+      room with an active module is built once, with tests.
 - [ ] A custom event end to end: a T0 test that sends an unknown
       message-like type through `MatrixMockServer`, sees it admitted by
       the actor's filter and drawn by a test module's renderer, then
@@ -521,14 +528,11 @@ What is left:
       `features::tests`). Done when the T0 test passes.
 - [ ] Room-scope module settings. `kyubi-ui/src/features.rs` resolves
       `features.<id>` and `timeline.unsupported_events` at account scope
-      for every context, because a room-scope lookup (`Place::Room`)
-      needs the room ID, its condition facts and the space graph, and
-      the UI holds rooms only as `RoomKey`s: no room ID crosses to it
-      ([rows.rs](crates/kyubi-matrix/src/account/rows.rs)). Needs a
-      design choice of where a room-scope lookup runs (the actor, which
-      holds the room ID, answering for a `RoomKey`, or a settings handle
-      that resolves the key) before code. Done when a room's own
-      `features.<id>` value changes the room's resolution, with a test.
+      for every context, because a room-scope lookup needs the room ID,
+      which no UI code holds
+      ([Q128](docs/open-questions.md#for-the-user)). Done when a room's
+      own `features.<id>` value changes the room's resolution, with a
+      test.
 - [ ] The rest of the module UI: the settings editor's "Experimental"
       grouping and "takes effect at next start" note
       ([Settings contributions](docs/features-and-mscs.md#settings-contributions));
@@ -540,12 +544,15 @@ What is left:
       module action handlers on panels other than timelines (thread
       panel, thread list, space browser) once those views exist. View
       source as a panel of its own, as designed, and on module and
-      fallback rows: those are not selectable under the core's
-      `selectable` (KS-35), so reaching them needs that decision changed
-      first. A formatted-message sanitizer for the fallback's non-plain
-      `m.text` representations (drawn as text with markup removed now).
-      A module row's text in the panel's snapshot (`RowSnap::text` is
-      `None` for it). Done when each has its view test.
+      fallback rows, which the selection does not reach
+      ([Q129](docs/open-questions.md#for-the-user)). Renderers and the
+      fallback read the event's JSON from `original_json()`, so in an
+      encrypted room what they see is
+      [Q48](docs/open-questions.md#settled-by-a-test-or-prototype). A
+      formatted-message sanitizer for the fallback's non-plain `m.text`
+      representations (drawn as text with markup removed now). A module
+      row's text in the panel's snapshot (`RowSnap::text` is `None` for
+      it). Done when each has its view test.
 - [ ] Move the gate glue left in the shell into `kyubi-core` (D15, D18).
       `kyubi-ui/src/features.rs` and the actor still decide four small
       things over plain data: which modules to start or stop services

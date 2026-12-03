@@ -1251,9 +1251,8 @@ timeline panel below its rows rather than a panel of its own: `g s`
 drawn as text with no role or label, so neither the accessibility tree
 nor a snapshot holds it. It reaches only the rows the selection rests on
 (messages and undecryptable events): module and fallback rows are not
-selectable under the core's `selectable` (KS-35), which a new core
-decision would have to change ([TODO.md](../TODO.md), the rest of the
-module UI).
+selectable under the core's `selectable` (KS-35)
+([Q129](open-questions.md#for-the-user)).
 
 ## Limits of the module path
 

@@ -398,6 +398,24 @@ document in brackets at the end of an entry is the one that raised it.
   never received: older history it never paginated, or a gap in a
   limited sync, when the user scrolls there as the other account. That
   timing is accepted. Own-device key forwarding stays as matrix-sdk
+- **Q128. Where a room-scope settings lookup runs.** `features.<id>` and
+  `timeline.unsupported_events` have max scope `room`, but `kyubi-ui`
+  resolves them at account scope: a room-scope lookup (`Place::Room`)
+  needs the room ID, its condition facts and the space graph, and no
+  room ID crosses to the UI, which holds rooms as `RoomKey`s. Should the
+  account actor, which holds the room ID, answer a room-scope lookup for
+  a `RoomKey`; should the settings store take a resolver from `RoomKey`
+  to the room's inputs; or something else? Until answered, a room's own
+  value of a module flag changes nothing. [features-and-mscs.md,
+  configuration.md]
+- **Q129. View source on rows a module or the fallback draws.** The
+  core's `selectable` (KS-35) takes messages and undecryptable rows
+  only, so the selection, and with it view source (`g s`), never reaches
+  a module row or a generic-fallback row, which the design names as the
+  first tool for telling the user what an unsupported event was. Should
+  those rows be selectable, which is a change to KS-35 the verus-prover
+  would make; should view source be reachable another way; or neither?
+  [features-and-mscs.md, ui-and-keyboard.md]
   ships it.
 
 ## Settled by a test or prototype
