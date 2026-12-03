@@ -6570,3 +6570,433 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     tree and build the shell crates. `cargo verus fmt -p kyubi-core`,
     rumdl on the two Markdown files changed and the checks named above
     were run instead.
+
+### 2026-12-03, Key-pool policy (the coordinator's bookkeeping), verified
+
+- **Component and properties**:
+  [3. Key-pool policy](verification.md#3-key-pool-policy), a third
+  attempt, which adds to the module of the two entries of 2026-12-02,
+  [Key-pool policy](#2026-12-02-key-pool-policy-verified) and
+  [Key-pool policy (the coordinator's decisions)](#2026-12-02-key-pool-policy-the-coordinators-decisions-verified).
+  Attempted and proved: KS-37 to KS-40. Not proved: none. KS-17 to KS-36
+  are unchanged: no `spec fn`, `requires`, `ensures` or proof of theirs
+  was touched. Five doc comments of theirs were. `UtdReason::Other` and
+  `pool_eligible` now say that a row which names no Megolm session is
+  `Other`, and `SeenRows::sight`, `retry_all` and `keeps_result` now
+  name the new functions where they say how a row is asked again and
+  when the results are checked.
+
+  The brief named five things that the coordinator in
+  `kyubi-matrix/src/key_pool.rs` and the account actor still do in shell
+  code (TODO.md, "The key-pool coordinator's row bookkeeping into the
+  core", commit `8f7d637`), and asked for a step function over plain
+  data that covers them. Four became properties and the fifth needed
+  none. The task edited no shell crate, so all five still stand in the
+  shell until the parent has it wired.
+  - KS-37, asking one row (`ask_row` and `prepare`). `RowAsk::begin`
+    ensures that the list holds exactly the candidates under the facts,
+    narrowed to `only`, each once and in KS-19's order. `RowAsk::next`
+    ensures that it names the next account exactly while the row waits
+    and one is left, and why it ends otherwise.
+    `lemma_ks37_an_ask_goes_on_exactly_while_the_row_waits` says what
+    one step means, and
+    `lemma_ks37_an_ask_names_its_list_in_order_until_it_ends` gives the
+    account step `i` of any run names in closed form: entry `i` of the
+    list while the row waited at every step up to it, and nothing after.
+  - KS-38, asking again when the pool turns on (`set_enabled` and
+    `retry_profile`). `pool_switch` and `turned_on_targets`, with
+    `lemma_ks38_the_pool_turns_on_for_the_rows_of_its_profile`, which
+    adds that a requester in the profile has its candidates there and
+    one outside it has none there.
+  - KS-39, the actor's record (`Member::actor_state`, the rejected-token
+    flag, and what `attach`, `token_rejected` and `Seat::leave` do
+    next). `ActorRecord::step` and `ActorRecord::state`, with
+    `lemma_ks39_one_step_of_an_actors_record`,
+    `lemma_ks39_a_rejection_is_forgotten_only_by_a_stop`, by induction
+    over a run of events, and
+    `lemma_ks39_a_rejected_account_is_no_candidate_until_its_actor_stops`,
+    which joins the run to KS-36.
+  - KS-40, a stopped requester (`Seat::leave`). `rows_kept_at_stop`, the
+    `forget_own_rows` order of `ActorRecord::step`, and
+    `lemma_ks40_a_stop_forgets_the_stopped_accounts_rows_alone`, which
+    adds that two answers are one list.
+  - The undecryptable event of another algorithm than Megolm
+    (`Forward::report`). No property. The shell is to report the row and
+    convert it to `UtdReason::Other`, and KS-29's clause
+    `reason is Other ==> !r` of `pool_eligible` already answers. The
+    conversion decides nothing: `Other` is "any other reason", and a row
+    without a Megolm session has none of the three named ones.
+  - KS-28, totality: no clause of its own. None of the twelve new public
+    functions has a `requires`.
+
+  What changed against the brief's statements. The parent may overrule
+  each.
+  - **Two steps and two choices of rows, not one step.** The brief
+    offered "one row/member state with a `step(state, event)`, if that
+    is cleaner". One state would have to hold the members, the settings
+    and the rows, which is the whole coordinator; its actions would be
+    the answers of `retry_targets`, `retry_all` and `keeps_result`, to
+    be proved equal to them again; and the shell would be rewritten
+    around it. The five things split by what they read: an actor's
+    events (`ActorRecord::step`), one ask (`RowAsk`), and two choices of
+    rows. The advisor agreed before any code. What a row holds, and what
+    follows a result that is recorded or dropped, is still carried out
+    by the shell (*Left unverified*).
+  - **KS-37 begins from the facts, not from a list.** The brief had
+    "given a row's candidates in KS-19 order". `begin` takes the
+    `PoolFacts` and asks `candidates` itself, so the list an ask goes
+    through cannot be another one.
+  - **KS-37 reads the row, not the last answer, and has a third end.**
+    The brief had "it ends at the first candidate whose result is
+    shown", "exactly when a result is shown or the list is exhausted".
+    The shell also stopped when the account's own client had decrypted
+    the row meanwhile: `prepare` refused each remaining candidate,
+    because the row no longer waited. All three ends are KS-33's
+    `row_pending`, so `next` takes the row's two facts and asks it.
+    `AskEnd::NotWaiting` tells that end from `Exhausted`.
+  - **An ask that ended is gone.** The first plan had `next(&mut self)`,
+    which would have named an account again if the row waited again
+    after an end, so "the asking ends" would have been the shell's
+    `break`. The advisor pointed it out. `next` takes the ask by value
+    and gives it back only inside `Ask`.
+  - **KS-38 has `pool_switch`.** The brief had the rows only. The
+    coordinator told a change of the setting from a repeated read by
+    comparing two answers of `pool_enabled`.
+  - **KS-39 has three orders.** The brief had the flag and its state.
+    The step also says what the coordinator does after each event, with
+    two safety clauses: no step ends an account's being signed in or
+    unlocked without the check of the results, and none makes an account
+    signed in without asking it for the waiting rows.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, as the verus-prover in a T3
+  Code child task (Claude Code harness) in a git worktree made from
+  `7771d02`. The agent definition names `xhigh`; the session shows a
+  reasoning-effort setting of 80 and no level name. No switch of model.
+  The harness's advisor tool, a reviewer model whose ID the session does
+  not show, was called twice.
+  - After the reading and before any code. It kept the decomposition and
+    changed the plan in seven places. The ask was to end for good
+    (above). Whether the row waits was to be tested before whether the
+    list is exhausted, so that a shown result from the last candidate is
+    `NotWaiting`. `Ask` was to be worded as naming a candidate, since
+    `permit` can still refuse it, and `begin` was to state its list
+    without an existential. The agent was to read component 18
+    (`after_unknown_token`) and the header of `account/actor.rs` before
+    fixing `ActorRecord`, so that the two neither repeat nor contradict
+    each other. The verdict on the non-Megolm event was to rest on
+    KS-29's clause alone, with the SDK's behaviour labelled as
+    inference. KS-40 was to read every row and KS-38 the waiting ones,
+    and a stop was to forget before it checks. And `pool_switch` and
+    `NotWaiting` were to be listed here as additions. All of it was
+    followed.
+  - At the end, before the report. It asked for no change to a statement
+    or a proof. It found this entry's own loose ends: the account of the
+    call itself, and an end time that was a guess. It pointed out that
+    the pool turning on is now a fourth route by which a row is asked
+    again, while the doc comments of `SeenRows::sight` and `retry_all`
+    and three passages of verification.md still told of three routes or
+    of the shell's mechanism. The doc comments were brought in step, the
+    passages got a dated pointer to KS-38, and the gate and the plants
+    were run again on the new bytes. It had the agent look into the
+    stale rejection, which this entry had as "not looked into"
+    (*Spec review*, on the actor), and check that no shell crate imports
+    the module by a glob, which backs the claim that the shell still
+    compiles: none does. And it listed what the report must say about
+    the wiring so that no decision creeps back into the shell: which
+    calls share one lock, the two places where a row is dropped before
+    `pool_eligible`, and which rows each function is given.
+
+- **Size**: this entry adds 177 exec lines and 634 proof lines (139
+  spec, 495 proof), ratio 3.6, to `key_pool.rs`, which now has 740 exec,
+  466 spec and 1,786 proof lines in 4,189 lines with its comments.
+  Before the trim the entry's proof lines were 79 more. Counted by the
+  definition the first entry of 2026-11-29 gives. The script was written
+  again, and before it was used it reproduced the earlier figures of
+  `key_pool.rs` at the commit this task started from, `invite.rs`,
+  `key_verification.rs`, `appearance.rs` and `capture.rs` exactly, in
+  its first version. `fmt.rs` (62 lines added, outside `verus!`) is not
+  counted. Of the 10 new lemmas, 7 are public and 3 have an empty body.
+
+- **Effort**: one agent task on 2026-12-03, from about 00:50 to 02:10
+  UTC. The start is an estimate: the first timestamp, 01:02, is the
+  start of the baseline run, after most of the reading.
+  - The baseline gate run in the fresh worktree, before any edit, from
+    01:02:05 to 01:05:34: 1,952 verified, 0 errors, in 3 minutes 25
+    seconds by cargo's clock, `vstd` built first. That is the figure the
+    last entry ended on. The first edit came after 01:16.
+  - The spec model, the types, the thirteen exec functions and the ten
+    lemmas were written in one go, about 1,150 lines with their
+    comments. The first focused run, at 01:21, gave 137 verified and 2
+    functions failing. The fourth, at 01:24, gave 139 verified, 0
+    errors, where the module had 106.
+  - **A helper lemma was false as first stated.**
+    `lemma_ask_after_a_run` gave the ask after a run in closed form:
+    alive exactly when the row waited at every step and the list had an
+    account for each. For a run of no steps and a model that had named
+    more accounts than its list holds, the ask is unchanged and the
+    closed form said it had ended. No `RowAsk` is such a model, by its
+    type invariant, but the lemma is stated over every model. The second
+    run rearranged the proof and failed the same way; the third, with
+    `--expand-errors`, showed the failing half ("is `Some` implies is
+    `Some`") and so the empty run. The statement now excepts it. The
+    public lemma's statement was right from the start.
+  - **Two clauses did not type as meant.** KS-40's lemma had two clauses
+    over `i: int` that wrote `i as usize`, which truncates for a `Seq`
+    longer than `usize::MAX`. Verus failed both and said so in a note.
+    They repeated the first clause and were dropped.
+  - `cargo verus fmt` reflowed nine places on its first run and broke
+    none. Rustdoc with warnings denied and the erasure build passed on
+    their first runs. Clippy gave one warning,
+    `semicolon_if_nothing_returned`, on a `proof` block that ended an
+    `if` body in exec code; the block was moved after the `if`.
+  - The trim, from 01:32 to 01:47, by a script: in each round it removed
+    one untested hint from every new function that still had one, an
+    outer block before the hints inside it, ran the module, and kept a
+    removal only where the hint's own function still verified. Of 46
+    hints (asserts, `assert forall` blocks, `if` blocks that hold a
+    `choose` and an assert, and lemma calls), 16 were removed by test, 5
+    went inside a block that went whole, and 25 stayed. It took 12
+    rounds. Since a failure can make a later function fail (the last
+    entry), a verdict of "needed" from a run in which another function
+    failed first was not trusted: each of those 16 hints was then
+    removed alone, in a run of its own, and each time its function
+    failed and no other did. The other 9 were judged in a run where
+    their function was the first to fail. Three `if` shells left empty
+    were taken out by hand and verified in the next run. Two removals
+    are worth a note: the whole proof of
+    `lemma_ks38_the_pool_turns_on_for_the_rows_of_its_profile`, 25 lines
+    with two witnesses named, and the call of KS-36's lemma in
+    `lemma_ks39_a_rejected_account_is_no_candidate_until_its_actor_stops`.
+    The solver needs neither inside the module, where the closed spec
+    functions are visible.
+  - Final gate run of `kyubi-core`, as the justfile's `verify` recipe
+    runs it (`--no-cheating`, `-V check-api-safety`,
+    `--check-toolchain`), from 01:51 to 01:53: 1,985 verified, 0 errors,
+    in 1 minute 43 seconds by cargo's clock. The crate went from 1,952
+    to 1,985 verified obligations. The format check, clippy and rustdoc
+    with warnings denied and the erasure build passed on the same bytes,
+    in one script that printed the two files' SHA-256 before and after.
+    The script ran once more, from 02:04 to 02:07, after three doc
+    comments had changed (*Model and effort*): the same count, in 1
+    minute 57 seconds, and the other four checks passed again. No
+    function has a raised rlimit.
+  - Verification of `key_pool`, by `--time-expanded` on a focused run of
+    the final bytes with the API-safety check: 139 verified, 30.4 s in
+    all, of which 1.6 s in the solver, and 4.80 million rlimit units,
+    against 3.39 million for the 106 of the last entry. The costliest
+    function is now
+    `lemma_ks39_a_rejection_is_forgotten_only_by_a_stop`, at 0.54
+    million; of the new exec functions `turned_on_targets` costs most,
+    0.16 million. Under four other solver seeds
+    (`--smt-option smt.random_seed=1` to `4`) all 139 verify, the total
+    is between 4.77 and 4.90 million, and the costliest function, the
+    same one each time, takes between 0.45 and 0.56 million.
+
+- **Human help**: none. No person wrote or corrected a skeleton, an
+  invariant or a lemma. The advisor's part is under *Model and effort*.
+
+- **Unsupported features met**: nothing stopped the work. What a later
+  prover may want to know:
+  - **A closed form over a ghost model has to hold for ill-formed models
+    too**, or carry the well-formedness as a `requires`. The exec type's
+    invariant is no help in a lemma over its view (above).
+  - **`i as usize` for an `int` index of a `Seq` truncates.** A `Seq`
+    has no bound on its length. Quantify over `usize` and write
+    `i as int` where a place in a list is meant.
+  - **A method can take `self` by value on a type with an invariant.**
+    `use_type_invariant(&self)` gives the invariant, and a new value
+    built from the moved field is checked where it is built.
+  - **An enum variant can hold a struct that has a type invariant**
+    (`AskStep::Ask { candidate, rest }`), and an `ensures` can read it
+    with `matches`.
+  - **Clippy reads a `proof` block as a statement.** One that ends an
+    `if` body in exec code trips `semicolon_if_nothing_returned`.
+  - **`--expand-errors` splits an equality of `Option`s** into its "is
+    `None`" and "is `Some`" halves and marks the one that fails, which
+    is how the empty run was found.
+  - **The last entry's stray failure did not show here.** Sixteen
+    verdicts came from runs in which an earlier function failed, and
+    each held when its hint was removed alone.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched and the
+  new code has no `assume`, `admit` or `external_body`. The proofs lean
+  on `vstd`'s specifications of `Vec::new`, `Vec::push`, `Vec::len`,
+  `Vec::as_slice`, slice `len` and indexing, and on its `Seq` axioms.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - compared each new spec function and `ensures` with the brief's five
+    statements, with the TODO item, with D46, with *The local key pool*
+    in accounts-and-crypto.md and its "As built" list, and with
+    component 18's sketch of `after_unknown_token`;
+  - read the shell code that does these things today:
+    `kyubi-matrix/src/key_pool.rs` whole, and in `account/actor.rs` the
+    session task, where the seat is taken, `Forward` and `act_on_row`;
+  - read, for the non-Megolm event, the locked sources in the cargo
+    registry: matrix-sdk-crypto 0.20.0 `src/machine/mod.rs`, lines 2495
+    to 2505 (an unknown scheme returns
+    `EventError::UnsupportedAlgorithm`) and 3442 to 3449 (an
+    `EventError` becomes `MalformedEncryptedEvent`), and matrix-sdk-ui
+    0.20.0 `src/timeline/event_item/content/mod.rs`, lines 496 to 536
+    (`EncryptedMessage` has a session ID only for Megolm);
+  - planted `assert(false)` on the formatted final source: at the end of
+    each of the 10 new lemmas, before each of the 3 new `return`s, and
+    before the tail expression of each of the 13 new exec functions.
+    Verus rejected all 26, at the 26 planted lines, with "assertion
+    failed", and reported nothing else, in one run with
+    `--multiple-errors 80`. It was done twice, before and after the
+    three doc comments changed, with the same result. Each time the file
+    was restored from the bytes read before planting and compared by
+    SHA-256 and byte for byte with a copy. The gate ran on the first
+    bytes after their plants and on the final bytes before theirs, and
+    the module verified again after them;
+  - ran a scratch program outside the repository, not committed, against
+    the erased build, built in the worktree's own target directory. It
+    writes the shell's code again and compares. For the record: 200,000
+    runs of up to 12 events against the shell's two fields as `attach`,
+    `token_rejected` and `Seat::leave` set them, 1,201,347 steps, with
+    the state, the three orders, the two safety clauses and "noted
+    exactly when a rejection came since the last stop" checked at each,
+    156,493 of them in a state where the rejection came before the seat.
+    For the ask: 300,000 asks over random accounts, profiles, orders,
+    actor states, settings and narrowings, with the row's start, what
+    each account gives, and an own decryption in the middle drawn at
+    random; the accounts the core names against the loop of `ask_row`,
+    `prepare` and `settle` written again, and against the design's
+    sentence for the candidates. 36,485 asks had two or more accounts
+    listed and 22,766 were narrowed to one; 101,431 accounts were named,
+    25,564 of them while the row held a hidden result; 70,384 asks ended
+    as `NotWaiting` with a result shown, at the start or by an answer,
+    43,762 as `NotWaiting` without one, and 185,854 as `Exhausted`.
+    `turned_on_targets` against the filter of `retry_profile` for
+    599,653 rows, 43,211 named. `pool_switch` for the 16 pairs of reads.
+    `rows_kept_at_stop` against `retain` for 799,951 rows, 133,081
+    forgotten. And the `Debug` output of the new types, where a `RowAsk`
+    shows two counts. A first run with a sparser generator named only
+    11,650 accounts in 300,000 asks, so the generator was made denser.
+    The program compiled at its first build and every check passed on
+    its first run.
+
+  Readings and gaps, for the parent to record. On asking:
+  - **`Ask` names; the coordinator still needs a permit.** The list is
+    fixed when the ask begins, from facts built then. `permit` on facts
+    built later can refuse an account, and the coordinator then calls
+    `next` again with the row unchanged.
+  - **An account that becomes a candidate during an ask is not named by
+    it.** It is asked through its own `SeatTaken`.
+  - **A row whose result was dropped between two steps waits again**,
+    and the ask goes on to the next account. The shell returned at the
+    first shown result whatever happened to it after.
+  - **What the shell counts as "asked" in its log is its own.**
+    `RowAsk::named` counts the accounts named, which includes one that
+    `permit` then refused; the shell counted the permits issued. An
+    ended ask is gone, so the count has to be read before the last
+    `next`, or kept by the shell.
+  - **A row the pool forgot while it was asked has no facts to pass.**
+    The coordinator stops then. That is the absence of the row, and no
+    function here says it.
+
+  On the setting and the rows:
+  - **`turned_on_targets` reads the waiting rows the coordinator passes
+    to `retry_all`**, which leave out a row whose room the core's parser
+    refuses. `retry_profile` did not leave it out. It makes no
+    difference to what is asked: `prepare` refuses such a room.
+  - **`pool_switch` says to check the results on `TurnedOn` too**, as
+    the shell does, though turning on drops none (KS-20).
+  - **`rows_kept_at_stop` takes the requesters, not the rows.** The
+    coordinator maps the places back to its own list, as it does for
+    `retry_targets`.
+
+  On the actor:
+  - **A rejection noted without a seat stays noted**, and only `Stopped`
+    clears it. The pool hears of a stop through `Seat::leave`, which an
+    actor that ended before it took its seat never calls. The session
+    task is spawned before the seat is taken, so the order "rejected,
+    then ended, then started again" would start the next actor as
+    `TokenRejected`. By reading `account/actor.rs` at `7771d02`:
+    `start_with` has no early return between the spawn of the session
+    task and `attach`, so an actor ends before it takes its seat only
+    when its start is dropped while it awaits `sync.start()`. The other
+    order is the likelier one. `serve` calls `Seat::leave`, then awaits
+    `sync.stop()`, and only then aborts the session task, so a rejection
+    reported in between is noted after the stop and stays for the next
+    actor. Neither order was run. The record states what the shell does;
+    the shell has to stop the session task before it feeds `Stopped`,
+    and to feed `Stopped` for every actor that ends.
+  - **A rejected token checks the results even without a seat**, as the
+    shell does. Without a seat the account was no candidate, so the
+    check drops nothing.
+  - **The record is not component 18's account state.** Both read
+    `SessionChange::UnknownToken`.
+
+  On the non-Megolm event:
+  - **That the timeline's algorithm and the event cache's reason agree
+    is inferred.** By the lines read, the SDK gives an event of an
+    unknown algorithm the reason `MalformedEncryptedEvent`, which
+    `utd_reason` maps to `Other` as well. `Forward::report` reads the
+    timeline item and the asker reads the cache, and no test compares
+    the two. The verdict does not rest on it: the conversion gives
+    `Other` for a row without a session whatever the cache says.
+  - **Such a row is now seen.** Once the forwarding task reports it, the
+    asker's `SeenRows` holds it, where today it is dropped before the
+    asker hears of it.
+
+- **Upgrade breakage**: none; no version changed.
+
+- **Left unverified**: all of it EX-4, with the conversions around it.
+  Calling these functions at all: none of the twelve is called from a
+  shell crate yet. Once wired: keeping an `ActorRecord` an account and
+  feeding it every event; carrying out a step's three orders; building
+  the list of requesters and keeping the rows named; storing each
+  profile's last read; passing `next` what the row holds and stopping at
+  `Ended`; the conversion of an undecryptable row to a `UtdReason`. And
+  what the brief did not list, which the shell still does beside the
+  core's answers: recording a result as shown or hidden from
+  `show_pooled`'s answer, replacing a hidden result by a later one,
+  dropping a result and asking again on `keeps_result`'s `false`,
+  marking a row as decrypted by the account's own client, skipping a row
+  whose room the parser refuses, and the decrypting actor's check that a
+  permit names it. A step over what one row holds would cover the first
+  four and was not written. The `Debug` impls in `fmt.rs`.
+
+- **Notes**:
+  - Public items and their signatures, and how the shell is to call each
+    one, are in the task's report.
+  - Beside the new items the task changed six things in the module: its
+    doc comment, and the doc comments of `UtdReason::Other`,
+    `pool_eligible`, `SeenRows::sight`, `retry_all` and `keeps_result`.
+  - No shell crate imports `kyubi_core::key_pool` by a glob
+    (`rg 'key_pool::\*' crates/` finds none), so no new name can clash
+    with one of a shell crate's own.
+  - `AskEnd`, `PoolSwitch`, `ActorRecord`, `ActorEvent` and `ActorStep`
+    derive `Clone`, `Copy`, `PartialEq` and `Eq`. `RowAsk` and `AskStep`
+    derive nothing. Their `Debug` impls are at the end of `fmt.rs`.
+  - Every public spec function added is `closed`, under rule 16 of Proof
+    maintenance, and `AskModel` is a ghost struct with public fields, as
+    the module's other models are.
+  - `ActorRecord` has private fields and no invariant: each of its four
+    values is a state the shell can be in.
+  - verification.md's section 3, its summary row, the row of D15's
+    table, the order-of-work diagram and one line of its open questions
+    now say KS-17 to KS-40.
+  - The brief asked for no edit to TODO.md, open-questions.md or a shell
+    crate, and verification.md keeps property tests out of `kyubi-core`,
+    so this task added no test. `docs/implementation/verus.md` needs no
+    change. accounts-and-crypto.md, TODO.md and the module doc of
+    `kyubi-matrix/src/key_pool.rs` still describe the five as the
+    shell's, and the last says KS-17 to KS-36.
+  - No shell crate was built: the disk had 7.5 GB free at the start, and
+    a build of the workspace takes about 10 GB. The new code adds items
+    and changes no signature, so the coordinator as committed still
+    compiles against it; that rests on reading, not on a build.
+  - Every cargo run used the worktree's own target directory, which held
+    690 MB at the end, the scratch program's build included. The disk
+    had 6.8 GB free at the end.
+  - `just fmt` and `just check` were not run, since they reach the whole
+    tree and build the shell crates. `cargo verus fmt -p kyubi-core`,
+    rumdl on the two Markdown files changed and the checks named above
+    were run instead.

@@ -1857,3 +1857,65 @@ impl fmt::Debug for crate::key_pool::Availability {
             .finish()
     }
 }
+
+// The key pool's bookkeeping (KS-37 to KS-40). An ask holds accounts, which
+// may be written, but its counts say enough; a record and a step are flags.
+impl fmt::Debug for crate::key_pool::RowAsk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RowAsk")
+            .field("named", &self.named())
+            .field("listed", &self.listed())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::key_pool::AskStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Ask { candidate, rest } => f
+                .debug_struct("Ask")
+                .field("candidate", candidate)
+                .field("rest", rest)
+                .finish(),
+            Self::Ended(end) => f.debug_tuple("Ended").field(end).finish(),
+        }
+    }
+}
+
+debug_variants!(crate::key_pool::AskEnd {
+    NotWaiting,
+    Exhausted,
+});
+debug_variants!(crate::key_pool::PoolSwitch {
+    Unchanged,
+    TurnedOn,
+    TurnedOff,
+});
+
+impl fmt::Debug for crate::key_pool::ActorRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ActorRecord")
+            .field("seated", &self.seated())
+            .field("token_rejected", &self.token_rejected())
+            .finish()
+    }
+}
+
+debug_variants!(crate::key_pool::ActorEvent {
+    SeatTaken,
+    TokenRejected,
+    Stopped,
+});
+
+impl fmt::Debug for crate::key_pool::ActorStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ActorStep")
+            .field("record", &self.record)
+            .field("forget_own_rows", &self.forget_own_rows)
+            .field("recheck_results", &self.recheck_results)
+            .field("ask_waiting", &self.ask_waiting)
+            .finish()
+    }
+}
+
+debug_model!(crate::key_pool::AskModel => "AskModel");

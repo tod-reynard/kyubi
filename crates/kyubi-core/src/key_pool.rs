@@ -6,7 +6,7 @@
 //! which waiting rows are asked again when an account receives keys (D46).
 //!
 //! Component 3 of [verification.md](../../../docs/verification.md),
-//! properties KS-17 to KS-36. No key and no message content passes through
+//! properties KS-17 to KS-40. No key and no message content passes through
 //! this module: it reads account facts, room, session and event identifiers
 //! and verification levels, and answers.
 //!
@@ -42,6 +42,25 @@
 //! - [`row_standing`], [`row_pending`] and [`row_provenance`] how a row
 //!   stands: the account's own decryption before the pool's result, and a
 //!   row waiting exactly while neither shows it (KS-33).
+//!
+//! The coordinator's bookkeeping is two step functions and two choices of
+//! rows (KS-37 to KS-40). It keeps an [`ActorRecord`] for each account and a
+//! [`RowAsk`] for each ask in progress, and asks:
+//!
+//! - [`ActorRecord::step`] what a seat taken, a rejected token and a stop do
+//!   to an account's record, and what follows: the account's own rows are
+//!   forgotten, the results are checked, the waiting rows are asked of it
+//!   (KS-39, KS-40). [`ActorRecord::state`] is the `ActorState` of the
+//!   account's [`PoolMember`];
+//! - [`rows_kept_at_stop`] which rows stay when an account's actor stops:
+//!   every row of another requester (KS-40);
+//! - [`pool_switch`] what a new read of `key_pool.enabled` does to a
+//!   profile's pool, and [`turned_on_targets`] which waiting rows are asked
+//!   again when it turns on: those of the profile's accounts (KS-38);
+//! - [`RowAsk::begin`] which accounts one ask goes through, all candidates
+//!   or the one it is narrowed to, and [`RowAsk::next`] which of them is
+//!   asked next and when the ask ends: when the row no longer waits, or no
+//!   account is left (KS-37).
 //!
 //! `kyubi-ui` asks [`selectable`] which rows of a timeline the selection may
 //! rest on (KS-35).
@@ -455,6 +474,162 @@ pub closed spec fn spec_member(
     }
 }
 
+/// KS-37. One step of the asking of a row, given what the row holds now: the
+/// account named and the ask that is left, while the row waits (KS-33) and the
+/// list has an account that was not named; `None` when the ask ends.
+pub closed spec fn spec_ask_next(
+    m: AskModel,
+    own_undecryptable: bool,
+    result: PoolResult,
+) -> Option<(AcctId, AskModel)> {
+    if spec_row_pending(own_undecryptable, result) && m.asked < m.list.len() {
+        Some((m.list[m.asked as int], AskModel { list: m.list, asked: m.asked + 1 }))
+    } else {
+        None
+    }
+}
+
+/// KS-37. Why an ask that ends does: the row no longer waits, or it waits
+/// and every account of the list was named. Whether the row waits is read
+/// first, so an ask whose last account gave a result that is shown ends
+/// because the row no longer waits.
+pub closed spec fn spec_ask_end(own_undecryptable: bool, result: PoolResult) -> AskEnd {
+    if spec_row_pending(own_undecryptable, result) {
+        AskEnd::Exhausted
+    } else {
+        AskEnd::NotWaiting
+    }
+}
+
+/// KS-37. The ask after a run of steps from `m`, each given what the row held
+/// then; `None` once a step has ended it.
+pub closed spec fn spec_ask_after(m: AskModel, facts: Seq<(bool, PoolResult)>) -> Option<AskModel>
+    decreases facts.len(),
+{
+    if facts.len() == 0 {
+        Some(m)
+    } else {
+        match spec_ask_after(m, facts.drop_last()) {
+            Some(s) => match spec_ask_next(s, facts.last().0, facts.last().1) {
+                Some(step) => Some(step.1),
+                None => None,
+            },
+            None => None,
+        }
+    }
+}
+
+/// KS-37. The account that step `i` of a run from `m` names; `None` when the
+/// step ends the ask or the ask had ended before it.
+pub closed spec fn spec_named_at(m: AskModel, facts: Seq<(bool, PoolResult)>, i: int) -> Option<
+    AcctId,
+> {
+    if 0 <= i < facts.len() {
+        match spec_ask_after(m, facts.take(i)) {
+            Some(s) => match spec_ask_next(s, facts[i].0, facts[i].1) {
+                Some(step) => Some(step.0),
+                None => None,
+            },
+            None => None,
+        }
+    } else {
+        None
+    }
+}
+
+/// Whether the row waited at each of the first `n` steps of a run.
+spec fn waited_through(facts: Seq<(bool, PoolResult)>, n: int) -> bool {
+    forall|j: int| 0 <= j < n ==> spec_row_pending((#[trigger] facts[j]).0, facts[j].1)
+}
+
+/// KS-38. What a new read of `key_pool.enabled` does to a profile's pool:
+/// it turns on when it was off and is on now (KS-34), off when it was on and
+/// is off now, and is unchanged otherwise.
+pub closed spec fn spec_pool_switch(before: EnabledRead, after: EnabledRead) -> PoolSwitch {
+    if spec_pool_enabled(before) == spec_pool_enabled(after) {
+        PoolSwitch::Unchanged
+    } else if spec_pool_enabled(after) {
+        PoolSwitch::TurnedOn
+    } else {
+        PoolSwitch::TurnedOff
+    }
+}
+
+/// KS-38. Whether a list has an entry of `acct` in the profile `profile`.
+pub closed spec fn in_profile(members: Seq<MemberModel>, acct: AcctId, profile: Seq<char>) -> bool {
+    exists|k: int|
+        0 <= k < members.len() && (#[trigger] members[k]).acct == acct && members[k].profile
+            == profile
+}
+
+/// KS-39. The record of an account no actor runs for: no seat is taken and
+/// no rejected token is noted.
+pub closed spec fn spec_no_actor() -> ActorRecord {
+    ActorRecord { seated: false, token_rejected: false }
+}
+
+/// KS-39, KS-40. One step of an account's record: the record afterwards and
+/// what the coordinator does. A seat taken leaves a noted rejection in place
+/// and has the waiting rows asked of the account; a rejected token is noted,
+/// seat or no seat, and has the results checked; a stop empties the seat,
+/// clears the note, and has the account's own rows forgotten and then the
+/// results checked.
+pub closed spec fn spec_actor_step(record: ActorRecord, event: ActorEvent) -> ActorStep {
+    match event {
+        ActorEvent::SeatTaken => ActorStep {
+            record: ActorRecord { seated: true, token_rejected: record.token_rejected },
+            forget_own_rows: false,
+            recheck_results: false,
+            ask_waiting: true,
+        },
+        ActorEvent::TokenRejected => ActorStep {
+            record: ActorRecord { seated: record.seated, token_rejected: true },
+            forget_own_rows: false,
+            recheck_results: true,
+            ask_waiting: false,
+        },
+        ActorEvent::Stopped => ActorStep {
+            record: spec_no_actor(),
+            forget_own_rows: true,
+            recheck_results: true,
+            ask_waiting: false,
+        },
+    }
+}
+
+/// KS-39. The record after a run of events, from an account no actor runs
+/// for.
+pub closed spec fn spec_record_after(events: Seq<ActorEvent>) -> ActorRecord
+    decreases events.len(),
+{
+    if events.len() == 0 {
+        spec_no_actor()
+    } else {
+        spec_actor_step(spec_record_after(events.drop_last()), events.last()).record
+    }
+}
+
+/// KS-39. Whether event `i` of a run came since the run's last stop: neither
+/// it nor any event after it is `Stopped`.
+pub closed spec fn since_last_stop(events: Seq<ActorEvent>, i: int) -> bool {
+    &&& 0 <= i < events.len()
+    &&& forall|j: int| i <= j < events.len() ==> !(#[trigger] events[j] is Stopped)
+}
+
+/// KS-40. Whether an answer names exactly the rows that stay when `stopped`'s
+/// actor stops, given each row's requester: the places of the rows of every
+/// other requester, each once and in the rows' order.
+pub closed spec fn kept_at_stop(
+    stopped: AcctId,
+    requesters: Seq<AcctId>,
+    kept: Seq<usize>,
+) -> bool {
+    &&& forall|i: usize|
+        #![trigger kept.contains(i)]
+        kept.contains(i) <==> i < requesters.len() && requesters[i as int] != stopped
+    &&& forall|a: int, b: int| 0 <= a < b < kept.len() ==> #[trigger] kept[a] < #[trigger] kept[b]
+}
+
 /// One registered account as the policy reads it.
 pub ghost struct MemberModel {
     /// The account.
@@ -521,6 +696,14 @@ pub ghost struct RowModel {
     pub room: Seq<char>,
     /// The session ID of the row's event.
     pub session: Seq<char>,
+}
+
+/// The asking of one row as the policy reads it.
+pub ghost struct AskModel {
+    /// The accounts the ask goes through, in order.
+    pub list: Seq<AcctId>,
+    /// How many of them have been named.
+    pub asked: nat,
 }
 
 /// A local account, named by its `acct-id`: the UUID after `acct-`, as the
@@ -990,7 +1173,10 @@ pub enum UtdReason {
     /// `SenderIdentityNotTrusted`: the account's own trust requirement
     /// refused the sender.
     SenderNotTrusted,
-    /// Any other reason.
+    /// Any other reason. A row that names no Megolm session (an event of
+    /// another algorithm), and a row the account's event cache does not hold
+    /// as undecryptable, have this one: the shell converts every row it
+    /// reports and drops none before [`pool_eligible`] is asked.
     Other,
 }
 
@@ -1074,9 +1260,9 @@ impl SeenRows {
     /// KS-30: the answer is `true` exactly when the row was not seen before
     /// in the run, and the row is seen afterwards. So a row is taken up on
     /// its first sight and on no later one, whatever the first sight led to;
-    /// it is asked again only through [`retry_targets`], [`retry_all`] and a
-    /// dropped result ([`keeps_result`]). KS-28: no precondition and no
-    /// panic.
+    /// it is asked again only through [`retry_targets`], [`retry_all`],
+    /// [`turned_on_targets`] and a dropped result ([`keeps_result`]). KS-28:
+    /// no precondition and no panic.
     pub fn sight(&mut self, event: &str) -> (first: bool)
         ensures
             first == spec_sight(old(self)@, event@).1,
@@ -1200,6 +1386,386 @@ pub struct Availability {
     pub signed_in: bool,
     /// Whether the account is unlocked.
     pub unlocked: bool,
+}
+
+/// The asking of one waiting row: the accounts to ask for it, fixed when the
+/// ask begins, and how many of them have been named. Only [`RowAsk::begin`]
+/// makes one, and [`RowAsk::next`] takes it by value and gives it back only
+/// with the next account, so an ask that has ended is gone (KS-37).
+pub struct RowAsk {
+    /// The accounts the ask goes through, in order: the candidate list, or
+    /// the one account the ask was narrowed to.
+    list: Vec<AcctId>,
+    /// How many of them have been named.
+    asked: usize,
+}
+
+impl View for RowAsk {
+    type V = AskModel;
+
+    closed spec fn view(&self) -> AskModel {
+        AskModel { list: self.list@, asked: self.asked as nat }
+    }
+}
+
+/// What the coordinator does next for a row it asks about (KS-37).
+pub enum AskStep {
+    /// Ask this account to decrypt the row, under a [`KeyPoolPermit`] issued
+    /// from facts built now, and record what it gives (KS-22). Then ask
+    /// [`RowAsk::next`] of `rest` with what the row holds.
+    Ask {
+        /// The account to ask.
+        candidate: AcctId,
+        /// The ask that is left.
+        rest: RowAsk,
+    },
+    /// The ask has ended. No further account is asked for the row until
+    /// another ask begins.
+    Ended(AskEnd),
+}
+
+/// Why an ask ended (KS-37).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AskEnd {
+    /// The row no longer waits (KS-33): the pool shows a result for it, or
+    /// the account's own client decrypted it.
+    NotWaiting,
+    /// The row still waits and every account of the list was named: none
+    /// gave a result that is shown.
+    Exhausted,
+}
+
+/// What a new read of `key_pool.enabled` does to a profile's pool (KS-38).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PoolSwitch {
+    /// The pool is on or off as it was. The coordinator does nothing.
+    Unchanged,
+    /// The pool was off and is on. The coordinator asks [`keeps_result`] for
+    /// every row that has a result, then asks again, of every candidate, for
+    /// each row [`turned_on_targets`] names.
+    TurnedOn,
+    /// The pool was on and is off. The coordinator asks [`keeps_result`] for
+    /// every row that has a result, which drops them all (KS-32).
+    TurnedOff,
+}
+
+/// What the pool has been told of an account's actor: whether one has taken
+/// the account's seat, and whether the server rejected an access token of
+/// the account since its actor last stopped. Only [`ActorRecord::no_actor`]
+/// and [`ActorRecord::step`] make one (KS-39).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ActorRecord {
+    /// Whether an actor has taken the account's seat and has not stopped.
+    seated: bool,
+    /// Whether a rejected token was noted since the actor last stopped.
+    token_rejected: bool,
+}
+
+/// What the pool is told of an account's actor (KS-39).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ActorEvent {
+    /// The actor took the account's seat in the pool: it runs the account's
+    /// client and serves the pool's requests.
+    SeatTaken,
+    /// The server rejected the account's access token
+    /// (`SessionChange::UnknownToken`, soft or hard). It can arrive before
+    /// the actor has taken its seat.
+    TokenRejected,
+    /// The account's actor stopped.
+    Stopped,
+}
+
+/// The answer to one [`ActorEvent`]: the account's record afterwards, and
+/// what the coordinator does, in the order of the fields (KS-39, KS-40).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ActorStep {
+    /// The account's record after the event.
+    pub record: ActorRecord,
+    /// Whether the rows of the account's own timelines are forgotten: the
+    /// coordinator keeps the rows [`rows_kept_at_stop`] names and no other.
+    pub forget_own_rows: bool,
+    /// Whether every row that has a result is checked with [`keeps_result`],
+    /// under facts built from the new record.
+    pub recheck_results: bool,
+    /// Whether the account is asked for the waiting rows [`retry_all`] names
+    /// for it, under facts built from the new record.
+    pub ask_waiting: bool,
+}
+
+impl RowAsk {
+    /// No more accounts are named than the list holds, and the list names no
+    /// account twice.
+    #[verifier::type_invariant]
+    spec fn in_bounds_each_once(self) -> bool {
+        self.asked <= self.list@.len() && self.list@.no_duplicates()
+    }
+
+    /// Begins the asking of one waiting row of the requester of `f`, and
+    /// fixes the accounts it goes through. `only` narrows the ask to one
+    /// account: the one that received keys, started, or lost batches of its
+    /// room-key stream ([`retry_targets`], [`retry_all`]). Without it every
+    /// candidate is asked.
+    ///
+    /// KS-37: the list holds exactly the candidates under `f` (KS-17), and
+    /// with `only` exactly that account if it is one of them and nothing if
+    /// it is not. The accounts are in the order of the candidate list
+    /// (KS-19), each once, and none was named yet. KS-28: no precondition
+    /// and no panic.
+    pub fn begin(f: &PoolFacts, only: Option<AcctId>) -> (ask: RowAsk)
+        ensures
+            ask@.asked == 0,
+            // KS-37. The candidates, narrowed to `only`.
+            forall|c: AcctId|
+                #![trigger ask@.list.contains(c)]
+                ask@.list.contains(c) <==> is_candidate(f@, c) && (only matches Some(o) ==> c == o),
+            only is None ==> candidate_list(f@, ask@.list),
+            only matches Some(o) ==> ask@.list == (if is_candidate(f@, o) {
+                seq![o]
+            } else {
+                Seq::<AcctId>::empty()
+            }),
+            // Each once, in the order of the candidate list.
+            ask@.list.no_duplicates(),
+            forall|x: int, y: int|
+                0 <= x < y < ask@.list.len() ==> listed_before(
+                    f@.members,
+                    #[trigger] ask@.list[x],
+                    #[trigger] ask@.list[y],
+                ),
+            !ask@.list.contains(f@.requester),
+            listed_once(f@.members),
+    {
+        proof {
+            use_type_invariant(f);
+        }
+        match only {
+            None => RowAsk { list: candidates(f), asked: 0 },
+            Some(o) => {
+                let mut list: Vec<AcctId> = Vec::new();
+                if check_candidate(f.members.as_slice(), f.enabled, f.requester, o) {
+                    list.push(o);
+                }
+                proof {
+                    if is_candidate(f@, o) {
+                        assert(list@[0] == o);
+                    }
+                }
+                RowAsk { list, asked: 0 }
+            },
+        }
+    }
+
+    /// Decides what the coordinator does next for the row, given what the
+    /// row holds now: `own_undecryptable` is whether the account's own
+    /// client holds it as undecryptable, and `result` is what the pool holds
+    /// for it, after whatever the account named last gave was recorded.
+    ///
+    /// KS-37: the answer names the next account of the list exactly while
+    /// the row waits ([`row_pending`], KS-33) and an account is left. So a
+    /// result the requester's trust requirement hides never ends an ask that
+    /// has an account left, and a result that is shown always does.
+    /// Otherwise the ask ends: as `NotWaiting` when the row no longer waits,
+    /// whether or not an account is left, and as `Exhausted` when it waits
+    /// and none is. KS-28: no precondition and no panic.
+    pub fn next(self, own_undecryptable: bool, result: PoolResult) -> (step: AskStep)
+        ensures
+            step matches AskStep::Ask { candidate, rest } ==> spec_ask_next(
+                self@,
+                own_undecryptable,
+                result,
+            ) == Some((candidate, rest@)),
+            step matches AskStep::Ended(end) ==> spec_ask_next(
+                self@,
+                own_undecryptable,
+                result,
+            ) is None && end == spec_ask_end(own_undecryptable, result),
+            // KS-37. On exactly while the row waits and an account is left.
+            step is Ask <==> own_undecryptable && !(result is Shown) && self@.asked
+                < self@.list.len(),
+            step matches AskStep::Ask { candidate, rest } ==> candidate
+                == self@.list[self@.asked as int] && rest@.list == self@.list && rest@.asked
+                == self@.asked + 1,
+            // KS-37. Why it ends.
+            step matches AskStep::Ended(end) ==> (end is NotWaiting <==> !own_undecryptable
+                || result is Shown),
+            step matches AskStep::Ended(end) ==> (end is Exhausted <==> own_undecryptable && !(
+            result is Shown) && self@.asked == self@.list.len()),
+            self@.asked <= self@.list.len(),
+            self@.list.no_duplicates(),
+    {
+        proof {
+            use_type_invariant(&self);
+        }
+        if !row_pending(own_undecryptable, result) {
+            return AskStep::Ended(AskEnd::NotWaiting);
+        }
+        if self.asked >= self.list.len() {
+            return AskStep::Ended(AskEnd::Exhausted);
+        }
+        let candidate = self.list.as_slice()[self.asked];
+        let rest = RowAsk { list: self.list, asked: self.asked + 1 };
+        AskStep::Ask { candidate, rest }
+    }
+
+    /// How many accounts the ask has named.
+    pub fn named(&self) -> (count: usize)
+        ensures
+            count == self@.asked,
+            count <= self@.list.len(),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.asked
+    }
+
+    /// How many accounts the ask goes through, each listed once.
+    pub fn listed(&self) -> (count: usize)
+        ensures
+            count == self@.list.len(),
+            self@.list.no_duplicates(),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.list.len()
+    }
+}
+
+impl ActorRecord {
+    /// Whether an actor has taken the account's seat and has not stopped.
+    pub closed spec fn spec_seated(&self) -> bool {
+        self.seated
+    }
+
+    /// Whether a rejected token was noted since the account's actor last
+    /// stopped.
+    pub closed spec fn spec_token_rejected(&self) -> bool {
+        self.token_rejected
+    }
+
+    /// KS-39. What the record makes of the actor for [`PoolMember::new`]:
+    /// `Stopped` without a seat, whatever is noted; with a seat,
+    /// `TokenRejected` when a rejection is noted and `Running` when none is.
+    pub closed spec fn spec_state(&self) -> ActorState {
+        if !self.seated {
+            ActorState::Stopped
+        } else if self.token_rejected {
+            ActorState::TokenRejected
+        } else {
+            ActorState::Running
+        }
+    }
+
+    /// The record of an account no actor runs for: the one a registered
+    /// account starts with.
+    pub fn no_actor() -> (record: ActorRecord)
+        ensures
+            record == spec_no_actor(),
+            !record.spec_seated(),
+            !record.spec_token_rejected(),
+            record.spec_state() is Stopped,
+    {
+        ActorRecord { seated: false, token_rejected: false }
+    }
+
+    /// Whether an actor has taken the account's seat and has not stopped.
+    pub fn seated(self) -> (seated: bool)
+        ensures
+            seated == self.spec_seated(),
+    {
+        self.seated
+    }
+
+    /// Whether a rejected token was noted since the account's actor last
+    /// stopped.
+    pub fn token_rejected(self) -> (rejected: bool)
+        ensures
+            rejected == self.spec_token_rejected(),
+    {
+        self.token_rejected
+    }
+
+    /// Decides what the pool knows of the account's actor, for
+    /// [`PoolMember::new`] (KS-36).
+    ///
+    /// KS-39: the answer is `Stopped` exactly when no actor has the seat,
+    /// `TokenRejected` exactly when one has and a rejection is noted, and
+    /// `Running` exactly when one has and none is. KS-28: no precondition
+    /// and no panic.
+    pub fn state(self) -> (state: ActorState)
+        ensures
+            state == self.spec_state(),
+            state is Stopped <==> !self.spec_seated(),
+            state is TokenRejected <==> self.spec_seated() && self.spec_token_rejected(),
+            state is Running <==> self.spec_seated() && !self.spec_token_rejected(),
+    {
+        if !self.seated {
+            ActorState::Stopped
+        } else if self.token_rejected {
+            ActorState::TokenRejected
+        } else {
+            ActorState::Running
+        }
+    }
+
+    /// Decides what one event does to the account's record, and what the
+    /// coordinator does after it.
+    ///
+    /// KS-39: a rejected token is noted whether or not the seat is taken,
+    /// and only a stop clears the note; a seat taken leaves the note as it
+    /// is; a stop empties the seat. The results are checked
+    /// ([`keeps_result`]) after a rejected token and after a stop, which
+    /// are the only events that end an account's being signed in or
+    /// unlocked, and the waiting rows are asked of the account
+    /// ([`retry_all`]) after its seat is taken, the only event that makes
+    /// it signed in. KS-40: the account's own rows are forgotten exactly
+    /// at a stop. KS-28: no precondition and no panic.
+    pub fn step(self, event: ActorEvent) -> (step: ActorStep)
+        ensures
+            step == spec_actor_step(self, event),
+            // KS-39. The note is set by a rejection and cleared by a stop.
+            step.record.spec_token_rejected() <==> !(event is Stopped) && (
+            self.spec_token_rejected() || event is TokenRejected),
+            step.record.spec_seated() <==> !(event is Stopped) && (self.spec_seated()
+                || event is SeatTaken),
+            // KS-39, KS-40. What the coordinator does.
+            step.forget_own_rows <==> event is Stopped,
+            step.recheck_results <==> event is TokenRejected || event is Stopped,
+            step.ask_waiting <==> event is SeatTaken,
+            // KS-39. No account stops being signed in or unlocked unchecked,
+            // and none becomes signed in unasked.
+            spec_availability(self.spec_state()).signed_in && !spec_availability(
+                step.record.spec_state(),
+            ).signed_in ==> step.recheck_results,
+            spec_availability(self.spec_state()).unlocked && !spec_availability(
+                step.record.spec_state(),
+            ).unlocked ==> step.recheck_results,
+            !spec_availability(self.spec_state()).signed_in && spec_availability(
+                step.record.spec_state(),
+            ).signed_in ==> step.ask_waiting,
+    {
+        match event {
+            ActorEvent::SeatTaken => ActorStep {
+                record: ActorRecord { seated: true, token_rejected: self.token_rejected },
+                forget_own_rows: false,
+                recheck_results: false,
+                ask_waiting: true,
+            },
+            ActorEvent::TokenRejected => ActorStep {
+                record: ActorRecord { seated: self.seated, token_rejected: true },
+                forget_own_rows: false,
+                recheck_results: true,
+                ask_waiting: false,
+            },
+            ActorEvent::Stopped => ActorStep {
+                record: ActorRecord { seated: false, token_rejected: false },
+                forget_own_rows: true,
+                recheck_results: true,
+                ask_waiting: false,
+            },
+        }
+    }
 }
 
 /// Whether two texts are the same. It compares their UTF-8 bytes: under
@@ -1605,8 +2171,9 @@ fn key_listed(keys: &[ReceivedKey], row: &PendingRow) -> (r: bool)
 ///
 /// KS-29: the answer is `true` exactly for a missing session and an unknown
 /// message index. A row the account refused for sender trust, and a row that
-/// failed for any other reason, is never pooled. KS-28: no precondition and
-/// no panic.
+/// failed for any other reason, is never pooled. An event that is not
+/// Megolm-encrypted names no session, so the shell passes `Other` for it and
+/// the answer is `false`. KS-28: no precondition and no panic.
 pub fn pool_eligible(reason: UtdReason) -> (r: bool)
     ensures
         r == spec_pool_eligible(reason),
@@ -1891,10 +2458,11 @@ pub fn retry_targets(
 /// Decides which waiting rows are asked again of `candidate` when every
 /// waiting row is: when `candidate`'s actor starts, and when its room-key
 /// stream lost batches. When `key_pool.enabled` turns on, the coordinator
-/// asks every waiting row of the profile again through [`candidates`]
-/// instead, so that one row's candidates are asked in KS-19's order. `f`
-/// holds every registered account and `key_pool.enabled` as
-/// resolved for `candidate`'s profile. The answer holds places in `pending`.
+/// asks again the rows [`turned_on_targets`] names instead, each of all its
+/// candidates ([`RowAsk::begin`] without a narrowing), so that one row's
+/// candidates are asked in KS-19's order. `f` holds every registered
+/// account and `key_pool.enabled` as resolved for `candidate`'s profile.
+/// The answer holds places in `pending`.
 ///
 /// KS-31: the answer holds exactly the rows whose requester has `candidate`
 /// as a candidate, each once and in the order of `pending`. They are the rows
@@ -1979,7 +2547,8 @@ pub fn retry_all(f: &ProfileFacts, candidate: AcctId, pending: &[PendingRow]) ->
 /// the result or its trust requirement hides it. The coordinator asks for
 /// every such row whenever an account stops, the server rejects an account's
 /// token, or `key_pool.enabled` changes (a start adds candidates and drops
-/// none), with facts built then.
+/// none), with facts built then: [`ActorRecord::step`] and [`pool_switch`]
+/// say when.
 /// On `false` it drops the result at once and asks for the row again, of
 /// every candidate.
 ///
@@ -2133,6 +2702,187 @@ pub fn availability(state: ActorState) -> (available: Availability)
         ActorState::TokenRejected => Availability { signed_in: false, unlocked: true },
         ActorState::Stopped => Availability { signed_in: false, unlocked: false },
     }
+}
+
+/// Whether a list has an entry of `acct` in the profile `profile`.
+fn member_in_profile(members: &[PoolMember], acct: AcctId, profile: &str) -> (r: bool)
+    ensures
+        r == in_profile(members_model(members@), acct, profile@),
+{
+    let mut k: usize = 0;
+    while k < members.len()
+        invariant
+            k <= members@.len(),
+            forall|x: int|
+                0 <= x < k ==> !((#[trigger] members_model(members@)[x]).acct == acct
+                    && members_model(members@)[x].profile == profile@),
+        decreases members@.len() - k,
+    {
+        let entry = &members[k];
+        if entry.acct.same(acct) && same_text(entry.profile.as_str(), profile) {
+            proof {
+                assert(members_model(members@)[k as int].acct == acct);
+            }
+            return true;
+        }
+        k += 1;
+    }
+    false
+}
+
+/// Decides what a new read of `key_pool.enabled` does to a profile's pool:
+/// `before` is what reading the setting gave last, `Unresolved` when nothing
+/// was read yet, and `after` is what it gives now. The coordinator asks for
+/// every read, and does what the answer's variant says.
+///
+/// KS-38: the pool turns on exactly when it was off under `before` and is on
+/// under `after` ([`pool_enabled`], KS-34), turns off in the reverse case,
+/// and is unchanged otherwise, so a second read of the same value does
+/// nothing. KS-28: no precondition and no panic.
+pub fn pool_switch(before: EnabledRead, after: EnabledRead) -> (switch: PoolSwitch)
+    ensures
+        switch == spec_pool_switch(before, after),
+        switch is TurnedOn <==> !spec_pool_enabled(before) && spec_pool_enabled(after),
+        switch is TurnedOff <==> spec_pool_enabled(before) && !spec_pool_enabled(after),
+        switch is Unchanged <==> spec_pool_enabled(before) == spec_pool_enabled(after),
+        switch is TurnedOn <==> before != EnabledRead::Value(true) && after == EnabledRead::Value(
+            true,
+        ),
+        switch is TurnedOff <==> before == EnabledRead::Value(true) && after != EnabledRead::Value(
+            true,
+        ),
+{
+    let was = pool_enabled(before);
+    let is = pool_enabled(after);
+    if was == is {
+        PoolSwitch::Unchanged
+    } else if is {
+        PoolSwitch::TurnedOn
+    } else {
+        PoolSwitch::TurnedOff
+    }
+}
+
+/// Decides which waiting rows are asked again, each of every candidate, when
+/// the pool turns on for `profile` ([`pool_switch`]). `f` holds every
+/// registered account, and `pending` the rows that wait ([`row_pending`]).
+/// The answer holds places in `pending`.
+///
+/// KS-38: the answer holds exactly the rows whose requester is listed in
+/// `profile`, each once and in the order of `pending`. So it never holds a
+/// row of an account of another profile, or of an account that is not
+/// listed. KS-28: no precondition and no panic.
+pub fn turned_on_targets(f: &ProfileFacts, profile: &str, pending: &[PendingRow]) -> (r: Vec<usize>)
+    ensures
+        listed_once(f@.members),
+        // KS-38. Exactly the rows of the profile's accounts.
+        forall|i: usize|
+            #![trigger r@.contains(i)]
+            r@.contains(i) <==> i < pending@.len() && in_profile(
+                f@.members,
+                rows_model(pending@)[i as int].requester,
+                profile@,
+            ),
+        // Each once, in the order of `pending`.
+        forall|a: int, b: int| 0 <= a < b < r@.len() ==> #[trigger] r@[a] < #[trigger] r@[b],
+{
+    proof {
+        use_type_invariant(f);
+    }
+    let members = f.members.as_slice();
+    let ghost ms = members_model(members@);
+    let ghost rm = rows_model(pending@);
+    let mut out: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
+    while i < pending.len()
+        invariant
+            i <= pending@.len(),
+            ms == members_model(members@),
+            rm == rows_model(pending@),
+            forall|a: int|
+                0 <= a < out@.len() ==> (#[trigger] out@[a]) < i && in_profile(
+                    ms,
+                    rm[out@[a] as int].requester,
+                    profile@,
+                ),
+            forall|x: int|
+                0 <= x < i && in_profile(ms, (#[trigger] rm[x]).requester, profile@)
+                    ==> out@.contains(x as usize),
+            forall|a: int, b: int|
+                0 <= a < b < out@.len() ==> #[trigger] out@[a] < #[trigger] out@[b],
+        decreases pending@.len() - i,
+    {
+        if member_in_profile(members, pending[i].requester, profile) {
+            proof {
+                assert forall|x: int|
+                    0 <= x < i && in_profile(
+                        ms,
+                        (#[trigger] rm[x]).requester,
+                        profile@,
+                    ) implies out@.push(i).contains(x as usize) by {
+                    let a = choose|a: int| 0 <= a < out@.len() && out@[a] == x as usize;
+                    assert(out@.push(i)[a] == x as usize);
+                }
+                assert(out@.push(i)[out@.len() as int] == i);
+            }
+            out.push(i);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Decides which rows stay when the actor of `stopped` stops, which is when
+/// [`ActorRecord::step`] says to forget the account's own rows.
+/// `requesters` holds the requester of every row the pool took, waiting or
+/// not, in the rows' order. The answer holds places in `requesters`, and
+/// the coordinator keeps those rows and no other.
+///
+/// KS-40: the answer holds exactly the rows of every other requester, each
+/// once and in the order of `requesters`. So every row of the stopped
+/// account is forgotten, whatever it holds, and no row of another account
+/// is forgotten or moved. KS-28: no precondition and no panic.
+pub fn rows_kept_at_stop(stopped: AcctId, requesters: &[AcctId]) -> (kept: Vec<usize>)
+    ensures
+        kept_at_stop(stopped, requesters@, kept@),
+        // KS-40. Exactly the rows of the other requesters.
+        forall|i: usize|
+            #![trigger kept@.contains(i)]
+            kept@.contains(i) <==> i < requesters@.len() && requesters@[i as int] != stopped,
+        // Each once, in the order of `requesters`.
+        forall|a: int, b: int|
+            0 <= a < b < kept@.len() ==> #[trigger] kept@[a] < #[trigger] kept@[b],
+{
+    let mut kept: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
+    while i < requesters.len()
+        invariant
+            i <= requesters@.len(),
+            forall|a: int|
+                0 <= a < kept@.len() ==> (#[trigger] kept@[a]) < i && requesters@[kept@[a] as int]
+                    != stopped,
+            forall|x: int|
+                0 <= x < i && (#[trigger] requesters@[x]) != stopped ==> kept@.contains(x as usize),
+            forall|a: int, b: int|
+                0 <= a < b < kept@.len() ==> #[trigger] kept@[a] < #[trigger] kept@[b],
+        decreases requesters@.len() - i,
+    {
+        if !requesters[i].same(stopped) {
+            proof {
+                assert forall|x: int|
+                    0 <= x < i && (#[trigger] requesters@[x]) != stopped implies kept@.push(
+                    i,
+                ).contains(x as usize) by {
+                    let a = choose|a: int| 0 <= a < kept@.len() && kept@[a] == x as usize;
+                    assert(kept@.push(i)[a] == x as usize);
+                }
+                assert(kept@.push(i)[kept@.len() as int] == i);
+            }
+            kept.push(i);
+        }
+        i += 1;
+    }
+    kept
 }
 
 /// An account is its number: two accounts are the same exactly when their
@@ -3062,6 +3812,377 @@ pub proof fn lemma_ks36_only_the_account_of_a_running_actor_is_a_candidate(
             0 <= i < f.members.len() && (#[trigger] f.members[i]).acct == f.requester
                 && f.members[i].profile == f.members[j].profile;
         assert(pools_with(f.members, f.requester, i, j));
+    }
+}
+
+/// The ask after a run of steps: it lives exactly when the row waited at
+/// every step and the list had an account for each, and has then named one
+/// account a step. A run of no steps leaves the ask as it was.
+proof fn lemma_ask_after_a_run(m: AskModel, facts: Seq<(bool, PoolResult)>)
+    ensures
+        spec_ask_after(m, facts) == (if waited_through(facts, facts.len() as int) && (facts.len()
+            == 0 || m.asked + facts.len() <= m.list.len()) {
+            Some(AskModel { list: m.list, asked: m.asked + facts.len() })
+        } else {
+            None::<AskModel>
+        }),
+    decreases facts.len(),
+{
+    if facts.len() > 0 {
+        let rest = facts.drop_last();
+        let last = facts.last();
+        let n = facts.len() as int;
+        lemma_ask_after_a_run(m, rest);
+        assert(waited_through(facts, n) <==> waited_through(rest, n - 1) && spec_row_pending(
+            last.0,
+            last.1,
+        )) by {
+            if waited_through(rest, n - 1) && spec_row_pending(last.0, last.1) {
+                assert forall|j: int| 0 <= j < n implies spec_row_pending(
+                    (#[trigger] facts[j]).0,
+                    facts[j].1,
+                ) by {
+                    if j < n - 1 {
+                        assert(spec_row_pending(rest[j].0, rest[j].1));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// KS-37. One step of an ask: it names the next account of the list exactly
+/// while the row waits and an account is left, and the ask that is left has
+/// the same list with one more account named. A hidden result never ends an
+/// ask that has an account left, and a shown result, or the account's own
+/// decryption, always ends it. An ask ends as `NotWaiting` exactly when the
+/// row no longer waits, whether or not an account is left.
+pub proof fn lemma_ks37_an_ask_goes_on_exactly_while_the_row_waits(
+    m: AskModel,
+    own_undecryptable: bool,
+    result: PoolResult,
+)
+    ensures
+        spec_ask_next(m, own_undecryptable, result) is Some <==> own_undecryptable && !(
+        result is Shown) && m.asked < m.list.len(),
+        spec_ask_next(m, own_undecryptable, result) is Some <==> spec_row_pending(
+            own_undecryptable,
+            result,
+        ) && m.asked < m.list.len(),
+        spec_ask_next(m, own_undecryptable, result) matches Some(step) ==> step.0
+            == m.list[m.asked as int] && step.1 == (AskModel { list: m.list, asked: m.asked + 1 }),
+        own_undecryptable && result is Hidden && m.asked < m.list.len() ==> spec_ask_next(
+            m,
+            own_undecryptable,
+            result,
+        ) is Some,
+        result is Shown || !own_undecryptable ==> spec_ask_next(
+            m,
+            own_undecryptable,
+            result,
+        ) is None && spec_ask_end(own_undecryptable, result) is NotWaiting,
+        spec_ask_end(own_undecryptable, result) is NotWaiting <==> !own_undecryptable
+            || result is Shown,
+        spec_ask_end(own_undecryptable, result) is Exhausted <==> own_undecryptable && !(
+        result is Shown),
+{
+}
+
+/// KS-37. A run of steps, each given what the row held then: step `i` names
+/// entry `i` of the accounts the ask had left exactly when the row waited at
+/// every step up to it and the list is that long, and names nothing
+/// otherwise. So the accounts named are a prefix of the list, in its order;
+/// once a step names nothing, no later step names one; and in a list that
+/// holds each account once, no account is named twice.
+pub proof fn lemma_ks37_an_ask_names_its_list_in_order_until_it_ends(
+    m: AskModel,
+    facts: Seq<(bool, PoolResult)>,
+    i: int,
+)
+    requires
+        0 <= i < facts.len(),
+    ensures
+        spec_named_at(m, facts, i) == (if (forall|j: int|
+            0 <= j <= i ==> spec_row_pending((#[trigger] facts[j]).0, facts[j].1)) && m.asked + i
+            < m.list.len() {
+            Some(m.list[m.asked + i])
+        } else {
+            None::<AcctId>
+        }),
+        spec_named_at(m, facts, i) is None ==> forall|k: int|
+            i < k < facts.len() ==> #[trigger] spec_named_at(m, facts, k) is None,
+        m.list.no_duplicates() && spec_named_at(m, facts, i) is Some ==> forall|k: int|
+            i < k < facts.len() ==> #[trigger] spec_named_at(m, facts, k) != spec_named_at(
+                m,
+                facts,
+                i,
+            ),
+{
+    lemma_named_at(m, facts, i);
+    assert forall|k: int| i < k < facts.len() implies (spec_named_at(m, facts, i) is None
+        ==> #[trigger] spec_named_at(m, facts, k) is None) && (m.list.no_duplicates()
+        && spec_named_at(m, facts, i) is Some ==> spec_named_at(m, facts, k) != spec_named_at(
+        m,
+        facts,
+        i,
+    )) by {
+        lemma_named_at(m, facts, k);
+    }
+}
+
+/// The account a step of a run names, in closed form.
+proof fn lemma_named_at(m: AskModel, facts: Seq<(bool, PoolResult)>, i: int)
+    requires
+        0 <= i < facts.len(),
+    ensures
+        spec_named_at(m, facts, i) == (if waited_through(facts, i + 1) && m.asked + i
+            < m.list.len() {
+            Some(m.list[m.asked + i])
+        } else {
+            None::<AcctId>
+        }),
+        waited_through(facts, i + 1) <==> forall|j: int|
+            0 <= j <= i ==> spec_row_pending((#[trigger] facts[j]).0, facts[j].1),
+{
+    let before = facts.take(i);
+    lemma_ask_after_a_run(m, before);
+    if waited_through(before, i) && spec_row_pending(facts[i].0, facts[i].1) {
+        assert forall|j: int| 0 <= j < i + 1 implies spec_row_pending(
+            (#[trigger] facts[j]).0,
+            facts[j].1,
+        ) by {
+            if j < i {
+                assert(spec_row_pending(before[j].0, before[j].1));
+            }
+        }
+    }
+}
+
+/// KS-38. Asking again when the pool turns on. The pool turns on exactly
+/// when the setting was not read as `true` before and is now, and off in the
+/// reverse case. While it is unchanged no account becomes or stops being a
+/// candidate through the setting; once it has turned off there is none, and
+/// before it turned on there was none. A row is named exactly when the list
+/// has an entry of its requester in the profile. In a list that names no
+/// account twice, every candidate of such a requester is in the profile
+/// too, and a requester outside the profile has no candidate in it: the
+/// rows named are the ones the profile's accounts can be asked for.
+pub proof fn lemma_ks38_the_pool_turns_on_for_the_rows_of_its_profile(
+    before: EnabledRead,
+    after: EnabledRead,
+    members: Seq<MemberModel>,
+    requester: AcctId,
+    profile: Seq<char>,
+    c: AcctId,
+)
+    ensures
+        spec_pool_switch(before, after) is TurnedOn <==> before != EnabledRead::Value(true) && after
+            == EnabledRead::Value(true),
+        spec_pool_switch(before, after) is TurnedOff <==> before == EnabledRead::Value(true)
+            && after != EnabledRead::Value(true),
+        spec_pool_switch(before, after) is Unchanged <==> (before == EnabledRead::Value(true)) == (
+        after == EnabledRead::Value(true)),
+        spec_pool_switch(before, after) is Unchanged ==> (is_candidate(
+            PoolModel { requester, members, enabled: spec_pool_enabled(before) },
+            c,
+        ) <==> is_candidate(
+            PoolModel { requester, members, enabled: spec_pool_enabled(after) },
+            c,
+        )),
+        spec_pool_switch(before, after) is TurnedOff ==> !is_candidate(
+            PoolModel { requester, members, enabled: spec_pool_enabled(after) },
+            c,
+        ),
+        spec_pool_switch(before, after) is TurnedOn ==> !is_candidate(
+            PoolModel { requester, members, enabled: spec_pool_enabled(before) },
+            c,
+        ),
+        in_profile(members, requester, profile) <==> exists|k: int|
+            0 <= k < members.len() && (#[trigger] members[k]).acct == requester
+                && members[k].profile == profile,
+        forall|enabled: bool|
+            listed_once(members) && in_profile(members, requester, profile)
+                && #[trigger] is_candidate(PoolModel { requester, members, enabled }, c)
+                ==> in_profile(members, c, profile),
+        forall|enabled: bool|
+            listed_once(members) && !in_profile(members, requester, profile)
+                && #[trigger] is_candidate(PoolModel { requester, members, enabled }, c)
+                ==> !in_profile(members, c, profile),
+{
+}
+
+/// The record after a run that one more event extends.
+proof fn lemma_record_after_one_more(events: Seq<ActorEvent>, event: ActorEvent)
+    ensures
+        spec_record_after(events.push(event)) == spec_actor_step(
+            spec_record_after(events),
+            event,
+        ).record,
+{
+    assert(events.push(event).drop_last() =~= events);
+}
+
+/// KS-39. One step of an account's record. A rejected token is noted
+/// whether or not the seat is taken, and only a stop clears the note; a seat
+/// taken does not. The record reads as `Stopped` without a seat, as
+/// `TokenRejected` with a seat and a note, and as `Running` with a seat and
+/// no note, so with KS-36 the account is signed in exactly then. The results
+/// are checked exactly after a rejected token and after a stop, and no step
+/// ends an account's being signed in or unlocked without that check. The
+/// waiting rows are asked of the account exactly after its seat is taken,
+/// and no step makes an account signed in without that. KS-40: the
+/// account's own rows are forgotten exactly at a stop.
+pub proof fn lemma_ks39_one_step_of_an_actors_record(record: ActorRecord, event: ActorEvent)
+    ensures
+        ({
+            let step = spec_actor_step(record, event);
+            let before = spec_availability(record.spec_state());
+            let after = spec_availability(step.record.spec_state());
+            &&& step.record.spec_token_rejected() <==> !(event is Stopped) && (
+            record.spec_token_rejected() || event is TokenRejected)
+            &&& step.record.spec_seated() <==> !(event is Stopped) && (record.spec_seated()
+                || event is SeatTaken)
+            &&& record.spec_state() is Stopped <==> !record.spec_seated()
+            &&& record.spec_state() is TokenRejected <==> record.spec_seated()
+                && record.spec_token_rejected()
+            &&& record.spec_state() is Running <==> record.spec_seated()
+                && !record.spec_token_rejected()
+            &&& before.signed_in <==> record.spec_seated() && !record.spec_token_rejected()
+            &&& before.unlocked <==> record.spec_seated()
+            &&& step.forget_own_rows <==> event is Stopped
+            &&& step.recheck_results <==> event is TokenRejected || event is Stopped
+            &&& step.ask_waiting <==> event is SeatTaken
+            &&& before.signed_in && !after.signed_in ==> step.recheck_results
+            &&& before.unlocked && !after.unlocked ==> step.recheck_results
+            &&& !before.signed_in && after.signed_in ==> step.ask_waiting
+            &&& event is Stopped ==> step.record == spec_no_actor()
+            &&& !spec_no_actor().spec_seated() && !spec_no_actor().spec_token_rejected()
+        }),
+{
+}
+
+/// KS-39. A run of events, from an account no actor runs for: a rejected
+/// token is noted exactly when one arrived since the last stop, before or
+/// after the seat was taken, and the seat is taken exactly when one was
+/// taken since the last stop. So the record reads as `Running` exactly when
+/// a seat was taken and no token was rejected since the last stop, and a
+/// rejection is forgotten by a stop alone.
+pub proof fn lemma_ks39_a_rejection_is_forgotten_only_by_a_stop(events: Seq<ActorEvent>)
+    ensures
+        spec_record_after(Seq::<ActorEvent>::empty()) == spec_no_actor(),
+        forall|event: ActorEvent| #[trigger]
+            spec_record_after(events.push(event)) == spec_actor_step(
+                spec_record_after(events),
+                event,
+            ).record,
+        forall|i: int| #[trigger]
+            since_last_stop(events, i) <==> 0 <= i < events.len() && forall|j: int|
+                i <= j < events.len() ==> !(#[trigger] events[j] is Stopped),
+        spec_record_after(events).spec_token_rejected() <==> exists|i: int| #[trigger]
+            since_last_stop(events, i) && events[i] is TokenRejected,
+        spec_record_after(events).spec_seated() <==> exists|i: int| #[trigger]
+            since_last_stop(events, i) && events[i] is SeatTaken,
+        spec_record_after(events).spec_state() is Running <==> (exists|i: int| #[trigger]
+            since_last_stop(events, i) && events[i] is SeatTaken) && !(exists|i: int| #[trigger]
+            since_last_stop(events, i) && events[i] is TokenRejected),
+    decreases events.len(),
+{
+    assert forall|event: ActorEvent| #[trigger]
+        spec_record_after(events.push(event)) == spec_actor_step(
+            spec_record_after(events),
+            event,
+        ).record by {
+        lemma_record_after_one_more(events, event);
+    }
+    if events.len() > 0 {
+        let rest = events.drop_last();
+        let last = events.last();
+        let n = events.len() as int;
+        lemma_ks39_a_rejection_is_forgotten_only_by_a_stop(rest);
+        // An event of the shorter run came since its last stop exactly when
+        // it did in the longer one, unless the event added is a stop.
+        assert forall|i: int| 0 <= i < n - 1 implies (#[trigger] since_last_stop(events, i) <==> !(
+        last is Stopped) && since_last_stop(rest, i)) by {
+            if !(last is Stopped) && since_last_stop(rest, i) {
+                assert forall|j: int| i <= j < events.len() implies !(
+                #[trigger] events[j] is Stopped) by {
+                    if j < n - 1 {
+                        assert(!(rest[j] is Stopped));
+                    }
+                }
+            }
+        }
+        assert(since_last_stop(events, n - 1) <==> !(last is Stopped));
+        if exists|i: int| #[trigger] since_last_stop(rest, i) && rest[i] is TokenRejected {
+            let i = choose|i: int| #[trigger] since_last_stop(rest, i) && rest[i] is TokenRejected;
+            assert(!(last is Stopped) ==> since_last_stop(events, i) && events[i] is TokenRejected);
+        }
+        if exists|i: int| #[trigger] since_last_stop(rest, i) && rest[i] is SeatTaken {
+            let i = choose|i: int| #[trigger] since_last_stop(rest, i) && rest[i] is SeatTaken;
+            assert(!(last is Stopped) ==> since_last_stop(events, i) && events[i] is SeatTaken);
+        }
+    }
+}
+
+/// KS-39. With KS-36: in a list that names no account twice, an account
+/// whose entry is made from its record is no candidate while a token of it
+/// was rejected since its actor last stopped, whether the rejection came
+/// before or after the seat was taken; nor is it one while no seat was
+/// taken since then.
+pub proof fn lemma_ks39_a_rejected_account_is_no_candidate_until_its_actor_stops(
+    f: PoolModel,
+    j: int,
+    events: Seq<ActorEvent>,
+)
+    requires
+        listed_once(f.members),
+        0 <= j < f.members.len(),
+        f.members[j] == spec_member(
+            f.members[j].acct,
+            f.members[j].profile,
+            f.members[j].order,
+            spec_record_after(events).spec_state(),
+        ),
+    ensures
+        (exists|i: int| #[trigger] since_last_stop(events, i) && events[i] is TokenRejected)
+            ==> !is_candidate(f, f.members[j].acct),
+        !(exists|i: int| #[trigger] since_last_stop(events, i) && events[i] is SeatTaken)
+            ==> !is_candidate(f, f.members[j].acct),
+{
+    lemma_ks39_a_rejection_is_forgotten_only_by_a_stop(events);
+}
+
+/// KS-40. A stopped requester: an answer names the rows that stay exactly
+/// when it holds the place of every row of another requester and of no row
+/// of the stopped account, each once and in the rows' order. So every row
+/// of the stopped account goes, no row of another account goes or moves,
+/// and the rows that stay are a function of the rows: two answers are one
+/// list.
+pub proof fn lemma_ks40_a_stop_forgets_the_stopped_accounts_rows_alone(
+    stopped: AcctId,
+    requesters: Seq<AcctId>,
+    kept: Seq<usize>,
+    other: Seq<usize>,
+)
+    requires
+        kept_at_stop(stopped, requesters, kept),
+    ensures
+        forall|i: usize|
+            #![trigger kept.contains(i)]
+            kept.contains(i) <==> i < requesters.len() && requesters[i as int] != stopped,
+        forall|a: int, b: int| 0 <= a < b < kept.len() ==> #[trigger] kept[a] < #[trigger] kept[b],
+        forall|k: int|
+            0 <= k < kept.len() ==> (#[trigger] kept[k]) < requesters.len()
+                && requesters[kept[k] as int] != stopped,
+        kept_at_stop(stopped, requesters, other) ==> other == kept,
+{
+    assert forall|k: int| 0 <= k < kept.len() implies (#[trigger] kept[k]) < requesters.len()
+        && requesters[kept[k] as int] != stopped by {
+        assert(kept.contains(kept[k]));
+    }
+    if kept_at_stop(stopped, requesters, other) {
+        let before = |u: usize, v: usize| u < v;
+        lemma_sorted_lists_of_one_set_are_equal(before, other, kept);
     }
 }
 
