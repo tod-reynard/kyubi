@@ -63,7 +63,8 @@ target/debug/kyubi-ctl --instance <yours> launch --fixture default
 
 Roles and room names are the scenario's (`kyubi-a`, `peer-a`,
 `general`); the snapshot names objects `acct:<n>`, `room:<k>`,
-`msg:<k>`, `panel:<view>#<id>`.
+`msg:<k>`, `pin:<k>` (an entry of a timeline's pinned-events list),
+`panel:<view>#<id>`.
 
 ## Where it writes
 

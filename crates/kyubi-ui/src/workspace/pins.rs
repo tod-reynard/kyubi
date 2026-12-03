@@ -233,17 +233,23 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
-                this.status = Some(
-                    match (pin, outcome) {
-                        (true, Ok(Ok(PinChange::Changed))) => "Pinned".to_owned(),
-                        (true, Ok(Ok(PinChange::Unchanged))) => "Already pinned".to_owned(),
-                        (false, Ok(Ok(PinChange::Changed))) => "Unpinned".to_owned(),
-                        (false, Ok(Ok(PinChange::Unchanged))) => "Not pinned".to_owned(),
-                        (_, Ok(Err(e))) => format!("Refused: {e}"),
-                        (_, Err(_)) => "Refused: the account has stopped".to_owned(),
+                // What was done is a notice; only a refusal is a status, which
+                // the automation endpoint reports as a refusal.
+                let done = match (pin, &outcome) {
+                    (true, Ok(Ok(PinChange::Changed))) => Some("Pinned"),
+                    (true, Ok(Ok(PinChange::Unchanged))) => Some("Already pinned"),
+                    (false, Ok(Ok(PinChange::Changed))) => Some("Unpinned"),
+                    (false, Ok(Ok(PinChange::Unchanged))) => Some("Not pinned"),
+                    _ => None,
+                };
+                match (done, outcome) {
+                    (Some(text), _) => {
+                        this.status = None;
+                        this.notice = Some(text.into());
                     }
-                    .into(),
-                );
+                    (None, Ok(Err(e))) => this.status = Some(format!("Refused: {e}").into()),
+                    (None, _) => this.status = Some("Refused: the account has stopped".into()),
+                }
                 this.data_revision += 1;
                 cx.notify();
             });

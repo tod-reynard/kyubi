@@ -713,6 +713,10 @@ What is left:
   - The MSC4238 pinned read marker, once it is accepted.
   - A view test of the list and the pin actions in GPUI's test
     dispatcher, and a T1b test that pins through `kyubi-ctl`.
+  - A pin made just after the account starts, before the room
+    subscription's first response, can read a pinned list the store kept
+    from an earlier session and overwrite a newer one; reading the list
+    from the homeserver before every change would close it.
   - The actor never closes a live timeline, so the room subscriptions it
     holds for open timelines grow over a session: closing a panel should
     close its room's timeline in the actor when no other panel shows it,
