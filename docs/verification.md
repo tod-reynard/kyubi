@@ -59,6 +59,15 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [17. Attachment decisions](#17-attachment-decisions)
   - [18. Account state](#18-account-state)
   - [19. Data root and the automation gate](#19-data-root-and-the-automation-gate)
+  - [20. Storage decisions](#20-storage-decisions)
+  - [21. Log filter source](#21-log-filter-source)
+  - [22. Account markers and selection moves](#22-account-markers-and-selection-moves)
+  - [23. Screen-capture exclusion](#23-screen-capture-exclusion)
+  - [24. Pending invites](#24-pending-invites)
+  - [25. Verification actions](#25-verification-actions)
+  - [26. Poll tally](#26-poll-tally)
+  - [27. Thread rules](#27-thread-rules)
+  - [28. Space hierarchy paging](#28-space-hierarchy-paging)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -87,7 +96,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-8 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)) |
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-11 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
-| 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-7 | A feature module is active only when all four checks pass ([D10](architecture.md#decision-records)) |
+| 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-7 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)) |
 | 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-8 | Receipts and typing notices come only from the focused panel's account; a message is sent only by the account bound to its context ([D11](architecture.md#decision-records)) |
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-8 | A notification is shown only when the resolved settings allow it, and reveals no more than they allow |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
@@ -105,8 +114,11 @@ are listed there. Every attempt, successful or not, is recorded in
 | 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-4 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)) |
 | 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
 | 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-8 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)) |
+| 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-12 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters |
+| 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-12 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in count as subscribed |
+| 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-4 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts ([D11](architecture.md#decision-records)) |
 
-Components 8 to 25 are decisions that
+Components 8 to 28 are decisions that
 [D15](architecture.md#decision-records) moves into the core
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
@@ -256,10 +268,10 @@ the proofs:
    `KeyPoolPermit` for a pooled decryption, `SendPermit` for a message,
    `ReceiptPermit` for a receipt or typing notice, `EgressPermit` for a
    route out of the machine, `AttachmentPermit` for an upload,
-   `Authorized` for a SOCKS connection. It has private fields, no public
-   constructor and no `Clone`, and the shell's effect function takes it
-   by value. Its type invariant records the facts that held when it was
-   issued.
+   `HierarchyPermit` for a page of a space's hierarchy, `Authorized` for
+   a SOCKS connection. It has private fields, no public constructor and
+   no `Clone`, and the shell's effect function takes it by value. Its
+   type invariant records the facts that held when it was issued.
 
 Errors are `Result` values with enumerated reasons that the shell maps
 to UI text. The core never panics on any input; every component lists
@@ -341,7 +353,7 @@ existing one:
 | The directional focus target, its edge step into an adjacent region, and reading order | folded into the layout tree, LT-8 and LT-21 | [ui-and-keyboard.md](ui-and-keyboard.md#directional-focus) |
 | The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes` | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-21 | [configuration.md](configuration.md#properties-verificationmd-proves) |
 | Which rows the key pool takes, which accounts it asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again; the coordinator's choices: which sight of a row takes it up, which rows are asked again when an account starts, a key stream lags or the pool turns on, whether a result stays, how a row stands between the account's own decryption and the pool's, what an unread setting counts as, which rows the selection rests on, and which actor counts as signed in and unlocked; the coordinator's bookkeeping: which candidate one ask names next and when it ends, which rows are asked again when the pool turns on, what a seat taken, a rejected token and a stop do to what the pool knows of an actor, and which rows a stopped requester loses | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-40 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
-| Whether a feature module's gate is open for a context | [8. Gate evaluation](#8-gate-evaluation) | [features-and-mscs.md](features-and-mscs.md#the-gate) |
+| Whether a feature module's gate is open for a context, at which server tier, for which reason, and which identifiers the module then uses | [8. Gate evaluation](#8-gate-evaluation) | [features-and-mscs.md](features-and-mscs.md#the-gate) |
 | Which account may send a receipt or typing notice | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
 | The send-as check and its send permit | [9. Sending-account checks](#9-sending-account-checks) | [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account) |
 | Whether a notification is shown, and with what content | [10. Notification decision](#10-notification-decision) | [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts), [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls) |
@@ -358,6 +370,9 @@ existing one:
 | Whether a window is hidden from screen capture, when the setting was read, when its read failed and when there are no settings | [23. Screen-capture exclusion](#23-screen-capture-exclusion) | [D42](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#screen-capture) |
 | Which invites are pending, what the user's invite, retry and invite-without-history and the outcome of a send do to them, and when an invite goes out without its history share | [24. Pending invites](#24-pending-invites) | [D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70) |
 | Which of the verification panel's actions a flow takes at its step, and which of the request's and the SAS's states says where the flow stands | [25. Verification actions](#25-verification-actions) | [D25](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
+| Which responses to a poll count and for which answers, when a poll closed, who may end it, and whether its results are shown | [26. Poll tally](#26-poll-tally) | [features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), MSC3381 |
+| Which threads are treated as subscribed, what a thread adds to its own and its room's badge, whether a thread reply notifies, which threads the thread list's filter shows, and whether the subscription toggle is offered | [27. Thread rules](#27-thread-rules) | [features-and-mscs.md](features-and-mscs.md#threads), MSC4306 |
+| Which account pages a space's hierarchy, and the `HierarchyPermit` | [28. Space hierarchy paging](#28-space-hierarchy-paging) | [features-and-mscs.md](features-and-mscs.md#spaces), [D11](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -386,11 +401,14 @@ may be written in a shell crate meanwhile:
   EXIF byte strings; the saved-file name and extension rule;
 - from [features-and-mscs.md](features-and-mscs.md): filter terms 2 and
   3, the claim set and the deny-list table; the renderer key and
-  fallback-row choice; duplicate detection at startup; the slash-command
-  split; which account pages a space's hierarchy; module-side
-  aggregation, such as a poll tally; thread badge, notify and
-  treat-as-subscribed rules (the room predicates, "can send" in rooms of
-  version 12 included, are GT-6);
+  fallback-row choice; duplicate detection at startup, with the check of
+  each module's egress declaration; the slash-command split; module-side
+  aggregation other than the poll tally, which landed as component 26 on
+  2026-12-03: which edit of a custom event applies and how a reaction
+  row is grouped (the room predicates, "can send" in rooms of version 12
+  included, are GT-6; which account pages a space's hierarchy is
+  component 28 and the thread badge, notify and treat-as-subscribed
+  rules are component 27, both since 2026-12-03);
 
 Until a decision has property IDs, nothing checks that its code is
 properly verified, so this list is the record of that gap and shrinks
@@ -3508,76 +3526,141 @@ checks pass, in order: *build*, *flag*, *server* and *room*
 [D10](architecture.md#decision-records)). A module declares its gate as
 data; `kyubi-core::gate` evaluates it. The gate's data model, the tier
 order and the reasons are owned by
-[features-and-mscs.md](features-and-mscs.md#the-gate).
+[features-and-mscs.md](features-and-mscs.md#the-gate). Specified and
+verified 2026-12-03 for milestone M6 (ledger entry "Gate evaluation");
+no shell code calls it yet.
 
-**Exec data structure.** *Unchecked sketch*, following the data model
-there:
+*Sketch (as verified):*
 
 ```rust
-pub fn resolve(gate: &CoreGate, flag: bool, server: &ServerFacts,
-               room: Option<&RoomFacts>) -> (r: Resolution)
-    ensures r@ == spec_gate(gate@, flag, server@, room.map(|f| f@));
+pub struct SpecVersion { pub major: u64, pub minor: u64 }
+pub enum TransportNeeds { HttpOnly, MediaOutsideHttp, Webview }
+pub enum ServerRequirement {
+    ClientOnly { stable_since: Option<SpecVersion> },
+    Tiered { version: Option<SpecVersion>, stable_flag: Option<String>,
+             unstable_flag: Option<String> },
+}
+pub enum RoomFeature { ExtensibleEvents, PrivilegedCreators }
+pub enum RoomPredicate { CanSend(String), CanSendState(String), RoomVersionFeature(RoomFeature),
+                         IsSpace, Encrypted, All(Vec<RoomPredicate>), Any(Vec<RoomPredicate>) }
+pub struct CoreGate { pub server: ServerRequirement, pub capability: Option<String>,
+                      pub transport: TransportNeeds, pub room: Option<RoomPredicate> }
+
+pub struct AdvertisedFlag { pub name: String, pub enabled: bool }
+pub struct Capability { pub key: String, pub enabled: bool }
+pub struct ServerFacts { pub versions: Vec<SpecVersion>, pub unstable_features: Vec<AdvertisedFlag>,
+                         pub capabilities: Vec<Capability>, pub policy: NetworkPolicy }
+pub struct SendLevel { pub event_type: String, pub state: bool, pub level: i64 }
+pub struct RoomFacts { pub creators_unlimited: bool, pub is_creator: bool, pub power: i64,
+                       pub levels: Vec<SendLevel>, pub extensible_events: bool,
+                       pub encrypted: bool, pub is_space: bool }
+
+pub enum ServerTier { Spec, StableFlag, Unstable, Unsupported }
+pub enum GateReason { Flag, NetworkPolicy, Server, Capability, Room, Active(ServerTier) }
+pub struct Resolution { pub active: bool, pub tier: ServerTier, pub reason: GateReason }
+pub enum NameSet { Stable, Unstable }
+pub struct IdentifierUse { pub receives: bool, pub sends: Option<NameSet>,
+                           pub migrates_unstable: bool }
+
+pub fn resolve(gate: &CoreGate, flag: bool, server: &ServerFacts, room: Option<&RoomFacts>)
+    -> (r: Resolution)
+    ensures r == spec_resolve(*gate, flag, *server, room);
+pub fn identifier_use(resolution: Resolution) -> (r: IdentifierUse)
+    ensures r == spec_identifier_use(resolution);
 ```
 
-`CoreGate` is the module's declared `Gate` converted to core types: its
-maturity, server requirement (client-only, or a spec version and stable
-and unstable `unstable_features` flags), an optional `/capabilities`
-key, its transport needs and an optional `RoomPredicate`, which is data,
-not a function. `ServerFacts` holds the account's advertised versions as
-(major, minor) pairs, its `unstable_features` flags as strings, its
-capabilities and its network policy. `RoomFacts` holds the room version
-and the rule properties the predicates use, the creator set, the user's
-power level and the levels the module's event types require, the
-encryption state, the join rule and the room type. `flag` is the
-resolved value of `features.<id>` for the context, from component 2. The
-build check happened at compile time: only linked modules are evaluated.
+`CoreGate` is the module's declared `Gate` converted to core types, and
+holds what `resolve` reads: the server requirement, an optional
+`/capabilities` key, the transport needs and an optional
+`RoomPredicate`, which is data, not a function. The module's maturity
+decides only the default of its flag, and its egress needs are put to
+`kyubi-core::egress`, so neither is in `CoreGate`. `ServerFacts` holds
+the account's advertised versions, its `unstable_features` entries and
+its capabilities as the server gives them, and its network policy
+(`kyubi-core::egress`'s `NetworkPolicy`). `RoomFacts` holds what a
+predicate reads: whether the room's version gives creators unlimited
+power and whether it uses extensible events, whether the user is a
+creator, the user's power level, the levels the room requires for the
+event types the module sends, the encryption state and whether the room
+is a space. `flag` is the resolved value of `features.<id>` for the
+context, from component 2. The build check happened at compile time:
+only linked modules are evaluated. `room` is `None` for an account
+context, where the room check is not made.
 
-**Properties to prove.**
+**Properties.**
 
 - GT-1. Conjunction. `r.active` holds exactly when the flag is on, the
   module's transport is allowed by the account's network policy
   (`transport_allowed`, owned by features-and-mscs.md), the server tier
   is not `Unsupported`, the capability, if the module names one, is not
-  advertised as disabled, and, for a room context, the room predicate
-  holds. These are checked in the flowchart's order.
+  advertised as disabled, and, for a room context of a module with a
+  room predicate, the predicate holds. A capability that is not listed
+  is not disabled. Where a key is listed more than once, one entry that
+  says disabled is enough.
 - GT-2. Tier. The tier is `Spec` if the advertised versions contain a
-  version at or after the required one; otherwise `StableFlag` if the
-  stable flag is advertised as `true`; otherwise `Unstable` if the
-  unstable flag is advertised as `true` or the module is client-only;
-  otherwise `Unsupported`. A flag advertised as `false` counts as
-  absent.
+  version at or after the required one: the same major version and no
+  earlier a minor one, or a later major version. Otherwise it is
+  `StableFlag` if the stable flag is advertised as `true`; otherwise
+  `Unstable` if the unstable flag is advertised as `true` or the module
+  is client-only; otherwise `Unsupported`. A flag advertised as `false`
+  counts as absent, and where a name is listed more than once, one entry
+  that says `true` is enough. For a client-only module the required
+  version is the one its types are stable in, if there is one, so such a
+  module is at `Spec` or at `Unstable` and never at the other two. The
+  tier is the server's, whatever the other checks say.
 - GT-3. Network policy. A module whose transport is not `HttpOnly` is
   never active for an account whose network policy is `tor` or
-  `tor-external`.
+  `tor-external`, and `transport_allowed` refuses nothing else.
 - GT-4. Reason. `r.reason` names the first check that failed, in the
-  order of the flowchart in features-and-mscs.md, or the tier when the
-  module is active.
+  order of the flowchart in features-and-mscs.md (flag, network policy,
+  server, capability, room), or the tier when the module is active:
+  `r.active` holds exactly when the reason is `Active(r.tier)`.
 - GT-5. Determinism and totality. The result is a function of its
-  inputs, independent of the order of entries in `unstable_features` and
-  in the capabilities, and `resolve` never panics.
+  inputs, independent of the order of the entries in the versions, in
+  `unstable_features` and in the capabilities, and of an entry being
+  listed twice, and `resolve` never panics.
 - GT-6. Room predicates. `RoomPredicate` evaluates over `RoomFacts`
-  alone: `CanSend(t)` and `CanSendState(t)` hold exactly when the user's
-  power level reaches the level required for `t`, with a creator of a
-  room whose version gives creators unlimited power (version 12,
-  MSC4289) treated as above every level
-  ([features-and-mscs.md](features-and-mscs.md#room-version-12-consequences));
-  `IsSpace`, `Encrypted` and `RoomVersionFeature` read the matching
-  fact; `All` and `Any` are conjunction and disjunction, and an empty
-  `All` holds while an empty `Any` does not.
-- GT-7. Identifiers from the tier. The identifier set the module sends
-  is the stable one for `Spec` and `StableFlag`, the unstable one for
-  `Unstable`, and none when the module is inactive or `Unsupported`. The
-  account-data rule follows the same
-  [table](features-and-mscs.md#how-the-tier-selects-identifiers): read
-  both, write the one the tier sends, never delete the unstable copy.
+  alone. `CanSend(t)` and `CanSendState(t)` hold for a creator of a room
+  whose version gives creators unlimited power (version 12, MSC4289),
+  who is above every level
+  ([features-and-mscs.md](features-and-mscs.md#room-version-12-consequences)).
+  For anyone else they hold exactly when the facts list a level for
+  sending `t` as a message event or as a state event, and the user's
+  power level reaches every level listed for it; a type with no listed
+  level cannot be sent. `IsSpace`, `Encrypted` and `RoomVersionFeature`
+  read the matching fact; `All` and `Any` are conjunction and
+  disjunction, and an empty `All` holds while an empty `Any` does not.
+- GT-7. Identifiers from the tier. `identifier_use` gives the identifier
+  set the module sends: the stable one for `Spec` and `StableFlag`, the
+  unstable one for `Unstable`, and none when the module is inactive or
+  the tier is `Unsupported`. The account-data rule follows the same
+  [table](features-and-mscs.md#how-the-tier-selects-identifiers): both
+  names are read whenever the module receives, the written name is the
+  sent one, unstable data is migrated only where the stable name is
+  written, and no answer asks for the unstable copy to be deleted.
+
+Where this section and features-and-mscs.md said different things, they
+were reconciled on 2026-12-03 as follows. features-and-mscs.md gives
+`ClientOnly` a `stable_since` version, which this section did not
+mention: GT-2 now covers it. It lists the join rule and the room version
+among `RoomFacts`; no predicate reads either, so `RoomFacts` holds the
+two properties of the version that predicates read and no join rule,
+until a predicate needs one. Its `Tiered` names the version field
+`spec`, a Verus keyword; the core's field is `version`. Neither document
+said what an entry listed twice counts as, what "can send" is for a type
+with no listed level, or what the tier is when an earlier check failed;
+GT-1, GT-2 and GT-6 now say.
 
 **Not proved.** That `ServerFacts` and `RoomFacts` match what the server
 and the room state say, and are refreshed when they change; that the
-composed event filter and the renderer registry follow the active set;
-the Cargo feature that decides the build check.
+shell lists a level for every event type a predicate names, with the
+default the room's power levels give a type they do not list, and
+reports a creator as one; that the composed event filter and the
+renderer registry follow the active set; that a module sends and writes
+only under the names `identifier_use` gives; the Cargo feature that
+decides the build check; the default of a module's flag.
 
-**Effort.** 200 to 350 exec lines; 400 to 1,000 proof lines; 1 to 2
-weeks.
+**Effort.** Measured, not estimated: the ledger entry gives it.
 
 ### 9. Sending-account checks
 
@@ -5407,6 +5490,323 @@ SDK produces; the SAS's state counts there. The table has no action for
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 26. Poll tally
+
+**Purpose.** A poll's result is an aggregation the polls module makes
+itself for the events matrix-sdk does not aggregate
+([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path)).
+Which responses count, for which answers, and when the poll closed are
+decisions over plain data, so they are core decisions under D15, in
+`kyubi-core::poll`. Specified and verified 2026-12-03 for milestone M6
+(ledger entry "Poll tally"); no shell code calls it yet.
+
+The rules are MSC3381's, read on 2026-12-03 from
+[the proposal's text](https://github.com/matrix-org/matrix-spec-proposals/blob/main/proposals/3381-polls.md)
+on the `main` branch of matrix-spec-proposals. Where the text leaves a
+choice, the tally follows `compile_poll_results` in ruma-events 0.36.0
+(`src/poll.rs`, read in the cargo registry the same day), which
+matrix-sdk 0.20 uses for the unstable polls it aggregates, so that a
+poll shows one result whichever of the two tallied it:
+
+- "If *any* of the supplied answers is unknown, the sender's vote is
+  spoiled": ruma checks every selection before it truncates the list to
+  `max_selections`, and so does the tally.
+- "Only a user's most recent vote (by `origin_server_ts`) is accepted,
+  even if that event is invalid": of two responses of one user with one
+  timestamp ruma keeps the one it met first, and so does the tally.
+- "only votes sent on or before that timestamp are considered": the cut
+  is by timestamp, never by position in the timeline.
+- "only the first (valid) closure event by `origin_server_ts` is
+  counted", and an end event "from someone other than the poll creator
+  or user with permission to redact other's messages" is ignored.
+
+The tally differs from ruma in one case: ruma never counts a response
+whose timestamp is 0, and the tally does.
+
+*Sketch (as verified):*
+
+```rust
+pub const MAX_ANSWERS: usize = 20;
+pub struct Poll { pub answers: Vec<u64>, pub max_selections: u64, pub creator: u64 }
+pub struct PollEnd { pub sender: u64, pub ts: u64, pub can_redact: bool }
+pub struct PollResponse { pub sender: u64, pub ts: u64, pub selections: Vec<u64> }
+pub enum PollKind { Disclosed, Undisclosed, Unknown }
+pub struct PollTally { pub closed_at: Option<u64>, pub votes: Vec<Vec<u64>>, pub voters: Vec<u64> }
+
+pub fn tally(poll: &Poll, ends: &[PollEnd], responses: &[PollResponse]) -> (t: PollTally);
+pub fn may_end(creator: u64, user: u64, can_redact: bool) -> (may: bool);
+pub fn results_visible(kind: PollKind, closed: bool) -> (visible: bool);
+```
+
+The polls module keeps a poll's related events, converts each end event
+to a `PollEnd` and each response to a `PollResponse`, in the order of
+the timeline, and asks `tally`. Users and answers are the shell's
+interned keys: a selection that names no answer of the poll gets a key
+no answer has. `can_redact` says whether the end's sender may redact
+other users' events in the room. `votes` has one list for each answer
+the poll has, in the poll's order, holding the users whose vote counts
+for it, so an answer's count is the length of its list. `voters` holds
+the users whose vote counts for at least one answer.
+
+**Properties.**
+
+- PL-1. Who may end a poll. A user may end a poll exactly when the user
+  is its creator or may redact other users' events. `may_end` says so
+  for the panel's `End` action, and `tally` ignores every other end
+  event.
+- PL-2. The first valid end closes the poll. The poll is open while no
+  end event is valid, and otherwise closed at the earliest timestamp
+  among the valid ones, whatever their order.
+- PL-3. In time. While the poll is open every response is in time; once
+  it closed, exactly those with a timestamp at or before the closing
+  one. Only a response in time decides a vote.
+- PL-4. The latest response decides. Of one user's responses in time,
+  the one with the latest timestamp decides the user's vote, and of two
+  with the same timestamp the one given first. It decides also when it
+  is spoiled or empty: the user then has no vote, and an earlier
+  response does not count in its place. At most one response of a user
+  decides, and every user with a response in time has one that does.
+- PL-5. An unknown answer spoils the vote. A response one of whose
+  selections, anywhere in its list, names no answer of the poll has an
+  empty ballot. No ballot names an answer the poll does not have.
+- PL-6. At most `max_selections`. The ballot of a response that is not
+  spoiled is its first `max_selections` selections, so no user counts
+  for more answers than that. With `max_selections` at 0 every ballot is
+  empty.
+- PL-7. One vote a user and answer. A user is in an answer's list
+  exactly when the response that decides the user's vote names the
+  answer on its ballot, and no user is in a list twice, also when the
+  response names the answer twice. An answer the poll does not have gets
+  no vote.
+- PL-8. Counts never exceed the voters. A user is a voter exactly when
+  the deciding response's ballot is not empty, no user is a voter twice,
+  every user in an answer's list is a voter, and so no answer's count is
+  above the number of voters, which is at most the number of responses.
+- PL-9. A late response changes nothing. A response sent after the poll
+  closed leaves every answer's list and the voters as they are without
+  it.
+- PL-10. The first 20 answers. A poll has the answers its start event
+  lists, in their order, up to the twentieth; a selection of a later one
+  is a selection of an unknown answer.
+- PL-11. Undisclosed results wait for the end. `results_visible` holds
+  for a closed poll whatever its kind, and for an open one only when it
+  is disclosed. A kind kyubi does not know counts as undisclosed.
+- PL-12. Determinism and totality. The three functions have no
+  precondition, never panic, and their answers depend only on their
+  arguments.
+
+**Not proved.** That the module feeds every end event and response that
+relates to the poll, each once, and none that was redacted (MSC3381: a
+redacted response reverts the vote to the one before it); that it feeds
+them in timeline order, on which the result depends only where two
+responses of one user share a timestamp; that an interned key names the
+user or the answer it stands for, and that an unknown selection gets a
+key no answer has; that `can_redact` is the room's redaction power check
+for the sender, creators of a version 12 room included; that the
+timestamps are the events' `origin_server_ts`, which the sending server
+chooses; that responses the account cannot decrypt are missing from the
+tally, which the MSC asks clients to tell the user; that the view shows
+results only when `results_visible` says so, and offers no vote on a
+closed poll. Two answers the start event lists under one ID have one key
+and so the same list. matrix-sdk tallies the unstable polls it
+aggregates with ruma's function, not this one; PL-4's and PL-5's
+readings are chosen so that the two agree, except on a timestamp of 0.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 27. Thread rules
+
+**Purpose.** Which threads count for the unread badges, when a thread
+reply notifies, and which threads kyubi treats as subscribed where the
+server offers no thread subscriptions are decisions over counts and
+flags ([features-and-mscs.md](features-and-mscs.md#threads)), so they
+are core decisions under D15, in `kyubi-core::thread_rules`. Specified
+and verified 2026-12-03 for milestone M6 (ledger entry "Thread rules");
+no shell code calls it yet.
+
+The subscription rules are MSC4306's, read on 2026-12-03 from
+[the proposal's text](https://github.com/matrix-org/matrix-spec-proposals/blob/rei/msc_thread_subscriptions/proposals/4306-thread-subscriptions.md)
+on its branch `rei/msc_thread_subscriptions`: "The default state is
+unsubscribed"; "Messages in unsubscribed threads should not count as
+activity at all", with the exception that a mention "should generate a
+notification as usual"; and "Messages in subscribed threads should
+always count as a notification". Where the account uses thread
+subscriptions, matrix-sdk 0.20 itself subscribes automatically, after
+the user sends in a thread and when a thread event mentions the user
+(`event_cache/tasks.rs`, read in the cargo registry the same day), and
+the server decides whether an automatic subscription comes too late
+after an unsubscription. So the core takes the server's answer as it is
+and decides nothing about subscribing.
+
+*Sketch (as verified):*
+
+```rust
+pub struct UnreadCounts { pub messages: u64, pub notifications: u64, pub mentions: u64 }
+pub enum Subscription { Unavailable, Unknown, Unsubscribed, Subscribed }
+pub enum ThreadNotify { Subscribed, All, Mentions }
+pub struct ThreadFacts { pub subscription: Subscription, pub participated: bool,
+                         pub counts: UnreadCounts }
+pub enum ThreadMark { None, Quiet, Unread, Mention }
+pub struct ThreadBadge { pub mark: ThreadMark, pub count: u64, pub mentions: u64 }
+pub struct RoomBadge { pub unread: bool, pub count: u64, pub mentions: u64 }
+pub enum ThreadFilter { All, Mine }
+
+pub fn treated_as_subscribed(subscription: Subscription, participated: bool) -> (subscribed: bool);
+pub fn thread_badge(thread: ThreadFacts) -> (badge: ThreadBadge);
+pub fn room_badge(main: UnreadCounts, threads: &[ThreadFacts]) -> (badge: RoomBadge);
+pub fn reply_notifies(mode: ThreadNotify, subscription: Subscription, push_notify: bool,
+                      mention: bool) -> (notifies: bool);
+pub fn listed(filter: ThreadFilter, subscription: Subscription, participated: bool) -> (shown: bool);
+pub fn subscription_offered(subscription: Subscription) -> (offered: bool);
+```
+
+`UnreadCounts` are the three per-thread counts matrix-sdk's event cache
+keeps (MSC3773), and the same three for the room's main timeline: unread
+messages, unread events the push rules notify for, and unread events
+they highlight, which are the mentions. `Subscription` is `Unavailable`
+where the account does not use thread subscriptions, because its server
+does not advertise `org.matrix.msc4306` or `threads.subscriptions` is
+off; otherwise it is the server's answer for the thread, or `Unknown`
+while that is not loaded. `participated` says whether the user started
+the thread or replied in it. `ThreadNotify` is the resolved
+`threads.notify` of the room. `push_notify` and `mention` say whether
+the push rules notify for a reply and whether they highlight it.
+
+**Properties.**
+
+- TH-1. The server's answer decides. Where the account uses thread
+  subscriptions, a thread is treated as subscribed exactly when the
+  server says the account is subscribed, whatever the user did in the
+  thread. A thread whose answer is not known yet is not subscribed.
+- TH-2. The fallback. Where the account does not use them, a thread is
+  treated as subscribed exactly when the user started or replied in it.
+  This is kyubi's own reckoning, "for local badges only": it counts for
+  the badges (TH-3 to TH-7) and the thread list (TH-10), never for
+  notifications (TH-8), and nothing is sent to the server.
+- TH-3. A subscribed thread counts in full. A thread treated as
+  subscribed adds its notifications to its room's count, and never less
+  than its mentions.
+- TH-4. Mentions always count. Any other thread adds its mentions and
+  nothing else, so a mention counts in every thread, and a thread that
+  is not treated as subscribed and holds no mention adds nothing.
+- TH-5. Marks. A thread's mark is `Mention` exactly when it holds an
+  unread mention and none exactly when nothing in it is unread.
+  Otherwise it is `Unread` for a thread treated as subscribed and
+  `Quiet` for one that is not, and a `Quiet` thread adds nothing to any
+  count.
+- TH-6. The room's sums. The room's count is the main timeline's
+  notifications, and never less than its mentions, plus what each thread
+  adds by TH-3 and TH-4. Its mentions are the main timeline's plus every
+  thread's. The count is never below the mentions. A sum too large for a
+  `u64` is held as the largest one, never wrapped.
+- TH-7. Activity. The room is unread exactly when the main timeline has
+  something unread or a thread's mark is `Unread` or `Mention`, and a
+  room with a count is unread. A thread that is not treated as
+  subscribed and holds no mention leaves the room's badge as it is
+  without the thread: its messages are no activity of the room.
+- TH-8. Followed threads. A reply that mentions nobody notifies only in
+  a thread that `threads.notify` follows: every thread under `all`, a
+  thread the server says the account is subscribed to under
+  `subscribed`, none under `mentions`. A thread that is only treated as
+  subscribed by TH-2 is not followed.
+- TH-9. The rule only narrows. A thread reply notifies only when the
+  push rules say so, as NT-1 requires of every notification, and a
+  mention the push rules notify for always does. Where the account uses
+  thread subscriptions the push rules already hold MSC4306's two rules;
+  the rule here then repeats their answer under `subscribed` and narrows
+  it under `mentions`.
+- TH-10. The list filter. The thread list's `Mine` filter shows exactly
+  the threads the server says the account is subscribed to and the
+  threads the user started or replied in; `All` shows every thread.
+- TH-11. The toggle. Subscribing and unsubscribing are offered exactly
+  where the account uses thread subscriptions.
+- TH-12. Determinism and totality. The six functions have no
+  precondition, never panic, and their answers depend only on their
+  arguments.
+
+**Not proved.** The SDK's push-rule evaluation and its unread counts,
+per thread and for the main timeline, and that the main timeline's
+counts leave thread events out; that `participated` and the server's
+answer are reported truthfully and refreshed; that the module asks
+`reply_notifies` for every thread reply before the notification decision
+(component 10) and for no other event; that the SDK's automatic
+subscriptions follow MSC4306, which says a subscription on sending is a
+manual one where the SDK sends an automatic one; the server's ordering
+of an automatic subscription against an unsubscription. Under `all` an
+account that uses thread subscriptions still gets no notification for a
+reply in an unsubscribed thread, because the push rules say none and
+TH-9 never notifies against them.
+
+Two readings here are choices the owner may want otherwise (2026-12-03).
+TH-2 follows features-and-mscs.md word for word: the fallback is
+participation alone, and a mention does not make a thread subscribed,
+though MSC4306 subscribes on a mention where the server offers
+subscriptions. TH-8 reads "for local badges only" as leaving
+notifications out, so on a server without thread subscriptions a reply
+in a thread the user took part in raises the badge and notifies only if
+it mentions the user, unless `threads.notify` is `all`.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 28. Space hierarchy paging
+
+**Purpose.** A space that several local accounts have joined could be
+paged through each of them, and their homeservers could correlate the
+requests. Only the space browser's own account pages the hierarchy
+([features-and-mscs.md](features-and-mscs.md#spaces), "Hierarchy
+pagination and D11"), and which account may page is a core decision
+under D15, in `kyubi-core::space`. The answer authorizes an effect, so
+it is a capability token ([rule 4](#how-the-shell-uses-the-core)).
+Specified and verified 2026-12-03 for milestone M6 (ledger entry "Space
+hierarchy paging"); no shell code calls it yet.
+
+*Sketch (as verified):*
+
+```rust
+pub struct BrowserContext { pub account: AcctRef, pub space: u64 }
+pub struct HierarchyPermit { account: AcctRef, space: u64 }   // token
+
+pub fn hierarchy_permit(panel: Option<BrowserContext>, account: AcctRef, space: u64)
+    -> (permit: Option<HierarchyPermit>)
+    ensures permit is Some <==> spec_may_page(panel, account, space);
+pub fn browse_as(panel: BrowserContext, account: AcctRef) -> (next: BrowserContext);
+```
+
+`panel` is the context of the space browser panel that asks for a page:
+its account, as the layout interns it, and its space, as the shell's
+interned key. It is `None` for a panel that is no space browser or names
+no single account.
+
+**Properties.**
+
+- SH-1. Only the panel's account. A `HierarchyPermit` is issued exactly
+  when the panel's context is the asking account and the asked space,
+  and it names them. Another account that has joined the space gets
+  none.
+- SH-2. One account a panel. Whatever the panel's context, at most one
+  account can get a permit for it, and for one space only; a panel
+  without a space-browser context gets none.
+- SH-3. Browse as. `browse_as` keeps the panel's space and sets its
+  account to the chosen one. From then on the chosen account may page
+  for the panel and no other may.
+- SH-4. Token, totality and determinism. `HierarchyPermit` has private
+  fields, no public constructor other than `hierarchy_permit` and no
+  `Clone`, and is taken by value by the paging call. (Unforgeability is
+  Rust privacy, as for KS-26.) Its two fields are any account and any
+  space, so it has no type invariant to state. Both functions have no
+  precondition, never panic, and their answers depend only on their
+  arguments.
+
+**Not proved.** That the spaces module asks for a permit before every
+page and reaches `SpaceRoomList::paginate` from nowhere else; that it
+pages through the client of the account the permit names; that it learns
+of other accounts' membership from their local room lists, with no
+request; that it re-targets the panel only on the user's "browse as";
+that two panels showing one space through two accounts are not paged at
+the same moment, which is the timing schedule's matter (component 11).
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -5436,7 +5836,7 @@ flowchart LR
     dn["6. Device names<br/>DN-1 to DN-8"]
     lr["7. Log redactor<br/>LR-1 to LR-7"]
     sx["8. kyubi-socks<br/>SX-1 to SX-11"]
-    small["9. Smaller decisions<br/>GT, SA, NT, TM, AP,<br/>RL, KT, HS, AT, AS"]
+    small["9. Smaller decisions<br/>GT, SA, NT, TM, AP,<br/>RL, KT, HS, AT, AS,<br/>PL, TH, SH"]
     isl["10. Verified islands<br/>once their shell code exists"]
     p0 --> lt
     lt --> eg
@@ -5488,15 +5888,15 @@ flowchart LR
 7. **Log redactor**, after the parsers.
 8. **kyubi-socks**, before Tor routing ships. It is independent of the
    others and can run in parallel from step 0.
-9. **The smaller decisions** (components 8 to 12 and 14 to 18), each
-   before the shell code that would otherwise make the decision. Under
-   D15 that shell code is not written first: the feature-module
-   registry, the actor's send path, the notification poster, the startup
-   sequence, the room-list view, the which-key overlay, hint mode, the
-   timeline renderer, the attachment upload path and the actor's
-   session-change handler call the core from their first commit. None of
-   them leaves the core ([Q67](open-questions.md#for-the-user),
-   answered).
+9. **The smaller decisions** (components 8 to 12, 14 to 18 and 26 to
+   28), each before the shell code that would otherwise make the
+   decision. Under D15 that shell code is not written first: the
+   feature-module registry, the actor's send path, the notification
+   poster, the startup sequence, the room-list view, the which-key
+   overlay, hint mode, the timeline renderer, the attachment upload path
+   and the actor's session-change handler call the core from their first
+   commit. None of them leaves the core
+   ([Q67](open-questions.md#for-the-user), answered).
 10. **Verified islands**, each once the shell code it would replace
     exists as a sans-IO step function, starting with the candidates in
     [Verified islands](#verified-islands). A failed attempt leaves
@@ -5547,6 +5947,9 @@ island lands.
 | Account state | `kyubi-matrix` | An actor test that `UnknownToken`, soft and hard, from every state stops sync and sending and publishes the core's answer |
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |
 | Verification actions | `kyubi-matrix`, `kyubi-ui` (the panel) | Every pair of a request state and a SAS state against the table; an actor test that a command its step does not take reaches no SDK call, `Cancel` after a finished SAS included; the SDK's own flow driven to each state, checking that every action the table allows there is one the SDK call acts on |
+| Poll tally | `kyubi-feature-polls` | Random end events and responses against ruma's `compile_poll_results`, the function matrix-sdk tallies unstable polls with, leaving out timestamps of 0; the cases MSC3381 names: a changed vote, a vote withdrawn with an empty selection, a spoiled vote, a vote after the end, an end by a user who may not end the poll, a second end |
+| Thread rules | `kyubi-feature-threads` | Tables of subscription state, participation, counts and `threads.notify` written from features-and-mscs.md's prose; random thread sets against a naive sum; a module test that no thread reply notifies when the push rules say none |
+| Space hierarchy paging | `kyubi-feature-spaces` | A module test that no page of a hierarchy is requested without a permit, and that a space two accounts have joined is paged through the panel's account alone, before and after "browse as" |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

@@ -14,7 +14,9 @@
 //! verification step allows ([`key_verification`]), the log
 //! redactor ([`redact`]), the `auto` account marker colour ([`markers`]), the
 //! navigator's selection moves ([`navigator`]), the screen-capture exclusion
-//! ([`capture`]) and timed delays ([`timing`]). The `fmt` module holds the
+//! ([`capture`]), timed delays ([`timing`]), the feature gate ([`gate`]), the
+//! poll tally ([`poll`]), the thread rules ([`thread_rules`]) and which
+//! account pages a space's hierarchy ([`space`]). The `fmt` module holds the
 //! `Debug` and `Display` impls of the core's types, outside `verus!` (D30).
 #![forbid(unsafe_code)]
 #![warn(missing_docs, clippy::missing_errors_doc)]
@@ -40,6 +42,8 @@ pub mod dirs;
 
 pub mod egress;
 
+pub mod gate;
+
 pub mod ids;
 
 pub mod invite;
@@ -58,9 +62,15 @@ pub mod navigator;
 
 pub mod network;
 
+pub mod poll;
+
 pub mod redact;
 
+pub mod space;
+
 pub mod storage;
+
+pub mod thread_rules;
 
 pub mod timing;
 

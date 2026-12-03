@@ -62,10 +62,10 @@ and time is never read.
 `key_pool`, `ids`, `device_name`, `redact`, `gate`, `send`, `notify`,
 `timing`, `appearance`, `egress`, `network`, `room_list`, `keys`,
 `rich_text`, `attachment`, `account_state`, `invite`,
-`key_verification`, plus `trusted`. The names for components 8 to 18 are
-**proposed**. A new decision gets its own module, or a fold into an
-existing one as verification.md proposes, never a helper in the shell
-crate that needed it.
+`key_verification`, `poll`, `thread_rules`, `space`, plus `trusted`. The
+names for components 8 to 18 are **proposed**. A new decision gets its
+own module, or a fold into an existing one as verification.md proposes,
+never a helper in the shell crate that needed it.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -185,7 +185,8 @@ From
   `NP-` and `RS-` (network decisions), `RL-` (room list), `KT-`
   (keyboard tools), `HS-` (sanitizer), `AT-` (attachments), `AS-`
   (account state), `IV-` (pending invites), `KV-` (verification
-  actions). The ranges are in the
+  actions), `PL-` (poll tally), `TH-` (thread rules), `SH-` (space
+  hierarchy paging). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
@@ -238,12 +239,13 @@ The rules in
 
 **Capability tokens** are `KeyPoolPermit` (a pooled decryption),
 `SendPermit` (message), `ReceiptPermit` (receipt or typing notice),
-`EgressPermit` (a route off the machine), `AttachmentPermit` (an upload)
-and `Authorized` (a SOCKS connection). Each has private fields, no
-public constructor other than its verified decision function and no
-`Clone`, and the shell's effect function takes it by value. The core
-cannot make the shell ask for a token, so a shell integration test
-checks each effect path
+`EgressPermit` (a route off the machine), `AttachmentPermit` (an
+upload), `HierarchyPermit` (a page of a space's hierarchy) and
+`Authorized` (a SOCKS connection). Each has private fields, no public
+constructor other than its verified decision function and no `Clone`,
+and the shell's effect function takes it by value. The core cannot make
+the shell ask for a token, so a shell integration test checks each
+effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 

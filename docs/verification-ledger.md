@@ -7000,3 +7000,291 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     tree and build the shell crates. `cargo verus fmt -p kyubi-core`,
     rumdl on the two Markdown files changed and the checks named above
     were run instead.
+
+### 2026-12-03, Space hierarchy paging, verified
+
+- **Component and properties**:
+  [28. Space hierarchy paging](verification.md#28-space-hierarchy-paging),
+  a new component, `kyubi-core::space`. Attempted and proved: SH-1 to
+  SH-4. Not proved: none. The task was to specify the core decisions of
+  milestone M6's feature modules first and prove them second, so the
+  specification was committed alone, frozen, as "M6 F1 specs"
+  (`87429b2`), and this entry records the proof against it. The proof
+  changed no `spec fn`, `requires` or `ensures` of that commit.
+  - SH-1 and SH-2 are the `ensures` of `hierarchy_permit`, with
+    `lemma_sh1_only_the_panels_account` and
+    `lemma_sh2_at_most_one_account`; SH-3 is `browse_as` with
+    `lemma_sh3_browse_as_retargets`; SH-4 is Rust privacy and the
+    absence of a `requires`.
+  - `HierarchyPermit` has no type invariant: its two fields are any
+    account and any space, and the fact that makes it a permit, that the
+    panel's context named them when it was issued, is not a property of
+    the two fields.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, in Claude Code under T3
+  Code, as the `verus-prover` subagent's role (effort as the harness set
+  it for the task; the role file asks for `xhigh`). No switch of model.
+- **Size**: 40 exec lines and 63 proof lines (13 spec, 50 proof), ratio
+  1.6, in `space.rs`. Counted by a script written again for this task
+  after the definition in the first entry of 2026-11-29. It was not made
+  to reproduce the earlier figures exactly: it gives 238, 157 and 595
+  for `invite.rs` where the ledger has 236, 162 and 595, and 119, 79 and
+  172 for `key_verification.rs` where the ledger has 122, 79 and 172.
+  `fmt.rs` is not counted.
+- **Effort**: part of one agent task on 2026-12-03, from about 03:50
+  UTC. Reading and the four specifications took until the first run, at
+  04:21. The module verified on that first run, with empty lemma bodies,
+  after one syntax fix: Verus refuses `matches` with `&&` on the right
+  of `<==>` without parentheses. The gate run of the whole crate took 70
+  seconds by the clock at the end.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. The agent wrote the specification
+  from features-and-mscs.md, "Hierarchy pagination and D11", and checked
+  each lemma's statement by hand before the freeze. The parent agent and
+  the owner have not reviewed it.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. The spaces module, which is
+  to ask for the permit, does not exist yet.
+- **Notes**: the decision is small enough that its proof is the solver's
+  alone. What it buys is the shape: the paging call takes a token only
+  this function issues, as receipts are to (SA-1).
+
+### 2026-12-03, Thread rules, verified
+
+- **Component and properties**:
+  [27. Thread rules](verification.md#27-thread-rules), a new component,
+  `kyubi-core::thread_rules`. Attempted and proved: TH-1 to TH-12. Not
+  proved: none. Specified in "M6 F1 specs" (`87429b2`) and proved
+  against it without a change to a `spec fn`, `requires` or `ensures`.
+  - At the specification commit three functions failed: `room_badge`,
+    `lemma_th6_room_sums` and `lemma_th7_quiet_thread_changes_nothing`.
+    The other 24 of its 27 functions and lemmas verified, the lemmas
+    with empty bodies.
+  - The proof added three private lemmas, each an induction over the
+    number of threads summed: `lemma_mentions_within_counts` (the
+    mentions never sum to more than the counts),
+    `lemma_count_needs_active` (a count above zero comes from a thread
+    whose mark is `Unread` or `Mention`, which gives "a room with a
+    count is unread") and `lemma_sums_of_prefix` (the sums over the
+    first `n` threads read those threads alone, for TH-7's "a quiet
+    thread changes nothing").
+  - The sums are specified as `nat` and held in `u64` by
+    `spec_saturate`, so the loop's invariant is an equation between the
+    held number and the saturated sum, and the solver finds
+    `saturate(saturate(x) + c) == saturate(x + c)` unaided.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, in Claude Code under T3
+  Code, as the `verus-prover` subagent's role (effort as the harness set
+  it). No switch of model.
+- **Size**: 135 exec lines and 355 proof lines (96 spec, 259 proof),
+  ratio 2.6, in `thread_rules.rs`. Counted as the entry above says.
+- **Effort**: part of the same agent task. The three open proofs were
+  written in one edit and went through on the first focused run, at
+  about 04:32 UTC: 30 verified, 0 errors. No hint was trimmed
+  afterwards.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. Two readings of
+  features-and-mscs.md are isolated in one spec function each and
+  flagged for the owner in section 27: the fallback is participation
+  alone (`spec_treated_subscribed`, TH-2), and it does not count for
+  notifications (`spec_follows`, TH-8). The task's brief gave the
+  fallback as "participated or mentioned"; the design document says
+  "started or replied in", and the specification follows the document.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. The SDK's push-rule
+  evaluation and unread counts are inputs (section 27, **Not proved**).
+  The threads module does not exist yet.
+- **Notes**: the first version of `add_saturating` took the unsaturated
+  sum as a `Ghost` argument. It was dropped before the freeze for a
+  plain postcondition, which the solver needed no help with.
+
+### 2026-12-03, Gate evaluation, verified
+
+- **Component and properties**:
+  [8. Gate evaluation](verification.md#8-gate-evaluation), first
+  attempt, `kyubi-core::gate`. Attempted and proved: GT-1 to GT-7. Not
+  proved: none. Specified in "M6 F1 specs" (`87429b2`) and proved
+  against it without a change to a `spec fn`, `requires` or `ensures`.
+  - GT-1 to GT-4 are `resolve`'s `ensures` and `lemma_gt1_conjunction`,
+    `lemma_gt2_tier`, `lemma_gt3_no_transport_beyond_http_over_tor` and
+    `lemma_gt4_reason_is_first_failed_check`. GT-5 is
+    `lemma_gt5_order_independent`, over `spec_same_facts`, which says
+    two accounts' facts hold the same entries in any order and any
+    number of times. GT-6 is `lemma_gt6_room_predicates`. GT-7 is
+    `identifier_use` and `lemma_gt7_identifiers_from_the_tier`.
+  - At the specification commit three functions failed: `can_send`,
+    `predicate_holds` and `lemma_gt6_room_predicates`. Everything else
+    verified with empty lemma bodies, GT-5 included: the solver matched
+    the entries of the two fact sets through the triggers on their own.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, in Claude Code under T3
+  Code, as the `verus-prover` subagent's role (effort as the harness set
+  it). No switch of model.
+- **Size**: 323 exec lines and 478 proof lines (190 spec, 288 proof),
+  ratio 1.5, in `gate.rs`. Counted as the first entry of this date says.
+- **Effort**: part of the same agent task. Five focused runs between
+  04:33 and 04:37 UTC, one of them of a single lemma with
+  `--expand-errors`, ending at 34 verified, 0 errors.
+  - `can_send` needed the early return's fact, that the user is no
+    creator with unlimited power, restated in the loop's invariant, and
+    the listed level named at the exit that refuses.
+  - `predicate_holds` recurses through `Vec<RoomPredicate>` inside a
+    loop. Three things were needed, found in three runs. `decreases_to!`
+    cannot be written in the crate: the macro expands to a path into
+    `verus_builtin_macros`, which is no dependency, so the proof calls
+    `vstd::std_specs::vec::axiom_vec_index_decreases` by name. The
+    invariant has to name the field through its accessor
+    (`predicate is All`, `predicate->All_0 == *parts`): with
+    `*predicate == RoomPredicate::All(*parts)` the solver did not
+    connect the height of `parts` to the height of `predicate`. And the
+    postcondition at the early exits needed
+    `reveal_with_fuel(spec_predicate, 2)`.
+  - `lemma_gt6_room_predicates` was unstable as one obligation: with
+    `--expand-errors` every clause passed alone and the whole failed, at
+    a different clause from run to run. Each of the `All` and `Any`
+    clauses is now its own `assert ... by` with its own fuel.
+- **Human help**: none.
+- **Unsupported features met**: `decreases_to!` outside `vstd` without
+  `verus_builtin_macros` in scope (worked around as above). `matches`
+  with `&&` on the right-hand side of `<==>` needs parentheses. A field
+  named `spec` was avoided, since `spec` is a keyword inside `verus!`:
+  `ServerRequirement::Tiered`'s version field is `version`.
+- **Trusted assumptions added**: none. `same_text` compares two strings
+  by their UTF-8 bytes, as `dirs.rs` does, and is copied from there with
+  its proof.
+- **Spec review**: none by a person. The agent reconciled section 8 with
+  features-and-mscs.md's "The gate" and recorded the differences in the
+  section. Choices made where neither document spoke: an entry listed
+  twice counts as on if one says `true` (flags) and as disabled if one
+  says disabled (capabilities); a type with no listed level cannot be
+  sent, except by a creator with unlimited power; the tier is the
+  server's whatever the earlier checks say.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. The conversion of ruma's and
+  matrix-sdk's types into `ServerFacts` and `RoomFacts` is the shell's
+  (section 8, **Not proved**). No shell code calls the gate yet.
+- **Notes**: `RoomPredicate` is the core's first recursive type through
+  a `Vec`. Its spec function's termination was accepted as written; only
+  the exec recursion needed the three hints above.
+
+### 2026-12-03, Poll tally, verified
+
+- **Component and properties**:
+  [26. Poll tally](verification.md#26-poll-tally), a new component,
+  `kyubi-core::poll`. Attempted and proved: PL-1 to PL-12. Not proved:
+  none. Specified in "M6 F1 specs" (`87429b2`) and proved against it
+  without a change to a `spec fn`, `requires` or `ensures` of that
+  commit.
+  - The specification has two layers. The tally's result is given by
+    recursive spec functions that follow the responses in order
+    (`spec_close_upto`, `spec_votes_upto`, `spec_voters_upto`), which
+    the exec loops equal step by step. What the result means is given by
+    lemmas in quantifiers: PL-2 `lemma_pl2_first_valid_end_closes`, PL-3
+    `lemma_pl3_only_responses_in_time`, PL-4
+    `lemma_pl4_latest_response_decides` and
+    `lemma_pl4_every_user_in_time_has_a_deciding_response`, PL-5
+    `lemma_pl5_unknown_answer_spoils`, PL-6
+    `lemma_pl6_at_most_max_selections`, PL-7
+    `lemma_pl7_one_vote_per_user`, PL-8
+    `lemma_pl8_counts_never_exceed_voters`, PL-9
+    `lemma_pl9_late_response_changes_nothing`, PL-10
+    `lemma_pl10_first_twenty_answers`, PL-11
+    `lemma_pl11_undisclosed_results_wait`. PL-1 is `may_end`'s `ensures`
+    and PL-12 the absence of a `requires`.
+  - At the specification commit nine functions failed: `kept_answers`,
+    `ballot_names`, `tally` and the lemmas of PL-2, PL-4 (both), PL-7,
+    PL-8 and PL-9. Those of PL-3, PL-5, PL-6, PL-10 and PL-11 verified
+    with empty bodies.
+  - The proof added eight private lemmas and three private spec
+    functions. An answer's list and the voters have one shape, the
+    senders of the picked responses in order, so one spec function
+    `collect` over a `spec_fn(int) -> bool` carries both:
+    `lemma_collect` proves once that such a list has no duplicates and
+    holds exactly the senders of the picked responses when no two picked
+    responses have one sender, and `lemma_votes_are_collected` and
+    `lemma_voters_are_collected` show the two frozen functions are
+    instances of it. "No vote is lost" is `lemma_deciding_exists`, a
+    recursion that follows the response that takes the vote, decreasing
+    lexicographically in the distance of its timestamp from `u64::MAX`
+    and its index. "No answer has more votes than there are voters" goes
+    through `vstd`: both lists have no duplicates, one's set is a subset
+    of the other's (`Seq::to_set_ensures`, `set_lib::lemma_len_subset`,
+    `Seq::unique_seq_to_set`).
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: `claude-fable-5-2`, in Claude Code under T3
+  Code, as the `verus-prover` subagent's role (effort as the harness set
+  it). No switch of model.
+- **Size**: 217 exec lines and 1,018 proof lines (207 spec, 811 proof),
+  ratio 4.7, in `poll.rs`, 1,483 lines with its comments. Counted as the
+  first entry of this date says. The four components of this date
+  together: 715 exec, 506 spec and 1,408 proof lines. `fmt.rs` (291
+  lines added, outside `verus!`) is not counted.
+- **Effort**: the last part of the same agent task. The nine open proofs
+  were written in one edit of about 480 lines and took three focused
+  runs, between 04:47 and 04:52 UTC, to 49 verified, 0 errors.
+  - The first run left two failures. `decides`, which had verified at
+    the specification commit, failed at its early exit once the module
+    held more spec functions: the proof now names the response that
+    takes the vote and keeps "response `i` is in time" in the loop's
+    invariant. And `lemma_collect_agrees` could not use its own
+    hypothesis in its recursive call.
+  - That hypothesis was written `#[trigger] pick_a(i) == pick_b(i)`, and
+    a second form with `#![trigger pick_a(i)]` failed the same way: a
+    trigger on the application of a `spec_fn` value did not fire for the
+    recursive call's obligation. Triggering on the response `a[i]`
+    instead closed it on the third run.
+  - The gate run at the end, `just verify`: 2,106 verified, 0 errors in
+    `kyubi-core` (2,078 verified and 16 errors at the specification
+    commit) and 124 in `kyubi-socks`, in 87 seconds by the clock for
+    both with `vstd` built.
+  - The hints were not trimmed: the task's budget went to the
+    specifications first. Some asserts in `lemma_collect` and the
+    membership halves of PL-7 and PL-8 are likely more than the solver
+    needs.
+  - Clippy on the crate asked for `is_empty` in place of
+    `selections.len() > 0`; the length is bound to a name instead, since
+    `vstd` was not checked for a specification of slice `is_empty`.
+    Rustdoc refused an intra-doc link from `resolve` to a lemma, which
+    does not exist in the erased build; `gate.rs` names it in code font
+    now. Both were found after the gate's and before this commit, which
+    carries the one-line change to `gate.rs`.
+- **Human help**: none.
+- **Unsupported features met**: a trigger on a `spec_fn` application did
+  not serve a recursive lemma's precondition (worked around with a
+  trigger on the sequence index). An argument read only by
+  specifications (`closed_at` of `votes_for` and `voters_of`) has to be
+  a `Ghost` parameter, or the erased build warns of an unused variable.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. The agent read MSC3381 at its
+  `main` branch and ruma-events 0.36.0's `compile_poll_results` in the
+  cargo registry on 2026-12-03 and wrote the readings into section 26.
+  Two of them differ from the task's brief, which the parent may
+  overrule: the brief said answers not in the poll are dropped, and the
+  MSC and ruma spoil the whole vote; the brief said the latest *valid*
+  response wins, and the MSC says the most recent counts "even if that
+  event is invalid". The tie between two responses of one timestamp goes
+  to the first given, as in ruma. A response at timestamp 0 counts here
+  and not in ruma.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. Which events the polls
+  module feeds, in which order, and the interning of users and answers
+  are the shell's (section 26, **Not proved**). The module does not
+  exist yet.
+- **Notes**: the specification was committed before any of these proofs
+  existed, with the rule that a later prover may not change it. All
+  fifteen functions that failed at that commit, across the three
+  components, were then proved without touching it, which is one data
+  point for writing the specification first: the only statements that
+  needed thought twice were helper lemmas, never a frozen one.

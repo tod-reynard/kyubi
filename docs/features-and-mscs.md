@@ -659,11 +659,18 @@ pub fn resolve(gate: &CoreGate, flag: bool, server: &ServerFacts,
                room: Option<&RoomFacts>) -> Resolution;
 ```
 
-`CoreGate` is the module's `Gate` converted to `kyubi-core`'s types.
-`kyubi-ui` calls `resolve` per (account, room) and caches the result. A
-Features diagnostics view lists account × module with the `reason`, for
-example "unstable: org.matrix.msc4306 advertised", or "inactive: account
-uses Tor and the module needs media outside HTTP".
+`CoreGate` is the module's `Gate` converted to `kyubi-core`'s types. It
+holds what `resolve` reads: the server requirement, the capability, the
+transport and the room predicate, and neither the maturity nor the
+egress needs. The core's types and `resolve`'s properties, GT-1 to GT-7,
+are in [verification.md](verification.md#8-gate-evaluation), as
+specified on 2026-12-03; its `Tiered` names the version field `version`,
+because `spec` is a Verus keyword, and its `GateReason` carries the tier
+when the module is active. `kyubi-ui` calls `resolve` per (account,
+room) and caches the result. A Features diagnostics view lists account ×
+module with the `reason`, for example "unstable: org.matrix.msc4306
+advertised", or "inactive: account uses Tor and the module needs media
+outside HTTP".
 
 ```mermaid
 flowchart TD
@@ -851,12 +858,16 @@ and use its tier for event types and UI.
 ### Room tier
 
 `kyubi-core` evaluates the module's `RoomPredicate` over `RoomFacts`.
-The actor converts the room's state into those facts: the room version
-and the `RoomVersionRules` properties the predicates use, the creator
-set (v12), the user's power level and the levels required for the event
-types the module sends, encryption state, join rule, and room type
-(space or not). "May the user send this type" is computed in the core
-from those facts. Examples:
+The actor converts the room's state into those facts: the
+`RoomVersionRules` properties the predicates read, whether the user is
+one of the creators (v12), the user's power level and the levels
+required for the event types the module sends, encryption state, and
+room type (space or not). No predicate reads the join rule or the room
+version itself, so `RoomFacts` holds neither until one does
+([verification.md](verification.md#8-gate-evaluation), 2026-12-03). "May
+the user send this type" is computed in the core from those facts
+(GT-6): a type for which the facts list no level cannot be sent, except
+by a creator with unlimited power. Examples:
 
 - `image_packs` offers "edit pack" only where the user may send
   `m.room.image_pack`.
@@ -1102,16 +1113,18 @@ parts:
    optional encrypted cache under `accounts/<acct-id>/`.
 
 The service does the I/O. The aggregation itself is a `kyubi-core`
-function over plain data (D15): which responses count in a poll tally,
-which edit of a custom event applies, how a reaction row is grouped. The
-service converts each related event into core values, folds it into the
-state with the core function, and the renderer reads the result. A
-module that aggregates therefore has a section in `kyubi-core` as well
-as its crate. The module's `EventTypeSpec` lists the relation types as
-`EventRole::Aggregation`, so the filter never shows them as items. Read
-receipts, unread counts and notifications for module items still come
-from the SDK unchanged, because those depend on event IDs, not on
-content.
+function over plain data (D15): which responses count in a poll tally
+(`kyubi-core::poll`, PL-1 to PL-12 in
+[verification.md](verification.md#26-poll-tally), specified on
+2026-12-03), which edit of a custom event applies, how a reaction row is
+grouped. The service converts each related event into core values, folds
+it into the state with the core function, and the renderer reads the
+result. A module that aggregates therefore has a section in `kyubi-core`
+as well as its crate. The module's `EventTypeSpec` lists the relation
+types as `EventRole::Aggregation`, so the filter never shows them as
+items. Read receipts, unread counts and notifications for module items
+still come from the SDK unchanged, because those depend on event IDs,
+not on content.
 
 If a feature needs deeper integration than this, it does not belong in a
 module yet. Examples are a new focus mode, or changes to receipt or
@@ -1386,7 +1399,9 @@ resolved for (account, room). A thread reply notifies only when the user
 is subscribed or mentioned. The badge sum and the notify rule are
 `kyubi-core` decisions over the counts, the subscription set and the
 resolved setting (D15); the module reads the counts from the SDK and
-carries out the answer.
+carries out the answer. They are `kyubi-core::thread_rules`, properties
+TH-1 to TH-12 in [verification.md](verification.md#27-thread-rules),
+specified on 2026-12-03.
 
 **Subscriptions (MSC4306, MSC4308).** These are tier `Unstable` only:
 the flag is `org.matrix.msc4306`, and the endpoint is
@@ -1402,14 +1417,22 @@ The SDK API is:
 
 ([research/matrix-sdk.md §3](research/matrix-sdk.md#3-matrix-sdk-ui-building-blocks-verified-source);
 [ruma-client-api threads](https://docs.rs/crate/ruma-client-api/0.26.0/source/src/threads/).)
-Sending a reply calls `subscribe_thread_if_needed` with the reply as the
-automatic cause. `threads::ToggleSubscription` subscribes or
-unsubscribes by hand. Where the server does not advertise the flag, as
-on Synapse by default
+matrix-sdk 0.20 makes the automatic subscriptions itself where
+subscriptions are enabled: it calls `subscribe_thread_if_needed` after
+an event the user sent in a thread, with that event as the cause, and
+when a thread event mentions the user (`event_cache/tasks.rs` in the
+locked source, read 2026-12-03). kyubi does not call it.
+`threads::ToggleSubscription` subscribes or unsubscribes by hand. Where
+the server does not advertise the flag, as on Synapse by default
 ([research/matrix-sdk.md §4](research/matrix-sdk.md#4-sliding-sync-status)),
 subscription UI is hidden. kyubi then treats threads the user started or
 replied in as subscribed, for local badges only. That rule is part of
-the same core decision.
+the same core decision (TH-2). As specified on 2026-12-03 it is read
+word for word: a mention does not make a thread subscribed, and the
+fallback counts for the badges and the thread list, never for
+notifications, so there a reply notifies only if it mentions the user or
+`threads.notify` is `all` (TH-8). Both readings are the owner's to
+change.
 
 **Settings.** Illustrative names: `features.threads`, `threads.open_in`
 (`split` / `tab`, max scope profile, as
@@ -1480,9 +1503,12 @@ Deeper filtering waits for the SDK. Actions: `spaces::FilterBy`
 same `/hierarchy` through every account that has joined the space. That
 would be a fan-out the homeservers could correlate. Only the panel's own
 account pages the hierarchy; which account may page is a `kyubi-core`
-decision, as D15 lists for receipts. Other accounts' membership comes
-from their local room lists, with no requests. "Browse as account B"
-re-targets the panel to (B, space) and pages through B from then on.
+decision, as D15 lists for receipts: `kyubi-core::space` issues a
+`HierarchyPermit` for the panel's account alone (SH-1 to SH-4 in
+[verification.md](verification.md#28-space-hierarchy-paging), specified
+on 2026-12-03). Other accounts' membership comes from their local room
+lists, with no requests. "Browse as account B" re-targets the panel to
+(B, space) and pages through B from then on.
 
 **Room version 12.** Space children's room IDs in v12 rooms have no
 server name (MSC4291), so joins use the `via` servers from

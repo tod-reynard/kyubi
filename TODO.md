@@ -1030,3 +1030,14 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       VS 2022 Build Tools (a Rust program builds and links). A scratch
       `vstd` crate builds with plain cargo and verifies with
       `cargo verus verify` (Q13, Q51).
+- [x] Prove the core components specified for M6 on 2026-12-03: gate
+      evaluation (component 8, GT-1 to GT-7), the poll tally (26, PL-1
+      to PL-12), the thread rules (27, TH-1 to TH-12) and space
+      hierarchy paging (28, SH-1 to SH-4). Verified on 2026-12-03
+      against the specifications frozen in "M6 F1 specs", with no
+      `spec fn`, `requires` or `ensures` of that commit changed:
+      `just verify` gives 2,106 verified, 0 errors in `kyubi-core`.
+      Evidence: the four ledger entries of that date in
+      [verification-ledger.md](docs/verification-ledger.md). The shell
+      does not call the four modules yet; wiring them is the feature
+      modules' work in M6.
