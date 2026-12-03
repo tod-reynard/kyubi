@@ -58,6 +58,7 @@ jobs:
         run: |
           Xvfb :98 -screen 0 1280x800x24 -nolisten tcp &
           export DISPLAY=:98
+          sleep 2
           export XDG_RUNTIME_DIR=$(mktemp -d) && chmod 700 "$XDG_RUNTIME_DIR"
           export KYUBI_E2E_WINDOW=shown
           eval "$(dbus-launch --sh-syntax)"
@@ -65,4 +66,10 @@ jobs:
           sleep 2
           gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
             --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>'
-          just e2e --tier a11y
+          # One window at a time: two GPUI windows starting together on
+          # lavapipe is not what this job measures.
+          NEXTEST_TEST_THREADS=1 just e2e --tier a11y
+      - name: The app's stderr, when a launch failed
+        if: failure()
+        run: |
+          find "${XDG_DATA_HOME:-$HOME/.local/share}/kyubi-ctl" -name launch-stderr.log -exec sh -c 'echo "== $1"; tail -n 60 "$1"' _ {} \; 2>/dev/null || true
