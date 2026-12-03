@@ -566,8 +566,15 @@ choice matters.
 ### kyubi-feature-api
 
 Depends on `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma`,
-`gpui`, `schemars`, `serde`, `serde_json` and `inventory`, all at the
-versions above. It adds no crate of its own.
+`gpui`, `schemars`, `serde`, `serde_json`, `thiserror` (its binding
+error, 2026-12-03) and `inventory`, all at the versions above. It adds
+no crate of its own.
+
+`kyubi-ui` takes `gpui` with `test-support` as a dev-dependency
+(2026-12-03), for the GPUI test dispatcher its feature-module tests run
+in. It changes no release build: dev-dependencies are not in `kyubi`'s
+release graph, and the workspace test build already has the feature
+through `kyubi-automation`.
 
 ### kyubi-media: attachments
 
@@ -710,7 +717,7 @@ or `kyubi-socks` ([kyubi-core](#kyubi-core)).
 
 | Crate | Version | Released | Licence | MSRV | Used by | Features | Evidence |
 |---|---|---|---|---|---|---|---|
-| `thiserror` | `2.0.21` | 2026-09-23 | MIT OR Apache-2.0 | 1.77 | library crates: `kyubi-net`, `kyubi-matrix`, `kyubi-settings`, `kyubi-ui`, `kyubi-feature-*` | default | API |
+| `thiserror` | `2.0.21` | 2026-09-23 | MIT OR Apache-2.0 | 1.77 | library crates: `kyubi-net`, `kyubi-matrix`, `kyubi-settings`, `kyubi-ui`, `kyubi-feature-api`, `kyubi-feature-*` | default | API |
 | `anyhow` | `1.0.105` | 2026-11-23 | MIT OR Apache-2.0 | 1.68 | kyubi's own code: the `kyubi` and `kyubi-tor` binaries' startup code, and tests. The vendored `gpui_tokio` also uses it, as upstream does | default | API |
 | `proptest` | `1.12.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: the shell crates that test core components, first `kyubi-ui`'s layout property test (M1, 2026-11-29) (`kyubi-settings`, `kyubi-ui`, `kyubi-matrix`, `kyubi`, `kyubi-tor`; [verification.md](verification.md#property-tests-in-the-shell)) | default | API |
 | `proptest-state-machine` | `0.9.0` | 2026-10-10 | MIT OR Apache-2.0 | 1.88 | dev: candidate for `kyubi-ui`'s random layout-edit sequences checked against a reference model ([verification.md](verification.md#property-tests-in-the-shell)) | default | API. No design document names it yet |

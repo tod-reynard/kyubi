@@ -21,6 +21,7 @@
 #![warn(dead_code_pub_in_binary)]
 
 mod config;
+mod features;
 mod logs;
 
 use std::ffi::OsString;
@@ -39,7 +40,6 @@ use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
 // Linked for the parts startup wires in later milestones.
-use kyubi_feature_api as _;
 use kyubi_media as _;
 use miette as _;
 use tracing as _;
@@ -586,6 +586,9 @@ fn main() -> ExitCode {
         if let Some(settings) = settings.take() {
             cx.set_global(kyubi_ui::settings::SettingsGlobal(settings));
         }
+        // The linked feature modules, frozen, with their default bindings
+        // bound after the core's (features-and-mscs.md, Build tier).
+        kyubi_ui::features::install(features::modules(), cx);
         match kyubi_ui::open_main_window(cx, presence) {
             Ok((window, workspace)) => {
                 if let Some(start) = automation

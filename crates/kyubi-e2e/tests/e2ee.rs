@@ -230,7 +230,10 @@ impl Account {
             | AccountEvent::Spaces(_)
             | AccountEvent::TabRooms { .. }
             | AccountEvent::Recovery(_)
-            | AccountEvent::Backup(_) => {}
+            | AccountEvent::Backup(_)
+            | AccountEvent::ServerFacts(_)
+            | AccountEvent::RoomFacts { .. }
+            | AccountEvent::ServiceStatus { .. } => {}
         }
     }
 

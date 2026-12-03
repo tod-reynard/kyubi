@@ -102,15 +102,27 @@ flowchart LR
 
 Crate edges. The [crate map](architecture.md#crate-map) records them:
 `kyubi-feature-api` depends on `kyubi-core`, `kyubi-settings`,
-`kyubi-matrix`, ruma, `gpui`, `schemars`, `serde` and `inventory`. The
-`kyubi-matrix` edge exists because the trait's signatures name
-`AccountHandle` (account hooks), `TimelineRow` (renderers) and
-`matrix_sdk::Client` (in `ServiceCtx`). `kyubi-matrix` re-exports the
-matrix-sdk types modules use. There is no cycle: `kyubi-matrix` depends
-only on `kyubi-core`, `kyubi-net`, the SDK crates and tokio. The actor
-never sees a module. It receives plain closures and futures in commands
+`kyubi-matrix`, ruma, `gpui`, `schemars`, `serde`, `serde_json`,
+`thiserror` and `inventory`. The `kyubi-matrix` edge exists because the
+trait's signatures name `AccountHandle` (account hooks and action
+handlers), `RoomKey`, `TimelineRow` (renderers) and `ServiceCtx`, which
+carries the `matrix_sdk::Client` and is defined in `kyubi-matrix`
+because the actor builds it. `kyubi-matrix` re-exports the matrix-sdk
+types modules use. There is no cycle: `kyubi-matrix` depends only on
+`kyubi-core`, `kyubi-net`, the SDK crates and tokio. The actor never
+sees a module. It receives plain functions and values in commands
 (`OpenTimeline`, `StartServices`) that `kyubi-ui` builds from the
-registry. Status of those two commands: **proposed**.
+registry. `StartServices`, `StopServices`, `RefreshServerFacts` and
+`WatchRoomFacts` are built (2026-12-03); the filter-carrying
+`OpenTimeline` is **proposed**.
+
+A module crate needs `kyubi-settings` only for settings of its own under
+its `<id>.` prefix, because `#[derive(Setting)]` expands to
+`::kyubi_settings` paths. Its flag needs no such edge:
+`kyubi_feature_api::feature_flag!` builds the setting group through
+`kyubi-feature-api`, and `kyubi_feature_api::register_module!` submits
+the registration through it, so a module needs no direct `inventory`
+edge either.
 
 Each part runs on a definite executor (see
 [Runtimes and threads](architecture.md#runtimes-and-threads)):
@@ -126,8 +138,9 @@ Each part runs on a definite executor (see
 
 ## The FeatureModule trait
 
-Status: **decided** in outline by D10; the signatures below are
-**proposed**.
+Status: **decided** in outline by D10. The signatures below are built in
+`kyubi-feature-api` (2026-12-03); the crate's source and rustdoc are the
+reference, and this block is its summary.
 
 ```rust
 // kyubi-feature-api
@@ -137,26 +150,28 @@ pub trait FeatureModule: Send + Sync + 'static {
     /// (`<id>::Name`) and the settings prefix (`<id>.`).
     fn id(&self) -> ModuleId;
 
-    /// Title, one-line description, MSC numbers, maturity, docs anchor.
+    /// Title, one-line description, MSC numbers, docs anchor.
     fn info(&self) -> &ModuleInfo;
 
-    /// Build/flag/server/room requirements, as data. kyubi-core evaluates them.
+    /// Maturity and build/flag/server/room requirements, as data.
+    /// kyubi-core evaluates them.
     fn gate(&self) -> &Gate;
 
     /// Every event type the module reads or writes, with all aliases.
-    fn event_types(&self) -> &'static [EventTypeSpec];
+    fn event_types(&self) -> &'static [EventTypeSpec] { &[] }
 
     /// Renderers for the rows the module claims.
-    fn renderers(&self, reg: &mut RendererRegistry);
+    fn renderers(&self, reg: &mut RendererRegistry) {}
 
-    /// GPUI actions with their palette entries.
-    fn actions(&self, reg: &mut ActionRegistry);
+    /// GPUI actions with their palette entries and handlers.
+    fn actions(&self, reg: &mut ActionRegistry) {}
 
     /// Default key binding fragments, per key context.
-    fn keybindings(&self) -> &'static [KeyBindingSpec];
+    fn keybindings(&self) -> &'static [KeyBindingSpec] { &[] }
 
-    /// Setting groups the module declares with #[derive(Setting)].
-    fn settings(&self) -> &'static [&'static SettingMeta];
+    /// The module's setting groups: its flag from feature_flag!, and its
+    /// own groups from #[derive(Setting)] with feature = "<id>".
+    fn settings(&self) -> &'static [&'static SettingGroup] { &[] }
 
     /// Slash commands for the composer.
     fn composer_commands(&self) -> &'static [SlashCommand] { &[] }
@@ -170,21 +185,31 @@ pub trait FeatureModule: Send + Sync + 'static {
 
 pub struct ModuleRegistration(pub &'static dyn FeatureModule);
 inventory::collect!(ModuleRegistration);
+// In a module crate: kyubi_feature_api::register_module!(Polls);
 ```
+
+The module's maturity lives in its `Gate` alone, not also in
+`ModuleInfo`. `settings` lists groups rather than single metadata, so
+the settings editor can show a module's settings under its group titles.
 
 `kyubi-feature-api` holds the trait, the `Gate` data type and the
 registries. At startup `kyubi` iterates
-`inventory::iter::<ModuleRegistration>` and freezes the registries.
-Before freezing, it passes the module IDs, event-type claims and action
-names to a `kyubi-core` function that finds duplicates. A duplicate is a
-startup error in debug builds, and a diagnostic plus "first registered
-wins" in release builds. Registries are immutable after startup. The
-gate changes which entries are *active*; it does not add or remove
-entries. The function is `kyubi-core::registry`'s `check_registry`, with
-`outcome` for what startup then does, properties RG-1 to RG-8 in
+`inventory::iter::<ModuleRegistration>` and freezes the registries
+(`registry::Modules::collect`, called from
+`crates/kyubi/src/features.rs`). The frozen registries keep every entry,
+sorted by module ID and then in registration order, so link order
+changes nothing. Before freezing, `kyubi` is to pass the module IDs,
+event-type claims and action names to a `kyubi-core` function that finds
+duplicates. A duplicate is a startup error in debug builds, and a
+diagnostic plus "first registered wins" in release builds. The function
+is `kyubi-core::registry`'s `check_registry`, with `outcome` for what
+startup then does, properties RG-1 to RG-8 in
 [verification.md](verification.md#29-registry-duplicates), specified on
 2026-12-03. A renderer key held twice is refused in every build
-([Renderer registry](#renderer-registry), RG-7).
+([Renderer registry](#renderer-registry), RG-7). `Modules::claims` gives
+it its inputs as plain data. Registries are immutable after startup. The
+gate changes which entries are *active*; it does not add or remove
+entries.
 
 **Proposed:** renderers draw with plain `gpui` elements plus a small
 widget kit that `kyubi-feature-api` defines as a trait and `kyubi-ui`
@@ -429,21 +454,32 @@ Action names are therefore `<id>::Name`, as the
 [glossary](architecture.md#glossary) requires.
 
 ```rust
-reg.register::<polls::Create>(PaletteEntry {
-    title: "Create poll",
-    description: "Start a poll in this room",
-    category: "Polls",
-    when: "Composer || Timeline",   // GPUI key-context predicate
-});
+reg.register::<polls::Create>(
+    PaletteEntry {
+        title: "Create poll",
+        description: "Start a poll in this room",
+        category: "Polls",
+        when: "Composer || Timeline",   // GPUI key-context predicate
+    },
+    |action: &polls::Create, cx: &ActionCx, window, app| { /* ... */ },
+);
 ```
 
-The command palette lists every registered action whose handler is
-available in the focused context (`Window::is_action_available`). A
-module registers its `on_action` handlers only on panels where it is
-active, so an inactive module's actions drop out of the palette and the
-which-key overlay without extra bookkeeping. The action's doc comment is
-its palette description and keymap schema documentation. Status:
-**proposed**. The palette and which-key overlay are designed in
+A module crate cannot reach `kyubi-ui`'s panels, so it registers each
+action's handler with the action. The handler gets an `ActionCx`: the
+panel's `AccountHandle`, its `RoomKey` for a room context, the module's
+`Resolution` there, and the panel. `kyubi-ui` installs the handlers on a
+panel's element only where the core's resolution for the panel's context
+says the module is active (`Modules::install_actions`), so the module
+itself never decides. The command palette lists a module's action only
+where its handler is available on the focused panel's path
+(`Window::is_action_available`, asked while the palette opens and focus
+is still on the panel), with its palette entry's title and description.
+An inactive module's actions therefore drop out of the palette and the
+which-key overlay without extra bookkeeping. Core actions are listed as
+before. The action's doc comment is its keymap schema documentation.
+Status: built (2026-12-03) for timeline panels. The palette and
+which-key overlay are designed in
 [ui-and-keyboard.md](ui-and-keyboard.md).
 
 ### Key binding fragments
@@ -549,12 +585,16 @@ user learns why. Status: **proposed**.
 pub trait AccountHooks: Send + Sync {
     fn on_ready(&self, acct: &dyn AccountHandle, cx: &mut gpui::App) {}
     /// `room` is `None` for the account-level resolution.
-    fn on_gate_changed(&self, acct: &dyn AccountHandle, room: Option<&RoomId>,
-                       now: &Resolution, // kyubi-core's answer, see the gate
+    fn on_gate_changed(&self, acct: &dyn AccountHandle, room: Option<RoomKey>,
+                       now: Resolution, // kyubi-core's answer, see the gate
                        cx: &mut gpui::App) {}
     fn on_removed(&self, acct: AcctId, cx: &mut gpui::App) {}
 }
 ```
+
+A room is named by its `RoomKey`, the actor's interned key, never by its
+room ID, as everywhere the UI holds rooms. `on_removed` is not called
+yet, because no account can be removed (TODO.md).
 
 The hooks run on the main thread. `on_ready` fires after session
 restore, the first gate resolution and the first sync response.
@@ -571,24 +611,27 @@ hooks run against the same fake in view tests. Status: **proposed**.
 ```rust
 pub struct ServiceSpec {
     pub name: &'static str,
-    pub run: fn(ServiceCtx) -> BoxFuture<'static, ()>,
+    pub run: fn(ServiceCtx) -> ServiceFuture, // Pin<Box<dyn Future<Output = ()> + Send>>
 }
 ```
 
-`ServiceCtx` carries the account's `matrix_sdk::Client` clone, a
-cancellation token and a sender for status values to the UI. Services
-are per account, so they follow the *account-level* resolution: the flag
-resolved at account scope, plus the server tier. Room-level overrides do
-not start or stop them. The actor knows nothing about modules, so
-`kyubi-ui` sends it a `StartServices { module, specs }` command when a
-module's account-level resolution becomes active, and
-`StopServices { module }` when it becomes inactive. The actor runs the
-futures on tokio and cancels them on stop or when the account stops.
-Examples: the live location beacon sender, the MatrixRTC delayed-leave
-heartbeat, thread-subscription catch-up. A service acts for one account
-only. It never coordinates with the same service on another account,
-which follows [D11](architecture.md#decision-records). Status:
-**proposed**.
+`ServiceCtx`, defined in `kyubi-matrix` because the actor builds it,
+carries the account's `matrix_sdk::Client` clone, a stop signal
+(`stopping`, `stopped().await`) and `report(status)`, which sends a
+written-out status word to the UI as `AccountEvent::ServiceStatus`. On
+stop the actor signals and then aborts the task, so a service that never
+looks still ends. Services are per account, so they follow the
+*account-level* resolution: the flag resolved at account scope, plus the
+server tier. Room-level overrides do not start or stop them. The actor
+knows nothing about modules, so `kyubi-ui` sends it a
+`StartServices { module, specs }` command when a module's account-level
+resolution becomes active, and `StopServices { module }` when it becomes
+inactive. The actor runs the futures on tokio and cancels them on stop
+or when the account stops. Examples: the live location beacon sender,
+the MatrixRTC delayed-leave heartbeat, thread-subscription catch-up. A
+service acts for one account only. It never coordinates with the same
+service on another account, which follows
+[D11](architecture.md#decision-records). Status: **proposed**.
 
 ## The gate
 
@@ -726,10 +769,33 @@ cheap either way.
 ### Flag tier
 
 `features.<id>` is a boolean setting. Each module declares it with
-`kyubi-feature-api`'s `feature_flag!(<id>, maturity = …)` macro, which
-expands to a `#[derive(Setting)]` struct, so the flag is a typed setting
-like any other (D9). Its default comes from the module's `Maturity`,
-except for the modules below the table, whose flags default to off:
+`kyubi-feature-api`'s `feature_flag!` macro, which registers a
+one-setting group with prefix `features`, max scope `room`, the group's
+`feature` set to the module's ID, and the metadata `#[derive(Setting)]`
+gives a `bool` field, so the flag is a registered setting like any other
+(D9). As built (2026-12-03) the macro takes the default, the merge kind
+(`Replace` or `TightenOnly`, which adds `false` as the safe end), the
+restricted bit and the tags as written:
+
+```rust
+kyubi_feature_api::feature_flag! {
+    pub static POLLS_FLAG: polls {
+        title: "Polls",
+        description: "Create, answer and end polls (MSC3381).",
+        default: true,
+        merge: Replace,
+        restricted: false,
+        tags: [],
+    }
+}
+```
+
+That the written default and merge kind agree with the module's gate
+(its maturity, its transport and any third-party egress) is a check over
+plain data, so it belongs to `kyubi-core` and is not written yet
+([TODO.md](../TODO.md), the flag consistency check). The default comes
+from the module's `Maturity`, except for the modules below the table,
+whose flags default to off:
 
 | Maturity | Meaning | Default of `features.<id>` |
 |---|---|---|
@@ -813,6 +879,28 @@ matrix-sdk itself checks thread subscriptions with
 `FeatureFlag::from("org.matrix.msc4306")`
 ([client/mod.rs L4267](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/client/mod.rs#L4267-L4287)).
 
+As built (2026-12-03, `kyubi_matrix::account::facts`), checked in the
+pinned source:
+
+- The actor reads `Client::supported_versions_cached()` only, never a
+  fetching call. ruma keeps `MatrixVersion`'s parts private (ruma-common
+  0.21.0 `api/metadata.rs`, `into_parts`), so each version is read from
+  `as_str()` (`"v1.4"`); `V1_0` has no string and is `(1, 0)`. The SDK's
+  `SupportedVersions::features` keeps only flags advertised as `true`.
+- `Client::homeserver_capabilities()` exposes typed accessors only, and
+  they fetch when the cache is empty
+  ([homeserver_capabilities.rs](https://docs.rs/crate/matrix-sdk/0.20.0/source/src/client/homeserver_capabilities.rs)),
+  so a gate's arbitrary capability key cannot be read from it. The actor
+  instead sends `GET /capabilities` through the account's own client and
+  reads the key's `enabled` member, and does so only when a linked
+  module's gate names a capability. No first-release module does, so no
+  request is made.
+- The UI sends `RefreshServerFacts` with the account's network policy
+  and the capability keys when the account starts; the actor repeats it
+  with the same inputs when sync returns to running after an error or
+  going offline, and sends `ServerFacts` only when the reading differs
+  from the last one sent.
+
 **Order.** The tier is `Spec` if `versions` contains a version at or
 after `spec`. Otherwise it is `StableFlag` if `stable_flag` is
 advertised, then `Unstable` if `unstable_flag` is advertised. Otherwise
@@ -893,6 +981,22 @@ by a creator with unlimited power. Examples:
 
 `kyubi-ui` asks the core to re-evaluate the room tier when the room's
 state changes: create, power levels, encryption, join rules, tombstone.
+
+As built (2026-12-03): when a timeline opens, `kyubi-ui` sends
+`WatchRoomFacts` with the (type, state) pairs every linked module's room
+predicate asks about. The actor reads the facts from local state only
+(the room's info and `Room::power_levels_or_default` from the state
+store), sends `RoomFacts`, and sends them again whenever
+`Room::subscribe_info` reports a change that alters them. The user's
+power is their entry in the power levels' `users` map, else
+`users_default`; a creator's unlimited power is `creators_unlimited`
+(`explicitly_privilege_room_creators` of the room version's
+authorization rules) with `is_creator`. Each type's required level is
+the power levels' own lookup (`for_message` or `for_state`, which fall
+back to `events_default` and `state_default`); the core alone decides
+"can send" from them (GT-6), and no SDK "can send" helper is used. No
+room version ruma 0.18 knows has extensible events, so
+`extensible_events` is always false.
 
 ### Egress needs
 
@@ -1018,7 +1122,15 @@ publishes `ServerFactsChanged` on a difference. It does so:
   startup delay.
 
 No refresh is ever scheduled for several accounts at once (D11). Status:
-**proposed**.
+built for the first three triggers (2026-12-03): the UI's refresh at
+account start, the actor's at sync recovery, and the
+`RefreshServerFacts` command a module sends after `M_UNRECOGNIZED`. The
+timer is not built: `kyubi_core::timing::delay_in` can give the phase,
+but the design names no period, and the actor has no random seed yet
+([TODO.md](../TODO.md), the periodic server-facts refresh). A settings
+write re-evaluates every account and watched room; the flag is read at
+account scope for now, room-scope values waiting on room contexts in
+settings lookups ([TODO.md](../TODO.md), room-scope module flags).
 
 ## ruma unstable features versus runtime gating
 

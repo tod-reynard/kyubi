@@ -229,7 +229,13 @@ impl AccountModel {
             | AccountEvent::Recovery(_)
             | AccountEvent::Backup(_)
             | AccountEvent::Device(_)
-            | AccountEvent::InviteFailed { .. } => {}
+            | AccountEvent::InviteFailed { .. }
+            // The feature-module gate takes these before the model applies
+            // the event (`crate::features`); a service's status is not drawn
+            // yet.
+            | AccountEvent::ServerFacts(_)
+            | AccountEvent::RoomFacts { .. }
+            | AccountEvent::ServiceStatus { .. } => {}
         }
     }
 

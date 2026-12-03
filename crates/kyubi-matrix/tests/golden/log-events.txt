@@ -11,6 +11,9 @@ account.device_changed info state:string
 account.recovery_enabled info ok:boolean
 account.invite_sent info history:boolean,ok:boolean
 account.command_failed warn command:string
+account.server_facts info versions:number,flags:number,capabilities:number
+account.services_started info module:string,services:number
+account.services_stopped info module:string
 key_pool.enabled info enabled:boolean
 key_pool.row_seen info eligible:boolean
 key_pool.answered info answer:string

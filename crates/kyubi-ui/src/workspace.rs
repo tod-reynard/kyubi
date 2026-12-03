@@ -33,6 +33,7 @@ use crate::accounts::{
 };
 use crate::actions::{self, RegionArg};
 use crate::capture::{self, Capture};
+use crate::features::FeatureState;
 use crate::palette::Palette;
 use crate::settings::SettingsGlobal;
 use crate::settings_editor::{self, EditorState, Subject};
@@ -140,6 +141,8 @@ pub struct Workspace {
     pending_logins: usize,
     /// Bumped by every change to account data, for the idle signal.
     data_revision: u64,
+    /// The feature modules' gate state for each account.
+    features: FeatureState,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -183,6 +186,7 @@ impl Workspace {
             timeline_ui: HashMap::new(),
             pending_logins: 0,
             data_revision: 0,
+            features: FeatureState::default(),
             _subscriptions: vec![appearance],
         };
         this.apply_appearance(window, cx);
@@ -346,6 +350,15 @@ impl Workspace {
                             tab_rooms_for: None,
                         });
                         this.refresh_markers(cx);
+                        let index = this.accounts.len() - 1;
+                        if let Some(model) = this.accounts.get(index) {
+                            this.features.account_added(
+                                index,
+                                &model.handle,
+                                started.network.kind(),
+                                cx,
+                            );
+                        }
                         Some((this.accounts.len() - 1, started.events))
                     }
                     Ok(Err(e)) => {
@@ -364,6 +377,15 @@ impl Workspace {
             while let Some(event) = events.recv().await {
                 let applied = this.update(cx, |this, cx| {
                     if let Some(account) = this.accounts.get_mut(index) {
+                        let acct = account.acct.to_string();
+                        this.features.before_event(
+                            index,
+                            &acct,
+                            &account.handle,
+                            account.state,
+                            &event,
+                            cx,
+                        );
                         account.apply(event);
                     }
                     this.data_revision += 1;
@@ -437,6 +459,18 @@ impl Workspace {
     /// account's position while no account can be removed (TODO.md). A
     /// marker that cannot be read keeps its last look, and the status line
     /// says so: a failed read is never replaced by a default.
+    /// Evaluates every account's feature-module gate again after a
+    /// settings write: a flag may have changed (features-and-mscs.md, When
+    /// the gate is re-evaluated).
+    fn refresh_features(&mut self, cx: &mut Context<'_, Self>) {
+        let accounts: Vec<_> = self
+            .accounts
+            .iter()
+            .map(|a| (a.acct.to_string(), Arc::clone(&a.handle), a.state))
+            .collect();
+        self.features.settings_changed(&accounts, cx);
+    }
+
     pub(crate) fn refresh_markers(&mut self, cx: &mut Context<'_, Self>) {
         let Some(settings) = cx.try_global::<SettingsGlobal>() else {
             return;
@@ -561,6 +595,7 @@ impl Workspace {
         self.edit(window, cx, |l| l.open(from, facts, kind));
         if let Some(model) = self.accounts.get(account) {
             let _sent = model.handle.command(Command::OpenTimeline { room });
+            FeatureState::room_opened(&model.handle, room, cx);
         }
     }
 
@@ -803,6 +838,7 @@ impl Workspace {
             .or_insert_with(|| cx.focus_handle())
             .clone()
     }
+            self.refresh_features(cx);
 
     /// Gives GPUI focus to the core's focused panel, and forgets the handles
     /// of panels that no longer exist.
@@ -1396,6 +1432,23 @@ impl Workspace {
             .unwrap_or(t.accent);
         div()
             .flex()
+            // The handlers of the modules active for a timeline's (account,
+            // room): an inactive module's actions have none here, so they
+            // drop out of the palette (features-and-mscs.md, Actions).
+            let body = match kind {
+                PanelKind::Timeline(account, room) => match self.accounts.get(account) {
+                    Some(model) => self.features.install_actions(
+                        body,
+                        account,
+                        &model.handle,
+                        Some(room),
+                        panel.raw(),
+                        cx,
+                    ),
+                    None => body,
+                },
+                _ => body,
+            };
             .flex_row()
             .items_center()
             .gap_1()
