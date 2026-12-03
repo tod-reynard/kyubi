@@ -64,14 +64,15 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       or EXR file and sees a refusal.
 
 - [ ] HEIC and AVIF through the user's ffmpeg, and `kamadak-exif` as the
-      image re-parser ([D51](docs/architecture.md#decision-records),
-      from Q106 and Q112, 2026-12-03). Not built. Done when an attached
-      HEIC or AVIF file is converted by the configured ffmpeg, or by one
-      found on `PATH` after the user approves its path once (the answer
-      saved to `privacy.attachments.ffmpeg_path`), its PNG output goes
-      through the image pipeline and the `kamadak-exif` re-parse, ffmpeg
-      has its egress inventory row, a `tor` account is offered only the
-      plain-file route while
+      image re-parser ([D51](docs/architecture.md#decision-records) and
+      D52, from Q106, Q112 and Q126, 2026-12-03). Not built. Done when
+      an attached HEIC or AVIF file, written to a private temporary file
+      that is deleted afterwards, is converted by the configured ffmpeg,
+      or by one found on `PATH` after the user approves its path once
+      (the answer saved to `privacy.attachments.ffmpeg_path`), its PNG
+      output goes through the image pipeline and the `kamadak-exif`
+      re-parse, ffmpeg has its egress inventory row, a `tor` account is
+      offered only the plain-file route while
       [Q107](docs/open-questions.md#settled-by-a-test-or-prototype) is
       open, and tests cover each route.
 

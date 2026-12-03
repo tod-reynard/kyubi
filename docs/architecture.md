@@ -1603,7 +1603,7 @@ Reason: a leader chord would bring back multi-stroke sequences in a
 preset chosen to avoid them; few free letters remain, so only the
 frequent actions get one.
 
-### D51. HEIC and AVIF go through the user's own ffmpeg; kamadak-exif re-parses images (accepted)
+### D51. HEIC and AVIF go through the user's own ffmpeg; kamadak-exif re-parses images (accepted; stdin clause superseded by D52 on 2026-12-03)
 
 The owner chose both on 2026-12-03, answering Q106 and Q112. Kyubi
 bundles no HEIC or AVIF decoder. To convert one to JPEG it runs the
@@ -1627,3 +1627,24 @@ while ffmpeg decodes both formats and is already an optional, reviewed
 process in the attachment path. A second parser, independent of the one
 that reads video, keeps one parser's blind spot from hiding a leak in
 both.
+
+### D52. ffmpeg reads HEIC and AVIF from a private temporary file (accepted)
+
+Decided on 2026-12-03 from Q126's test, superseding D51's stdin clause;
+the rest of D51 stands. ffmpeg cannot decode a tiled HEIF image from a
+pipe, and tiles are how iPhones store HEIC. So kyubi writes the
+attachment's bytes to a new file in an owner-only directory under its
+data root, named by kyubi with no part of the original name, and runs
+ffmpeg on that path with `-protocol_whitelist file`,
+`-format_whitelist mov`, `-enable_drefs 0`, `-map_metadata -1` and one
+frame of PNG written to stdout. The file is deleted when ffmpeg exits,
+whatever the outcome. Everything after ffmpeg is unchanged: kyubi
+decodes the PNG, runs it through the image pipeline and re-parses the
+result with `kamadak-exif`.
+
+Reason: a seekable input is the only one ffmpeg reads a tile grid from.
+`file` in the protocol whitelist lets ffmpeg open local paths, so the
+format whitelist keeps out every demuxer that follows references (HLS,
+concat and the like), and `-enable_drefs 0` keeps the mov demuxer from
+opening the external data references a crafted file may name. Whether
+these hold against crafted input on Tor accounts is still Q107.

@@ -2371,11 +2371,13 @@ a C library, so kyubi bundles neither
 through the user's own ffmpeg (below):
 `privacy.attachments.ffmpeg_path`, or when that key is unset an `ffmpeg`
 on `PATH` that the user approves once, its full path shown. ffmpeg reads
-the file on stdin and writes PNG to a pipe, and that PNG goes through
-steps 2 to 8 like any other image, so nothing of the original's metadata
-reaches the output and the re-parse still runs. Without ffmpeg, or for a
-`tor` or `tor-external` account while Q107 is open, the review panel
-lists the metadata found and offers to send the file as a plain file.
+the image from a private temporary file, because it cannot read a tiled
+HEIC from a pipe ([D52](architecture.md#decision-records), Q126), and
+writes PNG to a pipe, and that PNG goes through steps 2 to 8 like any
+other image, so nothing of the original's metadata reaches the output
+and the re-parse still runs. Without ffmpeg, or for a `tor` or
+`tor-external` account while Q107 is open, the review panel lists the
+metadata found and offers to send the file as a plain file.
 
 The fixed quantization tables of kyubi's encoder mark images as sent
 from kyubi, as Signal's and Element's re-encoders do (inferred). That is
@@ -2397,12 +2399,14 @@ accepted.
   `-protocol_whitelist pipe`, `-format_whitelist mov,mp4`,
   `-map_metadata -1`, `-map_chapters -1`, `-c copy` and
   `-fflags +bitexact`, and its output is re-checked with kyubi's own
-  parser. For HEIC and AVIF the format whitelist is `mov` alone (the
-  ISO-BMFF demuxer reads HEIF and AVIF), and the output is PNG on
-  stdout, decoded and re-encoded by kyubi. It is not offered to `tor`
-  and `tor-external` accounts until a test shows the whitelist holds
-  against crafted input, or ffmpeg runs without network access. It needs
-  its own inventory row before it ships.
+  parser. For HEIC and AVIF the input is instead a private temporary
+  file, deleted when ffmpeg exits, with `-protocol_whitelist file`,
+  `-format_whitelist mov` (the ISO-BMFF demuxer reads HEIF and AVIF) and
+  `-enable_drefs 0`, and the output is one PNG frame on stdout, decoded
+  and re-encoded by kyubi (D52). It is not offered to `tor` and
+  `tor-external` accounts until a test shows the whitelist holds against
+  crafted input, or ffmpeg runs without network access. It needs its own
+  inventory row before it ships.
 - **Audio.** `lofty` removes ID3, APE, Vorbis comments, MP4 `ilst`, RIFF
   INFO and AIFF text tags. MP4 `udta` and the Vorbis vendor string may
   survive (inferred), so the panel lists what remains. kyubi records
