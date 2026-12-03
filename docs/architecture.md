@@ -1667,3 +1667,44 @@ thread when the user is mentioned in it, so counting mentions keeps the
 two cases alike; keeping notifications to what the server and the push
 rules decide stops a local reckoning from making kyubi louder than the
 server would.
+
+### D54. The account actor answers room-scope settings lookups (accepted)
+
+The owner chose it on 2026-12-03, answering Q128. A setting whose max
+scope is `room` (a module's `features.<id>` flag,
+`timeline.unsupported_events`) resolves for a room only with the room's
+inputs: its ID, its condition facts and its space graph. `kyubi-ui`
+holds rooms as `RoomKey`s, so it asks the room's account actor, which
+gathers those inputs and has the core's resolver decide; the UI caches
+the answer by `RoomKey` and refreshes it when the actor reports that the
+room's facts changed.
+
+Reason: no room ID ever reaches `kyubi-ui`, so no view, snapshot,
+accessibility label, automation dump or UI log line can carry one; and
+the actor stays the one holder of each room's facts, so a lookup never
+reads a stale copy.
+
+### D55. Rows a module or the generic fallback draws are selectable (accepted)
+
+The owner chose it on 2026-12-03, answering Q129. The timeline's
+selection, and with it view source (`g s`) and the other row actions,
+reaches rows a feature module draws (a poll) and rows the generic
+fallback draws, each action still gated by its own rule. The core's
+`selectable` (KS-35) is changed to admit them.
+
+Reason: view source is the design's first tool for telling the user what
+an unsupported event was, and module rows need row actions (voting,
+ending a poll) bound to keys like any other row (D25).
+
+### D56. Pinning or reporting a pooled row asks first (accepted)
+
+The owner chose it on 2026-12-03, answering Q130. Pinning a row the key
+pool decrypted puts its event ID in room state every member sees, and
+reporting one sends its ID and the reason to the homeserver; either
+shows that this account read a message it held no key for. Both ask the
+user first, with the same confirmation as a reply (D46), and go ahead
+only on the user's choice. Pin and report become `RowAction` variants
+that the core's `needs_confirmation` (KS-24) answers.
+
+Reason: the linkage risk is the one D46 asks about for replies,
+quotations and reactions, and a pin is more public than any of them.
