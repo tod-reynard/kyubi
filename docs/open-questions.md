@@ -1216,6 +1216,18 @@ document in brackets at the end of an entry is the one that raised it.
   does matrix-sdk-ui's `SyncService` hold the request? A verification
   works with the delay, but the user waits half a minute at the emoji.
   The test allows 150 seconds for these steps. [accounts-and-crypto.md]
+- **Q126. ffmpeg and tiled HEIC on a pipe.** D51 had ffmpeg read a HEIC
+  or AVIF attachment on stdin. Can it decode a tiled (grid) HEIF image,
+  the form iPhones write, from a pipe? [privacy-and-security.md]
+  *Answered by a test, 2026-12-03:* no. ffmpeg 9.0.2 (a gyan.dev full
+  build) given the Nokia HEIF conformance file `C007.heic` (a 2560×1440
+  tile grid) with `-protocol_whitelist file -format_whitelist mov` wrote
+  one 2560×1440 PNG frame; the same file on `pipe:0` with
+  `-protocol_whitelist pipe` failed with "Not yet implemented in FFmpeg,
+  patches welcome", because the mov demuxer reads a grid only from
+  seekable input (`read_image_grid` returns `AVERROR_PATCHWELCOME`
+  otherwise, FFmpeg commit 41e349c). Recorded as D52, which replaces
+  D51's stdin clause with a private temporary file.
 
 ## Waiting on upstream
 
