@@ -5825,11 +5825,12 @@ no single account.
   precondition, never panic, and their answers depend only on their
   arguments.
 
-**Not proved.** That the spaces module asks for a permit before every
-page and reaches `SpaceRoomList::paginate` from nowhere else; that it
-pages through the client of the account the permit names; that it learns
-of other accounts' membership from their local room lists, with no
-request; that it re-targets the panel only on the user's "browse as";
+**Not proved.** That the space browser, which `kyubi-ui` hosts for the
+spaces module and which asks on its behalf, asks for a permit before
+every page and reaches `SpaceRoomList::paginate` from nowhere else; that
+it pages through the client of the account the permit names; that it
+learns of other accounts' membership from their local room lists, with
+no request; that it re-targets the panel only on the user's "browse as";
 that two panels showing one space through two accounts are not paged at
 the same moment, which is the timing schedule's matter (component 11).
 

@@ -458,22 +458,42 @@ impl Hierarchies {
         permit: HierarchyPermit,
     ) -> Result<(), HierarchyError> {
         let open = self.open.get(&browser).ok_or(HierarchyError::NotOpen)?;
+        let report = |paging: Paging| {
+            let _sent = events.send(AccountEvent::Hierarchy {
+                browser,
+                update: HierarchyUpdate::Paging(paging),
+            });
+        };
         if permit.account() != open.context.account || permit.space() != open.context.space {
+            // The UI marked the browser loading when it sent the permit.
+            report(Paging::Failed);
             return Err(HierarchyError::WrongPermit);
         }
         let list = Arc::clone(&open.list);
         let result = list.paginate().await;
+        let state = list.pagination_state();
         let end = matches!(
-            list.pagination_state(),
+            state,
             SpaceRoomListPaginationState::Idle { end_reached: true }
         );
         tracing::info!(name: log_events::ACCOUNT_HIERARCHY_PAGED, ok = result.is_ok(), end);
         if result.is_err() {
+            report(Paging::Failed);
+            return Err(HierarchyError::Failed);
+        }
+        // The state as paging left it, and the space's summary, also when
+        // the forwarding task subscribed after the change, or `paginate`
+        // returned at once because the last page was loaded.
+        report(paging(&state));
+        if let Some(space) = list.space() {
             let _sent = events.send(AccountEvent::Hierarchy {
                 browser,
-                update: HierarchyUpdate::Paging(Paging::Failed),
+                update: HierarchyUpdate::Space {
+                    name: space.display_name,
+                    topic: space.topic,
+                    members: space.num_joined_members,
+                },
             });
-            return Err(HierarchyError::Failed);
         }
         Ok(())
     }

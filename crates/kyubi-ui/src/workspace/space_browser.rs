@@ -28,8 +28,8 @@
 
 use eyeball_im::Vector;
 use gpui::{
-    AnyElement, Context, IntoElement, ParentElement, Role, SharedString, Styled, Window, div,
-    prelude::*,
+    AnyElement, Context, Div, IntoElement, ParentElement, Role, SharedString, Stateful, Styled,
+    Window, div, prelude::*,
 };
 use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::navigator::Step;
@@ -132,6 +132,65 @@ impl BrowserUi {
 }
 
 impl Workspace {
+    /// Puts the space browser's action handlers on a panel's element: the
+    /// browser's own actions on a space browser panel, and
+    /// `workspace::OpenSpaceBrowser` on the navigator and on a browser,
+    /// where the spaces module is linked. Elsewhere they have no handler,
+    /// so the palette and the which-key overlay leave them out, as they
+    /// leave out a module's actions where it is inactive.
+    pub(super) fn install_browser_actions(
+        element: Stateful<Div>,
+        kind: PanelKind,
+        cx: &mut Context<'_, Self>,
+    ) -> Stateful<Div> {
+        let linked = cx
+            .try_global::<ModulesGlobal>()
+            .is_some_and(|m| m.0.get(MODULE).is_some());
+        let opens = linked
+            && matches!(
+                kind,
+                PanelKind::View(ViewKind::Navigator) | PanelKind::SpaceBrowser(_)
+            );
+        let element = if opens {
+            element.on_action(cx.listener(|this, _: &actions::OpenSpaceBrowser, w, cx| {
+                this.open_space_browser(w, cx);
+            }))
+        } else {
+            element
+        };
+        if !matches!(kind, PanelKind::SpaceBrowser(_)) {
+            return element;
+        }
+        element
+            .on_action(cx.listener(|this, _: &actions::SelectNext, _, cx| {
+                this.browser_select(Step::Next, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::SelectPrev, _, cx| {
+                this.browser_select(Step::Prev, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::Open, w, cx| {
+                this.browser_open(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::LoadMore, _, cx| {
+                this.browser_load_more(cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::Join, _, cx| {
+                this.browser_join(cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ConfirmJoin, _, cx| {
+                this.browser_confirm_join(cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::CancelJoin, _, cx| {
+                this.browser_cancel_join(cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::NextAccount, w, cx| {
+                this.browser_browse_as(Step::Next, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::PrevAccount, w, cx| {
+                this.browser_browse_as(Step::Prev, w, cx);
+            }))
+    }
+
     /// Whether the spaces module is active for account `index`'s
     /// account-level context, as the core resolved it; why not, as the
     /// status line says it.
