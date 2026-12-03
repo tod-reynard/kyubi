@@ -40,3 +40,17 @@ pub(crate) fn modules(debug_build: bool) -> Result<Modules, String> {
 // The spaces module (features-and-mscs.md, Spaces).
 #[cfg(feature = "feature-spaces")]
 use kyubi_feature_spaces as _;
+
+#[cfg(test)]
+mod tests {
+    /// The modules this build links pass the startup duplicate check as a
+    /// debug build, which refuses on any duplicate (RG-6).
+    #[test]
+    fn the_linked_modules_pass_the_startup_check() {
+        let modules = super::modules(true).expect("no registration clashes");
+        assert_eq!(
+            modules.modules().len(),
+            super::Modules::collect().modules().len()
+        );
+    }
+}
