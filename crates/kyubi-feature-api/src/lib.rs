@@ -26,6 +26,7 @@
 //! - [`flag`]: the `features.<id>` flag;
 //! - [`composer`]: slash commands;
 //! - [`hooks`]: account lifecycle hooks and background services;
+//! - [`host`]: the bridge from action handlers to the views `kyubi-ui` hosts;
 //! - [`widgets`]: the widget kit `kyubi-ui` implements for renderers;
 //! - [`registry`]: the frozen registries and the per-context resolution.
 
@@ -40,6 +41,7 @@ pub mod events;
 pub mod flag;
 pub mod gate;
 pub mod hooks;
+pub mod host;
 pub mod keys;
 pub mod registry;
 pub mod render;

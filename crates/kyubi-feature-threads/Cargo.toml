@@ -1,0 +1,34 @@
+[package]
+name = "kyubi-feature-threads"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "The threads feature module: threads, threaded receipts, thread notifications and subscriptions"
+# One test binary for all of tests/ (tests/it/main.rs).
+autotests = false
+
+[lints]
+workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[dependencies]
+# The action and test macros expand to literal `gpui::` paths.
+gpui.workspace = true
+kyubi-core.workspace = true
+kyubi-feature-api.workspace = true
+kyubi-matrix.workspace = true
+# For the module's own settings under `threads.`, whose derive expands to
+# `::kyubi_settings` paths.
+kyubi-settings.workspace = true
+schemars.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+# GPUI's test dispatcher, for the key-binding and hook tests.
+gpui = { workspace = true, features = ["test-support"] }

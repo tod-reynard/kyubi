@@ -32,8 +32,8 @@ use std::sync::Arc;
 
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
-use kyubi_matrix::account::BackupDownload;
 use kyubi_matrix::account::manager::Manager;
+use kyubi_matrix::account::{BackupDownload, Threading};
 use kyubi_matrix::storage::{AccountBook, SecretStore};
 use kyubi_settings::store::{AccountInfo, Context, Settings};
 use tracing_subscriber::layer::SubscriberExt as _;
@@ -52,6 +52,11 @@ const IPV4_ONLY: &str = "network.direct.ipv4_only";
 
 /// The setting the account manager builds each new account's client with.
 const BACKUP_DOWNLOAD: &str = "encryption.backup_download";
+
+/// The threads module's flag and its subscriptions setting, which fix each
+/// new account's client's threading support (features-and-mscs.md, Threads).
+const THREADS_FLAG: &str = "features.threads";
+const THREADS_SUBSCRIPTIONS: &str = "threads.subscriptions";
 
 /// The command line.
 #[derive(Debug, Default)]
@@ -292,6 +297,30 @@ fn resolved_backup_download(settings: &Settings) -> Result<BackupDownload, Strin
         Some("once") => Ok(BackupDownload::Once),
         Some("once-and-per-message") => Ok(BackupDownload::OnceAndPerMessage),
         _ => Err("encryption.backup_download is not one of its values".to_owned()),
+    }
+}
+
+/// The threading support new accounts' clients are built with: on when the
+/// threads module is linked and `features.threads` resolves true for the
+/// window's profile, with subscriptions when `threads.subscriptions` does too.
+/// Without the module neither key is registered, and threading is off.
+fn resolved_threading(settings: &Settings) -> Threading {
+    let Ok(stack) = settings.stack(&Context::Window {
+        profile: kyubi_core::settings::DEFAULT_PROFILE,
+    }) else {
+        return Threading::Off;
+    };
+    let on = |key: &str| {
+        stack
+            .get(key)
+            .is_ok_and(|resolved| resolved.value.as_bool() == Some(true))
+    };
+    if on(THREADS_FLAG) {
+        Threading::On {
+            subscriptions: on(THREADS_SUBSCRIPTIONS),
+        }
+    } else {
+        Threading::Off
     }
 }
 
@@ -567,10 +596,12 @@ fn main() -> ExitCode {
         Ok(value) => value,
         Err(reason) => return refuse(&reason),
     };
+    let threading = resolved_threading(&settings);
     let manager = Arc::new(
         account_manager(accounts, &dirs, handle.clone(), &redactor)
             .with_ipv4_only(ipv4_only)
             .with_backup_download(backup_download)
+            .with_threading(threading)
             // The window tells the pool `key_pool.enabled` for each profile
             // (kyubi-ui, when an account starts and after a settings write).
             .with_key_pool(kyubi_matrix::key_pool::KeyPool::new()),

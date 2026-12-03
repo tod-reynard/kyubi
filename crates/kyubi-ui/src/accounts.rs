@@ -244,6 +244,8 @@ impl AccountModel {
             // The workspace hands a space browser's hierarchy to the browser
             // before the model sees the event.
             | AccountEvent::Hierarchy { .. }
+            // And a thread event to its thread panel or thread list.
+            | AccountEvent::Threads(_)
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }

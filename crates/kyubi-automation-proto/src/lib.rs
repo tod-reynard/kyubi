@@ -372,6 +372,94 @@ pub enum PanelModel {
         /// `room:<k>`: the child the browser asks to join, while it waits.
         confirm: Option<String>,
     },
+    /// A thread panel: one thread's rows, seen through one account
+    /// (features-and-mscs.md, Threads).
+    Thread {
+        /// `acct:<n>`: the account the panel is bound to.
+        account: String,
+        /// That account's label, or a length marker.
+        account_label: String,
+        /// `room:<k>`.
+        room: String,
+        /// The room's name, or a length marker.
+        room_name: String,
+        /// `thread:<k>`.
+        thread: String,
+        /// The root's sender, or a length marker, once loaded.
+        root_sender: Option<String>,
+        /// The root's text, or a length marker, once loaded.
+        root_text: Option<String>,
+        /// The loaded rows, oldest first, the root among them.
+        rows: Vec<RowSnapshot>,
+        /// How many characters the composer's draft holds.
+        draft_chars: usize,
+        /// `msg:<k>`: the selected row.
+        selected: Option<String>,
+        /// `unavailable`, `unknown`, `unsubscribed` or `subscribed`.
+        subscription: String,
+        /// Whether subscribing is offered here (TH-11).
+        subscription_offered: bool,
+        /// `none`, `quiet`, `unread` or `mention` (TH-5).
+        mark: String,
+        /// What the thread adds to its room's count.
+        count: u64,
+        /// Its unread mentions.
+        mentions: u64,
+    },
+    /// A room's thread list, seen through one account.
+    ThreadList {
+        /// `acct:<n>`.
+        account: String,
+        /// That account's label, or a length marker.
+        account_label: String,
+        /// `room:<k>`.
+        room: String,
+        /// The room's name, or a length marker.
+        room_name: String,
+        /// `all` or `mine` (TH-10).
+        filter: String,
+        /// `loading`, `more`, `end` or `failed`.
+        paging: String,
+        /// The threads the filter shows, in the SDK's order.
+        entries: Vec<ThreadEntrySnapshot>,
+        /// `thread:<k>`: the selected thread.
+        selected: Option<String>,
+        /// Whether the room badge shows unread (TH-7).
+        room_unread: bool,
+        /// The room badge's count (TH-6).
+        room_count: u64,
+        /// The room badge's mentions (TH-6).
+        room_mentions: u64,
+    },
+}
+
+/// One thread of a thread list.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ThreadEntrySnapshot {
+    /// `thread:<k>`; its accessibility ID is
+    /// `kyubi.panel.thread_list.<p>.entry.<k>`.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// The root's sender, or a length marker.
+    pub root_sender: String,
+    /// The root's text, or a length marker.
+    pub root_text: String,
+    /// How many replies it has.
+    pub replies: u32,
+    /// `none`, `quiet`, `unread` or `mention` (TH-5).
+    pub mark: String,
+    /// What it adds to its room's count.
+    pub count: u64,
+    /// Its unread mentions.
+    pub mentions: u64,
+    /// `unavailable`, `unknown`, `unsubscribed` or `subscribed`.
+    pub subscription: String,
+    /// Whether the user started it or replied in it.
+    pub participated: bool,
+    /// Whether someone mentioned the user in it.
+    pub mentioned: bool,
+    /// Whether it is selected.
+    pub selected: bool,
 }
 
 /// One child of a space browser.

@@ -369,6 +369,7 @@ async fn connect(
         ipv4_only: false,
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
+        threading: kyubi_matrix::account::Threading::Off,
     };
     let built = build_client(&spec).await;
     assert!(built.is_err(), "the listener never completes the handshake");

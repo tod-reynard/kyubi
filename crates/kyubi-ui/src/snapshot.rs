@@ -169,6 +169,90 @@ pub enum ModelSnap {
         /// waits.
         confirm: Option<u64>,
     },
+    /// A thread panel (features-and-mscs.md, Threads): one thread's rows and
+    /// composer, seen through one account.
+    Thread {
+        /// The account's position, from 1.
+        account: usize,
+        /// The account's label.
+        account_label: String,
+        /// The room's interned key.
+        room: u64,
+        /// The room's display name.
+        room_name: String,
+        /// The thread's interned key.
+        thread: u64,
+        /// The root's sender and text, once the thread loaded.
+        root: Option<(String, String)>,
+        /// The loaded rows, oldest first, the root among them.
+        rows: Vec<RowSnap>,
+        /// How many characters the draft holds.
+        draft_chars: usize,
+        /// The selected row's key.
+        selected: Option<u64>,
+        /// `unavailable`, `unknown`, `unsubscribed` or `subscribed`.
+        subscription: &'static str,
+        /// Whether subscribing is offered here (TH-11).
+        subscription_offered: bool,
+        /// The thread's mark: `none`, `quiet`, `unread` or `mention`.
+        mark: &'static str,
+        /// What the thread adds to its room's count.
+        count: u64,
+        /// Its unread mentions.
+        mentions: u64,
+    },
+    /// A room's thread list, seen through one account.
+    ThreadList {
+        /// The account's position, from 1.
+        account: usize,
+        /// The account's label.
+        account_label: String,
+        /// The room's interned key.
+        room: u64,
+        /// The room's display name.
+        room_name: String,
+        /// `all` or `mine`.
+        filter: &'static str,
+        /// `loading`, `more`, `end` or `failed`.
+        paging: &'static str,
+        /// The threads the filter shows, in the SDK's order.
+        entries: Vec<ThreadEntrySnap>,
+        /// The selected thread's key.
+        selected: Option<u64>,
+        /// Whether the room badge shows unread (TH-7).
+        room_unread: bool,
+        /// The room badge's count (TH-6).
+        room_count: u64,
+        /// The room badge's mentions (TH-6).
+        room_mentions: u64,
+    },
+}
+
+/// One thread of a thread list.
+#[derive(Debug)]
+pub struct ThreadEntrySnap {
+    /// The thread's interned key, which its accessibility ID carries.
+    pub thread: u64,
+    /// The root's sender.
+    pub root_sender: String,
+    /// The root's text.
+    pub root_text: String,
+    /// How many replies it has.
+    pub replies: u32,
+    /// Its mark: `none`, `quiet`, `unread` or `mention`.
+    pub mark: &'static str,
+    /// What it adds to its room's count.
+    pub count: u64,
+    /// Its unread mentions.
+    pub mentions: u64,
+    /// `unavailable`, `unknown`, `unsubscribed` or `subscribed`.
+    pub subscription: &'static str,
+    /// Whether the user started it or replied in it.
+    pub participated: bool,
+    /// Whether someone mentioned the user in it.
+    pub mentioned: bool,
+    /// Whether it is selected.
+    pub selected: bool,
 }
 
 /// One child of a space browser.

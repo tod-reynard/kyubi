@@ -23,6 +23,7 @@ pub mod manager;
 pub mod rows;
 pub mod services;
 pub mod spaces;
+pub mod threads;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -115,6 +116,40 @@ pub struct ClientSpec<'a> {
     /// built: the SDK fixes its decryption settings then. The key pool reads
     /// the value the client was built with (KS-22).
     pub receive_from: ReceiveFrom,
+    /// `features.threads` and `threads.subscriptions`, read when the client
+    /// is built: the SDK fixes its threading support then, so a change
+    /// applies at the account's next start
+    /// ([features-and-mscs.md](../../docs/features-and-mscs.md#threads)).
+    pub threading: Threading,
+}
+
+/// The threading support an account's client is built with: off unless the
+/// threads module is compiled in and `features.threads` is on when the
+/// account starts ([features-and-mscs.md](../../docs/features-and-mscs.md#threads)).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Threading {
+    /// `ThreadingSupport::Disabled`: thread replies stay in the main
+    /// timeline and its unread counts.
+    #[default]
+    Off,
+    /// `ThreadingSupport::Enabled`: per-thread receipts and unread counts.
+    On {
+        /// `threads.subscriptions`: take MSC4306 thread subscriptions and
+        /// the MSC4308 sliding-sync extension into account. The SDK still
+        /// uses them only where the server advertises `org.matrix.msc4306`.
+        subscriptions: bool,
+    },
+}
+
+impl Threading {
+    fn support(self) -> ThreadingSupport {
+        match self {
+            Self::Off => ThreadingSupport::Disabled,
+            Self::On { subscriptions } => ThreadingSupport::Enabled {
+                with_subscriptions: subscriptions,
+            },
+        }
+    }
 }
 
 /// `encryption.receive_from`
@@ -389,8 +424,8 @@ pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
             sender_device_trust_requirement: spec.receive_from.requirement(),
         })
         .with_enable_share_history_on_invite(true)
-        // `features.threads` is off until the threads module exists.
-        .with_threading_support(ThreadingSupport::Disabled)
+        // `features.threads` and `threads.subscriptions` at account start.
+        .with_threading_support(spec.threading.support())
         .build()
         .await
         .map_err(|e| match e {
@@ -492,6 +527,7 @@ impl fmt::Debug for ClientSpec<'_> {
             .field("harness_entries", &self.harness.len())
             .field("backup_download", &self.backup_download)
             .field("receive_from", &self.receive_from)
+            .field("threading", &self.threading)
             .finish_non_exhaustive()
     }
 }

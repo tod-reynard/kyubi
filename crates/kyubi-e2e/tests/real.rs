@@ -140,9 +140,11 @@ pub(crate) struct Kyubi {
     pub(crate) handle: ActorHandle,
     events: mpsc::UnboundedReceiver<AccountEvent>,
     pub(crate) rooms: Vector<RoomEntry>,
-    rows: Vector<TimelineRow>,
+    pub(crate) rows: Vector<TimelineRow>,
     /// Every space browser update, in arrival order (`spaces.rs`).
     pub(crate) hierarchy: Vec<(u64, HierarchyUpdate)>,
+    /// Every thread event, in arrival order (`threads.rs`).
+    pub(crate) threads: Vec<kyubi_matrix::account::threads::ThreadEvent>,
 }
 
 /// A temporary data root, removed on drop.
@@ -165,6 +167,17 @@ impl Kyubi {
     /// Logs the fixture's user `role` in, as [`Self::login`] does
     /// `kyubi-a`.
     pub(crate) async fn login_as(fixture: &Fixture, role: &str, name: &str) -> Self {
+        Self::login_with(fixture, role, name, kyubi_matrix::account::Threading::Off).await
+    }
+
+    /// Logs the fixture's user `role` in, as [`Self::login_as`] does, with
+    /// the account's client built with `threading`.
+    pub(crate) async fn login_with(
+        fixture: &Fixture,
+        role: &str,
+        name: &str,
+        threading: kyubi_matrix::account::Threading,
+    ) -> Self {
         let user = fixture
             .user(role)
             .expect("the default scenario seeds the kyubi users");
@@ -189,6 +202,7 @@ impl Kyubi {
             ipv4_only: false,
             backup_download: kyubi_matrix::account::BackupDownload::Once,
             receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
+            threading,
         };
         let (client, session) = login_password(&spec, &user.localpart, &user.password)
             .await
@@ -222,6 +236,7 @@ impl Kyubi {
             rooms: Vector::new(),
             rows: Vector::new(),
             hierarchy: Vec::new(),
+            threads: Vec::new(),
         }
     }
 
@@ -262,6 +277,7 @@ impl Kyubi {
                 AccountEvent::Hierarchy { browser, update } => {
                     self.hierarchy.push((browser, update));
                 }
+                AccountEvent::Threads(event) => self.threads.push(event),
             }
         }
     }

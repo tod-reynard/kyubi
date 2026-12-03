@@ -30,6 +30,7 @@ use kyubi_automation_proto::{
     ErrorCode, FieldOutline, LogOutline, NodeSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
     PoolRowSnapshot, RailSnapshot, RegionSnapshot, Request, Response, RowSnapshot, SENTINEL,
     SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, TabSnapshot,
+    ThreadEntrySnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, RootSource};
 use kyubi_ui::Workspace;
@@ -951,6 +952,89 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                 })
                 .collect(),
             confirm: confirm.map(|r| format!("room:{r}")),
+        },
+        ModelSnap::Thread {
+            account,
+            account_label,
+            room,
+            room_name,
+            thread,
+            root,
+            rows,
+            draft_chars,
+            selected,
+            subscription,
+            subscription_offered,
+            mark,
+            count,
+            mentions,
+        } => PanelModel::Thread {
+            account: format!("acct:{account}"),
+            account_label: shown(account_label, unredacted),
+            room: format!("room:{room}"),
+            room_name: shown(room_name, unredacted),
+            thread: format!("thread:{thread}"),
+            root_sender: root.as_ref().map(|(s, _)| shown(s, unredacted)),
+            root_text: root.as_ref().map(|(_, t)| shown(t, unredacted)),
+            rows: rows
+                .iter()
+                .map(|r| RowSnapshot {
+                    reference: format!("msg:{}", r.key),
+                    from: r.sender.map(|s| format!("user:{s}")),
+                    own: r.own,
+                    state: r.state.to_owned(),
+                    text: r.text.as_deref().map(|t| shown(t, unredacted)),
+                    undecryptable: r.undecryptable,
+                    pool: None,
+                })
+                .collect(),
+            draft_chars: *draft_chars,
+            selected: selected.map(|k| format!("msg:{k}")),
+            subscription: (*subscription).to_owned(),
+            subscription_offered: *subscription_offered,
+            mark: (*mark).to_owned(),
+            count: *count,
+            mentions: *mentions,
+        },
+        ModelSnap::ThreadList {
+            account,
+            account_label,
+            room,
+            room_name,
+            filter,
+            paging,
+            entries,
+            selected,
+            room_unread,
+            room_count,
+            room_mentions,
+        } => PanelModel::ThreadList {
+            account: format!("acct:{account}"),
+            account_label: shown(account_label, unredacted),
+            room: format!("room:{room}"),
+            room_name: shown(room_name, unredacted),
+            filter: (*filter).to_owned(),
+            paging: (*paging).to_owned(),
+            entries: entries
+                .iter()
+                .map(|e| ThreadEntrySnapshot {
+                    reference: format!("thread:{}", e.thread),
+                    root_sender: shown(&e.root_sender, unredacted),
+                    root_text: shown(&e.root_text, unredacted),
+                    replies: e.replies,
+                    mark: e.mark.to_owned(),
+                    count: e.count,
+                    mentions: e.mentions,
+                    subscription: e.subscription.to_owned(),
+                    participated: e.participated,
+                    mentioned: e.mentioned,
+                    selected: e.selected,
+                })
+                .collect(),
+            selected: selected.map(|k| format!("thread:{k}")),
+            room_unread: *room_unread,
+            room_count: *room_count,
+            room_mentions: *room_mentions,
         },
     }
 }

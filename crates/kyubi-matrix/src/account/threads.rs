@@ -1,0 +1,1322 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Threads in the account actor: thread timelines, the thread list, thread
+//! subscriptions, threaded read receipts and per-thread unread counts
+//! ([features-and-mscs.md, Threads](../../../docs/features-and-mscs.md#threads)).
+//!
+//! The UI sends [`ThreadCommand`]s inside `Command::Threads` and drains
+//! [`ThreadEvent`]s from `AccountEvent::Threads`. Every value it sees is
+//! kyubi-owned: a thread is a [`ThreadKey`], interned here from the room
+//! and the root's event ID, which never leave the actor. What a thread is
+//! as plain data, [`ThreadInfo`], converts into the core's
+//! `kyubi_core::thread_rules::ThreadFacts`; whether it counts, notifies or
+//! is listed is the core's answer (D15, TH-1 to TH-12), asked by the UI.
+//!
+//! This file is SDK glue and conversion (D18): it awaits SDK calls and
+//! converts what they return. The one thing it keeps of its own is the
+//! account's *thread memory*: which threads the user took part in and
+//! which mentioned the user. The SDK keeps unread counts only, and a
+//! mention stops being unread once read, while TH-2 needs "mentioned at
+//! any time" (D53). The memory is a custom value in the account's SDK
+//! state store, under a key that names no identifier, sealed with the
+//! account's store key, because matrix-sdk-sqlite keeps custom values as
+//! given; it is never logged.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use eyeball_im::VectorDiff;
+use futures_util::StreamExt as _;
+use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
+use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
+use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
+use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId};
+use matrix_sdk::{Client, Room};
+use matrix_sdk_base::store::ThreadSubscriptionStatus;
+use matrix_sdk_ui::timeline::thread_list_service::{
+    ThreadListItem, ThreadListItemEvent, ThreadListPaginationState, ThreadListService,
+};
+use matrix_sdk_ui::timeline::{
+    Timeline, TimelineBuilder, TimelineDetails, TimelineFocus, TimelineItem,
+    TimelineReadReceiptTracking,
+};
+use serde::{Deserialize, Serialize};
+use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::task::JoinHandle;
+use tracing::Instrument as _;
+
+use super::actor::AccountEvent;
+use super::rows::{self, Keys, RoomKey, TimelineRow};
+use crate::log_events;
+use crate::storage::StoreKey;
+use crate::storage::sealed::{Purpose, open, seal};
+
+/// A thread, as the UI names it: an interned key for (room, root event),
+/// never the root's event ID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ThreadKey(pub u64);
+
+/// The row keys of a thread timeline are made in a key space of their own:
+/// matrix-sdk-ui numbers each timeline's items from 0, so a thread
+/// timeline's items would otherwise share keys with its room's.
+const THREAD_ROW_SPACE: u64 = 1 << 40;
+
+/// What is known of one thread, as plain data: the core's inputs
+/// (`ThreadFacts`), and nothing that names it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ThreadInfo {
+    /// The account's subscription to it (MSC4306), or `Unavailable` where
+    /// the account does not use subscriptions.
+    pub subscription: Subscription,
+    /// Whether the user started the thread or replied in it.
+    pub participated: bool,
+    /// Whether someone mentioned the user in it, at any time (D53).
+    pub mentioned: bool,
+    /// Its unread counts (MSC3773).
+    pub counts: UnreadCounts,
+}
+
+impl ThreadInfo {
+    /// The core's facts of the thread.
+    pub fn facts(&self) -> ThreadFacts {
+        ThreadFacts {
+            subscription: self.subscription,
+            participated: self.participated,
+            mentioned: self.mentioned,
+            counts: self.counts,
+        }
+    }
+}
+
+impl std::fmt::Debug for ThreadInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ThreadInfo")
+            .field("subscription", &subscription_name(self.subscription))
+            .field("participated", &self.participated)
+            .field("mentioned", &self.mentioned)
+            .field("unread", &self.counts.messages)
+            .field("notifications", &self.counts.notifications)
+            .field("mentions", &self.counts.mentions)
+            .finish()
+    }
+}
+
+/// The written-out name of a subscription state, for logs and snapshots.
+pub fn subscription_name(subscription: Subscription) -> &'static str {
+    match subscription {
+        Subscription::Unavailable => "unavailable",
+        Subscription::Unknown => "unknown",
+        Subscription::Unsubscribed => "unsubscribed",
+        Subscription::Subscribed => "subscribed",
+    }
+}
+
+/// One thread of the thread list (glossary: *entry*).
+#[derive(Clone, PartialEq, Eq)]
+pub struct ThreadEntry {
+    /// The thread.
+    pub thread: ThreadKey,
+    /// The root's sender, by display name.
+    pub root_sender: String,
+    /// The root's text, or empty for an event without one.
+    pub root_body: String,
+    /// The latest reply's sender, if the server summarised one.
+    pub latest_sender: Option<String>,
+    /// The latest reply's text.
+    pub latest_body: Option<String>,
+    /// How many replies the thread has.
+    pub replies: u32,
+    /// When the thread was last active: the latest reply's time, else the
+    /// root's, in milliseconds since the Unix epoch.
+    pub last_activity: u64,
+    /// What is known of it.
+    pub info: ThreadInfo,
+}
+
+impl std::fmt::Debug for ThreadEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ThreadEntry")
+            .field("thread", &self.thread)
+            .field("replies", &self.replies)
+            .field("info", &self.info)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How the thread list's paging stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Paging {
+    /// A page is being loaded.
+    Loading,
+    /// No page is loading; `end` says whether the last page is loaded.
+    Idle {
+        /// Whether every thread is listed.
+        end: bool,
+    },
+}
+
+/// A change of a room's thread list.
+#[derive(Debug)]
+pub enum ListUpdate {
+    /// Its entries changed.
+    Entries(Vec<VectorDiff<ThreadEntry>>),
+    /// Its paging changed.
+    Paging(Paging),
+    /// The room's main timeline's unread counts, read again: the room
+    /// badge's other input (TH-6).
+    Main(UnreadCounts),
+    /// A page could not be loaded.
+    Failed,
+}
+
+/// What the actor tells the UI about threads.
+#[derive(Debug)]
+pub enum ThreadEvent {
+    /// An open thread timeline changed.
+    Timeline {
+        /// The room.
+        room: RoomKey,
+        /// The thread.
+        thread: ThreadKey,
+        /// The changes, in order.
+        diffs: Vec<VectorDiff<TimelineRow>>,
+    },
+    /// What is known of an open thread, when it opens and when it changes.
+    Info {
+        /// The room.
+        room: RoomKey,
+        /// The thread.
+        thread: ThreadKey,
+        /// Its root's sender and text, for the panel's header.
+        root: Option<(String, String)>,
+        /// The facts.
+        info: ThreadInfo,
+    },
+    /// A room's open thread list changed.
+    List {
+        /// The room.
+        room: RoomKey,
+        /// What changed.
+        update: ListUpdate,
+    },
+}
+
+/// Why a thread command failed. The messages name no identifier.
+#[derive(Debug, thiserror::Error)]
+pub enum ThreadError {
+    /// The key names no thread, or no room, the account knows.
+    #[error("the account knows no such thread")]
+    Unknown,
+    /// The thread's timeline is not open.
+    #[error("the thread's timeline is not open")]
+    NotOpen,
+    /// The account does not use thread subscriptions (TH-11).
+    #[error("thread subscriptions are not available on this account")]
+    Unavailable,
+    /// The SDK or the server refused.
+    #[error("the request failed")]
+    Request(#[source] Box<matrix_sdk::Error>),
+    /// The send queue refused the message.
+    #[error("the message could not be queued")]
+    Queue(#[source] Box<matrix_sdk_ui::timeline::Error>),
+    /// The actor has stopped.
+    #[error("the account actor has stopped")]
+    Gone,
+}
+
+impl ThreadError {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::NotOpen => "not_open",
+            Self::Unavailable => "unavailable",
+            Self::Request(_) => "request",
+            Self::Queue(_) => "queue",
+            Self::Gone => "gone",
+        }
+    }
+}
+
+/// What a thread command is answered with.
+pub type ThreadOutcome = Result<(), ThreadError>;
+
+/// A thread command from the UI.
+#[derive(Debug)]
+pub enum ThreadCommand {
+    /// Whether the room timelines opened from now on hide thread replies
+    /// (`TimelineFocus::Live { hide_threaded_events }`): the threads
+    /// module's account-level resolution, which its hook sends. A timeline
+    /// already open keeps its focus.
+    HideThreaded {
+        /// Hide them.
+        hide: bool,
+    },
+    /// Open a thread's timeline and stream its rows, with its facts.
+    Open {
+        /// The room.
+        room: RoomKey,
+        /// The thread.
+        thread: ThreadKey,
+    },
+    /// Close a thread's timeline.
+    Close {
+        /// The room.
+        room: RoomKey,
+        /// The thread.
+        thread: ThreadKey,
+    },
+    /// Send a plain-text reply in an open thread: the SDK adds the
+    /// `m.thread` relation and the fallback for unthreaded clients.
+    Send {
+        /// The room.
+        room: RoomKey,
+        /// The thread.
+        thread: ThreadKey,
+        /// The text.
+        body: String,
+        /// Answered when queued.
+        done: oneshot::Sender<ThreadOutcome>,
+    },
+    /// Send a threaded read receipt on an open thread's latest event
+    /// (MSC3771): the receipt's thread follows the timeline's focus.
+    MarkRead {
+        /// The room.
+        room: RoomKey,
+        /// The thread.
+        thread: ThreadKey,
+        /// `privacy.receipts.public` for the room: a public receipt, else
+        /// a private one.
+        public: bool,
+        /// Answered when sent, or when there was nothing to mark.
+        done: oneshot::Sender<ThreadOutcome>,
+    },
+    /// Subscribe to or unsubscribe from a thread by hand (MSC4306).
+    SetSubscription {
+        /// The room.
+        room: RoomKey,
+        /// The thread.
+        thread: ThreadKey,
+        /// Subscribe, or unsubscribe.
+        subscribed: bool,
+        /// Answered when the server took it.
+        done: oneshot::Sender<ThreadOutcome>,
+    },
+    /// Open a room's thread list and load its first page.
+    OpenList {
+        /// The room.
+        room: RoomKey,
+    },
+    /// Load the next page of an open thread list.
+    Paginate {
+        /// The room.
+        room: RoomKey,
+    },
+    /// Close a room's thread list.
+    CloseList {
+        /// The room.
+        room: RoomKey,
+    },
+    /// Find the thread a row of the room's open timeline belongs to, or
+    /// would root.
+    Resolve {
+        /// The room.
+        room: RoomKey,
+        /// The row.
+        row: rows::RowKey,
+        /// Answered with the thread, or `None` for a row that is not a sent
+        /// event in the open timeline.
+        done: oneshot::Sender<Option<ThreadKey>>,
+    },
+}
+
+/// The per-process interner of threads.
+#[derive(Clone, Default)]
+pub(crate) struct ThreadKeys {
+    inner: Arc<std::sync::Mutex<ThreadKeysInner>>,
+}
+
+#[derive(Default)]
+struct ThreadKeysInner {
+    keys: HashMap<(OwnedRoomId, OwnedEventId), ThreadKey>,
+    ids: HashMap<ThreadKey, (OwnedRoomId, OwnedEventId)>,
+    next: u64,
+}
+
+impl ThreadKeys {
+    /// The key of the thread rooted at `root` in `room`, made on first
+    /// sight.
+    pub(crate) fn key(&self, room: &OwnedRoomId, root: &OwnedEventId) -> ThreadKey {
+        let mut inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let id = (room.clone(), root.clone());
+        if let Some(key) = inner.keys.get(&id) {
+            return *key;
+        }
+        inner.next += 1;
+        let key = ThreadKey(inner.next);
+        inner.keys.insert(id.clone(), key);
+        inner.ids.insert(key, id);
+        key
+    }
+
+    /// The root a key names, if it was made here.
+    pub(crate) fn root(&self, key: ThreadKey) -> Option<(OwnedRoomId, OwnedEventId)> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .ids
+            .get(&key)
+            .cloned()
+    }
+}
+
+/// The state-store key of the thread memory. It names no identifier, and
+/// not the client.
+const MEMORY_KEY: &[u8] = b"threads.memory.v1";
+
+/// What the account remembers of one thread.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Remembered {
+    /// The user started the thread or replied in it.
+    #[serde(default, rename = "p")]
+    participated: bool,
+    /// Someone mentioned the user in it.
+    #[serde(default, rename = "m")]
+    mentioned: bool,
+}
+
+/// The thread memory: per room, per root, what was seen. Kept sealed in
+/// the account's SDK state store.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Memory {
+    #[serde(default)]
+    rooms: BTreeMap<String, BTreeMap<String, Remembered>>,
+}
+
+/// The thread memory, shared by the actor's thread tasks.
+#[derive(Clone)]
+pub(crate) struct ThreadMemory {
+    client: Client,
+    /// The account's store key, which seals the memory: the SDK keeps
+    /// custom values unencrypted.
+    key: Arc<StoreKey>,
+    memory: Arc<Mutex<Option<Memory>>>,
+}
+
+impl ThreadMemory {
+    pub(crate) fn new(client: Client, key: Arc<StoreKey>) -> Self {
+        Self {
+            client,
+            key,
+            memory: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// What is remembered of a thread. A store that cannot be read
+    /// remembers nothing; the next write tries again.
+    async fn get(&self, room: &OwnedRoomId, root: &OwnedEventId) -> Remembered {
+        let mut guard = self.memory.lock().await;
+        let memory = self.loaded(&mut guard).await;
+        memory
+            .rooms
+            .get(room.as_str())
+            .and_then(|r| r.get(root.as_str()))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Notes what was seen of a thread: a fact once true stays true. Writes
+    /// the store only when something new was learnt.
+    async fn note(&self, room: &OwnedRoomId, root: &OwnedEventId, seen: Remembered) -> Remembered {
+        let mut guard = self.memory.lock().await;
+        let memory = self.loaded(&mut guard).await;
+        let held = memory
+            .rooms
+            .entry(room.as_str().to_owned())
+            .or_default()
+            .entry(root.as_str().to_owned())
+            .or_default();
+        let before = *held;
+        held.participated |= seen.participated;
+        held.mentioned |= seen.mentioned;
+        let after = *held;
+        if after != before {
+            let sealed = serde_json::to_vec(&*memory)
+                .ok()
+                .and_then(|json| seal(self.key.as_bytes(), Purpose::ThreadMemory, &json).ok());
+            let written = match sealed {
+                Some(bytes) => self
+                    .client
+                    .state_store()
+                    .set_custom_value(MEMORY_KEY, bytes)
+                    .await
+                    .is_ok(),
+                None => false,
+            };
+            tracing::info!(name: log_events::ACCOUNT_THREAD_MEMORY, written);
+        }
+        after
+    }
+
+    async fn loaded<'a>(&self, guard: &'a mut Option<Memory>) -> &'a mut Memory {
+        if guard.is_none() {
+            let read = self
+                .client
+                .state_store()
+                .get_custom_value(MEMORY_KEY)
+                .await
+                .ok()
+                .flatten()
+                .and_then(|bytes| open(self.key.as_bytes(), Purpose::ThreadMemory, &bytes).ok())
+                .and_then(|json| serde_json::from_slice::<Memory>(&json).ok());
+            *guard = Some(read.unwrap_or_default());
+        }
+        guard.get_or_insert_with(Memory::default)
+    }
+}
+
+/// An open thread timeline.
+struct OpenThread {
+    timeline: Arc<Timeline>,
+    forward: JoinHandle<()>,
+}
+
+/// An open thread list.
+struct OpenList {
+    service: Arc<ThreadListService>,
+    task: JoinHandle<()>,
+}
+
+/// The actor's thread state. Public so tests can drive it against a mock
+/// server without a running actor.
+pub struct Threads {
+    client: Client,
+    keys: Keys,
+    ids: ThreadKeys,
+    memory: ThreadMemory,
+    events: mpsc::UnboundedSender<AccountEvent>,
+    hide: bool,
+    timelines: HashMap<(RoomKey, ThreadKey), OpenThread>,
+    lists: HashMap<RoomKey, OpenList>,
+}
+
+impl Threads {
+    /// The thread state of the account whose client is `client`, its
+    /// interner `keys`, its event sender `events` and its store key `key`,
+    /// which seals the thread memory.
+    pub fn new(
+        client: Client,
+        keys: Keys,
+        events: mpsc::UnboundedSender<AccountEvent>,
+        key: Arc<StoreKey>,
+    ) -> Self {
+        Self {
+            memory: ThreadMemory::new(client.clone(), key),
+            client,
+            keys,
+            ids: ThreadKeys::default(),
+            events,
+            hide: false,
+            timelines: HashMap::new(),
+            lists: HashMap::new(),
+        }
+    }
+
+    /// Whether room timelines opened now hide thread replies.
+    pub fn hide_threaded(&self) -> bool {
+        self.hide
+    }
+
+    /// Carries out one command.
+    /// `main` gives a room's open live timeline and its row-key generation.
+    pub async fn command(
+        &mut self,
+        command: ThreadCommand,
+        main: impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
+    ) {
+        match command {
+            ThreadCommand::HideThreaded { hide } => self.hide = hide,
+            ThreadCommand::Open { room, thread } => self.open(room, thread).await,
+            ThreadCommand::Close { room, thread } => {
+                if let Some(open) = self.timelines.remove(&(room, thread)) {
+                    open.forward.abort();
+                }
+            }
+            ThreadCommand::Send {
+                room,
+                thread,
+                body,
+                done,
+            } => {
+                let result = self.send(room, thread, body).await;
+                let _answered = done.send(logged("thread_send", result));
+            }
+            ThreadCommand::MarkRead {
+                room,
+                thread,
+                public,
+                done,
+            } => {
+                let result = self.mark_read(room, thread, public).await;
+                let _answered = done.send(logged("thread_mark_read", result));
+            }
+            ThreadCommand::SetSubscription {
+                room,
+                thread,
+                subscribed,
+                done,
+            } => {
+                let result = self.set_subscription(room, thread, subscribed).await;
+                let _answered = done.send(logged("thread_subscription", result));
+            }
+            ThreadCommand::OpenList { room } => self.open_list(room),
+            ThreadCommand::Paginate { room } => {
+                if let Some(list) = self.lists.get(&room) {
+                    let service = Arc::clone(&list.service);
+                    let events = self.events.clone();
+                    tokio::spawn(paginate(service, room, events).in_current_span());
+                }
+            }
+            ThreadCommand::CloseList { room } => {
+                if let Some(list) = self.lists.remove(&room) {
+                    list.task.abort();
+                }
+            }
+            ThreadCommand::Resolve { room, row, done } => {
+                let thread = self.resolve(room, row, main(room)).await;
+                let _answered = done.send(thread);
+            }
+        }
+    }
+
+    /// The thread a row of a room's open timeline belongs to: the thread
+    /// it replies in, or else the thread it roots or would root, so that
+    /// `threads::Open` on any event opens, or starts, its thread. `None`
+    /// for a row that is not a sent event. `timeline` is the room's open
+    /// live timeline and the generation its row keys were made with.
+    pub(crate) async fn resolve(
+        &self,
+        room: RoomKey,
+        row: rows::RowKey,
+        timeline: Option<(Arc<Timeline>, u64)>,
+    ) -> Option<ThreadKey> {
+        let (timeline, generation) = timeline?;
+        let room_id = self.keys.room_id(room)?;
+        let items = timeline.items().await;
+        let event = items
+            .iter()
+            .find(|i| self.keys.row(room, generation, &i.unique_id().0) == row)?
+            .as_event()?
+            .clone();
+        let root = match event.content().thread_root() {
+            Some(root) => root,
+            None => event.event_id()?.to_owned(),
+        };
+        Some(self.ids.key(&room_id, &root))
+    }
+
+    /// Stops every thread task, when the actor stops.
+    pub fn stop(&mut self) {
+        for (_, open) in self.timelines.drain() {
+            open.forward.abort();
+        }
+        for (_, list) in self.lists.drain() {
+            list.task.abort();
+        }
+    }
+
+    fn room(&self, room: RoomKey, thread: ThreadKey) -> Result<(Room, OwnedEventId), ThreadError> {
+        let (room_id, root) = self.ids.root(thread).ok_or(ThreadError::Unknown)?;
+        if self.keys.room_id(room).as_ref() != Some(&room_id) {
+            return Err(ThreadError::Unknown);
+        }
+        let sdk_room = self.client.get_room(&room_id).ok_or(ThreadError::Unknown)?;
+        Ok((sdk_room, root))
+    }
+
+    /// Opens a thread timeline once; a second open sends its facts and rows
+    /// again as a reset, through a new forwarding task.
+    async fn open(&mut self, room: RoomKey, thread: ThreadKey) {
+        let Ok((sdk_room, root)) = self.room(room, thread) else {
+            return;
+        };
+        if let Some(open) = self.timelines.remove(&(room, thread)) {
+            open.forward.abort();
+        }
+        // Every option explicit (skill gotcha 10): no receipt tracking, so
+        // opening a thread sends nothing; `MarkRead` sends the receipt.
+        let Ok(timeline) = TimelineBuilder::new(&sdk_room)
+            .with_focus(TimelineFocus::Thread {
+                thread_id: root.clone(),
+            })
+            .track_read_marker_and_receipts(TimelineReadReceiptTracking::Disabled)
+            .build()
+            .await
+        else {
+            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "thread_open");
+            return;
+        };
+        let timeline = Arc::new(timeline);
+        let (items, stream) = timeline.subscribe().await;
+        tracing::info!(name: log_events::ACCOUNT_THREAD_OPENED, rows = items.len());
+        let forward = ForwardThread {
+            room,
+            thread,
+            root: root.clone(),
+            sdk_room: sdk_room.clone(),
+            keys: self.keys.clone(),
+            memory: self.memory.clone(),
+            events: self.events.clone(),
+        };
+        let task = tokio::spawn(forward.run(items, stream).in_current_span());
+        let _filled = timeline.paginate_backwards(30).await;
+        self.timelines.insert(
+            (room, thread),
+            OpenThread {
+                timeline,
+                forward: task,
+            },
+        );
+    }
+
+    async fn send(&self, room: RoomKey, thread: ThreadKey, body: String) -> ThreadOutcome {
+        let open = self
+            .timelines
+            .get(&(room, thread))
+            .ok_or(ThreadError::NotOpen)?;
+        open.timeline
+            .send(RoomMessageEventContent::text_plain(body).into())
+            .await
+            .map(|_handle| ())
+            .map_err(|e| ThreadError::Queue(Box::new(e)))?;
+        // The user replied in the thread: they took part in it (TH-2).
+        if let Some((room_id, root)) = self.ids.root(thread) {
+            let _held = self
+                .memory
+                .note(
+                    &room_id,
+                    &root,
+                    Remembered {
+                        participated: true,
+                        mentioned: false,
+                    },
+                )
+                .await;
+        }
+        Ok(())
+    }
+
+    async fn mark_read(&self, room: RoomKey, thread: ThreadKey, public: bool) -> ThreadOutcome {
+        let open = self
+            .timelines
+            .get(&(room, thread))
+            .ok_or(ThreadError::NotOpen)?;
+        let receipt = if public {
+            ReceiptType::Read
+        } else {
+            ReceiptType::ReadPrivate
+        };
+        let sent = open
+            .timeline
+            .mark_as_read(receipt)
+            .await
+            .map_err(|e| ThreadError::Request(Box::new(e)))?;
+        tracing::info!(name: log_events::ACCOUNT_THREAD_READ, public, sent);
+        self.send_info(room, thread).await;
+        Ok(())
+    }
+
+    async fn set_subscription(
+        &self,
+        room: RoomKey,
+        thread: ThreadKey,
+        subscribed: bool,
+    ) -> ThreadOutcome {
+        let (sdk_room, root) = self.room(room, thread)?;
+        if !uses_subscriptions(&self.client).await {
+            return Err(ThreadError::Unavailable);
+        }
+        let result = if subscribed {
+            sdk_room.subscribe_thread(root, None).await
+        } else {
+            sdk_room.unsubscribe_thread(root).await
+        };
+        result.map_err(|e| ThreadError::Request(Box::new(e)))?;
+        tracing::info!(name: log_events::ACCOUNT_THREAD_SUBSCRIPTION, subscribed);
+        self.send_info(room, thread).await;
+        Ok(())
+    }
+
+    /// Sends an open thread's facts again.
+    async fn send_info(&self, room: RoomKey, thread: ThreadKey) {
+        let Ok((sdk_room, root)) = self.room(room, thread) else {
+            return;
+        };
+        let info = read_info(&self.client, &self.memory, &sdk_room, &root, false, false).await;
+        let _sent = self.events.send(AccountEvent::Threads(ThreadEvent::Info {
+            room,
+            thread,
+            root: None,
+            info,
+        }));
+    }
+
+    fn open_list(&mut self, room: RoomKey) {
+        if let Some(list) = self.lists.remove(&room) {
+            list.task.abort();
+        }
+        let Some(room_id) = self.keys.room_id(room) else {
+            return;
+        };
+        let Some(sdk_room) = self.client.get_room(&room_id) else {
+            return;
+        };
+        let service = Arc::new(ThreadListService::new(sdk_room.clone()));
+        let list = ForwardList {
+            room,
+            sdk_room,
+            client: self.client.clone(),
+            ids: self.ids.clone(),
+            memory: self.memory.clone(),
+            events: self.events.clone(),
+            service: Arc::clone(&service),
+        };
+        let task = tokio::spawn(list.run().in_current_span());
+        tokio::spawn(paginate(Arc::clone(&service), room, self.events.clone()).in_current_span());
+        self.lists.insert(room, OpenList { service, task });
+    }
+}
+
+/// Logs a failed thread command by its name and reason, never its cause.
+fn logged(command: &'static str, result: ThreadOutcome) -> ThreadOutcome {
+    if let Err(e) = &result {
+        tracing::warn!(name: log_events::ACCOUNT_THREAD_FAILED, command, reason = e.name());
+    }
+    result
+}
+
+/// Whether the account uses thread subscriptions: built with them, and the
+/// server advertises `org.matrix.msc4306` (the SDK's own check). A failed
+/// check counts as no.
+async fn uses_subscriptions(client: &Client) -> bool {
+    client.enabled_thread_subscriptions().await.unwrap_or(false)
+}
+
+/// Reads a thread's facts: its subscription from the local store, its
+/// unread counts from the event cache's store, and the memory, noting
+/// what was seen now (an unread mention, the user's own root or reply).
+async fn read_info(
+    client: &Client,
+    memory: &ThreadMemory,
+    room: &Room,
+    root: &OwnedEventId,
+    own_root: bool,
+    own_reply: bool,
+) -> ThreadInfo {
+    let room_id = room.room_id().to_owned();
+    let subscription = if uses_subscriptions(client).await {
+        match client
+            .state_store()
+            .load_thread_subscription(&room_id, root)
+            .await
+        {
+            Ok(Some(stored)) => match stored.status {
+                ThreadSubscriptionStatus::Subscribed { .. } => Subscription::Subscribed,
+                ThreadSubscriptionStatus::Unsubscribed => Subscription::Unsubscribed,
+            },
+            Ok(None) | Err(_) => Subscription::Unknown,
+        }
+    } else {
+        Subscription::Unavailable
+    };
+    let counts = match client.event_cache() {
+        Some(cache) => match cache.thread_info(&room_id, root).await {
+            Ok(Some(info)) => UnreadCounts {
+                messages: info.read_receipts.num_unread,
+                notifications: info.read_receipts.num_notifications,
+                mentions: info.read_receipts.num_mentions,
+            },
+            Ok(None) | Err(_) => no_counts(),
+        },
+        None => no_counts(),
+    };
+    let seen = Remembered {
+        participated: own_root || own_reply,
+        mentioned: counts.mentions > 0,
+    };
+    let held = if seen == Remembered::default() {
+        memory.get(&room_id, root).await
+    } else {
+        memory.note(&room_id, root, seen).await
+    };
+    ThreadInfo {
+        subscription,
+        participated: held.participated,
+        mentioned: held.mentioned,
+        counts,
+    }
+}
+
+fn no_counts() -> UnreadCounts {
+    UnreadCounts {
+        messages: 0,
+        notifications: 0,
+        mentions: 0,
+    }
+}
+
+/// A room's main-timeline unread counts.
+fn main_counts(room: &Room) -> UnreadCounts {
+    UnreadCounts {
+        messages: room.num_unread_messages(),
+        notifications: room.num_unread_notifications(),
+        mentions: room.num_unread_mentions(),
+    }
+}
+
+/// The display name of an event's sender, or its user ID.
+fn sender_name(event: &ThreadListItemEvent) -> String {
+    match &event.sender_profile {
+        TimelineDetails::Ready(profile) => profile
+            .display_name
+            .clone()
+            .unwrap_or_else(|| event.sender.to_string()),
+        _ => event.sender.to_string(),
+    }
+}
+
+/// An event's text, if it is a message.
+fn body(event: &ThreadListItemEvent) -> String {
+    event
+        .content
+        .as_ref()
+        .and_then(|c| c.as_message().map(|m| m.body().to_owned()))
+        .unwrap_or_default()
+}
+
+/// Loads the next page of a thread list and reports how paging stands.
+async fn paginate(
+    service: Arc<ThreadListService>,
+    room: RoomKey,
+    events: mpsc::UnboundedSender<AccountEvent>,
+) {
+    let _sent = events.send(AccountEvent::Threads(ThreadEvent::List {
+        room,
+        update: ListUpdate::Paging(Paging::Loading),
+    }));
+    let ok = service.paginate().await.is_ok();
+    let end = matches!(
+        service.pagination_state(),
+        ThreadListPaginationState::Idle { end_reached: true }
+    );
+    tracing::info!(name: log_events::ACCOUNT_THREADS_PAGED, ok, end);
+    if !ok {
+        let _sent = events.send(AccountEvent::Threads(ThreadEvent::List {
+            room,
+            update: ListUpdate::Failed,
+        }));
+    }
+    let _sent = events.send(AccountEvent::Threads(ThreadEvent::List {
+        room,
+        update: ListUpdate::Paging(Paging::Idle { end }),
+    }));
+}
+
+/// The one writer of a thread list's entries.
+struct ForwardList {
+    room: RoomKey,
+    sdk_room: Room,
+    client: Client,
+    ids: ThreadKeys,
+    memory: ThreadMemory,
+    events: mpsc::UnboundedSender<AccountEvent>,
+    service: Arc<ThreadListService>,
+}
+
+impl ForwardList {
+    async fn convert(&self, item: &ThreadListItem) -> ThreadEntry {
+        let room_id = self.sdk_room.room_id().to_owned();
+        let root = &item.root_event;
+        let thread = self.ids.key(&room_id, &root.event_id);
+        let info = read_info(
+            &self.client,
+            &self.memory,
+            &self.sdk_room,
+            &root.event_id,
+            root.is_own,
+            item.latest_event.as_ref().is_some_and(|e| e.is_own),
+        )
+        .await;
+        let latest = item.latest_event.as_ref();
+        ThreadEntry {
+            thread,
+            root_sender: sender_name(root),
+            root_body: body(root),
+            latest_sender: latest.map(sender_name),
+            latest_body: latest.map(body),
+            replies: item.num_replies,
+            last_activity: latest.map_or(root.timestamp, |e| e.timestamp).get().into(),
+            info,
+        }
+    }
+
+    fn send(&self, update: ListUpdate) -> bool {
+        self.events
+            .send(AccountEvent::Threads(ThreadEvent::List {
+                room: self.room,
+                update,
+            }))
+            .is_ok()
+    }
+
+    async fn run(self) {
+        let (items, stream) = self.service.subscribe_to_items_updates();
+        let mut mirror = items;
+        let mut shown = eyeball_im::Vector::new();
+        for item in &mirror {
+            shown.push_back(self.convert(item).await);
+        }
+        if !self.send(ListUpdate::Entries(vec![VectorDiff::Reset {
+            values: shown.clone(),
+        }])) || !self.send(ListUpdate::Main(main_counts(&self.sdk_room)))
+        {
+            return;
+        }
+        let mut stream = std::pin::pin!(stream);
+        let mut generic = self
+            .client
+            .event_cache()
+            .map(matrix_sdk::event_cache::EventCache::subscribe_to_room_generic_updates);
+        let mut info = self.sdk_room.subscribe_info();
+        loop {
+            let refresh = tokio::select! {
+                diffs = stream.next() => {
+                    let Some(diffs) = diffs else { break };
+                    let mut out = Vec::with_capacity(diffs.len());
+                    for diff in diffs {
+                        let converted = convert_diff(&self, diff.clone()).await;
+                        diff.apply(&mut mirror);
+                        converted.clone().apply(&mut shown);
+                        out.push(converted);
+                    }
+                    if !self.send(ListUpdate::Entries(out)) {
+                        break;
+                    }
+                    false
+                }
+                update = next_generic(&mut generic) => {
+                    if let Some(room_id) = update {
+                        room_id == self.sdk_room.room_id()
+                    } else {
+                        generic = None;
+                        false
+                    }
+                }
+                changed = info.next() => {
+                    if changed.is_none() {
+                        break;
+                    }
+                    true
+                }
+            };
+            if refresh {
+                // Counts, subscriptions or the room's own counts may have
+                // moved: every entry is read again, and changed ones sent.
+                let mut out = Vec::new();
+                for (index, item) in mirror.iter().enumerate() {
+                    let entry = self.convert(item).await;
+                    if shown.get(index) != Some(&entry) {
+                        shown.set(index, entry.clone());
+                        out.push(VectorDiff::Set {
+                            index,
+                            value: entry,
+                        });
+                    }
+                }
+                if !out.is_empty() && !self.send(ListUpdate::Entries(out)) {
+                    break;
+                }
+                if !self.send(ListUpdate::Main(main_counts(&self.sdk_room))) {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// The next room a generic event-cache update names; `None` once the
+/// channel closed, and never without one.
+async fn next_generic(
+    rx: &mut Option<
+        tokio::sync::broadcast::Receiver<matrix_sdk::event_cache::RoomEventCacheGenericUpdate>,
+    >,
+) -> Option<OwnedRoomId> {
+    let Some(rx) = rx else {
+        return std::future::pending().await;
+    };
+    loop {
+        match rx.recv().await {
+            Ok(update) => return Some(update.room_id),
+            // A lagged receiver lost updates; any room may have changed.
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+        }
+    }
+}
+
+/// Converts the items a diff brings in.
+async fn convert_diff(
+    list: &ForwardList,
+    diff: VectorDiff<ThreadListItem>,
+) -> VectorDiff<ThreadEntry> {
+    match diff {
+        VectorDiff::Append { values } => {
+            let mut out = eyeball_im::Vector::new();
+            for v in &values {
+                out.push_back(list.convert(v).await);
+            }
+            VectorDiff::Append { values: out }
+        }
+        VectorDiff::Reset { values } => {
+            let mut out = eyeball_im::Vector::new();
+            for v in &values {
+                out.push_back(list.convert(v).await);
+            }
+            VectorDiff::Reset { values: out }
+        }
+        VectorDiff::PushFront { value } => VectorDiff::PushFront {
+            value: list.convert(&value).await,
+        },
+        VectorDiff::PushBack { value } => VectorDiff::PushBack {
+            value: list.convert(&value).await,
+        },
+        VectorDiff::Insert { index, value } => VectorDiff::Insert {
+            index,
+            value: list.convert(&value).await,
+        },
+        VectorDiff::Set { index, value } => VectorDiff::Set {
+            index,
+            value: list.convert(&value).await,
+        },
+        VectorDiff::Clear => VectorDiff::Clear,
+        VectorDiff::PopFront => VectorDiff::PopFront,
+        VectorDiff::PopBack => VectorDiff::PopBack,
+        VectorDiff::Remove { index } => VectorDiff::Remove { index },
+        VectorDiff::Truncate { length } => VectorDiff::Truncate { length },
+    }
+}
+
+/// The one writer of an open thread timeline's rows and facts.
+struct ForwardThread {
+    room: RoomKey,
+    thread: ThreadKey,
+    root: OwnedEventId,
+    sdk_room: Room,
+    keys: Keys,
+    memory: ThreadMemory,
+    events: mpsc::UnboundedSender<AccountEvent>,
+}
+
+impl ForwardThread {
+    fn convert(&self, item: &Arc<TimelineItem>) -> TimelineRow {
+        // Pooled decryption (D46) is not offered in thread timelines yet
+        // (TODO.md, the threads module).
+        rows::row(
+            &self.keys,
+            self.room,
+            THREAD_ROW_SPACE + self.thread.0,
+            item,
+            None,
+        )
+    }
+
+    fn send(&self, event: ThreadEvent) -> bool {
+        self.events.send(AccountEvent::Threads(event)).is_ok()
+    }
+
+    /// The root's sender and text, and whether the user sent the root or a
+    /// reply, from the thread timeline's items.
+    fn read_items(
+        &self,
+        items: &eyeball_im::Vector<Arc<TimelineItem>>,
+    ) -> (Option<(String, String)>, bool, bool) {
+        let mut root = None;
+        let mut own_root = false;
+        let mut own_reply = false;
+        for item in items {
+            let Some(event) = item.as_event() else {
+                continue;
+            };
+            let own = event.is_own();
+            if event.event_id() == Some(&*self.root) {
+                own_root = own;
+                let name = match event.sender_profile() {
+                    TimelineDetails::Ready(p) => p
+                        .display_name
+                        .clone()
+                        .unwrap_or_else(|| event.sender().to_string()),
+                    _ => event.sender().to_string(),
+                };
+                let text = event
+                    .content()
+                    .as_message()
+                    .map_or_else(String::new, |m| m.body().to_owned());
+                root = Some((name, text));
+            } else if own {
+                own_reply = true;
+            }
+        }
+        (root, own_root, own_reply)
+    }
+
+    async fn info(&self, mirror: &eyeball_im::Vector<Arc<TimelineItem>>) -> ThreadEvent {
+        let (root, own_root, own_reply) = self.read_items(mirror);
+        let client = self.sdk_room.client();
+        let info = read_info(
+            &client,
+            &self.memory,
+            &self.sdk_room,
+            &self.root,
+            own_root,
+            own_reply,
+        )
+        .await;
+        ThreadEvent::Info {
+            room: self.room,
+            thread: self.thread,
+            root,
+            info,
+        }
+    }
+
+    async fn run(
+        self,
+        items: eyeball_im::Vector<Arc<TimelineItem>>,
+        stream: impl futures_util::Stream<Item = Vec<VectorDiff<Arc<TimelineItem>>>>,
+    ) {
+        // Where the account uses subscriptions, the thread's answer is
+        // fetched once when it opens (MSC4306): the local store may not
+        // hold it.
+        let client = self.sdk_room.client();
+        if uses_subscriptions(&client).await {
+            let _fetched = self
+                .sdk_room
+                .fetch_thread_subscription(self.root.clone())
+                .await;
+        }
+        let mut mirror = items;
+        let rows = mirror.iter().map(|i| self.convert(i)).collect();
+        if !self.send(ThreadEvent::Timeline {
+            room: self.room,
+            thread: self.thread,
+            diffs: vec![VectorDiff::Reset { values: rows }],
+        }) {
+            return;
+        }
+        let first = self.info(&mirror).await;
+        if !self.send(first) {
+            return;
+        }
+        let mut stream = std::pin::pin!(stream);
+        let mut info = self.sdk_room.subscribe_info();
+        loop {
+            tokio::select! {
+                diffs = stream.next() => {
+                    let Some(diffs) = diffs else { break };
+                    let mut out = Vec::with_capacity(diffs.len());
+                    for diff in diffs {
+                        out.push(diff.clone().map(|item| self.convert(&item)));
+                        diff.apply(&mut mirror);
+                    }
+                    if !self.send(ThreadEvent::Timeline { room: self.room, thread: self.thread, diffs: out }) {
+                        break;
+                    }
+                }
+                changed = info.next() => {
+                    if changed.is_none() {
+                        break;
+                    }
+                }
+            }
+            let facts = self.info(&mirror).await;
+            if !self.send(facts) {
+                break;
+            }
+        }
+    }
+}
+
+/// The channel a thread command is answered on, so a caller needs no tokio
+/// of its own to make one.
+pub fn reply<T>() -> (oneshot::Sender<T>, oneshot::Receiver<T>) {
+    oneshot::channel()
+}
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk::ruma::{owned_event_id, owned_room_id};
+    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
+    use super::{MEMORY_KEY, Remembered, ThreadMemory};
+
+    /// What the memory learns stays learnt, in the account's store: a
+    /// fresh memory on the same client reads it back, a fact once true is
+    /// never unlearnt, and threads are kept apart.
+    #[tokio::test]
+    async fn the_thread_memory_keeps_what_it_learnt() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = owned_room_id!("!room:hs.test");
+        let one = owned_event_id!("$one:hs.test");
+        let two = owned_event_id!("$two:hs.test");
+        let dir = std::env::temp_dir().join(format!(
+            "kyubi-thread-memory-{}",
+            crate::storage::AcctId::new_random()
+        ));
+        let store = crate::storage::FileStore::new(&dir).expect("a fixture store");
+        let key = std::sync::Arc::new(
+            crate::storage::StoreKey::create(&store, crate::storage::AcctId::new_random())
+                .expect("a store key"),
+        );
+        let memory = ThreadMemory::new(client.clone(), std::sync::Arc::clone(&key));
+        assert_eq!(memory.get(&room, &one).await, Remembered::default());
+        let mention = Remembered {
+            participated: false,
+            mentioned: true,
+        };
+        assert_eq!(memory.note(&room, &one, mention).await, mention);
+        let reply = Remembered {
+            participated: true,
+            mentioned: false,
+        };
+        let both = Remembered {
+            participated: true,
+            mentioned: true,
+        };
+        assert_eq!(memory.note(&room, &one, reply).await, both);
+        // What the store holds is sealed: it is not the JSON.
+        let held = client
+            .state_store()
+            .get_custom_value(MEMORY_KEY)
+            .await
+            .expect("the store reads")
+            .expect("the memory was written");
+        assert!(!String::from_utf8_lossy(&held).contains("hs.test"));
+        let fresh = ThreadMemory::new(client, key);
+        assert_eq!(fresh.get(&room, &one).await, both);
+        assert_eq!(fresh.get(&room, &two).await, Remembered::default());
+        assert_eq!(fresh.note(&room, &one, Remembered::default()).await, both);
+        let _removed = std::fs::remove_dir_all(dir);
+    }
+
+    /// The store key names no identifier and not the client (D23).
+    #[test]
+    fn the_memory_key_names_nothing() {
+        let key = std::str::from_utf8(MEMORY_KEY).expect("ASCII");
+        assert!(!key.contains('!') && !key.contains('$') && !key.contains('@'));
+        assert!(!key.contains("kyubi"));
+    }
+}

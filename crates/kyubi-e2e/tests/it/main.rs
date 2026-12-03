@@ -27,6 +27,8 @@ mod real;
 mod spaces;
 #[path = "../supervisor.rs"]
 mod supervisor;
+#[path = "../threads.rs"]
+mod threads;
 #[path = "../tls.rs"]
 mod tls;
 #[path = "../tor.rs"]

@@ -41,6 +41,10 @@ pub(crate) fn modules(debug_build: bool) -> Result<Modules, String> {
 #[cfg(feature = "feature-spaces")]
 use kyubi_feature_spaces as _;
 
+// The threads module (features-and-mscs.md, Threads).
+#[cfg(feature = "feature-threads")]
+use kyubi_feature_threads as _;
+
 #[cfg(test)]
 mod tests {
     /// The modules this build links pass the startup duplicate check as a

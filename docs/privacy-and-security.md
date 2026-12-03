@@ -2674,10 +2674,17 @@ is proposed:*
   24-byte nonce, then the ciphertext with its tag.
 - **Associated data.** It is the file's purpose label
   (`kyubi accounts.enc v1`, `kyubi session/windows.enc v1`,
-  `kyubi session.enc v1`), so a sealed file put in another one's place
-  does not open.
+  `kyubi session.enc v1`, `kyubi thread memory v1`), so a sealed file
+  put in another one's place does not open.
 - **Writing.** The file is written to a temporary name beside the
   target, flushed with `sync_all`, then renamed over it.
+- **The thread memory** (2026-12-03, the threads module): which threads
+  an account took part in or was mentioned in, keyed by room and root
+  event ID, is one sealed value under the account's store key, kept as a
+  custom value in the account's SDK state store, which stores custom
+  values unencrypted (matrix-sdk-sqlite 0.20.0 `set_custom_value`). A
+  value that does not open is read as an empty memory, and the next
+  write replaces it.
 - **The registry.** `Registry::load` reports a file that does not open
   or parse as `Unreadable`, never as empty, so the caller can keep it
   aside.

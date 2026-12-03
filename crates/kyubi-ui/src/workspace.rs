@@ -50,6 +50,7 @@ use crate::which_key::WhichKey;
 /// Weights and integer geometry).
 mod row_actions;
 mod space_browser;
+mod threads;
 
 use row_actions::{Act, TimelineUi};
 use space_browser::BrowserUi;
@@ -92,6 +93,11 @@ enum PanelKind {
     Settings(Option<usize>),
     /// A space browser, by its context key in `Workspace::browsers`.
     SpaceBrowser(u64),
+    /// A thread panel of (account, room, thread), hosted for the threads
+    /// module (`threads`).
+    Thread(usize, RoomKey, kyubi_matrix::account::threads::ThreadKey),
+    /// A room's thread list, hosted for the threads module.
+    ThreadList(usize, RoomKey),
 }
 
 /// What the navigator browses (D38): an account of the rail, by its index
@@ -143,6 +149,8 @@ pub struct Workspace {
     /// Each timeline panel's selection, reply target and pending
     /// confirmation, by `PanelId`.
     timeline_ui: HashMap<u64, TimelineUi>,
+    /// The thread panels and thread lists (`threads`).
+    threads: threads::ThreadsUi,
     /// Logins in flight, for the idle signal.
     pending_logins: usize,
     /// Bumped by every change to account data, for the idle signal.
@@ -192,12 +200,14 @@ impl Workspace {
             },
             composers: HashMap::new(),
             timeline_ui: HashMap::new(),
+            threads: threads::ThreadsUi::default(),
             pending_logins: 0,
             data_revision: 0,
             features: FeatureState::default(),
             browsers: HashMap::new(),
             _subscriptions: vec![appearance],
         };
+        threads::register_host(window, cx.entity().downgrade(), cx);
         this.apply_appearance(window, cx);
         this.apply_capture(window, cx);
         this.sync_focus(window, cx);
@@ -393,6 +403,10 @@ impl Workspace {
                             update,
                         } => {
                             this.apply_hierarchy(index, browser, update);
+                            None
+                        }
+                        kyubi_matrix::account::actor::AccountEvent::Threads(event) => {
+                            this.threads.apply(index, event);
                             None
                         }
                         event => Some(event),
@@ -656,6 +670,9 @@ impl Workspace {
     /// then clears it. The panel's context names the account; nothing else
     /// does (D11).
     fn send_from(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.send_in_thread(panel, window, cx) {
+            return;
+        }
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
             return;
         };
@@ -719,6 +736,9 @@ impl Workspace {
         if self.browsers.contains_key(&facts.context.raw()) {
             return PanelKind::SpaceBrowser(facts.context.raw());
         }
+        if let Some(kind) = self.threads.kind(facts.context.raw()) {
+            return kind;
+        }
         if facts.context == ViewKind::Settings.key() {
             return PanelKind::Settings(None);
         }
@@ -732,6 +752,8 @@ impl Workspace {
             PanelKind::Timeline(..) => "timeline",
             PanelKind::Settings(_) => ViewKind::Settings.name(),
             PanelKind::SpaceBrowser(_) => "space_browser",
+            PanelKind::Thread(..) => threads::THREAD_VIEW,
+            PanelKind::ThreadList(..) => threads::THREAD_LIST_VIEW,
         }
     }
 
@@ -746,6 +768,8 @@ impl Workspace {
                 |a| format!("{} - {}", a.room_name(room), a.label),
             ),
             PanelKind::SpaceBrowser(context) => self.browser_title(context),
+            PanelKind::Thread(account, room, _) => self.thread_title(account, room),
+            PanelKind::ThreadList(account, room) => self.thread_list_title(account, room),
             // An account's editor names its account (D11).
             PanelKind::Settings(account) => match account.and_then(|a| self.accounts.get(a)) {
                 Some(a) => format!("{} - {}", ViewKind::Settings.title(), a.label),
@@ -765,7 +789,9 @@ impl Workspace {
         let shown: Vec<(usize, RoomKey)> = panels
             .iter()
             .filter_map(|panel| match self.panel_kind(*panel) {
-                PanelKind::Timeline(account, room) => Some((account, room)),
+                PanelKind::Timeline(account, room)
+                | PanelKind::Thread(account, room, _)
+                | PanelKind::ThreadList(account, room) => Some((account, room)),
                 _ => None,
             })
             .collect();
@@ -1270,6 +1296,7 @@ impl Workspace {
                 })
             }
             PanelKind::SpaceBrowser(context) => self.browser_model(context),
+            PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
             PanelKind::View(_) => None,
         }
     }
@@ -1473,6 +1500,8 @@ impl Workspace {
                     "Navigation SpaceBrowser confirming"
                 }
                 PanelKind::SpaceBrowser(_) => "Navigation SpaceBrowser",
+                PanelKind::Thread(..) => "ThreadPanel",
+                PanelKind::ThreadList(..) => "Navigation ThreadList",
             };
             let handle = self.handle_for(panel, cx);
             let body = div()
@@ -1511,7 +1540,9 @@ impl Workspace {
             // room): an inactive module's actions have none here, so they
             // drop out of the palette (features-and-mscs.md, Actions).
             let body = match kind {
-                PanelKind::Timeline(account, room) => match self.accounts.get(account) {
+                PanelKind::Timeline(account, room)
+                | PanelKind::Thread(account, room, _)
+                | PanelKind::ThreadList(account, room) => match self.accounts.get(account) {
                     Some(model) => self.features.install_actions(
                         body,
                         account,
@@ -1539,6 +1570,12 @@ impl Workspace {
                 }
                 PanelKind::SpaceBrowser(context) => {
                     body.child(self.render_space_browser(panel, context))
+                }
+                PanelKind::Thread(account, room, thread) => {
+                    body.child(self.render_thread(panel, account, room, thread))
+                }
+                PanelKind::ThreadList(account, room) => {
+                    body.child(self.render_thread_list(panel, account, room))
                 }
                 PanelKind::View(kind) => {
                     let p = panel.raw();
@@ -2131,6 +2168,7 @@ fn window_units(window: &Window) -> (u32, u32) {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.reconcile_composers(window, cx);
+        self.reconcile_threads(window, cx);
         self.reconcile_browsers();
         let win = window_units(window);
         let t = self.tokens.clone();

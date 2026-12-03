@@ -803,6 +803,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     assert_eq!(row(a, &reply).expect("reply in a")["own"], false);
     assert_eq!(row(b, &reply).expect("reply in b")["own"], false);
 
+    thread_panel(&ctl, &reply);
     edit_settings(&ctl);
     key_pool(&ctl, &fixture);
 
@@ -814,4 +815,38 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
             "a full-size screenshot"
         );
     }
+}
+
+/// The threads module through the real window (features-and-mscs.md,
+/// Threads): in account 1's timeline, select the peer's message, open its
+/// thread with `threads::Open`, see the thread panel bound to the same
+/// account with the message as its root, and close it again.
+fn thread_panel(ctl: &Ctl, root: &str) {
+    // Account 1's composer has focus, from its last send.
+    ctl.act("composer::Leave", None);
+    let mut selected = false;
+    for _ in 0..30 {
+        let snapshot = ctl.snapshot();
+        if let Some(a) = timeline_of(&snapshot, "acct:1")
+            && let Some(r) = row(a, root)
+            && a["selected"] == r["ref"]
+        {
+            selected = true;
+            break;
+        }
+        ctl.act("timeline::SelectPrevRow", None);
+    }
+    assert!(selected, "the peer's message could not be selected");
+    ctl.act("threads::Open", None);
+    let thread = ctl.until("the thread panel", Duration::from_secs(30), |s| {
+        let t = model(s, "thread")?;
+        (t["account"] == "acct:1" && t["rows"].as_array()?.iter().any(|r| r["text"] == root))
+            .then(|| t.clone())
+    });
+    assert_eq!(thread["account_label"], "Account 1");
+    assert_eq!(thread["draft_chars"], 0);
+    ctl.act("threads::Close", None);
+    ctl.until("the thread panel closed", Duration::from_secs(10), |s| {
+        model(s, "thread").is_none().then_some(())
+    });
 }
