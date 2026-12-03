@@ -7,10 +7,9 @@
 //!
 //! Which key a row gets, and whether it goes to the generic fallback, is a
 //! `kyubi-core` decision over the row's content kind, event type and
-//! `msgtype` (D15). That decision is not written yet (TODO.md, the
-//! renderer-key choice); this module holds the registered entries as a
-//! plain list, in registration order, which is what the core's duplicate
-//! check and key choice take.
+//! `msgtype` (D15): `kyubi_core::renderer`, which [`crate::dispatch`] asks.
+//! This module holds the registered entries as a plain list, in
+//! registration order, which is what the core's duplicate check reads.
 
 use gpui::{AnyElement, App, Window};
 use kyubi_core::gate::Resolution;
@@ -20,20 +19,9 @@ use crate::ModuleId;
 use crate::widgets::WidgetKit;
 
 /// A content kind the SDK already understands, that the core timeline has
-/// no renderer for. A module may claim one of these only.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ContentKind {
-    /// matrix-sdk-ui's `MsgLikeKind::Poll`.
-    Poll,
-    /// matrix-sdk-ui's `MsgLikeKind::LiveLocation`.
-    LiveLocation,
-    /// matrix-sdk-ui's `MsgLikeKind::Sticker`.
-    Sticker,
-    /// matrix-sdk-ui's `TimelineItemContent::CallInvite`.
-    CallInvite,
-    /// matrix-sdk-ui's `TimelineItemContent::RtcNotification`.
-    RtcNotification,
-}
+/// no renderer for. A module may claim one of these only. The account
+/// actor converts rows into these kinds, so the type lives beside the row.
+pub use kyubi_matrix::account::rows::ContentKind;
 
 /// What a renderer is registered under.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -2,24 +2,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The build tier of the feature-module gate
-//! ([features-and-mscs.md, Build tier](../../../docs/features-and-mscs.md#build-tier)).
+//! ([features-and-mscs.md, Build tier](../../../docs/features-and-mscs.md#build-tier)),
+//! and the startup duplicate check
+//! ([The `FeatureModule` trait](../../../docs/features-and-mscs.md#the-featuremodule-trait)).
 //!
 //! Each module is an optional dependency behind a Cargo feature
 //! `feature-<name>`, and is named below under the matching `#[cfg]`, so
-//! the linker keeps its `inventory` registration. No module crate exists
-//! yet; each module's task adds its line here, its optional dependency and
-//! its feature in `Cargo.toml`, and the feature to the default set when it
-//! is planned for the release.
+//! the linker keeps its `inventory` registration. Each module's task adds
+//! its line here, its optional dependency and its feature in `Cargo.toml`,
+//! and the feature to the default set when it is planned for the release.
 
 use kyubi_feature_api::registry::Modules;
+use kyubi_matrix::log_events;
 
-/// Every linked module, frozen into the registries.
-///
-/// The registries are frozen without the startup duplicate check: finding
-/// clashing module IDs, event-type claims, renderer keys, action names,
-/// slash commands and default bindings is a `kyubi-core` decision not yet
-/// written (TODO.md, the registry duplicate check). Its inputs are
-/// `Modules::claims`.
-pub(crate) fn modules() -> Modules {
-    Modules::collect()
+/// Every linked module, frozen into the registries and checked for
+/// duplicates by `kyubi-core` (`check_registry` and `outcome`, RG-1 to
+/// RG-8), with the answer carried out: the registries as they are; in a
+/// release build, the first registration of each key, with a diagnostic
+/// for each one dropped; or a refusal to start, whose reason names every
+/// clash. `debug_build` is whether debug assertions are on.
+pub(crate) fn modules(debug_build: bool) -> Result<Modules, String> {
+    let checked = Modules::collect()
+        .check(debug_build)
+        .map_err(|refused| refused.to_string())?;
+    for duplicate in &checked.duplicates {
+        // The names are ones kyubi's modules declare, never a Matrix
+        // identifier.
+        tracing::warn!(
+            name: log_events::FEATURES_DUPLICATE,
+            dropped = %duplicate.dropped,
+            kept = %duplicate.kept,
+        );
+    }
+    Ok(checked.modules)
 }

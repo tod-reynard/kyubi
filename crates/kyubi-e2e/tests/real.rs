@@ -266,7 +266,10 @@ impl Kyubi {
             .map(|e| e.room)
             .expect("the room is listed");
         self.handle
-            .command(Command::OpenTimeline { room })
+            .command(Command::OpenTimeline {
+                room,
+                claims: kyubi_matrix::account::filter::TimelineClaims::none(),
+            })
             .expect("the actor takes commands");
         room
     }

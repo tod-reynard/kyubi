@@ -18,19 +18,28 @@
 //! write ([`FeatureState::settings_changed`]), new server facts or room
 //! facts from the actor ([`FeatureState::before_event`]). A change of
 //! network policy restarts the account, which starts over.
+//!
+//! Each open timeline is built with the claim set of the modules active
+//! for its (account, room) (`kyubi_core::timeline::claim_set`, through
+//! [`Modules::claim_set`]). When a re-evaluation changes which modules are
+//! active in a room whose timeline is open, the timeline is opened again
+//! with a new claim set, and the actor builds it again
+//! ([features-and-mscs.md, Timeline filter composition](../../docs/features-and-mscs.md#timeline-filter-composition)).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{App, Div, Global, KeyBinding, Stateful, Window};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::Resolution;
+use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::keys::BindingError;
 use kyubi_feature_api::registry::{ModuleEntry, Modules};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Command};
 use kyubi_matrix::account::facts::{RoomFactsData, ServerFactsData};
+use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::services::ServiceStart;
 use kyubi_settings::store::{Context as SettingsContext, Place};
@@ -50,18 +59,18 @@ pub struct BindingFailures(pub Vec<(&'static str, BindingError)>);
 impl Global for BindingFailures {}
 
 /// Installs the frozen modules: sets the global and binds the default key
-/// binding fragments of every module whose flag is on for the window's
-/// profile, after the core defaults and before any user keymap
-/// (features-and-mscs.md, Key binding fragments). Call after
-/// [`crate::init`] and after the settings global is set.
+/// binding fragments of every compiled-in module, after the core defaults
+/// and before any user keymap (features-and-mscs.md, Key binding
+/// fragments). A fragment acts only where its module's handlers are
+/// installed, which is where the core's resolution, flag tier included,
+/// says the module is active; elsewhere the key goes on to the next
+/// binding or to text input. So a flag that changes needs no rebinding.
+/// Call after [`crate::init`].
 pub fn install(modules: Modules, cx: &mut App) {
     let modules = Rc::new(modules);
     let mut bindings: Vec<KeyBinding> = Vec::new();
     let mut failures = Vec::new();
-    for (id, spec) in modules.bindings() {
-        if !window_flag(&modules, *id, cx) {
-            continue;
-        }
+    for (_, spec) in modules.bindings() {
         match spec.load(cx) {
             Ok(binding) => bindings.push(binding),
             Err(e) => failures.push((spec.action, e)),
@@ -70,24 +79,6 @@ pub fn install(modules: Modules, cx: &mut App) {
     cx.bind_keys(bindings);
     cx.set_global(BindingFailures(failures));
     cx.set_global(ModulesGlobal(modules));
-}
-
-/// A module's flag for the window's profile: the scope the keymap is
-/// bound at. A flag that cannot be read counts as off.
-fn window_flag(modules: &Modules, id: ModuleId, cx: &App) -> bool {
-    let Some(entry) = modules.get(id.as_str()) else {
-        return false;
-    };
-    let Some(settings) = cx.try_global::<SettingsGlobal>() else {
-        return false;
-    };
-    settings
-        .0
-        .stack(&SettingsContext::Window {
-            profile: kyubi_core::settings::DEFAULT_PROFILE,
-        })
-        .and_then(|stack| stack.get(&entry.flag_key))
-        .is_ok_and(|r| r.value.as_bool() == Some(true))
 }
 
 /// What the palette does with an action.
@@ -138,6 +129,11 @@ struct AccountGate {
     account: Vec<(ModuleId, Resolution)>,
     /// Each watched room's resolutions: what panels install handlers by.
     room: HashMap<RoomKey, Vec<(ModuleId, Resolution)>>,
+    /// The rooms whose facts the actor was asked to watch.
+    watched: BTreeSet<RoomKey>,
+    /// Each open timeline's claim set, with which modules were active when
+    /// it was made.
+    claims: HashMap<RoomKey, (Vec<bool>, TimelineClaims)>,
     /// Whether `on_ready` has run.
     ready: bool,
 }
@@ -209,19 +205,101 @@ impl FeatureState {
         });
     }
 
-    /// A timeline of `room` opened: asks the actor to watch the room's
-    /// facts, for the types the modules' room predicates ask about.
-    pub fn room_opened(handle: &Arc<dyn AccountHandle>, room: RoomKey, cx: &App) {
-        let Some(modules) = modules(cx) else {
+    /// Opens `room`'s timeline through account `index`: asks its actor to
+    /// stream the timeline with the claim set of the modules active for
+    /// the room, and to watch the room's facts, for the types the modules'
+    /// room predicates ask about. A room whose facts have not arrived has
+    /// no active module yet; its timeline is opened again when they make
+    /// one active.
+    pub fn open_timeline(
+        &mut self,
+        index: usize,
+        handle: &Arc<dyn AccountHandle>,
+        room: RoomKey,
+        cx: &App,
+    ) {
+        let modules = modules(cx);
+        let existing = self
+            .gate(index)
+            .claims
+            .get(&room)
+            .map(|(_, claims)| claims.clone());
+        let claims = if let Some(claims) = existing {
+            claims
+        } else {
+            let (active, claims) = match &modules {
+                Some(modules) => {
+                    let resolutions = self.resolutions(index, Some(room));
+                    (
+                        modules.active(resolutions),
+                        TimelineClaims::new(modules.claim_set(resolutions)),
+                    )
+                }
+                None => (Vec::new(), TimelineClaims::none()),
+            };
+            self.gate(index)
+                .claims
+                .insert(room, (active, claims.clone()));
+            claims
+        };
+        let _sent = handle.command(Command::OpenTimeline { room, claims });
+        let Some(modules) = modules else {
             return;
         };
-        if modules.modules().is_empty() {
+        if modules.modules().is_empty() || !self.gate(index).watched.insert(room) {
             return;
         }
         let _sent = handle.command(Command::WatchRoomFacts {
             room,
             send: modules.send_types(),
         });
+    }
+
+    /// Stops watching the rooms no timeline panel shows any more: `shown`
+    /// lists the (account index, room) of every open timeline panel, and
+    /// `handle` gives an account's handle by index. A stopped room's facts,
+    /// resolutions and claim set are dropped, so nothing evaluates it
+    /// again; opening it again starts over.
+    pub fn keep_rooms(
+        &mut self,
+        shown: &[(usize, RoomKey)],
+        handle: &dyn Fn(usize) -> Option<Arc<dyn AccountHandle>>,
+    ) {
+        for (index, gate) in self.accounts.iter_mut().enumerate() {
+            let open: BTreeSet<RoomKey> = gate
+                .watched
+                .iter()
+                .chain(gate.claims.keys())
+                .copied()
+                .collect();
+            for room in open {
+                if shown.contains(&(index, room)) {
+                    continue;
+                }
+                if gate.watched.remove(&room)
+                    && let Some(handle) = handle(index)
+                {
+                    let _sent = handle.command(Command::UnwatchRoomFacts { room });
+                }
+                gate.rooms.remove(&room);
+                gate.room.remove(&room);
+                gate.claims.remove(&room);
+            }
+        }
+    }
+
+    /// Whether module `id` is active for account `index` as a whole, by
+    /// its account-level resolution; `None` before the account's server
+    /// facts arrived. The settings editor of an account marks a module's
+    /// settings "inactive here" by it.
+    pub fn account_active(&self, index: usize, id: &str) -> Option<bool> {
+        let gate = self.accounts.get(index)?;
+        gate.server.as_ref()?;
+        Some(
+            gate.account
+                .iter()
+                .any(|(m, r)| m.as_str() == id && r.active),
+        )
     }
 
     /// Takes what the gate needs from an actor event before the account's
@@ -391,6 +469,19 @@ impl FeatureState {
             .room
             .insert(room, now.clone())
             .unwrap_or_default();
+        // An open timeline whose active modules changed is opened again
+        // with the new claim set.
+        let active = modules.active(&now);
+        if let Some((built_with, claims)) = self.gate(index).claims.get_mut(&room)
+            && *built_with != active
+        {
+            *claims = TimelineClaims::new(modules.claim_set(&now));
+            *built_with = active;
+            let _sent = handle.command(Command::OpenTimeline {
+                room,
+                claims: claims.clone(),
+            });
+        }
         for (id, resolution) in &now {
             if previous(&before, *id) == Some(*resolution) {
                 continue;
@@ -426,6 +517,30 @@ impl FeatureState {
                 hooks.on_ready(handle.as_ref(), cx);
             }
         }
+    }
+}
+
+/// The resolved `timeline.unsupported_events` for account `acct`, at
+/// account scope: room-scope values wait for room contexts in settings
+/// lookups, as the module flags do (TODO.md, room-scope module flags). A
+/// value that cannot be read is the default, `show`: the setting governs
+/// only how an unsupported event looks, never whether anything is sent.
+pub fn unsupported_events(acct: &str, cx: &App) -> UnsupportedEvents {
+    let value = cx.try_global::<SettingsGlobal>().and_then(|settings| {
+        settings
+            .0
+            .stack(&SettingsContext::Account {
+                account: acct,
+                place: Place::Account,
+            })
+            .and_then(|stack| stack.get("timeline.unsupported_events"))
+            .ok()
+            .and_then(|r| r.value.as_str().map(str::to_owned))
+    });
+    match value.as_deref() {
+        Some("stub") => UnsupportedEvents::Stub,
+        Some("hide") => UnsupportedEvents::Hide,
+        _ => UnsupportedEvents::Show,
     }
 }
 

@@ -8,16 +8,24 @@
 //! The registries are immutable after [`Modules::freeze`]. The gate changes
 //! which entries are *active*; it never adds or removes one. Every list
 //! keeps all entries, in module-ID order and then registration order, so
-//! that the order modules link in changes nothing. Finding duplicates
-//! (module IDs, event-type claims, renderer keys, action names, slash
-//! commands, default bindings) is a `kyubi-core` decision that is not
-//! written yet (TODO.md, the registry duplicate check); [`Modules::claims`]
-//! gives it its inputs as plain data.
+//! that the order modules link in changes nothing.
+//!
+//! Before startup uses them, [`Modules::check`] asks `kyubi-core` which
+//! registrations name the same thing (`kyubi_core::registry`, RG-1 to
+//! RG-8) and carries out its answer: the registries as they are, the first
+//! registration of each key alone, or a refusal to start. The keys it
+//! passes are module IDs, the names of item and aggregation event types,
+//! action names and renderer keys, in [`Modules::registrations`] order.
+//! Slash commands and default bindings have no kind of key in the core's
+//! check yet (TODO.md, the composer's slash commands; the key-fragment
+//! test of features-and-mscs.md, Key binding fragments).
 
 use std::sync::Arc;
 
 use gpui::{Div, Stateful};
 use kyubi_core::gate::{CoreGate, Resolution};
+use kyubi_core::registry::{KeyKind, RegistryKey, RegistryOutcome, RendererSlot};
+use kyubi_core::timeline::{ClaimSet, EventTypeEntry};
 use kyubi_matrix::account::actor::AccountHandle;
 use kyubi_matrix::account::facts::{RoomFactsData, SendType, ServerFactsData};
 use kyubi_matrix::account::rows::RoomKey;
@@ -25,7 +33,7 @@ use kyubi_settings::SettingGroup;
 
 use crate::actions::{ActionCx, ActionEntry, ActionRegistry};
 use crate::composer::SlashCommand;
-use crate::events::{EventRole, EventTypeSpec};
+use crate::events::{EventKind, EventRole, EventTypeSpec};
 use crate::keys::KeyBindingSpec;
 use crate::render::{RendererEntry, RendererKey, RendererRegistry};
 use crate::{FeatureModule, ModuleId, ModuleRegistration};
@@ -74,10 +82,125 @@ pub struct Claims {
     pub bindings: Vec<(&'static str, (&'static str, &'static str))>,
 }
 
+/// One name of one event type a module declares: what the timeline filter
+/// and the duplicate check read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EventName {
+    /// The declaring module.
+    pub module: ModuleId,
+    /// The type's kind.
+    pub kind: EventKind,
+    /// The name, stable or unstable.
+    pub name: &'static str,
+    /// The type's role.
+    pub role: EventRole,
+}
+
+/// What one registration names, for the duplicate check and its
+/// diagnostics. Every name is one kyubi's code declares, never a Matrix
+/// identifier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Registered {
+    /// The module's ID.
+    Module,
+    /// A name of an item or aggregation event type.
+    EventType {
+        /// The type's kind.
+        kind: EventKind,
+        /// The name.
+        name: &'static str,
+    },
+    /// An action name.
+    Action(&'static str),
+    /// A renderer key.
+    Renderer(RendererKey),
+}
+
+/// One registration, with the module that made it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Registration {
+    /// The module.
+    pub module: ModuleId,
+    /// What it names.
+    pub what: Registered,
+    /// Its position in its own list: the module's in [`Modules::modules`],
+    /// the name's in [`Modules::event_names`], the action's in
+    /// [`Modules::actions`], the renderer's in [`Modules::renderers`].
+    at: usize,
+}
+
+impl std::fmt::Display for Registration {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let module = self.module.as_str();
+        match self.what {
+            Registered::Module => write!(f, "module `{module}`"),
+            Registered::EventType { name, .. } => write!(f, "event type `{name}` of `{module}`"),
+            Registered::Action(name) => write!(f, "action `{name}` of `{module}`"),
+            Registered::Renderer(key) => write!(f, "renderer `{}` of `{module}`", key.name()),
+        }
+    }
+}
+
+impl Registration {
+    /// The registration as the core's check takes it.
+    fn key(&self) -> RegistryKey {
+        let (kind, name) = match self.what {
+            Registered::Module => (KeyKind::Module, self.module.as_str()),
+            Registered::EventType { kind, name } => (KeyKind::Event(kind.to_core()), name),
+            Registered::Action(name) => (KeyKind::Action, name),
+            Registered::Renderer(key) => (KeyKind::Renderer(key.slot()), key.name()),
+        };
+        RegistryKey {
+            kind,
+            name: name.to_owned(),
+        }
+    }
+}
+
+/// A registration the check dropped, and the one it lost to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Duplicated {
+    /// The registration that is dropped.
+    pub dropped: Registration,
+    /// The first registration of the same key, which is kept.
+    pub kept: Registration,
+}
+
+impl std::fmt::Display for Duplicated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} is already registered as {}", self.dropped, self.kept)
+    }
+}
+
+/// kyubi does not start: the core refused the registries (RG-6, RG-7).
+#[derive(Debug, thiserror::Error)]
+#[error("{} feature-module registrations clash: {}", .0.len(), list(.0))]
+pub struct Refused(pub Vec<Duplicated>);
+
+fn list(duplicates: &[Duplicated]) -> String {
+    duplicates
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// What the startup check left: the registries to use, and what it
+/// dropped, for the diagnostic.
+#[derive(Debug)]
+pub struct Checked {
+    /// The registries: as given, or the first registration of each key.
+    pub modules: Modules,
+    /// The registrations dropped, in registration order; empty when the
+    /// registries were clean.
+    pub duplicates: Vec<Duplicated>,
+}
+
 /// Every linked module's contributions, frozen.
 pub struct Modules {
     modules: Vec<ModuleEntry>,
     event_types: Vec<(ModuleId, EventTypeSpec)>,
+    event_names: Vec<EventName>,
     renderers: Vec<RendererEntry>,
     actions: Vec<ActionEntry>,
     bindings: Vec<(ModuleId, KeyBindingSpec)>,
@@ -110,6 +233,7 @@ impl Modules {
         let mut out = Self {
             modules: Vec::new(),
             event_types: Vec::new(),
+            event_names: Vec::new(),
             renderers: Vec::new(),
             actions: Vec::new(),
             bindings: Vec::new(),
@@ -148,6 +272,151 @@ impl Modules {
             out.commands
                 .extend(module.composer_commands().iter().map(|c| (id, *c)));
         }
+        out.event_names = out
+            .event_types
+            .iter()
+            .flat_map(|(module, spec)| {
+                spec.names().map(|name| EventName {
+                    module: *module,
+                    kind: spec.kind,
+                    name,
+                    role: spec.role,
+                })
+            })
+            .collect();
+        out
+    }
+
+    /// Every registration the startup check reads, in registration order
+    /// within each kind: module IDs, the names of item and aggregation
+    /// event types, action names and renderer keys. A type a module only
+    /// reads (`EventRole::Hidden`) is not a registration: two modules may
+    /// read the same state. The core timeline registers no renderer key: its
+    /// renderers are for the content kinds outside `ContentKind`, which no
+    /// module may claim.
+    pub fn registrations(&self) -> Vec<Registration> {
+        let mut out = Vec::new();
+        for (at, m) in self.modules.iter().enumerate() {
+            out.push(Registration {
+                module: m.id,
+                what: Registered::Module,
+                at,
+            });
+        }
+        for (at, e) in self.event_names.iter().enumerate() {
+            if e.role != EventRole::Hidden {
+                out.push(Registration {
+                    module: e.module,
+                    what: Registered::EventType {
+                        kind: e.kind,
+                        name: e.name,
+                    },
+                    at,
+                });
+            }
+        }
+        for (at, a) in self.actions.iter().enumerate() {
+            out.push(Registration {
+                module: a.module,
+                what: Registered::Action(a.name),
+                at,
+            });
+        }
+        for (at, r) in self.renderers.iter().enumerate() {
+            out.push(Registration {
+                module: r.module,
+                what: Registered::Renderer(r.key),
+                at,
+            });
+        }
+        out
+    }
+
+    /// The core's report on the registrations: each dropped one with the
+    /// one it lost to, and what startup does.
+    fn report(&self, debug_build: bool) -> (Vec<Duplicated>, RegistryOutcome) {
+        let registrations = self.registrations();
+        let keys: Vec<RegistryKey> = registrations.iter().map(Registration::key).collect();
+        let check = kyubi_core::registry::check_registry(&keys);
+        // The core's positions are in the list it was given.
+        let duplicates = check
+            .duplicates
+            .iter()
+            .filter_map(|d| {
+                Some(Duplicated {
+                    dropped: *registrations.get(d.index)?,
+                    kept: *registrations.get(d.first)?,
+                })
+            })
+            .collect();
+        (
+            duplicates,
+            kyubi_core::registry::outcome(&check, debug_build),
+        )
+    }
+
+    /// The startup duplicate check (features-and-mscs.md, The
+    /// `FeatureModule` trait): asks `kyubi-core` which registrations name
+    /// the same thing and what startup does (`check_registry` and
+    /// `outcome`, RG-1 to RG-8), and carries the answer out. `debug_build`
+    /// is whether the build has debug assertions on.
+    ///
+    /// A module whose ID was dropped is dropped whole, with every
+    /// registration it made, since its other entries name an ID that is
+    /// now another module's; the rest is checked again and the later
+    /// registration of each remaining key is dropped.
+    ///
+    /// # Errors
+    ///
+    /// [`Refused`] when the core refuses to start: any duplicate in a debug
+    /// build, and two renderers for one key in every build.
+    pub fn check(self, debug_build: bool) -> Result<Checked, Refused> {
+        let (duplicates, outcome) = self.report(debug_build);
+        match outcome {
+            RegistryOutcome::Clean => Ok(Checked {
+                modules: self,
+                duplicates,
+            }),
+            RegistryOutcome::Refuse => Err(Refused(duplicates)),
+            RegistryOutcome::FirstWins => Ok(Checked {
+                modules: self.first_wins(&duplicates),
+                duplicates,
+            }),
+        }
+    }
+
+    /// The registries without what a first-wins report dropped.
+    fn first_wins(self, duplicates: &[Duplicated]) -> Self {
+        let dropped_modules: Vec<usize> = duplicates
+            .iter()
+            .filter(|d| d.dropped.what == Registered::Module)
+            .map(|d| d.dropped.at)
+            .collect();
+        let mut out = if dropped_modules.is_empty() {
+            self
+        } else {
+            Self::freeze(
+                self.modules
+                    .iter()
+                    .enumerate()
+                    .filter(|(at, _)| !dropped_modules.contains(at))
+                    .map(|(_, m)| m.module),
+            )
+        };
+        // What is left to drop, now that each module ID is registered once.
+        let (left, _) = out.report(false);
+        let names: Vec<usize> = left
+            .iter()
+            .filter(|d| matches!(d.dropped.what, Registered::EventType { .. }))
+            .map(|d| d.dropped.at)
+            .collect();
+        let actions: Vec<usize> = left
+            .iter()
+            .filter(|d| matches!(d.dropped.what, Registered::Action(_)))
+            .map(|d| d.dropped.at)
+            .collect();
+        out.event_names = drop_at(out.event_names, &names);
+        out.actions = drop_at(out.actions, &actions);
         out
     }
 
@@ -164,6 +433,46 @@ impl Modules {
     /// Every event type, with its module.
     pub fn event_types(&self) -> &[(ModuleId, EventTypeSpec)] {
         &self.event_types
+    }
+
+    /// Every name of every event type, in registration order, as the
+    /// startup check kept them.
+    pub fn event_names(&self) -> &[EventName] {
+        &self.event_names
+    }
+
+    /// The modules' event-type table as the core's timeline filter reads
+    /// it: one entry for each name, in registration order, with its
+    /// module's position in [`Self::modules`].
+    pub fn event_table(&self) -> Vec<EventTypeEntry> {
+        self.event_names
+            .iter()
+            .filter_map(|e| {
+                Some(EventTypeEntry {
+                    kind: e.kind.to_core(),
+                    name: e.name.to_owned(),
+                    role: e.role.to_core(),
+                    module: self.modules.iter().position(|m| m.id == e.module)?,
+                })
+            })
+            .collect()
+    }
+
+    /// Whether each module, in [`Self::modules`] order, is active in a
+    /// context with these resolutions. A module the list does not name is
+    /// not active.
+    pub fn active(&self, resolutions: &[(ModuleId, Resolution)]) -> Vec<bool> {
+        self.modules
+            .iter()
+            .map(|m| resolutions.iter().any(|(id, r)| *id == m.id && r.active))
+            .collect()
+    }
+
+    /// The claim set of a timeline whose (account, room) has these
+    /// resolutions: `kyubi_core::timeline::claim_set` over the event-type
+    /// table (EF-1 to EF-3).
+    pub fn claim_set(&self, resolutions: &[(ModuleId, Resolution)]) -> ClaimSet {
+        kyubi_core::timeline::claim_set(&self.event_table(), &self.active(resolutions))
     }
 
     /// Every renderer.
@@ -228,13 +537,13 @@ impl Modules {
             ids: self.modules.iter().map(|m| m.id.as_str()).collect(),
             ..Claims::default()
         };
-        for (id, spec) in &self.event_types {
-            let list = match spec.role {
+        for e in &self.event_names {
+            let list = match e.role {
                 EventRole::Item => &mut claims.item_types,
                 EventRole::Aggregation => &mut claims.aggregation_types,
                 EventRole::Hidden => continue,
             };
-            list.extend(spec.names().map(|n| (id.as_str(), n)));
+            list.push((e.module.as_str(), e.name));
         }
         claims.renderer_keys = self
             .renderers
@@ -310,5 +619,61 @@ impl Modules {
             }
         }
         element
+    }
+}
+
+/// `list` without the entries at `positions`.
+fn drop_at<T>(list: Vec<T>, positions: &[usize]) -> Vec<T> {
+    list.into_iter()
+        .enumerate()
+        .filter(|(at, _)| !positions.contains(at))
+        .map(|(_, item)| item)
+        .collect()
+}
+
+impl EventKind {
+    /// The kind in the core's types.
+    pub fn to_core(self) -> kyubi_core::registry::EventKind {
+        use kyubi_core::registry::EventKind as Core;
+        match self {
+            Self::MessageLike => Core::MessageLike,
+            Self::State => Core::State,
+            Self::RoomAccountData => Core::RoomAccountData,
+            Self::GlobalAccountData => Core::GlobalAccountData,
+            Self::ToDevice => Core::ToDevice,
+            Self::Ephemeral => Core::Ephemeral,
+        }
+    }
+}
+
+impl EventRole {
+    /// The role in the core's types.
+    pub fn to_core(self) -> kyubi_core::timeline::EventRole {
+        use kyubi_core::timeline::EventRole as Core;
+        match self {
+            Self::Item => Core::Item,
+            Self::Aggregation => Core::Aggregation,
+            Self::Hidden => Core::Hidden,
+        }
+    }
+}
+
+impl RendererKey {
+    /// The key's slot in the core's types.
+    pub fn slot(self) -> RendererSlot {
+        match self {
+            Self::Content(_) => RendererSlot::Content,
+            Self::EventType(_) => RendererSlot::EventType,
+            Self::MsgType(_) => RendererSlot::MsgType,
+        }
+    }
+
+    /// The key's name: the content kind's name, the event type or the
+    /// `msgtype`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Content(kind) => kind.name(),
+            Self::EventType(name) | Self::MsgType(name) => name,
+        }
     }
 }

@@ -5842,7 +5842,9 @@ has a `kyubi-core` function find the names registered twice
 which is reported and whether kyubi starts are decisions over the list
 of names, so they are core decisions under D15, in
 `kyubi-core::registry`. Specified and verified 2026-12-03 for milestone
-M6 (ledger entry "Registry duplicates"); no shell code calls it yet.
+M6 (ledger entry "Registry duplicates"). Called since 2026-12-03 by
+`kyubi_feature_api::registry::Modules::check`, which `kyubi` runs before
+the window opens.
 
 *Sketch (as verified):*
 
@@ -5931,8 +5933,10 @@ and which has no properties yet
 Term 1 is the SDK's `default_event_filter`, a library call the shell's
 closure makes. Terms 2 and 3, the claim set and the deny list are core
 decisions under D15, in `kyubi-core::timeline`. Specified and verified
-2026-12-03 for milestone M6 (ledger entry "Timeline filter"); no shell
-code calls it yet.
+2026-12-03 for milestone M6 (ledger entry "Timeline filter"). Called
+since 2026-12-03: `kyubi_feature_api::registry::Modules::claim_set` asks
+`claim_set` for each open timeline, and the closure in
+`kyubi_matrix::account::filter` asks `admits` for each event.
 
 *Sketch (as verified):*
 
@@ -6045,7 +6049,9 @@ is which row of the fallback's table applies
 ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
 They are core decisions under D15, in `kyubi-core::renderer`. Specified
 and verified 2026-12-03 for milestone M6 (ledger entry "Renderer choice
-and fallback row"); no shell code calls it yet.
+and fallback row"). Called since 2026-12-03 by
+`kyubi_feature_api::dispatch`, which `kyubi-ui`'s timeline asks for each
+row a module or the fallback draws.
 
 *Sketch (as verified):*
 

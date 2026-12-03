@@ -305,7 +305,10 @@ impl Account {
 
     fn open(&self, room: RoomKey) {
         self.handle
-            .command(Command::OpenTimeline { room })
+            .command(Command::OpenTimeline {
+                room,
+                claims: kyubi_matrix::account::filter::TimelineClaims::none(),
+            })
             .expect("the actor takes commands");
     }
 

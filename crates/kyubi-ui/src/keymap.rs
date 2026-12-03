@@ -203,6 +203,8 @@ pub fn bind_defaults(cx: &mut App) {
         KeyBinding::new("up", accounts::SelectPrevRow, TL),
         KeyBinding::new("r", accounts::Reply, TL),
         KeyBinding::new(">", accounts::Quote, TL),
+        KeyBinding::new("g s", accounts::ViewSource, TL),
+        KeyBinding::new("g c", accounts::CopySource, TL),
         KeyBinding::new(
             "+",
             accounts::React {

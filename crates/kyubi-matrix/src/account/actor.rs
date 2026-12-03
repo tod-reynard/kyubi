@@ -61,6 +61,7 @@ use super::crypto::{
     VerificationStep,
 };
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
+use super::filter::{self, TimelineClaims};
 use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::services::ServiceStart;
 use crate::key_pool::{self, Ask, KeyPool, Seat};
@@ -110,10 +111,16 @@ impl AccountState {
 /// A command from the UI.
 #[derive(Debug)]
 pub enum Command {
-    /// Open the live timeline of a room and stream its rows.
+    /// Open the live timeline of a room and stream its rows, with the claim
+    /// set its filter is built around
+    /// ([`crate::account::filter`]). Opening a room whose timeline is open
+    /// with the same claim set sends its rows again; with another claim set
+    /// the timeline is built again, and its rows come with new keys.
     OpenTimeline {
         /// The room.
         room: RoomKey,
+        /// The claims of the modules active for the room.
+        claims: TimelineClaims,
     },
     /// Send a plain-text message through the room's timeline and send
     /// queue. The reply comes once the message is queued, with its local
@@ -832,6 +839,13 @@ struct OpenTimeline {
     timeline: Arc<Timeline>,
     /// Asks the forwarding task to send its rows again as a reset.
     resend: mpsc::UnboundedSender<()>,
+    /// The claim set its filter was built with.
+    claims: TimelineClaims,
+    /// How many times the room's timeline was built before this one: its
+    /// rows' keys are made with it.
+    generation: u64,
+    /// The forwarding task, stopped when the timeline is built again.
+    forward: tokio::task::AbortHandle,
 }
 
 struct Actor {
@@ -963,9 +977,9 @@ async fn serve(mut actor: Actor) {
         };
         let Some(command) = command else { break };
         match command {
-            Command::OpenTimeline { room } => {
+            Command::OpenTimeline { room, claims } => {
                 let _busy = actor.busy.raise();
-                actor.open_timeline(room).await;
+                actor.open_timeline(room, claims).await;
             }
             Command::SendText { room, body, done } => {
                 let _busy = actor.busy.raise();
@@ -1409,12 +1423,23 @@ impl Actor {
     }
 
     /// Opens a room's live timeline once and streams its rows from one
-    /// forwarding task; a second open asks that task to send its rows again
-    /// as a reset, so every diff for the room comes from one writer.
-    async fn open_timeline(&mut self, room: RoomKey) {
+    /// forwarding task; a second open with the same claim set asks that
+    /// task to send its rows again as a reset, so every diff for the room
+    /// comes from one writer. An open with another claim set stops the
+    /// task, drops the timeline and builds it again with the new filter;
+    /// the new task's first diff is a reset (Q47: what a rebuild costs, and
+    /// keeping the scroll anchor, are open).
+    async fn open_timeline(&mut self, room: RoomKey, claims: TimelineClaims) {
+        let mut generation = 0;
         if let Some(open) = self.timelines.get(&room) {
-            let _asked = open.resend.send(());
-            return;
+            if open.claims.same(&claims) {
+                let _asked = open.resend.send(());
+                return;
+            }
+            generation = open.generation + 1;
+            open.forward.abort();
+            self.timelines.remove(&room);
+            tracing::info!(name: log_events::ACCOUNT_TIMELINE_REBUILT, generation);
         }
         let Some(room_id) = self.keys.room_id(room) else {
             return;
@@ -1430,6 +1455,7 @@ impl Actor {
                 hide_threaded_events: false,
             })
             .track_read_marker_and_receipts(TimelineReadReceiptTracking::Disabled)
+            .event_filter(filter::compose(claims.clone()))
             .build()
             .await
         else {
@@ -1442,17 +1468,26 @@ impl Actor {
         let forward = Forward {
             room,
             room_id,
+            generation,
             keys: self.keys.clone(),
             events: self.events.clone(),
             seat: self.seat.clone(),
         };
-        self.tasks.push(tokio::spawn(
-            forward.run(items, stream, resends).in_current_span(),
-        ));
+        let task = tokio::spawn(forward.run(items, stream, resends).in_current_span());
+        let forward = task.abort_handle();
+        self.tasks.push(task);
         // Fill the first screen from the event cache or the server.
         let _filled = timeline.paginate_backwards(30).await;
-        self.timelines
-            .insert(room, OpenTimeline { timeline, resend });
+        self.timelines.insert(
+            room,
+            OpenTimeline {
+                timeline,
+                resend,
+                claims,
+                generation,
+                forward,
+            },
+        );
     }
 
     async fn send_text(&self, room: RoomKey, body: String) -> Result<(), SendError> {
@@ -1481,7 +1516,7 @@ impl Actor {
             .items()
             .await
             .iter()
-            .find(|i| self.keys.row(room, &i.unique_id().0) == row)
+            .find(|i| self.keys.row(room, open.generation, &i.unique_id().0) == row)
             .and_then(|i| i.as_event().cloned())
             .ok_or(SendError::NoSuchRow)?;
         let own_undecryptable = item.content().is_unable_to_decrypt();
@@ -1529,6 +1564,8 @@ impl Actor {
 struct Forward {
     room: RoomKey,
     room_id: OwnedRoomId,
+    /// The timeline's generation, which its rows' keys are made with.
+    generation: u64,
     keys: Keys,
     events: mpsc::UnboundedSender<AccountEvent>,
     seat: Option<Seat>,
@@ -1542,7 +1579,7 @@ impl Forward {
             .seat
             .as_ref()
             .and_then(|seat| seat.mark(item.as_event()?.event_id()?));
-        rows::row(&self.keys, self.room, item, mark)
+        rows::row(&self.keys, self.room, self.generation, item, mark)
     }
 
     /// Tells the pool's asker how an event stands in the account's own

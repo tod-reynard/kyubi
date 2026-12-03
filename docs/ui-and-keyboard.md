@@ -1648,7 +1648,16 @@ the panel's context adds `confirming`, and `enter`
 a `Status` under its row (`kyubi.panel.timeline.<p>.row.<k>.badge`), and
 the reply target a `Status` above the composer
 (`kyubi.panel.timeline.<p>.reply`); `escape` in the composer cancels a
-pending reply before it leaves.
+pending reply before it leaves. *Built (2026-12-03):* `g s`
+(`timeline::ViewSource`) shows the selected row's source below the rows,
+in a `Group` labelled with how the event was encrypted
+(`kyubi.panel.timeline.<p>.source`), and `g c` (`timeline::CopySource`)
+or its button (`kyubi.panel.timeline.<p>.source.copy`) copies it; the
+JSON itself carries no role or label
+([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
+Rows a feature module's renderer or the generic fallback draws are
+`Article`s of the feed too, and the widget kit names a module's controls
+under their row (`kyubi.panel.timeline.<p>.row.<k>.<id>`).
 
 #### Composer
 
@@ -2069,14 +2078,15 @@ JSON arguments and a context string, plus key-group names and any new
 key-context identifiers. Fragments go through the same loader as user
 files, so they are validated the same way.
 
-Fragments are installed for every compiled-in module whose user flag is
-on. Gating per account and per room happens through action availability:
-a view registers a module's action listeners only when the module's gate
-passes for that panel's context. An action with no listener on the
-dispatch path does not stop propagation, so GPUI tries the next matching
-binding or lets the key through to text input (dispatch loop in
-`gpui-pre` 0.3.14 `src/window.rs`). A module's bindings may only name
-actions in its own namespace.
+Fragments are installed for every compiled-in module, whatever its flag
+(built 2026-12-03). Gating by flag, per account and per room happens
+through action availability: a view registers a module's action
+listeners only when the module's gate passes for that panel's context.
+An action with no listener on the dispatch path does not stop
+propagation, so GPUI tries the next matching binding or lets the key
+through to text input (dispatch loop in `gpui-pre` 0.3.14
+`src/window.rs`). A module's bindings may only name actions in its own
+namespace.
 
 ### Conflict detection
 

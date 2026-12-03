@@ -238,3 +238,124 @@ fn the_flag_macro_registers_a_flag() {
     assert_eq!(ALPHA_FLAG.feature, Some("alpha"));
     assert_eq!(ALPHA_FLAG.prefix, "features");
 }
+
+/// A module that declares one of alpha's aggregation types again, and has
+/// no renderer.
+struct Gamma;
+
+static GAMMA_TYPES: [EventTypeSpec; 2] = [
+    EventTypeSpec {
+        kind: EventKind::MessageLike,
+        stable: "m.alpha.response",
+        unstable: &[],
+        role: EventRole::Aggregation,
+    },
+    EventTypeSpec {
+        kind: EventKind::State,
+        stable: "m.alpha",
+        unstable: &[],
+        role: EventRole::Hidden,
+    },
+];
+
+impl FeatureModule for Gamma {
+    fn id(&self) -> ModuleId {
+        ModuleId::new("gamma")
+    }
+    fn info(&self) -> &ModuleInfo {
+        &INFO
+    }
+    fn gate(&self) -> &Gate {
+        &BETA_GATE
+    }
+    fn event_types(&self) -> &'static [EventTypeSpec] {
+        &GAMMA_TYPES
+    }
+}
+
+static GAMMA: Gamma = Gamma;
+
+/// Registries with no key twice are kept as they are, in every build.
+#[test]
+fn clean_registries_pass_the_check() {
+    for debug in [true, false] {
+        let Ok(checked) = Modules::freeze([&ALPHA as &dyn FeatureModule, &BETA]).check(debug)
+        else {
+            panic!("clean registries are not refused");
+        };
+        assert_eq!(checked.duplicates, []);
+        assert_eq!(checked.modules.modules().len(), 2);
+    }
+}
+
+/// A key registered twice refuses a debug build and keeps the first
+/// registration in a release build, with a diagnostic (RG-6).
+#[test]
+fn a_duplicate_refuses_debug_and_keeps_the_first_in_release() {
+    let refused = Modules::freeze([&ALPHA as &dyn FeatureModule, &GAMMA]).check(true);
+    let Err(refused) = refused else {
+        panic!("a debug build refuses a duplicate");
+    };
+    assert_eq!(refused.0.len(), 1);
+    assert_eq!(
+        refused.0[0].to_string(),
+        "event type `m.alpha.response` of `gamma` is already registered as event type \
+         `m.alpha.response` of `alpha`"
+    );
+
+    let Ok(checked) = Modules::freeze([&GAMMA as &dyn FeatureModule, &ALPHA]).check(false) else {
+        panic!("a release build keeps the first registration");
+    };
+    assert_eq!(checked.duplicates.len(), 1);
+    let names: Vec<(&str, &str)> = checked
+        .modules
+        .event_names()
+        .iter()
+        .map(|e| (e.module.as_str(), e.name))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("alpha", "m.alpha"),
+            ("alpha", "org.example.alpha"),
+            ("alpha", "m.alpha.response"),
+            ("gamma", "m.alpha")
+        ]
+    );
+}
+
+/// A module ID registered twice drops the later module whole in a release
+/// build.
+#[test]
+fn a_duplicate_module_is_dropped_whole() {
+    let Ok(checked) = Modules::freeze([&BETA as &dyn FeatureModule, &BETA, &GAMMA]).check(false)
+    else {
+        panic!("no renderer clashes");
+    };
+    // The module ID and its action, each once.
+    assert_eq!(checked.duplicates.len(), 2);
+    let ids: Vec<&str> = checked
+        .modules
+        .modules()
+        .iter()
+        .map(|m| m.id.as_str())
+        .collect();
+    assert_eq!(ids, ["beta", "gamma"]);
+    let actions: Vec<&str> = checked.modules.actions().iter().map(|a| a.name).collect();
+    assert_eq!(actions, ["beta::Go"]);
+}
+
+/// Two renderers for one key refuse every build (RG-7).
+#[test]
+fn a_renderer_clash_refuses_every_build() {
+    for debug in [true, false] {
+        let refused = Modules::freeze([&ALPHA as &dyn FeatureModule, &ALPHA]).check(debug);
+        let Err(refused) = refused else {
+            panic!("a renderer clash is refused");
+        };
+        assert!(refused.0.iter().any(|d| matches!(
+            d.dropped.what,
+            kyubi_feature_api::registry::Registered::Renderer(_)
+        )));
+    }
+}

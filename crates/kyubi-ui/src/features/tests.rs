@@ -6,7 +6,10 @@
 //! its flag is a registered setting, the core's gate decides where it is
 //! active, its action reaches the palette only there and runs its handler,
 //! its services start and stop with its account-level resolution, and
-//! turning its flag off in a settings file deactivates it.
+//! turning its flag off in a settings file deactivates it. Its renderer is
+//! chosen through the core for its event type where it is active, and the
+//! generic fallback draws the same row where it is not; its timeline is
+//! opened again when the gate changes which modules are active.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -18,17 +21,24 @@ use gpui::{
 };
 use kyubi_core::egress::{NetworkPolicy, Transport};
 use kyubi_core::gate::{GateReason, ServerTier};
+use kyubi_core::renderer::{FallbackRow, UnsupportedEvents};
+use kyubi_core::timeline::{EventFacts, admits};
 use kyubi_feature_api::actions::{ActionRegistry, PaletteEntry};
+use kyubi_feature_api::dispatch::{Choice, PARSE_NOTE, parse_failed};
+use kyubi_feature_api::events::{EventKind, EventRole, EventTypeSpec};
 use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, RoomPredicate, ServerRequirement, SpecVersion,
     TransportNeeds,
 };
 use kyubi_feature_api::hooks::{ServiceCtx, ServiceFuture, ServiceSpec};
 use kyubi_feature_api::keys::KeyBindingSpec;
+use kyubi_feature_api::render::{RenderCx, Rendered, RendererKey, RendererRegistry};
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
 use kyubi_matrix::account::facts::{RoomFactsData, SendType, ServerFactsData};
-use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::rows::{
+    FallbackText, RoomKey, RowContent, RowKey, RowSource, SendState, Shield, TimelineRow,
+};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::SettingGroup;
 use kyubi_settings::schema::FileFormat;
@@ -45,9 +55,52 @@ gpui::actions!(
 );
 
 const SEND_TYPE: &str = "org.example.kyubi_test.note";
+const BOARD_TYPE: &str = "org.example.kyubi_test.board";
+const VOTE_TYPE: &str = "org.example.kyubi_test.vote";
 
 /// How many times the handler ran.
 static PINGS: AtomicUsize = AtomicUsize::new(0);
+
+/// How many rows the renderer drew.
+static DRAWN: AtomicUsize = AtomicUsize::new(0);
+
+static EVENT_TYPES: [EventTypeSpec; 3] = [
+    EventTypeSpec {
+        kind: EventKind::MessageLike,
+        stable: SEND_TYPE,
+        unstable: &[],
+        role: EventRole::Item,
+    },
+    EventTypeSpec {
+        kind: EventKind::State,
+        stable: BOARD_TYPE,
+        unstable: &[],
+        role: EventRole::Item,
+    },
+    EventTypeSpec {
+        kind: EventKind::MessageLike,
+        stable: VOTE_TYPE,
+        unstable: &[],
+        role: EventRole::Aggregation,
+    },
+];
+
+/// Draws a note with the kit, or reports that it could not parse it: a
+/// note's content needs a string `text`.
+fn render_note(cx: &RenderCx<'_>, _: &mut Window, _: &mut App) -> Rendered {
+    let text = cx
+        .json
+        .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
+        .and_then(|v| v["content"]["text"].as_str().map(str::to_owned));
+    let Some(text) = text else {
+        return Rendered::Fallback { note: None };
+    };
+    DRAWN.fetch_add(1, Ordering::SeqCst);
+    Rendered::Element(
+        cx.widgets
+            .message_bubble(div().child(text).into_any_element()),
+    )
+}
 
 feature_flag! {
     static TEST_FLAG: kyubi_test {
@@ -117,6 +170,14 @@ impl FeatureModule for TestModule {
         &GATE
     }
 
+    fn event_types(&self) -> &'static [EventTypeSpec] {
+        &EVENT_TYPES
+    }
+
+    fn renderers(&self, reg: &mut RendererRegistry) {
+        reg.register(RendererKey::EventType(SEND_TYPE), render_note);
+    }
+
     fn actions(&self, reg: &mut ActionRegistry) {
         reg.register::<Ping>(
             PaletteEntry {
@@ -165,7 +226,9 @@ impl AccountHandle for FakeAccount {
     fn command(&self, command: Command) -> Result<(), ActorGone> {
         let name = match command {
             Command::RefreshServerFacts { .. } => "refresh_server_facts",
+            Command::OpenTimeline { .. } => "open_timeline",
             Command::WatchRoomFacts { .. } => "watch_room_facts",
+            Command::UnwatchRoomFacts { .. } => "unwatch_room_facts",
             Command::StartServices {
                 module: "kyubi_test",
                 ..
@@ -365,7 +428,7 @@ fn flag_gate_palette_and_services(cx: &mut TestAppContext) {
             &AccountEvent::ServerFacts(server(&[(1, 4)], &[], NetworkPolicy::Direct)),
             cx,
         );
-        FeatureState::room_opened(&handle, RoomKey(1), cx);
+        s.open_timeline(0, &handle, RoomKey(1), cx);
         s.before_event(
             0,
             ACCT,
@@ -378,9 +441,17 @@ fn flag_gate_palette_and_services(cx: &mut TestAppContext) {
             cx,
         );
     });
+    // The room's facts make the module active there, so its timeline is
+    // opened again with the module's claims.
     assert_eq!(
         account.take(),
-        vec!["refresh_server_facts", "start_services", "watch_room_facts"]
+        vec![
+            "refresh_server_facts",
+            "start_services",
+            "open_timeline",
+            "watch_room_facts",
+            "open_timeline"
+        ]
     );
     assert!(test_entry(state.borrow().resolutions(0, Some(RoomKey(1)))).is_some_and(|r| r.active));
 
@@ -430,7 +501,7 @@ fn flag_gate_palette_and_services(cx: &mut TestAppContext) {
         );
         window.refresh();
     });
-    assert_eq!(account.take(), vec!["stop_services"]);
+    assert_eq!(account.take(), vec!["stop_services", "open_timeline"]);
     let r = test_entry(state.borrow().resolutions(0, Some(RoomKey(1)))).unwrap();
     assert!(matches!(r.reason, GateReason::Flag));
     cx.run_until_parked();
@@ -471,4 +542,235 @@ fn new_server_facts_reach_watched_rooms(cx: &mut TestAppContext) {
         account.take(),
         vec!["refresh_server_facts", "start_services", "stop_services"]
     );
+}
+
+/// A row of the test module's note type, as the actor converts it, with
+/// `content` as its JSON's content.
+fn note_row(content: &serde_json::Value) -> TimelineRow {
+    let json = serde_json::json!({ "type": SEND_TYPE, "content": content }).to_string();
+    TimelineRow {
+        key: RowKey(9),
+        sender: None,
+        sender_name: "Alice".to_owned(),
+        own: false,
+        send_state: SendState::Remote,
+        content: RowContent::OtherMessageLike {
+            event_type: SEND_TYPE.to_owned(),
+        },
+        pool: None,
+        fallback: Some(Arc::new(FallbackText::from_json(&json))),
+        source: Some(Arc::new(RowSource {
+            original: Some(Arc::from(json.as_str())),
+            latest_edit: None,
+            encrypted: false,
+            shield: Shield::None,
+        })),
+    }
+}
+
+fn resolutions(modules: &Modules, flag: bool) -> Vec<(ModuleId, Resolution)> {
+    modules.resolve(
+        &mut |_| flag,
+        &server(&[(1, 4)], &[], NetworkPolicy::Direct),
+        Some(&room(100)),
+    )
+}
+
+/// The claim set of a room follows the module's gate: its state item is
+/// claimed only where it is active, and its aggregation is never admitted
+/// (EF-2, EF-3, EF-6).
+#[test]
+fn the_claim_set_follows_the_gate() {
+    let modules = Modules::collect();
+    let facts = |kind, name: &str| EventFacts {
+        kind,
+        event_type: name.to_owned(),
+    };
+    let state = kyubi_core::registry::EventKind::State;
+    let message = kyubi_core::registry::EventKind::MessageLike;
+    let on = modules.claim_set(&resolutions(&modules, true));
+    let off = modules.claim_set(&resolutions(&modules, false));
+    assert!(admits(&facts(state, BOARD_TYPE), &on));
+    assert!(!admits(&facts(state, BOARD_TYPE), &off));
+    assert!(!admits(&facts(message, VOTE_TYPE), &on));
+    assert!(!admits(&facts(message, VOTE_TYPE), &off));
+    // The note is admitted either way: by the claim, or for the fallback.
+    assert!(admits(&facts(message, SEND_TYPE), &on));
+    assert!(admits(&facts(message, SEND_TYPE), &off));
+}
+
+/// The core chooses the module's renderer for its event type where the
+/// module is active, and the generic fallback for the same row where its
+/// flag is off; a failed parse goes to the fallback with its note.
+#[test]
+fn the_renderer_is_chosen_through_the_core() {
+    let modules = Modules::collect();
+    let row = note_row(&serde_json::json!({ "text": "hi", "body": "hi (fallback)" }));
+    let show = UnsupportedEvents::Show;
+    match modules.choose(&row, &resolutions(&modules, true), show) {
+        Some(Choice::Renderer { entry, resolution }) => {
+            assert_eq!(entry.module.as_str(), "kyubi_test");
+            assert!(resolution.active);
+        }
+        other => panic!("the module's renderer draws the row, not {other:?}"),
+    }
+    match modules.choose(&row, &resolutions(&modules, false), show) {
+        Some(Choice::Fallback(fallback)) => {
+            assert!(matches!(fallback.row, FallbackRow::Body));
+            assert_eq!(fallback.note, None);
+        }
+        other => panic!("the fallback draws the row, not {other:?}"),
+    }
+    match modules.choose(&row, &resolutions(&modules, false), UnsupportedEvents::Hide) {
+        Some(Choice::Fallback(fallback)) => {
+            assert!(matches!(fallback.row, FallbackRow::Hidden));
+        }
+        other => panic!("the fallback hides the row, not {other:?}"),
+    }
+    let active = test_entry(&resolutions(&modules, true)).unwrap();
+    let failed = parse_failed(&row, active, show);
+    assert!(matches!(failed.row, FallbackRow::Body));
+    assert_eq!(failed.note, Some(PARSE_NOTE));
+    // A row the core timeline draws is not dispatched.
+    let mut message = row.clone();
+    message.content = RowContent::Message {
+        body: "hi".to_owned(),
+    };
+    assert!(modules.choose(&message, &[], show).is_none());
+    // An unknown type with no renderer is the fallback's whatever the gate.
+    let mut unknown = row;
+    unknown.content = RowContent::OtherMessageLike {
+        event_type: "org.example.unknown".to_owned(),
+    };
+    assert!(matches!(
+        modules.choose(&unknown, &resolutions(&modules, true), show),
+        Some(Choice::Fallback(_))
+    ));
+}
+
+/// What the fallback's rows say.
+#[test]
+fn fallback_rows_say_what_the_table_says() {
+    use kyubi_feature_api::dispatch::Fallback;
+    let row = note_row(&serde_json::json!({ "body": "hello" }));
+    let body = crate::module_rows::fallback_text(
+        &row,
+        Fallback {
+            row: FallbackRow::Body,
+            note: None,
+        },
+    );
+    assert_eq!(
+        body,
+        Some(("hello".to_owned(), format!("unsupported: {SEND_TYPE}")))
+    );
+    let stub = crate::module_rows::fallback_text(
+        &row,
+        Fallback {
+            row: FallbackRow::MessageStub,
+            note: None,
+        },
+    );
+    assert_eq!(
+        stub.map(|s| s.0),
+        Some(format!("Alice sent an unsupported {SEND_TYPE} event"))
+    );
+    let hidden = crate::module_rows::fallback_text(
+        &row,
+        Fallback {
+            row: FallbackRow::Hidden,
+            note: None,
+        },
+    );
+    assert_eq!(hidden, None);
+    assert_eq!(
+        crate::module_rows::plain_text("<b>a &amp; b</b> &lt;c&gt;"),
+        "a & b <c>"
+    );
+}
+
+/// What draws the rows in a window.
+struct RowsPanel {
+    rows: Vec<TimelineRow>,
+    flag: bool,
+}
+
+impl Render for RowsPanel {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let modules = Modules::collect();
+        let resolutions = resolutions(&modules, self.flag);
+        let tokens = crate::theme::Tokens::for_mode(kyubi_core::appearance::ThemeMode::Light);
+        div().children(self.rows.iter().filter_map(|row| {
+            let choice = modules.choose(row, &resolutions, UnsupportedEvents::Show)?;
+            crate::module_rows::prepare(row, choice, UnsupportedEvents::Show, &tokens, 3)
+                .map(|drawn| drawn.body)
+        }))
+    }
+}
+
+/// In a window, the renderer the core chose draws its row with the widget
+/// kit; a row it cannot parse, and every row once the flag is off, is the
+/// fallback's.
+#[gpui::test]
+fn rows_draw_through_the_chosen_renderer(cx: &mut TestAppContext) {
+    let good = note_row(&serde_json::json!({ "text": "hi" }));
+    let mut bad = note_row(&serde_json::json!({ "body": "no text" }));
+    bad.key = RowKey(10);
+    let before = DRAWN.load(Ordering::SeqCst);
+    let (view, cx) = cx.add_window_view(|_, _| RowsPanel {
+        rows: vec![good, bad],
+        flag: true,
+    });
+    cx.run_until_parked();
+    let after_on = DRAWN.load(Ordering::SeqCst);
+    assert!(after_on > before, "the module's renderer drew its row");
+    view.update(cx, |panel, cx| {
+        panel.flag = false;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        DRAWN.load(Ordering::SeqCst),
+        after_on,
+        "with the flag off the fallback draws every row"
+    );
+}
+
+/// Opening a room's timeline asks for it with the claim set of the
+/// modules active there and watches its facts; the facts that make the
+/// module active open it again with a new claim set; facts that change
+/// nothing do not; and closing its last panel stops the watch.
+#[gpui::test]
+fn the_timeline_is_opened_again_when_the_gate_changes(cx: &mut TestAppContext) {
+    let dir = config("reopen", "{}");
+    let account = Arc::new(FakeAccount {
+        sent: Mutex::new(Vec::new()),
+    });
+    let handle: Arc<dyn AccountHandle> = Arc::clone(&account) as Arc<dyn AccountHandle>;
+    let mut state = FeatureState::default();
+    cx.update(|cx| {
+        cx.set_global(SettingsGlobal(load(&dir)));
+        install(Modules::collect(), cx);
+        state.account_added(0, &handle, NetworkPolicy::Direct, cx);
+        let syncing = AccountState::Syncing;
+        let facts = AccountEvent::ServerFacts(server(&[(1, 4)], &[], NetworkPolicy::Direct));
+        state.before_event(0, ACCT, &handle, syncing, &facts, cx);
+        account.take();
+        state.open_timeline(0, &handle, RoomKey(4), cx);
+        assert_eq!(account.take(), vec!["open_timeline", "watch_room_facts"]);
+        let room_facts = AccountEvent::RoomFacts {
+            room: RoomKey(4),
+            facts: room(100),
+        };
+        state.before_event(0, ACCT, &handle, syncing, &room_facts, cx);
+        assert_eq!(account.take(), vec!["open_timeline"]);
+        state.before_event(0, ACCT, &handle, syncing, &room_facts, cx);
+        assert_eq!(account.take(), Vec::<&str>::new());
+        // The panel opens again: the same claim set, no second watch.
+        state.open_timeline(0, &handle, RoomKey(4), cx);
+        assert_eq!(account.take(), vec!["open_timeline"]);
+        state.keep_rooms(&[], &|_| Some(Arc::clone(&handle)));
+        assert_eq!(account.take(), vec!["unwatch_room_facts"]);
+        assert_eq!(state.resolutions(0, Some(RoomKey(4))).len(), 0);
+    });
 }

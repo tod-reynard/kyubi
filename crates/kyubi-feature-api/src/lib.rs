@@ -20,6 +20,7 @@
 //! - [`gate`]: the declared gate and its conversion to the core's;
 //! - [`events`]: the module's event types, under every name;
 //! - [`render`]: renderer keys and the renderer registry;
+//! - [`dispatch`]: what draws a timeline row, as the core decides it;
 //! - [`actions`]: actions with palette entries and handlers;
 //! - [`keys`]: default key binding fragments;
 //! - [`flag`]: the `features.<id>` flag;
@@ -34,6 +35,7 @@
 
 pub mod actions;
 pub mod composer;
+pub mod dispatch;
 pub mod events;
 pub mod flag;
 pub mod gate;

@@ -575,6 +575,13 @@ fn main() -> ExitCode {
             // (kyubi-ui, when an account starts and after a settings write).
             .with_key_pool(kyubi_matrix::key_pool::KeyPool::new()),
     );
+    // The linked feature modules, frozen and checked for duplicates
+    // before the window opens: a refusal names every clash.
+    let modules = match features::modules(cfg!(debug_assertions)) {
+        Ok(modules) => modules,
+        Err(reason) => return refuse(&reason),
+    };
+    let mut modules = Some(modules);
     let failed = std::rc::Rc::new(std::cell::Cell::new(false));
     let failed_in_app = std::rc::Rc::clone(&failed);
     let mut settings = Some(settings);
@@ -588,7 +595,9 @@ fn main() -> ExitCode {
         }
         // The linked feature modules, frozen, with their default bindings
         // bound after the core's (features-and-mscs.md, Build tier).
-        kyubi_ui::features::install(features::modules(), cx);
+        if let Some(modules) = modules.take() {
+            kyubi_ui::features::install(modules, cx);
+        }
         match kyubi_ui::open_main_window(cx, presence) {
             Ok((window, workspace)) => {
                 if let Some(start) = automation

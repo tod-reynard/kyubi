@@ -32,6 +32,9 @@ pub const ACCOUNT_STATE_CHANGED: &str = "account.state_changed";
 pub const ACCOUNT_SESSION_PERSISTED: &str = "account.session_persisted";
 /// A room's timeline was opened.
 pub const ACCOUNT_TIMELINE_OPENED: &str = "account.timeline_opened";
+/// An open timeline was built again, because the claims of the modules
+/// active for its room changed.
+pub const ACCOUNT_TIMELINE_REBUILT: &str = "account.timeline_rebuilt";
 /// A message could not be queued.
 pub const ACCOUNT_SEND_FAILED: &str = "account.send_failed";
 /// A verification flow moved on; `step` is its step's name.
@@ -76,6 +79,12 @@ pub const KEY_POOL_UNANSWERED: &str = "key_pool.unanswered";
 /// waiting rows the core asks it for again.
 pub const KEY_POOL_KEYS_RECEIVED: &str = "key_pool.keys_received";
 
+/// The startup duplicate check dropped a feature-module registration in a
+/// release build; `dropped` and `kept` name the two registrations by the
+/// module ID and the name kyubi's code declares, never a Matrix
+/// identifier. `kyubi` emits it; it is declared here with the others.
+pub const FEATURES_DUPLICATE: &str = "features.duplicate";
+
 /// Every event `kyubi-matrix` emits.
 pub const EVENTS: &[EventDecl] = &[
     EventDecl {
@@ -97,6 +106,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_TIMELINE_OPENED,
         level: "info",
         fields: &[("rows", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_TIMELINE_REBUILT,
+        level: "info",
+        fields: &[("generation", "number")],
     },
     EventDecl {
         name: ACCOUNT_SEND_FAILED,
@@ -191,5 +205,10 @@ pub const EVENTS: &[EventDecl] = &[
         name: KEY_POOL_KEYS_RECEIVED,
         level: "info",
         fields: &[("keys", "number"), ("retried", "number")],
+    },
+    EventDecl {
+        name: FEATURES_DUPLICATE,
+        level: "warn",
+        fields: &[("dropped", "string"), ("kept", "string")],
     },
 ];

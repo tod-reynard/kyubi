@@ -2,6 +2,7 @@ account.started info presence_offline:boolean
 account.state_changed info state:string
 account.session_persisted info ok:boolean
 account.timeline_opened info rows:number
+account.timeline_rebuilt info generation:number
 account.send_failed warn reason:string
 account.verification_changed info step:string
 account.verification_rooms info rooms:number
@@ -20,3 +21,4 @@ key_pool.answered info answer:string
 key_pool.settled info shown:boolean
 key_pool.unanswered info asked:number
 key_pool.keys_received info keys:number,retried:number
+features.duplicate warn dropped:string,kept:string

@@ -69,6 +69,12 @@ actions!(
         /// Quote the selected row into the composer. A row decrypted with
         /// another account's keys asks first.
         Quote,
+        /// Show or hide the selected row's source: its JSON as the server
+        /// sent it, its latest edit's, and how it was encrypted. Nothing of
+        /// it is written to a log.
+        ViewSource,
+        /// Copy the shown source to the clipboard.
+        CopySource,
     ]
 );
 
