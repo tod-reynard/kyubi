@@ -53,8 +53,12 @@ impl Ctl {
             root: None,
         };
         // Minimized: the window never comes to the front, which is what
-        // Q88 asks about, and what a developer's desktop needs.
-        let launched = ctl.run(&["launch", "--window", "minimized"]);
+        // Q88 asks about, and what a developer's desktop needs. Xvfb has no
+        // window manager, so a minimized window there never draws and the
+        // endpoint never answers; the Linux CI job sets
+        // `KYUBI_E2E_WINDOW=shown` (Q89's probe launches the same way).
+        let window = std::env::var("KYUBI_E2E_WINDOW").unwrap_or_else(|_| "minimized".to_owned());
+        let launched = ctl.run(&["launch", "--window", &window, "--timeout", "120"]);
         ctl.root = launched
             .get("data_root")
             .and_then(Value::as_str)
