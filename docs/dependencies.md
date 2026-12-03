@@ -13,13 +13,14 @@ tables below give it, with `use dep as _;` lines so
 `cargo::unused_dependencies` sees them used. The two `Cargo.lock` files
 are now the source of truth for versions
 ([The first lockfiles](#the-first-lockfiles)). Candidates that wait on a
-question are not declared: the EXIF re-parser (Q112), `xcap`,
-`fast-socks5`, `mockall` and the test-only crates no test uses yet
-(`proptest`, `insta`, `rstest`). Every version below was read from the
-crates.io API, the Rust channel manifests or the upstream repository on
-**2026-11-28**, unless the row says it comes from a research record made
-the same day or gives a later date. The rows for `kyubi-media`, the
-dev-only crates, `mockall`, `matrix-sdk-base` as a direct dependency,
+question, or on the code that uses them, are not declared: the EXIF
+re-parser (`kamadak-exif`, chosen by D51), `xcap`, `fast-socks5`,
+`mockall` and the test-only crates no test uses yet (`proptest`,
+`insta`, `rstest`). Every version below was read from the crates.io API,
+the Rust channel manifests or the upstream repository on **2026-11-28**,
+unless the row says it comes from a research record made the same day or
+gives a later date. The rows for `kyubi-media`, the dev-only crates,
+`mockall`, `matrix-sdk-base` as a direct dependency,
 tracing-subscriber's feature table, `rstest` and the cargo-deny licence
 and ban additions were read on **2026-11-29**. A row is a plan, not a
 lock: the first `Cargo.lock` replaces the "version" column as the source
@@ -583,11 +584,11 @@ socket or decides anything. All rows are API, read 2026-11-29.
 
 | Crate | Version | Released | Licence | MSRV | Used for | Features | Evidence |
 |---|---|---|---|---|---|---|---|
-| `image` | `0.25.10` | 2026-03-10 | MIT OR Apache-2.0 | 1.88.0 | decoding with `Limits`, `apply_orientation`, downscaling, JPEG and PNG encoding | **`default-features = false`**, then `jpeg`, `png`, `gif`, `webp`. Not `avif` (an AVIF encoder through `ravif`), `avif-native` (the C `dav1d` decoder, [Q106](open-questions.md#for-the-user)), `nasm` or `rayon` | API. Defaults are `rayon` and `default-formats`, which is 15 formats including `avif`, `exr`, `tiff` and `dds`. `moxcms ^0.8.0` is a non-optional dependency |
+| `image` | `0.25.10` | 2026-03-10 | MIT OR Apache-2.0 | 1.88.0 | decoding with `Limits`, `apply_orientation`, downscaling, JPEG and PNG encoding | **`default-features = false`**, then `jpeg`, `png`, `gif`, `webp`. Not `avif` (an AVIF encoder through `ravif`), `avif-native` (the C `dav1d` decoder; HEIC and AVIF go through the user's ffmpeg instead, [D51](architecture.md#decision-records)), `nasm` or `rayon` | API. Defaults are `rayon` and `default-formats`, which is 15 formats including `avif`, `exr`, `tiff` and `dds`. `moxcms ^0.8.0` is a non-optional dependency |
 | `moxcms` | `0.8.1` | 2026-03-07 | BSD-3-Clause OR Apache-2.0 | 1.85.0 | ICC profile to sRGB conversion | default (SIMD code paths, `lut`) | API. 0.9.2 (2026-11-07, MSRV 1.89.0) is newer. Declaring it would put a second moxcms beside the 0.8.x line that image requires, so kyubi declares `0.8.1` and moves with image |
 | `img-parts` | `0.4.2` | 2026-11-03 | MIT OR Apache-2.0 | 1.63 | original-quality path: segment and chunk allow-lists for JPEG, PNG and WebP | default `std` | API |
-| `nom-exif` | `3.8.0` | 2026-09-07 | MIT, by licence file (the API reports `non-standard`) | 1.83 | reading video metadata for the review panel; candidate for the image re-parse | none; not `tokio` | API. The manifest has `license-file = "LICENSE"` and no `license` key, and that file is the MIT licence text (src: the 3.8.0 `.crate`, read 2026-11-29). Depends on `chrono ^0.4` and `regex` unconditionally |
-| `kamadak-exif` | `0.6.2` | 2026-11-05 | BSD-2-Clause | 1.60 | candidate for the independent re-parse of encoded images | none exist | API |
+| `nom-exif` | `3.8.0` | 2026-09-07 | MIT, by licence file (the API reports `non-standard`) | 1.83 | reading video metadata for the review panel | none; not `tokio` | API. The manifest has `license-file = "LICENSE"` and no `license` key, and that file is the MIT licence text (src: the 3.8.0 `.crate`, read 2026-11-29). Depends on `chrono ^0.4` and `regex` unconditionally |
+| `kamadak-exif` | `0.6.2` | 2026-11-05 | BSD-2-Clause | 1.60 | the independent re-parse of encoded images ([D51](architecture.md#decision-records), Q112) | none exist | API |
 | `lofty` | `0.25.5` | 2026-10-25 | MIT OR Apache-2.0 | 1.89 | removing audio tags; listing what remains | default `id3v2_compression_support` (`flate2`, to read compressed ID3v2 frames) | API |
 | `lopdf` | `0.47.0` | 2026-11-04 | MIT | 1.88 | reading a PDF's Info dictionary and XMP for the panel; never writing | **`default-features = false`**. Defaults are `chrono-clock` and `rayon` | API. Unconditional dependencies include `aes`, `cbc`, `md-5`, `sha2`, `rand`, `flate2`, `nom` 8 and `brotli-decompressor` |
 | `zip` | `9.9.0` | 2026-11-28 | MIT | 1.89 | reading entry timestamps and extra fields (Info-ZIP `0x7875`) for the panel; never extracting | **`default-features = false`**, no features. Defaults are `aes-crypto`, `bzip2`, `deflate64`, `deflate`, `lzma`, `ppmd`, `time`, `zstd`, `xz`. `zstd` and `bzip2` bring native code | API. Published with trusted publishing, the only crate in this table that is. Released one day before this read, so it falls inside the proposed seven-day publish-age cooldown ([rust skill, tooling](../.agents/skills/rust/references/tooling.md)) |
@@ -595,14 +596,11 @@ socket or decides anything. All rows are API, read 2026-11-29.
 
 Notes:
 
-- **The EXIF re-parser is not chosen yet.**
-  [privacy-and-security.md](privacy-and-security.md#images) names
-  "`kamadak-exif`, or `nom-exif` once its licence is checked" for step
-  7, and nom-exif alone for video. Its licence is now checked: MIT, as
-  above. nom-exif is in the graph for video either way. One parser for
-  both would mean one fewer crate. kamadak-exif would give images a
-  parser that shares no code with the video reader. The choice is not
-  made here, and it has no Q-number yet.
+- **The EXIF re-parser is `kamadak-exif`**, chosen by the owner on
+  2026-12-03 ([D51](architecture.md#decision-records), Q112). nom-exif's
+  licence was checked (MIT, as above), and one parser for both would
+  have meant one fewer crate, but kamadak-exif gives images a parser
+  that shares no code with the video reader.
 - **nom-exif in cargo-deny.** Its licence comes only from a file.
   cargo-deny identifies a licence file's text with askalono and rejects
   a match below `confidence-threshold` (default 0.8), and a crate it
@@ -623,8 +621,10 @@ Notes:
   compiles C (inferred from the dependency lists: `zune-jpeg`, `png`,
   `gif` and `image-webp` are Rust crates, and `dav1d`, `zstd` and
   `bzip2` stay off).
-- **HEIC and AVIF decoding** is [Q106](open-questions.md#for-the-user).
-  One candidate, `libheif-rs` 3.0.0 (2026-08-18, MSRV 1.82.0) with
+- **HEIC and AVIF decoding** needs no crate: kyubi uses the user's own
+  ffmpeg ([D51](architecture.md#decision-records), from
+  [Q106](open-questions.md#for-the-user), 2026-12-03). The candidate
+  that was weighed, `libheif-rs` 3.0.0 (2026-08-18, MSRV 1.82.0) with
   `libheif-sys` 5.3.2+1.23.7 (2026-11-20), is MIT on crates.io (API,
   read 2026-11-29). It binds the C libheif library, which Q106 describes
   as LGPL. cargo-deny reads a crate's manifest and licence files, not
@@ -1096,8 +1096,8 @@ listed, and the forms D21 excludes need no deny rule:
   and `LGPL-3.0` are admitted by D27 and added when a crate declares
   one.
 - The licence check reads a crate's manifest and licence files, not what
-  it links. A C library that a `-sys` crate links, such as libheif under
-  Q106, is reviewed by hand.
+  it links. A C library that a `-sys` crate links, such as libheif would
+  have been, is reviewed by hand.
 
 **kyubi's own crates are checked, not ignored.** The rust skill proposed
 `[licenses] private = { ignore = true }` while Q2 left kyubi's `license`

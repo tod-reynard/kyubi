@@ -383,8 +383,7 @@ may be written in a shell crate meanwhile:
   to; which ICE server URIs a calls module keeps; what to do with an
   attachment (strip, re-encode, ask, refuse), the keep allow-lists for
   segments and chunks, the orientation transform and the eight synthetic
-  EXIF byte strings; the saved-file name and extension rule; the `m.tz`
-  write gate, if [Q68](open-questions.md#for-the-user) makes it fixed;
+  EXIF byte strings; the saved-file name and extension rule;
 - from [features-and-mscs.md](features-and-mscs.md): filter terms 2 and
   3, the claim set and the deny-list table; the renderer key and
   fallback-row choice; duplicate detection at startup; the slash-command
@@ -2105,8 +2104,10 @@ document places in `kyubi-core`.
   `network.require_tor = true` exactly when the environment facts
   classify as Tails or Whonix and `detect_environment` is true, and
   `features.calls = false` exactly when `account` is `tor` or
-  `tor-external`. Its result depends on those three inputs alone. Which
-  marker findings classify as Tails or Whonix is NP-6.
+  `tor-external`. D48 (2026-12-03) adds `proxy` to that list; the
+  amended property is not proved yet and is an open item in
+  [TODO.md](../TODO.md). Its result depends on those three inputs alone.
+  Which marker findings classify as Tails or Whonix is NP-6.
 - SR-16. Profile chain and pick (configuration.md's 13).
   `profile_chain(profiles, active)` terminates, ends at the active
   profile, repeats no profile, has at most 8 entries, and stops just
@@ -3992,8 +3993,11 @@ the client, not each connection the client then opens.
 - EG-6. Proxy accounts. For `proxy`, every allowed `Tcp` request goes
   through `UserProxy`, never `Direct`. A `Udp` request is allowed only
   for a `ThirdParty` destination whose setting is on, and its permit
-  carries `bypasses_proxy`, so the UI can warn (proposed;
-  [Q19](open-questions.md#for-the-user)).
+  carries `bypasses_proxy`, so the UI can warn. D48 (from
+  [Q19](open-questions.md#for-the-user), 2026-12-03) tightens this: a
+  `proxy` account gets no UDP permit at all, since calls are its only
+  UDP use. The amended rule is not proved yet; it is an open item in
+  [TODO.md](../TODO.md).
 - EG-7. Require Tor. When `require_tor` is true, every request of a
   `direct` or `proxy` account is denied, which matches NP-4.
 - EG-8. No policy, no request (restated 2026-11-29; proposed,
@@ -5759,16 +5763,18 @@ The questions this design depends on, all held in
 [open-questions.md](open-questions.md):
 
 - For the user: [Q16](open-questions.md#for-the-user) (folding a room
-  two accounts joined; RL-2), [Q19](open-questions.md#for-the-user)
-  (calls on proxy accounts; EG-6),
-  [Q121](open-questions.md#for-the-user) (the key request a pooled
-  decryption can still queue; KS-17 to KS-40's "Not proved"),
-  [Q31](open-questions.md#for-the-user) (the space order behind SR-6),
-  [Q68](open-questions.md#for-the-user) (the `m.tz` write gate).
+  two accounts joined; RL-2), [Q121](open-questions.md#for-the-user)
+  (the key request a pooled decryption can still queue; KS-17 to KS-40's
+  "Not proved"), [Q31](open-questions.md#for-the-user) (the space order
+  behind SR-6).
 - Answered by the user: [Q67](open-questions.md#for-the-user) (how far
   D15 reaches), answered on 2026-11-29: as far as Verus can express,
   recorded as R8 and D18
   ([Reach of verification](#reach-of-verification-d18)).
+  [Q19](open-questions.md#for-the-user) (calls on proxy accounts; EG-6),
+  answered on 2026-12-03: never, recorded as D48, which tightens EG-6.
+  [Q68](open-questions.md#for-the-user) (the `m.tz` write gate),
+  answered on 2026-12-03: the opt-in setting stays, so there is no gate.
   [Q1](open-questions.md#for-the-user) (the reading of "sharing session
   keys" the key-pool policy implements), answered on 2026-11-29: yes, as
   accounts-and-crypto.md designs it.

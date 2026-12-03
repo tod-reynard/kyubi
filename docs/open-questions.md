@@ -72,11 +72,21 @@ document in brackets at the end of an entry is the one that raised it.
   a user's HTTP proxy and reveals the real IP to the media server. The
   design disables calls for `tor` and `tor-external` and defaults them
   off with a warning for `proxy`. Is that right? [features-and-mscs.md]
+  *Answered by the user, 2026-12-03:* no calls on `proxy` accounts. Once
+  a calls module exists, it is offered only to `direct` accounts;
+  `proxy`, `tor` and `tor-external` accounts never get calls, so D16
+  holds for every proxied account. Recorded as D48.
 - **Q20. Accepted-but-unreleased MSCs in stable releases.** Which
   modules for MSCs that passed FCP but are not in a released spec
   version (polls with unstable identifiers, for example) ship enabled by
   default, given the spec's advice that clients avoid unstable features
   in stable releases? [features-and-mscs.md]
+  *Answered by the user, 2026-12-03, for the first release:* both
+  first-release modules that need unstable identifiers ship on by
+  default: polls (MSC3381, `org.matrix.msc3381.poll.*`) and thread
+  subscriptions (MSC4306 and MSC4308), the latter used only when the
+  server advertises them. Each stays a module the user can turn off.
+  Later releases decide again. Recorded as D49.
 - **Q21. The shape of a key-share opt-in.** Directional (A to B does not
   imply B to A) or symmetric? The exact Tor rule (proposed in
   accounts-and-crypto.md's rule 6: if either account uses `tor` or
@@ -190,6 +200,11 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q68. Never publishing the timezone.** Make "`m.tz` is never
   published" a fixed rule with no setting, instead of a privacy setting
   whose default is off? [privacy-and-security.md]
+  *Answered by the user, 2026-12-03:* keep the setting.
+  `privacy.profile.publish_timezone` stays an opt-in, off by default,
+  for users who want their timezone shown, and `m.tz` is written only
+  when it is on, from a value the user entered. There is no fixed
+  "never" rule and no `m.tz` write gate in the core beyond the setting.
 - **Q69. Blend in or name ourselves.**
   *Answered by the user, 2026-11-29:* as unfingerprintable as possible;
   anything hinting at kyubi is highly fingerprintable. Recorded as D23,
@@ -240,6 +255,12 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q102. The chord-only keymap preset.** If the chord-only preset ships
   (Q17), which chords take the actions the vim-like preset gives to
   `space` sequences? [ui-and-keyboard.md]
+  *Answered by the user, 2026-12-03:* single shifted chords. The
+  `standard` preset gives the common `space` actions (focusing the
+  docks, layouts, settings, the navigator) one
+  `secondary-shift-<letter>` chord each, and leaves the rest to the
+  palette. Recorded as D50; the chords are listed in
+  [ui-and-keyboard.md](ui-and-keyboard.md#the-standard-preset).
 - **Q103. Hiding from screen capture by default on Windows.** Windows
   Recall snapshots the screen. Should `privacy.screen_capture.exclude`
   default to on for Windows, given that it also hides kyubi from
@@ -257,7 +278,14 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q106. HEIC and AVIF attachments.** Which decoder, if any:
   `libheif-rs` (C, LGPL), dav1d through `image`'s `avif-native`, the
   platform codecs, or refusing them as images by default?
-  [privacy-and-security.md]
+  [privacy-and-security.md] *Answered by the user, 2026-12-03:* none
+  bundled. Kyubi converts HEIC and AVIF to JPEG through the user's own
+  ffmpeg: the one `privacy.attachments.ffmpeg_path` names, or, when the
+  key is unset, an `ffmpeg` found on `PATH` that the user approves once.
+  ffmpeg decodes to PNG on a pipe and kyubi re-encodes; without ffmpeg,
+  or for a `tor` or `tor-external` account while
+  [Q107](#settled-by-a-test-or-prototype) is open, the image is offered
+  as a plain file after the review panel. Recorded as D51.
 - **Q110. Which GPL and AGPL GPUI code to adopt.**
   *Answered by the user, 2026-11-29:* option A, staying on D2 and
   adapting selected Zed code. Recorded as D24.
@@ -272,6 +300,9 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q112. The EXIF parser.** Which crate re-parses encoded images to
   confirm metadata was stripped: `kamadak-exif` or `nom-exif` (already
   in the graph for video)? [dependencies.md]
+  *Answered by the user, 2026-12-03:* `kamadak-exif`. It is a parser
+  independent of the one that reads video, so one parser's blind spot
+  cannot hide the same leak twice. Recorded in D51.
 - **Q114. How far a room or event ID span reaches in logs.** The
   redactor reads a room or event ID as its sigil plus any non-NUL bytes,
   as the spec's opaque IDs allow, up to 255 bytes. So every `!` or `$`

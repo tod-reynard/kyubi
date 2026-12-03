@@ -1469,8 +1469,9 @@ the palette. The which-key group names are `space d` "Docks", `space m`
 "Move to", `space l` "Links" and `space w` "Layouts and windows". These
 tables are the vim-like preset, the default
 ([D28](architecture.md#decision-records)).
-The chord-only preset has no bindings for the `space`-prefixed actions
-yet; until it does, they are reached through the palette.
+The chord-only preset gives the common `space`-prefixed actions single
+shifted chords and leaves the rest to the palette
+([The standard preset](#the-standard-preset), D50).
 
 #### Navigation panels
 
@@ -1711,6 +1712,29 @@ Context `Palette`, with `mode=commands` for the command palette and
 
 `HintMode` (below) reads raw key-down events instead of bindings,
 because its labels change every time it opens.
+
+#### The standard preset
+
+The chord-only `standard` preset (`keymap.preset = standard`, opt-in by
+[D28](architecture.md#decision-records)) has no `space`-led sequences.
+The owner chose on 2026-12-03 that the common `space` actions get one
+shifted chord each and the rest stay in the palette
+([D50](architecture.md#decision-records), Q102). The letters are
+**proposed**:
+
+| Keys | Action | The vim-like preset's sequence |
+|---|---|---|
+| `secondary-shift-h` / `-l` / `-j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | `space d h` / `d l` / `d j` |
+| `secondary-shift-e` | open the navigator | `space o r` |
+| `secondary-shift-o` | open a preset or named layout | `space w o` |
+| `secondary-shift-s` | save the workspace as a named layout | `space w s` |
+| `secondary-,` | open settings (the platforms' own chord for settings, unshifted) | `space o s` |
+
+The chords work in text too, so they reach the docks from the composer.
+`secondary-shift-a` is not used, because the composer binds it to "send
+as". Every other `space` action (dock toggles and sizes, moves, links,
+the other openers, window focus) has no chord in `standard` and is run
+from the palette, and a user can bind it in a keymap file.
 
 ## Keyboard tools: which-key, palette, switcher, hints
 

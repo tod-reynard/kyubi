@@ -491,8 +491,8 @@ Rules. Status: **proposed**.
   not a module setting: the core key `privacy.profile.publish_timezone`
   has max scope `account` and merge kind `replace`, as
   [configuration.md](configuration.md#initial-registry-outline)
-  registers it, and whether the key is dropped so that `m.tz` is never
-  published is [Q68](open-questions.md#for-the-user).
+  registers it. The owner kept it an opt-in on 2026-12-03
+  ([Q68](open-questions.md#for-the-user)).
 - A setting whose value lives in Matrix account data is declared with
   `storage = homeserver(...)`. It has no file layers, a file key for it
   gets a diagnostic, and it is read and written through `kyubi-matrix`
@@ -757,8 +757,10 @@ as `room`, `tighten-only`, ordered `false` ⊑ `true`
 The spec advises clients to avoid unstable features in stable releases
 ([research/prior-art.md](research/prior-art.md#prior-art)). Which
 `Accepted` modules ship on by default with unstable identifiers is
-[Q20](open-questions.md#for-the-user), decided per release. Status:
-**proposed**.
+[Q20](open-questions.md#for-the-user), decided per release. For the
+first release the owner chose on 2026-12-03 that polls (MSC3381) and
+thread subscriptions (MSC4306, MSC4308) ship on
+([D49](architecture.md#decision-records)).
 
 Some modules change how the account's `matrix_sdk::Client` is built.
 Threads is one: `ClientBuilder::with_threading_support`
@@ -820,20 +822,21 @@ Calls are blocked on Tor accounts twice, and both mechanisms are in the
 [glossary](architecture.md#glossary). The server check above applies to
 any module whose transport is not `HttpOnly`. The calls module also has
 a [derived policy value](configuration.md#derived-policy-values):
-`features.calls = false` for every context of a `tor` or `tor-external`
-account. That value pins the flag, so the settings editor shows the
-calls toggle as managed rather than offering a switch that could never
-take effect ([privacy-and-security.md](privacy-and-security.md#calls)).
-Because the flag check comes first, the Features view gives the *flag*
-as the reason calls are inactive on such an account and names the
-derived policy value as the flag's source. Status: **decided** by D6 and
-D16 that calls never run over Tor; the two mechanisms are **proposed**.
+`features.calls = false` for every context of a `tor`, `tor-external`
+or, by D48, `proxy` account. That value pins the flag, so the settings
+editor shows the calls toggle as managed rather than offering a switch
+that could never take effect
+([privacy-and-security.md](privacy-and-security.md#calls)). Because the
+flag check comes first, the Features view gives the *flag* as the reason
+calls are inactive on such an account and names the derived policy value
+as the flag's source. Status: **decided** by D6 and D16 that calls never
+run over Tor; the two mechanisms are **proposed**.
 
 On `proxy` and `direct` accounts every module whose transport is not
 `HttpOnly` is off by default, like any module that reaches a third
-party. Enabling calls on a `proxy` account shows a warning that WebRTC
-media bypasses the proxy. Whether to offer them there at all is
-[Q19](open-questions.md#for-the-user). The calls module's own egress
+party. Calls are never offered on a `proxy` account, because WebRTC
+media bypasses the proxy ([D48](architecture.md#decision-records), from
+[Q19](open-questions.md#for-the-user)). The calls module's own egress
 rules are in the [roadmap](#modules-that-reach-third-parties).
 
 **Endpoints.** ruma's endpoint metadata applies the same three tiers to
@@ -1548,8 +1551,8 @@ with what each one reveals and how each network policy routes it.
 | 3489 (+3488) | Live location | In review | `m.beacon_info`, `m.beacon` / `org.matrix.msc3672.beacon_info`, `org.matrix.msc3672.beacon`, `org.matrix.msc3488.*` keys | `Room::start_live_location_share`, `stop_live_location_share`, `send_location_beacon`, `live_locations_observer`; `MsgLikeKind::LiveLocation` | `location` | later | Experimental, off by default, `tighten-only`. Coordinates shown as text; map tiles only on click, after the egress review ([third parties](#modules-that-reach-third-parties)) |
 | 4140 | Delayed events | Merged, unreleased | `m.delayed_events` capability / flag `org.matrix.msc4140` (+`.stable`), `…/unstable/org.matrix.msc4140/…` | `SendRawMessageLikeEvent::into_delayed`, `SendRawStateEvent::into_delayed`, `Client::update_delayed_event` | `calls` (infra); `scheduled_send` | later | Capability checked per account |
 | 4354 | Sticky events | Merged, unreleased | ruma `StickyObject { duration_ms }`, max 1 h (research records `sticky_duration_ms`; wire key unchecked) / flag `org.matrix.msc4354` | `with_sticky_duration`, `Client::supports_sticky_events` (feature `unstable-msc4354`) | `calls` (infra) | later | |
-| 4143, 4195, 4075 | MatrixRTC, LiveKit, RTC notifications | 4143 spec PR in review; 4195 FCP done; 4075 in review | `m.rtc.slot`, `m.rtc.member`, `m.rtc.encryption_key`, `/v1/rtc/transports`, `m.rtc.notification` / `org.matrix.msc4143.rtc.*`, `io.element.call.encryption_keys`, flags `org.matrix.msc4143`(`.stable`), `org.matrix.msc4195.stable` | `Client::fetch_rtc_transports`, `rtc_livekit_get_token`, `rtc_livekit_delegate_delayed_leave`, `Room::make_decline_call_event`, `TimelineItemContent::RtcNotification` (feature `experimental-widgets` for the widget path) | `calls` | later | **Disabled for `tor` and `tor-external` accounts** (transport `MediaOutsideHttp`, and a derived policy value pins `features.calls = false`). Elsewhere `features.calls` is off by default whatever the module's maturity ([Flag tier](#flag-tier)), and ICE is relay-only once tested ([Q77](open-questions.md#settled-by-a-test-or-prototype)); passes the egress review ([third parties](#modules-that-reach-third-parties)). ruma-events 0.36 has no `m.rtc.member` type, so the module defines its own ([Q65](open-questions.md#waiting-on-upstream)). Offering calls on `proxy` accounts is [Q19](open-questions.md#for-the-user) |
-| 4133 (+4175) | Extended profiles, timezone | v1.16 | `m.profile_fields` capability, field `m.tz` / `uk.tcpip.msc4133` | `Account::fetch_profile_field_of`, `set_profile_field`, `delete_profile_field`; `HomeserverCapabilities::extended_profile_fields` | `profiles` | later | Profile fields are public. kyubi never sets `m.tz` by default (R5). Publishing it is opt-in through the core setting `privacy.profile.publish_timezone` (account scope, `replace`); whether that becomes a fixed "never" is [Q68](open-questions.md#for-the-user) |
+| 4143, 4195, 4075 | MatrixRTC, LiveKit, RTC notifications | 4143 spec PR in review; 4195 FCP done; 4075 in review | `m.rtc.slot`, `m.rtc.member`, `m.rtc.encryption_key`, `/v1/rtc/transports`, `m.rtc.notification` / `org.matrix.msc4143.rtc.*`, `io.element.call.encryption_keys`, flags `org.matrix.msc4143`(`.stable`), `org.matrix.msc4195.stable` | `Client::fetch_rtc_transports`, `rtc_livekit_get_token`, `rtc_livekit_delegate_delayed_leave`, `Room::make_decline_call_event`, `TimelineItemContent::RtcNotification` (feature `experimental-widgets` for the widget path) | `calls` | later | **Disabled for `tor` and `tor-external` accounts** (transport `MediaOutsideHttp`, and a derived policy value pins `features.calls = false`). Elsewhere `features.calls` is off by default whatever the module's maturity ([Flag tier](#flag-tier)), and ICE is relay-only once tested ([Q77](open-questions.md#settled-by-a-test-or-prototype)); passes the egress review ([third parties](#modules-that-reach-third-parties)). ruma-events 0.36 has no `m.rtc.member` type, so the module defines its own ([Q65](open-questions.md#waiting-on-upstream)). Never offered on `proxy` accounts either ([D48](architecture.md#decision-records)) |
+| 4133 (+4175) | Extended profiles, timezone | v1.16 | `m.profile_fields` capability, field `m.tz` / `uk.tcpip.msc4133` | `Account::fetch_profile_field_of`, `set_profile_field`, `delete_profile_field`; `HomeserverCapabilities::extended_profile_fields` | `profiles` | later | Profile fields are public. kyubi never sets `m.tz` by default (R5). Publishing it is opt-in through the core setting `privacy.profile.publish_timezone` (account scope, `replace`); it stays an opt-in, not a fixed "never" ([Q68](open-questions.md#for-the-user), 2026-12-03) |
 | 4153 | Invisible crypto | v1.18 (recommendation) | none / none | `CollectStrategy::IdentityBasedStrategy`, `TrustRequirement::CrossSignedOrLegacy` | core | core | SDK defaults are not strict; [accounts-and-crypto.md](accounts-and-crypto.md) |
 | 4268 | Key history sharing on invite | v1.19 | `m.room_key_bundle`, `shared_history` / `io.element.msc4268.room_key_bundle`, `org.matrix.msc3061.shared_history` | `with_enable_share_history_on_invite` (default on), `Room::invite_user_by_id` | core | core | [D12](architecture.md#decision-records), kept by [D46](architecture.md#decision-records); a failed share is [Q70](open-questions.md#for-the-user) (answered) |
 | 4289, 4291, 4297 | Room version 12 | v1.16 (default version) | room version `12` / `org.matrix.hydra.11` | ruma `RoomVersionId::V12`, `RoomVersionRules` | core | core | See [below](#room-version-12-consequences) |
