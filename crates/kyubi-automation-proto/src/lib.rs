@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -105,6 +105,20 @@ pub enum Request {
     },
     /// Close the window and exit.
     Shutdown,
+    /// Whether this automation session is a fixture one. `kyubi-ctl`'s
+    /// OS-channel `a11y` subcommands ask before they read the OS tree,
+    /// which bypasses the snapshot's redaction. The app draws a frame
+    /// first, so that the OS tree is current.
+    Session,
+    /// The accessibility tree GPUI last sent to the platform
+    /// (`Window::debug_a11y_tree_json`), after drawing a frame. Labels,
+    /// values and descriptions are redacted to a length marker unless
+    /// `unredacted` is set and the session is a fixture automation session.
+    A11yDump {
+        /// Ask for the text in clear.
+        #[serde(default)]
+        unredacted: bool,
+    },
 }
 
 /// One response from the app.
@@ -147,6 +161,20 @@ pub enum Response {
         /// The account-data revision.
         data_revision: u64,
     },
+    /// The answer to `session`.
+    Session {
+        /// Whether every account in the session is on the harness
+        /// homeserver, so it is a fixture automation session.
+        fixture: bool,
+    },
+    /// The answer to `a11y_dump`: GPUI's JSON dump, with its text
+    /// redacted unless revealed.
+    A11yTree {
+        /// The dump: `root`, `gpui_focus`, `frame` and `nodes`.
+        tree: serde_json::Value,
+        /// Whether the text in it is in clear.
+        unredacted: bool,
+    },
     /// The request failed.
     Error {
         /// A stable machine-readable code.
@@ -174,6 +202,9 @@ pub enum ErrorCode {
     Failed,
     /// The request needs a fixture automation session and this is not one.
     NotFixtureSession,
+    /// No assistive-technology client has activated the window's
+    /// accessibility tree, so GPUI has built none.
+    A11yInactive,
 }
 
 /// One registered action.

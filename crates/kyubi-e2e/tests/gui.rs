@@ -122,7 +122,7 @@ impl Drop for Ctl {
     clippy::disallowed_methods,
     reason = "a blocking test polling another process; there is no executor here"
 )]
-fn pause(d: Duration) {
+pub(super) fn pause(d: Duration) {
     std::thread::sleep(d);
 }
 
@@ -216,6 +216,77 @@ fn send_from(ctl: &Ctl, account: &str, text: &str) {
         (timeline_of(s, account)?["draft_chars"].as_u64()? == chars as u64).then_some(())
     });
     ctl.act("composer::Send", None);
+}
+
+/// The `PanelId` of the timeline panel bound to `account`.
+fn timeline_panel(snapshot: &Value, account: &str) -> Option<u64> {
+    panels(snapshot)
+        .into_iter()
+        .find(|p| p["model"]["kind"] == "timeline" && p["model"]["account"] == account)
+        .and_then(|p| p["id"].as_u64())
+}
+
+/// How many elements of the OS accessibility tree a selector matches,
+/// polled until `ok` accepts the count; on a timeout, fails with every
+/// `accessibility_id` the tree held.
+fn a11y_count(ctl: &Ctl, selector: &str, ok: impl Fn(u64) -> bool) -> u64 {
+    let started = Instant::now();
+    loop {
+        let n = ctl.run(&["a11y", "find", selector])["count"]
+            .as_u64()
+            .unwrap_or(0);
+        if ok(n) {
+            return n;
+        }
+        if started.elapsed() > Duration::from_secs(15) {
+            let all = ctl.run(&["a11y", "find", "*"]);
+            let ids: Vec<&str> = all["elements"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|e| e["accessibility_id"].as_str())
+                .collect();
+            assert!(ok(n), "{selector} matched {n}; the tree's IDs: {ids:?}");
+            return n;
+        }
+        pause(Duration::from_millis(250));
+    }
+}
+
+/// The accessibility IDs of the views that need accounts, read from the OS
+/// tree (ui-and-keyboard.md, Accessibility), and `ValuePattern.SetValue`
+/// on the composer reaching its draft (Q88). Windows only: xa11y reads no
+/// AT-SPI `AccessibleId`, and the `a11y` tier covers Linux by name.
+fn composer_and_rows_in_the_os_tree(ctl: &Ctl, account: &str) {
+    if !cfg!(windows) {
+        return;
+    }
+    let p = timeline_panel(&ctl.snapshot(), account).expect("the account's timeline panel");
+    let composer = format!("kyubi.panel.timeline.{p}.composer");
+    assert_eq!(
+        a11y_count(ctl, &composer, |n| n == 1),
+        1,
+        "one composer input"
+    );
+    let rows = format!(r#"[automation_id^="kyubi.panel.timeline.{p}.row."]"#);
+    assert!(
+        a11y_count(ctl, &rows, |n| n > 0) > 0,
+        "the timeline's rows carry their IDs"
+    );
+    assert!(
+        a11y_count(ctl, r#"[automation_id*=".entry."]"#, |n| n > 0) > 0,
+        "the navigator's entries carry their IDs"
+    );
+    let draft = "set through UIA";
+    ctl.run(&["a11y", "set-value", &composer, draft]);
+    ctl.until("the draft set through UIA", Duration::from_secs(10), |s| {
+        (timeline_of(s, account)?["draft_chars"].as_u64()? == draft.chars().count() as u64)
+            .then_some(())
+    });
+    ctl.run(&["a11y", "set-value", &composer, ""]);
+    ctl.until("the draft emptied", Duration::from_secs(10), |s| {
+        (timeline_of(s, account)?["draft_chars"].as_u64()? == 0).then_some(())
+    });
 }
 
 /// The settings editor's row of `key`.
@@ -682,6 +753,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     send_from(&ctl, "acct:2", &text_b);
     ctl.act("tab_group::FocusLeft", None);
     send_from(&ctl, "acct:1", &text_a);
+    composer_and_rows_in_the_os_tree(&ctl, "acct:1");
 
     // A scripted peer reads each message with its own sender.
     let read_a = ctl.run(&[

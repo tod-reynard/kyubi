@@ -2218,7 +2218,7 @@ absolute.
 | `logs` (D25) | `--since <seq>`, `--level`, `--target`, `--event`, `--show <field>...` | the in-memory ring buffer, fed by the logging layer after the redactor ([privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)) | Follows [D22](architecture.md#decision-records). By default it prints the outline that `kyubi logs` prints: per record its sequence number, time, level, target, event name, and the names and JSON types of its span fields and fields, with no values, not even redacted ones. `--show` adds the stored, redacted values of the named fields only. Every automation session is a fixture automation session ([Gating](#gating-dev-builds-only)), so the values are synthetic, and the core's reveal decision that allows `--unredacted` ([Redaction and the D16 review](#redaction-and-the-d16-review)) also allows `--show`. The session recording keeps every `--show` with its field names, like any other call |
 | `fixture` | `load <scenario>`, `login <user>`, `remove <account>`, `reset` | `kyubi-ctl` and the harness | [Test-account control](#test-account-control) |
 | `peer` (D25) | `<peer> send\|react\|invite\|join\|verify ...` | `kyubi-e2e-peer` in the `kyubi-ctl` process | [Test-account control](#test-account-control) |
-| `a11y` (D25) | `dump`; `find <selector>`, `press <selector>`, `focus <selector>`, `set-value <selector> <text>` | `dump`: `Window::debug_a11y_tree_json()` through the app. The rest: xa11y in `kyubi-ctl`, scoped to kyubi's process ID | [The OS accessibility channel](#the-os-accessibility-channel). `dump` goes through the snapshot's redaction and returns a clear error while AccessKit is inactive; whether the app can activate it deterministically is [Q87](open-questions.md#settled-by-a-test-or-prototype). `find`, `press`, `focus` and `set-value` read the OS tree, which bypasses that redaction, so they work in fixture automation sessions only |
+| `a11y` (D25) | `dump`; `find <selector>`, `press <selector>`, `focus <selector>`, `set-value <selector> <text>` | `dump`: `Window::debug_a11y_tree_json()` through the app. The rest: xa11y in `kyubi-ctl`, scoped to kyubi's process ID | [The OS accessibility channel](#the-os-accessibility-channel). `dump` goes through the snapshot's redaction and returns a clear error while AccessKit is inactive; `kyubi-ctl` first attaches through xa11y, which activates it ([Q87](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-03). `find`, `press`, `focus` and `set-value` read the OS tree, which bypasses that redaction, so they work in fixture automation sessions only |
 | `replay` | `<file>.jsonl`, `--stop-on-diff` | `kyubi-ctl` | Runs a recorded session's subcommands in order and prints, per step, whether the response matched the recording. Reliable while the recorded calls refer only to objects the scenario names, whose aliases are the same in every seed ([The semantic snapshot](#the-semantic-snapshot)) |
 
 **How `launch` detaches** (proposed). A detached child that inherits its
@@ -2670,7 +2670,7 @@ root node and a driver must wait or poll
 
 | Tool | Platforms | Use |
 |---|---|---|
-| xa11y 0.16.2 (MIT, 2026-11-27) | UIA, AT-SPI2, AX; Rust, Python, JS | **Recommended driver.** CSS-like selectors on role, name, value, states and raw platform keys such as the Windows AutomationId; auto-waiting locators; press, focus, toggle, set_value, type_text. `kyubi-ctl a11y` would wrap it, scoped to kyubi's process ID. Its working against kyubi is untested ([Q88](open-questions.md#settled-by-a-test-or-prototype) on Windows) |
+| xa11y 0.16.2 (MIT, 2026-11-27) | UIA, AT-SPI2, AX; Rust, Python, JS | **Recommended driver.** CSS-like selectors on role, name, value, states and raw platform keys such as the Windows AutomationId; auto-waiting locators; press, focus, toggle, set_value, type_text. `kyubi-ctl a11y` wraps it (built 2026-12-03), scoped to kyubi's process ID. It works against kyubi on Windows ([Q88](open-questions.md#settled-by-a-test-or-prototype), 2026-12-03), with the limits Known gaps lists |
 | Accessibility Insights, Inspect.exe | Windows | Manual inspection during the spike |
 | pyatspi | Linux | What Zed's own NixOS VM test uses to drive the GPUI a11y example (X11, at-spi2-core, accessibility enabled in dconf, Orca running). The proven Linux template |
 | `uiautomation` 0.25.3, `atspi` 0.30.0 | Windows, Linux; Rust | For a custom driver if xa11y falls short |
@@ -2686,6 +2686,29 @@ self-hosted or interactive runner, or manually. macOS drives a signed
 `.app` bundle, not `cargo run`, and needs the Accessibility permission
 for the host terminal.
 
+*Built, 2026-12-03 (M6).* There are two parts:
+
+- **The `a11y` tier of `just e2e`** (`crates/kyubi-e2e/tests/a11y.rs`)
+  holds the contract test and the smoke test. It runs the automation
+  build on the `empty` fixture, needs a desktop and no homeserver, and
+  passes on Windows 11.
+  - **The contract test** opens each view and its overlays. It fails on
+    any node of GPUI's tree, read with `kyubi-ctl a11y dump`, whose role
+    a reader announces and which has no label. On Windows it also fails
+    on any `accessibility_id` in the OS tree that is outside the scheme
+    or used twice; the frame's own AutomationIds are skipped.
+  - **The smoke test** checks a fresh minimized window. Its tree must
+    fill, the structural IDs must be found, `SetValue` on the palette
+    query must filter the palette, and pressing an entry must run its
+    action.
+- **The GUI tier** adds the IDs that need accounts (composer, rows,
+  navigator entries), and `SetValue` on the composer.
+
+`.github/workflows/a11y-linux.yml` runs the GitHub Actions variant
+above. Its probe script prints the Q89 answer, then it runs the `a11y`
+tier. The test runs on a schedule, by hand, and on a push that touches
+the accessibility code, not on NixOS.
+
 **Known gaps** at the pinned commit (issue statuses after that commit
 were not checked): cached views (`.cached(..)`) drop their nodes on
 frames where they are reused (zed #66690); elements clipped out of a
@@ -2694,7 +2717,16 @@ focused element is reported as the window (#66691); in May 2026 testing,
 NVDA and Narrator saw controls only after switching windows away and
 back. Whether a fresh window exposes a populated UIA tree, and whether
 Invoke and `ValuePattern.SetValue` reach kyubi's handlers, is
-[Q88](open-questions.md#settled-by-a-test-or-prototype).
+[Q88](open-questions.md#settled-by-a-test-or-prototype). It was answered
+on 2026-12-03: the tree fills in a minimized window, and `SetValue`
+reaches the inputs. Three findings shape `kyubi-ctl a11y`:
+
+- A minimized window updates its OS tree only when it draws, so the
+  endpoint draws a frame before every read.
+- xa11y's locator actions refuse a minimized window's elements as
+  hidden, so `kyubi-ctl` acts on the resolved element.
+- AccessKit gives a selectable option SelectionItem, not Invoke, and
+  `Select` on the option already selected does nothing.
 
 **Keyboard input through the OS channel.** UIA Invoke exists only where
 kyubi registered a Click or another a11y action. Synthesized keys
@@ -2831,8 +2863,8 @@ one ([Q81](open-questions.md#for-the-user)).
 | leak OS-level | admin runner (unconfirmed) | sudo netns | | every PR touching `kyubi-net`, `kyubi-matrix` or `kyubi`; nightly |
 | fuzz smoke, then long runs | | yes | | PRs touching a parser; nightly |
 | Kani (if adopted) | | yes | | nightly |
-| a11y smoke over AT-SPI | | NixOS VM | | nightly |
-| a11y smoke over UIA | interactive or self-hosted | | | manual until a runner exists |
+| a11y smoke over AT-SPI | | NixOS VM; built as the GitHub Actions variant in `a11y-linux.yml` (2026-12-03) | | nightly |
+| a11y smoke over UIA | interactive or self-hosted; the `a11y` tier of `just e2e` by hand (2026-12-03) | | | manual until a runner exists |
 | automation smoke, a shell script over `kyubi-ctl`: `launch`, `snapshot`, one `do`, `wait idle`, `screenshot`, `shutdown`, then `replay` of the recording | Windows desktop runner (unconfirmed) | Xvfb (pending [Q100](open-questions.md#settled-by-a-test-or-prototype)) | | nightly |
 | release artifact (`-p kyubi`) lacks `kyubi-automation`, `kyubi-automation-proto`, `kyubi-ctl`, the dev features and the sentinel | yes | yes | yes | every release build |
 

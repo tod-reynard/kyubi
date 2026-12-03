@@ -11,7 +11,7 @@
 #   e2e.sh setup                 install the pinned tuwunel, tor and chutney into
 #                                the runtime
 #   e2e.sh run [--tier T] [--server S] [--scenario N] [--keep]
-#                                mock (T0), real (T1a), gui (T1b), leak (T3) and
+#                                mock (T0), real (T1a), gui (T1b), a11y, leak (T3) and
 #                                tor (the private Tor network) by default;
 #                                tor-live (the public Tor network) only when named
 #   e2e.sh up [--scenario N]     start and seed this worktree's live stack
@@ -278,7 +278,29 @@ tier_real() {
         return 0
     fi
     with_server real --workspace --run-ignored only \
-        -E 'package(kyubi-e2e) & not test(/^gui::/) & not test(/^tor::/) & not test(real_keyring_q37)'
+        -E 'package(kyubi-e2e) & not test(/^gui::/) & not test(/^a11y::/) & not test(/^tor::/) & not test(real_keyring_q37)'
+}
+
+# The accessibility tier: the automation build in a live window on the
+# `empty` fixture, read through GPUI's own tree and the OS tree with
+# `kyubi-ctl a11y` (docs/testing-and-automation.md, The OS accessibility
+# channel). It needs a desktop and no homeserver.
+tier_a11y() {
+    if [ "$RUNTIME_KIND" = native ] && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+        record a11y skipped reason no-display
+        return 0
+    fi
+    if ! sh "$ROOT/e2e/harness/automation-build.sh" dev; then
+        record a11y failed reason automation-build-failed
+        return 0
+    fi
+    exe=""
+    case "$RUNTIME_KIND" in wsl) exe=.exe ;; esac
+    KYUBI_E2E_CTL="$TARGET/debug/kyubi-ctl$exe" \
+        run_nextest a11y --workspace --run-ignored only -E 'package(kyubi-e2e) & test(/^a11y::/)'
+    # Each test's instance is new, so `kyubi-ctl launch` left a shadow copy
+    # of the binary (about 150 MB) named after it; the apps have exited.
+    rm -f "$TARGET"/kyubi-ctl/run/kyubi-empty-a11y-* || true
 }
 
 # T1b: the automation build in a live window, driven by kyubi-ctl. It
@@ -441,11 +463,11 @@ cmd_run() {
     # the others as skipped; a tier asked for by name that is not built fails.
     UNBUILT=""
     if [ -z "$TIERS" ]; then
-        TIERS=" mock real gui leak tor"
+        TIERS=" mock real gui a11y leak tor"
         UNBUILT="oauth"
     fi
     # `all` is every tier that stays off the public Tor network.
-    case " $TIERS " in *" all "*) TIERS=" mock real gui oauth leak tor" ;; esac
+    case " $TIERS " in *" all "*) TIERS=" mock real gui a11y oauth leak tor" ;; esac
     mkdir -p "$TARGET/e2e"
     rm -f "$TARGET/e2e/summary.json"
 
@@ -469,6 +491,9 @@ cmd_run() {
             else
                 tier_gui
             fi
+            ;;
+        a11y)
+            tier_a11y
             ;;
         leak)
             tier_leak

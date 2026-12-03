@@ -617,6 +617,34 @@ summarises them for tests. In code:
   cope is [Q11](../open-questions.md#settled-by-a-test-or-prototype).
 - **No `.cached(..)` views** for anything a test or assistive technology
   must see, while zed issue #66690 drops their nodes.
+- **Inputs carry their own semantics.** gpui-base's `Input` and
+  `Textarea` take role, label, placeholder and `accessibility_id` from
+  `InputBaseState::set_accessibility(InputAccessibility)`, which also
+  registers the `Focus` and `SetValue` handlers. Without it the input
+  has no node. The composer sets it on every frame, because its label
+  names the room and the account.
+- **Selection moves are active descendants.** `j` and `k` move a
+  selection while focus stays on the panel's `TabPanel`, so the selected
+  entry, row or setting calls `aria_active_descendant()`. GPUI honours
+  that only under a focused ancestor.
+- **What a11y actions reach** (read in `gpui-pre` 0.3.14,
+  `accesskit_consumer` 0.38 and `accesskit_windows` 0.34, and tested
+  2026-12-03,
+  [Q88](../open-questions.md#settled-by-a-test-or-prototype)):
+  - **Click.** An AccessKit Click with no handler of its own becomes a
+    synthesized mouse click at the node's centre
+    (`Window::handle_a11y_action`), despite the guide's claim that
+    `on_click` registers a Click handler. Controls that must react to
+    assistive technology register `on_a11y_action(Click)` themselves, as
+    palette entries do.
+  - **Invoke.** UIA Invoke exists only on clickable nodes with no
+    selected, toggled or expanded state. A selectable option gets
+    SelectionItem, whose `Select` sends Click only when the option is
+    not already selected.
+  - **Minimized windows.** A minimized window updates its tree only when
+    it draws.
+  - **The debug dump.** `debug_a11y_tree_json` records no author ID, so
+    `accessibility_id`s are read from the OS tree.
 
 ### Announcements
 

@@ -190,8 +190,11 @@ impl Render for WhichKey {
         let t = Tokens::for_mode(crate::current_mode(window, cx));
         div()
             .id("which-key")
-            .role(Role::Tooltip)
+            // A pending key sequence is a status a screen reader can read
+            // (ui-and-keyboard.md, Accessibility); each hint names its key.
+            .role(Role::Status)
             .aria_label("Pending keys")
+            .accessibility_id("kyubi.which_key")
             .absolute()
             .bottom(px(28.))
             .left(px(12.))
@@ -209,8 +212,11 @@ impl Render for WhichKey {
             .border_color(t.border)
             .rounded_md()
             .shadow_md()
-            .children(rows.iter().map(|r| {
+            .children(rows.iter().enumerate().map(|(i, r)| {
                 div()
+                    .id(SharedString::from(format!("which-key-{i}")))
+                    .role(Role::ListItem)
+                    .aria_label(format!("{}: {}", r.key, r.label))
                     .flex()
                     .flex_row()
                     .gap_3()

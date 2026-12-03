@@ -1,0 +1,67 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The a11y smoke test over AT-SPI (docs/testing-and-automation.md, CI matrix,
+# and The OS accessibility channel). It runs the cheaper GitHub Actions
+# variant the design inferred: Xvfb with Mesa lavapipe, at-spi-bus-launcher,
+# org.a11y.Status IsEnabled set to true, and no Orca. Its log answers Q89 in
+# the lines that begin "Q89:" and the final "Q89-RESULT"; a launch failure
+# answers Q100 instead. Nightly, by hand, and on a push to master that
+# touches the accessibility code or this workflow.
+# Actions are pinned by commit SHA; each comment names the tag the SHA was
+# read from.
+name: a11y-linux
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/a11y-linux.yml
+      - .github/scripts/a11y-linux.sh
+      - crates/kyubi-ctl/src/a11y.rs
+      - crates/kyubi-e2e/tests/a11y.rs
+      - crates/kyubi-ui/src/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a11y-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  at-spi-smoke:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: .github/scripts/linux-deps.sh
+      - name: Install Xvfb, Mesa lavapipe, D-Bus and AT-SPI (no Orca)
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-vulkan-drivers dbus-x11 at-spi2-core libglib2.0-bin \
+            fonts-dejavu-core
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.152
+      - name: Build the automation binaries
+        run: sh e2e/harness/automation-build.sh dev
+      - name: Probe AT-SPI without Orca (Q89)
+        run: bash .github/scripts/a11y-linux.sh
+      - name: The a11y tier
+        run: |
+          Xvfb :98 -screen 0 1280x800x24 -nolisten tcp &
+          export DISPLAY=:98
+          export XDG_RUNTIME_DIR=$(mktemp -d) && chmod 700 "$XDG_RUNTIME_DIR"
+          eval "$(dbus-launch --sh-syntax)"
+          /usr/libexec/at-spi-bus-launcher --launch-immediately &
+          sleep 2
+          gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+            --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>'
+          just e2e --tier a11y
