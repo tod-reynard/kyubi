@@ -56,6 +56,12 @@ const STEP: Duration = Duration::from_secs(60);
 /// events (Q125).
 const IN_ROOM_STEP: Duration = Duration::from_secs(150);
 
+/// How long kyubi may take to see a peer's to-device verification request.
+/// On CI run 47000394719 (2026-12-03) the own-device request took longer
+/// than [`STEP`] to arrive and the rerun passed: to-device events come
+/// with sliding sync's long poll, as the in-room ones of Q125 do.
+const TO_DEVICE_STEP: Duration = Duration::from_secs(150);
+
 fn fixture() -> Fixture {
     let path = std::env::var_os("KYUBI_E2E_FIXTURE")
         .map(PathBuf::from)
@@ -345,7 +351,17 @@ impl Account {
 
     /// The latest step of the flow that matches `pick`, waiting for it.
     async fn step(&mut self, what: &str, pick: impl Fn(&VerificationStep) -> bool) -> FlowKey {
-        self.until(what, |a| a.steps.iter().any(|(_, s)| pick(s)))
+        self.step_within(what, STEP, pick).await
+    }
+
+    /// As [`Self::step`], allowing `within` for the step to arrive.
+    async fn step_within(
+        &mut self,
+        what: &str,
+        within: Duration,
+        pick: impl Fn(&VerificationStep) -> bool,
+    ) -> FlowKey {
+        self.until_within(what, within, |a| a.steps.iter().any(|(_, s)| pick(s)))
             .await;
         self.steps
             .iter()
@@ -550,7 +566,7 @@ async fn sas_verification_between_a_peer_device_and_kyubi_ends_trusted() {
         .expect("the peer asks to verify kyubi's device");
 
     let flow = kyubi
-        .step("the incoming request", |s| {
+        .step_within("the incoming request", TO_DEVICE_STEP, |s| {
             matches!(s, VerificationStep::Requested { own_user: true })
         })
         .await;
