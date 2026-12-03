@@ -203,6 +203,29 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The owner's 2026-12-03 answers that change verified components,
+      for the verus-prover once Fable's usage resets (2026-12-04):
+      KS-35's `selectable` admits rows a module or the generic fallback
+      draws ([D55](docs/architecture.md#decision-records), Q129), and
+      KS-24's `needs_confirmation` gains pin and report `RowAction`s
+      that ask first on a pooled row
+      ([D56](docs/architecture.md#decision-records), Q130). Until then
+      module and fallback rows are not selectable (so view source, vote
+      and end have no row binding), and pin and report stay refused on a
+      pooled row by a check in the actor. Done when both are specified
+      and proved with ledger entries, the actor's own check is gone, and
+      the shell's tests cover the new rows and actions.
+
+- [ ] Room-scope settings lookups through the account actor
+      ([D54](docs/architecture.md#decision-records), Q128). `kyubi-ui`
+      resolves `features.<id>` and `timeline.unsupported_events` at
+      account scope, so a room's own value changes nothing. Done when
+      the UI asks the room's actor for a room-scope value by `RoomKey`,
+      the actor gathers the room's inputs and calls the core's resolver,
+      the UI caches the answer and refreshes it on the actor's
+      facts-changed report, and a test shows a room's own flag value
+      taking effect.
+
 - [ ] Tighten EG-6 and SR-15 for D48 (no calls on `proxy` accounts, from
       [Q19](docs/open-questions.md#for-the-user), 2026-12-03).
       `kyubi-core`'s egress decision still allows a `proxy` account a

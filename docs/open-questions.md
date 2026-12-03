@@ -408,7 +408,12 @@ document in brackets at the end of an entry is the one that raised it.
   a `RoomKey`; should the settings store take a resolver from `RoomKey`
   to the room's inputs; or something else? Until answered, a room's own
   value of a module flag changes nothing. [features-and-mscs.md,
-  configuration.md]
+  configuration.md] *Answered by the user, 2026-12-03:* the account
+  actor answers. The UI asks the room's account actor, which gathers the
+  room's inputs (its ID, condition facts and space graph) and has the
+  core's resolver decide; the UI caches the answer by `RoomKey` and
+  refreshes it when the room's facts change. No room ID crosses into
+  `kyubi-ui`. Recorded as D54.
 - **Q129. View source on rows a module or the fallback draws.** The
   core's `selectable` (KS-35) takes messages and undecryptable rows
   only, so the selection, and with it view source (`g s`), never reaches
@@ -417,6 +422,11 @@ document in brackets at the end of an entry is the one that raised it.
   those rows be selectable, which is a change to KS-35 the verus-prover
   would make; should view source be reachable another way; or neither?
   [features-and-mscs.md, ui-and-keyboard.md]
+  *Answered by the user, 2026-12-03:* make them selectable. Rows a
+  module or the generic fallback draws become selectable, so view source
+  and the other row actions reach them, each still gated by its own
+  rule. KS-35 changes accordingly, a change for the verus-prover.
+  Recorded as D55.
 - **Q130. Pinning or reporting a row the key pool decrypted.** D46 asks
   the user first before replying to, quoting or reacting to a pooled
   row, and the core's `needs_confirmation` (KS-24) decides that over
@@ -427,6 +437,11 @@ document in brackets at the end of an entry is the one that raised it.
   core's. Should they ask first like a reply, go ahead like a read
   receipt, or stay refused? The answer becomes `RowAction` variants for
   the verus-prover. [features-and-mscs.md]
+  *Answered by the user, 2026-12-03:* ask first, like a reply. Pinning
+  or reporting a pooled row shows the same confirmation, naming the
+  linkage, and goes ahead only on the user's choice. Pin and report
+  become `RowAction` variants that `needs_confirmation` (KS-24) answers,
+  a change for the verus-prover. Recorded as D56.
 
 ## Settled by a test or prototype
 
@@ -1179,6 +1194,19 @@ document in brackets at the end of an entry is the one that raised it.
   has run: `populated`, `tree-root-only`, `tree-not-activated`, or
   `window-did-not-start`, which answers
   [Q100](#settled-by-a-test-or-prototype) instead.
+  *Answered by a test, 2026-12-03:* yes. On `ubuntu-26.04` the probe
+  printed `Q89-RESULT populated`: with Xvfb, a session bus,
+  `at-spi-bus-launcher` and `IsEnabled` set, and no Orca,
+  `accesskit_unix` built kyubi's tree and xa11y found the workspace's
+  regions by role and name. The a11y tier then passed there (both tests,
+  run 47195747630 on 44415a7) once two launch faults were fixed: the
+  tier ran each window shown, since Xvfb has no window manager to draw a
+  minimized one, and the endpoint's Unix socket moved out of a fixture
+  path longer than `sun_path` holds (0db4f79). One limit holds on Linux
+  only: `set-value` cannot write text, because `accesskit_atspi_common`
+  0.19.1 implements no AT-SPI `EditableText`, which xa11y-linux 0.16.2
+  writes through (both read in the locked source, 2026-12-03); the Linux
+  tier types the value through the keymap instead.
 - **Q90.** Do GitHub's Windows runners allow `auditpol` and firewall
   changes, and do Filtering Platform events 5156 and 5157 record
   loopback connections? [testing-and-automation.md]
