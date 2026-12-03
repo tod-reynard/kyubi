@@ -216,6 +216,22 @@ pub fn bind_defaults(cx: &mut App) {
         KeyBinding::new("o", accounts::pooled_row::OpenInDecrypter, CONFIRM),
         KeyBinding::new("escape", accounts::pooled_row::Cancel, CONFIRM),
     ]);
+    // The pinned-events list of a timeline panel, offered where the pins
+    // module is active for the account, and the report dialog, whose field
+    // pushes `Input` inside `ReportDialog` (features-and-mscs.md, Pinned
+    // events and Reporting).
+    {
+        use crate::workspace::pins_actions as pins;
+        use crate::workspace::report_dialog_actions as report;
+        const REPORT: Option<&str> = Some("ReportDialog > Input");
+        cx.bind_keys([
+            KeyBinding::new("space o p", pins::ShowPinned, TL),
+            KeyBinding::new("]", pins::NextPinned, TL),
+            KeyBinding::new("[", pins::PrevPinned, TL),
+            KeyBinding::new("enter", report::Send, REPORT),
+            KeyBinding::new("escape", report::Cancel, REPORT),
+        ]);
+    }
     // The settings editor (ui-and-keyboard.md, Default keymap: SettingsEditor).
     cx.bind_keys([
         KeyBinding::new("ctrl-,", actions::OpenSettings, Some("Workspace")),

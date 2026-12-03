@@ -1732,6 +1732,18 @@ is open.
 | 40 | OAuth dynamic client registration: the client metadata kyubi registers. Part of row 2, listed because it is the one request that describes the client by default | the authorization server the homeserver names | TCP | To the authorization server's operator, and on its consent page and in its admin views: `application_type`, the loopback redirect URI and the required `client_uri`, which names kyubi's project host. No `client_name`, never a `logo_uri`, and `policy_uri` or `tos_uri` only if the server requires one. Byte-identical metadata makes MAS reuse one `client_id` for every kyubi install, which hides each user among kyubi users but labels the session as kyubi's. This is the residual fingerprint D23 accepts ([OAuth client metadata](#oauth-client-metadata)) | throwaway slot | throwaway slot | proxy | direct | at each OAuth login | D23 (field list P) |
 | 41 | Device display name: `initial_device_display_name` at password or SSO `/login`, the name of a dehydrated device, and renames through `PUT /devices/{deviceId}`. Part of rows 1 and 2, listed because other users can read it | the account's homeserver, which returns the name to every local user who queries the account's keys, and over federation only if it opts in | TCP | By default no name kyubi chose: none at login, and the SDK's constant "Dehydrated device" for a dehydrated device. After an OAuth login, the name the authorization server derived (MAS: from the browser and OS) unless the server lets kyubi clear it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A name the user generates or types reaches the same audience ([Device display name](#matrix-leak-controls)) | throwaway slot at login, account slot after | throwaway slot at login, account slot after | proxy | direct | none; a name only when the user sets one after the spec's warning | D23, [Q12](open-questions.md#settled-by-a-test-or-prototype) |
 | 42 | Interactive verification with another user ([accounts-and-crypto.md](accounts-and-crypto.md#verification)): a key query for that user (`request_user_identity`, `/keys/query`); a direct room, created when the account shares none with them (`create_dm`: `createRoom` with `is_direct`, encrypted, inviting them, and the `m.direct` account data); the request and the SAS messages as encrypted events in that room, with the room keys to the other user's devices as to-device messages; and the upload of the user-signing signature over their master key when the SAS succeeds (`/keys/signatures/upload`). Part of row 1, listed because it creates a lasting record between two users | the account's homeserver, which reaches the other user's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that the two users verified each other, and when. The direct room and its events outlive the verification on both servers; the signature stays on the account's homeserver, and other users cannot see it ([spec v1.19, cross-signing](https://spec.matrix.org/v1.19/client-server-api/#cross-signing)). The event contents are encrypted | account slot | account slot | proxy | direct | only on the user's request in a context, or the user's acceptance of the other user's request | P |
+| 43 | Reports ([features-and-mscs.md](features-and-mscs.md#reporting)): of a room (`POST /rooms/{roomId}/report`, MSC4151), a user (`POST /users/{userId}/report`, MSC4260) or an event (`POST /rooms/{roomId}/report/{eventId}`), each with the reason the user typed, on the stable path or the unstable one the MSC names. Part of row 1, listed because the reason is the user's own text and the report is read by people | the account's homeserver alone, never the reported room's or user's server | TCP | To the homeserver and its administrators: the reporting account, the reported room, user or event, the reason as typed, and the time. They can read a reported event's content only in an unencrypted room. The reported user and the room's members are not told | account slot | account slot | proxy | direct | only when the user sends the report dialog | P |
+
+**Row 43's review (2026-12-03).** Reporting sends new content, the
+reason, but only to the account's own homeserver, so D16 asks for its
+inventory row and item 13 of the review, not the third-party items:
+every request goes through the account's client, on its route; the
+reason is the user's words, sent as typed and never logged, in an error
+or in a snapshot; nothing leaves before the user sends the dialog, which
+says who will read it; and no report goes to the reported room's or
+user's server. Pinning (`m.room.pinned_events`) is a state event of row
+1: it tells the room's members which events the account pinned, like any
+state change it makes.
 
 **Rows 31 to 38 can link two local accounts.** Every request in them
 goes to the sending account's own homeserver, so under D16 each needs
@@ -1812,8 +1824,9 @@ checks that each function named here exists, that the two shipping
 client constructors are named, and that every exception to the
 disallowed-path lints is a sanctioned site
 ([implementation/rust.md](implementation/rust.md#sanctioned-sites)).
-Rows not listed have no code yet. Rows 31 to 38, 41 and 42 travel inside
-row 1's client, so their requests are matrix-sdk's own calls on it.
+Rows not listed have no code yet. Rows 31 to 38 and 41 to 43 travel
+inside row 1's client, so their requests are matrix-sdk's own calls on
+it.
 
 | Row | Code path |
 |---|---|
@@ -1826,6 +1839,7 @@ row 1's client, so their requests are matrix-sdk's own calls on it.
 | 30 | `kyubi_automation::listen` |
 | 41 | `kyubi_matrix::account::login_password` (no `initial_device_display_name`) |
 | 42 | `kyubi_matrix::account::actor::request_verification`, and `kyubi_matrix::account::actor::serve` for the verification commands on a request another user sent |
+| 43 | `kyubi_matrix::account::reporting::send_in`, on the account's own client |
 
 **Row 6 against the
 [third-party egress review](#third-party-egress-review)** (M4,

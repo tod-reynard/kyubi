@@ -28,9 +28,9 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOpt
 use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, ConfirmSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot,
     ErrorCode, FieldOutline, LogOutline, NodeSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
-    PoolRowSnapshot, RailSnapshot, RegionSnapshot, Request, Response, RowSnapshot, SENTINEL,
-    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, TabSnapshot,
-    ThreadEntrySnapshot,
+    PinnedEntrySnapshot, PinnedSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot,
+    ReportSnapshot, Request, Response, RowSnapshot, SENTINEL, SettingRowSnapshot,
+    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, TabSnapshot, ThreadEntrySnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, RootSource};
 use kyubi_ui::Workspace;
@@ -848,6 +848,8 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
             rows,
             draft_chars,
             selected,
+            pinned,
+            report,
             reply_to,
             confirm,
         } => PanelModel::Timeline {
@@ -880,6 +882,23 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                 row: format!("msg:{}", c.row),
                 by: c.by.map(|n| format!("acct:{n}")),
                 text: shown(&c.text, unredacted),
+            }),
+            pinned: pinned.as_ref().map(|p| PinnedSnapshot {
+                entries: p
+                    .entries
+                    .iter()
+                    .map(|e| PinnedEntrySnapshot {
+                        reference: format!("pin:{}", e.key),
+                        from: e.sender.map(|s| format!("user:{s}")),
+                        text: shown(&e.text, unredacted),
+                    })
+                    .collect(),
+                selected: p.selected.map(|k| format!("pin:{k}")),
+            }),
+            report: report.as_ref().map(|r| ReportSnapshot {
+                subject: r.subject.to_owned(),
+                row: r.row.map(|k| format!("msg:{k}")),
+                reason_chars: r.reason_chars,
             }),
         },
         ModelSnap::Settings {

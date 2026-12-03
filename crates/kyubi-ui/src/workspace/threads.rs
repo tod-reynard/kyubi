@@ -535,6 +535,24 @@ impl Workspace {
                 HostRequest::NextUnreadThread | HostRequest::PrevUnreadThread,
                 PanelKind::Thread(..) | PanelKind::ThreadList(..),
             ) => Err(HostError::NotBuilt),
+            // The pins and reporting modules' requests (`pins.rs`,
+            // `reporting.rs`).
+            (
+                HostRequest::PinSelected | HostRequest::UnpinSelected,
+                PanelKind::Timeline(account, room),
+            ) => self.pin_request(
+                request == HostRequest::PinSelected,
+                panel.raw(),
+                account,
+                room,
+                cx,
+            ),
+            (
+                HostRequest::ReportRoom
+                | HostRequest::ReportSelectedEvent
+                | HostRequest::ReportSelectedSender,
+                PanelKind::Timeline(account, room),
+            ) => self.open_report(request, panel.raw(), account, room, window, cx),
             _ => Err(HostError::NotHere),
         };
         if let Err(e) = &result {

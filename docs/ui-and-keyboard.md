@@ -343,7 +343,10 @@ centre and the default target otherwise. While zoomed, a room that is
 not open anywhere opens as a tab in the zoomed group, which keeps the
 zoom; a room open in another group is focused by rule 1, which clears
 the zoom. Opening a room starts that one account's room subscription; no
-other account acts (D11).
+other account acts (D11). Built (2026-12-03): the account's actor
+subscribes the room of every live timeline it has open, in one set with
+its in-room verifications' rooms; a subscription carries the room's
+`m.room.pinned_events`, which the room list does not.
 
 Open-existing works within one window. Another window may hold a panel
 of the same context. Its composer shares the draft
@@ -1629,6 +1632,8 @@ selected and holds focus, so these bindings apply alongside the
 | `g u` | jump to the first unread event (the read marker) | yes |
 | `i`, `a` | focus the composer | yes |
 | `/` | search this room | yes |
+| `space o p` | show or hide the room's pinned events above the rows (`timeline::ShowPinned`; where the pins module is active for the account) | yes |
+| `]` / `[` | select the next / previous pinned event of the shown list (`timeline::NextPinned` / `PrevPinned`) | yes |
 
 #### TimelineEvent
 
@@ -1650,6 +1655,8 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `>` / `@` | quote into the composer / mention the sender in the composer | yes |
 | `u` | show the sender in the members view | yes |
 | `g s` | view the event source (JSON) | yes |
+| `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
+| `space r r` / `space r e` / `space r u` | report the room / this event / its sender to the account's own homeserver, through the report dialog (`reporting::ReportRoom` / `ReportEvent` / `ReportUser`; reporting module) | yes |
 | `.`, `shift-f10`, `menu` | the action menu for this event | yes for `.` |
 
 *Built (2026-12-02):* `j`/`down` and `k`/`up` (`timeline::SelectNextRow`
@@ -1678,6 +1685,28 @@ JSON itself carries no role or label
 Rows a feature module's renderer or the generic fallback draws are
 `Article`s of the feed too, and the widget kit names a module's controls
 under their row (`kyubi.panel.timeline.<p>.row.<k>.<id>`).
+
+*Built (2026-12-03, M6):* the pinned-events list and the report dialog
+([features-and-mscs.md](features-and-mscs.md#pinned-events),
+[Reporting](features-and-mscs.md#reporting)), both parts of the timeline
+panel. `space o p` shows the list above the rows, a `List`
+(`kyubi.panel.timeline.<p>.pinned`) of `ListItem`s labelled "sender,
+text" (`.pinned.entry.<k>`, with `<k>` the entry's row key, which the
+list makes in a key space of its own); `]` and `[` select in it, and
+`space p u` then unpins the selected entry. `space p p` and `space p u`
+are the pins module's fragment and act only where its handlers are
+installed, which is where the user may pin. `space r r`, `space r e` and
+`space r u` are the reporting module's; each opens the report dialog
+under the rows, a `Dialog` (`kyubi.panel.timeline.<p>.report`) that says
+what is reported and that the homeserver's administrators see it, with
+its reason field, a `TextInput` labelled "Reason for the report"
+(`.report.reason`), which takes focus. The dialog pushes the key context
+`ReportDialog`: `enter` (`report_dialog::Send`) sends and `escape`
+(`report_dialog::Cancel`) drops it, both in `ReportDialog > Input`, and
+focus returns to the panel. The status line says whether the homeserver
+took the report. A panel's snapshot gives the shown list (entries and
+selection) and the open dialog (what it reports, and the reason's length
+only).
 
 #### Composer
 
@@ -2731,11 +2760,14 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   one does. The accessibility pass (M6, 2026-12-03) added `kyubi.status`
   for the status line, `kyubi.palette` for the palette,
   `kyubi.palette.query` for its query field, and `kyubi.which_key` for
-  the which-key overlay. The composer's and the settings value field's
-  IDs sit on the input itself, not on a group around it, so `SetValue`
-  reaches the control that holds them. The value leaves the process, so
-  no Matrix identifier, `acct-id` or message text ever appears in it. A
-  change to the scheme is a change to the tests that select on it.
+  the which-key overlay. A timeline panel's pinned-events list is
+  `.pinned`, its entries `.pinned.entry.<k>`, its report dialog
+  `.report` and the dialog's reason field `.report.reason` (M6,
+  2026-12-03). The composer's and the settings value field's IDs sit on
+  the input itself, not on a group around it, so `SetValue` reaches the
+  control that holds them. The value leaves the process, so no Matrix
+  identifier, `acct-id` or message text ever appears in it. A change to
+  the scheme is a change to the tests that select on it.
 - **One accessibility action for every user-facing action.** Each
   palette entry and menu item is an option or menu item with a `Click`
   action that dispatches the same GPUI action as its key; each panel has

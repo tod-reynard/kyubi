@@ -62,7 +62,9 @@ use super::crypto::{
 };
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::filter::{self, TimelineClaims};
+use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
+use super::reporting::{self, ReportCommand};
 use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::services::ServiceStart;
 use super::spaces::{Hierarchies, HierarchyError, HierarchyUpdate, SpaceTarget};
@@ -373,6 +375,11 @@ pub enum Command {
     Polls(PollCommand),
     /// A thread command (features-and-mscs.md, Threads).
     Threads(ThreadCommand),
+    /// A pins command (features-and-mscs.md, Pinned events).
+    Pins(PinCommand),
+    /// Send a report to the account's homeserver (features-and-mscs.md,
+    /// Reporting).
+    Report(ReportCommand),
     /// Stop syncing and end every task.
     Shutdown,
 }
@@ -465,6 +472,9 @@ pub enum AccountEvent {
     },
     /// Something about threads changed (features-and-mscs.md, Threads).
     Threads(ThreadEvent),
+    /// A room's pinned-events list changed (features-and-mscs.md, Pinned
+    /// events).
+    Pins(PinEvent),
     /// A module's background service reported a status: a written-out
     /// word, never data.
     ServiceStatus {
@@ -864,6 +874,7 @@ pub async fn start_with(
         events.clone(),
         Arc::clone(&thread_key),
     );
+    let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let handle = ActorHandle {
         acct,
         commands,
@@ -891,6 +902,7 @@ pub async fn start_with(
             seat,
             gate: GateInputs::new(recovered_rx),
             hierarchies: Hierarchies::default(),
+            pins,
             threads,
             polls,
         })
@@ -942,6 +954,8 @@ struct Actor {
     gate: GateInputs,
     /// The open space browsers' hierarchies.
     hierarchies: Hierarchies,
+    /// The open pinned-events lists.
+    pins: Pins,
     /// Thread timelines, thread lists and the thread memory.
     threads: Threads,
     /// The relations of the polls shown, and poll sends.
@@ -1285,12 +1299,51 @@ async fn serve(mut actor: Actor) {
                     })
                     .await;
             }
+            Command::Pins(command) => {
+                let _busy = actor.busy.raise();
+                let timelines = &actor.timelines;
+                actor
+                    .pins
+                    .command_in(
+                        command,
+                        |room| {
+                            timelines
+                                .get(&room)
+                                .map(|open| (Arc::clone(&open.timeline), open.generation))
+                        },
+                        actor.seat.as_ref(),
+                    )
+                    .await;
+            }
+            Command::Report(command) => {
+                let _busy = actor.busy.raise();
+                let timelines = &actor.timelines;
+                let unsupported = reporting::send_in(
+                    &actor.client,
+                    &actor.keys,
+                    command,
+                    |room| {
+                        timelines
+                            .get(&room)
+                            .map(|open| (Arc::clone(&open.timeline), open.generation))
+                    },
+                    actor.seat.as_ref(),
+                )
+                .await;
+                // A module endpoint answered `M_UNRECOGNIZED`: the server
+                // facts are read again (features-and-mscs.md, When the gate
+                // is re-evaluated).
+                if unsupported {
+                    actor.refresh_server_facts().await;
+                }
+            }
             Command::Shutdown => break,
         }
     }
     actor.hierarchies.close_all();
     actor.threads.stop();
     actor.polls.stop();
+    actor.pins.stop();
     actor.gate.stop_all();
     actor.sync.stop().await;
     // The session task is stopped, and waited for, before the pool hears of
@@ -1379,7 +1432,7 @@ impl Actor {
             }
             Incoming::Ended(flow) => {
                 if self.flow_rooms.remove(&flow).is_some() {
-                    self.subscribe_flow_rooms().await;
+                    self.subscribe_rooms().await;
                 }
             }
         }
@@ -1414,23 +1467,36 @@ impl Actor {
         ));
         if let Some(room) = request.room_id() {
             self.flow_rooms.insert(flow, room.to_owned());
-            self.subscribe_flow_rooms().await;
+            self.subscribe_rooms().await;
         }
         self.flows.insert(flow, Flow { request, sas: None });
         flow
     }
 
-    /// Sets the room list's subscriptions to the direct rooms of the
-    /// in-room flows that are running. The SDK replaces the whole set; the
-    /// actor subscribes to no other room.
-    async fn subscribe_flow_rooms(&self) {
-        let rooms: BTreeSet<&RoomId> = self.flow_rooms.values().map(AsRef::as_ref).collect();
+    /// Sets the room list's subscriptions: the direct rooms of the in-room
+    /// flows that are running, and the rooms whose live timeline is open
+    /// ("opening a room starts that one account's room subscription",
+    /// ui-and-keyboard.md, Where an open lands). The SDK replaces the whole
+    /// set, so this is its one writer. A subscription brings the room's
+    /// state the room list does not ask for, such as
+    /// `m.room.pinned_events`, which `Room::pin_event` and the
+    /// pinned-events list read from the room's info.
+    async fn subscribe_rooms(&self) {
+        let flows: BTreeSet<&RoomId> = self.flow_rooms.values().map(AsRef::as_ref).collect();
+        let open: Vec<OwnedRoomId> = self
+            .timelines
+            .keys()
+            .filter_map(|room| self.keys.room_id(*room))
+            .collect();
+        let mut rooms = flows.clone();
+        rooms.extend(open.iter().map(|r| &**r));
         let rooms: Vec<&RoomId> = rooms.into_iter().collect();
         self.sync
             .room_list_service()
             .set_room_subscriptions(&rooms)
             .await;
-        tracing::info!(name: log_events::ACCOUNT_VERIFICATION_ROOMS, rooms = rooms.len());
+        tracing::info!(name: log_events::ACCOUNT_VERIFICATION_ROOMS, rooms = flows.len());
+        tracing::info!(name: log_events::ACCOUNT_ROOMS_SUBSCRIBED, rooms = rooms.len());
     }
 
     /// Fetches the other user's identity from the account's homeserver and
@@ -1619,6 +1685,7 @@ impl Actor {
         self.tasks.push(task);
         // Fill the first screen from the event cache or the server.
         let _filled = timeline.paginate_backwards(30).await;
+        let new_room = generation == 0;
         self.timelines.insert(
             room,
             OpenTimeline {
@@ -1629,6 +1696,9 @@ impl Actor {
                 forward,
             },
         );
+        if new_room {
+            self.subscribe_rooms().await;
+        }
     }
 
     async fn send_text(&self, room: RoomKey, body: String) -> Result<(), SendError> {

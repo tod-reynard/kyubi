@@ -13,10 +13,15 @@ workspace = true
 [features]
 # The feature modules in the first release's default set (features-and-mscs.md,
 # Build tier).
-default = ["feature-spaces", "feature-threads", "feature-polls"]
-# The spaces module: spaces and the space hierarchy (MSC1772, MSC2946).
+default = ["feature-spaces", "feature-threads", "feature-pins", "feature-polls", "feature-reporting"]
+# The pins module: pinned events (m.room.pinned_events).
+feature-pins = ["dep:kyubi-feature-pins"]
 # The polls module: polls (MSC3381).
 feature-polls = ["dep:kyubi-feature-polls"]
+# The reporting module: reporting rooms, users and events (MSC4151, MSC4260,
+# MSC4277).
+feature-reporting = ["dep:kyubi-feature-reporting"]
+# The spaces module: spaces and the space hierarchy (MSC1772, MSC2946).
 feature-spaces = ["dep:kyubi-feature-spaces"]
 # The threads module: threads, threaded receipts, thread notifications and
 # thread subscriptions (MSC3440, MSC3771, MSC3773, MSC4306, MSC4308).
@@ -35,7 +40,9 @@ gpui_tokio.workspace = true
 kyubi-automation = { workspace = true, optional = true }
 kyubi-core.workspace = true
 kyubi-feature-api.workspace = true
+kyubi-feature-pins = { workspace = true, optional = true }
 kyubi-feature-polls = { workspace = true, optional = true }
+kyubi-feature-reporting = { workspace = true, optional = true }
 kyubi-feature-spaces = { workspace = true, optional = true }
 kyubi-feature-threads = { workspace = true, optional = true }
 kyubi-matrix.workspace = true

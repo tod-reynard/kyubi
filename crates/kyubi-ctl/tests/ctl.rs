@@ -103,6 +103,8 @@ fn snapshot(unredacted: bool) -> Snapshot {
             selected: None,
             reply_to: None,
             confirm: None,
+            pinned: None,
+            report: None,
         }),
     };
     Snapshot {

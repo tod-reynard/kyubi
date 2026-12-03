@@ -429,7 +429,10 @@ route by which keys reach another account.
   holds the DM's room subscription while the flow runs, and that
   subscription set belongs to the actor alone. A room timeline that
   needs a subscription has to share that set, because
-  `set_room_subscriptions` replaces it.
+  `set_room_subscriptions` replaces it. Built 2026-12-03:
+  `subscribe_rooms` is the set's one writer, with the flows' rooms and
+  the room of every open live timeline; the pins module needs the latter
+  for `m.room.pinned_events`.
 - **Shields** ([Shields](../accounts-and-crypto.md#shields), proposed).
   `get_shield(strict)` takes `strict` from `encryption.strict_shields`
   (account, `false`, `tighten-only`); the actor stores the shield state

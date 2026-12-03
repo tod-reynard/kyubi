@@ -398,6 +398,7 @@ document in brackets at the end of an entry is the one that raised it.
   never received: older history it never paginated, or a gap in a
   limited sync, when the user scrolls there as the other account. That
   timing is accepted. Own-device key forwarding stays as matrix-sdk
+  ships it.
 - **Q128. Where a room-scope settings lookup runs.** `features.<id>` and
   `timeline.unsupported_events` have max scope `room`, but `kyubi-ui`
   resolves them at account scope: a room-scope lookup (`Place::Room`)
@@ -416,7 +417,16 @@ document in brackets at the end of an entry is the one that raised it.
   those rows be selectable, which is a change to KS-35 the verus-prover
   would make; should view source be reachable another way; or neither?
   [features-and-mscs.md, ui-and-keyboard.md]
-  ships it.
+- **Q130. Pinning or reporting a row the key pool decrypted.** D46 asks
+  the user first before replying to, quoting or reacting to a pooled
+  row, and the core's `needs_confirmation` (KS-24) decides that over
+  `RowAction`, which has no pin or report. Pinning sends the event's ID
+  in a state event every member sees; reporting sends it, with the
+  reason, to the account's homeserver. Until this is answered both are
+  refused on a pooled row, a check in the actor that should be the
+  core's. Should they ask first like a reply, go ahead like a read
+  receipt, or stay refused? The answer becomes `RowAction` variants for
+  the verus-prover. [features-and-mscs.md]
 
 ## Settled by a test or prototype
 

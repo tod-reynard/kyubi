@@ -1,0 +1,236 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The report dialog of a timeline panel
+//! ([features-and-mscs.md, Reporting](../../../../docs/features-and-mscs.md#reporting);
+//! [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#timelineevent)).
+//!
+//! The reporting module's actions (`reporting::ReportRoom`, `ReportEvent`,
+//! `ReportUser`), installed only where the core resolves the module active
+//! for the panel's room, hand their request to [`Workspace::open_report`].
+//! It opens the dialog in the panel, under the rows like the pooled-row
+//! confirmation, with a field for the reason, and focuses the field. Nothing
+//! leaves the machine until the user sends it: `enter`
+//! (`report_dialog::Send`) sends the report through the panel's account to
+//! its own homeserver, and `escape` (`report_dialog::Cancel`) drops it. The
+//! status line then says whether the homeserver took it.
+//!
+//! The reason is the user's text and leaves the machine (D16): it is never
+//! logged, and the snapshot gives only its length.
+
+use std::collections::HashMap;
+
+use gpui::{
+    AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div,
+};
+use gpui_base::input::{Input, InputAccessibility, InputState};
+use kyubi_feature_api::host::{HostError, HostRequest};
+use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::reporting::{ReportCommand, ReportError, Subject, report_reply};
+use kyubi_matrix::account::rows::RoomKey;
+
+use super::Workspace;
+use crate::snapshot::ReportSnap;
+
+/// The dialog's actions, bound in `ReportDialog > Input`.
+pub mod actions {
+    gpui::actions!(
+        report_dialog,
+        [
+            /// Send the report to your homeserver.
+            Send,
+            /// Close the report dialog without sending.
+            Cancel,
+        ]
+    );
+}
+
+/// One panel's open dialog.
+pub(super) struct ReportDialog {
+    account: usize,
+    room: RoomKey,
+    subject: Subject,
+    input: Entity<InputState>,
+}
+
+/// The open report dialogs, by `PanelId`.
+#[derive(Default)]
+pub(super) struct ReportsUi {
+    dialogs: HashMap<u64, ReportDialog>,
+}
+
+/// What the dialog says it reports, and to whom.
+fn dialog_text(subject: Subject, room_name: &str) -> String {
+    let what = match subject {
+        Subject::Room => format!("the room {room_name}"),
+        Subject::Event(_) => "the selected event".to_owned(),
+        Subject::Sender(_) => "the sender of the selected event".to_owned(),
+    };
+    format!(
+        "Report {what} to your homeserver's administrators. They see the report and the reason you give."
+    )
+}
+
+/// The status line's word for a report's answer.
+fn outcome_text(outcome: Result<Result<(), ReportError>, impl Sized>) -> String {
+    match outcome {
+        Ok(Ok(())) => "Report sent to your homeserver".to_owned(),
+        Ok(Err(e)) => format!("Report not sent: {e}"),
+        Err(_) => "Report not sent: the account has stopped".to_owned(),
+    }
+}
+
+impl Workspace {
+    /// Opens the report dialog in `panel`, a timeline of `room` through
+    /// account `account`, for what `request` names, and focuses its
+    /// reason field.
+    pub(super) fn open_report(
+        &mut self,
+        request: HostRequest,
+        panel: u64,
+        account: usize,
+        room: RoomKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let selected = self.timeline_ui.get(&panel).and_then(|u| u.selected);
+        let subject = match request {
+            HostRequest::ReportRoom => Subject::Room,
+            HostRequest::ReportSelectedEvent => {
+                Subject::Event(selected.ok_or(HostError::NothingSelected)?)
+            }
+            HostRequest::ReportSelectedSender => {
+                Subject::Sender(selected.ok_or(HostError::NothingSelected)?)
+            }
+            _ => return Err(HostError::NotHere),
+        };
+        let id = format!("kyubi.panel.timeline.{panel}.report.reason");
+        let input = cx.new(|cx| {
+            let mut state = InputState::new(window, cx);
+            state.set_accessibility(
+                InputAccessibility::new(Some(Role::TextInput))
+                    .with_label(Some("Reason for the report".into()))
+                    .with_accessibility_id(Some(id.into())),
+            );
+            state
+        });
+        let handle = input.read(cx).focus_handle(cx);
+        self.reports.dialogs.insert(
+            panel,
+            ReportDialog {
+                account,
+                room,
+                subject,
+                input,
+            },
+        );
+        window.focus(&handle, cx);
+        Ok(())
+    }
+
+    /// Sends the focused panel's report and closes its dialog.
+    pub(super) fn send_report(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        let Some(dialog) = self.reports.dialogs.remove(&panel.raw()) else {
+            return;
+        };
+        let reason = dialog.input.read(cx).value().to_string();
+        let (done, answer) = report_reply();
+        let sent = self.accounts.get(dialog.account).is_some_and(|model| {
+            model
+                .handle
+                .command(Command::Report(ReportCommand {
+                    room: dialog.room,
+                    subject: dialog.subject,
+                    reason,
+                    done,
+                }))
+                .is_ok()
+        });
+        let handle = self.handle_for(panel, cx);
+        window.focus(&handle, cx);
+        if !sent {
+            self.status = Some("Report not sent: the account has stopped".into());
+            cx.notify();
+            return;
+        }
+        self.status = Some("Sending the report…".into());
+        cx.spawn(async move |this, cx| {
+            let outcome = answer.await;
+            let _updated = this.update(cx, |this, cx| {
+                this.status = Some(outcome_text(outcome).into());
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Closes the focused panel's report dialog without sending.
+    pub(super) fn cancel_report(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        if self.reports.dialogs.remove(&panel.raw()).is_some() {
+            let handle = self.handle_for(panel, cx);
+            window.focus(&handle, cx);
+            self.data_revision += 1;
+            cx.notify();
+        }
+    }
+
+    /// Forgets the dialogs of panels that are gone. `live` lists the open
+    /// panels' raw IDs.
+    pub(super) fn keep_reports(&mut self, live: &[u64]) {
+        self.reports.dialogs.retain(|raw, _| live.contains(raw));
+    }
+
+    /// The panel's report dialog, while it is open.
+    pub(super) fn render_report(&self, p: u64, room_name: &str) -> Option<AnyElement> {
+        let dialog = self.reports.dialogs.get(&p)?;
+        let t = &self.tokens;
+        let text = dialog_text(dialog.subject, room_name);
+        Some(
+            div()
+                .id(SharedString::from(format!("report-{p}")))
+                .role(Role::Dialog)
+                .aria_label(text.clone())
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.report"))
+                .key_context("ReportDialog")
+                .border_1()
+                .border_color(t.border)
+                .p_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(text)
+                .child(Input::new(&dialog.input))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_2()
+                        .text_color(t.muted)
+                        .child("enter: send")
+                        .child("escape: cancel"),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// The panel's report dialog, for its snapshot.
+    pub(super) fn report_snap(&self, p: u64, cx: &gpui::App) -> Option<ReportSnap> {
+        let dialog = self.reports.dialogs.get(&p)?;
+        let row = match dialog.subject {
+            Subject::Room => None,
+            Subject::Event(row) | Subject::Sender(row) => Some(row.0),
+        };
+        Some(ReportSnap {
+            subject: dialog.subject.name(),
+            row,
+            reason_chars: dialog.input.read(cx).value().chars().count(),
+        })
+    }
+}

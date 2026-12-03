@@ -209,6 +209,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             rows,
             draft_chars,
             selected,
+            pinned,
+            report,
             reply_to,
             confirm,
         } => {
@@ -239,6 +241,26 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("action", confirm.action.clone())
                         .attr("row", confirm.row.clone())
                         .attr_opt("by", confirm.by.clone()),
+                );
+            }
+            if let Some(pinned) = pinned {
+                let mut list = Node::new("list", "pinned events")
+                    .attr_opt("selected", pinned.selected.clone());
+                for entry in &pinned.entries {
+                    let mut item = Node::new("listitem", entry.reference.clone())
+                        .with_ref(entry.reference.clone())
+                        .attr_opt("from", entry.from.clone());
+                    item.text = Some(entry.text.clone());
+                    list = list.child(item);
+                }
+                panel = panel.child(list);
+            }
+            if let Some(report) = report {
+                panel = panel.child(
+                    Node::new("dialog", "report")
+                        .attr("subject", report.subject.clone())
+                        .attr_opt("row", report.row.clone())
+                        .attr("reason", format!("{} chars", report.reason_chars)),
                 );
             }
             panel

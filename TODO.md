@@ -411,8 +411,13 @@ What M6 built is under Done. What is left of the rules in
       Tested: `crates/kyubi-ctl/tests/ctl.rs` runs the binary against a
       fake endpoint (usage errors, `--data-root`, ASCII output, `aria`,
       `find`, `--panel`, recording and `replay`, `stale_build`), and the
-      settle rule has unit tests. Not yet run: these subcommands in the
-      T1b tier against the live window, and the peer store against the
+      settle rule has unit tests. Run once by hand against the live,
+      minimized window on the `empty` fixture (2026-12-03): `do` with
+      and without `--no-settle`, `keys`, `wait idle`, `snapshot --format
+      aria` and `--panel`, `find`, `screenshot`, `fixture reset`, and a
+      `replay` of that session's recording against the reset instance,
+      whose 11 steps all matched. Not yet run: a T1b test of them, and
+      `fixture load`, `peer react` and the peer store against the
       harness. Left: `do --panel` (the app's `is_action_available_in`
       on the panel's `FocusHandle`); `snapshot --root`, `--depth` and
       `--only`; `wait gone|focus|layout|action|account|revision`;
@@ -662,6 +667,55 @@ What is left:
     own and from replies the user sent through kyubi or saw in an open
     thread timeline; the bundled `current_user_participated` is not
     read, because `ThreadListService` does not pass it on.
+- [ ] Pinned events: the rest of the module
+  ([Pinned events](docs/features-and-mscs.md#pinned-events)). Built
+  2026-12-03: `kyubi-feature-pins` (gate `ClientOnly` from v1.1 with the
+  room predicate "may send `m.room.pinned_events`", flag, `pins::Pin`
+  and `pins::Unpin` with bindings `space p p` and `space p u`), the
+  actor's `kyubi_matrix::account::pins` (pin and unpin through
+  `Room::pin_event` and `unpin_event`, the list on
+  `TimelineFocus::PinnedEvents`), and the list in the timeline panel
+  (`kyubi-ui/src/workspace/pins.rs`: `timeline::ShowPinned` on
+  `space o p`, `]` and `[`), with mock-server tests and a T1a test. Done
+  when each item below is built with its test, or recorded as not
+  planned. Left:
+  - Pin and unpin on a row the key pool decrypted are refused by a check
+    in the actor, which should be the core's
+    ([Q130](docs/open-questions.md#for-the-user)). Inputs: the row's
+    provenance and the action. Done when `RowAction` has pin and report
+    variants and the actor asks `needs_confirmation`.
+  - A pinned mark on the timeline's rows, and jumping from a list entry
+    to its event, which needs an event-focused timeline
+    (`TimelineFocus::Event`).
+  - The MSC4238 pinned read marker, once it is accepted.
+  - A view test of the list and the pin actions in GPUI's test
+    dispatcher, and a T1b test that pins through `kyubi-ctl`.
+  - The actor never closes a live timeline, so the room subscriptions it
+    holds for open timelines grow over a session: closing a panel should
+    close its room's timeline in the actor when no other panel shows it,
+    and drop the subscription with it.
+- [ ] Reporting: the rest of the module
+  ([Reporting](docs/features-and-mscs.md#reporting)). Built 2026-12-03:
+  `kyubi-feature-reporting` (gate `Tiered` on v1.1, flag,
+  `reporting::ReportRoom`, `ReportEvent` and `ReportUser` with bindings
+  `space r r`, `space r e` and `space r u`), the actor's
+  `kyubi_matrix::account::reporting` (room and event reports through the
+  SDK, user reports as ruma's `report_user`, ruma choosing the stable or
+  unstable path, `M_UNRECOGNIZED` refreshing the server facts), the
+  report dialog in the timeline panel
+  (`kyubi-ui/src/workspace/reporting.rs`), and egress inventory row 43,
+  with mock-server tests and a T1a test. Done when each item below is
+  built with its test, or recorded as not planned. Left:
+  - Reporting a pooled row is refused by a check in the actor
+    ([Q130](docs/open-questions.md#for-the-user)), as for pins.
+  - Reporting from the navigator, the room list or a member list, and
+    reporting a room the account has not joined (a room directory entry,
+    an invite): the actions are installed on timeline panels only.
+  - Whether `features.reporting` may be turned off at all: the roadmap
+    calls reporting basic safety; the flag is on by default with merge
+    kind `replace`, so a user or a space layer can turn it off.
+  - A view test of the dialog in GPUI's test dispatcher, and a T1b test
+    that reports through `kyubi-ctl`.
 - [ ] The polls module's create dialog
       ([features-and-mscs.md, Roadmap](docs/features-and-mscs.md#roadmap),
       MSC3381). `polls::Create` takes its question and answers as

@@ -80,6 +80,21 @@ pub const ACCOUNT_THREADS_PAGED: &str = "account.threads_paged";
 /// The thread memory learnt something; `written` says whether the store
 /// took it.
 pub const ACCOUNT_THREAD_MEMORY: &str = "account.thread_memory";
+/// A pin or unpin finished (`m.room.pinned_events`); `pin` says which and
+/// `changed` whether the pinned list changed.
+pub const ACCOUNT_PIN_CHANGED: &str = "account.pin_changed";
+/// A pin or unpin was refused; `pin` says which and `reason` why.
+pub const ACCOUNT_PIN_FAILED: &str = "account.pin_failed";
+/// A room's pinned-events list was sent to the UI; `rows` counts it.
+pub const ACCOUNT_PINS_LISTED: &str = "account.pins_listed";
+/// The homeserver took a report; `subject` is `room`, `event` or `user`.
+/// The reason the user typed is never logged.
+pub const ACCOUNT_REPORT_SENT: &str = "account.report_sent";
+/// A report was refused; `subject` says what it named and `error` why.
+pub const ACCOUNT_REPORT_FAILED: &str = "account.report_failed";
+/// The room list's room subscriptions were set; `rooms` counts them
+/// (in-room verifications and open timelines).
+pub const ACCOUNT_ROOMS_SUBSCRIBED: &str = "account.rooms_subscribed";
 /// A poll command finished; `command` names it (`create`, `respond`,
 /// `end`), `ok` says whether the event was queued and `reason` why not.
 pub const ACCOUNT_POLL_SENT: &str = "account.poll_sent";
@@ -234,6 +249,36 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_THREAD_MEMORY,
         level: "info",
         fields: &[("written", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_PIN_CHANGED,
+        level: "info",
+        fields: &[("pin", "boolean"), ("changed", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_PIN_FAILED,
+        level: "warn",
+        fields: &[("pin", "boolean"), ("reason", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_PINS_LISTED,
+        level: "info",
+        fields: &[("rows", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_REPORT_SENT,
+        level: "info",
+        fields: &[("subject", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_REPORT_FAILED,
+        level: "warn",
+        fields: &[("subject", "string"), ("error", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOMS_SUBSCRIBED,
+        level: "info",
+        fields: &[("rooms", "number")],
     },
     EventDecl {
         name: ACCOUNT_POLL_SENT,

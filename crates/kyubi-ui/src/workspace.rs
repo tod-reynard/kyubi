@@ -48,10 +48,14 @@ use crate::which_key::WhichKey;
 
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
+mod pins;
+mod reporting;
 mod row_actions;
 mod space_browser;
 mod threads;
 
+pub use pins::actions as pins_actions;
+pub use reporting::actions as report_dialog_actions;
 use row_actions::{Act, TimelineUi};
 use space_browser::BrowserUi;
 pub use space_browser::actions as space_browser_actions;
@@ -159,6 +163,10 @@ pub struct Workspace {
     features: FeatureState,
     /// Each space browser's state, by its context key (`space_browser.rs`).
     browsers: HashMap<u64, BrowserUi>,
+    /// The pinned-events lists of timeline panels (`pins.rs`).
+    pins: pins::PinsUi,
+    /// The report dialogs of timeline panels (`reporting.rs`).
+    reports: reporting::ReportsUi,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -205,6 +213,8 @@ impl Workspace {
             data_revision: 0,
             features: FeatureState::default(),
             browsers: HashMap::new(),
+            pins: pins::PinsUi::default(),
+            reports: reporting::ReportsUi::default(),
             _subscriptions: vec![appearance],
         };
         threads::register_host(window, cx.entity().downgrade(), cx);
@@ -407,6 +417,10 @@ impl Workspace {
                         }
                         kyubi_matrix::account::actor::AccountEvent::Threads(event) => {
                             this.threads.apply(index, event);
+                            None
+                        }
+                        kyubi_matrix::account::actor::AccountEvent::Pins(event) => {
+                            this.pins.apply(index, event);
                             None
                         }
                         event => Some(event),
@@ -803,6 +817,8 @@ impl Workspace {
         self.features
             .keep_rooms(&shown, &|index| handles.get(index).cloned());
         self.editors.retain(|raw, _| live.contains(raw));
+        self.keep_pinned(&live);
+        self.keep_reports(&live);
         for panel in panels {
             match self.panel_kind(panel) {
                 PanelKind::Timeline(..) if !self.composers.contains_key(&panel.raw()) => {
@@ -1223,6 +1239,8 @@ impl Workspace {
                     draft_chars: draft,
                     selected: ui.and_then(|u| u.selected).map(|k| k.0),
                     reply_to: ui.and_then(|u| u.reply_to).map(|(k, _)| k.0),
+                    pinned: self.pinned_snap(panel.raw()),
+                    report: self.report_snap(panel.raw(), cx),
                     confirm: ui.and_then(|u| u.confirm.as_ref()).map(|c| {
                         let (by, by_label) = self.decrypter(c.by);
                         ConfirmSnap {
@@ -2078,6 +2096,7 @@ impl Workspace {
                     .child(self.marker(&model.marker, &model.label, true))
                     .child(div().text_color(t.muted).child(room_name.clone())),
             )
+            .children(self.render_pinned(p, &room_name))
             .child(
                 div()
                     .id(SharedString::from(format!("rows-{p}")))
@@ -2094,6 +2113,7 @@ impl Workspace {
             )
             .children(self.render_source(p, account, room))
             .children(confirm)
+            .children(self.render_report(p, &room_name))
             .children(composer)
             .into_any_element()
     }
@@ -2454,6 +2474,21 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &pooled_row::OpenInDecrypter, w, cx| {
                 this.confirm_open_in_decrypter(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &pins::actions::ShowPinned, _, cx| {
+                this.toggle_pinned(cx);
+            }))
+            .on_action(cx.listener(|this, _: &pins::actions::NextPinned, _, cx| {
+                this.step_pinned(Step::Next, cx);
+            }))
+            .on_action(cx.listener(|this, _: &pins::actions::PrevPinned, _, cx| {
+                this.step_pinned(Step::Prev, cx);
+            }))
+            .on_action(cx.listener(|this, _: &reporting::actions::Send, w, cx| {
+                this.send_report(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &reporting::actions::Cancel, w, cx| {
+                this.cancel_report(w, cx);
             }))
             .child(
                 div()

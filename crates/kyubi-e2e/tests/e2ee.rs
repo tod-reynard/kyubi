@@ -236,6 +236,7 @@ impl Account {
             | AccountEvent::RoomFacts { .. }
             | AccountEvent::Hierarchy { .. }
             | AccountEvent::Threads(_)
+            | AccountEvent::Pins(_)
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }

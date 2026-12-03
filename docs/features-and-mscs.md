@@ -52,6 +52,8 @@ research record, the citation links the upstream source at that release.
 - [Removing a module](#removing-a-module)
 - [Threads](#threads)
 - [Spaces](#spaces)
+- [Pinned events](#pinned-events)
+- [Reporting](#reporting)
 - [Roadmap](#roadmap)
   - [Modules that reach third parties](#modules-that-reach-third-parties)
   - [Room version 12 consequences](#room-version-12-consequences)
@@ -1824,6 +1826,159 @@ The space browser's context menu opens the settings editor at the
 **Settings.** Illustrative names: `features.spaces`, `spaces.bar`
 (`show` / `hide`), `spaces.merge_across_accounts` (default on).
 
+## Pinned events
+
+Module `pins` (crate `kyubi-feature-pins`). Phase: first release. A
+room's pinned events are the state event `m.room.pinned_events`, a list
+of event IDs, in the Client-Server API since spec v1.1
+([v1.1, `m.room.pinned_events`](https://spec.matrix.org/v1.1/client-server-api/#mroompinned_events),
+read 2026-12-03). The SDK surface, checked in the matrix-sdk 0.20.0 and
+matrix-sdk-ui 0.20.0 sources: `Room::pin_event` and `Room::unpin_event`
+read the room's list (or load it with `Room::load_pinned_events`), add
+or remove the event and send the new state event only when the list
+changed, answering whether it did; `TimelineFocus::PinnedEvents` builds
+a timeline of the pinned events, which follows the state event and does
+not paginate.
+
+**Built (2026-12-03, M6).** The module declares its gate `ClientOnly`
+from v1.1 (the server need not know the type), transport `HttpOnly`,
+egress (`Homeserver`, `Tcp`), maturity `Spec`, so `features.pins` is on
+by default with merge kind `replace`, and `m.room.pinned_events` as a
+hidden state type. Its room predicate is
+`CanSendState("m.room.pinned_events")`: whether the user may pin is the
+core's GT-6 over the room's power levels and creators, never a shell
+check. Status: **proposed**.
+
+One gate cannot mean both "may read the pinned list" and "may pin": a
+room predicate that holds only where the user may pin would hide the
+list from everyone else. So the two are split over the resolutions the
+gate already has:
+
+- **Pin and unpin** are the module's actions, `pins::Pin` and
+  `pins::Unpin`, installed on a timeline panel only where the core
+  resolves the module active for that room, which includes the room
+  predicate. Their handlers hand `HostRequest::PinSelected` and
+  `UnpinSelected` to the host, which sends the actor the row's `RowKey`.
+  Pin takes the timeline's selected row; unpin takes the pinned list's
+  selected entry while the list is shown with one, else the timeline's
+  selected row.
+- **The pinned-events list** is a part of `kyubi-ui`'s timeline panel,
+  above its rows, opened by the core action `timeline::ShowPinned`. It
+  is offered where the module is active for the panel's account as a
+  whole, by the account-level resolution, which asks no room predicate
+  (GT-1). It is `kyubi-ui`'s action and not the module's, as the space
+  browser's are, because a module's handlers follow the room's
+  resolution.
+
+The actor's side is `kyubi_matrix::account::pins`: `PinCommand::Pin` and
+`Unpin` resolve the row to its event in the room's live timeline or the
+open list (whose rows are keyed in a space of their own), and call the
+SDK; `OpenList` builds the `PinnedEvents` timeline and streams it as
+`PinEvent::List`, whole on each change. Both the list and
+`Room::pin_event` read the room's `m.room.pinned_events` from the room's
+info, and simplified sliding sync delivers that state only for a
+subscribed room (`DEFAULT_ROOM_SUBSCRIPTION_EXTRA_REQUIRED_STATE` in
+matrix-sdk-ui 0.20.0's `room_list_service`, read 2026-12-03). The actor
+therefore subscribes the room of every open live timeline, as
+[ui-and-keyboard.md](ui-and-keyboard.md#where-an-open-lands) says
+opening a room does, in one set with the rooms of running in-room
+verifications (built 2026-12-03). A subscription is a request of the one
+account whose panel opened the room, to its own homeserver: D11 and D16
+are unchanged. Where the room's info holds no list, `pin_event` reads it
+from the homeserver first, so a pin set elsewhere survives (tested). A
+row the key pool decrypted is refused, since whether pinning such a row
+asks first is not decided ([Q130](open-questions.md#for-the-user)).
+Pinning publishes, to every member of the room, which events the account
+pinned; it is a state event of row 1 of the egress inventory and reaches
+no third party
+([privacy-and-security.md](privacy-and-security.md#the-inventory)).
+
+Tests: the module's gate table across server versions, flags, network
+policies and room facts (power reached, not reached, no level listed, an
+unlimited creator); `kyubi-matrix`'s `pins` tests against
+`MatrixMockServer` (pin sends the list with the event, a no-op sends
+nothing, unpin sends the list without it, an unknown row or no open
+timeline is refused without a request, a refusal comes back, and the
+list arrives as rows keyed apart from the live timeline's and unpins);
+and the T1a test `pins::kyubi_pins_lists_and_unpins_against_tuwunel`.
+Not built: a pinned marker on timeline rows, jumping from the list to
+the event, and the MSC4238 pinned read marker ([TODO.md](../TODO.md),
+Pinned events).
+
+## Reporting
+
+Module `reporting` (crate `kyubi-feature-reporting`). Phase: first
+release, as basic safety. Three endpoints, checked in ruma-client-api
+0.26.0's metadata and the MSC texts (read 2026-12-03):
+
+| Kind | Endpoint | Stable from | Unstable path |
+|---|---|---|---|
+| Event | `POST /rooms/{roomId}/report/{eventId}` | r0 (v3 path from v1.1) | none |
+| Room (MSC4151) | `POST /rooms/{roomId}/report` | v1.13 | `/_matrix/client/unstable/org.matrix.msc4151/rooms/{roomId}/report` |
+| User (MSC4260) | `POST /users/{userId}/report` | v1.14 | `/_matrix/client/unstable/org.matrix.msc4260/users/{userId}/report` |
+
+MSC4277 (v1.18) aligned the three: servers may answer 200 whether or not
+the subject exists and may delay the answer, and the event report's
+`score` field is removed. It has no identifier of its own ("Unstable
+prefix: None"), and ruma 0.26 sends no `score`, so it changes nothing
+kyubi sends. Neither MSC4151 nor MSC4260 names an `unstable_features`
+flag; their "Unstable prefix" sections name only the path and ask
+clients to note `M_UNRECOGNIZED`
+([4151](https://github.com/matrix-org/matrix-spec-proposals/blob/main/proposals/4151-report-room.md),
+[4260](https://github.com/matrix-org/matrix-spec-proposals/blob/main/proposals/4260-report-user.md),
+[4277](https://github.com/matrix-org/matrix-spec-proposals/blob/main/proposals/4277-reporting-harmonization.md)).
+
+**Built (2026-12-03, M6).** The gate is `Tiered` on spec v1.1 with no
+flags, since event reports are in it; transport `HttpOnly`, egress
+(`Homeserver`, `Tcp`), no room predicate (anyone who can see a room may
+report it, and the server decides), maturity `Spec`, so
+`features.reporting` is on by default with merge kind `replace`. A gate
+cannot select the room and user kinds by tier, because no flag tells
+whether a server serves their unstable paths. The path is therefore
+ruma's choice from the server's advertised versions, as
+[Server tier](#server-tier) allows for a module that only calls ruma
+endpoints: the stable path from v1.13 or v1.14, else the unstable path
+above (`VersionHistory::select_path` in ruma-common 0.21.0 falls back to
+the last unstable path). A server with neither answers `M_UNRECOGNIZED`:
+the user is told that the homeserver does not take that kind of report,
+and the actor reads the server facts again
+([When the gate is re-evaluated](#when-the-gate-is-re-evaluated)).
+Status: **proposed**.
+
+The actions are the module's: `reporting::ReportRoom`, `ReportEvent`
+(the timeline's selected row) and `ReportUser` (the selected row's
+sender). Each hands its `HostRequest` to the host, which opens the
+report dialog in the timeline panel with a field for the reason; nothing
+leaves until the user sends it (`report_dialog::Send`), and the status
+line then says whether the homeserver took the report
+([ui-and-keyboard.md](ui-and-keyboard.md#timelineevent)). The actor's
+side is `kyubi_matrix::account::reporting`: room reports through
+`Room::report_room`, event reports through `Room::report_content` (an
+empty reason is sent as none, where the field is optional), and user
+reports as ruma's `reporting::report_user` on the account's client,
+since the SDK has no wrapper. The room, event and user IDs never leave
+the actor; the UI names them by `RoomKey` and `RowKey`. A row the key
+pool decrypted is refused ([Q130](open-questions.md#for-the-user)).
+
+Every report goes to the account's own homeserver, never to the reported
+user's or room's server. The reason is text the user typed and leaves
+the machine for the homeserver's administrators, so the path has its own
+row in the egress inventory (row 43 in
+[privacy-and-security.md](privacy-and-security.md#the-inventory)); the
+reason is never logged, never in an error, and only its length is in a
+snapshot.
+
+Tests: the module's gate table across server versions, flags, network
+policies and room facts; `kyubi-matrix`'s `reporting` tests against
+`MatrixMockServer` (all three kinds on the stable paths from v1.14, room
+and user on the unstable paths before, the reason as typed and an empty
+one omitted from an event report, `M_UNRECOGNIZED` and `M_NOT_FOUND` as
+written-out errors, an unknown row refused without a request, and no
+reason in the command's `Debug`); and the T1a test
+`reporting::kyubi_reports_a_room_a_user_and_an_event_to_tuwunel`.
+Reporting from the room list, the navigator or a member list is not
+built ([TODO.md](../TODO.md), Reporting).
+
 ## Roadmap
 
 Phases:
@@ -1865,7 +2020,7 @@ with what each one reveals and how each network policy routes it.
 | 2781 | Replies without fallbacks | v1.13 | `m.in_reply_to` / none | `Timeline::send_reply` | core | core | Reply fallbacks removed in v1.13 |
 | 4142, 4210 | Mentions | `m.mentions` changed in v1.7; 4142 v1.16; 4210 v1.17 | `m.mentions` / none | ruma `RoomMessageEventContent::mentions`, passed through by the timeline | core | core | v1.16: do not copy the replied-to event's mentions. v1.17: body-based mention push rules removed |
 | 2867 | Marked unread | v1.12 | `m.marked_unread` / `com.famedly.marked_unread` | `Room::set_unread_flag` (writes the stable type) | core | core | Read both names |
-| (not found) | Pinned events | In spec (`m.room.pinned_events`) | `m.room.pinned_events` / none | `Room::pin_event`, `unpin_event`, `load_pinned_events`; `TimelineFocus::PinnedEvents` | `pins` | first release | Origin MSC not found; MSC3088 is room subtyping. MSC4238 (pinned read marker) in review |
+| (not found) | Pinned events | In spec (`m.room.pinned_events`) | `m.room.pinned_events` / none | `Room::pin_event`, `unpin_event`, `load_pinned_events`; `TimelineFocus::PinnedEvents` | `pins` | first release | [Pinned events](#pinned-events); module built 2026-12-03. Origin MSC not found; MSC3088 is room subtyping. MSC4238 (pinned read marker) in review |
 | 3381 | Polls | FCP done, spec PR missing | `m.poll.start`, `m.poll.response`, `m.poll.end` / `org.matrix.msc3381.poll.*` with `org.matrix.msc1767.text` | timeline aggregates unstable polls only (`MsgLikeKind::Poll`); stable start lands in `Other` | `polls` | first release | Send unstable until the SDK handles stable ([Q63](open-questions.md#waiting-on-upstream)); read both . Built 2026-12-03: `kyubi-feature-polls`, with the related events kept by the account actor for both names ([Limits](#limits-of-the-module-path)) |
 | 2545 | Image packs | v1.19 | `m.room.image_pack`, `m.image_pack.rooms` / `im.ponies.room_emotes`, `im.ponies.emote_rooms` | `matrix_sdk_ui::image_packs::image_packs`; `Account::set_image_pack_enabled_globally` | `image_packs` | later | v1.19 has no per-user pack type, only references to room packs ([spec](https://spec.matrix.org/v1.19/client-server-api/#image-packs)) |
 | 1767 | Extensible events | FCP done, spec PR missing; sub-MSCs in review | `m.text` blocks / prefix `org.matrix.msc1767`, room version `org.matrix.msc1767.10` | none (ruma `unstable-extensible-events`) | fallback renderer | later (read); not planned (send) | The fallback reads `m.text` |
@@ -1878,7 +2033,7 @@ with what each one reveals and how each network policy routes it.
 | 4268 | Key history sharing on invite | v1.19 | `m.room_key_bundle`, `shared_history` / `io.element.msc4268.room_key_bundle`, `org.matrix.msc3061.shared_history` | `with_enable_share_history_on_invite` (default on), `Room::invite_user_by_id` | core | core | [D12](architecture.md#decision-records), kept by [D46](architecture.md#decision-records); a failed share is [Q70](open-questions.md#for-the-user) (answered) |
 | 4289, 4291, 4297 | Room version 12 | v1.16 (default version) | room version `12` / `org.matrix.hydra.11` | ruma `RoomVersionId::V12`, `RoomVersionRules` | core | core | See [below](#room-version-12-consequences) |
 | 4284 | Policy servers | v1.18 | `m.room.policy`, `/.well-known/matrix/policy_server` / `org.matrix.msc4284.policy` | ruma state type `m.room.policy`; no SDK wrapper | `moderation` | later | Clients only set the state event. Any well-known lookup goes through `kyubi-net` and passes the egress review ([third parties](#modules-that-reach-third-parties)) |
-| 4151, 4260, 4277 | Reporting rooms, users, content | v1.13, v1.14, v1.18 | `POST /v3/rooms/{id}/report`, `POST /v3/users/{id}/report` / `…/unstable/org.matrix.msc4260/users/{id}/report` | `Room::report_room`, `Room::report_content`; user report only as ruma `reporting::report_user` | `reporting` | first release | Basic safety; always on |
+| 4151, 4260, 4277 | Reporting rooms, users, content | v1.13, v1.14, v1.18 | `POST /v3/rooms/{id}/report`, `POST /v3/users/{id}/report`, `POST /v3/rooms/{id}/report/{eventId}` / `…/unstable/org.matrix.msc4151/rooms/{id}/report`, `…/unstable/org.matrix.msc4260/users/{id}/report`; no flag | `Room::report_room`, `Room::report_content`; user report only as ruma `reporting::report_user` | `reporting` | first release | Basic safety; on by default. [Reporting](#reporting); module built 2026-12-03. MSC4277 changes nothing kyubi sends |
 | 4380 | Invite blocking | v1.18 | `m.invite_permission_config` / `org.matrix.msc4380.invite_permission_config`, flag `org.matrix.msc4380` | `Account::set_invite_permission_config`, `fetch_`, `get_`, `observe_invite_permission_config` | core | core | An account setting ([privacy-and-security.md](privacy-and-security.md)) |
 | 4278 | Media preview config | Merged, unreleased | `m.media_preview_config` / `io.element.msc4278.media_preview_config` | `Account::observe_media_preview_config`, `set_media_previews_display_policy`, `set_invite_avatars_display_policy` | core | core | Homeserver-stored settings `privacy.media.homeserver_previews` and `privacy.media.homeserver_invite_avatars`, with no file layers; they limit `privacy.media.autoload` ([configuration.md](configuration.md#mmedia_preview_config)) |
 | 3480 | Private device names | In review | not checked | none | none | not planned | [D23](architecture.md#decision-records) sends no device name by default, which covers most of the risk now. A name the user types is still public, so the rename dialog shows the spec's warning first. Revisit when merged |
