@@ -158,11 +158,43 @@ fn listen(
         let options = owner_only(options)?;
         Ok((format!("ns:{name}"), options.create_tokio()?))
     } else {
-        let path: PathBuf = dir.join(format!("{pid}-{suffix}.sock"));
+        let path = socket_path(dir, pid, &suffix)?;
         let text = path.display().to_string();
         let options = ListenerOptions::new().name(text.clone().to_fs_name::<GenericFilePath>()?);
         Ok((format!("fs:{text}"), options.create_tokio()?))
     }
+}
+
+/// Where the Unix socket goes: the 0700 automation directory, unless the
+/// path would not fit a socket address. `sun_path` holds 108 bytes on Linux
+/// and 104 on macOS, the terminating NUL included, and a fixture root under
+/// a long home directory plus a long instance name exceeds that (the Linux
+/// a11y tier did, 2026-12-03). The socket then goes in a new 0700 directory
+/// of its own under the temporary directory; the discovery file still
+/// lives in `dir` and names the socket, so `kyubi-ctl` finds it.
+fn socket_path(dir: &Path, pid: u32, suffix: &str) -> anyhow::Result<PathBuf> {
+    const MAX: usize = 103;
+    let path = dir.join(format!("{pid}-{suffix}.sock"));
+    if path.as_os_str().len() <= MAX {
+        return Ok(path);
+    }
+    let short = std::env::temp_dir().join(format!("kyubi-automation-{pid}-{suffix}"));
+    #[cfg(unix)]
+    let builder = {
+        use std::os::unix::fs::DirBuilderExt as _;
+        let mut builder = std::fs::DirBuilder::new();
+        builder.mode(0o700);
+        builder
+    };
+    #[cfg(not(unix))]
+    let builder = std::fs::DirBuilder::new();
+    builder.create(&short)?;
+    let path = short.join("s.sock");
+    anyhow::ensure!(
+        path.as_os_str().len() <= MAX,
+        "the automation socket path does not fit a socket address"
+    );
+    Ok(path)
 }
 
 /// A named pipe whose descriptor admits only its owner, the user kyubi runs
