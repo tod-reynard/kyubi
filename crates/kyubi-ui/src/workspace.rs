@@ -1536,6 +1536,9 @@ impl Workspace {
                     }
                     this.sync_focus(w, cx);
                 }));
+            // The space browser's actions, on its own panels only, and the
+            // action that opens one, where the spaces module is linked.
+            let body = Self::install_browser_actions(body, kind, cx);
             // The handlers of the modules active for a timeline's (account,
             // room): an inactive module's actions have none here, so they
             // drop out of the palette (features-and-mscs.md, Actions).
@@ -2419,52 +2422,6 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &navigator::OpenBelow, w, cx| {
                 this.open_selected_room(OpenKind::Beside(Axis::Vertical, Side::After), w, cx);
             }))
-            .on_action(
-                cx.listener(|this, _: &space_browser_actions::OpenSpaceBrowser, w, cx| {
-                    this.open_space_browser(w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &space_browser_actions::SelectNext, _, cx| {
-                    this.browser_select(Step::Next, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &space_browser_actions::SelectPrev, _, cx| {
-                    this.browser_select(Step::Prev, cx);
-                }),
-            )
-            .on_action(cx.listener(|this, _: &space_browser_actions::Open, w, cx| {
-                this.browser_open(w, cx);
-            }))
-            .on_action(
-                cx.listener(|this, _: &space_browser_actions::LoadMore, _, cx| {
-                    this.browser_load_more(cx);
-                }),
-            )
-            .on_action(cx.listener(|this, _: &space_browser_actions::Join, _, cx| {
-                this.browser_join(cx);
-            }))
-            .on_action(
-                cx.listener(|this, _: &space_browser_actions::ConfirmJoin, _, cx| {
-                    this.browser_confirm_join(cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &space_browser_actions::CancelJoin, _, cx| {
-                    this.browser_cancel_join(cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &space_browser_actions::NextAccount, w, cx| {
-                    this.browser_browse_as(Step::Next, w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &space_browser_actions::PrevAccount, w, cx| {
-                    this.browser_browse_as(Step::Prev, w, cx);
-                }),
-            )
             .on_action(cx.listener(|this, _: &accounts::FocusComposer, w, cx| {
                 this.focus_composer(w, cx);
             }))
