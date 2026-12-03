@@ -437,3 +437,38 @@ fn flag_gate_palette_and_services(cx: &mut TestAppContext) {
     let offer = cx.update(|window, cx| palette_offer("kyubi_test::Ping", window, cx));
     assert_eq!(offer, PaletteOffer::Unavailable);
 }
+
+/// New server facts re-evaluate the watched rooms as well as the account:
+/// when the server stops advertising the module's version, a room's
+/// handlers go with the account's services.
+#[gpui::test]
+fn new_server_facts_reach_watched_rooms(cx: &mut TestAppContext) {
+    let dir = config("server-change", "{}");
+    let account = Arc::new(FakeAccount {
+        sent: Mutex::new(Vec::new()),
+    });
+    let handle: Arc<dyn AccountHandle> = Arc::clone(&account) as Arc<dyn AccountHandle>;
+    let mut state = FeatureState::default();
+    cx.update(|cx| {
+        cx.set_global(SettingsGlobal(load(&dir)));
+        install(Modules::collect(), cx);
+        state.account_added(0, &handle, NetworkPolicy::Direct, cx);
+        let syncing = AccountState::Syncing;
+        let supported = AccountEvent::ServerFacts(server(&[(1, 4)], &[], NetworkPolicy::Direct));
+        state.before_event(0, ACCT, &handle, syncing, &supported, cx);
+        let room_facts = AccountEvent::RoomFacts {
+            room: RoomKey(2),
+            facts: room(100),
+        };
+        state.before_event(0, ACCT, &handle, syncing, &room_facts, cx);
+        assert!(test_entry(state.resolutions(0, Some(RoomKey(2)))).is_some_and(|r| r.active));
+        let unsupported = AccountEvent::ServerFacts(server(&[(1, 3)], &[], NetworkPolicy::Direct));
+        state.before_event(0, ACCT, &handle, syncing, &unsupported, cx);
+    });
+    let r = test_entry(state.resolutions(0, Some(RoomKey(2)))).unwrap();
+    assert!(matches!(r.reason, GateReason::Server));
+    assert_eq!(
+        account.take(),
+        vec!["refresh_server_facts", "start_services", "stop_services"]
+    );
+}
