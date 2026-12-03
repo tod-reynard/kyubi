@@ -541,18 +541,28 @@ document in brackets at the end of an entry is the one that raised it.
     `Article`s with their place and size in the loaded set. The selected
     row is the active descendant of the focused panel, so `j` and `k`
     should be announced as they move.
-  - **NVDA: not run.** The owner approved installing NVDA through Scoop,
-    but the agent's permission check refused
-    `scoop install extras/nvda`. The refusal gave only its category,
-    "Undermining Oversight". Probably the approval did not count because
-    it reached the agent through the orchestrating agent, not from the
-    owner in the same session (inferred, not stated).
-  - **Orca: not tried.** The WSL2 distribution `kyubi-harness` has a
-    WSLg session (`DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`) but no
-    Orca. Running kyubi there needs a Linux build in a second target
-    directory of about 10 GB. The distribution's disk image lives on the
-    Windows drive, which had about 10 GB free, so the build was not
-    attempted.
+  - **NVDA: answered by a test, 2026-12-03.** NVDA 2026.3.2 (Scoop
+    `extras/nvda`, installed by the agent on the owner's approval in the
+    same session), speech set to the silence synthesizer and logged at
+    the IO level, against an automation build on the `default` fixture,
+    the window in front, a room of about 120 messages open. Stepping the
+    timeline with `k` and `j` (through `kyubi-ctl keys`), NVDA announced
+    every newly selected row, sender then text ("<sender>, Message
+    number 47 from the peer"), 28 steps in a row, including rows that
+    were off screen when the steps began, and it announced the feed
+    itself as a grouping named for the room. With 92 rows loaded, the OS
+    tree held 50 `Article` nodes, the rows inside the list's overdraw
+    (`kyubi-ctl a11y dump`), so NVDA's object navigation and review
+    cursor reach only those; the window has no browse mode (it is not a
+    document), so there is no virtual cursor to run past them. Reading
+    history therefore works through kyubi's own `j`/`k`, which move real
+    focus, as the design intends, and not through NVDA's navigation.
+  - **Orca: not tried**, now [Q131](#settled-by-a-test-or-prototype).
+    The WSL2 distribution `kyubi-harness` has a WSLg session
+    (`DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`) but no Orca. Running
+    kyubi there needs a Linux build in a second target directory of
+    about 10 GB. The distribution's disk image lives on the Windows
+    drive, which had about 10 GB free, so the build was not attempted.
   - **VoiceOver** needs a Mac: [Q127](#settled-by-a-test-or-prototype).
 - **Q12. Device names under OAuth.** Does `rename_device` after an OAuth
   login stick on MAS-backed homeservers, or does MAS keep the name it
@@ -1364,6 +1374,13 @@ document in brackets at the end of an entry is the one that raised it.
 
 ## Waiting on upstream
 
+- **Q131. Orca and the virtualized timeline.** Q11's question for Orca
+  on Linux: does Orca announce the selected timeline row as `j` and `k`
+  move focus, as NVDA does, and what does its flat review reach of a
+  feed whose rows outside the overdraw are not in the tree? Split from
+  Q11 on 2026-12-03, when NVDA was answered and Orca was not tried: it
+  needs a Linux build of kyubi with a desktop session and Orca, in the
+  harness's WSLg session or a CI job that runs Orca.
 - **Q6. arti in process.** arti main widened its `rusqlite` range on
   2026-11-26. Once that is released, kyubi *could* embed arti in the GUI
   process. D5 keeps the helper anyway, because of arti's `exit(1)` on an

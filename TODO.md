@@ -190,16 +190,12 @@ What M6 built is under Done. What is left of the rules in
       the live-window test covers roles, labels and IDs, but runs only
       under `just e2e`. Done when `just test` checks role and label per
       view without a window, or when Q75 is answered no.
-- [ ] Q11 with NVDA: install NVDA (Scoop `extras/nvda`, which needs the
-      owner's own go-ahead in the session that installs it), then step
-      the timeline with `j` and `k` and with NVDA's object navigation,
-      and record what the speech viewer shows. Orca needs a Linux build
-      that the disk cannot hold today; VoiceOver is
+- [ ] Q11 with Orca, now
+      [Q131](docs/open-questions.md#settled-by-a-test-or-prototype): a
+      Linux build of kyubi in a desktop session with Orca (the harness's
+      WSLg session or a CI job), stepping the timeline with `j` and `k`
+      and with Orca's flat review. VoiceOver is
       [Q127](docs/open-questions.md#settled-by-a-test-or-prototype).
-- [ ] Q89: record the answer from the first run of
-      `.github/workflows/a11y-linux.yml` (its `Q89-RESULT` line) in
-      [open-questions.md](docs/open-questions.md), and in the documents
-      that link Q89.
 
 ## Verified core
 
@@ -1108,6 +1104,17 @@ What is left:
 
 ## Done
 
+- [x] Q11 with NVDA (M6, 2026-12-03). NVDA 2026.3.2 announced every row
+      `j` and `k` selected, sender then text, and the OS tree held only
+      the rows inside the list's overdraw (50 of 92 loaded), so NVDA's
+      own navigation reaches only those. Evidence: the Q11 entry in
+      [open-questions.md](docs/open-questions.md#settled-by-a-test-or-prototype).
+- [x] Q89 (M6, 2026-12-03): `a11y-linux.yml` printed
+      `Q89-RESULT populated`, and the a11y tier passed on Linux (run
+      47195747630 on 44415a7) after the window was launched shown and
+      the endpoint's socket path made to fit `sun_path` (0db4f79).
+      Recorded in
+      [open-questions.md](docs/open-questions.md#settled-by-a-test-or-prototype).
 - [x] The polls module (M6, 2026-12-03; MSC3381;
       [features-and-mscs.md](docs/features-and-mscs.md#limits-of-the-module-path)).
       `kyubi-feature-polls` declares the gate (client-only, `Accepted`,
