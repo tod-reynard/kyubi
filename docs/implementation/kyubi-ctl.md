@@ -11,14 +11,14 @@ matter, this document and that design win.
 
 Status (2026-12-03): every subcommand listed under
 [What is built](#what-is-built) is built. Those built before M6 ran
-against the live window in M1 to M5. Those M6 added (`--data-root`,
-recordings and `replay`, `find`, `snapshot --format aria` and `--panel`,
-`stale_build`) are tested only against a fake endpoint
-(`crates/kyubi-ctl/tests/ctl.rs`); the settle through `idle` polls,
-`fixture load` and `reset`, `peer react` and the peer store are built
-but have not run against the live window or the harness yet. The rest of
-the design's list is open in [TODO.md](../../TODO.md) under "The
-automation endpoint and `kyubi-ctl`".
+against the live window in M1 to M5. Those M6 added are tested against a
+fake endpoint (`crates/kyubi-ctl/tests/ctl.rs`), and on 2026-12-03 `do`,
+`keys`, `wait idle` (the new settle), `snapshot --format aria` and
+`--panel`, `find`, `screenshot`, `fixture reset` and `replay` ran once
+by hand against the live window on the `empty` fixture. `fixture load`,
+`peer react` and the peer store have not run against the harness yet.
+The rest of the design's list is open in [TODO.md](../../TODO.md) under
+"The automation endpoint and `kyubi-ctl`".
 
 ## Getting it running
 
