@@ -2751,12 +2751,13 @@ Timeline's label is "sender, time, text") and room-list entry labels
 ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)). `kyubi-ctl`
 keeps no fixture state between calls, so it takes it from the app on
 every call: each OS-channel `a11y` subcommand (all but `dump`) first
-connects, and refuses unless the app's `hello` response reports a
-fixture automation session. The start gate and the harness allowlist
-already make every automation session one
-([Gating](#gating-dev-builds-only)); the check is a second line of
-defence against a bug there. Drivers are also scoped to kyubi's process
-ID.
+connects, and refuses unless the app reports a fixture automation
+session. It asks with the endpoint's `session` request (built
+2026-12-03), which also has the app draw a frame, so the OS tree is
+current. The start gate and the harness allowlist already make every
+automation session one ([Gating](#gating-dev-builds-only)); the check is
+a second line of defence against a bug there. Drivers are also scoped to
+kyubi's process ID.
 
 ### What kyubi's UI must do for automation
 
@@ -2967,8 +2968,9 @@ raised here.
   test support), [Q86](open-questions.md#settled-by-a-test-or-prototype)
   (`render_to_image` on live windows),
   [Q87](open-questions.md#settled-by-a-test-or-prototype) (activating
-  AccessKit), [Q88](open-questions.md#settled-by-a-test-or-prototype)
-  (the UIA tree on Windows 11),
+  AccessKit; answered 2026-12-03 by an external client),
+  [Q88](open-questions.md#settled-by-a-test-or-prototype) (the UIA tree
+  on Windows 11; partly answered 2026-12-03, Invoke still open),
   [Q89](open-questions.md#settled-by-a-test-or-prototype) (AT-SPI under
   Xvfb), [Q90](open-questions.md#settled-by-a-test-or-prototype)
   (`auditpol` on GitHub runners),

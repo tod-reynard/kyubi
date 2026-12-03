@@ -2755,7 +2755,15 @@ Not built yet (TODO.md, Accessibility):
   entry's, neither of which is in the row or room model yet;
 - masked inputs, because no password, passphrase or recovery-key field
   exists yet (login takes its password as action arguments);
-- the live-region announcer, which waits on its core decision (D15).
+- the live-region announcer, which waits on its core decision (D15);
+- `Status` nodes for sync and send state: an account's state is in its
+  rail marker's and account entry's labels, and a row's send state in
+  the row's label;
+- key shortcuts on anything but palette entries;
+- a11y actions behind the tabs, rail markers, space tabs, room entries,
+  timeline rows and settings rows. AccessKit offers UIA `Select` on each
+  of them, because they have a selected state, but kyubi registers no
+  handler, so selecting one through the OS tree does nothing.
 
 **Live regions.** Core GPUI has no live-region API, and `LiveRegion` is
 not in the pinned gpui-component: it exists only on gpui-kit's `main`
