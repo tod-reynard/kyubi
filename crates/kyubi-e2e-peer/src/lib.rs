@@ -93,7 +93,7 @@ pub enum PeerError {
     #[error("the {0} could not be encoded")]
     Encode(&'static str),
     /// The peer's saved session could not be used: the step that failed
-    /// (`parse`, `encode`, `write` or `missing`).
+    /// (`parse`, `encode`, `write`, `clear` or `missing`).
     #[error("the peer's saved session failed at {0}")]
     Session(&'static str),
 }
@@ -243,10 +243,16 @@ impl Peer {
     ) -> Result<Self, PeerError> {
         let store = dir.join("store");
         let saved = dir.join("session.json");
-        let client = Self::build_client(homeserver, Some(&store)).await?;
-        if let Ok(text) = std::fs::read_to_string(&saved) {
-            let session: MatrixSession =
-                serde_json::from_str(&text).map_err(|_parse| PeerError::Session("parse"))?;
+        // A session saved for another user (an earlier seed's, whose
+        // localpart carried another run ID) is not this peer's.
+        let session = std::fs::read_to_string(&saved)
+            .ok()
+            .map(|text| serde_json::from_str::<MatrixSession>(&text))
+            .transpose()
+            .map_err(|_parse| PeerError::Session("parse"))?
+            .filter(|s| s.meta.user_id.localpart() == username);
+        if let Some(session) = session {
+            let client = Self::build_client(homeserver, Some(&store)).await?;
             client
                 .matrix_auth()
                 .restore_session(session, RoomLoadSettings::default())
@@ -254,6 +260,16 @@ impl Peer {
                 .map_err(PeerError::at("restore"))?;
             return Ok(Self { client });
         }
+        // No usable session: a store left behind (by a half-finished
+        // clean-up, or for another user) names another device, so it goes
+        // before a fresh login.
+        match std::fs::remove_dir_all(&store) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(PeerError::Session("clear"));
+            }
+            _ => {}
+        }
+        let client = Self::build_client(homeserver, Some(&store)).await?;
         client
             .matrix_auth()
             .login_username(username, password)

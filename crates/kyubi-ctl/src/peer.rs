@@ -166,11 +166,22 @@ pub(crate) fn run(
             }
         }
     });
-    drop(held);
+    // The client and its SQLite handles close with the runtime, before
+    // anything in the directory is removed.
+    drop(runtime);
     if call.verb == "join" && out.is_ok() {
-        // The lock file goes with the rest; another call for this peer
-        // starts over with a fresh login.
-        let _gone = std::fs::remove_dir_all(&dir);
+        // The device is gone, so its session goes, under the lock: the next
+        // call for this peer finds no session, clears whatever store is
+        // left and logs in afresh.
+        std::fs::remove_file(dir.join("session.json")).map_err(|e| {
+            Failure::new(
+                1,
+                "Failed",
+                format!("could not remove the peer's session: {e}"),
+            )
+        })?;
+        let _gone = std::fs::remove_dir_all(dir.join("store"));
     }
+    drop(held);
     out
 }
