@@ -65,6 +65,21 @@ pub const ACCOUNT_SERVICES_STOPPED: &str = "account.services_stopped";
 /// A page of a space's hierarchy was asked for under a permit; `ok` says
 /// whether the request succeeded and `end` whether the last page is loaded.
 pub const ACCOUNT_HIERARCHY_PAGED: &str = "account.hierarchy_paged";
+/// A thread timeline was opened.
+pub const ACCOUNT_THREAD_OPENED: &str = "account.thread_opened";
+/// A threaded read receipt was asked for (MSC3771); `public` says which
+/// kind, `sent` whether one was sent.
+pub const ACCOUNT_THREAD_READ: &str = "account.thread_read";
+/// A thread subscription was set by hand (MSC4306).
+pub const ACCOUNT_THREAD_SUBSCRIPTION: &str = "account.thread_subscription";
+/// A thread command failed; `command` names it and `reason` says why.
+pub const ACCOUNT_THREAD_FAILED: &str = "account.thread_failed";
+/// A page of a thread list was loaded; `ok` says whether the request
+/// succeeded and `end` whether every thread is listed.
+pub const ACCOUNT_THREADS_PAGED: &str = "account.threads_paged";
+/// The thread memory learnt something; `written` says whether the store
+/// took it.
+pub const ACCOUNT_THREAD_MEMORY: &str = "account.thread_memory";
 
 /// `key_pool.enabled` changed for a profile.
 pub const KEY_POOL_ENABLED: &str = "key_pool.enabled";
@@ -183,6 +198,36 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_HIERARCHY_PAGED,
         level: "info",
         fields: &[("ok", "boolean"), ("end", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_THREAD_OPENED,
+        level: "info",
+        fields: &[("rows", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_THREAD_READ,
+        level: "info",
+        fields: &[("public", "boolean"), ("sent", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_THREAD_SUBSCRIPTION,
+        level: "info",
+        fields: &[("subscribed", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_THREAD_FAILED,
+        level: "warn",
+        fields: &[("command", "string"), ("reason", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_THREADS_PAGED,
+        level: "info",
+        fields: &[("ok", "boolean"), ("end", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_THREAD_MEMORY,
+        level: "info",
+        fields: &[("written", "boolean")],
     },
     EventDecl {
         name: KEY_POOL_ENABLED,

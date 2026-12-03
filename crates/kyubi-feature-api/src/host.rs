@@ -1,0 +1,140 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The bridge from a module's action handlers to the views `kyubi-ui`
+//! hosts for it
+//! ([features-and-mscs.md, Shape of a feature module](../../../docs/features-and-mscs.md#shape-of-a-feature-module)).
+//!
+//! A view that needs `kyubi-ui`'s timeline, composer or list components,
+//! such as the thread panel and the thread list, is hosted in `kyubi-ui`,
+//! and the module never reaches `kyubi-ui`'s internals. The module's action
+//! handler, installed only where its gate is open, turns its action into a
+//! [`HostRequest`] and passes it with its [`ActionCx`] to [`request`]. The
+//! host carries it out as layout edits and account commands for the
+//! panel the handler ran on: the panel names the account, the room and the
+//! selected row, so the account is never a "current account" (D11).
+//!
+//! `kyubi-ui` installs the host as the [`ViewHostGlobal`] global. The
+//! requests are typed rather than strings, so a misspelt request does not
+//! compile; a module that needs another one adds its variant here.
+
+use std::rc::Rc;
+
+use gpui::{App, Global, Window};
+
+use crate::actions::ActionCx;
+
+/// What a module's handler asks of a hosted view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostRequest {
+    /// Open the thread of the panel's selected event, or start one on it,
+    /// in the timeline's thread place (`threads::Open`). In a thread list,
+    /// open the selected thread.
+    OpenThread,
+    /// Focus the thread panel's composer (`threads::ReplyInThread`).
+    ReplyInThread,
+    /// Close the thread panel and focus its parent timeline
+    /// (`threads::Close`).
+    CloseThread,
+    /// Subscribe to or unsubscribe from the panel's thread, or the thread
+    /// list's selected thread (`threads::ToggleSubscription`).
+    ToggleThreadSubscription,
+    /// Select the next thread with something unread in the thread list,
+    /// or open it from a thread panel (`threads::NextUnread`).
+    NextUnreadThread,
+    /// As [`Self::NextUnreadThread`], backwards (`threads::PrevUnread`).
+    PrevUnreadThread,
+    /// Open the room's thread list (`threads::OpenList`).
+    OpenThreadList,
+    /// Select the thread's root in a thread panel (`threads::SelectRoot`).
+    SelectThreadRoot,
+    /// Focus the parent room's timeline panel, opening it if closed
+    /// (`threads::FocusParent`).
+    FocusParentTimeline,
+    /// Send a read receipt for the panel's thread (`threads::MarkRead`).
+    MarkThreadRead,
+    /// Toggle the thread list's filter between every thread and the
+    /// user's own (`threads::ToggleFilter`).
+    ToggleThreadFilter,
+    /// Load the thread list's next page (`threads::LoadMore`).
+    LoadMoreThreads,
+    /// Select the next thread of the thread list, or the next row of a
+    /// thread panel (`threads::SelectNext`).
+    SelectNextThread,
+    /// As [`Self::SelectNextThread`], backwards (`threads::SelectPrev`).
+    SelectPrevThread,
+    /// Pin the timeline's selected row (`pins::Pin`).
+    PinSelected,
+    /// Unpin the selected entry of the timeline's pinned-events list, or
+    /// else its selected row (`pins::Unpin`).
+    UnpinSelected,
+    /// Open the report dialog for the panel's room
+    /// (`reporting::ReportRoom`).
+    ReportRoom,
+    /// Open the report dialog for the timeline's selected row
+    /// (`reporting::ReportEvent`).
+    ReportSelectedEvent,
+    /// Open the report dialog for the sender of the timeline's selected
+    /// row (`reporting::ReportUser`).
+    ReportSelectedSender,
+}
+
+/// Why a request was not carried out. The messages name no identifier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum HostError {
+    /// No view host is installed: a build without `kyubi-ui`, or a test.
+    #[error("no view host is installed")]
+    NoHost,
+    /// The panel does not take this request.
+    #[error("this panel does not take that request")]
+    NotHere,
+    /// The panel has nothing selected for the request.
+    #[error("nothing is selected")]
+    NothingSelected,
+    /// The request acts on a row another account's keys decrypted, which
+    /// asks the user first (D46), and the view offers no confirmation for it.
+    #[error("that row was decrypted with another account's keys")]
+    NeedsConfirmation,
+    /// The request waits on a decision not built yet.
+    #[error("this is not built yet")]
+    NotBuilt,
+}
+
+/// The views `kyubi-ui` hosts for modules.
+pub trait ViewHost {
+    /// Carries out `request` for the panel `cx` names.
+    ///
+    /// # Errors
+    ///
+    /// [`HostError`] when the panel does not take the request.
+    fn request(
+        &self,
+        request: HostRequest,
+        cx: &ActionCx,
+        window: &mut Window,
+        app: &mut App,
+    ) -> Result<(), HostError>;
+}
+
+/// The installed view host, as a GPUI global.
+pub struct ViewHostGlobal(pub Rc<dyn ViewHost>);
+
+impl Global for ViewHostGlobal {}
+
+/// Passes `request` to the installed view host.
+///
+/// # Errors
+///
+/// [`HostError::NoHost`] without one, else the host's answer.
+pub fn request(
+    request: HostRequest,
+    cx: &ActionCx,
+    window: &mut Window,
+    app: &mut App,
+) -> Result<(), HostError> {
+    let host = app
+        .try_global::<ViewHostGlobal>()
+        .map(|g| Rc::clone(&g.0))
+        .ok_or(HostError::NoHost)?;
+    host.request(request, cx, window, app)
+}

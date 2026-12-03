@@ -540,7 +540,7 @@ lists the same versions.
 
 | Crate | Version | Released | Licence | MSRV | Used by | Features | Evidence |
 |---|---|---|---|---|---|---|---|
-| `schemars` | `1.2.3` | 2026-10-12 | MIT | 1.74 | `kyubi-settings`, `kyubi-feature-api` (action argument schemas) | defaults `derive`, `std` | API |
+| `schemars` | `1.2.3` | 2026-10-12 | MIT | 1.74 | `kyubi-settings`, `kyubi-feature-api` (action argument schemas), `kyubi-feature-threads` (its settings' value schemas) | defaults `derive`, `std` | API |
 | `jsonschema` | `0.63.2` | 2026-11-26 | MIT | 1.85 | `kyubi-settings` | **`default-features = false`**. Defaults are `resolve-http`, `resolve-file`, `tls-aws-lc-rs` and `idna`. `resolve-http` pulls reqwest and rustls, and the two resolvers let a `$ref` reach the network or the filesystem. Dropping `idna` presumably weakens internationalised hostname formats (inferred from the name; no kyubi setting uses them) | API; [research/config.md](research/config.md#3-crates-versions-from-the-cratesio-api) (R) |
 | `jsonc-parser` | `0.34.0` | 2026-09-27 | MIT | not declared | `kyubi-settings` | `cst` | API |
 | `toml_edit` | `0.25.21+spec-1.1.0` | 2026-11-25 | MIT OR Apache-2.0 | 1.85 | `kyubi-settings` | defaults `parse`, `display` | API |
@@ -551,7 +551,7 @@ lists the same versions.
 | `notify-debouncer-full` | `0.8.0` | 2026-11-21 | MIT OR Apache-2.0 | 1.91 | `kyubi-settings` | default | API; requires `notify ^9.0.0` |
 | `serde_path_to_error` | `0.1.20` | 2025-09-15 | MIT OR Apache-2.0 | 1.61 | `kyubi-settings` | none | API |
 | `miette` | `7.6.0` | 2025-04-27 | Apache-2.0 | 1.70 | `kyubi` (the `config check` CLI only) | as needed for terminal output | API |
-| `serde`, `serde_json` | `1.0.229`, `1.0.154` | 2026-07-18, 2026-10-11 | MIT OR Apache-2.0 | 1.56, 1.71 | `kyubi-settings`, `kyubi-feature-api`, `kyubi-matrix`; `serde_json` also in `kyubi` (D22's log layer, `kyubi logs` and `kyubi config`) and `kyubi-ui` (the settings editor's values, M3) | `serde/derive` | API |
+| `serde`, `serde_json` | `1.0.229`, `1.0.154` | 2026-07-18, 2026-10-11 | MIT OR Apache-2.0 | 1.56, 1.71 | `kyubi-settings`, `kyubi-feature-api`, `kyubi-matrix`, `kyubi-feature-threads` (`serde` alone, its settings' values); `serde_json` also in `kyubi` (D22's log layer, `kyubi logs` and `kyubi config`) and `kyubi-ui` (the settings editor's values, M3) | `serde/derive` | API |
 | `inventory` | `0.3.25` | 2026-10-07 | MIT OR Apache-2.0 | 1.68 | `kyubi-settings`, `kyubi-feature-api`; `kyubi-feature-*` register through it (D10) | none | API. `inventory::submit!` expands unsafe code into the calling crate; it still compiles under `forbid(unsafe_code)` ([Q53](open-questions.md#settled-by-a-test-or-prototype), Windows, 2026-11-29) |
 | `syn` | `3.0.10` | 2026-11-09 | MIT OR Apache-2.0 | 1.71 | `kyubi-settings-macros` | `full` as needed | API (**proposed**; see below) |
 | `quote`, `proc-macro2` | `1.0.47`, `1.0.107` | 2026-07-19 | MIT OR Apache-2.0 | 1.71 | `kyubi-settings-macros` | none | API |

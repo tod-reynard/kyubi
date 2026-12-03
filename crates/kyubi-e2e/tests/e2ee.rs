@@ -176,6 +176,7 @@ impl Account {
             ipv4_only: false,
             backup_download: how.backup,
             receive_from: how.receive_from,
+            threading: kyubi_matrix::account::Threading::Off,
         };
         let (client, _session) = login_password(&spec, &user.localpart, &user.password)
             .await
@@ -234,6 +235,7 @@ impl Account {
             | AccountEvent::ServerFacts(_)
             | AccountEvent::RoomFacts { .. }
             | AccountEvent::Hierarchy { .. }
+            | AccountEvent::Threads(_)
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }

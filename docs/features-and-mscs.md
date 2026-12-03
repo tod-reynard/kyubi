@@ -506,6 +506,13 @@ Status: built (2026-12-03) for timeline panels. The palette and
 which-key overlay are designed in
 [ui-and-keyboard.md](ui-and-keyboard.md).
 
+A handler cannot reach a view `kyubi-ui` hosts for its module, such as
+the thread panel. It hands a typed `HostRequest` to
+`kyubi_feature_api::host::request`, and the `ViewHost` `kyubi-ui`
+installs carries it out for the panel the handler ran on, with that
+panel's selection and account. Built (2026-12-03) for the threads
+module; a module that needs another request adds its variant.
+
 ### Key binding fragments
 
 ```rust
@@ -1618,11 +1625,44 @@ there a reply notifies only if it mentions the user or `threads.notify`
 is `all` (TH-8). The owner decided both points on 2026-12-03: a mention
 counts as taking part does, and the fallback raises badges only.
 
-**Settings.** Illustrative names: `features.threads`, `threads.open_in`
-(`split` / `tab`, max scope profile, as
+**Settings.** `features.threads`, `threads.open_in` (`split` / `tab`,
+max scope profile, as
 [configuration.md](configuration.md#initial-registry-outline) registers
-it), `threads.subscriptions`, `threads.notify` (`subscribed` / `all` /
-`mentions`, max scope room).
+it), `threads.subscriptions` (default on, D49; max scope account, read
+at account start), `threads.notify` (`subscribed` / `all` / `mentions`,
+max scope room).
+
+**As built (2026-12-03).** The crate `kyubi-feature-threads` declares
+the gate (spec v1.4, or the stable flag `org.matrix.msc3440.stable`;
+MSC4306 is not part of the gate), the flag, the `threads.*` settings,
+fourteen `threads::` actions with palette entries and default bindings,
+and an account hook that tells the actor whether to hide thread replies
+in the room timelines it opens (the module's account-level resolution).
+Its action handlers hand a typed request to the views `kyubi-ui` hosts
+through `kyubi_feature_api::host` (`ViewHost`, `HostRequest`), which
+carries it out for the panel the handler ran on. The SDK glue is
+`kyubi_matrix::account::threads`: thread timelines on
+`TimelineFocus::Thread`, the thread list on `ThreadListService`,
+subscriptions through `Room::subscribe_thread` and `unsubscribe_thread`
+where `Client::enabled_thread_subscriptions` holds, threaded receipts
+through `Timeline::mark_as_read` on the thread timeline, and the
+per-thread counts from `EventCache::thread_info` with the room's own
+counts for the room badge. A thread is a `ThreadKey`, interned from the
+room and root, which never leave the actor. The SDK keeps unread counts
+only, so the actor keeps a *thread memory*: per thread, whether the user
+took part and whether a mention was ever seen unread, as a custom value
+in the account's SDK state store under a key that names nothing. The
+store keeps custom values unencrypted (matrix-sdk-sqlite 0.20.0
+`set_custom_value`), so the value is sealed under the account's store
+key with purpose `kyubi thread memory v1`
+([Kyubi's state files](privacy-and-security.md#kyubis-state-files)).
+`kyubi-ui` asks `kyubi-core::thread_rules` for every badge
+(`thread_badge`, `room_badge`), the list filter (`listed`) and the
+subscription toggle (`subscription_offered`). `kyubi` reads
+`features.threads` and `threads.subscriptions` for the window's profile
+when it builds the account manager and builds each new client with that
+`ThreadingSupport`. What is not built is in [TODO.md](../TODO.md), the
+threads module item.
 
 ## Spaces
 
@@ -1686,10 +1726,17 @@ The browser's actions are `kyubi-ui`'s, in the namespace `space_browser`
 module registers: a module's handler gets the panel's account and room
 in `ActionCx` but neither the browser's selection, nor its join
 question, nor a way to open a panel, so a handler in the module could
-not carry them out. The view exists only where the module is active, so
-its actions are gated as module actions would be. Whether `ActionCx`
-should grow a host interface for views `kyubi-ui` hosts for a module is
-open in [TODO.md](../TODO.md) (Spaces).
+not carry them out. Their handlers sit on space browser panels alone,
+and `workspace::OpenSpaceBrowser`'s on the navigator and browsers in a
+build that links the module, so the palette and the which-key overlay
+leave them out elsewhere; a browser opens only where the module is
+active for the account. The module crate depends on `kyubi-core` and
+`kyubi-settings` directly, beside `kyubi-feature-api`, to name the
+egress `Transport` and the flag group's type, which `kyubi-feature-api`
+does not re-export; it needs no `kyubi-matrix` or `gpui` edge, as it
+registers no action. Whether `ActionCx` should grow a host interface for
+views `kyubi-ui` hosts for a module is open in [TODO.md](../TODO.md)
+(Spaces).
 
 **Space browser.** View *space browser*, context (account, space), key
 context `SpaceBrowser`, hosted in `kyubi-ui` and enabled by the spaces

@@ -32,6 +32,10 @@ pub enum Purpose {
     /// `<data>/accounts/<acct-id>/session.enc`, under the account's store
     /// key.
     Session,
+    /// The thread memory, a custom value in the account's SDK state store,
+    /// under the account's store key: the store keeps custom values as given
+    /// (matrix-sdk-sqlite 0.20.0 `set_custom_value`).
+    ThreadMemory,
 }
 
 impl Purpose {
@@ -40,6 +44,7 @@ impl Purpose {
             Self::Registry => b"kyubi accounts.enc v1",
             Self::WindowLayouts => b"kyubi session/windows.enc v1",
             Self::Session => b"kyubi session.enc v1",
+            Self::ThreadMemory => b"kyubi thread memory v1",
         }
     }
 }

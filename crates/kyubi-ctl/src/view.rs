@@ -315,6 +315,81 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             panel
         }
+        PanelModel::Thread {
+            account,
+            account_label: _,
+            room,
+            room_name: _,
+            thread,
+            root_sender: _,
+            root_text: _,
+            rows,
+            draft_chars,
+            selected,
+            subscription,
+            subscription_offered,
+            mark,
+            count,
+            mentions,
+        } => {
+            let mut panel = panel
+                .attr("account", account.clone())
+                .attr("room", room.clone())
+                .attr("thread", thread.clone())
+                .attr("draft", format!("{draft_chars} chars"))
+                .attr_opt("selected", selected.clone())
+                .attr("mark", mark.clone())
+                .attr("count", count.to_string())
+                .attr("mentions", mentions.to_string());
+            if *subscription_offered {
+                panel = panel.attr("subscription", subscription.clone());
+            }
+            for row in rows {
+                let mut article = Node::new("article", row.reference.clone())
+                    .with_ref(row.reference.clone())
+                    .attr_opt("from", row.from.clone())
+                    .flag("own", row.own)
+                    .attr("state", row.state.clone());
+                article.text.clone_from(&row.text);
+                panel = panel.child(article);
+            }
+            panel
+        }
+        PanelModel::ThreadList {
+            account,
+            account_label: _,
+            room,
+            room_name,
+            filter,
+            paging,
+            entries,
+            selected: _,
+            room_unread,
+            room_count,
+            room_mentions,
+        } => {
+            let mut threads = Node::new("list", room_name.clone());
+            for entry in entries {
+                let mut node = Node::new("listitem", entry.root_text.clone())
+                    .with_ref(entry.reference.clone())
+                    .flag("selected", entry.selected)
+                    .attr("replies", entry.replies.to_string())
+                    .attr("mark", entry.mark.clone())
+                    .attr("count", entry.count.to_string())
+                    .attr("subscription", entry.subscription.clone());
+                node.text = Some(entry.root_sender.clone());
+                threads = threads.child(node);
+            }
+            panel
+                .attr("account", account.clone())
+                .attr("room", room.clone())
+                .attr("filter", filter.clone())
+                .attr("paging", paging.clone())
+                .flag("unread", *room_unread)
+                .attr("count", room_count.to_string())
+                .attr("mentions", room_mentions.to_string())
+                .child(threads)
+        }
     }
 }
 

@@ -89,6 +89,7 @@ impl Account {
             ipv4_only: false,
             backup_download: kyubi_matrix::account::BackupDownload::Once,
             receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
+            threading: kyubi_matrix::account::Threading::Off,
         }
     }
 }

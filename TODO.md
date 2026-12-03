@@ -541,10 +541,10 @@ What is left:
       editor's `module` grouping; which-key group names and new key
       contexts in fragments
       ([Feature-module bindings](docs/ui-and-keyboard.md#feature-module-bindings));
-      module action handlers on panels other than timelines (thread
-      panel, thread list, space browser) once those views exist. View
-      source as a panel of its own, as designed, and on module and
-      fallback rows, which the selection does not reach
+      module action handlers on the space browser (the thread panel and
+      thread list install them, 2026-12-03). View source as a panel of
+      its own, as designed, and on module and fallback rows, which the
+      selection does not reach
       ([Q129](docs/open-questions.md#for-the-user)). Renderers and the
       fallback read the event's JSON from `original_json()`, so in an
       encrypted room what they see is
@@ -602,6 +602,66 @@ What is left:
   - A T1b check of the browser through `kyubi-ctl` (`space o b` on the
     navigator's `team` tab, snapshot, join). Done when each is built
     with its test, or recorded as not planned.
+- [ ] Threads: the rest of the module
+  ([Threads](docs/features-and-mscs.md#threads)). Built 2026-12-03:
+  `kyubi-feature-threads` (gate, flag, `threads.*` settings, fourteen
+  `threads::` actions with bindings, the hook that hides thread replies
+  in room timelines), the view host (`kyubi_feature_api::host`), the
+  thread panel and thread list in `kyubi-ui/src/workspace/threads.rs`
+  (badges, list filter and subscription toggle from
+  `kyubi_core::thread_rules`), the actor's
+  `kyubi_matrix::account::threads` (thread timelines, thread list,
+  subscriptions, threaded receipts, per-thread counts, the thread
+  memory) and `ThreadingSupport` from the flag at account start, with
+  mock-server tests. Done when each item below is built with its test,
+  or recorded as not planned. Left:
+  - `threads::NextUnread` and `threads::PrevUnread` refuse with "not
+    built yet": which thread comes next is a decision over the list's
+    order and each thread's mark, a `kyubi-core` function not written.
+    Inputs: the marks in list order (`ThreadMark`, from `thread_badge`),
+    the current index, the direction. Property: the answer is the
+    nearest index in that direction, wrapping, whose mark is `Unread` or
+    `Mention`, and none when no other thread has one.
+  - Automatic threaded receipts. `threads::MarkRead` sends a receipt on
+    the user's command from the focused thread panel; sending one when
+    the panel is focused, at its tail and the window active needs the
+    core's `receipt_permit` (verification.md §9, SA-1 to SA-3), which is
+    not built. The main timeline sends no receipts either.
+  - The room list's badge with thread counts (TH-6, TH-7): `RoomEntry`
+    has no unread counts at all yet. `room_badge` is drawn only in the
+    thread list's header, over the threads it has loaded, because the
+    SDK offers no way to list a room's threads' counts without the
+    thread list.
+  - Desktop notifications for thread replies (`reply_notifies`, TH-8,
+    TH-9, and `threads.notify`): no notification path exists.
+  - The main timeline's root rows: the reply count, latest reply and
+    unread dot from `thread_summary`, and the "in thread" link on an
+    inline reply when the module is off. `TimelineRow` carries neither.
+  - Room timelines open before the module's account-level resolution
+    changes keep their focus; a change re-focuses only timelines opened
+    after it (the reopen is Q47's).
+  - `threads.open_in = "tab"` inserts the thread as a tab of the
+    timeline's group, so the core sets no thread mark on it, and the
+    next thread opens beside it rather than replacing it.
+  - Thread timelines offer no pooled decryption (D46): their rows carry
+    no key-pool mark. `threads::Open` on a row the key pool shows from
+    another account's keys is refused when replying to it asks first
+    (`needs_confirmation`, KS-24), because the thread panel has no
+    confirmation of its own yet.
+  - The client's threading support follows `features.threads` and
+    `threads.subscriptions` resolved for the window's profile when the
+    account manager is built, while the gate reads the flag at account
+    scope and `threads.subscriptions` has max scope `account`: an
+    account whose own value differs gets the profile's in its client.
+    Reading both per account needs the account to exist before its
+    client is built, which it does not for a new login.
+  - MSC4308: nothing of kyubi's asserts the sliding-sync extension;
+    `RoomListService` adds it where subscriptions are enabled (SDK
+    behaviour, not tested here).
+  - `participated` comes from the root and latest reply being the user's
+    own and from replies the user sent through kyubi or saw in an open
+    thread timeline; the bundled `current_user_participated` is not
+    read, because `ThreadListService` does not pass it on.
 
 ## Spikes that settle open questions
 

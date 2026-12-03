@@ -16,6 +16,12 @@ account.server_facts info versions:number,flags:number,capabilities:number
 account.services_started info module:string,services:number
 account.services_stopped info module:string
 account.hierarchy_paged info ok:boolean,end:boolean
+account.thread_opened info rows:number
+account.thread_read info public:boolean,sent:boolean
+account.thread_subscription info subscribed:boolean
+account.thread_failed warn command:string,reason:string
+account.threads_paged info ok:boolean,end:boolean
+account.thread_memory info written:boolean
 key_pool.enabled info enabled:boolean
 key_pool.row_seen info eligible:boolean
 key_pool.answered info answer:string

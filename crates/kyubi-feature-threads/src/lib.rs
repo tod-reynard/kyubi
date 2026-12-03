@@ -1,0 +1,431 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The `threads` feature module
+//! ([features-and-mscs.md, Threads](../../docs/features-and-mscs.md#threads)):
+//! threads (MSC3440), threaded read receipts (MSC3771) and thread
+//! notifications (MSC3773), all in spec v1.4, and thread subscriptions
+//! (MSC4306) with their simplified sliding-sync extension (MSC4308), in
+//! review and used only where the server advertises `org.matrix.msc4306`
+//! (D49).
+//!
+//! The module declares its gate, its flag, its settings, its actions and
+//! their default bindings. Its views, the thread panel and the thread list,
+//! are hosted in `kyubi-ui`, because they are a timeline plus a composer
+//! and a list; each action's handler, installed only where `kyubi-core`
+//! resolves the module active for the panel's context, hands its request
+//! to the host (`kyubi_feature_api::host`). The SDK glue, thread timelines,
+//! the thread list, subscriptions, receipts and the per-thread unread
+//! counts, runs in the account actor (`kyubi_matrix::account::threads`).
+//! Every badge, list filter, notification and subscription-toggle decision
+//! is `kyubi_core::thread_rules`' (TH-1 to TH-12), which `kyubi-ui` asks.
+//!
+//! The account's client is built with threading support when
+//! `features.threads` is on when the account starts, with subscriptions
+//! when `threads.subscriptions` is on too; a change takes effect at the
+//! account's next start (`kyubi_matrix::account::Threading`). The module's
+//! account hook carries the module's account-level resolution to the actor,
+//! which then hides thread replies in the room timelines it opens.
+//!
+//! **Egress.** Every request goes through the account's client to its own
+//! homeserver: the thread list (`/v1/rooms/{roomId}/threads`), thread
+//! timelines (`/relations` and `/context`), receipts, and the MSC4306 and
+//! MSC4308 subscription endpoints. That is egress inventory row 1 of
+//! [privacy-and-security.md](../../docs/privacy-and-security.md#the-inventory);
+//! the module reaches no third party and no other homeserver of its own,
+//! so it needs no inventory row and no third-party egress review (D16).
+
+#![forbid(unsafe_code)]
+
+use gpui::{Action, App, Window, actions};
+use kyubi_core::egress::Transport;
+use kyubi_core::gate::Resolution;
+use kyubi_feature_api::actions::{ActionCx, ActionRegistry, PaletteEntry};
+use kyubi_feature_api::gate::{
+    DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, SpecVersion, TransportNeeds,
+};
+use kyubi_feature_api::hooks::AccountHooks;
+use kyubi_feature_api::host::{self, HostRequest};
+use kyubi_feature_api::keys::KeyBindingSpec;
+use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
+use kyubi_matrix::account::actor::{AccountHandle, Command};
+use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::threads::ThreadCommand;
+use kyubi_settings::{Setting, SettingGroup};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// The module's ID: it names `features.threads`, the `threads.` settings
+/// and the `threads::` action namespace.
+pub const ID: ModuleId = ModuleId::new("threads");
+
+/// The module.
+#[derive(Clone, Copy, Debug)]
+pub struct Threads;
+
+// `features.threads`: on by default, as threads are in spec v1.4 (Maturity
+// `Spec`, features-and-mscs.md, Flag tier; configuration.md registers it
+// as room scope, `replace`).
+feature_flag! {
+    pub static THREADS_FLAG: threads {
+        title: "Threads",
+        description: "Read and reply in threads, with threaded read receipts, per-thread unread counts and thread subscriptions (MSC3440, MSC3771, MSC3773, MSC4306, MSC4308). Takes effect when an account next starts.",
+        default: true,
+        merge: Replace,
+        restricted: false,
+        tags: [],
+    }
+}
+
+/// Where a thread opens (`threads.open_in`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum OpenIn {
+    /// In the timeline's thread place: a tab group beside the timeline,
+    /// made by the first thread and reused by the next.
+    #[default]
+    Split,
+    /// As a tab in the timeline's own tab group.
+    Tab,
+}
+
+/// Which thread replies may notify (`threads.notify`), as the core's
+/// `ThreadNotify` reads it (TH-8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Notify {
+    /// Replies in threads you are subscribed to, and mentions.
+    #[default]
+    Subscribed,
+    /// Replies in every thread.
+    All,
+    /// Mentions alone.
+    Mentions,
+}
+
+impl Notify {
+    /// The core's form of the setting.
+    pub fn to_core(self) -> kyubi_core::thread_rules::ThreadNotify {
+        match self {
+            Self::Subscribed => kyubi_core::thread_rules::ThreadNotify::Subscribed,
+            Self::All => kyubi_core::thread_rules::ThreadNotify::All,
+            Self::Mentions => kyubi_core::thread_rules::ThreadNotify::Mentions,
+        }
+    }
+}
+
+/// # Threads
+/// How threads open, whether thread subscriptions are used, and which
+/// thread replies notify.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "threads", order = 2100, feature = "threads")]
+pub struct ThreadSettings {
+    /// Where a thread opens: `split` in a tab group beside its timeline,
+    /// reused by the timeline's next thread; `tab` as a tab in the
+    /// timeline's own tab group.
+    #[setting(max_scope = "profile", keywords = ["thread", "panel", "split", "tab"])]
+    pub open_in: OpenIn,
+    /// Use thread subscriptions (MSC4306) where your homeserver offers
+    /// them. Read when an account starts, so a change applies at its next
+    /// start.
+    #[setting(max_scope = "account", keywords = ["thread", "subscribe", "follow"])]
+    pub subscriptions: bool,
+    /// Which thread replies may notify: `subscribed` (threads you are
+    /// subscribed to, and mentions), `all`, or `mentions`.
+    #[setting(keywords = ["thread", "notification", "mention"])]
+    pub notify: Notify,
+}
+
+impl Default for ThreadSettings {
+    /// Subscriptions are on by default where the server offers them (D49).
+    fn default() -> Self {
+        Self {
+            open_in: OpenIn::Split,
+            subscriptions: true,
+            notify: Notify::Subscribed,
+        }
+    }
+}
+
+static INFO: ModuleInfo = ModuleInfo {
+    title: "Threads",
+    description: "Threads beside their timeline, a thread list per room, threaded read receipts, per-thread unread counts and thread subscriptions.",
+    mscs: &[3440, 3771, 3773, 4306, 4308],
+    docs: "threads",
+};
+
+/// The gate. Threads, threaded receipts and thread notifications are in
+/// spec v1.4; a server may serve the stable threads API earlier under
+/// `org.matrix.msc3440.stable` (roadmap row 3440). Thread subscriptions are
+/// not part of the gate: where the server does not advertise
+/// `org.matrix.msc4306` the module stays active and hides subscription UI
+/// (TH-11), which the SDK's own check decides. HTTP requests only, through
+/// the account's client to its own homeserver.
+static GATE: Gate = Gate {
+    maturity: Maturity::Spec,
+    server: ServerRequirement::Tiered {
+        spec: Some(SpecVersion::new(1, 4)),
+        stable_flag: Some("org.matrix.msc3440.stable"),
+        unstable_flag: None,
+    },
+    capability: None,
+    transport: TransportNeeds::HttpOnly,
+    egress: &[EgressNeed {
+        destination: DestinationClass::Homeserver,
+        transport: Transport::Tcp,
+        switch: None,
+    }],
+    room: None,
+};
+
+static SETTINGS: [&SettingGroup; 2] = [&THREADS_FLAG, <ThreadSettings as Setting>::GROUP];
+
+actions!(
+    threads,
+    [
+        /// Open the thread of the selected event, or start one on it, in the timeline's thread place; in the thread list, open the selected thread.
+        Open,
+        /// Focus the thread panel's composer.
+        ReplyInThread,
+        /// Close the thread panel and focus its timeline.
+        Close,
+        /// Subscribe to the thread, or unsubscribe from it (MSC4306, where the homeserver offers it).
+        ToggleSubscription,
+        /// Go to the next thread with something unread.
+        NextUnread,
+        /// Go to the previous thread with something unread.
+        PrevUnread,
+        /// Open the room's thread list.
+        OpenList,
+        /// Select the thread's root.
+        SelectRoot,
+        /// Focus the room's timeline, opening it if it is closed.
+        FocusParent,
+        /// Mark the thread read (a threaded read receipt, MSC3771).
+        MarkRead,
+        /// Show every thread, or only yours: subscribed, taken part in or mentioned in.
+        ToggleFilter,
+        /// Load more threads.
+        LoadMore,
+        /// Select the next thread or reply.
+        SelectNext,
+        /// Select the previous thread or reply.
+        SelectPrev,
+    ]
+);
+
+/// Every action with its palette entry and the request it hands the host.
+const ACTIONS: [(PaletteEntry, HostRequest); 14] = [
+    (
+        palette(
+            "Open thread",
+            "Open the selected event's thread, or start one",
+        ),
+        HostRequest::OpenThread,
+    ),
+    (
+        palette("Reply in thread", "Focus the thread's composer"),
+        HostRequest::ReplyInThread,
+    ),
+    (
+        palette(
+            "Close thread",
+            "Close the thread panel and focus its timeline",
+        ),
+        HostRequest::CloseThread,
+    ),
+    (
+        palette(
+            "Toggle thread subscription",
+            "Subscribe to this thread, or unsubscribe",
+        ),
+        HostRequest::ToggleThreadSubscription,
+    ),
+    (
+        palette(
+            "Next unread thread",
+            "Go to the next thread with something unread",
+        ),
+        HostRequest::NextUnreadThread,
+    ),
+    (
+        palette(
+            "Previous unread thread",
+            "Go to the previous thread with something unread",
+        ),
+        HostRequest::PrevUnreadThread,
+    ),
+    (
+        palette("Open thread list", "List this room's threads"),
+        HostRequest::OpenThreadList,
+    ),
+    (
+        palette(
+            "Select thread root",
+            "Select the event that started the thread",
+        ),
+        HostRequest::SelectThreadRoot,
+    ),
+    (
+        palette("Focus room timeline", "Focus this thread's room timeline"),
+        HostRequest::FocusParentTimeline,
+    ),
+    (
+        palette("Mark thread read", "Send a read receipt for this thread"),
+        HostRequest::MarkThreadRead,
+    ),
+    (
+        palette("Toggle thread filter", "Show every thread, or only yours"),
+        HostRequest::ToggleThreadFilter,
+    ),
+    (
+        palette("Load more threads", "Load the next page of threads"),
+        HostRequest::LoadMoreThreads,
+    ),
+    (
+        palette("Select next", "Select the next thread or reply"),
+        HostRequest::SelectNextThread,
+    ),
+    (
+        palette("Select previous", "Select the previous thread or reply"),
+        HostRequest::SelectPrevThread,
+    ),
+];
+
+const fn palette(title: &'static str, description: &'static str) -> PaletteEntry {
+    PaletteEntry {
+        title,
+        description,
+        category: "Threads",
+        when: "Timeline || ThreadPanel || ThreadList",
+    }
+}
+
+/// Registers action `A` with the palette entry and request at `index` of
+/// [`ACTIONS`]. Its handler hands the request to the host; a refusal is
+/// the host's to show in the status line, and with no host installed there
+/// is nothing to do.
+fn register<A: Action>(reg: &mut ActionRegistry, index: usize) {
+    let Some((entry, request)) = ACTIONS.get(index).copied() else {
+        return;
+    };
+    reg.register::<A>(
+        entry,
+        move |_: &A, cx: &ActionCx, window: &mut Window, app: &mut App| {
+            let _carried = host::request(request, cx, window, app);
+        },
+    );
+}
+
+const TIMELINE: &str = "Timeline && !Input";
+const PANEL: &str = "ThreadPanel && !Input";
+const LIST: &str = "ThreadList && !Input";
+
+/// The default bindings (ui-and-keyboard.md, `TimelineEvent` and
+/// `ThreadPanel`). `t` opens a thread from the timeline's selected event;
+/// `shift-p` in a thread panel is the core's `panel::KeepOpen`, not the
+/// module's.
+static BINDINGS: [KeyBindingSpec; 21] = [
+    bind(TIMELINE, "t", "threads::Open"),
+    bind(TIMELINE, "space o h", "threads::OpenList"),
+    bind(PANEL, "g r", "threads::SelectRoot"),
+    bind(PANEL, "g p", "threads::FocusParent"),
+    bind(PANEL, "q", "threads::Close"),
+    bind(PANEL, "shift-s", "threads::ToggleSubscription"),
+    bind(PANEL, "r", "threads::ReplyInThread"),
+    bind(PANEL, "shift-r", "threads::MarkRead"),
+    bind(PANEL, "n", "threads::NextUnread"),
+    bind(PANEL, "shift-n", "threads::PrevUnread"),
+    bind(PANEL, "j", "threads::SelectNext"),
+    bind(PANEL, "k", "threads::SelectPrev"),
+    bind(LIST, "enter", "threads::Open"),
+    bind(LIST, "o", "threads::Open"),
+    bind(LIST, "shift-s", "threads::ToggleSubscription"),
+    bind(LIST, "f", "threads::ToggleFilter"),
+    bind(LIST, "m", "threads::LoadMore"),
+    bind(LIST, "n", "threads::NextUnread"),
+    bind(LIST, "shift-n", "threads::PrevUnread"),
+    bind(LIST, "j", "threads::SelectNext"),
+    bind(LIST, "k", "threads::SelectPrev"),
+];
+
+const fn bind(
+    context: &'static str,
+    keystrokes: &'static str,
+    action: &'static str,
+) -> KeyBindingSpec {
+    KeyBindingSpec {
+        context,
+        keystrokes,
+        action,
+        args: None,
+    }
+}
+
+/// The module's account hook: it carries the module's account-level
+/// resolution to the actor, which hides thread replies in the room
+/// timelines it opens while the module is active for the account.
+struct Hooks;
+
+impl AccountHooks for Hooks {
+    fn on_gate_changed(
+        &self,
+        acct: &dyn AccountHandle,
+        room: Option<RoomKey>,
+        now: Resolution,
+        _cx: &mut App,
+    ) {
+        if room.is_none() {
+            let _sent = acct.command(Command::Threads(ThreadCommand::HideThreaded {
+                hide: now.active,
+            }));
+        }
+    }
+}
+
+static HOOKS: Hooks = Hooks;
+
+impl FeatureModule for Threads {
+    fn id(&self) -> ModuleId {
+        ID
+    }
+
+    fn info(&self) -> &ModuleInfo {
+        &INFO
+    }
+
+    fn gate(&self) -> &Gate {
+        &GATE
+    }
+
+    fn actions(&self, reg: &mut ActionRegistry) {
+        register::<Open>(reg, 0);
+        register::<ReplyInThread>(reg, 1);
+        register::<Close>(reg, 2);
+        register::<ToggleSubscription>(reg, 3);
+        register::<NextUnread>(reg, 4);
+        register::<PrevUnread>(reg, 5);
+        register::<OpenList>(reg, 6);
+        register::<SelectRoot>(reg, 7);
+        register::<FocusParent>(reg, 8);
+        register::<MarkRead>(reg, 9);
+        register::<ToggleFilter>(reg, 10);
+        register::<LoadMore>(reg, 11);
+        register::<SelectNext>(reg, 12);
+        register::<SelectPrev>(reg, 13);
+    }
+
+    fn keybindings(&self) -> &'static [KeyBindingSpec] {
+        &BINDINGS
+    }
+
+    fn settings(&self) -> &'static [&'static SettingGroup] {
+        &SETTINGS
+    }
+
+    fn account_hooks(&self) -> Option<&dyn AccountHooks> {
+        Some(&HOOKS)
+    }
+}
+
+register_module!(Threads);

@@ -18,7 +18,9 @@ use kyubi_core::network::{Environment, UrlParts};
 use tokio::sync::{mpsc, oneshot};
 
 use super::actor::{self, AccountEvent, ActorHandle, SessionWriter, StartError};
-use super::{AccountDirs, BackupDownload, ClientSpec, LoginError, ReceiveFrom, login_password};
+use super::{
+    AccountDirs, BackupDownload, ClientSpec, LoginError, ReceiveFrom, Threading, login_password,
+};
 use crate::key_pool::KeyPool;
 use crate::storage::{
     AccountBook, AcctId, Added, BookError, NetworkPolicy, SecretStore, SessionError, StoreError,
@@ -109,6 +111,7 @@ struct Shared {
     ipv4_only: bool,
     backup_download: BackupDownload,
     receive_from: ReceiveFrom,
+    threading: Threading,
     key_pool: KeyPool,
 }
 
@@ -145,6 +148,7 @@ impl Manager {
                 ipv4_only: false,
                 backup_download: BackupDownload::Once,
                 receive_from: ReceiveFrom::default(),
+                threading: Threading::Off,
                 key_pool: KeyPool::new(),
             },
         }
@@ -164,6 +168,16 @@ impl Manager {
     #[must_use]
     pub fn with_backup_download(mut self, backup_download: BackupDownload) -> Self {
         self.shared.backup_download = backup_download;
+        self
+    }
+
+    /// Applies `features.threads` and `threads.subscriptions`, as resolved
+    /// when the manager is built, to the accounts this manager adds: their
+    /// clients are built with that threading support
+    /// ([features-and-mscs.md](../../../docs/features-and-mscs.md#threads)).
+    #[must_use]
+    pub fn with_threading(mut self, threading: Threading) -> Self {
+        self.shared.threading = threading;
         self
     }
 
@@ -225,6 +239,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         ipv4_only,
         backup_download,
         receive_from,
+        threading,
         key_pool,
     } = shared;
     let harness: &[UrlParts] = &harness;
@@ -250,6 +265,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         ipv4_only,
         backup_download,
         receive_from,
+        threading,
     };
     let (client, session) = login_password(&spec, &login.user, &login.password)
         .await

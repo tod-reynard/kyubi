@@ -65,6 +65,7 @@ use super::filter::{self, TimelineClaims};
 use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::services::ServiceStart;
 use super::spaces::{Hierarchies, HierarchyError, HierarchyUpdate, SpaceTarget};
+use super::threads::{ThreadCommand, ThreadEvent, Threads};
 use crate::key_pool::{self, Ask, KeyPool, Seat};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
@@ -367,6 +368,8 @@ pub enum Command {
         /// The browser.
         browser: u64,
     },
+    /// A thread command (features-and-mscs.md, Threads).
+    Threads(ThreadCommand),
     /// Stop syncing and end every task.
     Shutdown,
 }
@@ -457,6 +460,8 @@ pub enum AccountEvent {
         /// What changed.
         update: HierarchyUpdate,
     },
+    /// Something about threads changed (features-and-mscs.md, Threads).
+    Threads(ThreadEvent),
     /// A module's background service reported a status: a written-out
     /// word, never data.
     ServiceStatus {
@@ -664,6 +669,8 @@ pub async fn start_with(
         .await
         .map_err(StartError::RoomList)?;
     let keys = Keys::default();
+    // The store key also seals the thread memory (`threads`).
+    let thread_key = Arc::clone(&sessions.key);
     let busy = Busy::default();
     let (commands, commands_rx) = mpsc::unbounded_channel();
 
@@ -847,6 +854,12 @@ pub async fn start_with(
         tasks.extend(key_pool::spawn(&seat, seat_tasks, acct, &client, &keys));
         seat
     });
+    let threads = Threads::new(
+        client.clone(),
+        keys.clone(),
+        events.clone(),
+        Arc::clone(&thread_key),
+    );
     let handle = ActorHandle {
         acct,
         commands,
@@ -874,6 +887,7 @@ pub async fn start_with(
             seat,
             gate: GateInputs::new(recovered_rx),
             hierarchies: Hierarchies::default(),
+            threads,
         })
         .instrument(span),
     );
@@ -923,6 +937,8 @@ struct Actor {
     gate: GateInputs,
     /// The open space browsers' hierarchies.
     hierarchies: Hierarchies,
+    /// Thread timelines, thread lists and the thread memory.
+    threads: Threads,
 }
 
 /// Streams the browsed tab's rooms. The tab's SDK filter is rebuilt when
@@ -1242,10 +1258,23 @@ async fn serve(mut actor: Actor) {
                 let _answered = done.send(result);
             }
             Command::CloseHierarchy { browser } => actor.hierarchies.close(browser),
+            Command::Threads(command) => {
+                let _busy = actor.busy.raise();
+                let timelines = &actor.timelines;
+                actor
+                    .threads
+                    .command(command, |room| {
+                        timelines
+                            .get(&room)
+                            .map(|open| (Arc::clone(&open.timeline), open.generation))
+                    })
+                    .await;
+            }
             Command::Shutdown => break,
         }
     }
     actor.hierarchies.close_all();
+    actor.threads.stop();
     actor.gate.stop_all();
     actor.sync.stop().await;
     // The session task is stopped, and waited for, before the pool hears of
@@ -1541,12 +1570,13 @@ impl Actor {
         let Some(sdk_room) = self.client.get_room(&room_id) else {
             return;
         };
-        // Every option explicit (skill gotcha 10): live focus with threaded
-        // replies inline, as threads are off; no receipt tracking, so
-        // opening a room sends nothing.
+        // Every option explicit (skill gotcha 10): live focus, hiding thread
+        // replies where the threads module is active for the account (its
+        // hook says so); no receipt tracking, so opening a room sends
+        // nothing.
         let Ok(timeline) = TimelineBuilder::new(&sdk_room)
             .with_focus(TimelineFocus::Live {
-                hide_threaded_events: false,
+                hide_threaded_events: self.threads.hide_threaded(),
             })
             .track_read_marker_and_receipts(TimelineReadReceiptTracking::Disabled)
             .event_filter(filter::compose(claims.clone()))

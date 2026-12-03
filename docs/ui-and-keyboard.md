@@ -1724,6 +1724,24 @@ hosted by `kyubi-ui`.
 | `shift-p` | keep this thread panel: the next thread opened from the timeline is added beside it instead of replacing it (`panel::KeepOpen`) | yes |
 | `shift-s` | toggle the thread subscription (MSC4306; gated per account) | yes |
 
+*Built (2026-12-03):* the thread panel (view `thread`, key context
+`ThreadPanel`) and the thread list (view `thread_list`, key context
+`Navigation ThreadList`), hosted in `kyubi-ui`
+(`src/workspace/threads.rs`) for the threads module. The module's
+fragment binds `t` and `space o h` (`threads::OpenList`) in
+`Timeline && !Input`; `g r`, `g p`, `q`, `shift-s`, `r`
+(`threads::ReplyInThread`), `shift-r` (`threads::MarkRead`, a threaded
+read receipt), `n`/`shift-n` (`threads::NextUnread`/`PrevUnread`) and
+`j`/`k` (`threads::SelectNext`/`SelectPrev`) in `ThreadPanel && !Input`;
+and `enter`/`o`, `shift-s`, `f` (`threads::ToggleFilter`), `m`
+(`threads::LoadMore`), `n`/`shift-n` and `j`/`k` in
+`ThreadList && !Input`. Accessibility IDs: `kyubi.panel.thread.<p>`, its
+`.header`, `.badge`, `.composer` and `.row.<k>`;
+`kyubi.panel.thread_list.<p>`, its `.filter` and `.entry.<k>`, with
+`<k>` the thread's interned key. `threads::NextUnread` and `PrevUnread`
+refuse until the core decides which thread is next
+([TODO.md](../TODO.md), the threads module).
+
 #### Palette
 
 Context `Palette`, with `mode=commands` for the command palette and
