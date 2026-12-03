@@ -719,8 +719,6 @@ impl Workspace {
         if self.browsers.contains_key(&facts.context.raw()) {
             return PanelKind::SpaceBrowser(facts.context.raw());
         }
-            return kind;
-        }
         if facts.context == ViewKind::Settings.key() {
             return PanelKind::Settings(None);
         }
@@ -747,8 +745,8 @@ impl Workspace {
                 || "Timeline".to_owned(),
                 |a| format!("{} - {}", a.room_name(room), a.label),
             ),
-            // An account's editor names its account (D11).
             PanelKind::SpaceBrowser(context) => self.browser_title(context),
+            // An account's editor names its account (D11).
             PanelKind::Settings(account) => match account.and_then(|a| self.accounts.get(a)) {
                 Some(a) => format!("{} - {}", ViewKind::Settings.title(), a.label),
                 None => ViewKind::Settings.title().to_owned(),
