@@ -94,11 +94,17 @@ pub fn start(
 
     let (jobs_tx, mut jobs_rx) = mpsc::channel::<Job>(16);
     let expected = token.clone();
+    let owner_dir = dir.clone();
     tokio.spawn(async move {
         loop {
             let Ok(stream) = listener.accept().await else {
                 continue;
             };
+            // A client that runs as another user is dropped before it reads
+            // a byte; the token is the second, independent check.
+            if !same_user(&stream, &owner_dir) {
+                continue;
+            }
             let jobs = jobs_tx.clone();
             let expected = expected.clone();
             tokio::spawn(async move { serve(stream, &expected, jobs).await });
@@ -217,6 +223,27 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(not(unix))]
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::write(path, bytes)
+}
+
+/// Whether the client on `stream` runs as the user this app runs as. On
+/// Unix the peer's effective UID (`SO_PEERCRED`, or `getpeereid` on macOS,
+/// through interprocess's safe `peer_creds`) must equal the owner of the
+/// 0700 automation directory this process created, which is the app's own
+/// user, read without `unsafe` (Q101).
+#[cfg(unix)]
+fn same_user(stream: &interprocess::local_socket::tokio::Stream, dir: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let peer = stream.peer_creds().ok().and_then(|creds| creds.euid());
+    let own = std::fs::metadata(dir).ok().map(|meta| meta.uid());
+    peer.is_some() && peer == own
+}
+
+/// On Windows the pipe's descriptor admits only its owner, and interprocess
+/// exposes the client's process ID but not its SID, so the descriptor is
+/// the user check (Q101).
+#[cfg(not(unix))]
+fn same_user(_stream: &interprocess::local_socket::tokio::Stream, _dir: &Path) -> bool {
+    true
 }
 
 /// Lower-case hex of `bytes`.
@@ -379,7 +406,7 @@ async fn handle(
             match dispatched {
                 Err(response) => response,
                 Ok(before) => {
-                    settle(cx).await;
+                    settle(window, cx).await;
                     let (after, refusal) = cx.update(|cx| {
                         let ws = workspace.read(cx);
                         (ws.revision(), ws.refusal())
@@ -408,7 +435,7 @@ async fn handle(
             match sent {
                 Ok(Ok(())) => {
                     let before = cx.update(|cx| workspace.read(cx).revision());
-                    settle(cx).await;
+                    settle(window, cx).await;
                     let after = cx.update(|cx| workspace.read(cx).revision());
                     Response::Dispatched {
                         revision_changed: after != before,
@@ -441,7 +468,7 @@ async fn handle(
             if sent.is_err() {
                 return error(ErrorCode::Failed, "the window is gone");
             }
-            settle(cx).await;
+            settle(window, cx).await;
             let after = cx.update(|cx| workspace.read(cx).busy_and_data_revision().1);
             Response::Dispatched {
                 revision_changed: after != before,
@@ -477,6 +504,9 @@ async fn handle(
             Response::Logs { records }
         }),
         Request::Idle => cx.update(|cx| {
+            // Observed after a frame, so a settled answer means the frame
+            // after the last change has been drawn (Waiting for idle).
+            let _gone = window.update(cx, |_, window, cx| window.draw(cx).clear(cx));
             let ws = workspace.read(cx);
             let (busy, data_revision) = ws.busy_and_data_revision();
             Response::Idle {
@@ -486,6 +516,15 @@ async fn handle(
             }
         }),
         Request::Screenshot { path } => {
+            // Pixels cannot be redacted: fixture automation sessions only.
+            let fixture =
+                cx.update(|cx| fixture_session(reveal, &workspace.read(cx).account_homeservers()));
+            if !fixture {
+                return error(
+                    ErrorCode::NotFixtureSession,
+                    "screenshots are taken only in a fixture automation session",
+                );
+            }
             let path = PathBuf::from(path);
             // The app writes only inside its own root.
             if !path.starts_with(screenshots) {
@@ -525,12 +564,18 @@ async fn handle(
     }
 }
 
-/// Lets a dispatched action run and the next frame draw before answering.
-/// A fixed wait, until the idle engine exists (TODO.md, automation endpoint).
-async fn settle(cx: &mut AsyncApp) {
+/// Lets the effects of a dispatched input run, then draws a frame before
+/// answering. Waiting for idle is `kyubi-ctl`'s: it polls `idle`, whose
+/// answer also comes after a frame (testing-and-automation.md, Waiting for
+/// idle).
+async fn settle(window: AnyWindowHandle, cx: &mut AsyncApp) {
+    // One turn of the executor, so tasks the input started get to run.
     cx.background_executor()
-        .timer(Duration::from_millis(150))
+        .timer(Duration::from_millis(1))
         .await;
+    cx.update(|cx| {
+        let _gone = window.update(cx, |_, window, cx| window.draw(cx).clear(cx));
+    });
 }
 
 /// A record's fields as the outline gives them: names and JSON types, and
@@ -800,5 +845,47 @@ fn convert_node(node: &NodeSnap, unredacted: bool) -> NodeSnapshot {
             active: *active,
             collapsed: *collapsed,
         },
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use interprocess::local_socket::tokio::Stream;
+    use interprocess::local_socket::tokio::prelude::*;
+    use interprocess::local_socket::{GenericFilePath, ListenerOptions};
+
+    /// The peer-credential check passes a client of the app's own user. A
+    /// client of another user cannot be made without a second account, so
+    /// the refusal itself is not tested here.
+    #[test]
+    fn a_client_of_the_same_user_passes_the_peer_check() {
+        let dir =
+            std::env::temp_dir().join(format!("kyubi-automation-peer-{}", std::process::id()));
+        super::create_private_dir(&dir).expect("the directory should be creatable");
+        let path = dir.join("peer.sock").display().to_string();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime should build");
+        let same = runtime.block_on(async {
+            let name = path
+                .clone()
+                .to_fs_name::<GenericFilePath>()
+                .expect("a valid path");
+            let listener = ListenerOptions::new()
+                .name(name)
+                .create_tokio()
+                .expect("the listener should bind");
+            let target = path.to_fs_name::<GenericFilePath>().expect("a valid path");
+            let client = tokio::spawn(async move { Stream::connect(target).await });
+            let accepted = listener
+                .accept()
+                .await
+                .expect("the connection should arrive");
+            let _client = client.await;
+            super::same_user(&accepted, &dir)
+        });
+        let _gone = std::fs::remove_dir_all(&dir);
+        assert!(same, "a client of the same user must pass");
     }
 }

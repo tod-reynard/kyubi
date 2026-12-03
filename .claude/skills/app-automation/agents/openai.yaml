@@ -1,0 +1,4 @@
+interface:
+  display_name: "App automation"
+  short_description: "Drive a running desktop app from the shell through its automation command"
+  default_prompt: "Use $app-automation to launch the app on an isolated instance, drive it through named actions and check the result from its snapshot."

@@ -1,0 +1,176 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! `peer <role> <verb> <room> ...`: a scripted matrix-sdk user on the
+//! harness named in the fixture file, and nowhere else
+//! ([testing-and-automation.md](../../../docs/testing-and-automation.md#test-account-control)).
+//!
+//! Each peer keeps its state between calls in `<data root>/peers/<role>/`:
+//! its session and its SQLite store, so it keeps one device and its keys,
+//! as a fixture account does through the fixture credential store. Each
+//! call holds a lock on that directory for its whole run, so a background
+//! call and a foreground one for the same peer never open one crypto store
+//! from two processes; a call that cannot take the lock within its timeout
+//! fails with `Busy`.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use crate::Failure;
+
+/// One `peer` call's arguments.
+pub(crate) struct Call<'a> {
+    pub(crate) role: &'a str,
+    pub(crate) verb: &'a str,
+    pub(crate) room: &'a str,
+    pub(crate) text: Option<&'a str>,
+    pub(crate) key: &'a str,
+}
+
+/// The peer's directory, owner-only, and the lock held on it.
+fn lock(dir: &Path, timeout: Duration) -> Result<std::fs::File, Failure> {
+    let failed =
+        |e: std::io::Error| Failure::new(1, "Failed", format!("the peer's directory: {e}"));
+    std::fs::create_dir_all(dir).map_err(failed)?;
+    kyubi_platform::set_owner_only(dir).map_err(failed)?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("lock"))
+        .map_err(failed)?;
+    let started = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) if started.elapsed() < timeout => {
+                crate::pause(100);
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(Failure::new(
+                    1,
+                    "Busy",
+                    "another kyubi-ctl call holds this peer; wait for it",
+                ));
+            }
+            Err(std::fs::TryLockError::Error(e)) => return Err(failed(e)),
+        }
+    }
+}
+
+pub(crate) fn run(
+    root: &Path,
+    fixture_file: Option<&Path>,
+    fixture: &str,
+    call: &Call<'_>,
+    timeout: Duration,
+) -> Result<Value, Failure> {
+    let needs_text = || {
+        call.text
+            .ok_or_else(|| Failure::new(2, "Usage", "this verb takes a text"))
+    };
+    if !matches!(call.verb, "send" | "wait" | "react" | "invite" | "join") {
+        return Err(Failure::new(
+            2,
+            "Usage",
+            "peer takes `send`, `wait`, `react`, `invite` or `join`",
+        ));
+    }
+    let seeded = crate::load_fixture(fixture_file, fixture)?;
+    let user = seeded
+        .user(call.role)
+        .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no user with that role"))?;
+    let target = seeded
+        .room(call.room)
+        .ok_or_else(|| Failure::new(2, "Usage", "the fixture has no room with that name"))?;
+    // Roles are letters, digits and '-', as the seeder writes them; anything
+    // else never names a directory.
+    if !call
+        .role
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(Failure::new(
+            2,
+            "Usage",
+            "a role is letters, digits, '-' and '_'",
+        ));
+    }
+    let dir = root.join("peers").join(call.role);
+    let held = lock(&dir, timeout)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| Failure::new(1, "Failed", format!("no async runtime: {e}")))?;
+    let failed = |e: kyubi_e2e_peer::PeerError| Failure::new(1, "Failed", e.to_string());
+    let timed_out = |e: kyubi_e2e_peer::PeerError| match e {
+        kyubi_e2e_peer::PeerError::Timeout(_) => {
+            Failure::new(1, "Timeout", "the text did not arrive in time")
+        }
+        other => failed(other),
+    };
+    let room = format!("room:{}", call.room);
+    let out = runtime.block_on(async {
+        let peer =
+            kyubi_e2e_peer::Peer::open(&seeded.homeserver, &user.localpart, &user.password, &dir)
+                .await
+                .map_err(failed)?;
+        peer.sync_once().await.map_err(failed)?;
+        match call.verb {
+            "send" => {
+                peer.send_text(&target.room_id, needs_text()?)
+                    .await
+                    .map_err(failed)?;
+                Ok(json!({ "peer": call.role, "room": room, "sent": true }))
+            }
+            "wait" => {
+                let (_, sender) = peer
+                    .wait_for_text(&target.room_id, needs_text()?, timeout)
+                    .await
+                    .map_err(timed_out)?;
+                let from = seeded
+                    .users
+                    .iter()
+                    .find(|(_, u)| u.user_id == sender)
+                    .map_or_else(|| "user:unknown".to_owned(), |(r, _)| format!("user:{r}"));
+                Ok(json!({ "peer": call.role, "room": room, "found": true, "from": from }))
+            }
+            "react" => {
+                let (event, _) = peer
+                    .wait_for_text(&target.room_id, needs_text()?, timeout)
+                    .await
+                    .map_err(timed_out)?;
+                peer.react(&target.room_id, &event, call.key)
+                    .await
+                    .map_err(failed)?;
+                Ok(json!({ "peer": call.role, "room": room, "reacted": true }))
+            }
+            "invite" => {
+                let other = seeded.user(needs_text()?).ok_or_else(|| {
+                    Failure::new(2, "Usage", "the fixture has no user with that role")
+                })?;
+                peer.invite(&target.room_id, &other.user_id)
+                    .await
+                    .map_err(failed)?;
+                Ok(json!({ "peer": call.role, "room": room, "invited": true }))
+            }
+            _ => {
+                peer.join(&target.room_id).await.map_err(failed)?;
+                // The device this peer used goes, so the user keeps only
+                // the devices it had (an app's, for a kyubi role), and so
+                // does its saved state, which named that device.
+                peer.logout().await.map_err(failed)?;
+                Ok(json!({ "peer": call.role, "room": room, "joined": true, "logged_out": true }))
+            }
+        }
+    });
+    drop(held);
+    if call.verb == "join" && out.is_ok() {
+        // The lock file goes with the rest; another call for this peer
+        // starts over with a fresh login.
+        let _gone = std::fs::remove_dir_all(&dir);
+    }
+    out
+}

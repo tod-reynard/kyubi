@@ -2188,6 +2188,11 @@ the root which profile's binary it started. Every subcommand compares
 the `build_id` that `hello` reports with that sidecar and adds
 `"stale_build": true` to its output when they differ, so an agent that
 rebuilt and forgot to relaunch sees it on every call.
+*Changed 2026-12-03:* `hello`'s `build_id` is the sentinel and the crate
+version, the same for every build, so the comparison is between the
+sidecar now and the sidecar `launch` read: the sidecar holds the copied
+binary's SHA-256, and `launch` notes it with the profile in
+`<root>/launched.json`.
 
 **Where `kyubi-ctl` writes.** Shadow binaries, screenshots and session
 recordings go under `<target>/kyubi-ctl/` (`run/`, `screenshots/`,
@@ -2259,6 +2264,18 @@ relaunch starts a new file. `kyubi-ctl replay` runs the same file from a
 shell, which is how a recorded agent session becomes the starting point
 for a permanent test
 ([The agent loop](#the-agent-loop)).
+*Built, 2026-12-03:* each line is `{args, exit, output}`, the arguments
+without the options that choose the instance, so `replay` runs them
+against the instance its own options choose. It compares the exit code
+and the output with times, counters, process IDs, build IDs and paths
+removed, prints `{matched, steps}`, and on a difference exits 1 with
+`ReplayMismatch` and each step's two outputs. Replayed calls are not
+recorded again. A root given with `--data-root` names its recording
+after the root's directory. The rest of what M6 built of this table
+(`find`, `snapshot --format aria` and `--panel`, `fixture load` and
+`reset`, peer state and `react`, the settle of `do`, `keys` and `type`)
+and what is left are listed in [TODO.md](../TODO.md) under the
+automation endpoint.
 
 Dev-only fault hooks (drop the network, stall the helper, simulate a
 token expiry) may be added as ordinary actions in a `dev::` namespace
@@ -2361,13 +2378,20 @@ its own idle signal:
 
 `kyubi-ctl wait idle` returns when the busy counter is zero, the
 revision has not changed for 50 ms (configurable), and a frame has
-rendered. Every mutating subcommand (`do`, `keys`, `type`) waits for the
-next frame and then for idle by default (`--no-settle` turns that off),
-and reports whether the revision changed; it never waits for a revision
-bump, because an action that changes nothing would never produce one.
-The endpoint forces reduced motion so animations do not keep the frame
-busy. Time-based UI (typing timeouts, relative timestamps) reads the
-injectable clock, which a dev build can freeze.
+rendered. *Built, 2026-12-03:* the app draws a frame before it answers
+each `idle` poll, which stands for the `on_next_frame` callback: a
+minimized window may get no frame of its own, and drawing explicitly is
+what `do` and `screenshot` already rely on. `kyubi-ctl` decides from the
+polls with a synchronous rule (busy 0, and both revisions equal at two
+polls at least the quiet period apart), a candidate for `kyubi-core`
+([TODO.md](../TODO.md)). Every mutating subcommand (`do`, `keys`,
+`type`) waits for the next frame and then for idle by default
+(`--no-settle` turns that off), and reports whether the revision
+changed; it never waits for a revision bump, because an action that
+changes nothing would never produce one. The endpoint forces reduced
+motion so animations do not keep the frame busy. Time-based UI (typing
+timeouts, relative timestamps) reads the injectable clock, which a dev
+build can freeze.
 
 <a id="native-dialogs"></a>**Native dialogs.** An OS file picker or
 native prompt lies outside the snapshot and outside `keys`, so an action
@@ -2429,8 +2453,10 @@ session:
   act as a scripted peer, by automation alias; built so far, with the
   fixture role and room name as arguments: `send` and `wait`, and since
   M5 (2026-12-02) `invite <room> <other role>`, which shares no history,
-  and `join <room>`, after which the peer's device logs out; each call
-  logs in a new device rather than keeping a peer store;
+  and `join <room>`, after which the peer's device logs out; since
+  2026-12-03 `react <room> <text> --key <key>`, and each peer keeps its
+  device in a peer store between calls (below), where before each call
+  logged in a new device;
 - `kyubi-ctl fixture reset` stops this instance's kyubi, deletes its
   isolated data root (never another instance's) and starts it again. The
   peer stores live in that root too, so after a reset the peers log in
