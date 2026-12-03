@@ -80,6 +80,12 @@ pub const ACCOUNT_THREADS_PAGED: &str = "account.threads_paged";
 /// The thread memory learnt something; `written` says whether the store
 /// took it.
 pub const ACCOUNT_THREAD_MEMORY: &str = "account.thread_memory";
+/// A poll command finished; `command` names it (`create`, `respond`,
+/// `end`), `ok` says whether the event was queued and `reason` why not.
+pub const ACCOUNT_POLL_SENT: &str = "account.poll_sent";
+/// A poll's related events were back-filled from `/relations`; `ok` says
+/// whether every page loaded and `pages` counts them.
+pub const ACCOUNT_POLL_BACKFILLED: &str = "account.poll_backfilled";
 
 /// `key_pool.enabled` changed for a profile.
 pub const KEY_POOL_ENABLED: &str = "key_pool.enabled";
@@ -228,6 +234,20 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_THREAD_MEMORY,
         level: "info",
         fields: &[("written", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_POLL_SENT,
+        level: "info",
+        fields: &[
+            ("command", "string"),
+            ("ok", "boolean"),
+            ("reason", "string"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_POLL_BACKFILLED,
+        level: "info",
+        fields: &[("ok", "boolean"), ("pages", "number")],
     },
     EventDecl {
         name: KEY_POOL_ENABLED,

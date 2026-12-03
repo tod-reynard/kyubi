@@ -5108,6 +5108,7 @@ dependencies = [
  "kyubi-automation",
  "kyubi-core",
  "kyubi-feature-api",
+ "kyubi-feature-polls",
  "kyubi-feature-spaces",
  "kyubi-feature-threads",
  "kyubi-matrix",
@@ -5184,6 +5185,8 @@ dependencies = [
  "getrandom 0.4.3",
  "kyubi-core",
  "kyubi-e2e-peer",
+ "kyubi-feature-api",
+ "kyubi-feature-polls",
  "kyubi-matrix",
  "kyubi-net",
  "matrix-sdk",
@@ -5221,6 +5224,22 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "kyubi-feature-polls"
+version = "0.0.0"
+dependencies = [
+ "gpui-pre",
+ "kyubi-core",
+ "kyubi-feature-api",
+ "kyubi-matrix",
+ "kyubi-settings",
+ "proptest",
+ "ruma",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

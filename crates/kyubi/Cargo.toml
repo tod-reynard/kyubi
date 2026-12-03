@@ -13,8 +13,10 @@ workspace = true
 [features]
 # The feature modules in the first release's default set (features-and-mscs.md,
 # Build tier).
-default = ["feature-spaces", "feature-threads"]
+default = ["feature-spaces", "feature-threads", "feature-polls"]
 # The spaces module: spaces and the space hierarchy (MSC1772, MSC2946).
+# The polls module: polls (MSC3381).
+feature-polls = ["dep:kyubi-feature-polls"]
 feature-spaces = ["dep:kyubi-feature-spaces"]
 # The threads module: threads, threaded receipts, thread notifications and
 # thread subscriptions (MSC3440, MSC3771, MSC3773, MSC4306, MSC4308).
@@ -33,6 +35,7 @@ gpui_tokio.workspace = true
 kyubi-automation = { workspace = true, optional = true }
 kyubi-core.workspace = true
 kyubi-feature-api.workspace = true
+kyubi-feature-polls = { workspace = true, optional = true }
 kyubi-feature-spaces = { workspace = true, optional = true }
 kyubi-feature-threads = { workspace = true, optional = true }
 kyubi-matrix.workspace = true

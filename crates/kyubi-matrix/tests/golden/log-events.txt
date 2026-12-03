@@ -22,6 +22,8 @@ account.thread_subscription info subscribed:boolean
 account.thread_failed warn command:string,reason:string
 account.threads_paged info ok:boolean,end:boolean
 account.thread_memory info written:boolean
+account.poll_sent info command:string,ok:boolean,reason:string
+account.poll_backfilled info ok:boolean,pages:number
 key_pool.enabled info enabled:boolean
 key_pool.row_seen info eligible:boolean
 key_pool.answered info answer:string

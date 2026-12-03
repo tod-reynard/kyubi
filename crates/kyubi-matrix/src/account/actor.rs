@@ -62,6 +62,7 @@ use super::crypto::{
 };
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::filter::{self, TimelineClaims};
+use super::polls::{PollCommand, PollWatch, Polls};
 use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::services::ServiceStart;
 use super::spaces::{Hierarchies, HierarchyError, HierarchyUpdate, SpaceTarget};
@@ -368,6 +369,8 @@ pub enum Command {
         /// The browser.
         browser: u64,
     },
+    /// A poll command (features-and-mscs.md, Limits of the module path).
+    Polls(PollCommand),
     /// A thread command (features-and-mscs.md, Threads).
     Threads(ThreadCommand),
     /// Stop syncing and end every task.
@@ -854,6 +857,7 @@ pub async fn start_with(
         tasks.extend(key_pool::spawn(&seat, seat_tasks, acct, &client, &keys));
         seat
     });
+    let polls = Polls::new(client.clone(), keys.clone());
     let threads = Threads::new(
         client.clone(),
         keys.clone(),
@@ -888,6 +892,7 @@ pub async fn start_with(
             gate: GateInputs::new(recovered_rx),
             hierarchies: Hierarchies::default(),
             threads,
+            polls,
         })
         .instrument(span),
     );
@@ -939,6 +944,8 @@ struct Actor {
     hierarchies: Hierarchies,
     /// Thread timelines, thread lists and the thread memory.
     threads: Threads,
+    /// The relations of the polls shown, and poll sends.
+    polls: Polls,
 }
 
 /// Streams the browsed tab's rooms. The tab's SDK filter is rebuilt when
@@ -1258,6 +1265,14 @@ async fn serve(mut actor: Actor) {
                 let _answered = done.send(result);
             }
             Command::CloseHierarchy { browser } => actor.hierarchies.close(browser),
+            Command::Polls(command) => {
+                let _busy = actor.busy.raise();
+                let timeline = actor
+                    .timelines
+                    .get(&command.room())
+                    .map(|open| (Arc::clone(&open.timeline), open.generation));
+                actor.polls.command(command, timeline).await;
+            }
             Command::Threads(command) => {
                 let _busy = actor.busy.raise();
                 let timelines = &actor.timelines;
@@ -1275,6 +1290,7 @@ async fn serve(mut actor: Actor) {
     }
     actor.hierarchies.close_all();
     actor.threads.stop();
+    actor.polls.stop();
     actor.gate.stop_all();
     actor.sync.stop().await;
     // The session task is stopped, and waited for, before the pool hears of
@@ -1596,6 +1612,7 @@ impl Actor {
             keys: self.keys.clone(),
             events: self.events.clone(),
             seat: self.seat.clone(),
+            polls: self.polls.watch(),
         };
         let task = tokio::spawn(forward.run(items, stream, resends).in_current_span());
         let forward = task.abort_handle();
@@ -1693,6 +1710,8 @@ struct Forward {
     keys: Keys,
     events: mpsc::UnboundedSender<AccountEvent>,
     seat: Option<Seat>,
+    /// The poll relations a poll row carries.
+    polls: PollWatch,
 }
 
 impl Forward {
@@ -1703,7 +1722,9 @@ impl Forward {
             .seat
             .as_ref()
             .and_then(|seat| seat.mark(item.as_event()?.event_id()?));
-        rows::row(&self.keys, self.room, self.generation, item, mark)
+        let mut row = rows::row(&self.keys, self.room, self.generation, item, mark);
+        self.polls.attach(&self.room_id, item, &mut row);
+        row
     }
 
     /// Tells the pool's asker how an event stands in the account's own
@@ -1739,6 +1760,24 @@ impl Forward {
         }
     }
 
+    /// Converts every item again and returns a `Set` for each row that
+    /// changed: after the key pool or a poll's relations changed.
+    fn reconvert(
+        &self,
+        mirror: &eyeball_im::Vector<Arc<TimelineItem>>,
+        shown: &mut eyeball_im::Vector<TimelineRow>,
+    ) -> Vec<VectorDiff<TimelineRow>> {
+        let mut out = Vec::new();
+        for (index, item) in mirror.iter().enumerate() {
+            let row = self.convert(item);
+            if shown.get(index) != Some(&row) {
+                shown.set(index, row.clone());
+                out.push(VectorDiff::Set { index, value: row });
+            }
+        }
+        out
+    }
+
     fn send(&self, diffs: Vec<VectorDiff<TimelineRow>>) -> bool {
         diffs.is_empty()
             || self
@@ -1768,6 +1807,7 @@ impl Forward {
             return;
         }
         let mut changes = self.seat.as_ref().map(Seat::changes);
+        let mut poll_changes = self.polls.changes();
         let mut stream = std::pin::pin!(stream);
         loop {
             tokio::select! {
@@ -1797,15 +1837,19 @@ impl Forward {
                             continue;
                         }
                     }
-                    let mut out = Vec::new();
-                    for (index, item) in mirror.iter().enumerate() {
-                        let row = self.convert(item);
-                        if shown.get(index) != Some(&row) {
-                            shown.set(index, row.clone());
-                            out.push(VectorDiff::Set { index, value: row });
-                        }
+                    if !self.send(self.reconvert(&mirror, &mut shown)) {
+                        break;
                     }
-                    if !self.send(out) {
+                }
+                change = poll_changes.recv() => {
+                    match change {
+                        Ok(room) if room != self.room_id => continue,
+                        // A lagged signal lost changes: every row is checked.
+                        Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                        // The sender lives as long as this task.
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                    if !self.send(self.reconvert(&mirror, &mut shown)) {
                         break;
                     }
                 }

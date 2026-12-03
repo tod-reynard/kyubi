@@ -46,6 +46,9 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
 
 [dev-dependencies]
 eyeball-im.workspace = true
+# The polls module's conversion and actions, for the T1a polls tests.
+kyubi-feature-api.workspace = true
+kyubi-feature-polls.workspace = true
 sha2.workspace = true
 # The tor tier captures kyubi-net's log, with the helper's stderr, to check
 # it names no destination or credential.
