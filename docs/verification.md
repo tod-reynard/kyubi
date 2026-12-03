@@ -2288,14 +2288,13 @@ access token the server rejected as signed in.
 
 **Status (2026-12-03).** KS-37 to KS-40, the coordinator's bookkeeping,
 are written and verified in the same module (ledger entry "Key-pool
-policy (the coordinator's bookkeeping)"). No shell crate calls their
-functions yet: until the wiring lands, `kyubi-matrix/src/key_pool.rs`
-still walks the candidates of one ask, picks the rows of a profile whose
-pool turned on, keeps the rejected-token flag and forgets a stopped
-requester's rows itself, and `Forward::report` in the account actor
-still drops an undecryptable event of another algorithm than Megolm
-before `pool_eligible` is asked (TODO.md, "The key-pool coordinator's
-row bookkeeping into the core").
+policy (the coordinator's bookkeeping)"). Since the wiring of 2026-12-03
+`kyubi-matrix/src/key_pool.rs` calls them in place of its own versions
+(TODO.md, Done). Before that it walked the candidates of one ask, picked
+the rows of a profile whose pool turned on, kept the rejected-token flag
+and forgot a stopped requester's rows itself, and `Forward::report` in
+the account actor dropped an undecryptable event of another algorithm
+than Megolm before `pool_eligible` was asked.
 
 **Exec data structure.** *As built*: abridged from the verified module,
 `crates/kyubi-core/src/key_pool.rs` (2026-12-02), which is the
@@ -2527,31 +2526,31 @@ on `false`. `kyubi-ui` converts what a row shows to a `RowKind` and asks
 `selectable` before the selection rests on it.
 
 For KS-37 to KS-40 the coordinator keeps two values of the core's and
-feeds each what happened (to be wired; see the status above). For each
-registered account it keeps an `ActorRecord`, from
-`ActorRecord::no_actor()`. It feeds `step` a `SeatTaken` when the
-account's actor takes its seat, a `TokenRejected` for every
-`SessionChange::UnknownToken`, seat or no seat, and a `Stopped` when the
-actor stops. It keeps the record of the answer and does what the answer
-says, in the order of its fields: it forgets the account's own rows,
-keeping exactly the rows `rows_kept_at_stop` names among all the rows it
-took; it asks `keeps_result` for every row that has a result; and it
-asks the account for the waiting rows `retry_all` names. The record's
-`state()` is the `ActorState` it builds the account's `PoolMember` from.
-For every read of `key_pool.enabled` it asks `pool_switch` with the
-profile's last read (`Unresolved` when there was none) and the new one:
-on `TurnedOff` it asks `keeps_result` for every row that has a result,
-on `TurnedOn` it does the same and then asks every row
-`turned_on_targets` names again of all its candidates, and on
-`Unchanged` it does nothing. For each ask of a row it calls
-`RowAsk::begin` with facts built then and the account the ask is
-narrowed to, if any. Before each account it calls `next` with what the
-row holds at that moment. On `Ask` it builds the facts again, takes the
-permit for the named account, sends the request, records what comes back
-through `show_pooled`, and calls `next` on the rest. On `Ended` it
-stops. The actor's forwarding task reports every undecryptable row,
-whatever its algorithm, and the asker converts a row that names no
-Megolm session to `UtdReason::Other` before it asks `pool_eligible`.
+feeds each what happened (wired 2026-12-03). For each registered account
+it keeps an `ActorRecord`, from `ActorRecord::no_actor()`. It feeds
+`step` a `SeatTaken` when the account's actor takes its seat, a
+`TokenRejected` for every `SessionChange::UnknownToken`, seat or no
+seat, and a `Stopped` when the actor stops. It keeps the record of the
+answer and does what the answer says, in the order of its fields: it
+forgets the account's own rows, keeping exactly the rows
+`rows_kept_at_stop` names among all the rows it took; it asks
+`keeps_result` for every row that has a result; and it asks the account
+for the waiting rows `retry_all` names. The record's `state()` is the
+`ActorState` it builds the account's `PoolMember` from. For every read
+of `key_pool.enabled` it asks `pool_switch` with the profile's last read
+(`Unresolved` when there was none) and the new one: on `TurnedOff` it
+asks `keeps_result` for every row that has a result, on `TurnedOn` it
+does the same and then asks every row `turned_on_targets` names again of
+all its candidates, and on `Unchanged` it does nothing. For each ask of
+a row it calls `RowAsk::begin` with facts built then and the account the
+ask is narrowed to, if any. Before each account it calls `next` with
+what the row holds at that moment. On `Ask` it builds the facts again,
+takes the permit for the named account, sends the request, records what
+comes back through `show_pooled`, and calls `next` on the rest. On
+`Ended` it stops. The actor's forwarding task reports every
+undecryptable row, whatever its algorithm, and the asker converts a row
+that names no Megolm session to `UtdReason::Other` before it asks
+`pool_eligible`.
 
 **Spec model.** `is_candidate(f, c)` holds when `f.enabled` holds, `c`
 is not `f.requester`, and the list has an entry of the requester and an
@@ -2752,11 +2751,11 @@ so.
   account of a running actor is one exactly when KS-17's other
   conditions hold.
 
-The coordinator's bookkeeping (added 2026-12-03; until the wiring lands
-`kyubi-matrix/src/key_pool.rs` does it in shell code). None of it
-chooses between the core's earlier answers; each is a step or a choice
-of rows that the shell made beside them. Where a statement is sharper
-than the one the work started from, or adds to it, it says so.
+The coordinator's bookkeeping (added and wired 2026-12-03; before that
+`kyubi-matrix/src/key_pool.rs` did it in shell code). None of it chooses
+between the core's earlier answers; each is a step or a choice of rows
+that the shell made beside them. Where a statement is sharper than the
+one the work started from, or adds to it, it says so.
 
 - KS-37. Asking one row. `RowAsk::begin(f, only)` fixes the accounts one
   ask goes through: the candidate list of `f` (KS-17, KS-19) when `only`
@@ -2987,22 +2986,23 @@ actor, and builds every entry with `PoolMember::new`. That `kyubi-ui`
 converts what a row shows to the `RowKind` of the same name and never
 lets the selection rest on a row `selectable` refuses.
 
-For KS-37 to KS-40: that the coordinator calls these functions at all;
-it does not yet. Once wired: that it begins every ask with
-`RowAsk::begin`, from facts built then, and asks only the account `next`
-names; that it passes `next` what the row holds at that moment, after
-recording what the last account gave; and that it stops at `Ended`. That
-it feeds `ActorRecord::step` every seat taken, every rejected token and
-every stop, the stop of an actor that never took its seat included,
-keeps the record of the answer, builds each `PoolMember` from the
-record's `state()`, and carries out the answer's three orders in their
-order. That the list it gives `rows_kept_at_stop` holds every row it
-took, in its own order, and that it keeps exactly the rows named. That
-it asks `pool_switch` for every read, with the profile's last read as
-`before`, and on `TurnedOn` asks again, of every candidate, exactly the
-rows `turned_on_targets` names, from the rows that wait by
-`row_pending`. That the forwarding task reports every undecryptable row
-and that the asker converts one without a Megolm session to `Other`.
+For KS-37 to KS-40 (wired 2026-12-03; the T1a and T1b key-pool tests and
+`kyubi-matrix`'s unit tests of the pool exercise the paths, which is
+tested, not verified): that it begins every ask with `RowAsk::begin`,
+from facts built then, and asks only the account `next` names; that it
+passes `next` what the row holds at that moment, after recording what
+the last account gave; and that it stops at `Ended`. That it feeds
+`ActorRecord::step` every seat taken, every rejected token and every
+stop, the stop of an actor that never took its seat included, keeps the
+record of the answer, builds each `PoolMember` from the record's
+`state()`, and carries out the answer's three orders in their order.
+That the list it gives `rows_kept_at_stop` holds every row it took, in
+its own order, and that it keeps exactly the rows named. That it asks
+`pool_switch` for every read, with the profile's last read as `before`,
+and on `TurnedOn` asks again, of every candidate, exactly the rows
+`turned_on_targets` names, from the rows that wait by `row_pending`.
+That the forwarding task reports every undecryptable row and that the
+asker converts one without a Megolm session to `Other`.
 
 **Effort.** 150 to 300 exec lines; 400 to 1,000 proof lines; 1 to 2
 weeks.

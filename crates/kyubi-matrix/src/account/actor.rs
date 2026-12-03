@@ -632,7 +632,9 @@ pub async fn start_with(
     let session_client = client.clone();
     let session_events = events.clone();
     let session_pool = options.pool.clone();
-    tasks.push(tokio::spawn(
+    // Kept apart from `tasks`: it is stopped before the pool is told the
+    // actor stopped, so no rejection it reports outlives the stop.
+    let session_task = tokio::spawn(
         async move {
             while let Ok(change) = changes.recv().await {
                 match change {
@@ -650,8 +652,9 @@ pub async fn start_with(
                             state = state.name()
                         );
                         let _sent = session_events.send(AccountEvent::State(state));
-                        // The account is no longer signed in, so it stops
-                        // being a candidate (KS-36).
+                        // The pool notes it, seat or no seat; the account is
+                        // no longer signed in, so it stops being a candidate
+                        // (KS-36, KS-39).
                         if let Some(pool) = &session_pool {
                             pool.token_rejected(acct);
                         }
@@ -660,7 +663,7 @@ pub async fn start_with(
             }
         }
         .instrument(span.clone()),
-    ));
+    );
     // Encryption: the recovery, backup and own-device states, and incoming
     // verification requests, which the SDK hands to event handlers: to-device
     // requests between devices, and in-room requests from other users.
@@ -727,6 +730,7 @@ pub async fn start_with(
             events,
             timelines: HashMap::new(),
             tasks,
+            session_task,
             tabs,
             commands: commands_rx,
             incoming,
@@ -768,6 +772,9 @@ struct Actor {
     events: mpsc::UnboundedSender<AccountEvent>,
     timelines: HashMap<RoomKey, OpenTimeline>,
     tasks: Vec<JoinHandle<()>>,
+    /// The task that follows the client's session changes: it writes
+    /// refreshed tokens and reports rejected ones.
+    session_task: JoinHandle<()>,
     /// The account's seat in the key pool, if it is in one.
     seat: Option<Seat>,
     tabs: mpsc::UnboundedSender<Tab>,
@@ -1039,15 +1046,26 @@ async fn serve(mut actor: Actor) {
             Command::Shutdown => break,
         }
     }
-    if let Some(seat) = &actor.seat {
-        seat.leave();
-    }
     actor.sync.stop().await;
+    // The session task is stopped, and waited for, before the pool hears of
+    // the stop: a token rejection it reported after the stop would be noted
+    // on the account's next actor (KS-39). It runs until sync has stopped,
+    // so a token refreshed while sync stops is still written.
+    actor.session_task.abort();
+    let _ended = (&mut actor.session_task).await;
     for handler in actor.handlers.drain(..) {
         actor.client.remove_event_handler(handler);
     }
     for task in &actor.tasks {
         task.abort();
+    }
+    // The seat's asker is among them: once they have ended, none of the
+    // account's own rows can reach the pool after its stop (KS-40).
+    for task in actor.tasks.drain(..) {
+        let _ended = task.await;
+    }
+    if let Some(seat) = &actor.seat {
+        seat.leave();
     }
     let _sent = actor
         .events
@@ -1428,8 +1446,9 @@ impl Forward {
     }
 
     /// Tells the pool's asker how an event stands in the account's own
-    /// client: an undecryptable Megolm event, or one that is not
-    /// undecryptable (any longer).
+    /// client: undecryptable, with its Megolm session if it names one, or
+    /// not undecryptable (any longer). The asker asks the core which
+    /// undecryptable events the pool takes.
     fn report(&self, item: &Arc<TimelineItem>) {
         let Some(seat) = &self.seat else { return };
         let Some(event) = item.as_event() else { return };
@@ -1437,16 +1456,20 @@ impl Forward {
             return;
         };
         match event.content().as_unable_to_decrypt() {
-            Some(EncryptedMessage::MegolmV1AesSha2 { session_id, .. }) => {
+            Some(encrypted) => {
+                let session = match encrypted {
+                    EncryptedMessage::MegolmV1AesSha2 { session_id, .. } => {
+                        Some(session_id.clone())
+                    }
+                    _ => None,
+                };
                 let _sent = seat.asks().send(Ask::Seen {
                     room: self.room_id.clone(),
                     event: event_id.to_owned(),
-                    session: session_id.clone(),
+                    session,
                     sender: event.sender().to_owned(),
                 });
             }
-            // Another algorithm: the pool never takes it.
-            Some(_) => {}
             None => {
                 let _sent = seat.asks().send(Ask::Decrypted {
                     event: event_id.to_owned(),

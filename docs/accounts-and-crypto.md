@@ -1313,8 +1313,9 @@ decision named here is a function of the verified **key-pool policy** in
 the shell gathers facts, calls it and carries out its answer
 ([D15][dr]).
 
-**As built (2026-12-02).** `kyubi-matrix/src/key_pool.rs` carries the
-mechanism below, `kyubi-ui` shows its rows, and T1a and T1b test it
+**As built (2026-12-02; the bookkeeping through the core 2026-12-03).**
+`kyubi-matrix/src/key_pool.rs` carries the mechanism below, `kyubi-ui`
+shows its rows, and T1a and T1b test it
 ([testing-and-automation.md](testing-and-automation.md#e2ee-scenarios)).
 Where the build differs from or adds to the text below:
 
@@ -1333,22 +1334,35 @@ Where the build differs from or adds to the text below:
 - **The members.** The pool lists every account the registry holds when
   the window starts and every account added since, each with its profile
   and `order`. Each entry is the core's `PoolMember::new` of what the
-  pool knows of the account's actor (KS-36): `Running` while it runs,
-  `TokenRejected` once the server has rejected its access token (soft or
-  hard), and `Stopped` when no actor runs. Only a `Running` account is
-  signed in, so an account whose token was rejected stops being a
-  candidate at once: the actor's session task tells the pool, which
-  drops the results that account decrypted and asks for those rows
-  again. It is still a requester, since its panels stay readable. The
-  mark is cleared when the actor stops. `key_pool.enabled` is the core's
-  `pool_enabled` of what the window last read for the profile (KS-34): a
-  failed read, and a profile the window has not told the pool about yet,
-  are off. `encryption.receive_from` is fixed when the client is built
+  pool knows of the account's actor (KS-36), which is the `state()` of
+  the core's `ActorRecord` for the account (KS-39): `Running` while it
+  runs, `TokenRejected` once the server has rejected its access token
+  (soft or hard), and `Stopped` when no actor runs. The pool feeds the
+  record's `step` a `SeatTaken` when the actor takes its seat, a
+  `TokenRejected` for every rejected token, seat or no seat, and a
+  `Stopped` when the actor stops, and does what the step orders. Only a
+  `Running` account is signed in, so an account whose token was rejected
+  stops being a candidate at once: the actor's session task tells the
+  pool, which drops the results that account decrypted and asks for
+  those rows again. It is still a requester, since its panels stay
+  readable. Only a stop clears the mark. The actor stops sync, then its
+  session task, then its other tasks, the seat's asker among them, and
+  waits for each before it tells the pool it stopped, so a rejection
+  reported while it stops is not carried to its next actor and no row of
+  its own reaches the pool afterwards. The pool then keeps the rows
+  `rows_kept_at_stop` names, which are every other requester's (KS-40).
+  `key_pool.enabled` is the core's `pool_enabled` of what the window
+  last read for the profile (KS-34): a failed read, and a profile the
+  window has not told the pool about yet, are off.
+  `encryption.receive_from` is fixed when the client is built
   (`ClientSpec::receive_from`) and the pool keeps the value each client
   was built with; it is not a registered setting yet, so every account
   the app starts is built with `cross-signed-or-legacy`.
-- **Asking once and asking again.** The asker takes a row up at its
-  first sight in the run only (`SeenRows::sight`, KS-30). A row waits
+- **Asking once and asking again.** The forwarding task reports every
+  undecryptable row. The asker takes a row up at its first sight in the
+  run only (`SeenRows::sight`, KS-30); a row of another algorithm than
+  Megolm, and one the event cache does not hold as undecryptable, is
+  `UtdReason::Other`, which `pool_eligible` refuses (KS-29). A row waits
   exactly while the account's own client holds it as undecryptable and
   the pool shows no result for it (`row_pending`, KS-33), so a row whose
   result R's trust setting hides still waits. The forwarding task tells
@@ -1357,13 +1371,21 @@ Where the build differs from or adds to the text below:
   and an action on it asks nothing (`row_provenance`). Beside the
   room-key stream (`retry_targets`), a candidate that starts, and a
   candidate whose room-key stream lagged, is asked for the rows
-  `retry_all` names for it (KS-31). When `key_pool.enabled` turns on for
-  a profile, every waiting row of its accounts is asked again of all its
-  candidates, so they are asked in KS-19's order. A result, shown or
-  hidden, is kept exactly while its decrypter is a candidate for the
-  requester (`keeps_result`, KS-32), asked whenever an account stops, a
-  token is rejected or the setting changes; otherwise it is dropped with
-  its plaintext and the row is asked again.
+  `retry_all` names for it (KS-31). Every read of `key_pool.enabled`
+  goes through `pool_switch` with the profile's last read (KS-38); when
+  the pool turns on, the waiting rows `turned_on_targets` names, those
+  of the profile's accounts, are asked again of all their candidates.
+  One ask of a row is the core's `RowAsk` (KS-37): `begin` fixes the
+  candidates it goes through, in KS-19's order, narrowed to the account
+  that received keys, started or lagged when there is one, and before
+  each `next`, given what the row holds then, names the next or ends the
+  ask. So a hidden result goes on to the next candidate, and a shown
+  one, or the account's own decryption, ends the ask. What a candidate
+  gave is recorded and the next step taken under one lock. A result,
+  shown or hidden, is kept exactly while its decrypter is a candidate
+  for the requester (`keeps_result`, KS-32), asked whenever an account
+  stops, a token is rejected or the setting changes; otherwise it is
+  dropped with its plaintext and the row is asked again.
 - **The selection** rests only on rows the core's `selectable` takes
   (KS-35): messages, the pool's included, and rows that show as
   undecryptable.

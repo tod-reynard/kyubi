@@ -463,27 +463,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       the account's candidacy and drops the results it decrypted) and of
       a row its own client decrypted (`Ask::Decrypted`, which stops the
       row waiting). No test drives either: the T1a and T1b key-pool
-      tests pass without them, so both rest on reading. Done when a test
-      shows a rejected token reverting a row the account decrypted for
-      another and asking that row again of every candidate, and one
-      shows a row that stops waiting once the account's own client
-      decrypts it.
-
-- [ ] The key-pool coordinator's row bookkeeping into the core (D15).
-      Since 2026-12-03 every decision KS-17 to KS-36 names is the core's
-      and wired, but the coordinator in `kyubi-matrix/src/key_pool.rs`
-      still decides these itself, none of them choosing between the
-      core's answers: `ask_row` ends the asking at the first shown
-      result and keeps asking after a hidden one, and narrows the
-      candidates to `only`; `KeyPool::retry_profile` picks the pending
-      rows of the profile whose pool turned on; `Member::actor_state`
-      sets the rejected-token flag on `UnknownToken` and clears it only
-      when the actor stops; `Seat::leave` forgets a stopped requester's
-      own rows; and `Forward::report` drops a non-Megolm undecryptable
-      event before `pool_eligible` is asked. Done when a step function
-      over the row state and the member state, with properties after
-      KS-36, covers them, verifies with a ledger entry, and the shell
-      calls it.
+      tests pass without them. Since 2026-12-03 the unit test
+      `a_rejected_token_reverts_what_the_account_decrypted_for_another`
+      in `kyubi-matrix/src/key_pool.rs` shows a rejected token reverting
+      a row the account decrypted for another and asking that row again
+      of every candidate. Left: a test that shows a row that stops
+      waiting once the account's own client decrypts it.
 
 - [ ] `encryption.receive_from` as a registered setting
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#settings-fixed-when-the-client-is-built)).
@@ -588,6 +573,38 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Done
 
+- [x] The key-pool coordinator's row bookkeeping into the core (M5,
+      2026-12-03; [D15](docs/architecture.md#decision-records),
+      [accounts-and-crypto.md](docs/accounts-and-crypto.md#the-local-key-pool)).
+      The verus-prover wrote KS-37 to KS-40 (ledger entry "Key-pool
+      policy (the coordinator's bookkeeping)"), and
+      `kyubi_matrix::key_pool` now calls them in place of its own
+      versions. Each member keeps an `ActorRecord`, fed `SeatTaken` in
+      `attach`, `TokenRejected` in `token_rejected` and `Stopped` in
+      `Seat::leave`; its `state()` builds the `PoolMember`, and the pool
+      carries out the step's orders in field order, keeping the rows
+      `rows_kept_at_stop` names over every row it took (KS-39, KS-40).
+      `set_enabled` asks `pool_switch` with the profile's last read, and
+      on `TurnedOn` asks again the rows `turned_on_targets` names
+      (KS-38); `retry_profile` is gone. `ask_row` runs a `RowAsk`,
+      recording each answer and taking the next step under one lock
+      (KS-37). `Forward::report` reports every undecryptable row and the
+      asker converts one without a Megolm session, or one the event
+      cache does not hold as undecryptable, to `UtdReason::Other` before
+      `pool_eligible`. The actor now stops sync, then stops and awaits
+      its session task, then aborts and awaits its other tasks, before
+      `Seat::leave`: before, a token rejection reported while sync
+      stopped was noted after the stop and the account's next actor
+      started as `TokenRejected`, and the asker could add a row after
+      its requester left. Evidence: four unit tests in
+      `kyubi-matrix/src/key_pool.rs` (a rejection before the seat kept
+      until the stop, a stopped requester losing exactly its own rows, a
+      rejected token reverting a row, turning the pool on); `just check`
+      exit 0; a full `just e2e` on 2026-12-03 exited 0 with
+      `RAN tier=real tests=15` (the three key-pool tests, the MSC4268
+      and SAS tests among them), `RAN tier=gui tests=1`
+      (`two_accounts_send_read_and_pool_keys_in_their_own_panels`), and
+      the mock, leak and tor tiers.
 - [x] The key pool's remaining shell choices, into the core (M5,
       2026-12-02; [D15](docs/architecture.md#decision-records),
       [accounts-and-crypto.md](docs/accounts-and-crypto.md#the-local-key-pool)).
