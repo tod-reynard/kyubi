@@ -469,6 +469,22 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       shows a row that stops waiting once the account's own client
       decrypts it.
 
+- [ ] The key-pool coordinator's row bookkeeping into the core (D15).
+      Since 2026-12-03 every decision KS-17 to KS-36 names is the core's
+      and wired, but the coordinator in `kyubi-matrix/src/key_pool.rs`
+      still decides these itself, none of them choosing between the
+      core's answers: `ask_row` ends the asking at the first shown
+      result and keeps asking after a hidden one, and narrows the
+      candidates to `only`; `KeyPool::retry_profile` picks the pending
+      rows of the profile whose pool turned on; `Member::actor_state`
+      sets the rejected-token flag on `UnknownToken` and clears it only
+      when the actor stops; `Seat::leave` forgets a stopped requester's
+      own rows; and `Forward::report` drops a non-Megolm undecryptable
+      event before `pool_eligible` is asked. Done when a step function
+      over the row state and the member state, with properties after
+      KS-36, covers them, verifies with a ledger entry, and the shell
+      calls it.
+
 - [ ] `encryption.receive_from` as a registered setting
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#settings-fixed-when-the-client-is-built)).
       `ClientSpec::receive_from` carries it into `build_client` and the
