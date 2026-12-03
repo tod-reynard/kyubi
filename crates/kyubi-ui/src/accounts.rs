@@ -246,6 +246,8 @@ impl AccountModel {
             | AccountEvent::Hierarchy { .. }
             // And a thread event to its thread panel or thread list.
             | AccountEvent::Threads(_)
+            // And a pinned-events list to the panels that show it.
+            | AccountEvent::Pins(_)
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }

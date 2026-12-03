@@ -5108,7 +5108,9 @@ dependencies = [
  "kyubi-automation",
  "kyubi-core",
  "kyubi-feature-api",
+ "kyubi-feature-pins",
  "kyubi-feature-polls",
+ "kyubi-feature-reporting",
  "kyubi-feature-spaces",
  "kyubi-feature-threads",
  "kyubi-matrix",
@@ -5227,6 +5229,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kyubi-feature-pins"
+version = "0.0.0"
+dependencies = [
+ "gpui-pre",
+ "kyubi-core",
+ "kyubi-feature-api",
+ "kyubi-matrix",
+ "kyubi-settings",
+ "serde_json",
+]
+
+[[package]]
 name = "kyubi-feature-polls"
 version = "0.0.0"
 dependencies = [
@@ -5239,6 +5253,18 @@ dependencies = [
  "ruma",
  "schemars",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kyubi-feature-reporting"
+version = "0.0.0"
+dependencies = [
+ "gpui-pre",
+ "kyubi-core",
+ "kyubi-feature-api",
+ "kyubi-matrix",
+ "kyubi-settings",
  "serde_json",
 ]
 

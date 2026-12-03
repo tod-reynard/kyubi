@@ -1,0 +1,420 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Pinned events in the account actor: pinning and unpinning a row, and a
+//! room's pinned-events list
+//! ([features-and-mscs.md, Pinned events](../../../docs/features-and-mscs.md#pinned-events)).
+//!
+//! The UI sends [`PinCommand`]s inside `Command::Pins` and drains
+//! [`PinEvent`]s from `AccountEvent::Pins`. It names a room by its
+//! [`RoomKey`] and an event by its row's [`RowKey`]; the event IDs, the
+//! `m.room.pinned_events` content and the senders never leave the actor.
+//!
+//! This file is SDK glue and conversion (D18). Pinning and unpinning are
+//! the SDK's `Room::pin_event` and `Room::unpin_event`, which read the
+//! room's pinned list, add or remove the event and send the new
+//! `m.room.pinned_events` state event when it changed. Whether the user may
+//! send that state event is the core's GT-6, asked through the pins
+//! module's room predicate before the UI offers the actions; the
+//! homeserver checks it again. The list is a matrix-sdk-ui timeline with
+//! `TimelineFocus::PinnedEvents`, which loads the pinned events and follows
+//! the state event.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use eyeball_im::{Vector, VectorDiff};
+use futures_util::StreamExt as _;
+use matrix_sdk::Client;
+use matrix_sdk::ruma::OwnedEventId;
+use matrix_sdk_ui::timeline::{
+    Timeline, TimelineBuilder, TimelineFocus, TimelineItem, TimelineReadReceiptTracking,
+};
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
+use tracing::Instrument as _;
+
+use super::actor::AccountEvent;
+use super::rows::{self, Keys, RoomKey, RowKey, TimelineRow};
+use crate::key_pool::Seat;
+use crate::log_events;
+
+/// The row keys of a pinned-events timeline are made in a key space of
+/// their own: matrix-sdk-ui numbers each timeline's items from 0, so the
+/// list's items would otherwise share keys with its room's live timeline.
+/// Thread timelines use `1 << 40` and up; the list's generations start
+/// here and count the lists opened.
+const PIN_ROW_SPACE: u64 = 1 << 41;
+
+/// A pins command from the UI.
+pub enum PinCommand {
+    /// Pin a row of the room's open live timeline (`Room::pin_event`).
+    Pin {
+        /// The room; its live timeline must be open.
+        room: RoomKey,
+        /// The row.
+        row: RowKey,
+        /// Answered when the state event is sent, or refused.
+        done: oneshot::Sender<PinOutcome>,
+    },
+    /// Unpin a row (`Room::unpin_event`): a row of the room's live timeline,
+    /// or an entry of its open pinned-events list.
+    Unpin {
+        /// The room.
+        room: RoomKey,
+        /// The row or list entry.
+        row: RowKey,
+        /// Answered when the state event is sent, or refused.
+        done: oneshot::Sender<PinOutcome>,
+    },
+    /// Open the room's pinned-events list and send it as
+    /// [`PinEvent::List`] whenever it changes.
+    OpenList {
+        /// The room.
+        room: RoomKey,
+    },
+    /// Close the room's pinned-events list.
+    CloseList {
+        /// The room.
+        room: RoomKey,
+    },
+}
+
+impl std::fmt::Debug for PinCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (name, room) = match self {
+            Self::Pin { room, .. } => ("Pin", room),
+            Self::Unpin { room, .. } => ("Unpin", room),
+            Self::OpenList { room } => ("OpenList", room),
+            Self::CloseList { room } => ("CloseList", room),
+        };
+        f.debug_struct(name)
+            .field("room", room)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a pin or unpin did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PinChange {
+    /// The pinned list changed: the state event was sent.
+    Changed,
+    /// Nothing to change: the event was pinned already, or was not pinned.
+    Unchanged,
+}
+
+/// Why a pin or unpin was refused. The messages name no identifier.
+#[derive(Debug, thiserror::Error)]
+pub enum PinError {
+    /// The room's timeline, or its pinned-events list, is not open.
+    #[error("the room's timeline is not open")]
+    NotOpen,
+    /// The row is not in the timeline or the list, or is not an event.
+    #[error("the row is not in the timeline")]
+    NoSuchRow,
+    /// The row is a local echo that has no event ID yet.
+    #[error("the message is not sent yet")]
+    NotSent,
+    /// The row was decrypted with another account's keys (D46). Whether
+    /// pinning such a row asks first is not decided yet, so it is refused.
+    #[error("that row was decrypted with another account's keys")]
+    Pooled,
+    /// The homeserver refused, or the request failed.
+    #[error("the homeserver refused the change")]
+    Request(#[source] Box<matrix_sdk::Error>),
+}
+
+impl PinError {
+    /// The written-out reason, for logs and snapshots.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::NotOpen => "not_open",
+            Self::NoSuchRow => "no_such_row",
+            Self::NotSent => "not_sent",
+            Self::Pooled => "pooled",
+            Self::Request(_) => "request",
+        }
+    }
+}
+
+/// What a pin or unpin answers.
+pub type PinOutcome = Result<PinChange, PinError>;
+
+/// A channel for a pin or unpin's answer.
+pub fn pin_reply() -> (oneshot::Sender<PinOutcome>, oneshot::Receiver<PinOutcome>) {
+    oneshot::channel()
+}
+
+/// What the actor tells the UI about pins.
+#[derive(Debug)]
+pub enum PinEvent {
+    /// The room's pinned-events list, in the order the SDK gives it, as
+    /// rows: event rows only. Sent when the list opens and when it changes.
+    List {
+        /// The room.
+        room: RoomKey,
+        /// The pinned events.
+        rows: Vec<TimelineRow>,
+    },
+}
+
+/// An open pinned-events list.
+struct OpenList {
+    timeline: Arc<Timeline>,
+    generation: u64,
+    forward: JoinHandle<()>,
+}
+
+/// The account's pins: its open pinned-events lists.
+pub struct Pins {
+    client: Client,
+    keys: Keys,
+    events: mpsc::UnboundedSender<AccountEvent>,
+    lists: HashMap<RoomKey, OpenList>,
+    opened: u64,
+}
+
+impl Pins {
+    /// No list open.
+    pub fn new(client: Client, keys: Keys, events: mpsc::UnboundedSender<AccountEvent>) -> Self {
+        Self {
+            client,
+            keys,
+            events,
+            lists: HashMap::new(),
+            opened: 0,
+        }
+    }
+
+    /// Carries out a command for an account outside a key pool, where every
+    /// row is the account's own. `live` gives a room's open live timeline
+    /// and the generation its row keys were made with.
+    pub async fn command(
+        &mut self,
+        command: PinCommand,
+        live: impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
+    ) {
+        self.command_in(command, live, None).await;
+    }
+
+    /// Carries out a command. `live` gives a room's open live timeline and
+    /// the generation its row keys were made with; `seat` is the account's
+    /// seat in the key pool, which says whose keys decrypted a row.
+    pub(crate) async fn command_in(
+        &mut self,
+        command: PinCommand,
+        live: impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
+        seat: Option<&Seat>,
+    ) {
+        match command {
+            PinCommand::Pin { room, row, done } => {
+                let result = self.change(room, row, true, &live, seat).await;
+                let _answered = done.send(logged(true, result));
+            }
+            PinCommand::Unpin { room, row, done } => {
+                let result = self.change(room, row, false, &live, seat).await;
+                let _answered = done.send(logged(false, result));
+            }
+            PinCommand::OpenList { room } => self.open(room).await,
+            PinCommand::CloseList { room } => {
+                if let Some(open) = self.lists.remove(&room) {
+                    open.forward.abort();
+                }
+            }
+        }
+    }
+
+    /// Ends every list's task.
+    pub fn stop(&mut self) {
+        for (_, open) in self.lists.drain() {
+            open.forward.abort();
+        }
+    }
+
+    /// The event a row names: a row of the room's live timeline, else an
+    /// entry of its pinned-events list. A live row the key pool decrypted
+    /// is refused (D46).
+    async fn event_of(
+        &self,
+        room: RoomKey,
+        row: RowKey,
+        live: &impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
+        seat: Option<&Seat>,
+    ) -> Result<OwnedEventId, PinError> {
+        let main = live(room);
+        let list = self
+            .lists
+            .get(&room)
+            .map(|l| (Arc::clone(&l.timeline), l.generation));
+        if main.is_none() && list.is_none() {
+            return Err(PinError::NotOpen);
+        }
+        if let Some((timeline, generation)) = main
+            && let Some(event) = find(&self.keys, room, generation, &timeline, row).await
+        {
+            let undecryptable = event.content().is_unable_to_decrypt();
+            let id = event.event_id().ok_or(PinError::NotSent)?.to_owned();
+            if let Some(seat) = seat
+                && seat.provenance(&id, undecryptable) == kyubi_core::key_pool::Provenance::Pooled
+            {
+                return Err(PinError::Pooled);
+            }
+            return Ok(id);
+        }
+        if let Some((timeline, generation)) = list
+            && let Some(event) = find(&self.keys, room, generation, &timeline, row).await
+        {
+            return Ok(event.event_id().ok_or(PinError::NotSent)?.to_owned());
+        }
+        Err(PinError::NoSuchRow)
+    }
+
+    async fn change(
+        &self,
+        room: RoomKey,
+        row: RowKey,
+        pin: bool,
+        live: &impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
+        seat: Option<&Seat>,
+    ) -> PinOutcome {
+        let event = self.event_of(room, row, live, seat).await?;
+        let sdk_room = self
+            .keys
+            .room_id(room)
+            .and_then(|id| self.client.get_room(&id))
+            .ok_or(PinError::NotOpen)?;
+        let changed = if pin {
+            sdk_room.pin_event(&event).await
+        } else {
+            sdk_room.unpin_event(&event).await
+        }
+        .map_err(|e| PinError::Request(Box::new(e)))?;
+        Ok(if changed {
+            PinChange::Changed
+        } else {
+            PinChange::Unchanged
+        })
+    }
+
+    async fn open(&mut self, room: RoomKey) {
+        if let Some(open) = self.lists.remove(&room) {
+            open.forward.abort();
+        }
+        let Some(sdk_room) = self
+            .keys
+            .room_id(room)
+            .and_then(|id| self.client.get_room(&id))
+        else {
+            return;
+        };
+        // Every option explicit (skill gotcha 10): no receipt tracking, so
+        // opening the list sends nothing.
+        let Ok(timeline) = TimelineBuilder::new(&sdk_room)
+            .with_focus(TimelineFocus::PinnedEvents)
+            .track_read_marker_and_receipts(TimelineReadReceiptTracking::Disabled)
+            .build()
+            .await
+        else {
+            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "pins_open");
+            return;
+        };
+        self.opened += 1;
+        let generation = PIN_ROW_SPACE + self.opened;
+        let timeline = Arc::new(timeline);
+        let (items, stream) = timeline.subscribe().await;
+        let forward = ForwardList {
+            room,
+            generation,
+            keys: self.keys.clone(),
+            events: self.events.clone(),
+        };
+        let task = tokio::spawn(forward.run(items, stream).in_current_span());
+        self.lists.insert(
+            room,
+            OpenList {
+                timeline,
+                generation,
+                forward: task,
+            },
+        );
+    }
+}
+
+/// The event item of `timeline` whose row key is `row`.
+async fn find(
+    keys: &Keys,
+    room: RoomKey,
+    generation: u64,
+    timeline: &Timeline,
+    row: RowKey,
+) -> Option<matrix_sdk_ui::timeline::EventTimelineItem> {
+    timeline
+        .items()
+        .await
+        .iter()
+        .find(|i| keys.row(room, generation, &i.unique_id().0) == row)
+        .and_then(|i| i.as_event().cloned())
+}
+
+/// Logs a pin or unpin's answer, without what it named.
+fn logged(pin: bool, result: PinOutcome) -> PinOutcome {
+    match &result {
+        Ok(change) => tracing::info!(
+            name: log_events::ACCOUNT_PIN_CHANGED,
+            pin,
+            changed = *change == PinChange::Changed,
+        ),
+        Err(e) => tracing::warn!(
+            name: log_events::ACCOUNT_PIN_FAILED,
+            pin,
+            reason = e.name(),
+        ),
+    }
+    result
+}
+
+/// The one writer of a pinned-events list: it keeps a mirror of the
+/// timeline's items and sends the event rows whenever they change. The
+/// list is short (the pinned events of one room), so it is sent whole.
+struct ForwardList {
+    room: RoomKey,
+    generation: u64,
+    keys: Keys,
+    events: mpsc::UnboundedSender<AccountEvent>,
+}
+
+impl ForwardList {
+    fn send(&self, mirror: &Vector<Arc<TimelineItem>>) -> bool {
+        let rows: Vec<TimelineRow> = mirror
+            .iter()
+            .filter(|i| i.as_event().is_some())
+            .map(|i| rows::row(&self.keys, self.room, self.generation, i, None))
+            .collect();
+        tracing::info!(name: log_events::ACCOUNT_PINS_LISTED, rows = rows.len());
+        self.events
+            .send(AccountEvent::Pins(PinEvent::List {
+                room: self.room,
+                rows,
+            }))
+            .is_ok()
+    }
+
+    async fn run(
+        self,
+        items: Vector<Arc<TimelineItem>>,
+        mut stream: impl futures_util::Stream<Item = Vec<VectorDiff<Arc<TimelineItem>>>> + Unpin,
+    ) {
+        let mut mirror = items;
+        if !self.send(&mirror) {
+            return;
+        }
+        while let Some(diffs) = stream.next().await {
+            for diff in diffs {
+                diff.apply(&mut mirror);
+            }
+            if !self.send(&mirror) {
+                return;
+            }
+        }
+    }
+}

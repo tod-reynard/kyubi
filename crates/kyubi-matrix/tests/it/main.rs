@@ -15,8 +15,12 @@ mod facts;
 mod filter;
 #[path = "../log_events.rs"]
 mod log_events;
+#[path = "../pins.rs"]
+mod pins;
 #[path = "../polls.rs"]
 mod polls;
+#[path = "../reporting.rs"]
+mod reporting;
 #[path = "../spaces.rs"]
 mod spaces;
 #[path = "../storage.rs"]

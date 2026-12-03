@@ -325,6 +325,12 @@ pub enum PanelModel {
         selected: Option<String>,
         /// `msg:<k>`: the row the next message replies to.
         reply_to: Option<String>,
+        /// The pinned-events list above the rows, while it is shown.
+        #[serde(default)]
+        pinned: Option<PinnedSnapshot>,
+        /// The report dialog, while it is open.
+        #[serde(default)]
+        report: Option<ReportSnapshot>,
         /// The confirmation before acting on a row decrypted with another
         /// account's keys, while it waits (D46).
         confirm: Option<ConfirmSnapshot>,
@@ -604,6 +610,38 @@ pub struct PoolRowSnapshot {
     pub by_label: String,
     /// The badge's or the notice's text, or a length marker.
     pub text: String,
+}
+
+/// A timeline's shown pinned-events list.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PinnedSnapshot {
+    /// The pinned events, in the SDK's order.
+    pub entries: Vec<PinnedEntrySnapshot>,
+    /// `pin:<k>`: the selected entry.
+    pub selected: Option<String>,
+}
+
+/// One pinned event.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PinnedEntrySnapshot {
+    /// `pin:<k>`: the entry.
+    pub reference: String,
+    /// `user:<k>`: its sender.
+    pub from: Option<String>,
+    /// Its text, or a length marker.
+    pub text: String,
+}
+
+/// A timeline's open report dialog. The reason is the user's text and is
+/// given by length only, whatever the redaction.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ReportSnapshot {
+    /// `room`, `event` or `user`.
+    pub subject: String,
+    /// `msg:<k>`: the reported row, for an event or its sender.
+    pub row: Option<String>,
+    /// How many characters the reason holds.
+    pub reason_chars: usize,
 }
 
 /// The confirmation before acting on a row the key pool decrypted.

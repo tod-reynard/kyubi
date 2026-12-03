@@ -127,6 +127,10 @@ pub enum ModelSnap {
         selected: Option<u64>,
         /// The key of the row the next message replies to.
         reply_to: Option<u64>,
+        /// The pinned-events list above the rows, while it is shown.
+        pinned: Option<PinnedSnap>,
+        /// The report dialog, while it is open.
+        report: Option<ReportSnap>,
         /// The confirmation before acting on a pooled row, while it waits.
         confirm: Option<ConfirmSnap>,
     },
@@ -393,4 +397,37 @@ pub struct ConfirmSnap {
     pub by: Option<usize>,
     /// The dialog's text, naming both accounts.
     pub text: String,
+}
+
+/// A timeline panel's shown pinned-events list (features-and-mscs.md,
+/// Pinned events).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PinnedSnap {
+    /// The pinned events, in the SDK's order.
+    pub entries: Vec<PinnedEntrySnap>,
+    /// The selected entry's key.
+    pub selected: Option<u64>,
+}
+
+/// One pinned event.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PinnedEntrySnap {
+    /// Its row key, in the list's own key space.
+    pub key: u64,
+    /// Its sender's interned key.
+    pub sender: Option<u64>,
+    /// The line it shows.
+    pub text: String,
+}
+
+/// A timeline panel's open report dialog (features-and-mscs.md,
+/// Reporting). The reason is the user's text: only its length is given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReportSnap {
+    /// `room`, `event` or `user`.
+    pub subject: &'static str,
+    /// The reported row's key, for an event or its sender.
+    pub row: Option<u64>,
+    /// How many characters the reason holds.
+    pub reason_chars: usize,
 }

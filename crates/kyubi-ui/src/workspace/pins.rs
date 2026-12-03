@@ -1,0 +1,324 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Pinned events in a timeline panel
+//! ([features-and-mscs.md, Pinned events](../../../../docs/features-and-mscs.md#pinned-events);
+//! [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#timelineevent)).
+//!
+//! The pinned-events list is a part of the timeline panel above its rows,
+//! like the view-source part below them: `timeline::ShowPinned` shows or
+//! hides it, and `timeline::NextPinned` and `PrevPinned` move its selection.
+//! It is offered where the pins module is active for the panel's account
+//! as a whole, by the core's account-level resolution, so it opens for
+//! anyone who can read the room. The actor streams the list
+//! (`kyubi_matrix::account::pins`).
+//!
+//! `pins::Pin` and `pins::Unpin` are the module's actions; their handlers,
+//! installed only where the core resolves the module active for the room
+//! (the user may send `m.room.pinned_events`, GT-6), hand
+//! `HostRequest::PinSelected` and `UnpinSelected` to [`Workspace::pin_request`].
+//! Unpin takes the list's selected entry while the list is shown with one,
+//! else the timeline's selected row; pin takes the timeline's selected row.
+
+use std::collections::HashMap;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div,
+};
+use kyubi_core::navigator::Step;
+use kyubi_feature_api::host::HostError;
+use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::pins::{PinChange, PinCommand, PinEvent, pin_reply};
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
+
+use super::row_actions::UNDECRYPTABLE_TEXT;
+use super::{PanelKind, Workspace, move_in};
+use crate::snapshot::{PinnedEntrySnap, PinnedSnap};
+
+/// The ID of the module whose resolution enables the list and the actions.
+const MODULE: &str = "pins";
+
+/// The list's actions: core timeline actions, offered where the module is
+/// active for the panel's account.
+pub mod actions {
+    gpui::actions!(
+        timeline,
+        [
+            /// Show or hide the room's pinned events above the timeline.
+            ShowPinned,
+            /// Select the next pinned event of the shown list.
+            NextPinned,
+            /// Select the previous pinned event of the shown list.
+            PrevPinned,
+        ]
+    );
+}
+
+/// One panel's shown list.
+struct PinnedPanel {
+    account: usize,
+    room: RoomKey,
+    selected: Option<RowKey>,
+}
+
+/// The shown pinned-events lists and their rows.
+#[derive(Default)]
+pub(super) struct PinsUi {
+    /// The panels that show their room's list, by `PanelId`.
+    panels: HashMap<u64, PinnedPanel>,
+    /// The rows of each (account, room) list the actor streams.
+    lists: HashMap<(usize, RoomKey), Vec<TimelineRow>>,
+}
+
+impl PinsUi {
+    /// Takes a pins event from account `account`'s actor.
+    pub(super) fn apply(&mut self, account: usize, event: PinEvent) {
+        match event {
+            PinEvent::List { room, rows } => {
+                // A list no panel shows any more is not kept.
+                if self
+                    .panels
+                    .values()
+                    .any(|p| p.account == account && p.room == room)
+                {
+                    self.lists.insert((account, room), rows);
+                }
+            }
+        }
+    }
+
+    fn rows(&self, account: usize, room: RoomKey) -> &[TimelineRow] {
+        self.lists.get(&(account, room)).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// What a pinned row shows, as one line.
+fn entry_text(row: &TimelineRow) -> String {
+    match &row.content {
+        RowContent::Message { body } => body.clone(),
+        RowContent::Undecryptable => UNDECRYPTABLE_TEXT.to_owned(),
+        _ => "An event kyubi does not show here".to_owned(),
+    }
+}
+
+impl Workspace {
+    /// Whether the pins module is active for account `account` as a whole.
+    fn pins_active(&self, account: usize) -> bool {
+        self.features.account_active(account, MODULE) == Some(true)
+    }
+
+    /// Shows or hides the focused timeline panel's pinned-events list.
+    pub(super) fn toggle_pinned(&mut self, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
+            self.status = Some("Refused: pinned events show in a timeline".into());
+            cx.notify();
+            return;
+        };
+        if self.pins.panels.remove(&panel.raw()).is_none() {
+            if !self.pins_active(account) {
+                self.status = Some("Refused: pinned events are off for this account".into());
+                cx.notify();
+                return;
+            }
+            self.pins.panels.insert(
+                panel.raw(),
+                PinnedPanel {
+                    account,
+                    room,
+                    selected: None,
+                },
+            );
+            if let Some(model) = self.accounts.get(account) {
+                let _sent = model
+                    .handle
+                    .command(Command::Pins(PinCommand::OpenList { room }));
+            }
+        } else {
+            self.close_unshown_lists();
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Moves the selection of the focused panel's shown list, where the
+    /// core says (NV-1 to NV-5).
+    pub(super) fn step_pinned(&mut self, step: Step, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel().raw();
+        let Some(shown) = self.pins.panels.get(&panel) else {
+            return;
+        };
+        let keys: Vec<RowKey> = self
+            .pins
+            .rows(shown.account, shown.room)
+            .iter()
+            .map(|r| r.key)
+            .collect();
+        let at = shown
+            .selected
+            .and_then(|s| keys.iter().position(|k| *k == s));
+        let next = move_in(at, keys.len(), step).and_then(|i| keys.get(i).copied());
+        if let Some(shown) = self.pins.panels.get_mut(&panel) {
+            shown.selected = next;
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Forgets the lists of panels that are gone, and closes in the actor
+    /// every list no panel shows. `live` lists the open panels' raw IDs.
+    pub(super) fn keep_pinned(&mut self, live: &[u64]) {
+        let before = self.pins.panels.len();
+        self.pins.panels.retain(|raw, _| live.contains(raw));
+        if self.pins.panels.len() != before {
+            self.close_unshown_lists();
+        }
+    }
+
+    fn close_unshown_lists(&mut self) {
+        let shown: Vec<(usize, RoomKey)> = self
+            .pins
+            .panels
+            .values()
+            .map(|p| (p.account, p.room))
+            .collect();
+        let gone: Vec<(usize, RoomKey)> = self
+            .pins
+            .lists
+            .keys()
+            .filter(|k| !shown.contains(k))
+            .copied()
+            .collect();
+        for (account, room) in gone {
+            self.pins.lists.remove(&(account, room));
+            if let Some(model) = self.accounts.get(account) {
+                let _sent = model
+                    .handle
+                    .command(Command::Pins(PinCommand::CloseList { room }));
+            }
+        }
+    }
+
+    /// Carries out `pins::Pin` (`pin`) or `pins::Unpin` for `panel`, a
+    /// timeline of `room` through account `account`.
+    pub(super) fn pin_request(
+        &mut self,
+        pin: bool,
+        panel: u64,
+        account: usize,
+        room: RoomKey,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let listed = if pin {
+            None
+        } else {
+            self.pins.panels.get(&panel).and_then(|p| p.selected)
+        };
+        let row = listed
+            .or_else(|| self.timeline_ui.get(&panel).and_then(|u| u.selected))
+            .ok_or(HostError::NothingSelected)?;
+        let model = self.accounts.get(account).ok_or(HostError::NotHere)?;
+        let (done, answer) = pin_reply();
+        let command = if pin {
+            PinCommand::Pin { room, row, done }
+        } else {
+            PinCommand::Unpin { room, row, done }
+        };
+        model
+            .handle
+            .command(Command::Pins(command))
+            .map_err(|_gone| HostError::NotHere)?;
+        cx.spawn(async move |this, cx| {
+            let outcome = answer.await;
+            let _updated = this.update(cx, |this, cx| {
+                this.status = Some(
+                    match (pin, outcome) {
+                        (true, Ok(Ok(PinChange::Changed))) => "Pinned".to_owned(),
+                        (true, Ok(Ok(PinChange::Unchanged))) => "Already pinned".to_owned(),
+                        (false, Ok(Ok(PinChange::Changed))) => "Unpinned".to_owned(),
+                        (false, Ok(Ok(PinChange::Unchanged))) => "Not pinned".to_owned(),
+                        (_, Ok(Err(e))) => format!("Refused: {e}"),
+                        (_, Err(_)) => "Refused: the account has stopped".to_owned(),
+                    }
+                    .into(),
+                );
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+        Ok(())
+    }
+
+    /// The panel's pinned-events list, while it is shown: a `List` of
+    /// `ListItem`s, one per pinned event, the selected one marked.
+    pub(super) fn render_pinned(&self, p: u64, room_name: &str) -> Option<AnyElement> {
+        let shown = self.pins.panels.get(&p)?;
+        let t = &self.tokens;
+        let rows = self.pins.rows(shown.account, shown.room);
+        let count = rows.len();
+        let entries: Vec<AnyElement> = rows
+            .iter()
+            .enumerate()
+            .map(|(at, r)| {
+                let selected = shown.selected == Some(r.key);
+                let text = entry_text(r);
+                div()
+                    .id(SharedString::from(format!("pinned-{p}-{}", r.key.0)))
+                    .role(Role::ListItem)
+                    .aria_label(format!("{}, {text}", r.sender_name))
+                    .aria_selected(selected)
+                    .aria_position_in_set(at + 1)
+                    .aria_size_of_set(count)
+                    .accessibility_id(format!("kyubi.panel.timeline.{p}.pinned.entry.{}", r.key.0))
+                    .flex()
+                    .flex_row()
+                    .gap_2()
+                    .when(selected, |d| d.bg(t.accent_bg))
+                    .child(div().text_color(t.accent).child(r.sender_name.clone()))
+                    .child(text)
+                    .into_any_element()
+            })
+            .collect();
+        let label = format!("Pinned events in {room_name}");
+        Some(
+            div()
+                .id(SharedString::from(format!("pinned-{p}")))
+                .role(Role::List)
+                .aria_label(label.clone())
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.pinned"))
+                .border_b_1()
+                .border_color(t.border)
+                .pb_1()
+                .flex()
+                .flex_col()
+                .child(div().text_color(t.muted).child(if count == 0 {
+                    "No pinned events".to_owned()
+                } else {
+                    format!("Pinned ({count}) · ] / [: select · space p u: unpin")
+                }))
+                .children(entries)
+                .into_any_element(),
+        )
+    }
+
+    /// The panel's shown list, for its snapshot.
+    pub(super) fn pinned_snap(&self, p: u64) -> Option<PinnedSnap> {
+        let shown = self.pins.panels.get(&p)?;
+        Some(PinnedSnap {
+            entries: self
+                .pins
+                .rows(shown.account, shown.room)
+                .iter()
+                .map(|r| PinnedEntrySnap {
+                    key: r.key.0,
+                    sender: r.sender.map(|s| s.0),
+                    text: entry_text(r),
+                })
+                .collect(),
+            selected: shown.selected.map(|k| k.0),
+        })
+    }
+}

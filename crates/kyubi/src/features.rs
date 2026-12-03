@@ -37,9 +37,17 @@ pub(crate) fn modules(debug_build: bool) -> Result<Modules, String> {
     Ok(checked.modules)
 }
 
+// The pins module (features-and-mscs.md, Pinned events).
+#[cfg(feature = "feature-pins")]
+use kyubi_feature_pins as _;
+
 // The polls module (features-and-mscs.md, Roadmap: MSC3381).
 #[cfg(feature = "feature-polls")]
 use kyubi_feature_polls as _;
+
+// The reporting module (features-and-mscs.md, Reporting).
+#[cfg(feature = "feature-reporting")]
+use kyubi_feature_reporting as _;
 
 // The spaces module (features-and-mscs.md, Spaces).
 #[cfg(feature = "feature-spaces")]

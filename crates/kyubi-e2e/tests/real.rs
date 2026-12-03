@@ -145,6 +145,8 @@ pub(crate) struct Kyubi {
     pub(crate) hierarchy: Vec<(u64, HierarchyUpdate)>,
     /// Every thread event, in arrival order (`threads.rs`).
     pub(crate) threads: Vec<kyubi_matrix::account::threads::ThreadEvent>,
+    /// The pinned-events lists the actor sent, in order.
+    pub(crate) pins: Vec<kyubi_matrix::account::pins::PinEvent>,
 }
 
 /// A temporary data root, removed on drop.
@@ -237,6 +239,7 @@ impl Kyubi {
             rows: Vector::new(),
             hierarchy: Vec::new(),
             threads: Vec::new(),
+            pins: Vec::new(),
         }
     }
 
@@ -278,6 +281,7 @@ impl Kyubi {
                     self.hierarchy.push((browser, update));
                 }
                 AccountEvent::Threads(event) => self.threads.push(event),
+                AccountEvent::Pins(event) => self.pins.push(event),
             }
         }
     }

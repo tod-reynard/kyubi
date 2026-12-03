@@ -1,0 +1,31 @@
+[package]
+name = "kyubi-feature-reporting"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "The reporting feature module: reporting rooms, users and events (MSC4151, MSC4260, MSC4277)"
+# One test binary for all of tests/ (tests/it/main.rs).
+autotests = false
+
+[lints]
+workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[dependencies]
+# The action and test macros expand to literal `gpui::` paths.
+gpui.workspace = true
+kyubi-core.workspace = true
+kyubi-feature-api.workspace = true
+# Only to name the type of the flag group `FeatureModule::settings` returns.
+kyubi-settings.workspace = true
+
+[dev-dependencies]
+kyubi-matrix.workspace = true
+serde_json.workspace = true
+# GPUI's test dispatcher, for the key-binding test.
+gpui = { workspace = true, features = ["test-support"] }
