@@ -59,6 +59,7 @@ jobs:
           Xvfb :98 -screen 0 1280x800x24 -nolisten tcp &
           export DISPLAY=:98
           export XDG_RUNTIME_DIR=$(mktemp -d) && chmod 700 "$XDG_RUNTIME_DIR"
+          export KYUBI_E2E_WINDOW=shown
           eval "$(dbus-launch --sh-syntax)"
           /usr/libexec/at-spi-bus-launcher --launch-immediately &
           sleep 2
