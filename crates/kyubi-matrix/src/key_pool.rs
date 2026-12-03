@@ -10,20 +10,26 @@
 //! sends a key, and nothing pooled is written anywhere.
 //!
 //! Every decision is the verified key-pool policy's
-//! (`kyubi_core::key_pool`, KS-17 to KS-36). This module gathers its facts,
+//! (`kyubi_core::key_pool`, KS-17 to KS-40). This module gathers its facts,
 //! calls it and carries out its answer (D15, D18):
 //!
 //! - [`KeyPool`] holds the profile's accounts as the registry lists them,
-//!   what it knows of each one's actor (`PoolMember::new`, KS-36), what
-//!   reading `key_pool.enabled` gave for each profile (`pool_enabled`,
-//!   KS-34) and the rows the pool took. It rebuilds the core's facts for
-//!   every question, since a permit does not expire.
+//!   the core's `ActorRecord` of each one's actor, which `ActorRecord::step`
+//!   keeps for every seat taken, rejected token and stop (KS-39), and whose
+//!   `state()` builds its `PoolMember` (KS-36); what reading
+//!   `key_pool.enabled` gave for each profile (`pool_enabled`, KS-34); and
+//!   the rows the pool took. It rebuilds the core's facts for every
+//!   question, since a permit does not expire.
 //! - The requesting account's actor reports each undecryptable row it
 //!   shows, and each row its own client decrypted. Its `asker` takes a row
 //!   up at its first sight only (`SeenRows::sight`, KS-30), reads why it
-//!   failed from the account's event cache, asks `pool_eligible`, then asks
-//!   the core's `candidates` one at a time, each under its own
-//!   `KeyPoolPermit`, while the row waits (`row_pending`, KS-33).
+//!   failed from the account's event cache (a row of another algorithm
+//!   than Megolm, or one the cache does not hold as undecryptable, is
+//!   `UtdReason::Other`), and asks `pool_eligible`. One ask of a row is a
+//!   `RowAsk` (KS-37): `RowAsk::begin` fixes the candidates it goes
+//!   through, and before each one `RowAsk::next`, given what the row holds
+//!   then, names the next or ends the ask. Each account named is asked
+//!   under its own `KeyPoolPermit`.
 //! - The decrypting account's actor answers in `decrypt_for`, the one
 //!   caller of `Room::decrypt_event` (clippy.toml): it checks that the
 //!   permit names it, that it holds the session (`get_encryption_info`,
@@ -33,11 +39,14 @@
 //!   standing as `row_standing` says.
 //! - When an account receives room keys, `retry_targets` names the waiting
 //!   rows to ask it for again (KS-27); when it starts or its key stream
-//!   lags, `retry_all` does (KS-31). When `key_pool.enabled` turns on,
-//!   every waiting row of the profile is asked again of all its
-//!   candidates.
+//!   lags, `retry_all` does (KS-31). Every read of `key_pool.enabled` goes
+//!   through `pool_switch`, and when the pool turns on, the rows
+//!   `turned_on_targets` names are asked again of all their candidates
+//!   (KS-38).
 //! - Whenever an account stops, its token is rejected or the setting
-//!   changes, `keeps_result` says which results stay (KS-32).
+//!   changes, `keeps_result` says which results stay (KS-32). When an
+//!   account stops, the rows `rows_kept_at_stop` names are all that stay
+//!   of the rows the pool took (KS-40).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -163,11 +172,12 @@ pub(crate) struct Request {
 
 /// A note to the requesting account's asker.
 pub(crate) enum Ask {
-    /// A row of an open timeline could not be decrypted.
+    /// A row of an open timeline could not be decrypted: its Megolm
+    /// session, or `None` for an event of another algorithm.
     Seen {
         room: OwnedRoomId,
         event: OwnedEventId,
-        session: String,
+        session: Option<String>,
         sender: OwnedUserId,
     },
     /// A row of an open timeline is not undecryptable: the account's own
@@ -237,7 +247,8 @@ impl Row {
     }
 }
 
-/// The routes to a running account's actor.
+/// The routes to a running account's actor. They carry requests and
+/// notes; what the pool knows of the actor is its [`Member::actor`].
 #[derive(Clone)]
 struct Running {
     receive_from: ReceiveFrom,
@@ -252,19 +263,24 @@ struct Member {
     profile: String,
     order: u32,
     running: Option<Running>,
-    /// Whether the server rejected the access token of the account's
-    /// actor since it last stopped.
-    token_rejected: bool,
+    /// What the pool was told of the account's actor, as the core's
+    /// `ActorRecord::step` keeps it (KS-39).
+    actor: policy::ActorRecord,
 }
 
 impl Member {
-    /// What the pool knows of the account's actor, in the core's terms.
+    /// What the pool knows of the account's actor, in the core's terms:
+    /// the record's `state()` (KS-39).
     fn actor_state(&self) -> policy::ActorState {
-        match (&self.running, self.token_rejected) {
-            (None, _) => policy::ActorState::Stopped,
-            (Some(_), true) => policy::ActorState::TokenRejected,
-            (Some(_), false) => policy::ActorState::Running,
-        }
+        self.actor.state()
+    }
+
+    /// Feeds `event` to the core's `ActorRecord::step`, keeps the record it
+    /// answers, and hands back the step for its orders (KS-39).
+    fn step(&mut self, event: policy::ActorEvent) -> policy::ActorStep {
+        let step = self.actor.step(event);
+        self.actor = step.record;
+        step
     }
 }
 
@@ -338,10 +354,33 @@ impl Inner {
             .find(|a| core_acct(*a) == acct)
     }
 
+    fn row(&self, requester: AcctId, event: &EventId) -> Option<&Row> {
+        self.rows
+            .iter()
+            .find(|r| r.requester == requester && r.event == event)
+    }
+
     fn row_mut(&mut self, requester: AcctId, event: &EventId) -> Option<&mut Row> {
         self.rows
             .iter_mut()
             .find(|r| r.requester == requester && r.event == event)
+    }
+
+    /// Keeps exactly the rows the core's `rows_kept_at_stop` names among
+    /// every row the pool took, given the requester of each in order
+    /// (KS-40).
+    fn forget_rows_of(&mut self, stopped: AcctId) {
+        let requesters: Vec<policy::AcctId> =
+            self.rows.iter().map(|r| core_acct(r.requester)).collect();
+        let mut kept = policy::rows_kept_at_stop(core_acct(stopped), &requesters)
+            .into_iter()
+            .peekable();
+        let mut at = 0usize;
+        self.rows.retain(|_| {
+            let keep = kept.next_if_eq(&at).is_some();
+            at += 1;
+            keep
+        });
     }
 
     /// Tells the requester's open timeline of `room` that a row changed.
@@ -429,6 +468,16 @@ impl Inner {
         )
     }
 
+    /// The waiting rows to ask again of all their candidates when the pool
+    /// turns on for `profile`: the core's `turned_on_targets` (KS-38).
+    fn turned_on_targets(&self, profile: &str) -> Vec<(AcctId, OwnedEventId)> {
+        let Some(facts) = self.profile_facts(profile) else {
+            return Vec::new();
+        };
+        let (at, pending) = self.pending();
+        self.named(&at, policy::turned_on_targets(&facts, profile, &pending))
+    }
+
     /// Sends each target to its requester's asker.
     fn send_retries(&self, targets: Vec<(AcctId, OwnedEventId)>, only: Option<AcctId>) {
         for (requester, event) in targets {
@@ -499,29 +548,40 @@ impl KeyPool {
                 profile: profile.to_owned(),
                 order,
                 running: None,
-                token_rejected: false,
+                actor: policy::ActorRecord::no_actor(),
             });
         }
     }
 
-    /// Records what reading `key_pool.enabled` for `profile` gave. When
-    /// that turns the pool off (`pool_enabled`, KS-34), every result the
-    /// core no longer keeps is dropped at once; when it turns the pool on,
-    /// every waiting row of the profile's accounts is asked again of all
-    /// its candidates, in the core's order.
+    /// Records what reading `key_pool.enabled` for `profile` gave, and does
+    /// what the core's `pool_switch` of the last read and this one says
+    /// (KS-38): when the pool turns off, every result the core no longer
+    /// keeps is dropped at once; when it turns on, the same check runs,
+    /// then the waiting rows `turned_on_targets` names are asked again of
+    /// all their candidates.
     pub fn set_enabled(&self, profile: &str, read: policy::EnabledRead) {
-        let (changed, enabled) = {
+        let switch = {
             let mut inner = self.lock();
-            let before = inner.enabled_for(profile);
+            let before = inner
+                .enabled
+                .get(profile)
+                .copied()
+                .unwrap_or(policy::EnabledRead::Unresolved);
             inner.enabled.insert(profile.to_owned(), read);
-            let after = inner.enabled_for(profile);
-            (before != after, after)
+            policy::pool_switch(before, read)
         };
-        if changed {
-            tracing::info!(name: log_events::KEY_POOL_ENABLED, enabled);
-            self.recheck();
-            if enabled {
-                self.retry_profile(profile);
+        match switch {
+            policy::PoolSwitch::Unchanged => {}
+            policy::PoolSwitch::TurnedOff => {
+                tracing::info!(name: log_events::KEY_POOL_ENABLED, enabled = false);
+                self.recheck();
+            }
+            policy::PoolSwitch::TurnedOn => {
+                tracing::info!(name: log_events::KEY_POOL_ENABLED, enabled = true);
+                self.recheck();
+                let inner = self.lock();
+                let targets = inner.turned_on_targets(profile);
+                inner.send_retries(targets, None);
             }
         }
     }
@@ -532,34 +592,39 @@ impl KeyPool {
         self.lock().enabled_for(profile)
     }
 
-    /// The server rejected the access token of `acct`'s actor: the
-    /// account is no longer signed in (KS-36), so the results it decrypted
-    /// for others are checked again.
+    /// The server rejected the access token of `acct`'s actor, whether or
+    /// not it has taken its seat yet: the core's record notes it, and the
+    /// pool does what its step says (KS-39).
     pub(crate) fn token_rejected(&self, acct: AcctId) {
-        {
+        let step = {
             let mut inner = self.lock();
-            if let Some(m) = inner.members.iter_mut().find(|m| m.acct == acct) {
-                m.token_rejected = true;
-            }
+            inner
+                .members
+                .iter_mut()
+                .find(|m| m.acct == acct)
+                .map(|m| m.step(policy::ActorEvent::TokenRejected))
+        };
+        if let Some(step) = step {
+            self.carry_out(acct, step);
         }
-        self.recheck();
     }
 
-    /// Asks again for every waiting row of `profile`'s accounts, of all
-    /// its candidates.
-    fn retry_profile(&self, profile: &str) {
-        let inner = self.lock();
-        for row in inner.rows.iter().filter(|r| r.pending()) {
-            if inner
-                .member(row.requester)
-                .is_some_and(|m| m.profile == profile)
-                && let Some(running) = inner.running(row.requester)
-            {
-                let _sent = running.asks.send(Ask::Retry {
-                    event: row.event.clone(),
-                    only: None,
-                });
-            }
+    /// Carries out the orders of a step of `acct`'s record, in the order of
+    /// their fields (KS-39, KS-40): its own rows are forgotten, keeping
+    /// those `rows_kept_at_stop` names; every result is checked with
+    /// `keeps_result`; and it is asked for the waiting rows `retry_all`
+    /// names for it.
+    fn carry_out(&self, acct: AcctId, step: policy::ActorStep) {
+        if step.forget_own_rows {
+            self.lock().forget_rows_of(acct);
+        }
+        if step.recheck_results {
+            self.recheck();
+        }
+        if step.ask_waiting {
+            let inner = self.lock();
+            let targets = inner.retry_all(acct);
+            inner.send_retries(targets, Some(acct));
         }
     }
 
@@ -573,7 +638,7 @@ impl KeyPool {
         let (decrypt, requests) = mpsc::unbounded_channel();
         let (asks, asks_rx) = mpsc::unbounded_channel();
         let (changed, _) = broadcast::channel(256);
-        {
+        let step = {
             let mut inner = self.lock();
             let member = inner.members.iter_mut().find(|m| m.acct == acct)?;
             member.running = Some(Running {
@@ -582,14 +647,9 @@ impl KeyPool {
                 asks: asks.clone(),
                 changed: changed.clone(),
             });
-        }
-        // A candidate that becomes available is asked for the waiting rows
-        // the core's `retry_all` names for it.
-        {
-            let inner = self.lock();
-            let targets = inner.retry_all(acct);
-            inner.send_retries(targets, Some(acct));
-        }
+            member.step(policy::ActorEvent::SeatTaken)
+        };
+        self.carry_out(acct, step);
         Some((
             Seat {
                 pool: self.clone(),
@@ -679,27 +739,34 @@ impl Seat {
         self.asks.clone()
     }
 
-    /// The account's actor stopped: it is no longer a candidate, its own
-    /// waiting rows go, and the rows it decrypted for others revert and are
-    /// asked again.
+    /// The account's actor stopped: the pool feeds the core's record a
+    /// stop and does what its step says (KS-39, KS-40). The account is no
+    /// longer a candidate, its own rows go, and the rows it decrypted for
+    /// others revert and are asked again. The actor calls it once nothing
+    /// of its own can report to the pool any more.
     pub(crate) fn leave(&self) {
-        {
+        let step = {
             let mut inner = self.pool.lock();
-            if let Some(m) = inner.members.iter_mut().find(|m| m.acct == self.acct) {
-                m.running = None;
-                m.token_rejected = false;
-            }
-            inner.rows.retain(|r| r.requester != self.acct);
+            inner
+                .members
+                .iter_mut()
+                .find(|m| m.acct == self.acct)
+                .map(|m| {
+                    m.running = None;
+                    m.step(policy::ActorEvent::Stopped)
+                })
+        };
+        if let Some(step) = step {
+            self.pool.carry_out(self.acct, step);
         }
-        self.pool.recheck();
     }
 }
 
 /// Runs the requesting side of an account's seat: takes up each
 /// undecryptable row its open timelines report at its first sight
-/// (KS-30), asks the core whether the pool takes it, and asks the
-/// candidates in the core's order. A row the account's own client decrypts
-/// stops waiting.
+/// (KS-30), asks the core whether the pool takes it (KS-29), and asks the
+/// candidates as the core's `RowAsk` says (KS-37). A row the account's own
+/// client decrypts stops waiting.
 pub(crate) async fn asker(seat: Seat, client: Client, mut asks: mpsc::UnboundedReceiver<Ask>) {
     let mut seen = policy::SeenRows::empty();
     while let Some(ask) = asks.recv().await {
@@ -713,14 +780,24 @@ pub(crate) async fn asker(seat: Seat, client: Client, mut asks: mpsc::UnboundedR
                 if !seen.sight(event.as_str()) {
                     continue;
                 }
-                let Some((reason, raw)) = utd_of(&client, &room, &event).await else {
-                    continue;
+                // An event of another algorithm names no Megolm session,
+                // and one the event cache does not hold as undecryptable
+                // has no reason the pool reads: both are `Other`.
+                let found = match &session {
+                    Some(_) => utd_of(&client, &room, &event).await,
+                    None => None,
                 };
-                let eligible = policy::pool_eligible(utd_reason(&reason));
+                let reason = found
+                    .as_ref()
+                    .map_or(policy::UtdReason::Other, |(reason, _)| utd_reason(reason));
+                let eligible = policy::pool_eligible(reason);
                 tracing::info!(name: log_events::KEY_POOL_ROW_SEEN, eligible);
                 if !eligible {
                     continue;
                 }
+                let (Some(session), Some((_, raw))) = (session, found) else {
+                    continue;
+                };
                 seat.pool.lock().rows.push(Row {
                     requester: seat.acct,
                     room,
@@ -765,40 +842,55 @@ async fn utd_of(
     }
 }
 
-/// Asks the candidates for one waiting row, one at a time in the core's
-/// order, or only `only`; each under a permit issued from facts rebuilt for
-/// that ask. The first result the core lets the requester show is the
-/// answer.
+/// Asks for one waiting row, of every candidate or only `only`, as the
+/// core's `RowAsk` says (KS-37): it begins from facts built now, and before
+/// each account `RowAsk::next`, given what the row holds then, names the
+/// account or ends the ask. Each account named is asked under a permit
+/// issued from facts rebuilt for it. What an account gave is recorded and
+/// the next step taken under one lock, so a result dropped in between
+/// (KS-32) is read by that step.
 async fn ask_row(seat: &Seat, event: &EventId, only: Option<AcctId>) {
-    let candidates: Vec<AcctId> = {
+    let mut ask = {
         let inner = seat.pool.lock();
         let Some(facts) = inner.facts(seat.acct) else {
             return;
         };
-        policy::candidates(&facts)
-            .into_iter()
-            .filter_map(|c| inner.acct_of(c))
-            .filter(|c| only.is_none_or(|o| o == *c))
-            .collect()
+        policy::RowAsk::begin(&facts, only.map(core_acct))
     };
+    let mut answered: Option<(AcctId, Answer)> = None;
     let mut asked = 0usize;
-    for candidate in candidates {
-        let prepared = {
-            let inner = seat.pool.lock();
-            prepare(&inner, seat.acct, event, candidate)
-        };
-        let Some((request, answer)) = prepared else {
-            continue;
+    loop {
+        let (candidate, to, request, answer) = {
+            let mut inner = seat.pool.lock();
+            if let Some((by, answer)) = answered.take() {
+                settle(&mut inner, seat.acct, event, by, answer);
+            }
+            let Some(row) = inner.row(seat.acct, event) else {
+                return;
+            };
+            match ask.next(row.own_undecryptable, row.held.result()) {
+                policy::AskStep::Ended(end) => {
+                    if end == policy::AskEnd::Exhausted {
+                        tracing::info!(name: log_events::KEY_POOL_UNANSWERED, asked);
+                    }
+                    return;
+                }
+                policy::AskStep::Ask { candidate, rest } => {
+                    ask = rest;
+                    let Some(candidate) = inner.acct_of(candidate) else {
+                        continue;
+                    };
+                    let Some((request, answer)) = prepare(&inner, row, candidate) else {
+                        continue;
+                    };
+                    let Some(to) = inner.running(candidate).map(|r| r.decrypt.clone()) else {
+                        continue;
+                    };
+                    (candidate, to, request, answer)
+                }
+            }
         };
         asked += 1;
-        let Some(to) = seat
-            .pool
-            .lock()
-            .running(candidate)
-            .map(|r| r.decrypt.clone())
-        else {
-            continue;
-        };
         if to.send(request).is_err() {
             continue;
         }
@@ -806,36 +898,18 @@ async fn ask_row(seat: &Seat, event: &EventId, only: Option<AcctId>) {
             continue;
         };
         tracing::info!(name: log_events::KEY_POOL_ANSWERED, answer = answer.name());
-        if let Answer::Decrypted {
-            content,
-            reported,
-            room,
-        } = answer
-            && settle(seat, event, candidate, content, reported, room)
-        {
-            return;
-        }
+        answered = Some((candidate, answer));
     }
-    tracing::info!(name: log_events::KEY_POOL_UNANSWERED, asked);
 }
 
-/// The request to `candidate` for the requester's row of `event`, under a
-/// permit the core issues from facts rebuilt now; `None` when the row no
-/// longer waits (`row_pending`, KS-33) or the core issues none.
+/// The request to `candidate` for `row`, under a permit the core issues
+/// from facts rebuilt now; `None` when the core issues none.
 fn prepare(
     inner: &Inner,
-    requester: AcctId,
-    event: &EventId,
+    row: &Row,
     candidate: AcctId,
 ) -> Option<(Request, oneshot::Receiver<Answer>)> {
-    let row = inner
-        .rows
-        .iter()
-        .find(|r| r.requester == requester && r.event == event)?;
-    if !row.pending() {
-        return None;
-    }
-    let facts = inner.facts(requester)?;
+    let facts = inner.facts(row.requester)?;
     // A room the core's parser refuses is not pooled.
     let room = kyubi_core::ids::RoomId::parse(row.room.as_str()).ok()?;
     let permit = policy::permit(&facts, core_acct(candidate), room)?;
@@ -852,27 +926,29 @@ fn prepare(
     ))
 }
 
-/// Records a decryption: shown when the core's `show_pooled` lets the
-/// requester show it, given the `receive_from` both clients were built
-/// with, hidden otherwise. Answers whether it is shown.
-fn settle(
-    seat: &Seat,
-    event: &EventId,
-    by: AcctId,
-    content: PooledContent,
-    level: policy::Reported,
-    room: RoomKey,
-) -> bool {
-    let mut inner = seat.pool.lock();
+/// Records what `by` answered for the requester's row of `event`: a
+/// decryption is shown when the core's `show_pooled` lets the requester
+/// show it, given the `receive_from` both clients were built with, and
+/// hidden otherwise. Any other answer, and a decryption by an account or
+/// for a requester that no longer runs, records nothing.
+fn settle(inner: &mut Inner, requester: AcctId, event: &EventId, by: AcctId, answer: Answer) {
+    let Answer::Decrypted {
+        content,
+        reported,
+        room,
+    } = answer
+    else {
+        return;
+    };
     let (Some(mine), Some(theirs)) = (
-        inner.running(seat.acct).map(|r| r.receive_from),
+        inner.running(requester).map(|r| r.receive_from),
         inner.running(by).map(|r| r.receive_from),
     ) else {
-        return false;
+        return;
     };
-    let shown = policy::show_pooled(core_receive_from(mine), core_receive_from(theirs), level);
-    let Some(row) = inner.row_mut(seat.acct, event) else {
-        return false;
+    let shown = policy::show_pooled(core_receive_from(mine), core_receive_from(theirs), reported);
+    let Some(row) = inner.row_mut(requester, event) else {
+        return;
     };
     row.held = if shown {
         Held::Shown { by, room, content }
@@ -880,9 +956,8 @@ fn settle(
         Held::Hidden { by }
     };
     let room = row.room.clone();
-    inner.notify(seat.acct, &room);
+    inner.notify(requester, &room);
     tracing::info!(name: log_events::KEY_POOL_SETTLED, shown);
-    shown
 }
 
 /// Serves the decrypting side of an account's seat: every request another
@@ -997,4 +1072,184 @@ pub(crate) fn spawn(
         tokio::spawn(server(acct, client.clone(), keys.clone(), tasks.requests).in_current_span()),
         tokio::spawn(watch_keys(seat.clone(), client.clone()).in_current_span()),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk::ruma::serde::Raw;
+    use matrix_sdk::ruma::{OwnedEventId, owned_event_id, owned_room_id, owned_user_id};
+    use tokio::sync::mpsc::error::TryRecvError;
+
+    use super::{AcctId, Ask, Held, KeyPool, PooledContent, ReceiveFrom, Row, SeatTasks, policy};
+    use crate::account::rows::RoomKey;
+
+    /// A synthetic account.
+    fn acct(n: u8) -> AcctId {
+        AcctId::parse(&format!("acct-00000000-0000-4000-8000-0000000000{n:02x}")).unwrap()
+    }
+
+    /// A row of `requester`, holding `held`; it waits when it holds nothing.
+    fn row(requester: AcctId, event: OwnedEventId, held: Held) -> Row {
+        Row {
+            requester,
+            room: owned_room_id!("!room:example.org"),
+            event,
+            session: "session".to_owned(),
+            sender: owned_user_id!("@sender:example.org"),
+            raw: Raw::from_json_string("{}".to_owned()).unwrap(),
+            held,
+            own_undecryptable: true,
+        }
+    }
+
+    fn state(pool: &KeyPool, acct: AcctId) -> policy::ActorState {
+        pool.lock().member(acct).unwrap().actor_state()
+    }
+
+    type Retries = Vec<(OwnedEventId, Option<AcctId>)>;
+
+    /// The events of the retries waiting on a seat's asker, with whom
+    /// each is narrowed to.
+    fn retries(tasks: &mut SeatTasks) -> Retries {
+        let mut out = Vec::new();
+        loop {
+            match tasks.asks.try_recv() {
+                Ok(Ask::Retry { event, only }) => out.push((event, only)),
+                Ok(_) => {}
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => return out,
+            }
+        }
+    }
+
+    #[test]
+    fn a_rejection_before_the_seat_is_kept_until_the_actor_stops() {
+        let pool = KeyPool::new();
+        let (a, b) = (acct(1), acct(2));
+        pool.register(a, "p", 0);
+        pool.register(b, "p", 1);
+        pool.set_enabled("p", policy::EnabledRead::Value(true));
+        let (_seat_b, _tasks_b) = pool.attach(b, ReceiveFrom::CrossSignedOrLegacy).unwrap();
+
+        // The session task reports a rejection before the seat is taken.
+        pool.token_rejected(a);
+        assert!(matches!(state(&pool, a), policy::ActorState::Stopped));
+        let (seat_a, _tasks_a) = pool.attach(a, ReceiveFrom::CrossSignedOrLegacy).unwrap();
+        assert!(matches!(state(&pool, a), policy::ActorState::TokenRejected));
+        let facts = pool.lock().facts(b).unwrap();
+        assert_eq!(policy::candidates(&facts).len(), 0);
+
+        // Only a stop clears it.
+        seat_a.leave();
+        assert!(matches!(state(&pool, a), policy::ActorState::Stopped));
+        let (_seat_a, _tasks_a) = pool.attach(a, ReceiveFrom::CrossSignedOrLegacy).unwrap();
+        assert!(matches!(state(&pool, a), policy::ActorState::Running));
+        let facts = pool.lock().facts(b).unwrap();
+        assert_eq!(policy::candidates(&facts).len(), 1);
+    }
+
+    #[test]
+    fn a_stopped_requester_loses_exactly_its_own_rows() {
+        let pool = KeyPool::new();
+        let (a, b) = (acct(1), acct(2));
+        pool.register(a, "p", 0);
+        pool.register(b, "p", 1);
+        pool.set_enabled("p", policy::EnabledRead::Value(true));
+        let (seat_a, _tasks_a) = pool.attach(a, ReceiveFrom::CrossSignedOrLegacy).unwrap();
+        let (_seat_b, mut tasks_b) = pool.attach(b, ReceiveFrom::CrossSignedOrLegacy).unwrap();
+        {
+            let mut inner = pool.lock();
+            inner
+                .rows
+                .push(row(a, owned_event_id!("$a1"), Held::Nothing));
+            inner
+                .rows
+                .push(row(b, owned_event_id!("$b1"), Held::Hidden { by: a }));
+            inner
+                .rows
+                .push(row(a, owned_event_id!("$a2"), Held::Hidden { by: b }));
+            inner
+                .rows
+                .push(row(b, owned_event_id!("$b2"), Held::Nothing));
+        }
+        assert_eq!(retries(&mut tasks_b), Retries::new());
+
+        seat_a.leave();
+        let inner = pool.lock();
+        let events: Vec<&str> = inner.rows.iter().map(|r| r.event.as_str()).collect();
+        assert_eq!(events, ["$b1", "$b2"]);
+        // What the stopped account decrypted for another is dropped, and
+        // that row is asked again of every candidate.
+        assert!(matches!(inner.rows.first().unwrap().held, Held::Nothing));
+        drop(inner);
+        assert_eq!(retries(&mut tasks_b), [(owned_event_id!("$b1"), None)]);
+    }
+
+    #[test]
+    fn a_rejected_token_reverts_what_the_account_decrypted_for_another() {
+        let pool = KeyPool::new();
+        let (a, b) = (acct(1), acct(2));
+        pool.register(a, "p", 0);
+        pool.register(b, "p", 1);
+        pool.set_enabled("p", policy::EnabledRead::Value(true));
+        let (_seat_a, _tasks_a) = pool.attach(a, ReceiveFrom::CrossSignedOrLegacy).unwrap();
+        let (_seat_b, mut tasks_b) = pool.attach(b, ReceiveFrom::CrossSignedOrLegacy).unwrap();
+        {
+            let mut inner = pool.lock();
+            inner.rows.push(row(
+                b,
+                owned_event_id!("$b1"),
+                Held::Shown {
+                    by: a,
+                    room: RoomKey(0),
+                    content: PooledContent::Other,
+                },
+            ));
+            inner
+                .rows
+                .push(row(a, owned_event_id!("$a1"), Held::Nothing));
+        }
+
+        pool.token_rejected(a);
+        let inner = pool.lock();
+        // The account stays a requester: its own row is kept.
+        assert_eq!(inner.rows.len(), 2);
+        assert!(inner.rows.iter().all(|r| matches!(r.held, Held::Nothing)));
+        drop(inner);
+        // The row it decrypted is asked again of every candidate.
+        assert_eq!(retries(&mut tasks_b), [(owned_event_id!("$b1"), None)]);
+    }
+
+    #[test]
+    fn turning_the_pool_on_asks_again_for_the_profiles_waiting_rows() {
+        let pool = KeyPool::new();
+        let (a, b, c) = (acct(1), acct(2), acct(3));
+        pool.register(a, "p", 0);
+        pool.register(b, "p", 1);
+        pool.register(c, "q", 0);
+        let (_seat_a, mut tasks_a) = pool.attach(a, ReceiveFrom::CrossSignedOrLegacy).unwrap();
+        let (_seat_c, mut tasks_c) = pool.attach(c, ReceiveFrom::CrossSignedOrLegacy).unwrap();
+        {
+            let mut inner = pool.lock();
+            inner
+                .rows
+                .push(row(a, owned_event_id!("$a1"), Held::Nothing));
+            inner
+                .rows
+                .push(row(c, owned_event_id!("$c1"), Held::Nothing));
+        }
+
+        // Off, as it was: nothing is asked.
+        pool.set_enabled("p", policy::EnabledRead::Value(false));
+        pool.set_enabled("p", policy::EnabledRead::Failed);
+        assert_eq!(retries(&mut tasks_a), Retries::new());
+
+        // On: the profile's waiting row, of every candidate.
+        pool.set_enabled("p", policy::EnabledRead::Value(true));
+        assert_eq!(retries(&mut tasks_a), [(owned_event_id!("$a1"), None)]);
+        assert_eq!(retries(&mut tasks_c), Retries::new());
+
+        // A second read of the same value does nothing.
+        pool.set_enabled("p", policy::EnabledRead::Value(true));
+        assert_eq!(retries(&mut tasks_a), Retries::new());
+    }
 }
