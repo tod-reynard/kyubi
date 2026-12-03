@@ -811,6 +811,7 @@ impl Workspace {
         let editing = state.editing;
         if wrote {
             self.refresh_markers(cx);
+            self.refresh_features(cx);
             self.apply_capture(window, cx);
         }
         if !editing {
@@ -838,7 +839,6 @@ impl Workspace {
             .or_insert_with(|| cx.focus_handle())
             .clone()
     }
-            self.refresh_features(cx);
 
     /// Gives GPUI focus to the core's focused panel, and forgets the handles
     /// of panels that no longer exist.
@@ -1391,6 +1391,23 @@ impl Workspace {
                     }
                     this.sync_focus(w, cx);
                 }));
+            // The handlers of the modules active for a timeline's (account,
+            // room): an inactive module's actions have none here, so they
+            // drop out of the palette (features-and-mscs.md, Actions).
+            let body = match kind {
+                PanelKind::Timeline(account, room) => match self.accounts.get(account) {
+                    Some(model) => self.features.install_actions(
+                        body,
+                        account,
+                        &model.handle,
+                        Some(room),
+                        panel.raw(),
+                        cx,
+                    ),
+                    None => body,
+                },
+                _ => body,
+            };
             let body = match kind {
                 PanelKind::View(ViewKind::Navigator) if !self.accounts.is_empty() => {
                     body.child(self.render_navigator(panel))
@@ -1432,23 +1449,6 @@ impl Workspace {
             .unwrap_or(t.accent);
         div()
             .flex()
-            // The handlers of the modules active for a timeline's (account,
-            // room): an inactive module's actions have none here, so they
-            // drop out of the palette (features-and-mscs.md, Actions).
-            let body = match kind {
-                PanelKind::Timeline(account, room) => match self.accounts.get(account) {
-                    Some(model) => self.features.install_actions(
-                        body,
-                        account,
-                        &model.handle,
-                        Some(room),
-                        panel.raw(),
-                        cx,
-                    ),
-                    None => body,
-                },
-                _ => body,
-            };
             .flex_row()
             .items_center()
             .gap_1()

@@ -377,11 +377,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
         observations at least the quiet period apart, with busy 0
         throughout. A candidate for `kyubi-core`, or a verified island.
 
-## Spikes that settle open questions
-
-- [ ] The account actor against Synapse and continuwuity (Q7). M2 ran it
-      against tuwunel only (Done, below).
-
 ## Feature modules
 
 The module path is built (2026-12-03): `kyubi-feature-api` (trait, gate,
@@ -480,6 +475,11 @@ What is left:
 - [ ] `AccountHooks::on_removed` is never called, because no account can
       be removed yet. Done when account removal calls it for every
       module.
+
+## Spikes that settle open questions
+
+- [ ] The account actor against Synapse and continuwuity (Q7). M2 ran it
+      against tuwunel only (Done, below).
 
 - [ ] The account actor's next steps. Each needs a `kyubi-core` decision
   written and proved first (D15); M2's report gives their specs:
