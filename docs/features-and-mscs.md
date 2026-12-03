@@ -1642,15 +1642,67 @@ The SDK surface is matrix-sdk-ui's `SpaceService::new(client)` (async in
   `subscribe_to_room_updates()`
 
 ([spaces/mod.rs](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-ui/src/spaces/mod.rs#L156-L544)).
-The design below is **proposed**.
+The design below is **proposed**, except what the next paragraph says is
+built.
+
+**Built (2026-12-03, M6).** The crate `kyubi-feature-spaces` declares
+the module: gate `Tiered` on spec v1.2 with no flag (both MSCs are in
+v1.2, and `/hierarchy` has no `unstable_features` flag of its own),
+transport `HttpOnly`, egress (`Homeserver`, `Tcp`) and
+(`OtherHomeserver`, `Tcp`), no room predicate (a browser's space may be
+one the account has not joined, which has no room facts); maturity
+`Spec`, so `features.spaces` is on by default with merge kind `replace`;
+and `m.space.child` and `m.space.parent` as hidden state types. `kyubi`
+links it behind the default Cargo feature `feature-spaces`. The space
+browser is hosted in `kyubi-ui` (`workspace/space_browser.rs`) and opens
+only where the core resolves the module active for the account's
+account-level context. Its data path is in the account actor
+(`kyubi_matrix::account::spaces`): one `SpaceRoomList` per open browser,
+built with `SpaceRoomList::new(client, space_id)`, whose `paginate` has
+exactly one caller, `Hierarchies::page`, which takes the core's
+`HierarchyPermit` by value and refuses a permit for another account or
+space than the browser's. `kyubi-ui` asks `hierarchy_permit` with the
+panel's context as the layout holds it and the account whose actor holds
+the browser, and sends the permit to the actor of the account it names.
+"Browse as" asks `browse_as`, replaces the panel with the layout's
+`replace_context`, closes the old account's browser and opens the space
+on the new account's actor from an opaque `SpaceRef` handle, which the
+UI may compare and pass on but never read. Joins use
+`Client::join_room_by_id_or_alias` with the child's `via` servers from
+its `m.space.child` event. Tests: `kyubi-matrix`'s `spaces` tests
+against two `MatrixMockServer`s (pages only under the browser's permit,
+the second page carries the server's token, browse-as pages through the
+chosen account alone, joins use `via`), the module's gate table across
+tiers, flags and the four network policies, and the T1a test
+`spaces::kyubi_pages_a_space_joins_a_child_and_browses_as_another_account`
+against tuwunel. Not built: the action names below in the module's
+namespace, the space list, filtering by space, `Preview`, `AddChild`,
+`RemoveChild` and `Leave`, and in-place expansion of subspaces
+([TODO.md](../TODO.md), Spaces).
+
+The browser's actions are `kyubi-ui`'s, in the namespace `space_browser`
+(`SelectNext`, `SelectPrev`, `Open`, `LoadMore`, `Join`, `ConfirmJoin`,
+`CancelJoin`, `NextAccount`, `PrevAccount`), and
+`workspace::OpenSpaceBrowser` opens it, not `spaces::*` actions the
+module registers: a module's handler gets the panel's account and room
+in `ActionCx` but neither the browser's selection, nor its join
+question, nor a way to open a panel, so a handler in the module could
+not carry them out. The view exists only where the module is active, so
+its actions are gated as module actions would be. Whether `ActionCx`
+should grow a host interface for views `kyubi-ui` hosts for a module is
+open in [TODO.md](../TODO.md) (Spaces).
 
 **Space browser.** View *space browser*, context (account, space), key
 context `SpaceBrowser`, hosted in `kyubi-ui` and enabled by the spaces
 module's gate. It shows the space's hierarchy as a tree from
 `SpaceRoomList`, which pages `/v1/rooms/{roomId}/hierarchy`. Children
 load on expand, and the next page loads when the cursor reaches the end.
-Rows show name, topic, member count, join rule, room type (space or
-room), and whether each local account has joined. Actions:
+As built, the browser is flat: `SpaceRoomList` pages one space's direct
+children (`max_depth` 1), and `hierarchy_permit` grants a permit for the
+panel's own space only, so opening a subspace opens a browser of its own
+for (account, subspace) rather than expanding it in place. Rows show
+name, topic, member count, join rule, room type (space or room), and
+whether each local account has joined. Actions:
 
 - `spaces::Join` joins with a chosen account. The default is the panel's
   account, and the account is always shown before confirming.
@@ -1743,8 +1795,8 @@ with what each one reveals and how each network policy routes it.
 | 3773 | Thread notifications | v1.4 | `unread_thread_notifications` / flag `org.matrix.msc3773` | event cache per-thread `num_unread_*` | `threads` | first release | |
 | 4306 | Thread subscriptions | In review | none / endpoint `…/unstable/io.element.msc4306/…/subscription`, flag `org.matrix.msc4306`, push rules `.io.element.msc4306.rule.(un)subscribed_thread` | `Room::subscribe_thread`, `unsubscribe_thread`, `fetch_thread_subscription`, `Client::enabled_thread_subscriptions` | `threads` | first release | Unstable tier only; off on Synapse by default |
 | 4308 | Thread subscriptions in SSS | In review | none / `…/unstable/io.element.msc4308/thread_subscriptions` | `RoomListService` adds the extension; `Client::fetch_thread_subscriptions` | `threads` | first release | ruma `unstable-msc4308` |
-| 1772 | Spaces | v1.2 | `m.space.child`, `m.space.parent` / none | `SpaceService` | `spaces` | first release | [Spaces](#spaces) |
-| 2946 | Space hierarchy | v1.2 | `GET /v1/rooms/{id}/hierarchy` / none | `SpaceRoomList::paginate` | `spaces` | first release | Pages only through the panel's account |
+| 1772 | Spaces | v1.2 | `m.space.child`, `m.space.parent` / none | `SpaceService` | `spaces` | first release | [Spaces](#spaces); module and space browser built 2026-12-03 |
+| 2946 | Space hierarchy | v1.2 | `GET /v1/rooms/{id}/hierarchy` / none | `SpaceRoomList::paginate` | `spaces` | first release | Pages only through the panel's account, under the core's `HierarchyPermit` (built 2026-12-03) |
 | 4186 | Simplified sliding sync | FCP done, spec PR missing | none / `…/unstable/org.matrix.simplified_msc3575/sync`, flags `org.matrix.simplified_msc3575`, `org.matrix.simplified_msc3575.stable` | `SyncService`, `RoomListService`, `VersionBuilder::Discover` | core | core | Required ([D13](architecture.md#decision-records), [Q7](open-questions.md#settled-by-a-test-or-prototype)); not a module |
 | 3861 (+2964–2967, 3824, 4191, 4312) | OAuth 2.0 API | v1.15; 4312 v1.17; 3824, 4191 v1.18 | `/v1/auth_metadata`, UIA `m.oauth` / none | `Client::oauth()`: `register_client`, `login`, `finish_login`, `refresh_access_token`, `logout` | core | core | No device name of kyubi's own ([D23](architecture.md#decision-records)): clear the name the authorization server derived where the server allows ([Q12](open-questions.md#settled-by-a-test-or-prototype)). Client metadata is the minimum the server accepts, never a `logo_uri`; [accounts-and-crypto.md](accounts-and-crypto.md) |
 | 4341 | OAuth device authorization grant | v1.18 | grant `urn:ietf:params:oauth:grant-type:device_code` / none | none public: `request_device_authorization` is private and used only by QR login ([oauth/mod.rs L1122](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/authentication/oauth/mod.rs#L1122)) | core | later | Lets a user finish login in a browser elsewhere, such as Tor Browser. Needs a public SDK API ([Q64](open-questions.md#waiting-on-upstream)) |

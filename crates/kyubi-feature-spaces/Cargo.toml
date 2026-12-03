@@ -1,0 +1,27 @@
+[package]
+name = "kyubi-feature-spaces"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "The spaces feature module: spaces (MSC1772) and the space hierarchy (MSC2946)"
+# One test binary for all of tests/ (tests/it/main.rs).
+autotests = false
+
+[lints]
+workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[dependencies]
+kyubi-core.workspace = true
+kyubi-feature-api.workspace = true
+# Only to name the type of the flag group `FeatureModule::settings` returns.
+kyubi-settings.workspace = true
+
+[dev-dependencies]
+kyubi-matrix.workspace = true
+serde_json.workspace = true

@@ -22,6 +22,7 @@ pub mod filter;
 pub mod manager;
 pub mod rows;
 pub mod services;
+pub mod spaces;
 
 use std::fmt;
 use std::path::{Path, PathBuf};

@@ -62,6 +62,9 @@ pub const ACCOUNT_SERVER_FACTS: &str = "account.server_facts";
 pub const ACCOUNT_SERVICES_STARTED: &str = "account.services_started";
 /// A feature module's services were stopped; `module` is its ID.
 pub const ACCOUNT_SERVICES_STOPPED: &str = "account.services_stopped";
+/// A page of a space's hierarchy was asked for under a permit; `ok` says
+/// whether the request succeeded and `end` whether the last page is loaded.
+pub const ACCOUNT_HIERARCHY_PAGED: &str = "account.hierarchy_paged";
 
 /// `key_pool.enabled` changed for a profile.
 pub const KEY_POOL_ENABLED: &str = "key_pool.enabled";
@@ -175,6 +178,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_SERVICES_STOPPED,
         level: "info",
         fields: &[("module", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_HIERARCHY_PAGED,
+        level: "info",
+        fields: &[("ok", "boolean"), ("end", "boolean")],
     },
     EventDecl {
         name: KEY_POOL_ENABLED,

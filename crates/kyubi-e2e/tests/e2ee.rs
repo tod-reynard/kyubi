@@ -233,6 +233,7 @@ impl Account {
             | AccountEvent::Backup(_)
             | AccountEvent::ServerFacts(_)
             | AccountEvent::RoomFacts { .. }
+            | AccountEvent::Hierarchy { .. }
             | AccountEvent::ServiceStatus { .. } => {}
         }
     }

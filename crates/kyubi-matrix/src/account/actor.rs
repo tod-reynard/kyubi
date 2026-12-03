@@ -64,6 +64,7 @@ use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::filter::{self, TimelineClaims};
 use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::services::ServiceStart;
+use super::spaces::{Hierarchies, HierarchyError, HierarchyUpdate, SpaceTarget};
 use crate::key_pool::{self, Ask, KeyPool, Seat};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
@@ -329,6 +330,43 @@ pub enum Command {
         /// The module's ID.
         module: &'static str,
     },
+    /// Open a space browser on a space, for the context (`account`,
+    /// `space`) the UI's layout gave the panel, and stream its hierarchy as
+    /// [`AccountEvent::Hierarchy`]. Nothing is requested until a page is
+    /// asked for with a permit (features-and-mscs.md, Spaces).
+    OpenHierarchy {
+        /// The browser's number, unique in the window: its panel.
+        browser: u64,
+        /// The space.
+        target: SpaceTarget,
+        /// The panel's account, as the layout interns it.
+        account: kyubi_core::layout::AcctRef,
+        /// The panel's space, as the UI interns it.
+        space: u64,
+    },
+    /// Load the next page of a browser's hierarchy, under the core's
+    /// permit for the browser's own account (`kyubi_core::space`, SH-1).
+    PageHierarchy {
+        /// The browser.
+        browser: u64,
+        /// The permit, taken by value.
+        permit: kyubi_core::space::HierarchyPermit,
+    },
+    /// Join a child a browser lists, through this account, over the `via`
+    /// servers of its `m.space.child` event.
+    JoinChild {
+        /// The browser.
+        browser: u64,
+        /// The child.
+        room: RoomKey,
+        /// Answered when joined, or with why not.
+        done: oneshot::Sender<Result<(), HierarchyError>>,
+    },
+    /// Close a space browser.
+    CloseHierarchy {
+        /// The browser.
+        browser: u64,
+    },
     /// Stop syncing and end every task.
     Shutdown,
 }
@@ -411,6 +449,13 @@ pub enum AccountEvent {
         room: RoomKey,
         /// Its facts.
         facts: RoomFactsData,
+    },
+    /// An open space browser's hierarchy changed.
+    Hierarchy {
+        /// The browser.
+        browser: u64,
+        /// What changed.
+        update: HierarchyUpdate,
     },
     /// A module's background service reported a status: a written-out
     /// word, never data.
@@ -828,6 +873,7 @@ pub async fn start_with(
             next_key: 0,
             seat,
             gate: GateInputs::new(recovered_rx),
+            hierarchies: Hierarchies::default(),
         })
         .instrument(span),
     );
@@ -875,6 +921,8 @@ struct Actor {
     commands: mpsc::UnboundedReceiver<Command>,
     /// What the feature-module gate reads, and the modules' services.
     gate: GateInputs,
+    /// The open space browsers' hierarchies.
+    hierarchies: Hierarchies,
 }
 
 /// Streams the browsed tab's rooms. The tab's SDK filter is rebuilt when
@@ -1156,9 +1204,48 @@ async fn serve(mut actor: Actor) {
                 actor.start_services(module, &services);
             }
             Command::StopServices { module } => actor.gate.stop_services(module),
+            Command::OpenHierarchy {
+                browser,
+                target,
+                account,
+                space,
+            } => {
+                let result = actor
+                    .hierarchies
+                    .open(
+                        &actor.client,
+                        &actor.keys,
+                        &actor.events,
+                        browser,
+                        target,
+                        kyubi_core::space::BrowserContext { account, space },
+                    )
+                    .await;
+                hierarchy_logged("open_hierarchy", &result);
+            }
+            Command::PageHierarchy { browser, permit } => {
+                let _busy = actor.busy.raise();
+                let result = actor.hierarchies.page(&actor.events, browser, permit).await;
+                hierarchy_logged("page_hierarchy", &result);
+            }
+            Command::JoinChild {
+                browser,
+                room,
+                done,
+            } => {
+                let _busy = actor.busy.raise();
+                let result = actor
+                    .hierarchies
+                    .join(&actor.client, &actor.keys, browser, room)
+                    .await;
+                hierarchy_logged("join_child", &result);
+                let _answered = done.send(result);
+            }
+            Command::CloseHierarchy { browser } => actor.hierarchies.close(browser),
             Command::Shutdown => break,
         }
     }
+    actor.hierarchies.close_all();
     actor.gate.stop_all();
     actor.sync.stop().await;
     // The session task is stopped, and waited for, before the pool hears of
@@ -1217,6 +1304,13 @@ fn logged<T>(command: &'static str, result: Result<T, CryptoError>) -> Result<T,
         tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command);
     }
     result
+}
+
+/// Logs a failed hierarchy command by its name, never its cause.
+fn hierarchy_logged(command: &'static str, result: &Result<(), HierarchyError>) {
+    if result.is_err() {
+        tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command);
+    }
 }
 
 impl Actor {
