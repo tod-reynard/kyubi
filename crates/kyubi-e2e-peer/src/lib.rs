@@ -329,6 +329,23 @@ impl Peer {
         self.client.user_id().map(ToOwned::to_owned)
     }
 
+    /// Creates an unencrypted public room, which anyone may join.
+    ///
+    /// # Errors
+    ///
+    /// When the request fails.
+    pub async fn create_public_room(&self, name: &str) -> Result<OwnedRoomId, PeerError> {
+        let mut request = CreateRoomRequest::new();
+        request.name = Some(name.to_owned());
+        request.preset = Some(RoomPreset::PublicChat);
+        let room = self
+            .client
+            .create_room(request)
+            .await
+            .map_err(PeerError::at("create-room"))?;
+        Ok(room.room_id().to_owned())
+    }
+
     /// Creates an unencrypted private room, inviting `invite`.
     ///
     /// # Errors

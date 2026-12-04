@@ -436,6 +436,7 @@ impl Workspace {
                             cx,
                         );
                         account.apply(event);
+                        this.keep_nav_tab(index);
                     }
                     this.data_revision += 1;
                     cx.notify();
@@ -457,6 +458,25 @@ impl Workspace {
             tabs.extend(model.spaces.iter().map(|s| Tab::Space(s.space)));
         }
         tabs
+    }
+
+    /// Browses the first tab, the pinned one, when the browsed tab's space
+    /// is no longer one of account `index`'s tabs, as after leaving it: a
+    /// tab that is gone lists nothing. The move is the core's (NV-3).
+    fn keep_nav_tab(&mut self, index: usize) {
+        let tabs = self.nav_tabs();
+        if index != self.nav.account || tabs.contains(&self.nav.tab) {
+            return;
+        }
+        let Some(tab) = move_in(None, tabs.len(), Step::First).and_then(|i| tabs.get(i).copied())
+        else {
+            return;
+        };
+        if let Some(model) = self.accounts.get(index) {
+            let _sent = model.handle.command(Command::BrowseTab { tab });
+        }
+        self.nav.tab = tab;
+        self.nav.selection = 0;
     }
 
     /// The browsed tab's rooms, in the actor's order: none until the

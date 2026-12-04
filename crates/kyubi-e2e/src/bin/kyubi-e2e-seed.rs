@@ -124,8 +124,10 @@ const ROLES: [&str; 4] = ["peer-a", "peer-b", "kyubi-a", "kyubi-b"];
 
 /// The default scenario: four users, all joined to the unencrypted room
 /// `general`, so two kyubi accounts share a room with the scripted peers,
-/// and to the space `team` and its child room `planning`; and the encrypted
-/// room `vault`, which only `peer-a` is in, for the key pool's scenario.
+/// and to the space `team` and its child room `planning`; the public room
+/// `lobby`, a second child of `team` that only `peer-a` has joined, for the
+/// space browser to preview and join; and the encrypted room `vault`, which
+/// only `peer-a` is in, for the key pool's scenario.
 /// Every seeding session logs out afterwards, so no user is left with a
 /// device.
 async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Result<Fixture> {
@@ -172,8 +174,12 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
         .create_room("planning", &invite)
         .await
         .context("could not create the planning room")?;
+    let lobby = get("peer-a")?
+        .create_public_room("lobby")
+        .await
+        .context("could not create the lobby room")?;
     let team = get("peer-a")?
-        .create_space("team", &invite, std::slice::from_ref(&planning))
+        .create_space("team", &invite, &[planning.clone(), lobby.clone()])
         .await
         .context("could not create the team space")?;
     // The key pool's room (D46): encrypted, with `shared` history, and
@@ -208,6 +214,14 @@ async fn seed_default(homeserver: &str, token: &str, run_id: &str) -> anyhow::Re
         ("general".to_owned(), room(general)),
         ("planning".to_owned(), room(planning)),
         ("team".to_owned(), room(team)),
+        (
+            "lobby".to_owned(),
+            FixtureRoom {
+                room_id: lobby,
+                encrypted: false,
+                joined: vec!["peer-a".to_owned()],
+            },
+        ),
         (
             "vault".to_owned(),
             FixtureRoom {
