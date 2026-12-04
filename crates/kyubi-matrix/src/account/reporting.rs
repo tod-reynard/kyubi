@@ -95,8 +95,9 @@ pub enum ReportError {
     /// The row is a local echo that has no event ID yet.
     #[error("the message is not sent yet")]
     NotSent,
-    /// The row was decrypted with another account's keys (D46). Whether
-    /// reporting such a row asks first is not decided yet, so it is refused.
+    /// The row was decrypted with another account's keys (D46). Reporting
+    /// such a row asks first (D56); until the core's `RowAction` has the
+    /// report action, it is refused.
     #[error("that row was decrypted with another account's keys")]
     Pooled,
     /// The homeserver does not take this kind of report: it answered
