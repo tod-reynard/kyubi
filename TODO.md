@@ -649,6 +649,12 @@ What is left:
   - The browser's context menu into the settings editor at the (account,
     space) scope: not in the M6 brief; the editor's space scope is not
     built either.
+  - A space left other than from a space browser (another client, or a
+    kick) leaves the navigator on that space's tab, which then lists
+    nothing. Falling back when the account's tabs change needs the SDK's
+    `clear` and `append` of the joined spaces seen as one change, or a
+    later recheck; a stale tab is harmless otherwise. Done when the
+    navigator leaves a vanished tab by itself, with a test.
   - The space list view and `FilterBy`, `ClearFilter`, `NextSpace`,
     `PrevSpace`. D59 (proposed) recommends that the navigator's space
     tabs replace them; the owner decides it in
