@@ -339,6 +339,30 @@ What M6 built is under Done. What is left of the rules in
 
 ## Testing and automation
 
+- [ ] `e2ee::a_second_device_recovers_and_reads_old_messages_from_the_backup`
+      timed out once (reported 2026-12-04, in a `just e2e --tier real`
+      run) waiting for the second device to be cross-signed. Not
+      reproduced on 2026-12-04: it passed nine times, once in a full
+      `just e2e --tier real`, five times alone (6.8 to 11.9 s) and three
+      times with the whole T1a set running in parallel (9.3 to 11.4 s),
+      on one Windows machine against the WSL tuwunel. Another agent's
+      `just e2e --tier real` was running when the reported timeout
+      happened, so that run shared the machine and maybe the harness.
+      The cause, from matrix-sdk 0.20.0's source: the account's
+      `VerificationState` becomes `Verified` only in
+      `update_state_after_keys_query`, after a `/keys/query` response
+      that lists the user's own devices (`encryption/mod.rs`), and after
+      `recover()` signs the device that query waits for the next sync to
+      report the device-list change, which comes with sliding sync's
+      long poll, the delay `TO_DEVICE_STEP` (150 s) already allows for.
+      The step waits only `STEP` (60 s). Two fixes, not yet chosen: give
+      the step `TO_DEVICE_STEP`, with that reason; or have the actor ask
+      `Encryption::request_user_identity` for its own user after a
+      successful `Recover`, one `/keys/query` to the account's own
+      homeserver (egress row 1), so the device shows as cross-signed at
+      once in the app too. Done when one is in and the test has passed
+      repeated runs under load.
+
 - [ ] The test layers in
       [testing-and-automation.md](docs/testing-and-automation.md) as
       `just` recipes. Built: unit and property tests and the pinned log
