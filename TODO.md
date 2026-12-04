@@ -1129,6 +1129,20 @@ What is left:
       and reproduces nothing); and the T1b test checks that a `wait
       text` that times out is followed by a `wait idle` that answers
       (`gui.rs`).
+- [x] An open timeline lost its earlier rows after a burst of events
+      (found by the polls T1a test, 2026-12-04, when the poll row went
+      and two rows were left). matrix-sdk 0.20.0's event cache keeps
+      only a room's last chunk after a limited sync with a gap
+      (`shrink_to_last_reloaded_chunk`), the live timeline is reset to
+      that chunk, and the actor paginated only when it opened a
+      timeline. The forwarding task now fills the first screen again
+      (`FIRST_SCREEN` events back) whenever a batch of the SDK's diffs
+      resets the list (`resets_list`), logged as
+      `account.timeline_refilled`. Evidence: `kyubi-matrix`
+      `timeline::a_limited_sync_resets_the_list_and_a_refill_restores_it`
+      reproduces the shrink on `MatrixMockServer` as a reset and shows
+      the refill bringing the rows back without resetting the list
+      again.
 - [x] Q11 with NVDA (M6, 2026-12-03). NVDA 2026.3.2 announced every row
       `j` and `k` selected, sender then text, and the OS tree held only
       the rows inside the list's overdraw (50 of 92 loaded), so NVDA's

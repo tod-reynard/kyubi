@@ -3,6 +3,7 @@ account.state_changed info state:string
 account.session_persisted info ok:boolean
 account.timeline_opened info rows:number
 account.timeline_rebuilt info generation:number
+account.timeline_refilled info rows:number
 account.send_failed warn reason:string
 account.verification_changed info step:string
 account.verification_rooms info rooms:number

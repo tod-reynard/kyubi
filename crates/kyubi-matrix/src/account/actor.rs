@@ -1679,12 +1679,13 @@ impl Actor {
             events: self.events.clone(),
             seat: self.seat.clone(),
             polls: self.polls.watch(),
+            timeline: Arc::downgrade(&timeline),
         };
         let task = tokio::spawn(forward.run(items, stream, resends).in_current_span());
         let forward = task.abort_handle();
         self.tasks.push(task);
         // Fill the first screen from the event cache or the server.
-        let _filled = timeline.paginate_backwards(30).await;
+        let _filled = timeline.paginate_backwards(FIRST_SCREEN).await;
         let new_room = generation == 0;
         self.timelines.insert(
             room,
@@ -1782,9 +1783,44 @@ struct Forward {
     seat: Option<Seat>,
     /// The poll relations a poll row carries.
     polls: PollWatch,
+    /// The timeline, to fill its first screen again after the SDK resets
+    /// it. Weak, so a closed timeline is not kept alive by its own task.
+    timeline: std::sync::Weak<Timeline>,
+}
+
+/// How many events opening a timeline paginates back, to fill the first
+/// screen; the same fill runs again after the SDK resets the list.
+pub const FIRST_SCREEN: u16 = 30;
+
+/// Whether a batch of the SDK's diffs replaces the whole list. matrix-sdk
+/// 0.20.0's event cache does this after a limited sync with a gap: it keeps
+/// only the last chunk of the room (`shrink_to_last_reloaded_chunk` in
+/// `event_cache/caches/room/state.rs`), and the live timeline then shows
+/// only that chunk's events, possibly two rows, until something paginates
+/// back (found 2026-12-04, when the polls T1a test lost its poll row).
+pub fn resets_list<T: Clone>(diffs: &[VectorDiff<T>]) -> bool {
+    diffs
+        .iter()
+        .any(|d| matches!(d, VectorDiff::Clear | VectorDiff::Reset { .. }))
 }
 
 impl Forward {
+    /// Fills the first screen again, as opening the timeline did, on a task
+    /// of its own so the rows keep flowing while it runs. Its rows arrive
+    /// as ordinary diffs on the stream.
+    fn refill(&self, rows: usize) {
+        let Some(timeline) = self.timeline.upgrade() else {
+            return;
+        };
+        tracing::info!(name: log_events::ACCOUNT_TIMELINE_REFILLED, rows);
+        tokio::spawn(
+            async move {
+                let _filled = timeline.paginate_backwards(FIRST_SCREEN).await;
+            }
+            .in_current_span(),
+        );
+    }
+
     /// Converts an item with what the pool holds for it; whether the item
     /// is undecryptable is read from it now (KS-33).
     fn convert(&self, item: &Arc<TimelineItem>) -> TimelineRow {
@@ -1883,6 +1919,7 @@ impl Forward {
             tokio::select! {
                 diffs = stream.next() => {
                     let Some(diffs) = diffs else { break };
+                    let reset = resets_list(&diffs);
                     let mut out = Vec::with_capacity(diffs.len());
                     for diff in diffs {
                         for item in diff_values(&diff) {
@@ -1895,6 +1932,9 @@ impl Forward {
                     }
                     if !self.send(out) {
                         break;
+                    }
+                    if reset {
+                        self.refill(mirror.len());
                     }
                 }
                 change = next_change(&mut changes) => {
