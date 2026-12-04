@@ -595,6 +595,33 @@ pub struct RowSnapshot {
     pub undecryptable: bool,
     /// How the key pool stands for it (D46).
     pub pool: Option<PoolRowSnapshot>,
+    /// Its place in a thread, in a room's main timeline; none in a
+    /// thread panel.
+    #[serde(default)]
+    pub thread: Option<RowThreadSnapshot>,
+}
+
+/// A main-timeline row's place in a thread (features-and-mscs.md, Threads).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RowThreadSnapshot {
+    /// `thread:<k>`, the key the thread list and the thread panel use.
+    pub thread: String,
+    /// `root` for the row that roots the thread; `reply` for a thread reply
+    /// shown inline, whose link is `kyubi.panel.timeline.<p>.row.<k>.thread`.
+    pub role: String,
+    /// A root's reply count.
+    pub replies: Option<u32>,
+    /// A root's latest reply's sender, or a length marker, once known.
+    pub latest_sender: Option<String>,
+    /// A root's latest reply's text, or a length marker, once known.
+    pub latest_text: Option<String>,
+    /// A root's mark, `none`, `quiet`, `unread` or `mention` (TH-5), once
+    /// its facts are read: where the threads module is active.
+    pub mark: Option<String>,
+    /// What the root's thread adds to its room's count, with the mark.
+    pub count: Option<u64>,
+    /// The root's thread's unread mentions, with the mark.
+    pub mentions: Option<u64>,
 }
 
 /// A row's place in the key pool (D46).

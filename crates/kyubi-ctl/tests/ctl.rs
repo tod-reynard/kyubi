@@ -98,6 +98,7 @@ fn snapshot(unredacted: bool) -> Snapshot {
                 text: Some(text("hello there")),
                 undecryptable: false,
                 pool: None,
+                thread: None,
             }],
             draft_chars: 0,
             selected: None,

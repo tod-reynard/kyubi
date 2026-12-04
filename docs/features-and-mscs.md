@@ -1709,7 +1709,22 @@ key with purpose `kyubi thread memory v1`
 (`subscription_offered`). `kyubi` reads `features.threads` and
 `threads.subscriptions` for the window's profile when it builds the
 account manager and builds each new client with that `ThreadingSupport`.
-What is not built is in [TODO.md](../TODO.md), the threads module item.
+**As built (2026-12-04): the main timeline's thread rows.** The actor's
+forwarder fills each main-timeline row's `thread`
+(`kyubi_matrix::account::threads::Roots`): a root's row carries
+matrix-sdk-ui's `ThreadSummary` (`num_replies` and the latest reply,
+which the SDK keeps up to date from the event cache and sends as a `Set`
+of the root's item; `msg_like.rs` and `state_transaction.rs` in the
+locked 0.20.0 source, read 2026-12-04), and an inline reply its thread,
+both by the key the thread list uses. Where the timeline hides thread
+replies, the forwarder also reads each root's facts, as the thread list
+does, and reads them again on the room's event-cache and room-info
+updates; the timeline panel asks the core's `thread_badge` for the mark
+it draws under the row. With threads off, the "in thread" link under an
+inline reply is `timeline::SelectThreadRoot` (`g r`), a core timeline
+action because the module's actions are not installed there; it selects
+the root when the root is loaded. What is not built is in
+[TODO.md](../TODO.md), the threads module item.
 
 ## Spaces
 

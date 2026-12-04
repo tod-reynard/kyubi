@@ -202,7 +202,7 @@ impl ThreadsUi {
 }
 
 /// The written-out name of a mark, for labels and snapshots.
-fn mark_name(mark: ThreadMark) -> &'static str {
+pub(super) fn mark_name(mark: ThreadMark) -> &'static str {
     match mark {
         ThreadMark::None => "none",
         ThreadMark::Quiet => "quiet",
@@ -212,7 +212,7 @@ fn mark_name(mark: ThreadMark) -> &'static str {
 }
 
 /// What a badge says, for the accessible label: the mark and the counts.
-fn badge_text(badge: ThreadBadge) -> String {
+pub(super) fn badge_text(badge: ThreadBadge) -> String {
     match badge.mark {
         ThreadMark::None => "nothing unread".to_owned(),
         ThreadMark::Quiet => "unread, not counted".to_owned(),
@@ -1243,6 +1243,7 @@ impl Workspace {
                                 },
                                 undecryptable: r.content == RowContent::Undecryptable,
                                 pool: None,
+                                thread: None,
                             })
                             .collect()
                     });

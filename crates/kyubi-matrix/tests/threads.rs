@@ -6,21 +6,27 @@
 //! into kyubi-owned entries, what the core's facts say of each thread, and
 //! thread subscriptions (MSC4306), which go to the server only where the
 //! account's client was built with them and the server advertises
-//! `org.matrix.msc4306`. Every identifier is synthetic.
+//! `org.matrix.msc4306`; and what a room's main timeline rows carry of
+//! their thread. Every identifier is synthetic.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use kyubi_core::thread_rules::Subscription;
 use kyubi_matrix::account::actor::AccountEvent;
-use kyubi_matrix::account::rows::{Keys, RoomKey};
+use kyubi_matrix::account::rows::{self, Keys, RoomKey, RowContent, RowThread, TimelineRow};
 use kyubi_matrix::account::threads::{
-    ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadKey, Threads,
+    ListUpdate, Paging, Roots, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadKey,
+    Threads,
 };
 use kyubi_matrix::storage::{AcctId, FileStore, StoreKey};
-use matrix_sdk::ruma::{event_id, owned_event_id, room_id};
+use matrix_sdk::ruma::events::AnySyncTimelineEvent;
+use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::ruma::{RoomId, event_id, owned_event_id, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::{Client, ThreadingSupport};
+use matrix_sdk_test::JoinedRoomBuilder;
+use matrix_sdk_ui::timeline::{TimelineBuilder, TimelineFocus};
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
 
@@ -381,4 +387,186 @@ async fn an_unknown_thread_is_refused() {
     .await;
     assert!(matches!(answer.await, Ok(Err(ThreadError::NotOpen))));
     a.threads.stop();
+}
+
+/// A thread reply as sync delivers it.
+fn reply(id: &str, root: &str, sender: &str, body: &str) -> serde_json::Value {
+    json!({
+        "type": "m.room.message",
+        "event_id": id,
+        "sender": sender,
+        "origin_server_ts": 1_700_000_100_000_u64,
+        "content": {
+            "msgtype": "m.text",
+            "body": body,
+            "m.relates_to": { "rel_type": "m.thread", "event_id": root },
+        },
+    })
+}
+
+/// The rows of a timeline's items, as the main timeline's forwarder
+/// converts them: `rows::row`, then the thread part from `roots`.
+async fn main_rows(
+    keys: &Keys,
+    room: RoomKey,
+    room_id: &RoomId,
+    timeline: &matrix_sdk_ui::timeline::Timeline,
+    roots: &Roots,
+) -> Vec<TimelineRow> {
+    timeline
+        .items()
+        .await
+        .iter()
+        .map(|item| {
+            let mut row = rows::row(keys, room, 0, item, None);
+            roots.attach(room_id, item, &mut row);
+            row
+        })
+        .collect()
+}
+
+fn body_of(row: &TimelineRow) -> Option<&str> {
+    match &row.content {
+        RowContent::Message { body } => Some(body),
+        _ => None,
+    }
+}
+
+/// In a room's main timeline a thread root's row carries matrix-sdk-ui's
+/// thread summary (reply count, latest reply) and, where the timeline
+/// hides thread replies, the thread's facts for the core's `thread_badge`;
+/// an inline reply carries its thread. Both name the thread by the key the
+/// thread list gives it. Where the timeline shows replies inline (the
+/// module is off) no facts are read.
+#[tokio::test(flavor = "multi_thread")]
+async fn main_timeline_rows_carry_their_thread() {
+    let server = MatrixMockServer::new().await;
+    let client = client(
+        &server,
+        ThreadingSupport::Enabled {
+            with_subscriptions: false,
+        },
+        &[],
+    )
+    .await;
+    let room_id = room_id!("!room:hs.test");
+    let root_event = root("$root:hs.test", "@other:hs.test", "their question", 1);
+    let reply_event = reply(
+        "$reply:hs.test",
+        "$root:hs.test",
+        "@other:hs.test",
+        "a reply",
+    );
+    let sdk_room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .add_timeline_event(
+                    serde_json::from_value::<Raw<AnySyncTimelineEvent>>(root_event.clone())
+                        .expect("raw"),
+                )
+                .add_timeline_event(
+                    serde_json::from_value::<Raw<AnySyncTimelineEvent>>(reply_event).expect("raw"),
+                ),
+        )
+        .await;
+    server
+        .mock_room_threads()
+        .ok(vec![serde_json::from_value(root_event).expect("raw")], None)
+        .mount()
+        .await;
+    let keys = Keys::default();
+    let room = keys.room(room_id);
+    let (tx, mut events) = mpsc::unbounded_channel();
+    let dir = std::env::temp_dir().join(format!("kyubi-roots-{}", AcctId::new_random()));
+    let store = FileStore::new(&dir).expect("a fixture store");
+    let key = Arc::new(StoreKey::create(&store, AcctId::new_random()).expect("a store key"));
+    let mut threads = Threads::new(client, keys.clone(), tx, key);
+    // Replies inline: the module is off, so roots carry no facts.
+    let inline = threads.roots();
+    assert!(!inline.reads_facts());
+    threads
+        .command(ThreadCommand::HideThreaded { hide: true }, |_| None)
+        .await;
+    let roots = threads.roots();
+    assert!(roots.reads_facts());
+    // Inline, so the reply has a row of its own to carry its thread.
+    let timeline = TimelineBuilder::new(&sdk_room)
+        .with_focus(TimelineFocus::Live {
+            hide_threaded_events: false,
+        })
+        .build()
+        .await
+        .expect("a timeline");
+    let mut summarised = false;
+    for _ in 0..200 {
+        summarised = timeline.items().await.iter().any(|i| {
+            i.as_event()
+                .is_some_and(|e| e.content().thread_summary().is_some())
+        });
+        if summarised {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(summarised, "the root carries a thread summary");
+    let items = timeline.items().await;
+    assert!(!inline.refresh(&sdk_room, &items, true).await);
+    assert!(roots.refresh(&sdk_room, &items, true).await, "facts read");
+    assert!(
+        !roots.refresh(&sdk_room, &items, false).await,
+        "read roots are not read again"
+    );
+
+    let shown = main_rows(&keys, room, room_id, &timeline, &roots).await;
+    let root_row = shown
+        .iter()
+        .find(|r| body_of(r) == Some("their question"))
+        .expect("the root's row");
+    let summary = match &root_row.thread {
+        Some(RowThread::Root(s)) => Some(Arc::clone(s)),
+        _ => None,
+    }
+    .expect("the root's row carries its summary");
+    assert!(summary.replies >= 1);
+    if let Some(latest) = &summary.latest_body {
+        assert_eq!(latest, "a reply");
+    }
+    let info = summary.info.expect("the facts were read");
+    assert!(matches!(info.subscription, Subscription::Unavailable));
+    assert!(!info.participated, "someone else started it");
+    let reply_row = shown
+        .iter()
+        .find(|r| body_of(r) == Some("a reply"))
+        .expect("the inline reply's row");
+    assert_eq!(
+        reply_row.thread,
+        Some(RowThread::Reply {
+            thread: summary.thread
+        })
+    );
+    assert!(
+        shown
+            .iter()
+            .filter(|r| body_of(r).is_some_and(|b| b != "their question" && b != "a reply"))
+            .all(|r| r.thread.is_none())
+    );
+    // Without facts the same root still carries its summary.
+    let plain = main_rows(&keys, room, room_id, &timeline, &inline).await;
+    let plain_root = plain
+        .iter()
+        .find(|r| body_of(r) == Some("their question"))
+        .expect("the root's row");
+    assert!(matches!(&plain_root.thread, Some(RowThread::Root(s)) if s.info.is_none()));
+
+    // The thread list names the same thread.
+    threads
+        .command(ThreadCommand::OpenList { room }, |_| None)
+        .await;
+    let mut seen = Seen::default();
+    seen.until(&mut events, "the thread list", |s| s.entries.len() == 1)
+        .await;
+    assert_eq!(seen.entries[0].thread, summary.thread);
+    threads.stop();
+    let _removed = std::fs::remove_dir_all(dir);
 }

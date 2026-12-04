@@ -317,6 +317,7 @@ fn row(poll: Option<PollRelations>) -> TimelineRow {
         source: None,
         fallback: None,
         poll: poll.map(Arc::new),
+        thread: None,
     }
 }
 

@@ -641,8 +641,23 @@ What is left:
   `kyubi_matrix::account::threads` (thread timelines, thread list,
   subscriptions, threaded receipts, per-thread counts, the thread
   memory) and `ThreadingSupport` from the flag at account start, with
-  mock-server tests. Done when each item below is built with its test,
-  or recorded as not planned. Left:
+  mock-server tests. Built 2026-12-04: the main timeline's thread rows.
+  A root's row carries matrix-sdk-ui's thread summary (reply count,
+  latest reply) and, where the timeline hides thread replies, the
+  thread's facts, which the actor's forwarder reads and reads again on
+  the room's event-cache and room-info updates
+  (`kyubi_matrix::account::threads::Roots`, `TimelineRow::thread`); the
+  timeline panel draws the summary and the core's `thread_badge` mark
+  under the row (`kyubi-ui/src/workspace/thread_rows.rs`). An inline
+  thread reply (the module off) carries its thread and draws an "in
+  thread" link, `timeline::SelectThreadRoot` (`g r`), which selects the
+  loaded root. Snapshots carry both (`RowSnap::thread`, `kyubi-ctl`'s
+  `thread` attributes). Tests: `main_timeline_rows_carry_their_thread`
+  (kyubi-matrix, mock server), `thread_rows::tests` (kyubi-ui), the T1a
+  threads test (the root's reply count and facts) and the T1b
+  `thread_panel` check (a reply sent from the thread panel, then the
+  root's row in the snapshot). Done when each item below is built with
+  its test, or recorded as not planned. Left:
   - `threads::NextUnread` and `threads::PrevUnread` refuse with "not
     built yet": which thread comes next is a decision over the list's
     order and each thread's mark, a `kyubi-core` function not written.
@@ -654,7 +669,15 @@ What is left:
     the user's command from the focused thread panel; sending one when
     the panel is focused, at its tail and the window active needs the
     core's `receipt_permit` (verification.md §9, SA-1 to SA-3), which is
-    not built. The main timeline sends no receipts either.
+    not built. The main timeline sends no receipts either. Inputs:
+    `FocusFacts` (the focused panel's (account, room) context, or none
+    for a panel spanning accounts; whether its timeline is at its tail;
+    whether the window is active), the account and room asking, and the
+    receipt kind. Property: a read-receipt permit exactly when that
+    account and room are the focused panel's, its timeline is at its
+    tail and the window is active (SA-1, SA-2), and at most one account
+    can hold one for a focus state (SA-3). A thread panel's context adds
+    the thread root, so the permit names the thread the receipt is for.
   - The room list's badge with thread counts (TH-6, TH-7): `RoomEntry`
     has no unread counts at all yet. `room_badge` is drawn only in the
     thread list's header, over the threads it has loaded, because the
@@ -662,15 +685,34 @@ What is left:
     thread list.
   - Desktop notifications for thread replies (`reply_notifies`, TH-8,
     TH-9, and `threads.notify`): no notification path exists.
-  - The main timeline's root rows: the reply count, latest reply and
-    unread dot from `thread_summary`, and the "in thread" link on an
-    inline reply when the module is off. `TimelineRow` carries neither.
+  - The "in thread" link selects its root only when the root is among
+    the loaded rows; otherwise `timeline::SelectThreadRoot` refuses with
+    "the thread's root is not loaded". Jumping to an event that is not
+    loaded needs an event-focused timeline (`TimelineFocus::Event`), as
+    the pins item's jump does. Rows a module's renderer or the generic
+    fallback draws (a poll that roots a thread) show no thread part.
   - Room timelines open before the module's account-level resolution
     changes keep their focus; a change re-focuses only timelines opened
     after it (the reopen is Q47's).
-  - `threads.open_in = "tab"` inserts the thread as a tab of the
-    timeline's group, so the core sets no thread mark on it, and the
-    next thread opens beside it rather than replacing it.
+  - `threads.open_in = "tab"` inserts the thread with
+    `kyubi_core::layout` `insert` into the timeline's own group, which
+    marks nothing, so the next thread opens as another tab rather than
+    replacing it. Checked 2026-12-04: no public core edit marks a panel
+    as a timeline's thread panel except `open(.., OpenKind::Thread)`,
+    whose plan lands only in the thread place or the default target
+    (`create_plan`; a target link never names its source's own group),
+    and `replace_context` (send-as, LT-31) carries a mark the replaced
+    panel had but never makes one. First an owner decision: whether
+    `tab` mode replaces the timeline's earlier thread tab at all
+    (ui-and-keyboard.md, Threads beside their timeline, ties replacement
+    to the thread place). If it does, it needs a new core edit, for the
+    verus-prover. Inputs: the layout, the opening timeline `from` (role
+    `Timeline`), the thread's facts. Property: a context already open is
+    focused (LT-19); else, when `from`'s marked thread panel is still in
+    `from`'s own group, the new panel replaces it at its tab index with
+    the mark moved to it; otherwise it is added as a tab of `from`'s
+    group, marked as `from`'s thread panel; no link is made, and no
+    other panel's mark changes (LT-30's counterpart for the tab mode).
   - Thread timelines offer no pooled decryption (D46): their rows carry
     no key-pool mark. `threads::Open` on a row the key pool shows from
     another account's keys is refused when replying to it asks first

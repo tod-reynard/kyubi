@@ -89,6 +89,16 @@ pub struct React {
     pub key: String,
 }
 
+/// Select the root of the thread the row replies in: the given row, or
+/// else the selected one. The root must be loaded.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+#[action(namespace = timeline)]
+pub struct SelectThreadRoot {
+    /// The row, by its interned key; the selected row when absent.
+    #[serde(default)]
+    pub row: Option<u64>,
+}
+
 fn thumbs_up() -> String {
     "\u{1f44d}".to_owned()
 }

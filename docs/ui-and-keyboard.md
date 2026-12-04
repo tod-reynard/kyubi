@@ -1661,6 +1661,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `>` / `@` | quote into the composer / mention the sender in the composer | yes |
 | `u` | show the sender in the members view | yes |
 | `g s` | view the event source (JSON) | yes |
+| `g r` | select the root of the thread this reply is in, where replies show inline (`timeline::SelectThreadRoot`) | yes |
 | `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
 | `space r r` / `space r e` / `space r u` | report the room / this event / its sender to the account's own homeserver, through the report dialog (`reporting::ReportRoom` / `ReportEvent` / `ReportUser`; reporting module) | yes |
 | `.`, `shift-f10`, `menu` | the action menu for this event | yes for `.` |
@@ -1776,6 +1777,15 @@ and `enter`/`o`, `shift-s`, `f` (`threads::ToggleFilter`), `m`
 `<k>` the thread's interned key. `threads::NextUnread` and `PrevUnread`
 refuse until the core decides which thread is next
 ([TODO.md](../TODO.md), the threads module).
+
+*Built (2026-12-04):* the main timeline's thread rows. Under a thread
+root's row a `Status` (`kyubi.panel.timeline.<p>.row.<k>.thread`) says
+its reply count, its latest reply and, where the threads module is
+active, the core's badge; under a thread reply shown inline (the module
+off) a `Link` with the same ID, labelled "in thread", runs
+`timeline::SelectThreadRoot`, bound to `g r` in `Timeline && !Input`,
+which selects the thread's root when it is loaded. The row's label ends
+with the same text.
 
 #### Palette
 

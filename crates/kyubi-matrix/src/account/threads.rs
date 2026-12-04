@@ -31,14 +31,14 @@ use futures_util::StreamExt as _;
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
-use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId};
+use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, RoomId, UserId};
 use matrix_sdk::{Client, Room};
 use matrix_sdk_base::store::ThreadSubscriptionStatus;
 use matrix_sdk_ui::timeline::thread_list_service::{
     ThreadListItem, ThreadListItemEvent, ThreadListPaginationState, ThreadListService,
 };
 use matrix_sdk_ui::timeline::{
-    Timeline, TimelineBuilder, TimelineDetails, TimelineFocus, TimelineItem,
+    Profile, Timeline, TimelineBuilder, TimelineDetails, TimelineFocus, TimelineItem,
     TimelineReadReceiptTracking,
 };
 use serde::{Deserialize, Serialize};
@@ -47,7 +47,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::AccountEvent;
-use super::rows::{self, Keys, RoomKey, TimelineRow};
+use super::rows::{self, Keys, RoomKey, RootSummary, RowThread, TimelineRow};
 use crate::log_events;
 use crate::storage::StoreKey;
 use crate::storage::sealed::{Purpose, open, seal};
@@ -790,6 +790,142 @@ impl Threads {
     }
 }
 
+impl Threads {
+    /// What a room timeline opened now needs of threads: the thread
+    /// interner, and, while room timelines hide thread replies (the threads
+    /// module is active for the account), what reads each root's facts.
+    pub fn roots(&self) -> Roots {
+        Roots {
+            ids: self.ids.clone(),
+            client: self.client.clone(),
+            memory: self.hide.then(|| self.memory.clone()),
+            facts: Arc::default(),
+        }
+    }
+}
+
+/// What a room's main-timeline forwarder needs of threads
+/// ([features-and-mscs.md, Threads](../../../docs/features-and-mscs.md#threads)):
+/// it fills each row's [`RowThread`] from matrix-sdk-ui's thread summary
+/// and thread relation, naming a thread by the key the thread list and the
+/// thread panel use, and keeps each root's facts, read here, until it reads
+/// them again. Whether a root shows as unread is the core's `thread_badge`
+/// over those facts, asked by the UI.
+#[derive(Clone)]
+pub struct Roots {
+    ids: ThreadKeys,
+    client: Client,
+    /// Reads the roots' facts; `None` in a timeline that shows thread
+    /// replies inline, where no root carries any.
+    memory: Option<ThreadMemory>,
+    /// The roots' facts as last read, by root.
+    facts: Arc<std::sync::Mutex<HashMap<OwnedEventId, ThreadInfo>>>,
+}
+
+impl Roots {
+    /// Whether it reads the roots' facts: the timeline hides thread replies.
+    pub fn reads_facts(&self) -> bool {
+        self.memory.is_some()
+    }
+
+    fn facts(&self) -> std::sync::MutexGuard<'_, HashMap<OwnedEventId, ThreadInfo>> {
+        self.facts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Fills a converted row's [`TimelineRow::thread`] from its item in
+    /// `room`'s main timeline: a root's summary with its facts as last
+    /// read, or the thread an inline reply belongs to. A local echo of a
+    /// root has no event ID yet and carries nothing.
+    pub fn attach(&self, room: &RoomId, item: &TimelineItem, row: &mut TimelineRow) {
+        let Some(event) = item.as_event() else {
+            return;
+        };
+        let content = event.content();
+        let room = room.to_owned();
+        if let Some(summary) = content.thread_summary() {
+            let Some(root) = event.event_id() else {
+                return;
+            };
+            let (latest_sender, latest_body) = match &summary.latest_event {
+                TimelineDetails::Ready(latest) => (
+                    Some(profile_name(&latest.sender_profile, &latest.sender)),
+                    Some(
+                        latest
+                            .content
+                            .as_message()
+                            .map_or_else(String::new, |m| m.body().to_owned()),
+                    ),
+                ),
+                _ => (None, None),
+            };
+            let info = self.facts().get(root).copied();
+            row.thread = Some(RowThread::Root(Arc::new(RootSummary {
+                thread: self.ids.key(&room, &root.to_owned()),
+                replies: summary.num_replies,
+                latest_sender,
+                latest_body,
+                info,
+            })));
+        } else if let Some(root) = content.thread_root() {
+            row.thread = Some(RowThread::Reply {
+                thread: self.ids.key(&room, &root),
+            });
+        }
+    }
+
+    /// Reads the facts of the thread roots among `items`, `room`'s main
+    /// timeline's items: every root when `all`, else the roots not read
+    /// yet. Answers whether any root's facts changed, so the forwarder
+    /// sends their rows again. Nothing is read in a timeline that shows
+    /// thread replies inline.
+    pub async fn refresh(
+        &self,
+        room: &Room,
+        items: &eyeball_im::Vector<Arc<TimelineItem>>,
+        all: bool,
+    ) -> bool {
+        let Some(memory) = &self.memory else {
+            return false;
+        };
+        let own = self.client.user_id().map(ToOwned::to_owned);
+        let wanted: Vec<(OwnedEventId, bool, bool)> = {
+            let facts = self.facts();
+            items
+                .iter()
+                .filter_map(|item| {
+                    let event = item.as_event()?;
+                    let summary = event.content().thread_summary()?;
+                    let root = event.event_id()?;
+                    if !all && facts.contains_key(root) {
+                        return None;
+                    }
+                    let own_reply = matches!(
+                        &summary.latest_event,
+                        TimelineDetails::Ready(latest) if Some(&latest.sender) == own.as_ref()
+                    );
+                    Some((root.to_owned(), event.is_own(), own_reply))
+                })
+                .collect()
+        };
+        let mut changed = false;
+        for (root, own_root, own_reply) in wanted {
+            let info = read_info(&self.client, memory, room, &root, own_root, own_reply).await;
+            changed |= self.facts().insert(root, info) != Some(info);
+        }
+        changed
+    }
+}
+
+/// A sender's display name, or the user ID when there is none.
+fn profile_name(profile: &TimelineDetails<Profile>, sender: &UserId) -> String {
+    match profile {
+        TimelineDetails::Ready(p) => p.display_name.clone().unwrap_or_else(|| sender.to_string()),
+        _ => sender.to_string(),
+    }
+}
+
 /// Logs a failed thread command by its name and reason, never its cause.
 fn logged(command: &'static str, result: ThreadOutcome) -> ThreadOutcome {
     if let Err(e) = &result {
@@ -1049,7 +1185,7 @@ impl ForwardList {
 
 /// The next room a generic event-cache update names; `None` once the
 /// channel closed, and never without one.
-async fn next_generic(
+pub(super) async fn next_generic(
     rx: &mut Option<
         tokio::sync::broadcast::Receiver<matrix_sdk::event_cache::RoomEventCacheGenericUpdate>,
     >,

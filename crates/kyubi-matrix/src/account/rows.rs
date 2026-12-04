@@ -34,6 +34,7 @@ use matrix_sdk_ui::timeline::{
 };
 
 use super::polls::PollRelations;
+use super::threads::{ThreadInfo, ThreadKey};
 use crate::key_pool::PooledContent;
 use crate::storage::AcctId;
 
@@ -350,6 +351,55 @@ pub struct TimelineRow {
     /// ([`super::polls`]); `None` for every other row, and until the
     /// module asks for the room's polls.
     pub poll: Option<Arc<PollRelations>>,
+    /// The row's place in a thread, in a room's main timeline: the root's
+    /// summary, or the thread an inline reply belongs to
+    /// ([`super::threads::Roots`]); `None` for every other row and in
+    /// thread timelines.
+    pub thread: Option<RowThread>,
+}
+
+/// A main-timeline row's place in a thread
+/// ([features-and-mscs.md, Threads](../../../../docs/features-and-mscs.md#threads)).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RowThread {
+    /// The row roots a thread.
+    Root(Arc<RootSummary>),
+    /// The row is a reply in a thread, shown inline because the timeline
+    /// does not hide thread replies.
+    Reply {
+        /// The thread, by the key the thread list and the thread panel use.
+        thread: ThreadKey,
+    },
+}
+
+/// What a thread root's row shows of its thread: matrix-sdk-ui's thread
+/// summary, and the thread's facts for the core's `thread_badge`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RootSummary {
+    /// The thread, by the key the thread list and the thread panel use.
+    pub thread: ThreadKey,
+    /// How many events the thread holds besides its root; may be 0 when
+    /// every reply was redacted.
+    pub replies: u32,
+    /// The latest reply's sender, by display name, once the SDK has it.
+    pub latest_sender: Option<String>,
+    /// The latest reply's text, once the SDK has it; empty for an event
+    /// without one.
+    pub latest_body: Option<String>,
+    /// The thread's facts, read where the timeline hides thread replies
+    /// (the threads module is active for the account), once read.
+    pub info: Option<ThreadInfo>,
+}
+
+impl std::fmt::Debug for RootSummary {
+    /// Without the latest reply's sender and text.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RootSummary")
+            .field("thread", &self.thread)
+            .field("replies", &self.replies)
+            .field("info", &self.info)
+            .finish_non_exhaustive()
+    }
 }
 
 impl TimelineRow {
@@ -425,6 +475,7 @@ impl std::fmt::Debug for TimelineRow {
             .field("own", &self.own)
             .field("send_state", &self.send_state)
             .field("pool", &self.pool)
+            .field("thread", &self.thread)
             .finish_non_exhaustive()
     }
 }
@@ -626,6 +677,7 @@ pub fn row(
             source: None,
             fallback: None,
             poll: None,
+            thread: None,
         };
     };
     let sender_name = match event.sender_profile() {
@@ -684,5 +736,6 @@ pub fn row(
         source,
         fallback,
         poll: None,
+        thread: None,
     }
 }

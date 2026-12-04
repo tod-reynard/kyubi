@@ -1,0 +1,351 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What a room's main timeline shows of threads
+//! ([features-and-mscs.md, Threads](../../../../docs/features-and-mscs.md#threads)):
+//! under a thread root's row, its reply count, its latest reply and, where
+//! the threads module is active, its unread mark; under a thread reply
+//! shown inline, because the timeline does not hide thread replies (the
+//! module is off), an "in thread" link to its root.
+//!
+//! The actor carries both in the row ([`RowThread`]). Whether a root shows
+//! as unread is the core's `thread_badge` over the thread's facts
+//! (TH-3 to TH-5), asked here. The link is `timeline::SelectThreadRoot`
+//! (`g r`), a core timeline action, because the module's `threads::`
+//! actions are installed only where the module is active (D25).
+
+use std::fmt::Write as _;
+
+use gpui::{
+    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div,
+};
+use kyubi_core::thread_rules::{ThreadBadge, ThreadMark, thread_badge};
+use kyubi_matrix::account::rows::{RootSummary, RowKey, RowThread, TimelineRow};
+
+use super::threads::{badge_text, mark_name};
+use super::{PanelKind, Workspace};
+use crate::accounts::SelectThreadRoot;
+use crate::snapshot::RowThreadSnap;
+
+/// The text of an inline reply's link to its root.
+pub(super) const IN_THREAD_TEXT: &str = "in thread";
+
+/// A root's badge, the core's answer over its facts, once they are read.
+fn root_badge(summary: &RootSummary) -> Option<ThreadBadge> {
+    summary.info.map(|info| thread_badge(info.facts()))
+}
+
+/// What a root's row says of its thread: its reply count, its latest
+/// reply, and its badge where the facts are read and something is unread.
+pub(super) fn root_text(summary: &RootSummary) -> String {
+    let mut text = match summary.replies {
+        1 => "1 reply".to_owned(),
+        n => format!("{n} replies"),
+    };
+    if let (Some(sender), Some(body)) = (&summary.latest_sender, &summary.latest_body) {
+        let _written = write!(text, ", latest {sender}: {body}");
+    }
+    if let Some(badge) = root_badge(summary)
+        && !matches!(badge.mark, ThreadMark::None)
+    {
+        text.push_str(", ");
+        text.push_str(&badge_text(badge));
+    }
+    text
+}
+
+/// What a row's thread part adds to its accessible label.
+pub(super) fn label_part(thread: &RowThread) -> String {
+    match thread {
+        RowThread::Root(summary) => root_text(summary),
+        RowThread::Reply { .. } => IN_THREAD_TEXT.to_owned(),
+    }
+}
+
+/// A row's thread part, for its snapshot.
+pub(super) fn snap(thread: &RowThread) -> RowThreadSnap {
+    match thread {
+        RowThread::Root(summary) => {
+            let badge = root_badge(summary);
+            RowThreadSnap {
+                thread: summary.thread.0,
+                role: "root",
+                replies: Some(summary.replies),
+                latest: summary
+                    .latest_sender
+                    .clone()
+                    .zip(summary.latest_body.clone()),
+                mark: badge.map(|b| mark_name(b.mark)),
+                count: badge.map(|b| b.count),
+                mentions: badge.map(|b| b.mentions),
+            }
+        }
+        RowThread::Reply { thread } => RowThreadSnap {
+            thread: thread.0,
+            role: "reply",
+            replies: None,
+            latest: None,
+            mark: None,
+            count: None,
+            mentions: None,
+        },
+    }
+}
+
+/// Why `timeline::SelectThreadRoot` did nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RootRefusal {
+    /// The row is not a thread reply.
+    NotInThread,
+    /// The thread's root is not among the loaded rows. Jumping to an event
+    /// that is not loaded needs an event-focused timeline (TODO.md, the
+    /// threads module).
+    NotLoaded,
+}
+
+impl RootRefusal {
+    fn text(self) -> &'static str {
+        match self {
+            Self::NotInThread => "Refused: that row is not in a thread",
+            Self::NotLoaded => "Refused: the thread's root is not loaded",
+        }
+    }
+}
+
+/// The loaded row that roots the thread row `row` replies in.
+pub(super) fn root_of<'a>(
+    rows: impl IntoIterator<Item = &'a TimelineRow> + Clone,
+    row: RowKey,
+) -> Result<RowKey, RootRefusal> {
+    let thread = rows
+        .clone()
+        .into_iter()
+        .find(|r| r.key == row)
+        .and_then(|r| match &r.thread {
+            Some(RowThread::Reply { thread }) => Some(*thread),
+            _ => None,
+        })
+        .ok_or(RootRefusal::NotInThread)?;
+    rows.into_iter()
+        .find(|r| matches!(&r.thread, Some(RowThread::Root(s)) if s.thread == thread))
+        .map(|r| r.key)
+        .ok_or(RootRefusal::NotLoaded)
+}
+
+impl Workspace {
+    /// The thread part under a main-timeline row of panel `p`: a root's
+    /// summary as a `Status`, or an inline reply's link to its root.
+    pub(super) fn render_row_thread(&self, p: u64, row: &TimelineRow) -> Option<AnyElement> {
+        let t = &self.tokens;
+        let id = format!("kyubi.panel.timeline.{p}.row.{}.thread", row.key.0);
+        let element = match row.thread.as_ref()? {
+            RowThread::Root(summary) => {
+                let text = root_text(summary);
+                let unread = root_badge(summary)
+                    .is_some_and(|b| matches!(b.mark, ThreadMark::Unread | ThreadMark::Mention));
+                div()
+                    .id(SharedString::from(format!("thread-{p}-{}", row.key.0)))
+                    .role(Role::Status)
+                    .aria_label(text.clone())
+                    .accessibility_id(id)
+                    .text_sm()
+                    .text_color(if unread { t.accent } else { t.muted })
+                    .child(if unread {
+                        format!("\u{25cf} {text}")
+                    } else {
+                        text
+                    })
+                    .into_any_element()
+            }
+            RowThread::Reply { .. } => {
+                let key = row.key.0;
+                div()
+                    .id(SharedString::from(format!("thread-{p}-{key}")))
+                    .role(Role::Link)
+                    .aria_label(IN_THREAD_TEXT)
+                    .accessibility_id(id)
+                    .cursor_pointer()
+                    .text_sm()
+                    .text_color(t.accent)
+                    .on_click(move |_, window, cx| {
+                        window.dispatch_action(Box::new(SelectThreadRoot { row: Some(key) }), cx);
+                    })
+                    .child(IN_THREAD_TEXT)
+                    .into_any_element()
+            }
+        };
+        Some(element)
+    }
+
+    /// `timeline::SelectThreadRoot`: selects, in the focused timeline, the
+    /// root of the thread that row `row`, or else the selected row, replies
+    /// in. Says in the status line why it refuses.
+    pub(super) fn select_thread_root(&mut self, row: Option<u64>, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
+            return;
+        };
+        let p = panel.raw();
+        let Some(row) = row
+            .map(RowKey)
+            .or_else(|| self.timeline_ui.get(&p).and_then(|u| u.selected))
+        else {
+            self.status = Some("Refused: no row selected".into());
+            cx.notify();
+            return;
+        };
+        let found = self
+            .accounts
+            .get(account)
+            .and_then(|m| m.timelines.get(&room))
+            .map_or(Err(RootRefusal::NotLoaded), |rows| {
+                root_of(rows.iter(), row)
+            });
+        match found {
+            Ok(root) => {
+                self.timeline_ui.entry(p).or_default().selected = Some(root);
+                self.data_revision += 1;
+            }
+            Err(refusal) => self.status = Some(refusal.text().into()),
+        }
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use kyubi_core::thread_rules::{Subscription, UnreadCounts};
+    use kyubi_matrix::account::rows::{RowContent, SendState};
+    use kyubi_matrix::account::threads::{ThreadInfo, ThreadKey};
+
+    use super::*;
+
+    fn row(key: u64, thread: Option<RowThread>) -> TimelineRow {
+        TimelineRow {
+            key: RowKey(key),
+            sender: None,
+            sender_name: "Carol".to_owned(),
+            own: false,
+            send_state: SendState::Remote,
+            content: RowContent::Message {
+                body: format!("message {key}"),
+            },
+            pool: None,
+            source: None,
+            fallback: None,
+            poll: None,
+            thread,
+        }
+    }
+
+    fn summary(info: Option<ThreadInfo>) -> RootSummary {
+        RootSummary {
+            thread: ThreadKey(7),
+            replies: 2,
+            latest_sender: Some("Bob".to_owned()),
+            latest_body: Some("a reply".to_owned()),
+            info,
+        }
+    }
+
+    fn info(subscription: Subscription, messages: u64, mentions: u64) -> ThreadInfo {
+        ThreadInfo {
+            subscription,
+            participated: false,
+            mentioned: mentions > 0,
+            counts: UnreadCounts {
+                messages,
+                notifications: messages,
+                mentions,
+            },
+        }
+    }
+
+    /// A root's text and snapshot carry its summary, and its mark is the
+    /// core's `thread_badge` over its facts: none before they are read, and
+    /// `quiet` for an unread thread not treated as subscribed (TH-5).
+    #[test]
+    fn a_roots_part_is_its_summary_and_the_cores_badge() {
+        let unread = summary(Some(info(Subscription::Subscribed, 3, 0)));
+        assert_eq!(
+            root_text(&unread),
+            "2 replies, latest Bob: a reply, 3 unread"
+        );
+        let s = snap(&RowThread::Root(Arc::new(unread)));
+        assert_eq!((s.thread, s.role, s.replies), (7, "root", Some(2)));
+        assert_eq!(s.mark, Some("unread"));
+        assert_eq!((s.count, s.mentions), (Some(3), Some(0)));
+        assert_eq!(s.latest, Some(("Bob".to_owned(), "a reply".to_owned())));
+
+        let quiet = summary(Some(info(Subscription::Unsubscribed, 3, 0)));
+        assert_eq!(
+            snap(&RowThread::Root(Arc::new(quiet.clone()))).mark,
+            Some("quiet")
+        );
+        assert_eq!(
+            root_text(&quiet),
+            "2 replies, latest Bob: a reply, unread, not counted"
+        );
+
+        let unread_mention = summary(Some(info(Subscription::Unavailable, 1, 1)));
+        assert_eq!(
+            snap(&RowThread::Root(Arc::new(unread_mention))).mark,
+            Some("mention")
+        );
+
+        let unknown = summary(None);
+        assert_eq!(root_text(&unknown), "2 replies, latest Bob: a reply");
+        assert_eq!(snap(&RowThread::Root(Arc::new(unknown))).mark, None);
+
+        let read = summary(Some(info(Subscription::Subscribed, 0, 0)));
+        assert_eq!(root_text(&read), "2 replies, latest Bob: a reply");
+        let mut one = summary(None);
+        one.replies = 1;
+        one.latest_body = None;
+        assert_eq!(root_text(&one), "1 reply");
+    }
+
+    /// An inline reply's part is its link, and `SelectThreadRoot` finds the
+    /// loaded root of its thread, or says why not.
+    #[test]
+    fn an_inline_reply_links_to_its_loaded_root() {
+        let reply = RowThread::Reply {
+            thread: ThreadKey(7),
+        };
+        assert_eq!(label_part(&reply), IN_THREAD_TEXT);
+        let s = snap(&reply);
+        assert_eq!(
+            (s.thread, s.role, s.replies, s.mark),
+            (7, "reply", None, None)
+        );
+
+        let rows = [
+            row(1, Some(RowThread::Root(Arc::new(summary(None))))),
+            row(2, None),
+            row(3, Some(reply.clone())),
+            row(
+                4,
+                Some(RowThread::Reply {
+                    thread: ThreadKey(8),
+                }),
+            ),
+        ];
+        assert_eq!(root_of(rows.iter(), RowKey(3)), Ok(RowKey(1)));
+        assert_eq!(
+            root_of(rows.iter(), RowKey(2)),
+            Err(RootRefusal::NotInThread)
+        );
+        assert_eq!(
+            root_of(rows.iter(), RowKey(1)),
+            Err(RootRefusal::NotInThread)
+        );
+        assert_eq!(
+            root_of(rows.iter(), RowKey(9)),
+            Err(RootRefusal::NotInThread)
+        );
+        assert_eq!(root_of(rows.iter(), RowKey(4)), Err(RootRefusal::NotLoaded));
+    }
+}
