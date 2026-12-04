@@ -1675,9 +1675,12 @@ counts as taking part does, and the fallback raises badges only.
 **Settings.** `features.threads`, `threads.open_in` (`split` / `tab`,
 max scope profile, as
 [configuration.md](configuration.md#initial-registry-outline) registers
-it), `threads.subscriptions` (default on, D49; max scope account, read
-at account start), `threads.notify` (`subscribed` / `all` / `mentions`,
-max scope room).
+it), `threads.tab_replaces` (default `true`, max scope profile: whether
+a thread opened as a tab replaces the timeline's earlier thread tab,
+[D60](architecture.md#decision-records); not built),
+`threads.subscriptions` (default on, D49; max scope account, read at
+account start), `threads.notify` (`subscribed` / `all` / `mentions`, max
+scope room).
 
 **As built (2026-12-03).** The crate `kyubi-feature-threads` declares
 the gate (spec v1.4, or the stable flag `org.matrix.msc3440.stable`;

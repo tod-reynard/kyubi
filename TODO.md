@@ -656,13 +656,14 @@ What is left:
     later recheck; a stale tab is harmless otherwise. Done when the
     navigator leaves a vanished tab by itself, with a test.
   - The space list view and `FilterBy`, `ClearFilter`, `NextSpace`,
-    `PrevSpace`. D59 (proposed) recommends that the navigator's space
-    tabs replace them; the owner decides it in
-    [Q132](docs/open-questions.md#for-the-user). If the view is kept,
-    its two core functions (the merge of spaces across accounts and the
-    union of filtered room lists) are written first; Q132 states their
-    properties. Done when each is built with its test, or recorded as
-    not planned.
+    `PrevSpace`: not planned. The owner accepted D59 on 2026-12-04
+    ([Q132](docs/open-questions.md#for-the-user)): the navigator's space
+    tabs replace them. Left here: drop the view, its four actions and
+    the settings `spaces.bar` and `spaces.merge_across_accounts` from
+    features-and-mscs.md's Spaces section and configuration.md. The
+    owner may later want configurable navigation views, one resembling
+    the space list; keep the space filter and tab order as core data
+    over one account's lists so such a view can be added.
 - [ ] Threads: the rest of the module
   ([Threads](docs/features-and-mscs.md#threads)). Built 2026-12-03:
   `kyubi-feature-threads` (gate, flag, `threads.*` settings, fourteen
@@ -712,8 +713,9 @@ What is left:
     can hold one for a focus state (SA-3). Wanted, beyond §9's sketch,
     whose `ReceiptPermit` names only (account, room, kind): a thread
     panel's context adds the thread root, so that the permit names the
-    thread the receipt is for
-    ([Q134](docs/open-questions.md#for-the-user)).
+    thread the receipt is for (decided:
+    [D61](docs/architecture.md#decision-records), answering
+    [Q134](docs/open-questions.md#for-the-user)).
   - The room list's badge with thread counts (TH-6, TH-7): `RoomEntry`
     has no unread counts at all yet. `room_badge` is drawn only in the
     thread list's header, over the threads it has loaded, because the
@@ -739,10 +741,10 @@ What is left:
     the thread place or the default target (`create_plan`; a target link
     never names its source's own group), and `replace_context` (send-as,
     LT-31) carries a mark the replaced panel had but never makes one.
-    First an owner decision: whether `tab` mode replaces the timeline's
-    earlier thread tab at all (ui-and-keyboard.md, Threads beside their
-    timeline, ties replacement to the thread place). If it does, it
-    needs a new core edit, for the verus-prover. Inputs: the layout, the
+    Decided 2026-12-04 ([D60](docs/architecture.md#decision-records),
+    answering Q133): a setting, `threads.tab_replaces` (default `true`),
+    chooses. Left: register the setting in `kyubi-feature-threads`, and
+    for `true` a new core edit, for the verus-prover. Inputs: the
     opening timeline `from` (role `Timeline`), the thread's facts.
     Property: a context already open is focused (LT-19); else, when
     `from`'s marked thread panel is still in `from`'s own group, the new

@@ -3693,6 +3693,8 @@ Both answers authorize an effect, so both are capability tokens.
 ```rust
 pub enum ReceiptKind { Read, Typing }
 pub struct ReceiptPermit { acct: AcctId, room: RoomId, kind: ReceiptKind }   // token
+// D61 (2026-12-04): a read-receipt permit also names the thread root, or
+// the main timeline, of the focused panel; the spec is the verus-prover's.
 
 pub fn receipt_permit(focus: &FocusFacts, acct: AcctId, room: &RoomId, kind: ReceiptKind)
     -> (r: Option<ReceiptPermit>)

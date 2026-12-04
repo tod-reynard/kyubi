@@ -415,9 +415,11 @@ cleared, so the next `t` makes the split again
 
 With `threads.open_in = "tab"`, the thread opens as a tab in the
 timeline's own group and no thread place is set, because a target link
-never names its source's own group. A timeline in a dock has no thread
-place unless the user links one, so its threads open in the default
-centre target, keeping opened content out of docks.
+never names its source's own group. Whether it replaces the timeline's
+earlier thread tab is `threads.tab_replaces`
+([D60](architecture.md#decision-records), default `true`). A timeline in
+a dock has no thread place unless the user links one, so its threads
+open in the default centre target, keeping opened content out of docks.
 
 ### Panel chrome and empty states
 

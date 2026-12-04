@@ -27,10 +27,12 @@ document in brackets at the end of an entry is the one that raised it.
   account holds, for rooms both are in, as
   [accounts-and-crypto.md](accounts-and-crypto.md#sharing-room-keys-between-own-accounts)
   designs it.
+
 - **Q2. Kyubi's licence.** *Answered by the user, 2026-11-29:* GPL is
   acceptable. Kyubi is GPL-3.0-or-later, Zed's GPL crates and the GPL
   GPUI Matrix clients may be reused, and AGPL code may be reused too.
   Recorded as D21, superseding D3.
+
 - **Q3. Installing tools on the development machine.**
   *Answered by the user, 2026-11-29:* install them. Installed on
   2026-11-29: Rust 1.100.0 through rustup with rustfmt and clippy; the
@@ -40,6 +42,7 @@ document in brackets at the end of an entry is the one that raised it.
   cargo-nextest 0.9.152, cargo-vet 0.10.3 and verusfmt 0.7.4 as prebuilt
   binaries through cargo-binstall (from Scoop); and the Visual Studio
   2022 Build Tools with the C++ workload through winget.
+
 - **Q5. Profiles per window or per account.** A window has one active
   profile in the current design. Should an account be able to name its
   own default profile when several accounts share a window?
@@ -47,6 +50,7 @@ document in brackets at the end of an entry is the one that raised it.
   only; then superseded the same day by D37, under which each account
   belongs to one profile and a window shows only its profile's accounts,
   so an account's profile is the one it belongs to.
+
 - **Q16. A room joined by two local accounts in the room list.** One
   merged row with a chip per account, opening through the account last
   used for it, or one row per (account, room) context?
@@ -55,12 +59,14 @@ document in brackets at the end of an entry is the one that raised it.
   tabs and a room tree. In an all-accounts view a room joined by two
   accounts is listed once per account, each entry marked with its
   account, and the acting account is always unmistakable.
+
 - **Q17. The default keymap preset.** Ship the vim-like preset (bare
   keys such as `j`, `k`, `r`, `e`, `space`, `f` on non-text elements) as
   the default, or a chord-only "standard" preset, with the other opt-in?
   The design recommends the vim-like preset. [ui-and-keyboard.md]
   *Answered by the user, 2026-11-29:* the vim-like preset is the
   default; `standard` is opt-in. Recorded as D28.
+
 - **Q18. Namespace for kyubi's own Matrix identifiers.** The
   settings-sync account-data type and its secret-storage name need a
   reversed-domain namespace. The project has no domain, and `kyubi.dev`
@@ -68,6 +74,7 @@ document in brackets at the end of an entry is the one that raised it.
   [configuration.md] *Answered by the user, 2026-12-01:* defer. Kyubi
   writes no account data and settings sync stays unbuilt until the
   project controls a domain. Recorded as D39.
+
 - **Q19. Calls on proxy accounts.** MatrixRTC media over WebRTC bypasses
   a user's HTTP proxy and reveals the real IP to the media server. The
   design disables calls for `tor` and `tor-external` and defaults them
@@ -76,6 +83,7 @@ document in brackets at the end of an entry is the one that raised it.
   a calls module exists, it is offered only to `direct` accounts;
   `proxy`, `tor` and `tor-external` accounts never get calls, so D16
   holds for every proxied account. Recorded as D48.
+
 - **Q20. Accepted-but-unreleased MSCs in stable releases.** Which
   modules for MSCs that passed FCP but are not in a released spec
   version (polls with unstable identifiers, for example) ship enabled by
@@ -87,6 +95,7 @@ document in brackets at the end of an entry is the one that raised it.
   subscriptions (MSC4306 and MSC4308), the latter used only when the
   server advertises them. Each stays a module the user can turn off.
   Later releases decide again. Recorded as D49.
+
 - **Q21. The shape of a key-share opt-in.** Directional (A to B does not
   imply B to A) or symmetric? The exact Tor rule (proposed in
   accounts-and-crypto.md's rule 6: if either account uses `tor` or
@@ -103,6 +112,7 @@ document in brackets at the end of an entry is the one that raised it.
   decryption sends nothing. The one remaining link, replying to, quoting
   or reacting to a pooled message, asks for confirmation each time.
   Recorded as D46, superseding D12's local copy.
+
 - **Q22. Identifiers at rest in plain text.** `accounts.json` names
   homeservers, account settings files key room and space tables by ID
   (pre-v12 room IDs contain server names), and `session/windows.json`
@@ -114,6 +124,7 @@ document in brackets at the end of an entry is the one that raised it.
   `session/windows.enc`, sealed under an installation key in the
   keyring; the files the user edits stay plain text with owner-only
   permissions. Recorded as D32.
+
 - **Q23. Account-wide settings across windows with different profiles.**
   Settings whose effect is per account (presence, notification delivery,
   notification content) skip the profile layer, so one account has one
@@ -123,12 +134,14 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered by the user, 2026-12-01:* it does not arise. The owner's
   model is that accounts live inside profiles (D37), so an account is
   never shown under two profiles.
+
 - **Q24. A centre with no panels.** A centre tab group with nothing open
   shows a start panel (recent contexts and the main keys), so the
   workspace is never empty. Should an explicitly empty centre be allowed
   instead, which changes the layout invariants? [verification.md,
   ui-and-keyboard.md] *Answered by the user, 2026-11-29:* no. The centre
   is never empty; the start panel stays. Recorded as D29.
+
 - **Q25. What the log redactor redacts.** Which categories (user IDs,
   room IDs, aliases, event IDs, `mxc` URIs, server names, bearer tokens,
   `access_token` query values, others), which placeholders, and is the
@@ -138,6 +151,7 @@ document in brackets at the end of an entry is the one that raised it.
   and also the server names kyubi knows (its accounts' homeservers),
   matched exactly, instead of every hostname-shaped token. Recorded as
   D33.
+
 - **Q26. Formatting for core types.** The orphan rule stops a shell
   crate implementing `Display` or `Debug` for a `kyubi-core` type. May
   `kyubi-core` hold a small formatting module outside `verus!`, or must
@@ -145,12 +159,14 @@ document in brackets at the end of an entry is the one that raised it.
   skill, verification.md] *Answered by the user, 2026-11-29:*
   `kyubi-core` may hold one formatting module, `fmt`, outside `verus!`,
   with `Debug` and `Display` impls only. Recorded as D30.
+
 - **Q27. Where the tracing filter comes from.** A setting, `RUST_LOG`,
   or both, given that no filter may disable the redactor? [rust skill]
   *Answered by the user, 2026-11-30:* the `log.filter` setting, a
   `--log-filter` launch flag over it in every build, and `RUST_LOG` only
   in development builds; launch flags that override settings in general
   follow with the settings work. Recorded as D34.
+
 - **Q28. Windows platform calls.** Which binding crate (`windows` or
   `windows-sys`) wraps `WerAddExcludedApplication`,
   `SetWindowDisplayAffinity`, owner-only directory ACLs and clipboard
@@ -160,6 +176,7 @@ document in brackets at the end of an entry is the one that raised it.
   `windows` crate if it gives more safety or correctness and costs
   little to compile, which the registry source showed it does, in a new
   `kyubi-platform` crate that holds the platform calls. Recorded as D35.
+
 - **Q29. NASM for `aws-lc-sys` on Windows.** Install NASM (needs
   approval) or build with upstream's checked-in prebuilt NASM objects,
   which puts upstream-built binaries in the build? [dependencies.md]
@@ -167,11 +184,13 @@ document in brackets at the end of an entry is the one that raised it.
   3.02 was installed that day (`scoop install nasm`, `main` bucket), so
   aws-lc-sys assembles its code from source and the `prebuilt-nasm`
   feature stays off.
+
 - **Q30. Pluggable transports.** Which transport binaries
   (lyrebird/obfs4, snowflake) could kyubi bundle per platform, under
   which licences? The first release ships none and asks for paths.
   [privacy-and-security.md] *Answered by the user, 2026-12-01:* none;
   users supply paths. Recorded as D41.
+
 - **Q31. The space order behind the primary-parent tie-break.** Kyubi's
   own local order per account, or a synced ordering such as MSC3230 (not
   yet checked)? [configuration.md] *Answered by the user, 2026-12-01:*
@@ -179,6 +198,7 @@ document in brackets at the end of an entry is the one that raised it.
   a room inherits no space settings, and its settings view offers to
   pick one. Where a room is listed is separate: the room tree lists it
   under every space it is in (D38).
+
 - **Q32. Verification conventions proposed by the verus skill.** Adopt
   as rules: `loop_isolation` left at its default; never
   `exec_allows_no_decreases_clause` or
@@ -190,6 +210,7 @@ document in brackets at the end of an entry is the one that raised it.
   [verification.md](verification.md). [verus skill]
   *Answered by the user, 2026-11-29:* yes, all of them. Recorded as D31
   and as rules 12 to 17 of verification.md's Proof maintenance.
+
 - **Q67. How far D15 reaches.** *Answered by the user, 2026-11-29:* as
   far as Verus can express. Kyubi is itself the experiment in how far
   AI-written, Verus-verified code reaches in a practical application, so
@@ -197,6 +218,7 @@ document in brackets at the end of an entry is the one that raised it.
   verified islands in the shell, and every attempt is recorded in
   [verification-ledger.md](verification-ledger.md). Recorded as R8 and
   D18 in [architecture.md](architecture.md#decision-records).
+
 - **Q68. Never publishing the timezone.** Make "`m.tz` is never
   published" a fixed rule with no setting, instead of a privacy setting
   whose default is off? [privacy-and-security.md]
@@ -205,10 +227,12 @@ document in brackets at the end of an entry is the one that raised it.
   for users who want their timezone shown, and `m.tz` is written only
   when it is on, from a value the user entered. There is no fixed
   "never" rule and no `m.tz` write gate in the core beyond the setting.
+
 - **Q69. Blend in or name ourselves.**
   *Answered by the user, 2026-11-29:* as unfingerprintable as possible;
   anything hinting at kyubi is highly fingerprintable. Recorded as D23,
   superseding D7.
+
 - **Q70. What a failed history share does to an invite.** When MSC4268
   sharing fails and aborts an invite, does kyubi offer only a retry, or
   also an invite without history? From source (2026-11-29, untested):
@@ -230,6 +254,7 @@ document in brackets at the end of an entry is the one that raised it.
   returns one error for the share and the invite request, so a failure
   of either is kept the same way. The notice and its two named actions
   are not drawn yet (TODO.md).
+
 - **Q81.** *Answered by the user, 2026-11-29:* a conduwuit-family
   server, tuwunel or continuwuity. Both publish Linux-only binaries, so
   on Windows the harness runs one in a dedicated WSL2 distribution (not
@@ -237,21 +262,26 @@ document in brackets at the end of an entry is the one that raised it.
   natively. tuwunel is the default because its built-in OAuth server
   also covers the device authorization grant (MSC4341); continuwuity
   runs as the second server. Neither needs Docker Desktop.
+
 - **Q82.** *Answered by the user, 2026-11-29:* neither option: no MCP.
   Agents drive kyubi from the shell with a dev-only `kyubi-ctl` command
   over the local socket protocol, because an MCP server needs
   configuring per harness, costs context every session and cannot be
   used from CI scripts. Recorded as D25, superseding D19 on that point.
+
 - **Q83.** *Answered by the user, 2026-11-29:* `--data-root <dir>` in
   every build, plus `KYUBI_DATA_ROOT` in development builds only;
   release builds show a visible indicator while it is in effect; the
   fixture credential store and harness homeservers stay dev-only.
   Recorded as D26.
+
 - **Q84.** Adopt Kani as a Linux-only nightly job, given that its
   install guide lists no Windows build? [testing-and-automation.md]
+
 - **Q85.** Should live automation sessions that synthesize OS keystrokes
   run only in a separate Windows session (VM, Windows Sandbox or a
   second user), and is one available? [testing-and-automation.md]
+
 - **Q102. The chord-only keymap preset.** If the chord-only preset ships
   (Q17), which chords take the actions the vim-like preset gives to
   `space` sequences? [ui-and-keyboard.md]
@@ -261,20 +291,24 @@ document in brackets at the end of an entry is the one that raised it.
   `secondary-shift-<letter>` chord each, and leaves the rest to the
   palette. Recorded as D50; the chords are listed in
   [ui-and-keyboard.md](ui-and-keyboard.md#the-standard-preset).
+
 - **Q103. Hiding from screen capture by default on Windows.** Windows
   Recall snapshots the screen. Should `privacy.screen_capture.exclude`
   default to on for Windows, given that it also hides kyubi from
   deliberate screen sharing? [privacy-and-security.md]
   *Answered by the user, 2026-12-01:* on by default on Windows, with a
   notice. Recorded as D42.
+
 - **Q104. IPv4-only binding behind IPv4-only VPNs.** Should `direct`
   clients bind to IPv4 when the user says their VPN tunnels only IPv4,
   so IPv6 traffic cannot bypass it? [privacy-and-security.md]
   *Answered by the user, 2026-12-01:* yes, as an opt-in setting, off by
   default. Recorded as D43.
+
 - **Q105. Post-quantum key exchange.**
   *Answered by the user, 2026-11-29:* no. Kyubi keeps exactly the TLS
   behaviour of matrix-sdk's default feature set (D23).
+
 - **Q106. HEIC and AVIF attachments.** Which decoder, if any:
   `libheif-rs` (C, LGPL), dav1d through `image`'s `avif-native`, the
   platform codecs, or refusing them as images by default?
@@ -286,9 +320,11 @@ document in brackets at the end of an entry is the one that raised it.
   or for a `tor` or `tor-external` account while
   [Q107](#settled-by-a-test-or-prototype) is open, the image is offered
   as a plain file after the review panel. Recorded as D51.
+
 - **Q110. Which GPL and AGPL GPUI code to adopt.**
   *Answered by the user, 2026-11-29:* option A, staying on D2 and
   adapting selected Zed code. Recorded as D24.
+
 - **Q111. Licence identifiers D21 admits.** Does `deny.toml` also allow
   `GPL-3.0-only`, `GPL-2.0-or-later` (usable as GPL-3.0) and the
   deprecated `AGPL-3.0` identifier, or only `GPL-3.0-or-later` and
@@ -297,12 +333,14 @@ document in brackets at the end of an entry is the one that raised it.
   agent: admit what is legally permitted, as widely as possible. Every
   GNU form GPL-3.0 can absorb is admitted, `-only` forms and LGPL
   included, and GPL-2.0-only stays out. Recorded as D27.
+
 - **Q112. The EXIF parser.** Which crate re-parses encoded images to
   confirm metadata was stripped: `kamadak-exif` or `nom-exif` (already
   in the graph for video)? [dependencies.md]
   *Answered by the user, 2026-12-03:* `kamadak-exif`. It is a parser
   independent of the one that reads video, so one parser's blind spot
   cannot hide the same leak twice. Recorded in D51.
+
 - **Q114. How far a room or event ID span reaches in logs.** The
   redactor reads a room or event ID as its sigil plus any non-NUL bytes,
   as the spec's opaque IDs allow, up to 255 bytes. So every `!` or `$`
@@ -312,6 +350,7 @@ document in brackets at the end of an entry is the one that raised it.
   control byte, which keeps LR-4 and keeps logs readable but redacts
   less of a malformed ID, or stay as the grammar reads?
   [verification.md, D36]
+
 - **Q115. Device IDs and keys in logs.** matrix-sdk's `warn` events
   carry `device_id`, `curve25519_key` and `ed25519_key` fields. The
   redactor has no category for them
@@ -322,6 +361,7 @@ document in brackets at the end of an entry is the one that raised it.
   account. Add a redactor category (device IDs have no sigil, so it
   would match by field name or by key shape), drop those fields in the
   logging layer, or accept them? [verification.md, D22, D33]
+
 - **Q116. The interface typeface.** Bundle a sans and a monospace face,
   or use each platform's system font? The design-language proposals name
   Atkinson Hyperlegible Next and Mono (Foxfire; Next is OFL-1.1, the
@@ -329,11 +369,13 @@ document in brackets at the end of an entry is the one that raised it.
   Iron; OFL-1.1 with the Reserved Font Name "Plex"), both read
   2026-11-30. Bundling makes kyubi look the same everywhere and adds a
   font dependency. Part of Q117. [design-language.md]
+
 - **Q117. The design language.** Which proposal in
   [design-language.md](design-language.md), or which mix of their parts:
   Foxfire, Kitsune & Iron, or another yet to be written? The answer
   fixes the mascot, the marks, the values of the four built-in themes
   and any tokens they add, and becomes a D-record. [design-language.md]
+
 - **Q118. YAML after Q8.** YAML is read-only in the UI (Q8, 2026-12-01),
   so two choices follow. Does `yaml-edit` leave the manifest, the crate
   map and dependencies.md, now that nothing calls it, or stay for a
@@ -346,6 +388,7 @@ document in brackets at the end of an entry is the one that raised it.
   but not always style as fully as JSONC and TOML. `yaml-edit` stays and
   `settings.new_file_format` keeps `yaml`. Recorded as D40, which
   supersedes D9's read-only fallback for YAML.
+
 - **Q119. Redirect hops the rule leaves followed.** EG-16 to EG-20
   (2026-12-01) refuse an `https` to `http` hop off an onion host, a hop
   to another host on an isolated slot, and an eleventh hop. They follow:
@@ -356,6 +399,7 @@ document in brackets at the end of an entry is the one that raised it.
   does. Should any of them be refused? The leak harness relies on an
   `http` to `http` hop to another host being followed.
   [privacy-and-security.md, verification.md]
+
 - **Q120. Gate delays after a helper restart.** Each Tor account's gate
   waits `gate_open_delay` (TM-10, 2026-12-02), drawn independently per
   account, in whole seconds, up to
@@ -366,6 +410,7 @@ document in brackets at the end of an entry is the one that raised it.
   actions (TM-6)? And which accounts count for `helper_needed` (RS-9):
   only running `tor` accounts, or paused and disabled ones too?
   [privacy-and-security.md, verification.md]
+
 - **Q121. The key request a pooled decryption can still queue.** D46
   says pooled decryption sends nothing. matrix-sdk's default feature
   `automatic-room-key-forwarding`, which kyubi's build leaves on, makes
@@ -399,6 +444,7 @@ document in brackets at the end of an entry is the one that raised it.
   limited sync, when the user scrolls there as the other account. That
   timing is accepted. Own-device key forwarding stays as matrix-sdk
   ships it.
+
 - **Q128. Where a room-scope settings lookup runs.** `features.<id>` and
   `timeline.unsupported_events` have max scope `room`, but `kyubi-ui`
   resolves them at account scope: a room-scope lookup (`Place::Room`)
@@ -414,6 +460,7 @@ document in brackets at the end of an entry is the one that raised it.
   core's resolver decide; the UI caches the answer by `RoomKey` and
   refreshes it when the room's facts change. No room ID crosses into
   `kyubi-ui`. Recorded as D54.
+
 - **Q129. View source on rows a module or the fallback draws.** The
   core's `selectable` (KS-35) takes messages and undecryptable rows
   only, so the selection, and with it view source (`g s`), never reaches
@@ -427,6 +474,7 @@ document in brackets at the end of an entry is the one that raised it.
   and the other row actions reach them, each still gated by its own
   rule. KS-35 changes accordingly, a change for the verus-prover.
   Recorded as D55.
+
 - **Q130. Pinning or reporting a row the key pool decrypted.** D46 asks
   the user first before replying to, quoting or reacting to a pooled
   row, and the core's `needs_confirmation` (KS-24) decides that over
@@ -442,6 +490,7 @@ document in brackets at the end of an entry is the one that raised it.
   linkage, and goes ahead only on the user's choice. Pin and report
   become `RowAction` variants that `needs_confirmation` (KS-24) answers,
   a change for the verus-prover. Recorded as D56.
+
 - **Q132. Do the navigator's space tabs replace the space list?** The
   spaces design still describes a space list view with
   `spaces::FilterBy`, `ClearFilter`, `NextSpace` and `PrevSpace`, which
@@ -457,6 +506,12 @@ document in brackets at the end of an entry is the one that raised it.
   room list (property: an entry for every (account, room) whose
   account's `SpaceFilter` for the space admits it, and no other).
   [features-and-mscs.md]
+
+  *Answered by the user, 2026-12-04:* yes, the tabs replace it, with a
+  note that navigation views may later become configurable, one of them
+  resembling the original space list, so the code should leave room for
+  that. D59 is accepted.
+
 - **Q133. Does a thread opened as a tab replace the earlier thread
   tab?** With `threads.open_in = "tab"` the thread is inserted as a tab
   of its timeline's group, and nothing marks it as that timeline's
@@ -467,6 +522,12 @@ document in brackets at the end of an entry is the one that raised it.
   and property in TODO.md, "Threads: the rest of the module"). If no,
   tab mode keeps opening one tab per thread and the docs say so.
   [features-and-mscs.md, ui-and-keyboard.md]
+
+  *Answered by the user, 2026-12-04:* make it configurable. Recorded as
+  [D60](architecture.md#decision-records): `threads.tab_replaces`,
+  default `true`. The default mode stays a split beside the timeline
+  (D17).
+
 - **Q134. Does a read-receipt permit name the thread?** verification.md
   §9 sketches `ReceiptPermit` as (account, room, kind). Automatic
   threaded receipts would come from a focused thread panel, whose
@@ -474,6 +535,9 @@ document in brackets at the end of an entry is the one that raised it.
   core prove the receipt goes to the thread the user is reading, at the
   cost of a wider §9 spec. If no, the shell picks the thread and the
   permit covers only the room. [verification.md]
+
+  *Answered by the user, 2026-12-04:* yes, the permit names the thread.
+  Recorded as [D61](architecture.md#decision-records).
 
 ## Settled by a test or prototype
 
