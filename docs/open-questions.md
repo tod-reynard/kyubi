@@ -457,6 +457,23 @@ document in brackets at the end of an entry is the one that raised it.
   room list (property: an entry for every (account, room) whose
   account's `SpaceFilter` for the space admits it, and no other).
   [features-and-mscs.md]
+- **Q133. Does a thread opened as a tab replace the earlier thread
+  tab?** With `threads.open_in = "tab"` the thread is inserted as a tab
+  of its timeline's group, and nothing marks it as that timeline's
+  thread panel, so each thread opens another tab (checked 2026-12-04).
+  [ui-and-keyboard.md](ui-and-keyboard.md) ties replacement to the
+  thread place, which tab mode never uses. If yes, the core needs a new
+  layout edit that marks the inserted tab, for the verus-prover (inputs
+  and property in TODO.md, "Threads: the rest of the module"). If no,
+  tab mode keeps opening one tab per thread and the docs say so.
+  [features-and-mscs.md, ui-and-keyboard.md]
+- **Q134. Does a read-receipt permit name the thread?** verification.md
+  §9 sketches `ReceiptPermit` as (account, room, kind). Automatic
+  threaded receipts would come from a focused thread panel, whose
+  context adds the thread root. Naming the root in the permit lets the
+  core prove the receipt goes to the thread the user is reading, at the
+  cost of a wider §9 spec. If no, the shell picks the thread and the
+  permit covers only the room. [verification.md]
 
 ## Settled by a test or prototype
 
