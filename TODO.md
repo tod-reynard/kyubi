@@ -712,7 +712,8 @@ What is left:
     can hold one for a focus state (SA-3). Wanted, beyond §9's sketch,
     whose `ReceiptPermit` names only (account, room, kind): a thread
     panel's context adds the thread root, so that the permit names the
-    thread the receipt is for.
+    thread the receipt is for
+    ([Q134](docs/open-questions.md#for-the-user)).
   - The room list's badge with thread counts (TH-6, TH-7): `RoomEntry`
     has no unread counts at all yet. `room_badge` is drawn only in the
     thread list's header, over the threads it has loaded, because the
@@ -732,22 +733,23 @@ What is left:
   - `threads.open_in = "tab"` inserts the thread with
     `kyubi_core::layout` `insert` into the timeline's own group, which
     marks nothing, so the next thread opens as another tab rather than
-    replacing it. Checked 2026-12-04: no public core edit marks a panel
-    as a timeline's thread panel except `open(.., OpenKind::Thread)`,
-    whose plan lands only in the thread place or the default target
-    (`create_plan`; a target link never names its source's own group),
-    and `replace_context` (send-as, LT-31) carries a mark the replaced
-    panel had but never makes one. First an owner decision: whether
-    `tab` mode replaces the timeline's earlier thread tab at all
-    (ui-and-keyboard.md, Threads beside their timeline, ties replacement
-    to the thread place). If it does, it needs a new core edit, for the
-    verus-prover. Inputs: the layout, the opening timeline `from` (role
-    `Timeline`), the thread's facts. Property: a context already open is
-    focused (LT-19); else, when `from`'s marked thread panel is still in
-    `from`'s own group, the new panel replaces it at its tab index with
-    the mark moved to it; otherwise it is added as a tab of `from`'s
-    group, marked as `from`'s thread panel; no link is made, and no
-    other panel's mark changes (LT-30's counterpart for the tab mode).
+    replacing it ([Q133](docs/open-questions.md#for-the-user)). Checked
+    2026-12-04: no public core edit marks a panel as a timeline's thread
+    panel except `open(.., OpenKind::Thread)`, whose plan lands only in
+    the thread place or the default target (`create_plan`; a target link
+    never names its source's own group), and `replace_context` (send-as,
+    LT-31) carries a mark the replaced panel had but never makes one.
+    First an owner decision: whether `tab` mode replaces the timeline's
+    earlier thread tab at all (ui-and-keyboard.md, Threads beside their
+    timeline, ties replacement to the thread place). If it does, it
+    needs a new core edit, for the verus-prover. Inputs: the layout, the
+    opening timeline `from` (role `Timeline`), the thread's facts.
+    Property: a context already open is focused (LT-19); else, when
+    `from`'s marked thread panel is still in `from`'s own group, the new
+    panel replaces it at its tab index with the mark moved to it;
+    otherwise it is added as a tab of `from`'s group, marked as `from`'s
+    thread panel; no link is made, and no other panel's mark changes
+    (LT-30's counterpart for the tab mode).
   - Thread timelines offer no pooled decryption (D46): their rows carry
     no key-pool mark. `threads::Open` on a row the key pool shows from
     another account's keys is refused when replying to it asks first
