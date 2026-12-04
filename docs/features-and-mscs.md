@@ -516,7 +516,8 @@ the thread panel. It hands a typed `HostRequest` to
 `kyubi_feature_api::host::request`, and the `ViewHost` `kyubi-ui`
 installs carries it out for the panel the handler ran on, with that
 panel's selection and account. Built (2026-12-03) for the threads
-module; a module that needs another request adds its variant.
+module; a module that needs another request adds its variant. The bridge
+is [D57](architecture.md#decision-records) (proposed).
 
 ### Key binding fragments
 
@@ -1672,14 +1673,14 @@ in the account's SDK state store under a key that names nothing. The
 store keeps custom values unencrypted (matrix-sdk-sqlite 0.20.0
 `set_custom_value`), so the value is sealed under the account's store
 key with purpose `kyubi thread memory v1`
-([Kyubi's state files](privacy-and-security.md#kyubis-state-files)).
-`kyubi-ui` asks `kyubi-core::thread_rules` for every badge
-(`thread_badge`, `room_badge`), the list filter (`listed`) and the
-subscription toggle (`subscription_offered`). `kyubi` reads
-`features.threads` and `threads.subscriptions` for the window's profile
-when it builds the account manager and builds each new client with that
-`ThreadingSupport`. What is not built is in [TODO.md](../TODO.md), the
-threads module item.
+([Kyubi's state files](privacy-and-security.md#kyubis-state-files);
+[D58](architecture.md#decision-records), proposed). `kyubi-ui` asks
+`kyubi-core::thread_rules` for every badge (`thread_badge`,
+`room_badge`), the list filter (`listed`) and the subscription toggle
+(`subscription_offered`). `kyubi` reads `features.threads` and
+`threads.subscriptions` for the window's profile when it builds the
+account manager and builds each new client with that `ThreadingSupport`.
+What is not built is in [TODO.md](../TODO.md), the threads module item.
 
 ## Spaces
 
