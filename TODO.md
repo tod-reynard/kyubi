@@ -606,7 +606,10 @@ What is left:
   2026-12-04: the browser's actions are the module's (`spaces::*`, with
   their bindings), carried out through `HostRequest` variants on the
   view host (D57), with the module's binding, request and placement
-  tests. Left:
+  tests; and `spaces::Preview` (a summary through the panel's account)
+  and `spaces::Leave` with the `LeaveSpaceHandle` choice, answered by
+  keyboard, with `kyubi-matrix` mock-server tests and `kyubi-ui` unit
+  tests (features-and-mscs.md, Spaces). Left:
   - In-place expansion of subspaces: `hierarchy_permit` grants a permit
     for the panel's own space only, so a subspace opens its own browser.
     A tree needs a core decision: whether a panel's context may page a
@@ -617,11 +620,10 @@ What is left:
     opaque `SpaceRef` compares rooms) and a core function over each
     account's joined set; until then a row shows the panel account's
     membership only.
-  - `Preview` (a room summary), `AddChild` and `RemoveChild` where
-    `editable_spaces` lists the space (the power-level check is RL-7, a
-    core decision not written), `Leave` with the `LeaveSpaceHandle`
-    choice, and the browser's context menu into the settings editor at
-    the (account, space) scope.
+  - `AddChild` and `RemoveChild` where `editable_spaces` lists the space
+    (the power-level check is RL-7, a core decision not written), and
+    the browser's context menu into the settings editor at the (account,
+    space) scope.
   - The space list view and `FilterBy`, `ClearFilter`, `NextSpace`,
     `PrevSpace`. The merged space list and the union of filtered room
     lists lean on the superseded merged room list (verification.md §14,

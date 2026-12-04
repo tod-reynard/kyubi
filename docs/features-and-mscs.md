@@ -1777,8 +1777,8 @@ chosen account alone, joins use `via`), the module's gate table across
 tiers, flags and the four network policies, and the T1a test
 `spaces::kyubi_pages_a_space_joins_a_child_and_browses_as_another_account`
 against tuwunel. Not built: the space list, filtering by space,
-`Preview`, `AddChild`, `RemoveChild` and `Leave`, and in-place expansion
-of subspaces ([TODO.md](../TODO.md), Spaces).
+`AddChild` and `RemoveChild`, and in-place expansion of subspaces
+([TODO.md](../TODO.md), Spaces).
 
 **Built (2026-12-04, M6): the actions are the module's.** The module
 registers the browser's actions in its own namespace, `spaces::`
@@ -1801,6 +1801,39 @@ to name the egress `Transport` and the flag group's type, which
 `kyubi-feature-api` does not re-export; it needs no `kyubi-matrix` edge.
 Tests: the module's binding, request and placement tests in
 `kyubi-feature-spaces`.
+
+**Built (2026-12-04, M6): `Preview` and `Leave`.** `spaces::Preview`
+asks the browser's own account's actor (D11) for a summary of the
+selected child (`Hierarchies::preview`): for a room the account has
+joined, the SDK's `Client::get_room_preview`, which answers from the
+store; otherwise `RoomPreview::from_room_summary` alone, the room
+summary endpoint (MSC3266, spec v1.15 by ruma-client-api 0.26.0's
+`room/get_summary.rs`, or its `im.nheko.summary` unstable path as ruma
+picks it) on the account's own homeserver, over the child's `via`
+servers. kyubi does not call `get_room_preview` for an unjoined room,
+because after a failed summary it falls back to a public directory
+search on every `via` server and to `/state` and `/joined_members`; a
+failed summary is shown as failed. The summary keeps the name, topic,
+member count, join rule, room type, world-readability and the account's
+membership, and no avatar, alias or member. `spaces::Leave` asks the
+actor for the SDK's `SpaceService::leave_space` handle (matrix-sdk-ui
+0.20.0 `spaces/leave.rs`, read 2026-12-04), which lists the space and
+the rooms and subspaces under it that the account has joined, deepest
+first, each with whether the account is its last owner. The handle stays
+in the actor until the question is answered, cancelled or the browser
+closes. The leave question shows them with only the space chosen;
+`spaces::ToggleLeaveRoom` chooses a room or not, the space always stays
+chosen, and `spaces::ConfirmLeave` leaves the space and the chosen rooms
+through `LeaveSpaceHandle::leave`, which stops at the first failure, so
+the status line then says that the rooms before it were left. The last
+owner mark is shown and never acted on. A space the account has not
+joined has no question. Both are requests to the account's own
+homeserver (egress inventory rows 1 and 29). Tests: `kyubi-matrix`'s
+`spaces` tests (the summary is the only request and carries the child's
+`via`; leaving with no room chosen leaves the space alone; a chosen room
+is left before the space; no question, a cancelled one or an unjoined
+space leaves nothing), and the browser's leave-question and key-context
+tests in `kyubi-ui`.
 
 **Space browser.** View *space browser*, context (account, space), key
 context `SpaceBrowser`, hosted in `kyubi-ui` and enabled by the spaces

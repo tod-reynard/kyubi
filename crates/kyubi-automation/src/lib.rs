@@ -971,6 +971,8 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
             paging,
             entries,
             confirm,
+            preview,
+            leave,
         } => PanelModel::SpaceBrowser {
             account: format!("acct:{account}"),
             account_label: shown(account_label, unredacted),
@@ -993,6 +995,38 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                 })
                 .collect(),
             confirm: confirm.map(|r| format!("room:{r}")),
+            preview: preview
+                .as_ref()
+                .map(|p| kyubi_automation_proto::SpacePreviewSnapshot {
+                    reference: format!("room:{}", p.room),
+                    state: p.state.to_owned(),
+                    name: p.name.as_deref().map(|n| shown(n, unredacted)),
+                    topic: p.topic.as_deref().map(|t| shown(t, unredacted)),
+                    kind: if p.is_space { "space" } else { "room" }.to_owned(),
+                    members: p.members,
+                    join_rule: p.join_rule.to_owned(),
+                    membership: p.membership.to_owned(),
+                    world_readable: p.world_readable,
+                }),
+            leave: leave
+                .as_ref()
+                .map(|l| kyubi_automation_proto::SpaceLeaveSnapshot {
+                    loading: l.loading,
+                    rooms: l
+                        .rooms
+                        .iter()
+                        .map(|r| kyubi_automation_proto::LeaveRoomSnapshot {
+                            reference: format!("room:{}", r.room),
+                            entry: r.entry,
+                            name: shown(&r.name, unredacted),
+                            kind: if r.is_space { "space" } else { "room" }.to_owned(),
+                            target: r.target,
+                            last_owner: r.last_owner,
+                            chosen: r.chosen,
+                            selected: r.selected,
+                        })
+                        .collect(),
+                }),
         },
         ModelSnap::Thread {
             account,

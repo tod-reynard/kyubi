@@ -105,6 +105,22 @@ pub enum HostRequest {
     BrowseSpaceAsNext,
     /// As [`Self::BrowseSpaceAsNext`], backwards (`spaces::PrevAccount`).
     BrowseSpaceAsPrev,
+    /// Show a summary of the space browser's selected child, through the
+    /// panel's account (`spaces::Preview`).
+    PreviewSpaceChild,
+    /// Close the summary (`spaces::ClosePreview`).
+    CloseSpacePreview,
+    /// Ask to leave the browser's space, listing the rooms under it the
+    /// panel's account has joined, to leave with it or not
+    /// (`spaces::Leave`).
+    LeaveSpace,
+    /// Choose, or no longer choose, the leave question's selected room to
+    /// leave with the space (`spaces::ToggleLeaveRoom`).
+    ToggleLeaveRoom,
+    /// Leave the space and the chosen rooms (`spaces::ConfirmLeave`).
+    ConfirmLeaveSpace,
+    /// Do not leave (`spaces::CancelLeave`).
+    CancelLeaveSpace,
 }
 
 /// Why a request was not carried out. The messages name no identifier.

@@ -1833,7 +1833,7 @@ it.
 | 1 | `kyubi_matrix::account::build_client`, `kyubi_net::make_http_client`, `kyubi_matrix::account::actor::start` |
 | 2 | `kyubi_matrix::account::login_password`, `kyubi_matrix::account::build_client` |
 | 3 | `kyubi_matrix::account::build_client` (media travels on the account's client) |
-| 29 | `kyubi_matrix::account::spaces::page` (`/hierarchy`, which the homeserver fetches over federation for a remote space) and `kyubi_matrix::account::spaces::join` (a join over a space child's `via` servers), on the account's own client |
+| 29 | `kyubi_matrix::account::spaces::page` (`/hierarchy`, which the homeserver fetches over federation for a remote space) and `kyubi_matrix::account::spaces::join` (a join over a space child's `via` servers) and `kyubi_matrix::account::spaces::preview` (the room summary of a child the account has not joined, over its `via` servers), on the account's own client |
 | 6 | `kyubi_net::tor::start` (the supervisor, which spawns `tor/kyubi-tor`; arti makes the connections) |
 | 8 | `kyubi_matrix::account::admit` (the core's revocation answer), `kyubi_net::make_http_client` (platform verifier or bundled roots) |
 | 30 | `kyubi_automation::listen` |

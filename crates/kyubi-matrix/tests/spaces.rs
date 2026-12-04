@@ -7,7 +7,10 @@
 //! the core's permit for the browser's own account (SH-1, and the "Not
 //! proved" list of verification.md §28), "browse as" pages through the
 //! chosen account alone, every page after the first carries the server's
-//! token, and a join uses the child's `via` servers.
+//! token, and a join uses the child's `via` servers. A child's preview
+//! asks the room summary endpoint over the child's `via` servers and
+//! nothing else; leaving a space leaves it and the chosen rooms under it
+//! that the account joined, and only those.
 
 use std::time::Duration;
 
@@ -20,8 +23,11 @@ use kyubi_matrix::account::spaces::{
     SpaceRef, SpaceTarget,
 };
 use matrix_sdk::Client;
-use matrix_sdk::ruma::{RoomId, room_id};
+use matrix_sdk::ruma::{RoomId, RoomVersionId, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk_test::JoinedRoomBuilder;
+use matrix_sdk_test::event_factory::EventFactory;
+use matrix_sdk_ui::spaces::SpaceService;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -495,4 +501,281 @@ async fn join_uses_the_childs_via_servers() {
     // The child shows as joined once sync reports the join, which the mock
     // server sends none of; the T1a test `spaces::kyubi_pages_a_space_joins_a_child_and_browses_as_another_account`
     // checks it against tuwunel.
+}
+
+/// The paths of every request a server received.
+async fn paths(server: &MatrixMockServer) -> Vec<(String, String)> {
+    server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| {
+            (
+                r.url.path().to_owned(),
+                r.url.query().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// Opens browser 1 on `SPACE` through `client` and loads the first page.
+async fn opened(
+    client: &Client,
+    keys: &Keys,
+) -> (Hierarchies, Seen, mpsc::UnboundedReceiver<AccountEvent>) {
+    let space = keys.room(<&RoomId>::try_from(SPACE).expect("room ID"));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut hierarchies = Hierarchies::default();
+    let one = AcctRef::new(1);
+    let context = BrowserContext {
+        account: one,
+        space: 3,
+    };
+    hierarchies
+        .open(client, keys, &tx, 1, SpaceTarget::Room(space), context)
+        .await
+        .expect("opened");
+    let permit = hierarchy_permit(Some(context), one, 3).expect("permit");
+    hierarchies.page(&tx, 1, permit).await.expect("page");
+    let mut seen = Seen::default();
+    seen.until(&mut rx, |s| s.rooms.len() == 2).await;
+    (hierarchies, seen, rx)
+}
+
+/// A preview of a child the account has not joined asks the room summary
+/// endpoint of the account's own server, over the child's `via` servers,
+/// and nothing else: no directory search, no room state. A key the
+/// browser does not list is refused.
+#[tokio::test]
+async fn a_preview_asks_the_summary_over_the_childs_via_servers() {
+    let (server, client) = account().await;
+    server
+        .mock_get_hierarchy()
+        .ok_json(first_page())
+        .mock_once()
+        .mount()
+        .await;
+    server
+        .mock_room_summary()
+        .ok(room_id!("!room:b.example"))
+        .mock_once()
+        .mount()
+        .await;
+    let keys = Keys::default();
+    let (hierarchies, seen, _rx) = opened(&client, &keys).await;
+    let room = seen
+        .rooms
+        .iter()
+        .find(|c| c.name == "Room")
+        .expect("room")
+        .room;
+
+    let stranger = keys.room(<&RoomId>::try_from(LATER).expect("room ID"));
+    assert_eq!(
+        hierarchies.preview(&client, &keys, 1, stranger).await,
+        Err(HierarchyError::UnknownChild)
+    );
+
+    let preview = hierarchies
+        .preview(&client, &keys, 1, room)
+        .await
+        .expect("a summary");
+    assert_eq!(preview.members, 1);
+    assert_eq!(preview.join_rule, JoinRule::Public);
+    assert_eq!(preview.world_readable, Some(true));
+    assert_eq!(preview.membership, Membership::None, "not joined");
+    assert!(!preview.is_space);
+    let all = paths(&server).await;
+    for (path, _) in &all {
+        assert!(
+            !path.contains("publicRooms")
+                && !path.contains("/state")
+                && !path.contains("joined_members"),
+            "no directory search or room state: {path}"
+        );
+    }
+    let asked: Vec<(String, String)> = all
+        .into_iter()
+        .filter(|(path, _)| path.contains("summary"))
+        .collect();
+    assert_eq!(asked.len(), 1, "one summary request: {asked:?}");
+    assert!(asked[0].0.contains("summary"), "{asked:?}");
+    assert!(asked[0].1.contains("via.example"), "the child's via server");
+    assert!(
+        !asked[0].1.split('&').any(|p| p.ends_with("=b.example")),
+        "no server name taken from the room ID"
+    );
+}
+
+/// A failed summary is reported as such.
+#[tokio::test]
+async fn a_failed_preview_is_reported() {
+    let (server, client) = account().await;
+    server
+        .mock_get_hierarchy()
+        .ok_json(first_page())
+        .mock_once()
+        .mount()
+        .await;
+    server.mock_room_summary().error500().mount().await;
+    let keys = Keys::default();
+    let (hierarchies, seen, _rx) = opened(&client, &keys).await;
+    let room = seen
+        .rooms
+        .iter()
+        .find(|c| c.name == "Room")
+        .expect("room")
+        .room;
+    assert_eq!(
+        hierarchies.preview(&client, &keys, 1, room).await,
+        Err(HierarchyError::Failed)
+    );
+}
+
+/// An account that has joined `SPACE` and its child `ROOM`, its space
+/// service, and browser 1 open on the space.
+async fn joined_space() -> (
+    MatrixMockServer,
+    Client,
+    SpaceService,
+    Keys,
+    Hierarchies,
+    mpsc::UnboundedSender<AccountEvent>,
+) {
+    let (server, client) = account().await;
+    let user = client.user_id().expect("logged in").to_owned();
+    let factory = EventFactory::new().sender(&user);
+    let space_id = <&RoomId>::try_from(SPACE).expect("room ID").to_owned();
+    let room_id = <&RoomId>::try_from(ROOM).expect("room ID").to_owned();
+    server.mock_room_state_encryption().plain().mount().await;
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(&room_id)
+                .add_state_event(factory.create(&user, RoomVersionId::V1))
+                .add_state_event(factory.room_name("Room"))
+                .add_state_event(factory.space_parent(space_id.clone(), room_id.clone()))
+                .add_state_event(factory.member(&user)),
+        )
+        .await;
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(&space_id)
+                .add_state_event(factory.create(&user, RoomVersionId::V1).with_space_type())
+                .add_state_event(factory.room_name("Space"))
+                .add_state_event(factory.space_child(space_id.clone(), room_id.clone()))
+                .add_state_event(factory.member(&user)),
+        )
+        .await;
+    server.mock_room_leave().ok(&*room_id).mount().await;
+    let spaces = SpaceService::new(client.clone()).await;
+    assert_eq!(spaces.top_level_joined_spaces().await.len(), 1, "the space");
+    let keys = Keys::default();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut hierarchies = Hierarchies::default();
+    hierarchies
+        .open(
+            &client,
+            &keys,
+            &tx,
+            1,
+            SpaceTarget::Room(keys.room(&space_id)),
+            BrowserContext {
+                account: AcctRef::new(1),
+                space: 3,
+            },
+        )
+        .await
+        .expect("opened");
+    (server, client, spaces, keys, hierarchies, tx)
+}
+
+/// The paths of the `/leave` requests a server received, in order.
+async fn leaves(server: &MatrixMockServer) -> Vec<String> {
+    paths(server)
+        .await
+        .into_iter()
+        .filter(|(path, _)| path.ends_with("/leave"))
+        .map(|(path, _)| path)
+        .collect()
+}
+
+/// The leave question lists the space and the joined rooms under it,
+/// deepest first and the space last, with the space marked as the target.
+/// With no room chosen, leaving leaves the space alone. Without a
+/// question, or after it was cancelled, nothing is left; a space the
+/// account has not joined has no question.
+#[tokio::test]
+async fn leaving_with_no_room_chosen_leaves_the_space_alone() {
+    let (server, client, spaces, keys, mut hierarchies, tx) = joined_space().await;
+    let space = keys.room(<&RoomId>::try_from(SPACE).expect("room ID"));
+    let room = keys.room(<&RoomId>::try_from(ROOM).expect("room ID"));
+    assert_eq!(
+        hierarchies.leave(&keys, 1, &[]).await,
+        Err(HierarchyError::NoLeave),
+        "nothing is left without a question"
+    );
+    let _rooms = hierarchies
+        .prepare_leave(&spaces, &keys, 1)
+        .await
+        .expect("the question");
+    hierarchies.cancel_leave(1);
+    assert_eq!(
+        hierarchies.leave(&keys, 1, &[room]).await,
+        Err(HierarchyError::NoLeave),
+        "a cancelled question leaves nothing"
+    );
+    assert_eq!(leaves(&server).await, Vec::<String>::new());
+
+    let rooms = hierarchies
+        .prepare_leave(&spaces, &keys, 1)
+        .await
+        .expect("the question");
+    let listed: Vec<(_, bool)> = rooms.iter().map(|r| (r.room, r.is_target)).collect();
+    assert_eq!(listed, [(room, false), (space, true)]);
+    assert_eq!(rooms[0].name, "Room");
+    hierarchies.leave(&keys, 1, &[]).await.expect("left");
+    let left = leaves(&server).await;
+    assert_eq!(left.len(), 1, "the space alone: {left:?}");
+    assert!(left[0].contains("a.example"), "{left:?}");
+
+    // A space the account has not joined has nothing to leave.
+    let later = keys.room(<&RoomId>::try_from(LATER).expect("room ID"));
+    hierarchies
+        .open(
+            &client,
+            &keys,
+            &tx,
+            2,
+            SpaceTarget::Room(later),
+            BrowserContext {
+                account: AcctRef::new(1),
+                space: 4,
+            },
+        )
+        .await
+        .expect("opened");
+    assert!(matches!(
+        hierarchies.prepare_leave(&spaces, &keys, 2).await,
+        Err(HierarchyError::NotJoined)
+    ));
+}
+
+/// With a room chosen, leaving leaves it first and the space last.
+#[tokio::test]
+async fn leaving_leaves_the_chosen_rooms_before_the_space() {
+    let (server, _client, spaces, keys, mut hierarchies, _tx) = joined_space().await;
+    let room = keys.room(<&RoomId>::try_from(ROOM).expect("room ID"));
+    let _rooms = hierarchies
+        .prepare_leave(&spaces, &keys, 1)
+        .await
+        .expect("the question");
+    hierarchies.leave(&keys, 1, &[room]).await.expect("left");
+    let left = leaves(&server).await;
+    assert_eq!(left.len(), 2, "the room and the space: {left:?}");
+    assert!(left[0].contains("b.example"), "the room first: {left:?}");
+    assert!(left[1].contains("a.example"), "the space last: {left:?}");
 }

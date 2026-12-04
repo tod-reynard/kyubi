@@ -1543,8 +1543,10 @@ label where no tag is set
 
 #### SpaceBrowser
 
-Context `SpaceBrowser`, inside `Navigation`, and
-`SpaceBrowser confirming` while a join waits for the user
+Context `SpaceBrowser`, inside `Navigation`, with
+`SpaceBrowser confirming` while a join waits for the user,
+`SpaceBrowser previewing` while a child's summary shows and
+`SpaceBrowser leaving` while the leave question waits
 ([features-and-mscs.md, Spaces](features-and-mscs.md#spaces)).
 *Built, 2026-12-03 (M6):* a panel of context (account, space) that lists
 the space's direct children, page by page, through the panel's account
@@ -1566,6 +1568,10 @@ gone.
 | `y` / `enter`, `n` / `escape` | while the question waits: join (`spaces::ConfirmJoin`) or not (`spaces::CancelJoin`) | yes |
 | `m` | load the next page (`spaces::LoadMore`) | yes |
 | `a` / `shift-a` | browse the space as the next / previous account of the rail (`spaces::NextAccount`, `PrevAccount`): the panel is replaced through `replace_context` and pages through that account from then on (SH-3) | yes |
+| `p` | show a summary of the selected child through the panel's account (`spaces::Preview`): the room summary endpoint for a room the account has not joined, its own store for one it has | yes |
+| `escape` | while the summary shows: close it (`spaces::ClosePreview`); moving the selection closes it too | yes |
+| `shift-l` | ask to leave the space through the panel's account (`spaces::Leave`): the question lists the space and the rooms and subspaces under it the account has joined, the space last and alone chosen, each marked where the account is its last owner | yes |
+| `j` / `k`, `x`, `y` / `enter`, `n` / `escape` | while the leave question waits: move through its rooms, choose the selected room to leave with the space or not (`spaces::ToggleLeaveRoom`; the space itself stays chosen), leave (`spaces::ConfirmLeave`), or not (`spaces::CancelLeave`); other browser actions refuse until it is answered | yes |
 
 #### SettingsEditor
 
@@ -2764,8 +2770,10 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   space's interned key. The space browser (built M6, 2026-12-03) is
   `kyubi.panel.space_browser.<p>`; its children are `.entry.<k>`, with
   `<k>` the interned (account, room) context as in the navigator, its
-  join question `.confirm` and its paging state `.paging`. The settings
-  editor (built M3, 2026-12-01) names its rows
+  join question `.confirm` and its paging state `.paging`; since
+  2026-12-04 a child's summary `.preview`, the leave question `.leave`
+  and each room it lists `.leave.<k>`, a check box with the same `<k>`.
+  The settings editor (built M3, 2026-12-01) names its rows
   `kyubi.panel.settings.<p>.setting.<key>`, with `<key>` the setting's
   registered key, which is a public name and no identifier; its scope
   tabs `.target.application`, `.target.profile` and `.target.account`;

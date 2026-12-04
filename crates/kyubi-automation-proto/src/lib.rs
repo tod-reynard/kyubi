@@ -377,6 +377,10 @@ pub enum PanelModel {
         entries: Vec<SpaceEntrySnapshot>,
         /// `room:<k>`: the child the browser asks to join, while it waits.
         confirm: Option<String>,
+        /// A child's summary, while the browser shows it (`spaces::Preview`).
+        preview: Option<SpacePreviewSnapshot>,
+        /// The leave question, while it waits (`spaces::Leave`).
+        leave: Option<SpaceLeaveSnapshot>,
     },
     /// A thread panel: one thread's rows, seen through one account
     /// (features-and-mscs.md, Threads).
@@ -493,6 +497,63 @@ pub struct SpaceEntrySnapshot {
     pub membership: String,
     /// Whether the space suggests it.
     pub suggested: bool,
+    /// Whether it is selected.
+    pub selected: bool,
+}
+
+/// A child's summary in a space browser, through the panel's account.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SpacePreviewSnapshot {
+    /// `room:<k>`, the child.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// `loading`, `shown` or `failed`.
+    pub state: String,
+    /// Its name, or a length marker, once shown.
+    pub name: Option<String>,
+    /// Its topic, or a length marker, once shown.
+    pub topic: Option<String>,
+    /// `space` or `room`.
+    pub kind: String,
+    /// How many members have joined it.
+    pub members: u64,
+    /// Its join rule, as a space entry names it.
+    pub join_rule: String,
+    /// The panel account's membership, as a space entry names it.
+    pub membership: String,
+    /// Whether anyone may read its history, when the server says.
+    pub world_readable: Option<bool>,
+}
+
+/// A space browser's leave question.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SpaceLeaveSnapshot {
+    /// Whether the account has not listed the rooms yet.
+    pub loading: bool,
+    /// The space and the rooms under it the account has joined, deepest
+    /// first, the space last.
+    pub rooms: Vec<LeaveRoomSnapshot>,
+}
+
+/// One room of a leave question.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LeaveRoomSnapshot {
+    /// `room:<k>`.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// The interned (account, room) context its accessibility ID carries:
+    /// `kyubi.panel.space_browser.<p>.leave.<entry>`.
+    pub entry: u64,
+    /// Its name, or a length marker.
+    pub name: String,
+    /// `space` or `room`.
+    pub kind: String,
+    /// Whether it is the browser's own space, which is always left.
+    pub target: bool,
+    /// Whether the account is its last owner.
+    pub last_owner: bool,
+    /// Whether it is chosen to leave.
+    pub chosen: bool,
     /// Whether it is selected.
     pub selected: bool,
 }

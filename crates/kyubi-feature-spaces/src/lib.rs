@@ -145,6 +145,18 @@ actions!(
         NextAccount,
         /// Browse the space as the previous account of the rail.
         PrevAccount,
+        /// Show a summary of the selected room or subspace, through the panel's account.
+        Preview,
+        /// Close the summary.
+        ClosePreview,
+        /// Ask to leave this space through the panel's account, choosing which of its rooms to leave with it.
+        Leave,
+        /// Leave the selected room with the space, or no longer.
+        ToggleLeaveRoom,
+        /// Leave the space and the chosen rooms.
+        ConfirmLeave,
+        /// Do not leave.
+        CancelLeave,
     ]
 );
 
@@ -156,7 +168,7 @@ const IN_BROWSER: &str = "SpaceBrowser";
 const IN_NAVIGATOR: &str = "Navigator || SpaceBrowser";
 
 /// Every action with its palette entry and the request it hands the host.
-const ACTIONS: [(PaletteEntry, HostRequest); 10] = [
+const ACTIONS: [(PaletteEntry, HostRequest); 16] = [
     (
         palette(
             "Open space browser",
@@ -233,6 +245,46 @@ const ACTIONS: [(PaletteEntry, HostRequest); 10] = [
         ),
         HostRequest::BrowseSpaceAsPrev,
     ),
+    (
+        palette(
+            "Preview room",
+            "Show a summary of the selected room or subspace",
+            IN_BROWSER,
+        ),
+        HostRequest::PreviewSpaceChild,
+    ),
+    (
+        palette("Close preview", "Close the room's summary", IN_BROWSER),
+        HostRequest::CloseSpacePreview,
+    ),
+    (
+        palette(
+            "Leave space",
+            "Leave this space through this panel's account, and choose which of its rooms to leave with it",
+            IN_BROWSER,
+        ),
+        HostRequest::LeaveSpace,
+    ),
+    (
+        palette(
+            "Toggle room to leave",
+            "Leave the selected room with the space, or keep it",
+            IN_BROWSER,
+        ),
+        HostRequest::ToggleLeaveRoom,
+    ),
+    (
+        palette(
+            "Confirm leave",
+            "Leave the space and the chosen rooms",
+            IN_BROWSER,
+        ),
+        HostRequest::ConfirmLeaveSpace,
+    ),
+    (
+        palette("Cancel leave", "Do not leave the space", IN_BROWSER),
+        HostRequest::CancelLeaveSpace,
+    ),
 ];
 
 const fn palette(
@@ -267,14 +319,18 @@ fn register<A: Action>(reg: &mut ActionRegistry, index: usize) {
 const WORKSPACE: &str = "Workspace && !Input";
 const BROWSER: &str = "SpaceBrowser && !Input";
 const CONFIRMING: &str = "SpaceBrowser && confirming && !Input";
+const PREVIEWING: &str = "SpaceBrowser && previewing && !Input";
+const LEAVING: &str = "SpaceBrowser && leaving && !Input";
 
 /// The default bindings (ui-and-keyboard.md, `SpaceBrowser`). They load
 /// after the core's, so in a browser, whose panel is also `Navigation`,
 /// its `enter`, `o`, `l`, `j` and `k` win over the navigator's; and the
 /// join question's `y` and `enter`, listed after `Open`'s, win while it
-/// waits. `space o b` is bound for the whole workspace, but acts only on a
-/// navigator or a browser, where the handler is.
-static BINDINGS: [KeyBindingSpec; 16] = [
+/// waits, as do the leave question's. While the leave question waits,
+/// `j` and `k` move through the rooms it lists. `space o b` is bound for
+/// the whole workspace, but acts only on a navigator or a browser, where
+/// the handler is.
+static BINDINGS: [KeyBindingSpec; 24] = [
     bind(WORKSPACE, "space o b", "spaces::OpenBrowser"),
     bind(BROWSER, "j", "spaces::SelectNext"),
     bind(BROWSER, "down", "spaces::SelectNext"),
@@ -287,10 +343,18 @@ static BINDINGS: [KeyBindingSpec; 16] = [
     bind(BROWSER, "shift-enter", "spaces::Join"),
     bind(BROWSER, "a", "spaces::NextAccount"),
     bind(BROWSER, "shift-a", "spaces::PrevAccount"),
+    bind(BROWSER, "p", "spaces::Preview"),
+    bind(BROWSER, "shift-l", "spaces::Leave"),
     bind(CONFIRMING, "y", "spaces::ConfirmJoin"),
     bind(CONFIRMING, "enter", "spaces::ConfirmJoin"),
     bind(CONFIRMING, "n", "spaces::CancelJoin"),
     bind(CONFIRMING, "escape", "spaces::CancelJoin"),
+    bind(PREVIEWING, "escape", "spaces::ClosePreview"),
+    bind(LEAVING, "x", "spaces::ToggleLeaveRoom"),
+    bind(LEAVING, "y", "spaces::ConfirmLeave"),
+    bind(LEAVING, "enter", "spaces::ConfirmLeave"),
+    bind(LEAVING, "n", "spaces::CancelLeave"),
+    bind(LEAVING, "escape", "spaces::CancelLeave"),
 ];
 
 const fn bind(
@@ -334,6 +398,12 @@ impl FeatureModule for Spaces {
         register::<CancelJoin>(reg, 7);
         register::<NextAccount>(reg, 8);
         register::<PrevAccount>(reg, 9);
+        register::<Preview>(reg, 10);
+        register::<ClosePreview>(reg, 11);
+        register::<Leave>(reg, 12);
+        register::<ToggleLeaveRoom>(reg, 13);
+        register::<ConfirmLeave>(reg, 14);
+        register::<CancelLeave>(reg, 15);
     }
 
     fn keybindings(&self) -> &'static [KeyBindingSpec] {
