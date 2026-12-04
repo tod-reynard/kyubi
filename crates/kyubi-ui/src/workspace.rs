@@ -1510,15 +1510,10 @@ impl Workspace {
                 }
                 PanelKind::Timeline(..) => "Timeline",
                 PanelKind::Settings(_) => ViewKind::Settings.key_context(),
-                PanelKind::SpaceBrowser(context)
-                    if self
-                        .browsers
-                        .get(&context)
-                        .is_some_and(|b| b.confirm.is_some()) =>
-                {
-                    "Navigation SpaceBrowser confirming"
-                }
-                PanelKind::SpaceBrowser(_) => "Navigation SpaceBrowser",
+                PanelKind::SpaceBrowser(context) => self
+                    .browsers
+                    .get(&context)
+                    .map_or("Navigation SpaceBrowser", BrowserUi::key_context),
                 PanelKind::Thread(..) => "ThreadPanel",
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
             };

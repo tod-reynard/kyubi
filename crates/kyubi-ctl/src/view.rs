@@ -321,6 +321,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             paging,
             entries,
             confirm,
+            preview,
+            leave,
         } => {
             let mut rooms = Node::new("listbox", space_name.clone());
             for entry in entries {
@@ -341,6 +343,35 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .child(rooms);
             if let Some(room) = confirm {
                 panel = panel.child(Node::new("alertdialog", "join").attr("room", room.clone()));
+            }
+            if let Some(summary) = preview {
+                let mut node = Node::new(
+                    "group",
+                    summary.name.clone().unwrap_or_else(|| "summary".to_owned()),
+                )
+                .with_ref(summary.reference.clone())
+                .attr("state", summary.state.clone())
+                .attr("kind", summary.kind.clone())
+                .attr("membership", summary.membership.clone())
+                .attr("join-rule", summary.join_rule.clone())
+                .attr("members", summary.members.to_string());
+                node.text.clone_from(&summary.topic);
+                panel = panel.child(node);
+            }
+            if let Some(question) = leave {
+                let mut node = Node::new("alertdialog", "leave").flag("loading", question.loading);
+                for room in &question.rooms {
+                    node = node.child(
+                        Node::new("checkbox", room.name.clone())
+                            .with_ref(room.reference.clone())
+                            .flag("checked", room.chosen)
+                            .flag("selected", room.selected)
+                            .flag("target", room.target)
+                            .flag("last-owner", room.last_owner)
+                            .attr("kind", room.kind.clone()),
+                    );
+                }
+                panel = panel.child(node);
             }
             panel
         }

@@ -68,7 +68,9 @@ use super::reporting::{self, ReportCommand};
 use super::room_settings::{RoomSettingValues, RoomSettingsLookups};
 use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::services::ServiceStart;
-use super::spaces::{Hierarchies, HierarchyError, HierarchyUpdate, SpaceTarget};
+use super::spaces::{
+    ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, LeaveRoom, SpaceTarget,
+};
 use super::threads::{Roots, ThreadCommand, ThreadEvent, Threads, next_generic};
 use crate::key_pool::{self, Ask, KeyPool, Seat};
 use crate::log_events;
@@ -373,6 +375,39 @@ pub enum Command {
         room: RoomKey,
         /// Answered when joined, or with why not.
         done: oneshot::Sender<Result<(), HierarchyError>>,
+    },
+    /// A summary of a child a browser lists, through this account
+    /// (`spaces::Preview`).
+    PreviewChild {
+        /// The browser.
+        browser: u64,
+        /// The child.
+        room: RoomKey,
+        /// Answered with the summary, or with why not.
+        done: oneshot::Sender<Result<ChildPreview, HierarchyError>>,
+    },
+    /// Open the leave question for a browser's space: the rooms under it
+    /// that this account has joined (`spaces::Leave`).
+    PrepareLeave {
+        /// The browser.
+        browser: u64,
+        /// Answered with the rooms, or with why not.
+        done: oneshot::Sender<Result<Vec<LeaveRoom>, HierarchyError>>,
+    },
+    /// Leave a browser's space and the chosen rooms of its leave question
+    /// (`spaces::ConfirmLeave`).
+    LeaveSpace {
+        /// The browser.
+        browser: u64,
+        /// The rooms to leave with the space.
+        rooms: Vec<RoomKey>,
+        /// Answered when left, or with why not.
+        done: oneshot::Sender<Result<(), HierarchyError>>,
+    },
+    /// Drop a browser's leave question (`spaces::CancelLeave`).
+    CancelLeave {
+        /// The browser.
+        browser: u64,
     },
     /// Close a space browser.
     CloseHierarchy {
@@ -795,8 +830,14 @@ pub async fn start_with(
     // filter follows the tab, rebuilt when the space graph changes.
     let (tabs, tab_choices) = mpsc::unbounded_channel();
     tasks.push(tokio::spawn(
-        browse_tabs(tab_list, spaces, keys.clone(), events.clone(), tab_choices)
-            .instrument(span.clone()),
+        browse_tabs(
+            tab_list,
+            Arc::clone(&spaces),
+            keys.clone(),
+            events.clone(),
+            tab_choices,
+        )
+        .instrument(span.clone()),
     ));
     // Sessions: write every refreshed session at once (skill gotcha 21).
     let mut changes = client.subscribe_to_session_changes();
@@ -922,6 +963,7 @@ pub async fn start_with(
             seat,
             gate: GateInputs::new(recovered_rx, acct, options.room_settings.clone()),
             hierarchies: Hierarchies::default(),
+            spaces,
             pins,
             threads,
             polls,
@@ -974,6 +1016,9 @@ struct Actor {
     gate: GateInputs,
     /// The open space browsers' hierarchies.
     hierarchies: Hierarchies,
+    /// The account's space service, which the navigator's tabs also
+    /// follow; leaving a space asks it for the rooms under the space.
+    spaces: Arc<SpaceService>,
     /// The open pinned-events lists.
     pins: Pins,
     /// Thread timelines, thread lists and the thread memory.
@@ -1303,6 +1348,40 @@ async fn serve(mut actor: Actor) {
                 hierarchy_logged("join_child", &result);
                 let _answered = done.send(result);
             }
+            Command::PreviewChild {
+                browser,
+                room,
+                done,
+            } => {
+                let _busy = actor.busy.raise();
+                let result = actor
+                    .hierarchies
+                    .preview(&actor.client, &actor.keys, browser, room)
+                    .await;
+                hierarchy_logged("preview_child", &result);
+                let _answered = done.send(result);
+            }
+            Command::PrepareLeave { browser, done } => {
+                let _busy = actor.busy.raise();
+                let spaces = Arc::clone(&actor.spaces);
+                let result = actor
+                    .hierarchies
+                    .prepare_leave(&spaces, &actor.keys, browser)
+                    .await;
+                hierarchy_logged("prepare_leave", &result);
+                let _answered = done.send(result);
+            }
+            Command::LeaveSpace {
+                browser,
+                rooms,
+                done,
+            } => {
+                let _busy = actor.busy.raise();
+                let result = actor.hierarchies.leave(&actor.keys, browser, &rooms).await;
+                hierarchy_logged("leave_space", &result);
+                let _answered = done.send(result);
+            }
+            Command::CancelLeave { browser } => actor.hierarchies.cancel_leave(browser),
             Command::CloseHierarchy { browser } => actor.hierarchies.close(browser),
             Command::Polls(command) => {
                 let _busy = actor.busy.raise();
@@ -1430,7 +1509,7 @@ fn logged<T>(command: &'static str, result: Result<T, CryptoError>) -> Result<T,
 }
 
 /// Logs a failed hierarchy command by its name, never its cause.
-fn hierarchy_logged(command: &'static str, result: &Result<(), HierarchyError>) {
+fn hierarchy_logged<T>(command: &'static str, result: &Result<T, HierarchyError>) {
     if result.is_err() {
         tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command);
     }

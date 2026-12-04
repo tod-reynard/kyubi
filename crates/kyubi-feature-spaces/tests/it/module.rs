@@ -129,6 +129,12 @@ fn every_action_and_binding_is_in_the_spaces_namespace() {
             "spaces::CancelJoin",
             "spaces::NextAccount",
             "spaces::PrevAccount",
+            "spaces::Preview",
+            "spaces::ClosePreview",
+            "spaces::Leave",
+            "spaces::ToggleLeaveRoom",
+            "spaces::ConfirmLeave",
+            "spaces::CancelLeave",
         ]
     );
     let mut seen = Vec::new();

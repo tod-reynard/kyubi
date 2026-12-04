@@ -21,8 +21,9 @@ use kyubi_feature_api::actions::ActionCx;
 use kyubi_feature_api::host::{HostError, HostRequest, ViewHost, ViewHostGlobal};
 use kyubi_feature_api::registry::Modules;
 use kyubi_feature_spaces::{
-    CancelJoin, ConfirmJoin, ID, Join, LoadMore, NextAccount, Open, OpenBrowser, PrevAccount,
-    SelectNext, SelectPrev, Spaces,
+    CancelJoin, CancelLeave, ClosePreview, ConfirmJoin, ConfirmLeave, ID, Join, Leave, LoadMore,
+    NextAccount, Open, OpenBrowser, PrevAccount, Preview, SelectNext, SelectPrev, Spaces,
+    ToggleLeaveRoom,
 };
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::storage::AcctId;
@@ -111,7 +112,7 @@ fn each_action_hands_the_host_its_request(cx: &mut TestAppContext) {
         Browser { focus }
     });
     cx.run_until_parked();
-    let sent: [(Box<dyn Action>, HostRequest); 10] = [
+    let sent: [(Box<dyn Action>, HostRequest); 16] = [
         (Box::new(OpenBrowser), HostRequest::OpenSpaceBrowser),
         (Box::new(SelectNext), HostRequest::SelectNextSpaceChild),
         (Box::new(SelectPrev), HostRequest::SelectPrevSpaceChild),
@@ -122,6 +123,12 @@ fn each_action_hands_the_host_its_request(cx: &mut TestAppContext) {
         (Box::new(CancelJoin), HostRequest::CancelJoinSpaceChild),
         (Box::new(NextAccount), HostRequest::BrowseSpaceAsNext),
         (Box::new(PrevAccount), HostRequest::BrowseSpaceAsPrev),
+        (Box::new(Preview), HostRequest::PreviewSpaceChild),
+        (Box::new(ClosePreview), HostRequest::CloseSpacePreview),
+        (Box::new(Leave), HostRequest::LeaveSpace),
+        (Box::new(ToggleLeaveRoom), HostRequest::ToggleLeaveRoom),
+        (Box::new(ConfirmLeave), HostRequest::ConfirmLeaveSpace),
+        (Box::new(CancelLeave), HostRequest::CancelLeaveSpace),
     ];
     for (action, _) in &sent {
         cx.update(|window, cx| window.dispatch_action(action.boxed_clone(), cx));

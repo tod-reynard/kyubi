@@ -32,7 +32,7 @@
 use eyeball_im::Vector;
 use gpui::{
     AnyElement, App, Context, Div, IntoElement, KeyContext, ParentElement, Role, SharedString,
-    Stateful, Styled, Window, div, prelude::*,
+    Stateful, Styled, Toggled, Window, div, prelude::*,
 };
 use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::navigator::Step;
@@ -41,13 +41,14 @@ use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::spaces::{
-    HierarchyUpdate, Membership, Paging, SpaceChild, SpaceRef, SpaceTarget, join_reply,
+    ChildPreview, HierarchyError, HierarchyUpdate, LeaveRoom, Membership, Paging, SpaceChild,
+    SpaceRef, SpaceTarget, join_reply, space_reply,
 };
 
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Marker;
 use crate::features::ModulesGlobal;
-use crate::snapshot::{ModelSnap, SpaceEntrySnap};
+use crate::snapshot::{LeaveRoomSnap, ModelSnap, SpaceEntrySnap, SpaceLeaveSnap, SpacePreviewSnap};
 use crate::views::ViewKind;
 
 /// The ID of the module whose resolution enables the view.
@@ -76,11 +77,99 @@ pub(super) struct BrowserUi {
     pub(super) selection: usize,
     /// A child the browser asks to join, waiting for the user.
     pub(super) confirm: Option<RoomKey>,
+    /// A child's summary, while the browser shows it.
+    pub(super) preview: Option<PreviewUi>,
+    /// The leave question, while it waits for the user.
+    pub(super) leave: Option<LeaveUi>,
+}
+
+/// A child's summary in a browser (`spaces::Preview`).
+pub(super) struct PreviewUi {
+    /// The child.
+    room: RoomKey,
+    /// The summary, once the account's actor answered.
+    state: PreviewState,
+}
+
+/// Where a summary stands.
+enum PreviewState {
+    /// Asked for.
+    Loading,
+    /// Shown.
+    Shown(ChildPreview),
+    /// The server gave none.
+    Failed,
+}
+
+/// The leave question (`spaces::Leave`): the space and the rooms under it
+/// that the account has joined, each chosen to leave with it or not.
+#[derive(Default)]
+pub(super) struct LeaveUi {
+    /// The rooms, in the SDK's order, once the actor listed them.
+    rooms: Vec<LeaveRoom>,
+    /// Whether each is chosen. The space itself always is.
+    chosen: Vec<bool>,
+    /// The selected room's place.
+    cursor: usize,
+    /// Whether the actor has not listed them yet.
+    loading: bool,
+}
+
+impl LeaveUi {
+    /// The question for `rooms`: only the space chosen, the first room
+    /// selected.
+    fn listing(rooms: Vec<LeaveRoom>) -> Self {
+        let chosen = rooms.iter().map(|r| r.is_target).collect();
+        Self {
+            rooms,
+            chosen,
+            cursor: 0,
+            loading: false,
+        }
+    }
+
+    /// Chooses the selected room, or no longer; the space itself stays
+    /// chosen. Whether it changed anything.
+    fn toggle(&mut self) -> bool {
+        let target = self.rooms.get(self.cursor).is_none_or(|r| r.is_target);
+        if target {
+            return false;
+        }
+        if let Some(chosen) = self.chosen.get_mut(self.cursor) {
+            *chosen = !*chosen;
+        }
+        true
+    }
+
+    /// The rooms to leave with the space: the chosen ones but the space.
+    fn to_leave(&self) -> Vec<RoomKey> {
+        self.rooms
+            .iter()
+            .zip(&self.chosen)
+            .filter(|(r, chosen)| **chosen && !r.is_target)
+            .map(|(r, _)| r.room)
+            .collect()
+    }
 }
 
 impl BrowserUi {
     fn selected(&self) -> Option<&SpaceChild> {
         self.rows.get(self.selection)
+    }
+
+    /// The panel's key context: `confirming` while a join waits,
+    /// `previewing` while a summary shows, `leaving` while the leave
+    /// question waits.
+    pub(super) fn key_context(&self) -> &'static str {
+        if self.leave.is_some() {
+            "Navigation SpaceBrowser leaving"
+        } else if self.confirm.is_some() {
+            "Navigation SpaceBrowser confirming"
+        } else if self.preview.is_some() {
+            "Navigation SpaceBrowser previewing"
+        } else {
+            "Navigation SpaceBrowser"
+        }
     }
 
     /// Paging's written-out state, for snapshots and the panel.
@@ -91,6 +180,29 @@ impl BrowserUi {
             Paging::Loading => "loading",
             Paging::Failed => "failed",
         }
+    }
+}
+
+/// A summary's snapshot, also what the panel draws.
+fn preview_snap(preview: &PreviewUi) -> SpacePreviewSnap {
+    let found = match &preview.state {
+        PreviewState::Shown(found) => Some(found),
+        PreviewState::Loading | PreviewState::Failed => None,
+    };
+    SpacePreviewSnap {
+        room: preview.room.0,
+        state: match preview.state {
+            PreviewState::Loading => "loading",
+            PreviewState::Shown(_) => "shown",
+            PreviewState::Failed => "failed",
+        },
+        name: found.and_then(|f| f.name.clone()),
+        topic: found.and_then(|f| f.topic.clone()),
+        members: found.map_or(0, |f| f.members),
+        join_rule: found.map_or("other", |f| f.join_rule.name()),
+        is_space: found.is_some_and(|f| f.is_space),
+        world_readable: found.and_then(|f| f.world_readable),
+        membership: found.map_or("none", |f| f.membership.name()),
     }
 }
 
@@ -182,6 +294,12 @@ impl Workspace {
                 | HostRequest::CancelJoinSpaceChild
                 | HostRequest::BrowseSpaceAsNext
                 | HostRequest::BrowseSpaceAsPrev
+                | HostRequest::PreviewSpaceChild
+                | HostRequest::CloseSpacePreview
+                | HostRequest::LeaveSpace
+                | HostRequest::ToggleLeaveRoom
+                | HostRequest::ConfirmLeaveSpace
+                | HostRequest::CancelLeaveSpace
         )
     }
 
@@ -206,8 +324,47 @@ impl Workspace {
                 return Err(HostError::NotHere);
             }
         };
+        // While the leave question waits, only its own requests and moves
+        // through its rooms are taken.
+        let leaving = context
+            .and_then(|c| self.browsers.get(&c))
+            .is_some_and(|ui| ui.leave.is_some());
+        let answers_leave = matches!(
+            request,
+            HostRequest::SelectNextSpaceChild
+                | HostRequest::SelectPrevSpaceChild
+                | HostRequest::ToggleLeaveRoom
+                | HostRequest::ConfirmLeaveSpace
+                | HostRequest::CancelLeaveSpace
+        );
+        if leaving && !answers_leave {
+            self.refuse(
+                "Refused: answer the leave question first (y leave, escape cancel)",
+                cx,
+            );
+            return Err(HostError::NotHere);
+        }
         match (request, context) {
             (HostRequest::OpenSpaceBrowser, _) => self.open_space_browser(panel, window, cx),
+            (
+                HostRequest::SelectNextSpaceChild | HostRequest::SelectPrevSpaceChild,
+                Some(context),
+            ) if leaving => {
+                let step = if request == HostRequest::SelectNextSpaceChild {
+                    Step::Next
+                } else {
+                    Step::Prev
+                };
+                if let Some(leave) = self
+                    .browsers
+                    .get_mut(&context)
+                    .and_then(|ui| ui.leave.as_mut())
+                {
+                    leave.cursor =
+                        move_in(Some(leave.cursor), leave.rooms.len(), step).unwrap_or(0);
+                }
+                Ok(())
+            }
             (HostRequest::SelectNextSpaceChild, Some(context)) => {
                 self.browser_select(context, Step::Next, cx);
                 Ok(())
@@ -234,6 +391,22 @@ impl Workspace {
             }
             (HostRequest::BrowseSpaceAsPrev, Some(_)) => {
                 self.browser_browse_as(panel, Step::Prev, window, cx)
+            }
+            (HostRequest::PreviewSpaceChild, Some(context)) => self.browser_preview(context, cx),
+            (HostRequest::CloseSpacePreview, Some(context)) => {
+                if let Some(ui) = self.browsers.get_mut(&context) {
+                    ui.preview = None;
+                }
+                Ok(())
+            }
+            (HostRequest::LeaveSpace, Some(context)) => self.browser_leave(context, cx),
+            (HostRequest::ToggleLeaveRoom, Some(context)) => self.browser_toggle_leave(context, cx),
+            (HostRequest::ConfirmLeaveSpace, Some(context)) => {
+                self.browser_confirm_leave(context, cx)
+            }
+            (HostRequest::CancelLeaveSpace, Some(context)) => {
+                self.browser_cancel_leave(context);
+                Ok(())
             }
             _ => Err(HostError::NotHere),
         }
@@ -343,6 +516,8 @@ impl Workspace {
                     paging: Paging::Idle { end: false },
                     selection: 0,
                     confirm: None,
+                    preview: None,
+                    leave: None,
                 },
             );
             (context, true)
@@ -475,6 +650,7 @@ impl Workspace {
         let at_end = if let Some(ui) = self.browsers.get_mut(&context) {
             ui.selection = move_in(Some(ui.selection), ui.rows.len(), step).unwrap_or(0);
             ui.confirm = None;
+            ui.preview = None;
             ui.selection + 1 >= ui.rows.len()
         } else {
             false
@@ -609,6 +785,219 @@ impl Workspace {
         Ok(())
     }
 
+    /// `spaces::Preview`: asks the browser's own account for a summary of
+    /// the selected child (D11), and shows it when it comes.
+    fn browser_preview(
+        &mut self,
+        context: u64,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let Some((account, room)) = self
+            .browsers
+            .get(&context)
+            .and_then(|ui| ui.selected().map(|c| (ui.account, c.room)))
+        else {
+            self.refuse("Refused: no room selected", cx);
+            return Err(HostError::NothingSelected);
+        };
+        let Some(model) = self.accounts.get(account) else {
+            return Err(HostError::NotHere);
+        };
+        let (done, answer) = space_reply();
+        if model
+            .handle
+            .command(Command::PreviewChild {
+                browser: context,
+                room,
+                done,
+            })
+            .is_err()
+        {
+            self.refuse("Refused: the account has stopped", cx);
+            return Err(HostError::NotHere);
+        }
+        if let Some(ui) = self.browsers.get_mut(&context) {
+            ui.confirm = None;
+            ui.preview = Some(PreviewUi {
+                room,
+                state: PreviewState::Loading,
+            });
+        }
+        cx.spawn(async move |this, cx| {
+            let outcome = answer.await;
+            let _updated = this.update(cx, |this, cx| {
+                if let Some(preview) = this
+                    .browsers
+                    .get_mut(&context)
+                    .and_then(|ui| ui.preview.as_mut())
+                    .filter(|p| p.room == room && matches!(p.state, PreviewState::Loading))
+                {
+                    preview.state = match outcome {
+                        Ok(Ok(found)) => PreviewState::Shown(found),
+                        _ => PreviewState::Failed,
+                    };
+                }
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+        Ok(())
+    }
+
+    /// `spaces::Leave`: asks the browser's own account which rooms under
+    /// its space it has joined, and opens the leave question with them,
+    /// only the space chosen.
+    fn browser_leave(&mut self, context: u64, cx: &mut Context<'_, Self>) -> Result<(), HostError> {
+        let Some(account) = self.browsers.get(&context).map(|ui| ui.account) else {
+            return Err(HostError::NotHere);
+        };
+        let Some(model) = self.accounts.get(account) else {
+            return Err(HostError::NotHere);
+        };
+        let (done, answer) = space_reply();
+        if model
+            .handle
+            .command(Command::PrepareLeave {
+                browser: context,
+                done,
+            })
+            .is_err()
+        {
+            self.refuse("Refused: the account has stopped", cx);
+            return Err(HostError::NotHere);
+        }
+        if let Some(ui) = self.browsers.get_mut(&context) {
+            ui.confirm = None;
+            ui.preview = None;
+            ui.leave = Some(LeaveUi {
+                loading: true,
+                ..LeaveUi::default()
+            });
+        }
+        cx.spawn(async move |this, cx| {
+            let outcome = answer.await;
+            let _updated = this.update(cx, |this, cx| {
+                let Some(ui) = this.browsers.get_mut(&context) else {
+                    return;
+                };
+                if !ui.leave.as_ref().is_some_and(|l| l.loading) {
+                    return;
+                }
+                match outcome {
+                    Ok(Ok(rooms)) => ui.leave = Some(LeaveUi::listing(rooms)),
+                    Ok(Err(HierarchyError::NotJoined)) => {
+                        ui.leave = None;
+                        this.status = Some("Refused: the account has not joined this space".into());
+                    }
+                    _ => {
+                        ui.leave = None;
+                        this.status =
+                            Some("Refused: the rooms to leave could not be listed".into());
+                    }
+                }
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+        Ok(())
+    }
+
+    /// `spaces::ToggleLeaveRoom`: chooses the leave question's selected
+    /// room to leave with the space, or no longer. The space itself is
+    /// always left.
+    fn browser_toggle_leave(
+        &mut self,
+        context: u64,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let Some(leave) = self
+            .browsers
+            .get_mut(&context)
+            .and_then(|ui| ui.leave.as_mut())
+            .filter(|l| !l.loading)
+        else {
+            self.refuse("Refused: no leave question is open", cx);
+            return Err(HostError::NothingSelected);
+        };
+        if !leave.toggle() {
+            self.refuse("Refused: the space itself is always left", cx);
+            return Err(HostError::NotHere);
+        }
+        Ok(())
+    }
+
+    /// `spaces::ConfirmLeave`: leaves the space and the chosen rooms
+    /// through the browser's own account, and says how it went.
+    fn browser_confirm_leave(
+        &mut self,
+        context: u64,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let Some((account, rooms)) =
+            self.browsers
+                .get_mut(&context)
+                .and_then(|ui| match ui.leave.take() {
+                    Some(leave) if !leave.loading => Some((ui.account, leave.to_leave())),
+                    waiting => {
+                        ui.leave = waiting;
+                        None
+                    }
+                })
+        else {
+            self.refuse("Refused: no leave question is ready", cx);
+            return Err(HostError::NothingSelected);
+        };
+        let Some(model) = self.accounts.get(account) else {
+            return Err(HostError::NotHere);
+        };
+        let count = rooms.len();
+        let (done, answer) = space_reply();
+        if model
+            .handle
+            .command(Command::LeaveSpace {
+                browser: context,
+                rooms,
+                done,
+            })
+            .is_err()
+        {
+            self.refuse("Refused: the account has stopped", cx);
+            return Err(HostError::NotHere);
+        }
+        cx.spawn(async move |this, cx| {
+            let outcome = answer.await;
+            let _updated = this.update(cx, |this, cx| {
+                this.status = Some(match outcome {
+                    Ok(Ok(())) if count == 0 => "Left the space".into(),
+                    Ok(Ok(())) => format!("Left the space and {count} of its rooms").into(),
+                    // The SDK stops at the first failure: what came before
+                    // it was left.
+                    _ => "Leave failed; rooms listed before the failure were left".into(),
+                });
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+        Ok(())
+    }
+
+    /// `spaces::CancelLeave`: drops the leave question here and on the
+    /// account's actor.
+    fn browser_cancel_leave(&mut self, context: u64) {
+        let Some(ui) = self.browsers.get_mut(&context) else {
+            return;
+        };
+        ui.leave = None;
+        if let Some(model) = self.accounts.get(ui.account) {
+            let _sent = model
+                .handle
+                .command(Command::CancelLeave { browser: context });
+        }
+    }
+
     /// `spaces::NextAccount` and `PrevAccount` on browser panel `panel`:
     /// browse its space as the next account of the rail. The core gives
     /// the new context (SH-3); the layout replaces the panel; the old
@@ -672,6 +1061,8 @@ impl Workspace {
                 paging: Paging::Idle { end: false },
                 selection: 0,
                 confirm: None,
+                preview: None,
+                leave: None,
             },
         );
         self.edit(window, cx, |l| l.replace_context(panel, facts));
@@ -744,6 +1135,26 @@ impl Workspace {
         let paging = ui.paging_name();
         let space = ui.space;
         let space_name = ui.name.clone();
+        let preview = ui.preview.as_ref().map(preview_snap);
+        let leave = ui.leave.as_ref().map(|l| SpaceLeaveSnap {
+            loading: l.loading,
+            rooms: l
+                .rooms
+                .iter()
+                .zip(&l.chosen)
+                .enumerate()
+                .map(|(i, (r, chosen))| LeaveRoomSnap {
+                    entry: self.interned_context(account, r.room).unwrap_or(0),
+                    room: r.room.0,
+                    name: r.name.clone(),
+                    is_space: r.is_space,
+                    target: r.is_target,
+                    last_owner: r.last_owner,
+                    chosen: *chosen,
+                    selected: i == l.cursor,
+                })
+                .collect(),
+        });
         let entries = rows
             .iter()
             .enumerate()
@@ -768,6 +1179,8 @@ impl Workspace {
             paging,
             entries,
             confirm: confirm.map(|r| r.0),
+            preview,
+            leave,
         })
     }
 
@@ -785,6 +1198,11 @@ impl Workspace {
         let selection = ui.selection;
         let confirm = ui.confirm;
         let paging = ui.paging_name();
+        let preview = ui.preview.as_ref().map(preview_snap);
+        let leave = ui
+            .leave
+            .as_ref()
+            .map(|l| (l.loading, l.rooms.clone(), l.chosen.clone(), l.cursor));
         let space_name = if ui.name.is_empty() {
             "Space".to_owned()
         } else {
@@ -851,6 +1269,96 @@ impl Workspace {
                     ))
             })
         });
+        let summary = preview.map(|s| {
+            let title = s.name.clone().unwrap_or_else(|| "Unnamed room".to_owned());
+            let text = match s.state {
+                "loading" => "Loading the summary".to_owned(),
+                "failed" => "The server gave no summary".to_owned(),
+                _ => format!(
+                    "{}, {} members, {}, {}{}",
+                    if s.is_space { "space" } else { "room" },
+                    s.members,
+                    s.join_rule,
+                    s.membership,
+                    match s.world_readable {
+                        Some(true) => ", history readable by anyone",
+                        _ => "",
+                    }
+                ),
+            };
+            div()
+                .id(SharedString::from(format!("sbpreview-{p}")))
+                .role(Role::Group)
+                .aria_label(format!("Summary of {title}, as {label}: {text}"))
+                .accessibility_id(format!("kyubi.panel.space_browser.{p}.preview"))
+                .flex()
+                .flex_col()
+                .border_t_1()
+                .border_color(t.border)
+                .child(title)
+                .child(div().text_color(t.muted).child(text))
+                .children(s.topic.clone())
+                .child(div().text_color(t.muted).text_sm().child("escape  close"))
+        });
+        let leaving = leave.map(|(loading, rooms, chosen, cursor)| {
+            let size = rooms.len();
+            let items: Vec<AnyElement> = rooms
+                .iter()
+                .zip(&chosen)
+                .enumerate()
+                .map(|(i, (r, chosen))| {
+                    let k = self.timeline_context(account, r.room).raw();
+                    let selected = i == cursor;
+                    let mark = if *chosen { "[x]" } else { "[ ]" };
+                    let note = match (r.is_target, r.last_owner) {
+                        (true, true) => " (this space; you are its last owner)",
+                        (true, false) => " (this space)",
+                        (false, true) => " (you are its last owner)",
+                        (false, false) => "",
+                    };
+                    div()
+                        .id(SharedString::from(format!("sbleave-{p}-{k}")))
+                        .role(Role::CheckBox)
+                        .aria_label(format!("Leave {}{note}", r.name))
+                        .aria_toggled(if *chosen {
+                            Toggled::True
+                        } else {
+                            Toggled::False
+                        })
+                        .aria_selected(selected)
+                        .aria_position_in_set(i + 1)
+                        .aria_size_of_set(size)
+                        .accessibility_id(format!("kyubi.panel.space_browser.{p}.leave.{k}"))
+                        .px_1()
+                        .when(selected, |d| d.bg(t.accent_bg))
+                        .child(format!("{mark} {}{note}", r.name))
+                        .into_any_element()
+                })
+                .collect();
+            let prompt = if loading {
+                format!("Leave {space_name} as {label}? Listing its rooms")
+            } else {
+                format!("Leave {space_name} as {label}?  x choose  y leave  escape cancel")
+            };
+            div()
+                .id(SharedString::from(format!("sbleave-{p}")))
+                .role(Role::AlertDialog)
+                .aria_label(format!("Leave {space_name} as {label}?"))
+                .accessibility_id(format!("kyubi.panel.space_browser.{p}.leave"))
+                .flex()
+                .flex_col()
+                .border_t_1()
+                .border_color(t.border)
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_2()
+                        .child(self.marker(&marker, &short, true))
+                        .child(prompt),
+                )
+                .children(items)
+        });
         let footer = match paging {
             "more" => "m  load more",
             "loading" => "Loading",
@@ -888,6 +1396,8 @@ impl Workspace {
                     .children(entries),
             )
             .children(question)
+            .children(summary)
+            .children(leaving)
             .child(
                 div()
                     .id(SharedString::from(format!("sbpaging-{p}")))
@@ -899,5 +1409,67 @@ impl Workspace {
                     .child(footer),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kyubi_matrix::account::rows::RoomKey;
+    use kyubi_matrix::account::spaces::LeaveRoom;
+
+    use super::{BrowserUi, LeaveUi};
+
+    fn room(key: u64, is_target: bool) -> LeaveRoom {
+        LeaveRoom {
+            room: RoomKey(key),
+            name: format!("room {key}"),
+            is_space: is_target,
+            is_target,
+            last_owner: false,
+        }
+    }
+
+    /// The leave question starts with the space alone chosen; a room can
+    /// be chosen and unchosen, the space never; and only the chosen rooms
+    /// but the space are sent, as the space is always left.
+    #[test]
+    fn the_leave_question_keeps_the_space_chosen() {
+        let mut leave = LeaveUi::listing(vec![room(1, false), room(2, false), room(9, true)]);
+        assert_eq!(leave.chosen, [false, false, true]);
+        assert_eq!(leave.to_leave(), Vec::<RoomKey>::new());
+        assert!(leave.toggle(), "the first room");
+        leave.cursor = 2;
+        assert!(!leave.toggle(), "the space stays chosen");
+        assert_eq!(leave.chosen, [true, false, true]);
+        assert_eq!(leave.to_leave(), [RoomKey(1)]);
+        leave.cursor = 0;
+        assert!(leave.toggle());
+        assert_eq!(leave.to_leave(), Vec::<RoomKey>::new());
+        leave.cursor = 7;
+        assert!(!leave.toggle(), "no room there");
+    }
+
+    /// A browser's key context names the question that waits, the leave
+    /// question first.
+    #[test]
+    fn the_key_context_names_what_waits() {
+        let mut ui = BrowserUi {
+            account: 0,
+            space: 1,
+            room: None,
+            handle: None,
+            name: String::new(),
+            rows: eyeball_im::Vector::new(),
+            paging: kyubi_matrix::account::spaces::Paging::Idle { end: false },
+            selection: 0,
+            confirm: None,
+            preview: None,
+            leave: None,
+        };
+        assert_eq!(ui.key_context(), "Navigation SpaceBrowser");
+        ui.confirm = Some(RoomKey(3));
+        assert_eq!(ui.key_context(), "Navigation SpaceBrowser confirming");
+        ui.leave = Some(LeaveUi::default());
+        assert_eq!(ui.key_context(), "Navigation SpaceBrowser leaving");
     }
 }

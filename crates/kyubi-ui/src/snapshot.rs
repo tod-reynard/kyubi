@@ -172,6 +172,10 @@ pub enum ModelSnap {
         /// The room key of the child the browser asks to join, while it
         /// waits.
         confirm: Option<u64>,
+        /// A child's summary, while the browser shows it.
+        preview: Option<SpacePreviewSnap>,
+        /// The leave question, while it waits.
+        leave: Option<SpaceLeaveSnap>,
     },
     /// A thread panel (features-and-mscs.md, Threads): one thread's rows and
     /// composer, seen through one account.
@@ -283,6 +287,60 @@ pub struct SpaceEntrySnap {
     pub membership: &'static str,
     /// Whether the space suggests it.
     pub suggested: bool,
+    /// Whether it is selected.
+    pub selected: bool,
+}
+
+/// A child's summary in a space browser (`spaces::Preview`).
+#[derive(Debug)]
+pub struct SpacePreviewSnap {
+    /// The child's key in the account's interner.
+    pub room: u64,
+    /// `loading`, `shown` or `failed`.
+    pub state: &'static str,
+    /// Its name, once shown.
+    pub name: Option<String>,
+    /// Its topic, once shown.
+    pub topic: Option<String>,
+    /// How many members have joined it.
+    pub members: u64,
+    /// Its join rule, as [`SpaceEntrySnap::join_rule`] names it.
+    pub join_rule: &'static str,
+    /// Whether it is a space.
+    pub is_space: bool,
+    /// Whether anyone may read its history, when the server says.
+    pub world_readable: Option<bool>,
+    /// The account's membership, as [`SpaceEntrySnap::membership`] names it.
+    pub membership: &'static str,
+}
+
+/// A space browser's leave question (`spaces::Leave`).
+#[derive(Debug)]
+pub struct SpaceLeaveSnap {
+    /// Whether the account has not listed the rooms yet.
+    pub loading: bool,
+    /// The space and the rooms under it the account has joined.
+    pub rooms: Vec<LeaveRoomSnap>,
+}
+
+/// One room of a leave question.
+#[derive(Debug)]
+pub struct LeaveRoomSnap {
+    /// The per-process interned (account, room) context, which its
+    /// accessibility ID carries.
+    pub entry: u64,
+    /// Its key in the account's interner.
+    pub room: u64,
+    /// Its name.
+    pub name: String,
+    /// Whether it is a space.
+    pub is_space: bool,
+    /// Whether it is the browser's own space, which is always left.
+    pub target: bool,
+    /// Whether the account is its last owner.
+    pub last_owner: bool,
+    /// Whether it is chosen to leave.
+    pub chosen: bool,
     /// Whether it is selected.
     pub selected: bool,
 }

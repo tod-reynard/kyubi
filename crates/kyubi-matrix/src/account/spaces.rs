@@ -18,9 +18,14 @@
 //!
 //! Joins use the `via` servers of the child's `m.space.child` event, never a
 //! server name taken from the room ID, which room version 12 does not have
-//! (MSC4291). The hierarchy of a remote space and a join over `via` servers
-//! are requests to the account's own homeserver, which reaches the other
-//! servers itself (egress inventory rows 1 and 29 in
+//! (MSC4291). So does a child's preview, which asks the room summary
+//! endpoint (MSC3266, spec v1.15) for a room the account has not joined and
+//! reads the account's own store for one it has. Leaving a space goes
+//! through the SDK's `LeaveSpaceHandle`, which lists the space and the rooms
+//! under it that the account has joined; the user chooses which of them to
+//! leave with it. The hierarchy of a remote space, a summary and a join over
+//! `via` servers are requests to the account's own homeserver, which reaches
+//! the other servers itself (egress inventory rows 1 and 29 in
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#the-inventory)).
 //!
 //! No room ID crosses to the UI. A child is named by its [`RoomKey`] in this
@@ -35,11 +40,13 @@ use std::sync::{Arc, Mutex};
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
 use kyubi_core::space::{BrowserContext, HierarchyPermit};
+use matrix_sdk::room_preview::RoomPreview;
 use matrix_sdk::ruma::room::{JoinRuleSummary, RoomType};
 use matrix_sdk::ruma::{OwnedRoomId, OwnedServerName, RoomOrAliasId};
 use matrix_sdk::{Client, RoomState};
-use matrix_sdk_ui::spaces::SpaceRoom;
+use matrix_sdk_ui::spaces::leave::LeaveSpaceHandle;
 use matrix_sdk_ui::spaces::room_list::{SpaceRoomList, SpaceRoomListPaginationState};
+use matrix_sdk_ui::spaces::{SpaceRoom, SpaceService};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -184,6 +191,67 @@ impl std::fmt::Debug for SpaceChild {
     }
 }
 
+/// A child's summary, as `spaces::Preview` shows it: what the room summary
+/// endpoint reports for a room the account has not joined, or the
+/// account's own store for one it has. No avatar, alias or member is kept.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ChildPreview {
+    /// Its name, if it has one.
+    pub name: Option<String>,
+    /// Its topic, if it has one.
+    pub topic: Option<String>,
+    /// How many members have joined it.
+    pub members: u64,
+    /// Its join rule.
+    pub join_rule: JoinRule,
+    /// Whether it is a space.
+    pub is_space: bool,
+    /// Whether anyone may read its history, when the server says.
+    pub world_readable: Option<bool>,
+    /// The account's membership of it.
+    pub membership: Membership,
+}
+
+impl std::fmt::Debug for ChildPreview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChildPreview")
+            .field("members", &self.members)
+            .field("join_rule", &self.join_rule)
+            .field("is_space", &self.is_space)
+            .field("membership", &self.membership)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One room the leave question offers: the browser's space, or a room or
+/// subspace under it that the account has joined, in the SDK's order
+/// (the deepest first, the space last).
+#[derive(Clone, PartialEq, Eq)]
+pub struct LeaveRoom {
+    /// Its key in this account's interner.
+    pub room: RoomKey,
+    /// Its display name.
+    pub name: String,
+    /// Whether it is a space.
+    pub is_space: bool,
+    /// Whether it is the browser's own space, which leaving always leaves.
+    pub is_target: bool,
+    /// Whether the account is its last owner, as the SDK judges it:
+    /// leaving leaves no one who can administer it. Shown, never acted on.
+    pub last_owner: bool,
+}
+
+impl std::fmt::Debug for LeaveRoom {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LeaveRoom")
+            .field("room", &self.room)
+            .field("is_space", &self.is_space)
+            .field("is_target", &self.is_target)
+            .field("last_owner", &self.last_owner)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Where a browser's paging stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Paging {
@@ -240,7 +308,14 @@ pub enum HierarchyError {
     /// The child is not in the browser's list.
     #[error("the room is not a child the browser lists")]
     UnknownChild,
-    /// The server refused or failed the request.
+    /// The account has not joined the space, so it has nothing to leave.
+    #[error("the account has not joined the space")]
+    NotJoined,
+    /// No leave question is open for the browser.
+    #[error("no leave was asked for")]
+    NoLeave,
+    /// The server refused or failed the request. A failed leave may have
+    /// left some of the chosen rooms already.
     #[error("the request failed")]
     Failed,
 }
@@ -251,6 +326,10 @@ type Vias = Arc<Mutex<HashMap<RoomKey, Vec<OwnedServerName>>>>;
 /// One open browser.
 struct Open {
     list: Arc<SpaceRoomList>,
+    /// The browser's space.
+    space: OwnedRoomId,
+    /// The SDK's leave handle while the leave question is open.
+    leave: Option<LeaveSpaceHandle>,
     /// The account and space the browser's context names, as the UI's
     /// layout interns them: what a permit must name.
     context: BrowserContext,
@@ -272,6 +351,31 @@ impl std::fmt::Debug for Hierarchies {
     }
 }
 
+/// Converts a join rule summary.
+fn join_rule(rule: Option<&JoinRuleSummary>) -> JoinRule {
+    match rule {
+        Some(JoinRuleSummary::Public) => JoinRule::Public,
+        Some(JoinRuleSummary::Invite) => JoinRule::Invite,
+        Some(JoinRuleSummary::Knock) => JoinRule::Knock,
+        Some(JoinRuleSummary::Restricted(_)) => JoinRule::Restricted,
+        Some(JoinRuleSummary::KnockRestricted(_)) => JoinRule::KnockRestricted,
+        Some(JoinRuleSummary::Private) => JoinRule::Private,
+        _ => JoinRule::Other,
+    }
+}
+
+/// Converts the SDK's room state.
+fn membership(state: Option<RoomState>) -> Membership {
+    match state {
+        Some(RoomState::Joined) => Membership::Joined,
+        Some(RoomState::Invited) => Membership::Invited,
+        Some(RoomState::Knocked) => Membership::Knocked,
+        Some(RoomState::Left) => Membership::Left,
+        Some(RoomState::Banned) => Membership::Banned,
+        None => Membership::None,
+    }
+}
+
 /// Converts a hierarchy room for the UI.
 fn child(keys: &Keys, room: &SpaceRoom) -> SpaceChild {
     SpaceChild {
@@ -280,26 +384,25 @@ fn child(keys: &Keys, room: &SpaceRoom) -> SpaceChild {
         name: room.display_name.clone(),
         topic: room.topic.clone(),
         members: room.num_joined_members,
-        join_rule: match &room.join_rule {
-            Some(JoinRuleSummary::Public) => JoinRule::Public,
-            Some(JoinRuleSummary::Invite) => JoinRule::Invite,
-            Some(JoinRuleSummary::Knock) => JoinRule::Knock,
-            Some(JoinRuleSummary::Restricted(_)) => JoinRule::Restricted,
-            Some(JoinRuleSummary::KnockRestricted(_)) => JoinRule::KnockRestricted,
-            Some(JoinRuleSummary::Private) => JoinRule::Private,
-            _ => JoinRule::Other,
-        },
+        join_rule: join_rule(room.join_rule.as_ref()),
         is_space: matches!(room.room_type, Some(RoomType::Space)),
-        membership: match room.state {
-            Some(RoomState::Joined) => Membership::Joined,
-            Some(RoomState::Invited) => Membership::Invited,
-            Some(RoomState::Knocked) => Membership::Knocked,
-            Some(RoomState::Left) => Membership::Left,
-            Some(RoomState::Banned) => Membership::Banned,
-            None => Membership::None,
-        },
+        membership: membership(room.state),
         suggested: room.suggested,
         children: room.children_count,
+    }
+}
+
+/// Converts a room preview for the UI, without its avatar, alias or
+/// heroes.
+fn preview(preview: &RoomPreview) -> ChildPreview {
+    ChildPreview {
+        name: preview.name.clone(),
+        topic: preview.topic.clone(),
+        members: preview.num_joined_members,
+        join_rule: join_rule(preview.join_rule.as_ref()),
+        is_space: matches!(preview.room_type, Some(RoomType::Space)),
+        world_readable: preview.is_world_readable,
+        membership: membership(preview.state),
     }
 }
 
@@ -419,7 +522,7 @@ impl Hierarchies {
                 handle: SpaceRef(room_id.clone()),
             },
         });
-        let list = Arc::new(SpaceRoomList::new(client.clone(), room_id).await);
+        let list = Arc::new(SpaceRoomList::new(client.clone(), room_id.clone()).await);
         let vias: Vias = Arc::default();
         let task = tokio::spawn(forward(
             Arc::clone(&list),
@@ -432,6 +535,8 @@ impl Hierarchies {
             browser,
             Open {
                 list,
+                space: room_id,
+                leave: None,
                 context,
                 vias,
                 task,
@@ -528,6 +633,117 @@ impl Hierarchies {
             .map_err(|_e| HierarchyError::Failed)
     }
 
+    /// A summary of child `room` of browser `browser`, through this
+    /// account: from the account's own store for a room it has joined, else
+    /// from the room summary endpoint of its homeserver, over the `via`
+    /// servers of the child's `m.space.child` event. Nothing else is asked:
+    /// no public-room directory search and no room state.
+    ///
+    /// # Errors
+    ///
+    /// [`HierarchyError::NotOpen`], [`HierarchyError::UnknownChild`] when the
+    /// browser does not list the room, or [`HierarchyError::Failed`] when the
+    /// server gave no summary.
+    pub async fn preview(
+        &self,
+        client: &Client,
+        keys: &Keys,
+        browser: u64,
+        room: RoomKey,
+    ) -> Result<ChildPreview, HierarchyError> {
+        let open = self.open.get(&browser).ok_or(HierarchyError::NotOpen)?;
+        let via = open
+            .vias
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&room).cloned())
+            .ok_or(HierarchyError::UnknownChild)?;
+        let room_id = keys.room_id(room).ok_or(HierarchyError::UnknownChild)?;
+        let id = <&RoomOrAliasId>::from(&*room_id);
+        let known = client
+            .get_room(&room_id)
+            .is_some_and(|r| matches!(r.state(), RoomState::Joined | RoomState::Banned));
+        let found = if known {
+            // The SDK answers from the store for a joined or banned room,
+            // with no request.
+            client.get_room_preview(id, via).await
+        } else {
+            RoomPreview::from_room_summary(client, room_id.clone(), id, via).await
+        };
+        found
+            .map(|p| preview(&p))
+            .map_err(|_e| HierarchyError::Failed)
+    }
+
+    /// Opens the leave question for browser `browser`'s space: the SDK's
+    /// list of the space and the rooms and subspaces under it that the
+    /// account has joined, each with whether the account is its last
+    /// owner. Kept until [`Self::leave`] or [`Self::cancel_leave`].
+    ///
+    /// # Errors
+    ///
+    /// [`HierarchyError::NotOpen`], or [`HierarchyError::NotJoined`] when the
+    /// account has not joined the space.
+    pub async fn prepare_leave(
+        &mut self,
+        spaces: &SpaceService,
+        keys: &Keys,
+        browser: u64,
+    ) -> Result<Vec<LeaveRoom>, HierarchyError> {
+        let open = self.open.get_mut(&browser).ok_or(HierarchyError::NotOpen)?;
+        let handle = spaces
+            .leave_space(&open.space)
+            .await
+            .map_err(|_e| HierarchyError::NotJoined)?;
+        let rooms = handle
+            .rooms()
+            .iter()
+            .map(|r| LeaveRoom {
+                room: keys.room(&r.space_room.room_id),
+                name: r.space_room.display_name.clone(),
+                is_space: matches!(r.space_room.room_type, Some(RoomType::Space)),
+                is_target: r.space_room.room_id == open.space,
+                last_owner: r.is_last_owner,
+            })
+            .collect();
+        open.leave = Some(handle);
+        Ok(rooms)
+    }
+
+    /// Leaves browser `browser`'s space and, with it, the rooms of the
+    /// leave question that `rooms` names, through this account, in the
+    /// SDK's order: the deepest first, the space last. The space is always
+    /// left; a room the question did not list is not.
+    ///
+    /// # Errors
+    ///
+    /// [`HierarchyError::NotOpen`], [`HierarchyError::NoLeave`] when no
+    /// question is open, or [`HierarchyError::Failed`] when a leave failed:
+    /// the SDK stops at the first failure, so the rooms before it are left.
+    pub async fn leave(
+        &mut self,
+        keys: &Keys,
+        browser: u64,
+        rooms: &[RoomKey],
+    ) -> Result<(), HierarchyError> {
+        let open = self.open.get_mut(&browser).ok_or(HierarchyError::NotOpen)?;
+        let handle = open.leave.take().ok_or(HierarchyError::NoLeave)?;
+        let space = open.space.clone();
+        handle
+            .leave(|r| {
+                r.space_room.room_id == space || rooms.contains(&keys.room(&r.space_room.room_id))
+            })
+            .await
+            .map_err(|_e| HierarchyError::Failed)
+    }
+
+    /// Drops browser `browser`'s leave question, if it has one.
+    pub fn cancel_leave(&mut self, browser: u64) {
+        if let Some(open) = self.open.get_mut(&browser) {
+            open.leave = None;
+        }
+    }
+
     /// Closes browser `browser`, if it is open, and stops forwarding.
     pub fn close(&mut self, browser: u64) {
         if let Some(open) = self.open.remove(&browser) {
@@ -557,6 +773,16 @@ pub type JoinOutcome = Result<(), HierarchyError>;
 pub fn join_reply() -> (
     tokio::sync::oneshot::Sender<JoinOutcome>,
     tokio::sync::oneshot::Receiver<JoinOutcome>,
+) {
+    tokio::sync::oneshot::channel()
+}
+
+/// A reply channel for the other browser commands that answer
+/// ([`super::actor::Command::PreviewChild`], `PrepareLeave`, `LeaveSpace`),
+/// so the UI needs no tokio of its own.
+pub fn space_reply<T>() -> (
+    tokio::sync::oneshot::Sender<T>,
+    tokio::sync::oneshot::Receiver<T>,
 ) {
     tokio::sync::oneshot::channel()
 }
