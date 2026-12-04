@@ -1765,11 +1765,16 @@ leaves the machine (D16). An unreadable value is treated as an empty
 memory: what was learnt before is lost, and the actor learns again only
 from the events it sees afterwards.
 
-### D59. The navigator's space tabs replace the space list (proposed)
+### D59. The navigator's space tabs replace the space list (accepted)
 
-Proposed on 2026-12-04 by the M6 implementation of the spaces module;
-nothing depends on it yet, and the owner decides it
-([Q132](open-questions.md#for-the-user)). The spaces design
+Proposed on 2026-12-04 by the M6 implementation of the spaces module and
+accepted by the owner the same day, answering
+[Q132](open-questions.md#for-the-user), with a note for later: the owner
+may want navigation views to become configurable, so that a user could
+set up others, one of them resembling the space list described below.
+The tabs' code keeps that open: the space filter and tab order stay core
+data and functions over one account's lists, not logic inside the
+navigator view, so another view can be built on them. The spaces design
 ([features-and-mscs.md](features-and-mscs.md#spaces)) still describes a
 *space list* view, `SpaceList`, stacked above a merged cross-account
 room list, with `spaces::FilterBy`, `ClearFilter`, `NextSpace` and
@@ -1798,3 +1803,34 @@ every space of every account. Whether a space two accounts joined is one
 tab there or two is the same question for spaces as
 [Q16](open-questions.md#for-the-user) is for rooms; one tab would need
 RL-6's union, rewritten for the navigator, as a core function.
+
+### D60. Whether a thread tab replaces the earlier one is a setting (accepted)
+
+The owner chose it on 2026-12-04, answering
+[Q133](open-questions.md#for-the-user). The default stays as D17 has it:
+with `threads.open_in = "split"` a thread opens in a split beside its
+timeline and the next thread reuses that place. With
+`threads.open_in = "tab"`, a new setting, `threads.tab_replaces`
+(boolean, default `true`, max scope profile), decides whether opening a
+thread replaces the timeline's earlier thread tab (`true`) or adds
+another tab (`false`). Replacing needs a core layout edit that marks the
+inserted tab as the timeline's thread panel, for the verus-prover
+(TODO.md, "Threads: the rest of the module").
+
+Reason: tab mode is for users who want threads inside the timeline's
+group, and whether they want one thread tab or many is a preference; the
+default matches the split mode's single thread place.
+
+### D61. A read-receipt permit names the thread it is for (accepted)
+
+The owner chose it on 2026-12-04, answering
+[Q134](open-questions.md#for-the-user). The core's `ReceiptPermit`
+([verification.md §9](verification.md#9-sending-account-checks)) names
+the thread root when the focused panel is a thread panel, and the main
+timeline (no root) otherwise; the shell sends a threaded receipt only
+for the thread its permit names.
+
+Reason: with threaded receipts, which thread a receipt marks read is
+part of what the receipt says about the user; proving that it is the
+thread on screen keeps that inside the core, as SA-1 does for the
+account and room.
