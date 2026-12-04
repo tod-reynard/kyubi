@@ -681,6 +681,16 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     assert_eq!(a["account"], "acct:1");
     assert_eq!(b["account"], "acct:2");
 
+    // A `wait text` that times out leaves the endpoint answering the calls
+    // after it (a live session reported otherwise on 2026-12-04; the calls
+    // there named another root).
+    let (code, timed_out) = ctl
+        .try_run(&["wait", "text", "text that no view shows", "--timeout", "3s"])
+        .expect_err("a wait for text nothing shows times out");
+    assert_eq!(code, 1, "{timed_out}");
+    assert_eq!(timed_out["error"]["kind"], "Timeout");
+    ctl.run(&["wait", "idle"]);
+
     // The navigator: a marker per account on the rail, the pinned tab and
     // the space `team` as tabs, and each tab's own rooms.
     ctl.act("workspace::OpenNavigator", None);
