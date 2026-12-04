@@ -2423,7 +2423,14 @@ handling, and stable accessibility IDs.
   construct, nesting never exceeds 32, the output stays within
   `RICH_TEXT_MAX_SPANS` and `RICH_TEXT_MAX_TEXT`, and its size is
   bounded by a linear function of the input size. The HTML parser in
-  `kyubi-ui` is fuzzed, and the whole path is property-tested.
+  `kyubi-ui` is fuzzed, and the whole path is property-tested. The
+  sanitizer exists since 2026-12-04 (`kyubi-core::rich_text`). What it
+  fixed where this section left room is in
+  [verification.md](verification.md#16-rich-text-sanitizer) and waits
+  for the owner's review: the parser's tree and the model are both
+  written as flat token lists in document order, the contrast rule moves
+  a colour toward white or black an eighth at a time, and a background
+  colour is not kept ([Q142](open-questions.md#for-the-user)).
 
 ## The composer
 

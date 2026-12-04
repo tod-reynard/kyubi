@@ -31,6 +31,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     [verification.md §17](docs/verification.md#17-attachment-decisions):
     a kept original name that is empty counts as not kept (AT-4), and a
     finding of kind `Unknown` counts like any other (AT-6);
+  - what section 16 of verification.md fixed for the rich-text sanitizer
+    where the design left room: flat token lists for the input and the
+    model, and the smaller readings its ledger entry lists. The contrast
+    rule of HS-7 and the dropping of background colours are
+    [Q142](docs/open-questions.md#for-the-user);
   - the two questions the run left in
     [open-questions.md](docs/open-questions.md#for-the-user): Q140
     (whether a poll end's text should be what Element X sends) and Q141
@@ -262,7 +267,9 @@ What M6 built is under Done. What is left of the rules in
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order. Left:
   - identifier parsers: ID-9 and ID-11 (every kind but `matrix:` URIs
-    was verified on 2026-11-30);
+    was verified on 2026-11-30). The rich-text sanitizer's HS-3 waits on
+    them: until they exist no link in a message becomes a mention or
+    in-app navigation, and a `matrix:` target is not a link at all;
   - the timing schedule (component 11): TM-2, TM-3, TM-6, TM-7 and TM-4
     for schedules (TM-8 was withdrawn by D46) (TM-1, TM-4 for one delay,
     TM-5, TM-9 and TM-10 were verified on 2026-12-02);
@@ -331,6 +338,15 @@ What M6 built is under Done. What is left of the rules in
     of `outbound_name` and `body_and_filename`. Done when no upload path
     lacks the permit, which a shell test checks, and the corpus test of
     section 17 runs through the real parsers;
+  - the rich-text sanitizer
+    ([verification.md §16](docs/verification.md#16-rich-text-sanitizer)):
+    `kyubi-ui` needs an HTML parser library (a dependency to choose and
+    record), the writing-out of its tree as `HtmlToken`s in document
+    order, and a renderer that draws `RichToken`s and slices each text
+    run at the byte count it names. Done when a timeline row with a
+    `formatted_body` is drawn from `kyubi_core::rich_text::sanitize`,
+    with the corpus and fuzz tests section 16's row of the test table
+    asks for;
   - the voice-message and location texts of
     `kyubi_core::attachment::generated_text` (`VoiceMessage`,
     `Location`, `LocationAttachment`) wait for their features.
@@ -1945,3 +1961,13 @@ What is left:
       65,536 names to the word lists under review. The rename view is an
       open item under Verified core, and the owner's review of the lists
       is under Decisions waiting on the user.
+- [x] The rich-text sanitizer (component 16, M6 F4c, 2026-12-04):
+      `kyubi_core::rich_text::sanitize` over flat token lists, proved
+      equal to one specification function. HS-1, HS-2 and HS-4 to HS-8
+      verified under `just verify`, and of HS-3 the half that refuses a
+      `matrix:` target as a link. Evidence: the ledger entry "Rich-text
+      sanitizer" in
+      [verification-ledger.md](docs/verification-ledger.md) and the
+      tests `rich_text_tests::` in `kyubi-ui`. Left open: HS-3's other
+      half, listed with the identifier parsers under Verified core, and
+      the parser and renderer, listed with the callers there.

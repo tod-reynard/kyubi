@@ -585,6 +585,21 @@ document in brackets at the end of an entry is the one that raised it.
   under `ask`. Is that the intent, or should a failed re-parse be
   confirmable like a finding? [verification.md]
 
+- **Q142. Should a message's background colours be kept, and is the
+  contrast rule the one wanted?** HS-7
+  ([verification.md §16](verification.md#16-rich-text-sanitizer)) had no
+  rule for "adjusted to at least 4.5:1", so the sanitizer's was written
+  with its code on 2026-12-04: a `data-mx-color` that lacks the contrast
+  against the theme's background is moved toward white or black, an
+  eighth of the way at a time, until it has it. That loses the hue of a
+  colour close to the background. And `data-mx-bg-color` is not kept at
+  all: a text colour inside an element with its own background would be
+  adjusted against the theme's background and drawn on another, which
+  the rule cannot make readable without carrying the background down the
+  nesting. Should background colours be kept, with the sanitizer
+  tracking the background each text is drawn on, and should the
+  adjustment keep more of the hue? [verification.md, ui-and-keyboard.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

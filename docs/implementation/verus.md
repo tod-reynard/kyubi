@@ -344,6 +344,45 @@ and `just fmt-check`, part of `just check`. The full pre-commit gate is
 in
 [testing-and-automation.md](../testing-and-automation.md#what-an-agent-runs-before-committing).
 
+### Iterating on one module, and string findings (2026-12-04)
+
+Found while components 5, 16, 17 and 18 were proved, at the pinned
+release; each is recorded in its ledger entry.
+
+- **A module can be verified outside the crate.** The release's `verus`
+  binary takes one file and its bundled `vstd`:
+  `verus <file>.rs --crate-type=lib -V check-api-safety`, 6 to 20 s a
+  run, with no cargo lock to wait for and without compiling other
+  agents' unfinished modules. A module that imports from the crate needs
+  a stub for each import in the copy. The gate is still the run in the
+  crate.
+- **`cfg(verus_only)` is not set there**, so a `use` of a specification
+  function under it is missing in such a run. Writing the path where it
+  is used (`vstd::utf8::encode_utf8(..)`) works in both.
+- **The plain build refuses what Verus accepts**: an unguarded `use` of
+  a specification function, and a variable read only by an invariant.
+  Rustdoc refuses an intra-doc link to a specification function or a
+  lemma from the documentation of an exec item; write the name in code
+  font without the link.
+- **`str::chars` panics the API-safety check** (`vir/src/safe_api.rs`,
+  line 212), as `String == String` does. Read `as_bytes()`.
+- **`String::as_bytes` has no specification**; `as_str().as_bytes()`
+  has. `str::len` is specified over the UTF-8 bytes and `str::is_empty`
+  over the characters.
+- **A `str` cannot be sliced** without a call that carries a `requires`
+  or an unspecified result. Return a byte count proved to be a character
+  boundary (`vstd::utf8::is_char_boundary`) and let the shell slice.
+- **A string literal's characters** come from `reveal_strlit("...")`,
+  one call a literal. A specification table of many literals is cheap to
+  reveal and expensive to unfold: mark it `#[verifier::opaque]`, split
+  it into parts of about 16 behind an opaque dispatcher, and `reveal`
+  only where a proof reads it. Two lists of 256 words took 150 s as two
+  `if` chains and 4 s in parts.
+- **Clippy's pedantic lints on exec code**: `u64::from(x)` for a
+  widening cast and `matches!` for a match that answers `true` or
+  `false` both verify; a narrowing cast takes
+  `#[expect(clippy::cast_possible_truncation, reason = "..")]`.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)

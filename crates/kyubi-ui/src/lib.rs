@@ -15,6 +15,8 @@ pub mod keymap;
 pub mod logs;
 mod module_rows;
 pub mod palette;
+#[cfg(test)]
+mod rich_text_tests;
 pub mod settings;
 pub mod settings_editor;
 pub mod snapshot;

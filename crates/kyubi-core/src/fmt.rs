@@ -2289,6 +2289,134 @@ impl fmt::Debug for crate::device_name::Verdict {
     }
 }
 
+// The rich-text sanitizer (HS-1 to HS-8). Tags, attributes, link targets,
+// languages, reasons, sources and alternative texts are message content:
+// kinds are named and lengths counted, no such text is written.
+impl fmt::Debug for crate::rich_text::Rgb {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "#{:02x}{:02x}{:02x}", self.red, self.green, self.blue)
+    }
+}
+
+impl fmt::Debug for crate::rich_text::Theme {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Theme")
+            .field("background", &self.background)
+            .field("high_contrast", &self.high_contrast)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::rich_text::Limits {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Limits")
+            .field("max_depth", &self.max_depth)
+            .field("max_spans", &self.max_spans)
+            .field("max_text", &self.max_text)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::rich_text::HtmlAttr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HtmlAttr")
+            .field("name_len", &self.name.len())
+            .field("value_len", &self.value.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::rich_text::HtmlToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open { tag, attrs } => f
+                .debug_struct("Open")
+                .field("tag_len", &tag.len())
+                .field("attrs", &attrs.len())
+                .finish(),
+            Self::Close => f.write_str("Close"),
+            Self::Text(text) => f.debug_tuple("Text").field(&text.len()).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::rich_text::Kind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Paragraph => f.write_str("Paragraph"),
+            Self::Heading(level) => f.debug_tuple("Heading").field(level).finish(),
+            Self::Quote => f.write_str("Quote"),
+            Self::BulletList => f.write_str("BulletList"),
+            Self::OrderedList { start } => f
+                .debug_struct("OrderedList")
+                .field("start", start)
+                .finish(),
+            Self::Item => f.write_str("Item"),
+            Self::CodeBlock => f.write_str("CodeBlock"),
+            Self::Table => f.write_str("Table"),
+            Self::Row => f.write_str("Row"),
+            Self::Cell { header } => f.debug_struct("Cell").field("header", header).finish(),
+            Self::Caption => f.write_str("Caption"),
+            Self::Details => f.write_str("Details"),
+            Self::Summary => f.write_str("Summary"),
+            Self::Bold => f.write_str("Bold"),
+            Self::Italic => f.write_str("Italic"),
+            Self::Underline => f.write_str("Underline"),
+            Self::Strike => f.write_str("Strike"),
+            Self::Code { language } => f
+                .debug_struct("Code")
+                .field("language_len", &language.as_ref().map(String::len))
+                .finish(),
+            Self::Superscript => f.write_str("Superscript"),
+            Self::Subscript => f.write_str("Subscript"),
+            Self::Link { href } => f
+                .debug_struct("Link")
+                .field("href_len", &href.len())
+                .finish(),
+            Self::Colour { colour } => f.debug_struct("Colour").field("colour", colour).finish(),
+            Self::Spoiler { reason } => f
+                .debug_struct("Spoiler")
+                .field("reason_len", &reason.as_ref().map(String::len))
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::rich_text::RichToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open { kind, source } => f
+                .debug_struct("Open")
+                .field("kind", kind)
+                .field("source", source)
+                .finish(),
+            Self::Close => f.write_str("Close"),
+            Self::Text { source, len } => f
+                .debug_struct("Text")
+                .field("source", source)
+                .field("len", len)
+                .finish(),
+            Self::Break { source } => f.debug_struct("Break").field("source", source).finish(),
+            Self::Rule { source } => f.debug_struct("Rule").field("source", source).finish(),
+            Self::Image { source, src, alt } => f
+                .debug_struct("Image")
+                .field("source", source)
+                .field("src_len", &src.len())
+                .field("alt_len", &alt.as_ref().map(String::len))
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::rich_text::RichText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RichText")
+            .field("tokens", &self.tokens().len())
+            .field("shortened", &self.shortened())
+            .finish()
+    }
+}
+
 // The thread rules (TH-1 to TH-12): counts, flags and names of states.
 impl fmt::Debug for crate::thread_rules::UnreadCounts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
