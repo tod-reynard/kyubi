@@ -365,6 +365,16 @@ The body says why, and what was checked. A change to a skill or to this
 file names the agent behaviour it is meant to change. Never commit
 secrets, personal information, or local paths that contain a username.
 
+End every agent-authored commit message with a `Co-Authored-By:` trailer
+naming the model in human-readable form and its provider's `noreply`
+address, such as
+`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` or
+`Co-Authored-By: Gemini 4 Neon <noreply@google.com>`. When a subagent or
+delegated model contributes substantially to the commit (for example
+`verus-prover`), add a `Co-Authored-By:` trailer for it too, without
+duplicating a model already listed. Preserve the configured Git author
+and committer identity; attribute agents only in trailers.
+
 The remote is `origin`, on GitHub (since 2026-12-02). Push `master` to
 it without asking, with a plain `git push`, once its commits' checks
 pass. Pushing any other branch, force-pushing, and rewriting history
