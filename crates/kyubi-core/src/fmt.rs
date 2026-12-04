@@ -2212,6 +2212,93 @@ impl fmt::Debug for crate::space::HierarchyPermit {
     }
 }
 
+// The sending-account checks (SA-1 to SA-8): interned accounts, rooms and
+// threads, `acct-id` numbers and flags.
+debug_variants!(crate::send::ReceiptKind { Read, Typing });
+
+impl fmt::Debug for crate::send::PanelContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PanelContext")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("thread", &self.thread)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::send::FocusFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FocusFacts")
+            .field("panel", &self.panel)
+            .field("composer_focused", &self.composer_focused)
+            .field("draft_nonempty", &self.draft_nonempty)
+            .field("at_tail", &self.at_tail)
+            .field("window_active", &self.window_active)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::send::ReceiptPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReceiptPermit")
+            .field("account", &self.account())
+            .field("room", &self.room())
+            .field("thread", &self.thread())
+            .field("kind", &self.kind())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::send::SendContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SendContext")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::send::SendFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SendFacts")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("relation", &self.relation)
+            .field("confirmed_for", &self.confirmed_for)
+            .finish()
+    }
+}
+
+debug_variants!(crate::send::ConfirmSend {
+    Never,
+    FirstInSession,
+    Always,
+});
+debug_variants!(crate::send::Refusal {
+    NotOwnAccount,
+    NotJoined,
+    CrossContext,
+});
+
+impl fmt::Debug for crate::send::SendPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SendPermit")
+            .field("account", &self.account())
+            .field("room", &self.room())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::send::SendAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Permit(permit) => f.debug_tuple("Permit").field(permit).finish(),
+            Self::NeedsConfirmation => f.write_str("NeedsConfirmation"),
+            Self::Refused(refusal) => f.debug_tuple("Refused").field(refusal).finish(),
+        }
+    }
+}
+
 // The registry check (RG-1 to RG-8). A key's name is one kyubi's own code
 // declares, and still only its length is written, as for the gate's names.
 debug_variants!(crate::registry::EventKind {

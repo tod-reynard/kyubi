@@ -9,7 +9,8 @@
 //! resolver ([`settings`]), the appearance, data-root and keyboard decisions,
 //! the egress route, redirect hops and link actions ([`egress`]), account
 //! policy and the Tor helper's restart rule ([`network`]), the
-//! identifier parsers ([`ids`]), the key-pool policy ([`key_pool`]), pending
+//! identifier parsers ([`ids`]), the key-pool policy ([`key_pool`]), the
+//! sending-account checks ([`send`]), pending
 //! invites after a failed history share ([`invite`]), the actions each
 //! verification step allows ([`key_verification`]), the log
 //! redactor ([`redact`]), the `auto` account marker colour ([`markers`]), the
@@ -72,6 +73,8 @@ pub mod redact;
 pub mod registry;
 
 pub mod renderer;
+
+pub mod send;
 
 pub mod space;
 

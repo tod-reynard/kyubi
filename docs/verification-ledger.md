@@ -7568,3 +7568,114 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   content, and returns the row's own string. It is in the core so that
   the lookup key has one definition, which the registry check's
   `KeyKind::Renderer` shares (RG-1).
+
+### 2026-12-04, Sending-account checks, verified
+
+- **Component and properties**:
+  [9. Sending-account checks](verification.md#9-sending-account-checks),
+  first attempt, a new module `kyubi-core::send`. Attempted and proved:
+  SA-1 to SA-8. Not proved: none.
+  - SA-1 to SA-3 are the `ensures` of `receipt_permit`, with
+    `lemma_sa1_focused_context_only`, `lemma_sa2_conditions` and
+    `lemma_sa3_one_account`. D61's thread is part of SA-1: a request
+    names the focused panel's whole context, account, room and thread or
+    main timeline, and `lemma_sa1_read_receipt_names_the_thread` states
+    that a focused thread panel allows no read receipt for the main
+    timeline or another thread, and a panel on the main timeline none
+    for any thread.
+  - SA-4 to SA-6 are the `ensures` of `send_check`, which also equals
+    the spec function `spec_send`, with `lemma_sa4_binding`,
+    `lemma_sa5_no_cross_context_relation` and `lemma_sa6_confirmation`.
+  - SA-7 is stated as written: each permit carries, as ghost state, the
+    facts it was issued under, and a `#[verifier::type_invariant]` says
+    that the decision allowed it under them, as `KeyPoolPermit` does
+    (KS-26). Every accessor's `ensures` gives the invariant to its
+    caller, and `lemma_sa7_permits_record_their_facts` says what follows
+    from it. SA-8 is the absence of a `requires`.
+  - The spec and the proof landed in one commit. The order of work for
+    this task is the specification first, frozen, then the proof; here
+    every function and lemma verified on the first run that parsed, so
+    there was no failing proof to keep apart from its spec.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as the verus-prover
+  in a T3 Code child task (Claude Code harness), run F4b of milestone
+  M6, in the shared checkout beside two other verus-prover runs. No
+  switch of model. The harness's advisor tool, a reviewer model whose ID
+  the session does not show, reviewed the plan for this task's three
+  components (9, 10 and 14) once, before any code was written.
+
+- **Size**: 201 exec lines and 297 proof lines (78 spec, 219 proof),
+  ratio 1.5, in `send.rs`. Counted by a script written again for this
+  task after the definition in the first entry of 2026-11-29. It does
+  not reproduce the earlier figures exactly: it gives 45, 11 and 51 for
+  `space.rs` where the ledger has 40, 13 and 50, and 154, 102 and 285
+  for `thread_rules.rs` where it has 135, 96 and 259 for an earlier
+  text. `fmt.rs` is not counted.
+
+- **Effort**: part of one agent task on 2026-12-04, from 20:02 UTC.
+  Reading took until about 20:20, when the module was written in one
+  edit. The first run stopped on syntax (below); the second, a focused
+  run at about 20:25, verified everything: 24 verified, 0 errors. No
+  hint was added afterwards: the only proof text in the exec functions
+  is `use_type_invariant` in the accessors and the key pool's
+  `lemma_acct_id_is_its_number` where two `acct-id`s are compared. One
+  edit followed: clippy asked for `?` in place of a `let ... else` in
+  `receipt_permit`, which the API-safety check refuses, so the early
+  return became a `match`; the module verified again unchanged
+  otherwise. Verification of the module: 0.6 s in the solver (`--time`
+  on a focused run). The unfocused gate over the whole crate, with the
+  other two runs' uncommitted modules in the tree, took 260 s and
+  reported 2,373 verified and 2 errors, both in those modules
+  (`space.rs` and `thread_rules.rs`) and none in `send.rs`. Most of the
+  task's clock went to waiting for the build lock that several agents
+  shared.
+
+- **Human help**: none.
+
+- **Unsupported features met**: Verus refuses `matches` with `&&` on the
+  right of `==>` without parentheses, as the space-paging entry found
+  for `<==>`. A proof function imported by name from another module
+  needs `#[cfg(verus_only)]` on its `use`: the plain build erases it and
+  the import then names nothing, which the erasure build caught and the
+  Verus run did not.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. Three readings are the
+  agent's and are stated in section 9 for the owner:
+  - a typing permit names the focused panel's whole context, its thread
+    included, though the notice is the room's on the wire (`spec_names`,
+    one function for both kinds);
+  - a refusal comes before a confirmation, in the order wrong account,
+    room not joined, relation (`spec_send`); the design gives the three
+    refusals and the confirmation without an order;
+  - the command carries the account the user's confirmation named, and a
+    confirmation for another account counts for nothing
+    (`spec_carries_confirmation`); §9's sketch had no such input.
+
+  The accounts differ between the two decisions on purpose: `kyubi-ui`
+  asks for receipts and holds the layout's interned `AcctRef`, and an
+  actor asks the send-as check and holds its `acct-id`. The tests in
+  `kyubi-matrix/tests/send.rs` run every focus state and every command
+  of a small universe against references written from the prose of the
+  two design documents, and agree.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing in the core. No shell code calls either
+  function: `kyubi-ui` tracks neither the tail of a timeline nor the
+  window's activation, the actor has no automatic receipt or typing
+  path, and its send commands carry no `acct-id` (TODO.md, "Threads: the
+  rest of the module" and "Wire the send-as check"). Whether a receipt
+  sent on the user's command needs a permit is
+  [Q135](open-questions.md#for-the-user).
+
+- **Notes**: the decision is boolean and the solver proves it alone.
+  What the component buys is the tokens: the thread a receipt marks read
+  is now part of what the core permits (D61), not something the shell
+  picks.

@@ -131,7 +131,7 @@ kyubi's names for things the skill describes generically:
 | `kyubi-core::invite::step`, `PendingInvites` | What `Invite`, `RetryInvite` and `InviteWithoutHistory` send, and which failed invites wait for the user (Q70). The actor feeds one `Outcome` for each `Send` | verified, called by the actor since 2026-12-02; [When the history share fails](../accounts-and-crypto.md#when-the-history-share-fails-q70), [verification.md, 24](../verification.md#24-pending-invites) |
 | `kyubi-core::key_verification::flow_step`, `permits`, `allowed` | Where a verification flow stands from the SDK's request and SAS states, and which of the five commands it takes there. The actor asks `permits` before every SDK call of a flow; the panel is to ask `allowed` | verified, `flow_step` and `permits` called by the actor since 2026-12-02; [Verification](../accounts-and-crypto.md#verification), [verification.md, 25](../verification.md#25-verification-actions) |
 | `kyubi-core::account_state::after_unknown_token` | The account state after `SessionChange::UnknownToken` | proposed; [Token refresh and server-side sign-out](../accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
-| `SendPermit`, `ReceiptPermit` | Permits for a send and for a receipt or typing notice | proposed; [Never sending from the wrong account](../accounts-and-crypto.md#never-sending-from-the-wrong-account), [Types that make bugs uncompilable](../testing-and-automation.md#1-types-that-make-bugs-uncompilable) |
+| `kyubi-core::send::send_check`, `receipt_permit`, `SendPermit`, `ReceiptPermit` | Permits for a send and for a receipt or typing notice; a `ReceiptPermit` names its account, room and thread or main timeline ([D61][dr]) | verified 2026-12-04, not yet called by the actor ([TODO.md](../../TODO.md)); [verification.md, 9](../verification.md#9-sending-account-checks), [Never sending from the wrong account](../accounts-and-crypto.md#never-sending-from-the-wrong-account), [Types that make bugs uncompilable](../testing-and-automation.md#1-types-that-make-bugs-uncompilable) |
 | `resolve(gate, flag, &ServerFacts, ..)` | Gate evaluation in `kyubi-core` | proposed; [The gate](../features-and-mscs.md#the-gate) |
 | `kyubi_core::timeline::admits(&EventFacts, &claims)` | Terms 2 and 3 of the composed filter; the path is illustrative | proposed; [Timeline filter composition](../features-and-mscs.md#timeline-filter-composition) |
 | `kyubi-matrix/src/key_pool.rs` | The pool coordinator; the only sanctioned call site of `Room::decrypt_event` | proposed |
@@ -713,8 +713,13 @@ decision in an `async fn` ([D15][dr], [D18][dr]). Design:
 4. B, which shares R, sends nothing
    ([No side effects across accounts](../accounts-and-crypto.md#no-side-effects-across-accounts)).
 
-The flow is proposed; where the `ReceiptPermit` is issued is not yet
-designed beyond [D11][dr] and the focus rules.
+The flow is proposed. The decision in step 2 is
+`kyubi_core::send::receipt_permit`
+([verification.md, 9](../verification.md#9-sending-account-checks),
+verified 2026-12-04): `kyubi-ui` passes the focused panel's context, its
+thread or the main timeline included ([D61][dr]), with the composer,
+draft, tail and window flags. Nothing calls it yet; the wiring is in
+[TODO.md](../../TODO.md).
 
 ### 3. An actor test through kyubi's constructor
 

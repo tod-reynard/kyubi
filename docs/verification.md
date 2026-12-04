@@ -100,7 +100,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-11 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-7 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)) |
-| 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-8 | Receipts and typing notices come only from the focused panel's account; a message is sent only by the account bound to its context ([D11](architecture.md#decision-records)) |
+| 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-8 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records)) |
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-8 | A notification is shown only when the resolved settings allow it, and reveals no more than they allow |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
@@ -3687,47 +3687,77 @@ message, reply, edit or reaction goes only through the account bound to
 its context, under the send-as check in
 [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account).
 Both answers authorize an effect, so both are capability tokens.
+Specified and verified 2026-12-04 for milestone M6, in
+`kyubi-core::send` (ledger entry "Sending-account checks"); no shell
+code calls either function yet (TODO.md, "Threads: the rest of the
+module" and "Wire the send-as check").
 
-**Exec data structure.** *Unchecked sketch:*
+*Sketch (as verified):*
 
 ```rust
 pub enum ReceiptKind { Read, Typing }
-pub struct ReceiptPermit { acct: AcctId, room: RoomId, kind: ReceiptKind }   // token
-// D61 (2026-12-04): a read-receipt permit also names the thread root, or
-// the main timeline, of the focused panel; the spec is the verus-prover's.
+pub struct PanelContext { pub account: AcctRef, pub room: u64, pub thread: Option<u64> }
+pub struct FocusFacts { pub panel: Option<PanelContext>, pub composer_focused: bool,
+                        pub draft_nonempty: bool, pub at_tail: bool, pub window_active: bool }
+pub struct ReceiptPermit { context: PanelContext, kind: ReceiptKind, .. }   // token
 
-pub fn receipt_permit(focus: &FocusFacts, acct: AcctId, room: &RoomId, kind: ReceiptKind)
-    -> (r: Option<ReceiptPermit>)
-    ensures r is Some <==> receipt_allowed(focus@, acct, room@, kind);
+pub fn receipt_permit(focus: FocusFacts, asked: PanelContext, kind: ReceiptKind)
+    -> (permit: Option<ReceiptPermit>)
+    ensures permit is Some <==> spec_receipt_allowed(focus, asked, kind);
 
-pub struct SendPermit { acct: AcctId, room: RoomId }                          // token
+pub struct SendContext { pub account: AcctId, pub room: u64 }
+pub struct SendFacts { pub account: AcctId, pub room: u64, pub relation: Option<SendContext>,
+                       pub confirmed_for: Option<AcctId> }
+pub enum ConfirmSend { Never, FirstInSession, Always }
+pub enum Refusal { NotOwnAccount, NotJoined, CrossContext }
+pub struct SendPermit { account: AcctId, room: u64, .. }                    // token
 pub enum SendAnswer { Permit(SendPermit), NeedsConfirmation, Refused(Refusal) }
 
-pub fn send_check(cmd: &SendFacts, actor: AcctId, joined: bool,
-                  confirm: ConfirmSend, confirmed_this_session: bool) -> (r: SendAnswer)
-    ensures r@ == spec_send(cmd@, actor, joined, confirm, confirmed_this_session);
+pub fn send_check(cmd: SendFacts, actor: AcctId, joined: bool,
+                  confirm: ConfirmSend, confirmed_this_session: bool) -> (answer: SendAnswer)
+    ensures answer@ == spec_send(cmd, actor, joined, confirm, confirmed_this_session);
 ```
 
-`FocusFacts` holds the focused panel's context (or none, for a panel
-that spans accounts), whether its composer has focus with a non-empty
-draft, whether its timeline is at its tail, and whether the window is
-active. `SendFacts` holds the command's `acct-id` and room and, for a
-relation, the context of its target event. `ConfirmSend` is the resolved
-`composer.confirm_send`.
+Each function takes the names its caller holds. `kyubi-ui` asks
+`receipt_permit`, so a `PanelContext` names its account as the layout
+interns it (`AcctRef`) and its room and thread as the interned keys the
+views hold; `thread` is the thread a thread panel shows and `None` for a
+panel on the room's main timeline
+([D61](architecture.md#decision-records)). An account's actor asks
+`send_check`, so a `SendContext` names its account by the number of its
+`acct-id`, as the key pool does (`key_pool::AcctId`), and its room by
+the actor's interned key. Nothing here holds a Matrix identifier.
 
-**Properties to prove.**
+`FocusFacts` holds the focused panel's context, or none when no panel
+has focus or its context is not one account and one room (a navigator, a
+view that spans accounts), and four flags: whether that panel's composer
+has focus, whether its draft is not empty, whether its timeline is at
+its tail, and whether the window is active. `SendFacts` holds the
+command's `acct-id` and room, for a relation the context of its target
+event, and the account the user's confirmation named when the command
+carries one. `ConfirmSend` is the resolved `composer.confirm_send`.
+
+**Properties.**
 
 - SA-1. Focused account only. A `ReceiptPermit` is returned exactly when
-  `receipt_allowed` holds, and `receipt_allowed` requires the account
-  and room of the focused panel. A focused panel without one account
-  gets none.
+  `spec_receipt_allowed` holds, which requires that the request name the
+  focused panel's context: its account, its room and, by D61, its
+  thread, or the main timeline. The permit names that context and the
+  kind asked for. A focused panel without one account and room gets
+  none. So while a thread panel has focus, no read receipt is allowed
+  for the room's main timeline or for another thread, and while a panel
+  on the main timeline has focus, none for any thread. A typing notice
+  is the room's on the wire; its permit still names the whole context of
+  the panel whose composer is typed in (`spec_names`, the one place that
+  says what a request must name).
 - SA-2. Conditions. A typing permit is returned exactly when that
   panel's composer has focus with a non-empty draft. A read-receipt
   permit is returned exactly when its timeline is at its tail and the
-  window is active. `receipt_allowed` states these as ui-and-keyboard.md
-  defines them.
-- SA-3. One account. For any focus state, at most one account can
-  receive a `ReceiptPermit`.
+  window is active. `spec_condition` states these as ui-and-keyboard.md
+  defines them, over the four flags.
+- SA-3. One account. For any focus state, at most one context, and so at
+  most one account, can receive a `ReceiptPermit`, whatever the kinds
+  asked for.
 - SA-4. Binding. The answer is a `SendPermit` exactly when the command's
   `acct-id` is the actor's own, that account is joined to the room, any
   relation passes SA-5, and no confirmation is due under SA-6. The
@@ -3738,20 +3768,38 @@ relation, the context of its target event. `ConfirmSend` is the resolved
 - SA-6. Confirmation. With `confirm_send` set to `always`, or to
   `first-in-session` before the session's first confirmation, the answer
   is `NeedsConfirmation` unless the command carries the user's
-  confirmation for that account.
+  confirmation for that account; a confirmation that names another
+  account counts for nothing. A refusal comes first: a command that SA-4
+  or SA-5 refuses is refused whatever it carries, so the user is never
+  asked to confirm a send that would be refused. The order of the
+  refusals is the wrong account, then the room not joined, then the
+  relation.
 - SA-7. Tokens. Both permits satisfy type invariants recording the facts
   above, have private fields, no public constructor and no `Clone`, and
   are consumed by value by the actor's send path. (Unforgeability is
-  Rust privacy, as for KS-26.)
-- SA-8. Totality and determinism. Both functions never panic, and their
-  answers depend only on their inputs.
+  Rust privacy, as for KS-26.) Each permit holds, as ghost state, the
+  facts it was issued under: a `ReceiptPermit`'s invariant is that
+  `spec_receipt_allowed` held of its context and kind in that focus
+  state, and a `SendPermit`'s that `spec_send` answered with its
+  (account, room).
+- SA-8. Totality and determinism. Both functions have no precondition,
+  never panic, and their answers depend only on their inputs.
 
 **Not proved.** That `kyubi-ui` reports the focus, draft and tail state
-truthfully; that the actor's send path is the only route to matrix-sdk's
-send queue; membership truth, which the room's homeserver reports;
-forwarding's re-upload through the target account's client.
+truthfully, and hands a receipt permit to the actor of the account it
+names; that the actor sends a threaded receipt only for the thread its
+permit names, and reaches the SDK's receipt and typing calls from
+nowhere else; that the actor's send path is the only route to
+matrix-sdk's send queue; membership truth, which the room's homeserver
+reports; forwarding's re-upload through the target account's client;
+that the actor keeps `confirmed_this_session` and that the confirmation
+dialog names the account. Whether a receipt the user asks for by a
+command (`threads::MarkRead`, the room list's mark-read) also needs a
+permit is [Q135](open-questions.md#for-the-user): SA-2's conditions are
+those of automatic sending, and such a command is sent today without
+one.
 
-**Effort.** 100 to 200 exec lines; 300 to 700 proof lines; 1 to 2 weeks.
+**Effort.** Measured, not estimated: the ledger entry gives it.
 
 ### 10. Notification decision
 

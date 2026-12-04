@@ -259,6 +259,38 @@ What M6 built is under Done. What is left of the rules in
   KS-16 were D12's copy, superseded by D46, and KS-20's move clause was
   corrected to what holds).
 
+- [ ] Wire the send-as check into the account actor, for an Opus shell task.
+  `kyubi_core::send::send_check`
+  ([verification.md §9](docs/verification.md#9-sending-account-checks),
+  SA-4 to SA-8) is verified since 2026-12-04 and tested from
+  `kyubi-matrix/tests/send.rs`, and no shell code calls it: the actor's
+  `send_text`, `act_on_row` (reply, reaction) and the thread and poll
+  sends reach the SDK without a `SendPermit`, and `Command::SendText`,
+  `SendReply` and `React` carry no `acct-id`, so rule 1 of
+  [Never sending from the wrong account](docs/accounts-and-crypto.md#never-sending-from-the-wrong-account)
+  rests on the UI choosing the right `AccountHandle`. Left:
+  - every send command carries the composer's `acct-id`, and a reply,
+    edit or reaction the (`acct-id`, room) of the panel its target row
+    was selected in;
+  - the actor builds `SendFacts` from the command, passes its own
+    `acct-id` (as `key_pool::AcctId`, the way `kyubi_matrix::key_pool`
+    converts it), whether the SDK says the room is joined, the resolved
+    `composer.confirm_send` for the (account, room) and whether this
+    actor has confirmed a send this session, and asks `send_check`;
+  - one private send function per kind takes the `SendPermit` by value
+    and is the only caller of `Timeline::send`, `send_reply`, `edit` and
+    `toggle_reaction`; `Refused` and `NeedsConfirmation` become
+    `SendError` variants that name no identifier, and the UI shows the
+    confirmation dialog, naming the account, and resends with
+    `confirmed_for`;
+  - `composer.confirm_send` is listed in configuration.md and is neither
+    registered in `kyubi-settings` nor read by any code yet.
+
+  Done when a mock-server actor test shows that a command naming another
+  account, a room not joined, or a relation to another context sends
+  nothing, that `always` and `first-in-session` ask as SA-6 says, and
+  that no send reaches the SDK without a permit.
+
 - [ ] Network decisions not yet made
   ([verification.md](docs/verification.md#account-policy-and-accepted-urls);
   the fail-open readings were closed on 2026-11-30, ledger entry
@@ -699,23 +731,53 @@ What is left:
     the current index, the direction. Property: the answer is the
     nearest index in that direction, wrapping, whose mark is `Unread` or
     `Mention`, and none when no other thread has one.
-  - Automatic threaded receipts. `threads::MarkRead` sends a receipt on
-    the user's command from the focused thread panel; sending one when
-    the panel is focused, at its tail and the window active needs the
-    core's `receipt_permit` (verification.md §9, SA-1 to SA-3), which is
-    not built. The main timeline sends no receipts either. Inputs:
-    `FocusFacts` (the focused panel's (account, room) context, or none
-    for a panel spanning accounts; whether its timeline is at its tail;
-    whether the window is active), the account and room asking, and the
-    receipt kind. Property: a read-receipt permit exactly when that
-    account and room are the focused panel's, its timeline is at its
-    tail and the window is active (SA-1, SA-2), and at most one account
-    can hold one for a focus state (SA-3). Wanted, beyond §9's sketch,
-    whose `ReceiptPermit` names only (account, room, kind): a thread
-    panel's context adds the thread root, so that the permit names the
-    thread the receipt is for (decided:
-    [D61](docs/architecture.md#decision-records), answering
-    [Q134](docs/open-questions.md#for-the-user)).
+  - Automatic receipts and typing notices, for an Opus shell task.
+    `threads::MarkRead` sends a receipt on the user's command from the
+    focused thread panel, and nothing is sent automatically: the main
+    timeline sends no receipts and no composer sends a typing notice.
+    The core's decision is built and verified (2026-12-04):
+    `kyubi_core::send::receipt_permit(focus, asked, kind)`
+    ([verification.md §9](docs/verification.md#9-sending-account-checks),
+    SA-1 to SA-3, with the thread of
+    [D61](docs/architecture.md#decision-records)), tested from
+    `kyubi-matrix/tests/send.rs`. Left, the wiring:
+    - `kyubi-ui` keeps what `FocusFacts` reads, none of which it tracks
+      today: whether the focused timeline or thread panel is at its tail
+      (the timeline is not yet a `ListState` list; "at its tail" is the
+      newest row drawn), whether the window is active (GPUI's window
+      activation), whether the focused panel's composer has GPUI focus,
+      and whether its draft is not empty. It reports them as they are
+      and combines nothing: the core holds the conjunctions (SA-2).
+    - One place in `kyubi-ui` builds `FocusFacts` after every change of
+      focus, tail, activation or draft: `panel` is
+      `PanelContext { account: AcctRef::new(raw), room, thread }` from
+      `panel_kind` of the focused panel (`thread: None` for
+      `PanelKind::Timeline`, `Some(key)` for `PanelKind::Thread`), and
+      `None` for every other kind and for a preview. It asks
+      `receipt_permit(focus, that context, ReceiptKind::Read)` and, on
+      `Some`, sends the permit to that account's actor in a new command.
+      It asks for `ReceiptKind::Typing` the same way while the draft
+      changes, and tells the actor to stop typing when the permit is no
+      longer issued.
+    - The actor's effect functions take the `ReceiptPermit` by value and
+      are the only callers of the SDK's receipt and typing calls for
+      automatic sending: a read receipt goes to the main timeline when
+      `permit.thread()` is `None` and to that thread's open timeline
+      when it is `Some` (the receipt's thread follows the timeline's
+      focus, as `mark_read` in `kyubi_matrix::account::threads` does),
+      public or private as `privacy.receipts.public` resolves; a typing
+      notice goes to `permit.room()`. A permit whose room or thread is
+      not open in this actor sends nothing and answers with an error, as
+      `Hierarchies::page` does for a wrong `HierarchyPermit`.
+    - Tests: a mock-server test that no `/receipt` or `/read_markers`
+      request and no `/typing` request leaves without a permit, that a
+      focused thread panel's receipt carries its thread root and a room
+      timeline's is unthreaded, and that two accounts in one shared room
+      never both send; a `kyubi-ui` view test of the focus scenarios in
+      ui-and-keyboard.md's focus rules (an unfocused panel, a preview, a
+      navigator, an inactive window, a timeline scrolled up).
+    - `threads::MarkRead` stays as it is, without a permit, until
+      [Q135](docs/open-questions.md#for-the-user) is answered.
   - The room list's badge with thread counts (TH-6, TH-7): `RoomEntry`
     has no unread counts at all yet. `room_badge` is drawn only in the
     thread list's header, over the threads it has loaded, because the

@@ -21,6 +21,8 @@ mod pins;
 mod polls;
 #[path = "../reporting.rs"]
 mod reporting;
+#[path = "../send.rs"]
+mod send;
 #[path = "../spaces.rs"]
 mod spaces;
 #[path = "../storage.rs"]
