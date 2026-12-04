@@ -613,26 +613,50 @@ What is left:
   through `kyubi-ctl` (open from the navigator's `team` tab, snapshot,
   preview and join the seeded `lobby`, leave `team` with it), in
   `kyubi-e2e`'s `gui` tier. Left:
-  - In-place expansion of subspaces: `hierarchy_permit` grants a permit
-    for the panel's own space only, so a subspace opens its own browser.
-    A tree needs a core decision: whether a panel's context may page a
-    descendant space, with the property that it is still one account.
-  - Each row's "whether each local account has joined": other accounts'
-    membership from their local room lists, with no request (D11). Room
-    keys are per actor, so this needs a cross-account room identity (the
-    opaque `SpaceRef` compares rooms) and a core function over each
-    account's joined set; until then a row shows the panel account's
+  - In-place expansion of subspaces. `hierarchy_permit` grants a permit
+    for the panel's own space only, so a subspace opens a browser of its
+    own. A tree needs a `kyubi-core` decision first, for the
+    verus-prover: whether a panel's context may page a descendant space
+    under one account's permit. Inputs: the panel's `BrowserContext`
+    (account, space), the asking account, the space to page and the
+    descendant chain the browser holds from its own space to it (each
+    link a child the panel's account's own pages listed). Property: a
+    permit exactly when the asking account is the panel's account and
+    the space is the panel's space or reached from it through that
+    chain; the permit names that account, so every page of the tree goes
+    through one account (SH-1 extended), and another account's chain
+    never grants one.
+  - Each row's "whether each local account has joined". Other accounts'
+    membership must come from their local room lists, with no request
+    (D11). Room keys are per actor, so this needs a cross-account room
+    identity (the opaque `SpaceRef` compares rooms) and a `kyubi-core`
+    function first. Inputs: the row's room identity and, per local
+    account of the profile, the set of rooms it has joined, as opaque
+    identities. Property: the answer names exactly the accounts whose
+    joined set holds the room, in registry order, and is computed from
+    local data alone. Until then a row shows the panel account's
     membership only.
-  - `AddChild` and `RemoveChild` where `editable_spaces` lists the space
-    (the power-level check is RL-7, a core decision not written), and
-    the browser's context menu into the settings editor at the (account,
-    space) scope.
+  - `AddChild` and `RemoveChild` where `editable_spaces` lists the
+    space. Which accounts may edit is RL-7, a `kyubi-core` decision not
+    written. Inputs: per account, its power level in the space, the
+    level the space's power levels require for `m.space.child`, and
+    whether it is a creator in a room version whose creators are
+    privileged (GT-6). Property: the accounts offered are exactly those
+    whose level reaches the required one, creators counted as GT-6 says,
+    and an edit is sent only through an offered account. The SDK's
+    `add_child_to_space` and `remove_child_from_space` then carry it
+    out.
+  - The browser's context menu into the settings editor at the (account,
+    space) scope: not in the M6 brief; the editor's space scope is not
+    built either.
   - The space list view and `FilterBy`, `ClearFilter`, `NextSpace`,
-    `PrevSpace`. The merged space list and the union of filtered room
-    lists lean on the superseded merged room list (verification.md §14,
-    D38); decide whether the navigator's space tabs replace them, then
-    write the core functions or drop the view. Done when each is built
-    with its test, or recorded as not planned.
+    `PrevSpace`. D59 (proposed) recommends that the navigator's space
+    tabs replace them; the owner decides it in
+    [Q132](docs/open-questions.md#for-the-user). If the view is kept,
+    its two core functions (the merge of spaces across accounts and the
+    union of filtered room lists) are written first; Q132 states their
+    properties. Done when each is built with its test, or recorded as
+    not planned.
 - [ ] Threads: the rest of the module
   ([Threads](docs/features-and-mscs.md#threads)). Built 2026-12-03:
   `kyubi-feature-threads` (gate, flag, `threads.*` settings, fourteen
