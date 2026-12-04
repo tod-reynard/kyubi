@@ -1433,7 +1433,11 @@ What is left:
       would remove most of the remaining copies:
       `resolver.feature-unification` is unstable on cargo 1.100 (RFC
       3692), and a `cargo-hakari` workspace-hack needs the tool
-      installed, which waits on the owner.
+      installed, which waits on the owner. Changed 2026-12-04: the sweep
+      counts modification times only. Something outside cargo on the
+      development machine reads every file under `target/` within the
+      hour, so counting access times kept everything; drive C filled to
+      0 bytes during M6 and a sweep by modification time freed 33.5 GB.
 - [x] The `kyubi-tor` helper with per-account SOCKS credentials, and a
       matrix-sdk client logging in through it, including an onion
       homeserver (Q14) (M4, 2026-12-01). Shipped: the helper
