@@ -5,7 +5,7 @@
 //! client built with threading support, against the throwaway tuwunel
 //! `just e2e` starts. A scripted peer starts a thread in a fresh room and
 //! replies in it, mentioning kyubi's account; kyubi's actor hides the reply
-//! from the room timeline, lists the thread with its unread counts (MSC3773)
+//! from the room timeline, shows the reply count on the root's row, lists the thread with its unread counts (MSC3773)
 //! and the mention remembered, opens the thread's timeline, replies in it
 //! with an `m.thread` relation (MSC3440), and sends a threaded read receipt
 //! that the peer reads back with its thread (MSC3771).
@@ -22,7 +22,7 @@ use kyubi_e2e_peer::Peer;
 
 use kyubi_matrix::account::Threading;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command};
-use kyubi_matrix::account::rows::{RowContent, RowKey};
+use kyubi_matrix::account::rows::{RowContent, RowKey, RowThread};
 use kyubi_matrix::account::threads::{
     ListUpdate, ThreadCommand, ThreadEntry, ThreadEvent, ThreadKey,
 };
@@ -225,6 +225,20 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
         !main_bodies.iter().any(|b| b.contains(&reply_body)),
         "the thread reply is hidden from the room timeline"
     );
+    // The root's row carries its thread: the reply count from
+    // matrix-sdk-ui's thread summary and, the module being active, the
+    // facts the core's `thread_badge` reads for its unread mark.
+    kyubi
+        .until("the root's reply count and facts", |k| {
+            k.rows.iter().any(|r| {
+                matches!(&r.content, RowContent::Message { body } if *body == root_body)
+                    && matches!(
+                        &r.thread,
+                        Some(RowThread::Root(s)) if s.replies >= 1 && s.info.is_some()
+                    )
+            })
+        })
+        .await;
 
     // The thread list (MSC3440's /threads), with the thread's facts.
     kyubi
@@ -277,6 +291,15 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
         .expect("the actor answers")
         .expect("the root row has a thread");
     assert_eq!(thread, entry.thread, "the list and the row name one thread");
+    let root_thread = kyubi.rows.iter().find_map(|r| match &r.thread {
+        Some(RowThread::Root(s)) if r.key == root_row => Some(s.thread),
+        _ => None,
+    });
+    assert_eq!(
+        root_thread,
+        Some(thread),
+        "the root's row names the same thread"
+    );
     kyubi
         .handle
         .command(Command::Threads(ThreadCommand::Open { room, thread }))

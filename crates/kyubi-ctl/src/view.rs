@@ -232,6 +232,13 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("pool", pool.state.clone())
                         .attr_opt("pool-by", pool.by.clone());
                 }
+                if let Some(thread) = &row.thread {
+                    article = article
+                        .attr("thread", thread.thread.clone())
+                        .attr("thread-role", thread.role.clone())
+                        .attr_opt("replies", thread.replies.map(|n| n.to_string()))
+                        .attr_opt("thread-mark", thread.mark.clone());
+                }
                 article.text.clone_from(&row.text);
                 panel = panel.child(article);
             }

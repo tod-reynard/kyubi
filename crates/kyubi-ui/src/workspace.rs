@@ -52,6 +52,7 @@ mod pins;
 mod reporting;
 mod row_actions;
 mod space_browser;
+mod thread_rows;
 mod threads;
 
 pub use pins::actions as pins_actions;
@@ -1221,6 +1222,7 @@ impl Workspace {
                                     }
                                 }
                             }),
+                            thread: r.thread.as_ref().map(thread_rows::snap),
                         })
                         .collect()
                 });
@@ -1952,6 +1954,10 @@ impl Workspace {
                         label.push_str(", ");
                         label.push_str(b);
                     }
+                    if let Some(thread) = &r.thread {
+                        label.push_str(", ");
+                        label.push_str(&thread_rows::label_part(thread));
+                    }
                     match r.send_state {
                         SendState::Sending => label.push_str(", sending"),
                         SendState::Failed => label.push_str(", not sent"),
@@ -1982,6 +1988,7 @@ impl Workspace {
                                     .child(div().text_color(t.accent).child(r.sender_name.clone()))
                                     .child(text),
                             )
+                            .children(self.render_row_thread(p, r))
                             .children(badge.map(|b| {
                                 div()
                                     .id(SharedString::from(format!("badge-{p}-{}", r.key.0)))
@@ -2453,6 +2460,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &accounts::CopySource, _, cx| {
                 this.copy_source(cx);
+            }))
+            .on_action(cx.listener(|this, a: &accounts::SelectThreadRoot, _, cx| {
+                this.select_thread_root(a.row, cx);
             }))
             .on_action(cx.listener(|this, a: &accounts::React, w, cx| {
                 this.row_action(Act::React(a.key.clone()), w, cx);

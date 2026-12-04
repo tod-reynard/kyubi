@@ -38,7 +38,7 @@ use matrix_sdk::ruma::events::room::message::{
 };
 use matrix_sdk::ruma::presence::PresenceState;
 use matrix_sdk::ruma::{OwnedRoomId, RoomId};
-use matrix_sdk::{AuthSession, Client, SessionChange};
+use matrix_sdk::{AuthSession, Client, Room, SessionChange};
 use matrix_sdk_ui::room_list_service::filters::{
     BoxedFilterFn, new_filter_all, new_filter_identifiers, new_filter_non_left, new_filter_not,
     new_filter_space,
@@ -69,7 +69,7 @@ use super::room_settings::{RoomSettingValues, RoomSettingsLookups};
 use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::services::ServiceStart;
 use super::spaces::{Hierarchies, HierarchyError, HierarchyUpdate, SpaceTarget};
-use super::threads::{ThreadCommand, ThreadEvent, Threads};
+use super::threads::{Roots, ThreadCommand, ThreadEvent, Threads, next_generic};
 use crate::key_pool::{self, Ask, KeyPool, Seat};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
@@ -1616,7 +1616,7 @@ impl Actor {
     }
 
     /// The room `room` names, if the keys name one and the client knows it.
-    fn known_room(&self, room: RoomKey) -> Option<matrix_sdk::Room> {
+    fn known_room(&self, room: RoomKey) -> Option<Room> {
         self.keys
             .room_id(room)
             .and_then(|id| self.client.get_room(&id))
@@ -1704,6 +1704,8 @@ impl Actor {
             events: self.events.clone(),
             seat: self.seat.clone(),
             polls: self.polls.watch(),
+            roots: self.threads.roots(),
+            sdk_room: sdk_room.clone(),
             timeline: Arc::downgrade(&timeline),
         };
         let task = tokio::spawn(forward.run(items, stream, resends).in_current_span());
@@ -1808,6 +1810,10 @@ struct Forward {
     seat: Option<Seat>,
     /// The poll relations a poll row carries.
     polls: PollWatch,
+    /// Each row's place in a thread, and the thread roots' facts.
+    roots: Roots,
+    /// The room, to read its thread roots' facts.
+    sdk_room: Room,
     /// The timeline, to fill its first screen again after the SDK resets
     /// it. Weak, so a closed timeline is not kept alive by its own task.
     timeline: std::sync::Weak<Timeline>,
@@ -1855,7 +1861,22 @@ impl Forward {
             .and_then(|seat| seat.mark(item.as_event()?.event_id()?));
         let mut row = rows::row(&self.keys, self.room, self.generation, item, mark);
         self.polls.attach(&self.room_id, item, &mut row);
+        self.roots.attach(&self.room_id, item, &mut row);
         row
+    }
+
+    /// Reads the thread roots' facts (every root's when `all`, else the
+    /// new roots') and sends the rows whose facts changed.
+    async fn refresh_roots(
+        &self,
+        mirror: &eyeball_im::Vector<Arc<TimelineItem>>,
+        shown: &mut eyeball_im::Vector<TimelineRow>,
+        all: bool,
+    ) -> bool {
+        if !self.roots.refresh(&self.sdk_room, mirror, all).await {
+            return true;
+        }
+        self.send(self.reconvert(mirror, shown))
     }
 
     /// Tells the pool's asker how an event stands in the account's own
@@ -1937,8 +1958,25 @@ impl Forward {
         }]) {
             return;
         }
+        if !self.refresh_roots(&mirror, &mut shown, false).await {
+            return;
+        }
         let mut changes = self.seat.as_ref().map(Seat::changes);
         let mut poll_changes = self.polls.changes();
+        // A thread root's facts move with the room's event cache (a new
+        // reply, a threaded receipt) and its read receipts, as the thread
+        // list's do; they are read only where the timeline hides replies.
+        let client = self.sdk_room.client();
+        let mut generic = self
+            .roots
+            .reads_facts()
+            .then(|| client.event_cache())
+            .flatten()
+            .map(matrix_sdk::event_cache::EventCache::subscribe_to_room_generic_updates);
+        let mut info = self
+            .roots
+            .reads_facts()
+            .then(|| self.sdk_room.subscribe_info());
         let mut stream = std::pin::pin!(stream);
         loop {
             tokio::select! {
@@ -1994,6 +2032,27 @@ impl Forward {
                     {
                         break;
                     }
+                    if !self.refresh_roots(&mirror, &mut shown, false).await {
+                        break;
+                    }
+                }
+                update = next_generic(&mut generic) => {
+                    match update {
+                        Some(room) if room == self.room_id => {
+                            if !self.refresh_roots(&mirror, &mut shown, true).await {
+                                break;
+                            }
+                        }
+                        Some(_) => {}
+                        None => generic = None,
+                    }
+                }
+                changed = next_info(&mut info) => {
+                    if changed.is_none() {
+                        info = None;
+                    } else if !self.refresh_roots(&mirror, &mut shown, true).await {
+                        break;
+                    }
                 }
             }
         }
@@ -2013,6 +2072,15 @@ fn diff_values(diff: &VectorDiff<Arc<TimelineItem>>) -> Vec<&Arc<TimelineItem>> 
         | VectorDiff::PopBack
         | VectorDiff::Remove { .. }
         | VectorDiff::Truncate { .. } => Vec::new(),
+    }
+}
+
+/// The next room-info update, while the forwarder watches one; `None` once
+/// the stream ended, and never without one.
+async fn next_info<S: futures_util::Stream + Unpin>(info: &mut Option<S>) -> Option<S::Item> {
+    match info {
+        Some(stream) => stream.next().await,
+        None => std::future::pending().await,
     }
 }
 

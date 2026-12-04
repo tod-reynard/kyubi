@@ -29,8 +29,9 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, ConfirmSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot,
     ErrorCode, FieldOutline, LogOutline, NodeSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
     PinnedEntrySnapshot, PinnedSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot,
-    ReportSnapshot, Request, Response, RowSnapshot, SENTINEL, SettingRowSnapshot,
-    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, TabSnapshot, ThreadEntrySnapshot,
+    ReportSnapshot, Request, Response, RowSnapshot, RowThreadSnapshot, SENTINEL,
+    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, TabSnapshot,
+    ThreadEntrySnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, RootSource};
 use kyubi_ui::Workspace;
@@ -883,6 +884,16 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                         by_label: shown(&p.by_label, unredacted),
                         text: shown(&p.text, unredacted),
                     }),
+                    thread: r.thread.as_ref().map(|t| RowThreadSnapshot {
+                        thread: format!("thread:{}", t.thread),
+                        role: t.role.to_owned(),
+                        replies: t.replies,
+                        latest_sender: t.latest.as_ref().map(|(s, _)| shown(s, unredacted)),
+                        latest_text: t.latest.as_ref().map(|(_, b)| shown(b, unredacted)),
+                        mark: t.mark.map(str::to_owned),
+                        count: t.count,
+                        mentions: t.mentions,
+                    }),
                 })
                 .collect(),
             draft_chars: *draft_chars,
@@ -1016,6 +1027,7 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                     text: r.text.as_deref().map(|t| shown(t, unredacted)),
                     undecryptable: r.undecryptable,
                     pool: None,
+                    thread: None,
                 })
                 .collect(),
             draft_chars: *draft_chars,

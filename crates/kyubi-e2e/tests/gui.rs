@@ -830,7 +830,9 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
 /// The threads module through the real window (features-and-mscs.md,
 /// Threads): in account 1's timeline, select the peer's message, open its
 /// thread with `threads::Open`, see the thread panel bound to the same
-/// account with the message as its root, and close it again.
+/// account with the message as its root, reply in it through its own
+/// composer, close it again, and see the root's row in the room timeline
+/// carry the thread with its reply count.
 fn thread_panel(ctl: &Ctl, root: &str) {
     // Account 1's composer has focus, from its last send.
     ctl.act("composer::Leave", None);
@@ -855,8 +857,35 @@ fn thread_panel(ctl: &Ctl, root: &str) {
     });
     assert_eq!(thread["account_label"], "Account 1");
     assert_eq!(thread["draft_chars"], 0);
+    // Reply in the thread through its own composer.
+    let answer = format!("in the thread, {root}");
+    ctl.act("threads::ReplyInThread", None);
+    ctl.run(&["type", &answer]);
+    let chars = answer.chars().count() as u64;
+    ctl.until("the thread's draft", Duration::from_secs(10), |s| {
+        (model(s, "thread")?["draft_chars"].as_u64()? == chars).then_some(())
+    });
+    ctl.act("composer::Send", None);
+    ctl.until("the reply in the thread", Duration::from_secs(30), |s| {
+        let rows = model(s, "thread")?["rows"].as_array()?.clone();
+        rows.iter()
+            .any(|r| r["text"] == answer.as_str())
+            .then_some(())
+    });
     ctl.act("threads::Close", None);
     ctl.until("the thread panel closed", Duration::from_secs(10), |s| {
         model(s, "thread").is_none().then_some(())
     });
+    // The root's row in the room timeline now shows its thread: a root
+    // with at least the one reply.
+    let thread = ctl.until("the root's reply count", Duration::from_secs(30), |s| {
+        let a = timeline_of(s, "acct:1")?;
+        let t = row(a, root)?["thread"].clone();
+        (t["role"] == "root" && t["replies"].as_u64()? >= 1).then_some(t)
+    });
+    assert!(
+        thread["thread"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("thread:"))
+    );
 }

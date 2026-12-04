@@ -601,6 +601,7 @@ fn note_row(content: &serde_json::Value) -> TimelineRow {
         pool: None,
         fallback: Some(Arc::new(FallbackText::from_json(&json))),
         poll: None,
+        thread: None,
         source: Some(Arc::new(RowSource {
             original: Some(Arc::from(json.as_str())),
             latest_edit: None,

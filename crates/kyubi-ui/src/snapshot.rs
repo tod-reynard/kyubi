@@ -369,6 +369,29 @@ pub struct RowSnap {
     pub undecryptable: bool,
     /// How the key pool stands for it (D46).
     pub pool: Option<PoolSnap>,
+    /// Its place in a thread, in a room's main timeline.
+    pub thread: Option<RowThreadSnap>,
+}
+
+/// A main-timeline row's place in a thread (features-and-mscs.md, Threads).
+#[derive(Debug)]
+pub struct RowThreadSnap {
+    /// The thread's interned key.
+    pub thread: u64,
+    /// `root` for the row that roots the thread, `reply` for a thread reply
+    /// shown inline.
+    pub role: &'static str,
+    /// A root's reply count.
+    pub replies: Option<u32>,
+    /// A root's latest reply, sender and text, once known.
+    pub latest: Option<(String, String)>,
+    /// A root's mark, `none`, `quiet`, `unread` or `mention`, once its
+    /// facts are read (where the threads module is active).
+    pub mark: Option<&'static str>,
+    /// What the root's thread adds to its room's count, with the mark.
+    pub count: Option<u64>,
+    /// The root's thread's unread mentions, with the mark.
+    pub mentions: Option<u64>,
 }
 
 /// A row's place in the key pool.

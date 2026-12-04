@@ -205,6 +205,7 @@ pub fn bind_defaults(cx: &mut App) {
         KeyBinding::new(">", accounts::Quote, TL),
         KeyBinding::new("g s", accounts::ViewSource, TL),
         KeyBinding::new("g c", accounts::CopySource, TL),
+        KeyBinding::new("g r", accounts::SelectThreadRoot::default(), TL),
         KeyBinding::new(
             "+",
             accounts::React {
