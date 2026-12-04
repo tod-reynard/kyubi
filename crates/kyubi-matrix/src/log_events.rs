@@ -35,6 +35,9 @@ pub const ACCOUNT_TIMELINE_OPENED: &str = "account.timeline_opened";
 /// An open timeline was built again, because the claims of the modules
 /// active for its room changed.
 pub const ACCOUNT_TIMELINE_REBUILT: &str = "account.timeline_rebuilt";
+/// The SDK reset an open timeline's list (after a limited sync with a gap),
+/// and its first screen is filled again; `rows` is how many it kept.
+pub const ACCOUNT_TIMELINE_REFILLED: &str = "account.timeline_refilled";
 /// A message could not be queued.
 pub const ACCOUNT_SEND_FAILED: &str = "account.send_failed";
 /// A verification flow moved on; `step` is its step's name.
@@ -150,6 +153,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_TIMELINE_REBUILT,
         level: "info",
         fields: &[("generation", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_TIMELINE_REFILLED,
+        level: "info",
+        fields: &[("rows", "number")],
     },
     EventDecl {
         name: ACCOUNT_SEND_FAILED,
