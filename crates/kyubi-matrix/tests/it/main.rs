@@ -9,6 +9,10 @@
 
 #[path = "../account.rs"]
 mod account;
+#[path = "../account_state.rs"]
+mod account_state;
+#[path = "../device_name.rs"]
+mod device_name;
 #[path = "../facts.rs"]
 mod facts;
 #[path = "../filter.rs"]

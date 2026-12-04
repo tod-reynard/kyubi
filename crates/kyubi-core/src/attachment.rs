@@ -1,0 +1,1282 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Attachment decisions: what the content kyubi sends says besides what the
+//! user wrote.
+//!
+//! Component 17 of [verification.md](../../../docs/verification.md),
+//! properties AT-1 to AT-8. What kyubi sends carries metadata too: a local
+//! file name, fallback text in the UI's language, a time that shows the
+//! timezone (D16,
+//! [privacy-and-security.md](../../../docs/privacy-and-security.md#metadata-in-content)).
+//!
+//! Four decisions are here. [`neutral_name`] gives the name a processed
+//! item is sent under from its sniffed type alone, one of a small fixed set
+//! (AT-1 to AT-3). [`outbound_name`] and [`body_and_filename`] place that
+//! name, or the original one when the user chose to keep it, in the event
+//! (AT-4). [`attachment_permit`] issues the capability the upload path
+//! takes, only for an item whose independent re-parse found nothing or
+//! whose findings the user confirmed one by one (AT-6, AT-7).
+//!
+//! [`generated_text`] is the one table of generated text (AT-5): every
+//! string kyubi writes for other people to read is a constant of it, with
+//! the user's own text placed where the kind says and a number written in
+//! decimal digits. The function takes no locale, so its answer is the same
+//! whatever the UI language, and no kind takes a time.
+//!
+//! A new poll's fallback is the text matrix-sdk-ffi's `PollData::fallback_text`
+//! builds, which the clients on those bindings send as
+//! `org.matrix.msc1767.text`: the question, then a line `N. answer` for
+//! each answer (`bindings/matrix-sdk-ffi/src/timeline/mod.rs` at the tag
+//! `matrix-sdk-0.20.0`, read 2026-12-04). MSC3381's own example of a poll
+//! start has the same shape. Sending it keeps kyubi's polls like theirs
+//! (D23).
+use crate::key_pool::AcctId;
+use vstd::prelude::*;
+
+verus! {
+
+/// AT-1. The stem of a neutral name: what the item is sent as.
+pub closed spec fn spec_stem(stem: Stem) -> Seq<char> {
+    match stem {
+        Stem::Image => "image"@,
+        Stem::Video => "video"@,
+        Stem::Audio => "audio"@,
+        Stem::VoiceMessage => "voice-message"@,
+        Stem::File => "file"@,
+    }
+}
+
+/// AT-1. The extension of a sniffed type on the allow-list.
+pub closed spec fn spec_extension(mime: MimeKey) -> Seq<char> {
+    match mime {
+        MimeKey::Jpeg => "jpg"@,
+        MimeKey::Png => "png"@,
+        MimeKey::Gif => "gif"@,
+        MimeKey::Webp => "webp"@,
+        MimeKey::Heic => "heic"@,
+        MimeKey::Avif => "avif"@,
+        MimeKey::Mp4 => "mp4"@,
+        MimeKey::Webm => "webm"@,
+        MimeKey::QuickTime => "mov"@,
+        MimeKey::Ogg => "ogg"@,
+        MimeKey::Mp3 => "mp3"@,
+        MimeKey::M4a => "m4a"@,
+        MimeKey::Flac => "flac"@,
+        MimeKey::Wav => "wav"@,
+        MimeKey::Pdf => "pdf"@,
+        MimeKey::Zip => "zip"@,
+        MimeKey::Text => "txt"@,
+    }
+}
+
+/// AT-1, AT-3. The neutral outbound name of a processed item: its stem, a
+/// full stop and the extension of its sniffed type, or `file.bin` when the
+/// type has no entry on the allow-list. It is a function of the sniffed
+/// type alone.
+pub closed spec fn spec_neutral(sniffed: Sniffed) -> Seq<char> {
+    match sniffed.mime {
+        Some(mime) => spec_stem(sniffed.stem).push('.') + spec_extension(mime),
+        None => "file.bin"@,
+    }
+}
+
+/// AT-1. The finite set of neutral names: `file.bin`, and each stem with
+/// each extension of the allow-list.
+pub closed spec fn spec_name_language(name: Seq<char>) -> bool {
+    name == "file.bin"@ || exists|stem: Stem, mime: MimeKey|
+        name == #[trigger] spec_neutral(Sniffed { stem, mime: Some(mime) })
+}
+
+/// AT-1. The alphabet of neutral names: `a` to `z`, `0` to `9`, `.` and `-`.
+pub closed spec fn spec_name_char(c: char) -> bool {
+    ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') || c == '.' || c == '-'
+}
+
+/// AT-2, AT-4. The name an item is sent under: the original name when the
+/// user chose to keep it and it is not empty, the neutral name otherwise.
+pub closed spec fn spec_outbound_name(
+    keep_name: bool,
+    sniffed: Sniffed,
+    original: Seq<char>,
+) -> Seq<char> {
+    if keep_name && original.len() > 0 {
+        original
+    } else {
+        spec_neutral(sniffed)
+    }
+}
+
+/// AT-4. `body` and `filename` of a media event, from the caption and the
+/// name the item is sent under. With a caption that is not empty, `body` is
+/// the caption and `filename` the name. Without one, `body` is the name and
+/// `filename` is absent.
+pub closed spec fn spec_body_filename(caption: Option<Seq<char>>, name: Seq<char>) -> (
+    Seq<char>,
+    Option<Seq<char>>,
+) {
+    match caption {
+        Some(text) => if text.len() > 0 {
+            (text, Some(name))
+        } else {
+            (name, None)
+        },
+        None => (name, None),
+    }
+}
+
+/// Whether the user confirmed a finding: its ID is on the list of those
+/// confirmed for the item.
+pub closed spec fn spec_confirmed(confirmed: Seq<u64>, id: u64) -> bool {
+    exists|k: int| 0 <= k < confirmed.len() && #[trigger] confirmed[k] == id
+}
+
+/// Whether the user confirmed every finding of a list.
+pub closed spec fn spec_all_confirmed(findings: Seq<Finding>, confirmed: Seq<u64>) -> bool {
+    forall|i: int|
+        0 <= i < findings.len() ==> spec_confirmed(confirmed, (#[trigger] findings[i]).id)
+}
+
+/// AT-6. Whether an item may be uploaded: the independent re-parse
+/// succeeded, and either it found nothing, or the policy is to ask and the
+/// user confirmed every finding. A finding of any kind counts, `Unknown`
+/// included, and a failed re-parse is never made good by a confirmation.
+pub closed spec fn spec_clean_or_confirmed(
+    inventory: InventoryModel,
+    confirmed: Seq<u64>,
+    policy: Unstrippable,
+) -> bool {
+    inventory.parse_ok && (inventory.findings.len() == 0 || (policy is Ask && spec_all_confirmed(
+        inventory.findings,
+        confirmed,
+    )))
+}
+
+/// What the independent re-parse of a processed item found, as a spec
+/// value.
+pub ghost struct InventoryModel {
+    /// What it found, in its order.
+    pub findings: Seq<Finding>,
+    /// Whether the re-parse succeeded.
+    pub parse_ok: bool,
+}
+
+/// What is to be uploaded and how it is to be named, as a spec value.
+pub ghost struct UploadModel {
+    /// The account that uploads.
+    pub acct: AcctId,
+    /// Where the upload goes.
+    pub dest: UploadDest,
+    /// The processed item.
+    pub item: u64,
+    /// The item's sniffed type.
+    pub sniffed: Sniffed,
+    /// The caption, if the user wrote one.
+    pub caption: Option<Seq<char>>,
+    /// Whether the user chose to keep the original name.
+    pub keep_name: bool,
+    /// The original name.
+    pub original: Seq<char>,
+}
+
+/// The facts an [`AttachmentPermit`] was issued under.
+pub ghost struct IssueFacts {
+    /// What was to be uploaded.
+    pub upload: UploadModel,
+    /// What the re-parse found.
+    pub inventory: InventoryModel,
+    /// The findings the user confirmed for the item.
+    pub confirmed: Seq<u64>,
+    /// The policy for what cannot be stripped.
+    pub policy: Unstrippable,
+}
+
+/// What an [`AttachmentPermit`] names.
+pub ghost struct PermitModel {
+    /// The account that uploads.
+    pub acct: AcctId,
+    /// Where the upload goes.
+    pub dest: UploadDest,
+    /// The processed item.
+    pub item: u64,
+    /// The name the item is sent under.
+    pub name: Seq<char>,
+    /// The event's `body`.
+    pub body: Seq<char>,
+    /// The event's `filename`, when it has one.
+    pub filename: Option<Seq<char>>,
+}
+
+/// AT-7. What a permit says, given the facts it was issued under: the
+/// inventory was clean or confirmed (AT-6), the permit names the upload's
+/// account, destination and item, and its name, `body` and `filename` are
+/// the ones the rules give for that upload (AT-1 to AT-4).
+pub closed spec fn spec_permit_ok(permit: PermitModel, issued: IssueFacts) -> bool {
+    &&& spec_clean_or_confirmed(issued.inventory, issued.confirmed, issued.policy)
+    &&& permit.acct == issued.upload.acct
+    &&& permit.dest == issued.upload.dest
+    &&& permit.item == issued.upload.item
+    &&& permit.name == spec_outbound_name(
+        issued.upload.keep_name,
+        issued.upload.sniffed,
+        issued.upload.original,
+    )
+    &&& (permit.body, permit.filename) == spec_body_filename(issued.upload.caption, permit.name)
+}
+
+/// AT-6. Why an item gets no permit, for an inventory, a list of confirmed
+/// findings and a policy.
+pub closed spec fn spec_refusal(
+    inventory: InventoryModel,
+    confirmed: Seq<u64>,
+    policy: Unstrippable,
+    reason: NotClean,
+) -> bool {
+    match reason {
+        NotClean::ParseFailed => !inventory.parse_ok,
+        NotClean::Refused => inventory.parse_ok && inventory.findings.len() > 0 && policy is Refuse,
+        NotClean::Unconfirmed { finding } => inventory.parse_ok && policy is Ask && exists|i: int|
+            0 <= i < inventory.findings.len() && (#[trigger] inventory.findings[i]).id == finding
+                && !spec_confirmed(confirmed, finding) && forall|j: int|
+                0 <= j < i ==> spec_confirmed(confirmed, (#[trigger] inventory.findings[j]).id),
+    }
+}
+
+/// The text of an optional string.
+pub closed spec fn spec_text_of(text: Option<String>) -> Option<Seq<char>> {
+    match text {
+        Some(text) => Some(text@),
+        None => None,
+    }
+}
+
+/// The text of an optional string slice.
+pub closed spec fn spec_text_of_str(text: Option<&str>) -> Option<Seq<char>> {
+    match text {
+        Some(text) => Some(text@),
+        None => None,
+    }
+}
+
+/// The decimal digit of a value below ten.
+pub closed spec fn spec_digit(d: nat) -> char {
+    (('0' as u8) + d) as char
+}
+
+/// AT-5. A number as kyubi writes it into generated text: decimal ASCII
+/// digits, no sign, no separator and no leading zero. It is the same in
+/// every locale.
+pub closed spec fn spec_decimal(n: nat) -> Seq<char>
+    decreases n,
+{
+    if n < 10 {
+        seq![spec_digit(n)]
+    } else {
+        spec_decimal(n / 10).push(spec_digit(n % 10))
+    }
+}
+
+/// The number a run of decimal digits stands for.
+pub closed spec fn spec_numeral_value(digits: Seq<char>) -> nat
+    decreases digits.len(),
+{
+    if digits.len() == 0 {
+        0
+    } else {
+        10 * spec_numeral_value(digits.drop_last()) + ((digits.last() as u8) - ('0' as u8)) as nat
+    }
+}
+
+/// AT-5. One answer's line of a poll's fallback: a line break, the answer's
+/// number, a full stop, a space and the answer as the user wrote it.
+pub closed spec fn spec_answer_line(number: nat, answer: Seq<char>) -> Seq<char> {
+    seq!['\n'] + spec_decimal(number) + ". "@ + answer
+}
+
+/// AT-5. The lines of a poll's first `count` answers, numbered from 1.
+pub closed spec fn spec_answer_lines(answers: Seq<Seq<char>>, count: nat) -> Seq<char>
+    decreases count,
+{
+    if count == 0 || count > answers.len() {
+        Seq::empty()
+    } else {
+        spec_answer_lines(answers, (count - 1) as nat) + spec_answer_line(count, answers[count - 1])
+    }
+}
+
+/// What a generated text is made from: its kind, with the user's own text
+/// where the kind has a place for it.
+pub ghost enum GeneratedModel {
+    /// The body of a voice message.
+    VoiceMessage,
+    /// The word a location's fallback starts with.
+    Location,
+    /// The body of a location shared without a description.
+    LocationAttachment,
+    /// The text of a new poll for clients that do not show polls.
+    PollFallback {
+        /// The question, as the user wrote it.
+        question: Seq<char>,
+        /// The answers, as the user wrote them, in the poll's order.
+        answers: Seq<Seq<char>>,
+    },
+    /// The text of the event that ends a poll.
+    PollEnd,
+}
+
+/// AT-5. The one table of generated text: each kind's fixed English
+/// constant, and for a new poll the question followed by a numbered line
+/// for each answer.
+pub closed spec fn spec_generated(kind: GeneratedModel) -> Seq<char> {
+    match kind {
+        GeneratedModel::VoiceMessage => "Voice message"@,
+        GeneratedModel::Location => "Location"@,
+        GeneratedModel::LocationAttachment => "location attachment"@,
+        GeneratedModel::PollFallback { question, answers } => question + spec_answer_lines(
+            answers,
+            answers.len(),
+        ),
+        GeneratedModel::PollEnd => "The poll has ended."@,
+    }
+}
+
+/// The texts of a list of strings.
+pub closed spec fn spec_texts(list: Seq<String>) -> Seq<Seq<char>> {
+    Seq::new(list.len(), |i: int| list[i]@)
+}
+
+/// What a processed item is sent as: the first part of its neutral name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Stem {
+    /// An image: `image`.
+    Image,
+    /// A video: `video`.
+    Video,
+    /// An audio file: `audio`.
+    Audio,
+    /// A voice message kyubi recorded: `voice-message`.
+    VoiceMessage,
+    /// Any other file: `file`.
+    File,
+}
+
+/// A sniffed MIME type on the fixed allow-list of types that give an
+/// extension. A type that is not on it has no key.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MimeKey {
+    /// `image/jpeg`: `jpg`.
+    Jpeg,
+    /// `image/png`: `png`.
+    Png,
+    /// `image/gif`: `gif`.
+    Gif,
+    /// `image/webp`: `webp`.
+    Webp,
+    /// `image/heic`: `heic`.
+    Heic,
+    /// `image/avif`: `avif`.
+    Avif,
+    /// `video/mp4`: `mp4`.
+    Mp4,
+    /// `video/webm`: `webm`.
+    Webm,
+    /// `video/quicktime`: `mov`.
+    QuickTime,
+    /// `audio/ogg`: `ogg`.
+    Ogg,
+    /// `audio/mpeg`: `mp3`.
+    Mp3,
+    /// `audio/mp4`: `m4a`.
+    M4a,
+    /// `audio/flac`: `flac`.
+    Flac,
+    /// `audio/wav`: `wav`.
+    Wav,
+    /// `application/pdf`: `pdf`.
+    Pdf,
+    /// `application/zip`: `zip`.
+    Zip,
+    /// `text/plain`: `txt`.
+    Text,
+}
+
+/// The type of a processed item, sniffed from its bytes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Sniffed {
+    /// What the item is sent as.
+    pub stem: Stem,
+    /// Its MIME type's entry on the allow-list, or `None` when it has none.
+    pub mime: Option<MimeKey>,
+}
+
+/// The kind of a thing the independent re-parse found in a processed item.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FindingKind {
+    /// A place: GPS coordinates.
+    Location,
+    /// The device: make, model, serial numbers.
+    Device,
+    /// A person: an owner, author, creator or editor.
+    Person,
+    /// A time or a timezone offset.
+    Time,
+    /// The software that wrote the file.
+    Software,
+    /// An embedded preview, which may show the image before a crop.
+    Thumbnail,
+    /// Other embedded data: a profile, text, comments, data after the end.
+    Embedded,
+    /// Something the parser could not classify.
+    Unknown,
+}
+
+/// One thing the independent re-parse found in a processed item.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Finding {
+    /// The finding's ID, which a confirmation names.
+    pub id: u64,
+    /// Its kind.
+    pub kind: FindingKind,
+}
+
+/// What the independent re-parse of a processed item found.
+pub struct Inventory {
+    /// What it found, in its order.
+    pub findings: Vec<Finding>,
+    /// Whether the re-parse succeeded.
+    pub parse_ok: bool,
+}
+
+impl View for Inventory {
+    type V = InventoryModel;
+
+    closed spec fn view(&self) -> InventoryModel {
+        InventoryModel { findings: self.findings@, parse_ok: self.parse_ok }
+    }
+}
+
+/// What to do with an item whose inventory is not clean
+/// (`privacy.attachments.unstrippable`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Unstrippable {
+    /// Ask the user to confirm each finding.
+    Ask,
+    /// Refuse the item.
+    Refuse,
+}
+
+/// Where an upload goes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum UploadDest {
+    /// A message in a room, by the room's interned key.
+    Room(u64),
+    /// The account's profile avatar.
+    ProfileAvatar,
+    /// The avatar of a room or a space, by its interned key.
+    RoomAvatar(u64),
+    /// An image of the account's own image pack.
+    UserImagePack,
+    /// An image of a room's image pack, by the room's interned key.
+    RoomImagePack(u64),
+}
+
+/// What is to be uploaded and how it is to be named.
+#[derive(Clone, Copy)]
+pub struct Upload<'a> {
+    /// The account that uploads.
+    pub acct: AcctId,
+    /// Where the upload goes.
+    pub dest: UploadDest,
+    /// The handle `kyubi-media` gave the processed item.
+    pub item: u64,
+    /// The item's sniffed type.
+    pub sniffed: Sniffed,
+    /// The caption, if the user wrote one.
+    pub caption: Option<&'a str>,
+    /// Whether the user chose to keep the original name.
+    pub keep_name: bool,
+    /// The original name.
+    pub original: &'a str,
+}
+
+impl View for Upload<'_> {
+    type V = UploadModel;
+
+    closed spec fn view(&self) -> UploadModel {
+        UploadModel {
+            acct: self.acct,
+            dest: self.dest,
+            item: self.item,
+            sniffed: self.sniffed,
+            caption: match self.caption {
+                Some(text) => Some(text@),
+                None => None,
+            },
+            keep_name: self.keep_name,
+            original: self.original@,
+        }
+    }
+}
+
+/// Why an item gets no permit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NotClean {
+    /// The independent re-parse failed.
+    ParseFailed,
+    /// The inventory holds a finding and the policy is to refuse.
+    Refused,
+    /// The user has not confirmed a finding: the first such one.
+    Unconfirmed {
+        /// The finding's ID.
+        finding: u64,
+    },
+}
+
+/// The permission to upload one processed item for an account. Its fields
+/// are private and it cannot be copied: the only way to one is
+/// [`attachment_permit`], and the upload path takes it by value (AT-7).
+pub struct AttachmentPermit {
+    /// The account that uploads.
+    acct: AcctId,
+    /// Where the upload goes.
+    dest: UploadDest,
+    /// The processed item.
+    item: u64,
+    /// The name the item is sent under.
+    name: String,
+    /// The event's `body`.
+    body: String,
+    /// The event's `filename`, when it has one.
+    filename: Option<String>,
+    /// The facts the permit was issued under. It is ghost state, erased
+    /// from the built code; the underscore tells rustc the field is unread
+    /// there on purpose.
+    _issued: Ghost<IssueFacts>,
+}
+
+impl View for AttachmentPermit {
+    type V = PermitModel;
+
+    closed spec fn view(&self) -> PermitModel {
+        PermitModel {
+            acct: self.acct,
+            dest: self.dest,
+            item: self.item,
+            name: self.name@,
+            body: self.body@,
+            filename: match self.filename {
+                Some(name) => Some(name@),
+                None => None,
+            },
+        }
+    }
+}
+
+impl AttachmentPermit {
+    /// The facts this permit was issued under.
+    pub closed spec fn issued_under(self) -> IssueFacts {
+        self._issued@
+    }
+
+    /// AT-7. The permit says what the rules gave for the facts it was
+    /// issued under, and those facts allowed the upload.
+    #[verifier::type_invariant]
+    spec fn issued_for_a_clean_or_confirmed_item(self) -> bool {
+        spec_permit_ok(self@, self._issued@)
+    }
+
+    /// The account that uploads.
+    pub fn acct(&self) -> (acct: AcctId)
+        ensures
+            acct == self@.acct,
+            spec_permit_ok(self@, self.issued_under()),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.acct
+    }
+
+    /// Where the upload goes.
+    pub fn dest(&self) -> (dest: UploadDest)
+        ensures
+            dest == self@.dest,
+    {
+        self.dest
+    }
+
+    /// The processed item whose bytes may be uploaded.
+    pub fn item(&self) -> (item: u64)
+        ensures
+            item == self@.item,
+    {
+        self.item
+    }
+
+    /// The name the item is sent under. It is never empty (AT-4).
+    pub fn name(&self) -> (name: &str)
+        ensures
+            name@ == self@.name,
+            name@.len() > 0,
+    {
+        proof {
+            use_type_invariant(self);
+            lemma_at4_body_and_filename(
+                self._issued@.upload.caption,
+                self._issued@.upload.keep_name,
+                self._issued@.upload.sniffed,
+                self._issued@.upload.original,
+            );
+        }
+        self.name.as_str()
+    }
+
+    /// The event's `body`. It is never empty (AT-4).
+    pub fn body(&self) -> (body: &str)
+        ensures
+            body@ == self@.body,
+            body@.len() > 0,
+    {
+        proof {
+            use_type_invariant(self);
+            lemma_at4_body_and_filename(
+                self._issued@.upload.caption,
+                self._issued@.upload.keep_name,
+                self._issued@.upload.sniffed,
+                self._issued@.upload.original,
+            );
+        }
+        self.body.as_str()
+    }
+
+    /// The event's `filename`: the name the item is sent under when the
+    /// event has a caption, and absent otherwise (AT-4).
+    pub fn filename(&self) -> (filename: Option<&str>)
+        ensures
+            filename is Some <==> self@.filename is Some,
+            filename matches Some(name) ==> self@.filename == Some(name@) && name@ == self@.name,
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        match &self.filename {
+            Some(name) => Some(name.as_str()),
+            None => None,
+        }
+    }
+}
+
+/// A text kyubi generates for other people to read.
+#[derive(Clone, Copy)]
+pub enum Generated<'a> {
+    /// The body of a voice message kyubi recorded.
+    VoiceMessage,
+    /// The word a location's fallback text starts with.
+    Location,
+    /// The body of a location shared without a description.
+    LocationAttachment,
+    /// The text of a new poll for clients that do not show polls.
+    PollFallback {
+        /// The question.
+        question: &'a str,
+        /// The answers, in the poll's order.
+        answers: &'a [String],
+    },
+    /// The text of the event that ends a poll.
+    PollEnd,
+}
+
+impl View for Generated<'_> {
+    type V = GeneratedModel;
+
+    closed spec fn view(&self) -> GeneratedModel {
+        match *self {
+            Generated::VoiceMessage => GeneratedModel::VoiceMessage,
+            Generated::Location => GeneratedModel::Location,
+            Generated::LocationAttachment => GeneratedModel::LocationAttachment,
+            Generated::PollFallback { question, answers } => GeneratedModel::PollFallback {
+                question: question@,
+                answers: spec_texts(answers@),
+            },
+            Generated::PollEnd => GeneratedModel::PollEnd,
+        }
+    }
+}
+
+/// The stem's text.
+fn stem_text(stem: Stem) -> (text: &'static str)
+    ensures
+        text@ == spec_stem(stem),
+{
+    match stem {
+        Stem::Image => "image",
+        Stem::Video => "video",
+        Stem::Audio => "audio",
+        Stem::VoiceMessage => "voice-message",
+        Stem::File => "file",
+    }
+}
+
+/// The extension of a type on the allow-list.
+fn extension(mime: MimeKey) -> (text: &'static str)
+    ensures
+        text@ == spec_extension(mime),
+{
+    match mime {
+        MimeKey::Jpeg => "jpg",
+        MimeKey::Png => "png",
+        MimeKey::Gif => "gif",
+        MimeKey::Webp => "webp",
+        MimeKey::Heic => "heic",
+        MimeKey::Avif => "avif",
+        MimeKey::Mp4 => "mp4",
+        MimeKey::Webm => "webm",
+        MimeKey::QuickTime => "mov",
+        MimeKey::Ogg => "ogg",
+        MimeKey::Mp3 => "mp3",
+        MimeKey::M4a => "m4a",
+        MimeKey::Flac => "flac",
+        MimeKey::Wav => "wav",
+        MimeKey::Pdf => "pdf",
+        MimeKey::Zip => "zip",
+        MimeKey::Text => "txt",
+    }
+}
+
+/// Gives the neutral outbound name of a processed item, from its sniffed
+/// type alone.
+///
+/// - AT-1: the name is `file.bin`, or a stem, a full stop and an extension
+///   of the allow-list: one of a finite set, in the alphabet `a` to `z`,
+///   `0` to `9`, `.` and `-`.
+/// - AT-2: the function takes no name, so no byte of the original name
+///   reaches its answer.
+/// - AT-3: a type with no entry on the allow-list gives `file.bin`.
+/// - AT-8: no precondition, no panic.
+pub fn neutral_name(sniffed: Sniffed) -> (name: String)
+    ensures
+        name@ == spec_neutral(sniffed),
+        spec_name_language(name@),
+        forall|k: int| 0 <= k < name@.len() ==> spec_name_char(#[trigger] name@[k]),
+        1 <= name@.len() <= 18,
+        sniffed.mime is None ==> name@ == "file.bin"@,
+{
+    proof {
+        lemma_at1_names_are_few_and_plain(sniffed);
+    }
+    match sniffed.mime {
+        Some(mime) => {
+            let mut name = stem_text(sniffed.stem).to_owned();
+            name.push('.');
+            name.push_str(extension(mime));
+            name
+        },
+        None => "file.bin".to_owned(),
+    }
+}
+
+/// Gives the name a processed item is sent under: the original name when
+/// the user chose to keep it and it is not empty, the neutral name
+/// otherwise.
+///
+/// - AT-2: with `keep_name` false the answer is the neutral name, whatever
+///   `original` is.
+/// - AT-4: the name is never empty.
+/// - AT-8: no precondition, no panic.
+pub fn outbound_name(keep_name: bool, sniffed: Sniffed, original: &str) -> (name: String)
+    ensures
+        name@ == spec_outbound_name(keep_name, sniffed, original@),
+        !keep_name ==> name@ == spec_neutral(sniffed),
+        name@.len() > 0,
+{
+    if keep_name && !original.is_empty() {
+        original.to_owned()
+    } else {
+        neutral_name(sniffed)
+    }
+}
+
+/// Gives `body` and `filename` of the event that carries a processed item.
+///
+/// - AT-2: with `keep_name` false the answer does not depend on
+///   `original`.
+/// - AT-4: with a caption that is not empty, `body` is the caption and
+///   `filename` is the name the item is sent under; without one, `body` is
+///   that name and `filename` is absent. `body` is never empty.
+/// - AT-8: no precondition, no panic.
+pub fn body_and_filename(
+    caption: Option<&str>,
+    keep_name: bool,
+    sniffed: Sniffed,
+    original: &str,
+) -> (answer: (String, Option<String>))
+    ensures
+        (answer.0@, spec_text_of(answer.1)) == spec_body_filename(
+            spec_text_of_str(caption),
+            spec_outbound_name(keep_name, sniffed, original@),
+        ),
+        !keep_name ==> (answer.0@, spec_text_of(answer.1)) == spec_body_filename(
+            spec_text_of_str(caption),
+            spec_neutral(sniffed),
+        ),
+        answer.0@.len() > 0,
+{
+    let name = outbound_name(keep_name, sniffed, original);
+    match caption {
+        Some(text) => {
+            if text.is_empty() {
+                (name, None)
+            } else {
+                (text.to_owned(), Some(name))
+            }
+        },
+        None => (name, None),
+    }
+}
+
+/// Whether a finding's ID is on the list of confirmed ones.
+fn is_confirmed(confirmed: &[u64], id: u64) -> (found: bool)
+    ensures
+        found == spec_confirmed(confirmed@, id),
+{
+    let count = confirmed.len();
+    let mut at: usize = 0;
+    while at < count
+        invariant
+            count == confirmed@.len(),
+            at <= count,
+            forall|k: int| 0 <= k < at ==> confirmed@[k] != id,
+        decreases count - at,
+    {
+        if confirmed[at] == id {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Decides whether a processed item may be uploaded, and under which name.
+///
+/// - AT-6: the answer is a permit exactly when the independent re-parse
+///   succeeded and either it found nothing, or `policy` is `Ask` and every
+///   finding is among `confirmed`, the findings the user confirmed for this
+///   item. A failed re-parse gets none, whatever was confirmed, and a
+///   finding of kind `Unknown` counts like any other. A refusal says why.
+/// - AT-7: the permit names the upload's account, destination and item, and
+///   the name, `body` and `filename` this function computed itself by AT-1
+///   to AT-4 from the sniffed type, the caption, the keep-name flag and the
+///   original name.
+/// - AT-8: no precondition, no panic.
+///
+/// # Errors
+///
+/// [`NotClean::ParseFailed`] when the re-parse failed, [`NotClean::Refused`]
+/// when it found something and `policy` is `Refuse`, and
+/// [`NotClean::Unconfirmed`] with the first finding the user has not
+/// confirmed when `policy` is `Ask`.
+pub fn attachment_permit(
+    upload: &Upload<'_>,
+    inventory: &Inventory,
+    confirmed: &[u64],
+    policy: Unstrippable,
+) -> (answer: Result<AttachmentPermit, NotClean>)
+    ensures
+// AT-6. Clean, or confirmed under `Ask`.
+
+        answer is Ok <==> spec_clean_or_confirmed(inventory@, confirmed@, policy),
+        answer matches Err(reason) ==> spec_refusal(inventory@, confirmed@, policy, reason),
+        // AT-7. The permit names what was asked for, under the rules' names.
+        answer matches Ok(permit) ==> {
+            &&& permit.issued_under() == (IssueFacts {
+                upload: upload@,
+                inventory: inventory@,
+                confirmed: confirmed@,
+                policy,
+            })
+            &&& spec_permit_ok(permit@, permit.issued_under())
+            &&& permit@.acct == upload@.acct
+            &&& permit@.dest == upload@.dest
+            &&& permit@.item == upload@.item
+            &&& permit@.name == spec_outbound_name(
+                upload@.keep_name,
+                upload@.sniffed,
+                upload@.original,
+            )
+            &&& (permit@.body, permit@.filename) == spec_body_filename(
+                upload@.caption,
+                permit@.name,
+            )
+        },
+{
+    if !inventory.parse_ok {
+        return Err(NotClean::ParseFailed);
+    }
+    let count = inventory.findings.len();
+    if count > 0 {
+        match policy {
+            Unstrippable::Refuse => {
+                return Err(NotClean::Refused);
+            },
+            Unstrippable::Ask => {
+                let mut at: usize = 0;
+                while at < count
+                    invariant
+                        inventory.parse_ok,
+                        policy is Ask,
+                        count == inventory.findings@.len(),
+                        at <= count,
+                        forall|j: int|
+                            0 <= j < at ==> spec_confirmed(
+                                confirmed@,
+                                (#[trigger] inventory.findings@[j]).id,
+                            ),
+                    decreases count - at,
+                {
+                    let finding = inventory.findings.as_slice()[at].id;
+                    if !is_confirmed(confirmed, finding) {
+                        assert(inventory@.findings[at as int].id == finding);
+                        return Err(NotClean::Unconfirmed { finding });
+                    }
+                    at += 1;
+                }
+            },
+        }
+    }
+    let (body, filename) = body_and_filename(
+        upload.caption,
+        upload.keep_name,
+        upload.sniffed,
+        upload.original,
+    );
+    let name = outbound_name(upload.keep_name, upload.sniffed, upload.original);
+    let ghost issued = IssueFacts {
+        upload: upload@,
+        inventory: inventory@,
+        confirmed: confirmed@,
+        policy,
+    };
+    Ok(
+        AttachmentPermit {
+            acct: upload.acct,
+            dest: upload.dest,
+            item: upload.item,
+            name,
+            body,
+            filename,
+            _issued: Ghost(issued),
+        },
+    )
+}
+
+/// Appends a number in decimal.
+fn push_decimal(out: &mut String, n: usize)
+    ensures
+        final(out)@ == old(out)@ + spec_decimal(n as nat),
+    decreases n,
+{
+    if n >= 10 {
+        push_decimal(out, n / 10);
+    }
+    let digit = match n % 10 {
+        0 => '0',
+        1 => '1',
+        2 => '2',
+        3 => '3',
+        4 => '4',
+        5 => '5',
+        6 => '6',
+        7 => '7',
+        8 => '8',
+        _ => '9',
+    };
+    out.push(digit);
+}
+
+/// Writes a text that kyubi generates for other people to read.
+///
+/// - AT-5: the text is the kind's entry of the one table,
+///   `spec_generated`: a fixed English constant, or for a new poll the
+///   question, then for each answer a line break, its number from 1 in
+///   decimal digits, a full stop, a space and the answer. Nothing else is
+///   written, and the function has no locale to read.
+/// - AT-8: the function has no precondition, never panics and depends only
+///   on its argument.
+pub fn generated_text(kind: Generated<'_>) -> (text: String)
+    ensures
+        text@ == spec_generated(kind@),
+{
+    match kind {
+        Generated::VoiceMessage => "Voice message".to_owned(),
+        Generated::Location => "Location".to_owned(),
+        Generated::LocationAttachment => "location attachment".to_owned(),
+        Generated::PollEnd => "The poll has ended.".to_owned(),
+        Generated::PollFallback { question, answers } => {
+            let mut out = question.to_owned();
+            let count = answers.len();
+            let mut at: usize = 0;
+            while at < count
+                invariant
+                    count == answers@.len(),
+                    at <= count,
+                    out@ == question@ + spec_answer_lines(spec_texts(answers@), at as nat),
+                decreases count - at,
+            {
+                out.push('\n');
+                push_decimal(&mut out, at + 1);
+                out.push_str(". ");
+                out.push_str(answers[at].as_str());
+                at += 1;
+            }
+            out
+        },
+    }
+}
+
+/// AT-1, AT-3. Every neutral name is one of the finite set, is written in
+/// the alphabet `a` to `z`, `0` to `9`, `.` and `-`, has between 1 and 18
+/// characters, and is `file.bin` when the sniffed type has no entry on the
+/// allow-list.
+pub proof fn lemma_at1_names_are_few_and_plain(sniffed: Sniffed)
+    ensures
+        spec_name_language(spec_neutral(sniffed)),
+        forall|k: int|
+            0 <= k < spec_neutral(sniffed).len() ==> spec_name_char(
+                #[trigger] spec_neutral(sniffed)[k],
+            ),
+        1 <= spec_neutral(sniffed).len() <= 18,
+        sniffed.mime is None ==> spec_neutral(sniffed) == "file.bin"@,
+{
+    reveal_strlit("file.bin");
+    match sniffed.mime {
+        Some(mime) => {
+            lemma_stem_is_plain(sniffed.stem);
+            lemma_extension_is_plain(mime);
+        },
+        None => {},
+    }
+}
+
+/// Every stem is written in the names' alphabet and has 4 to 13
+/// characters.
+proof fn lemma_stem_is_plain(stem: Stem)
+    ensures
+        4 <= spec_stem(stem).len() <= 13,
+        forall|k: int|
+            0 <= k < spec_stem(stem).len() ==> spec_name_char(#[trigger] spec_stem(stem)[k]),
+{
+    reveal_strlit("image");
+    reveal_strlit("video");
+    reveal_strlit("audio");
+    reveal_strlit("voice-message");
+    reveal_strlit("file");
+}
+
+/// Every extension of the allow-list is written in the names' alphabet and
+/// has 3 or 4 characters.
+proof fn lemma_extension_is_plain(mime: MimeKey)
+    ensures
+        3 <= spec_extension(mime).len() <= 4,
+        forall|k: int|
+            0 <= k < spec_extension(mime).len() ==> spec_name_char(
+                #[trigger] spec_extension(mime)[k],
+            ),
+{
+    reveal_strlit("jpg");
+    reveal_strlit("png");
+    reveal_strlit("gif");
+    reveal_strlit("webp");
+    reveal_strlit("heic");
+    reveal_strlit("avif");
+    reveal_strlit("mp4");
+    reveal_strlit("webm");
+    reveal_strlit("mov");
+    reveal_strlit("ogg");
+    reveal_strlit("mp3");
+    reveal_strlit("m4a");
+    reveal_strlit("flac");
+    reveal_strlit("wav");
+    reveal_strlit("pdf");
+    reveal_strlit("zip");
+    reveal_strlit("txt");
+}
+
+/// AT-4. The name, `body` and `filename` of an upload.
+pub proof fn lemma_at4_body_and_filename(
+    caption: Option<Seq<char>>,
+    keep_name: bool,
+    sniffed: Sniffed,
+    original: Seq<char>,
+)
+    ensures
+        ({
+            let name = spec_outbound_name(keep_name, sniffed, original);
+            let (body, filename) = spec_body_filename(caption, name);
+            &&& name.len() > 0
+            &&& body.len() > 0
+            &&& (caption is Some && caption->Some_0.len() > 0) ==> body == caption->Some_0
+                && filename == Some(name)
+            &&& !(caption is Some && caption->Some_0.len() > 0) ==> body == name && filename is None
+            &&& filename matches Some(sent) ==> sent == name
+        }),
+{
+    lemma_at1_names_are_few_and_plain(sniffed);
+}
+
+/// AT-1. A neutral name's bytes are its characters: every byte of its
+/// UTF-8 text is in `a` to `z`, `0` to `9`, `.` or `-`, one byte a
+/// character.
+pub proof fn lemma_at1_bytes_are_the_characters(sniffed: Sniffed)
+    ensures
+        vstd::utf8::encode_utf8(spec_neutral(sniffed)).len() == spec_neutral(sniffed).len(),
+        forall|k: int|
+            0 <= k < spec_neutral(sniffed).len() ==> (#[trigger] vstd::utf8::encode_utf8(
+                spec_neutral(sniffed),
+            )[k]) == spec_neutral(sniffed)[k] as u8 && spec_name_char(spec_neutral(sniffed)[k]),
+{
+    lemma_at1_names_are_few_and_plain(sniffed);
+    let name = spec_neutral(sniffed);
+    assert(vstd::utf8::is_ascii_chars(name)) by {
+        assert forall|k: int| 0 <= k < name.len() implies '\0' <= #[trigger] name[k]
+            <= '\u{7f}' by {
+            assert(spec_name_char(name[k]));
+        }
+    }
+    vstd::utf8::is_ascii_chars_encode_utf8(name);
+}
+
+/// AT-2. The original name never leaks: unless the user chose to keep it,
+/// the name an item is sent under is its neutral name, so it and the
+/// `body` and `filename` made from it are the same for every original
+/// name.
+pub proof fn lemma_at2_original_name_never_leaks(
+    caption: Option<Seq<char>>,
+    sniffed: Sniffed,
+    original: Seq<char>,
+    other: Seq<char>,
+)
+    ensures
+        spec_outbound_name(false, sniffed, original) == spec_neutral(sniffed),
+        spec_outbound_name(false, sniffed, original) == spec_outbound_name(false, sniffed, other),
+        spec_body_filename(caption, spec_outbound_name(false, sniffed, original))
+            == spec_body_filename(caption, spec_outbound_name(false, sniffed, other)),
+{
+}
+
+/// AT-6. When an item may be uploaded. A failed re-parse never may. A
+/// clean inventory may under either policy. Under `Refuse` only a clean
+/// one may. An inventory with findings may only under `Ask`, and then only
+/// when every finding is confirmed: one unconfirmed finding, of any kind,
+/// `Unknown` included, is enough to refuse it.
+pub proof fn lemma_at6_clean_or_confirmed(
+    inventory: InventoryModel,
+    confirmed: Seq<u64>,
+    policy: Unstrippable,
+)
+    ensures
+        !inventory.parse_ok ==> !spec_clean_or_confirmed(inventory, confirmed, policy),
+        inventory.parse_ok && inventory.findings.len() == 0 ==> spec_clean_or_confirmed(
+            inventory,
+            confirmed,
+            policy,
+        ),
+        policy is Refuse ==> (spec_clean_or_confirmed(inventory, confirmed, policy)
+            <==> inventory.parse_ok && inventory.findings.len() == 0),
+        spec_clean_or_confirmed(inventory, confirmed, policy) && inventory.findings.len() > 0
+            ==> policy is Ask,
+        forall|i: int|
+            0 <= i < inventory.findings.len() && !spec_confirmed(
+                confirmed,
+                (#[trigger] inventory.findings[i]).id,
+            ) ==> !spec_clean_or_confirmed(inventory, confirmed, policy),
+        forall|id: u64|
+            spec_confirmed(confirmed, id) <==> exists|k: int|
+                0 <= k < confirmed.len() && #[trigger] confirmed[k] == id,
+{
+}
+
+/// AT-6. A refusal's reason is true of the item, and an item with a reason
+/// to refuse it may not be uploaded.
+pub proof fn lemma_at6_a_refused_item_is_not_clean(
+    inventory: InventoryModel,
+    confirmed: Seq<u64>,
+    policy: Unstrippable,
+    reason: NotClean,
+)
+    ensures
+        spec_refusal(inventory, confirmed, policy, reason) ==> !spec_clean_or_confirmed(
+            inventory,
+            confirmed,
+            policy,
+        ),
+        spec_refusal(inventory, confirmed, policy, NotClean::ParseFailed) <==> !inventory.parse_ok,
+        spec_refusal(inventory, confirmed, policy, NotClean::Refused) <==> inventory.parse_ok
+            && inventory.findings.len() > 0 && policy is Refuse,
+{
+}
+
+/// AT-5. The texts without a place for the user's own: each is its
+/// constant of the table, whatever else is true of the session.
+pub proof fn lemma_at5_fixed_texts()
+    ensures
+        spec_generated(GeneratedModel::VoiceMessage) == "Voice message"@,
+        spec_generated(GeneratedModel::Location) == "Location"@,
+        spec_generated(GeneratedModel::LocationAttachment) == "location attachment"@,
+        spec_generated(GeneratedModel::PollEnd) == "The poll has ended."@,
+{
+}
+
+/// The lines of the first answers do not depend on the answers after them.
+proof fn lemma_answer_lines_of_a_prefix(answers: Seq<Seq<char>>, answer: Seq<char>, count: nat)
+    requires
+        count <= answers.len(),
+    ensures
+        spec_answer_lines(answers.push(answer), count) == spec_answer_lines(answers, count),
+    decreases count,
+{
+    if count > 0 {
+        lemma_answer_lines_of_a_prefix(answers, answer, (count - 1) as nat);
+    }
+}
+
+/// AT-5. A poll's fallback is the question and nothing else when the poll
+/// has no answer, and each further answer adds exactly its line: a line
+/// break, its number in decimal, a full stop, a space and the answer. So
+/// the text holds the user's question and answers, the numbers and that
+/// punctuation, and nothing else.
+pub proof fn lemma_at5_poll_fallback_by_answer(
+    question: Seq<char>,
+    answers: Seq<Seq<char>>,
+    answer: Seq<char>,
+)
+    ensures
+        spec_generated(GeneratedModel::PollFallback { question, answers: Seq::empty() })
+            == question,
+        spec_generated(GeneratedModel::PollFallback { question, answers: answers.push(answer) })
+            == spec_generated(GeneratedModel::PollFallback { question, answers }) + seq!['\n']
+            + spec_decimal(answers.len() + 1) + ". "@ + answer,
+{
+    lemma_answer_lines_of_a_prefix(answers, answer, answers.len());
+}
+
+/// AT-5. A number in generated text is its decimal numeral: only the
+/// digits `0` to `9`, at least one, no leading zero, and it reads back as
+/// the number.
+pub proof fn lemma_at5_decimal_is_the_numeral(n: nat)
+    ensures
+        spec_decimal(n).len() >= 1,
+        forall|k: int|
+            0 <= k < spec_decimal(n).len() ==> '0' <= #[trigger] spec_decimal(n)[k] <= '9',
+        n > 0 ==> spec_decimal(n)[0] != '0',
+        spec_numeral_value(spec_decimal(n)) == n,
+    decreases n,
+{
+    if n < 10 {
+        assert(spec_decimal(n).drop_last() =~= Seq::<char>::empty());
+        assert(spec_numeral_value(spec_decimal(n).drop_last()) == 0);
+    } else {
+        lemma_at5_decimal_is_the_numeral(n / 10);
+        assert(spec_decimal(n).drop_last() =~= spec_decimal(n / 10));
+    }
+}
+
+} // verus!

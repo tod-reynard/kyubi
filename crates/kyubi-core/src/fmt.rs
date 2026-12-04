@@ -2129,6 +2129,166 @@ impl fmt::Debug for crate::poll::PollTally {
     }
 }
 
+// Attachment decisions (AT-1 to AT-8). A poll's question and answers, a
+// caption and an original file name are the user's: kinds are named and
+// lengths counted, no such text is written. A permit's name, `body` and
+// `filename` may be an original name or a caption, so it prints none of
+// them.
+impl fmt::Debug for crate::attachment::Generated<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::VoiceMessage => f.write_str("VoiceMessage"),
+            Self::Location => f.write_str("Location"),
+            Self::LocationAttachment => f.write_str("LocationAttachment"),
+            Self::PollFallback { answers, .. } => f
+                .debug_struct("PollFallback")
+                .field("answers", &answers.len())
+                .finish_non_exhaustive(),
+            Self::PollEnd => f.write_str("PollEnd"),
+        }
+    }
+}
+
+debug_variants!(crate::attachment::Stem {
+    Image,
+    Video,
+    Audio,
+    VoiceMessage,
+    File,
+});
+debug_variants!(crate::attachment::MimeKey {
+    Jpeg,
+    Png,
+    Gif,
+    Webp,
+    Heic,
+    Avif,
+    Mp4,
+    Webm,
+    QuickTime,
+    Ogg,
+    Mp3,
+    M4a,
+    Flac,
+    Wav,
+    Pdf,
+    Zip,
+    Text,
+});
+
+impl fmt::Debug for crate::attachment::Sniffed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Sniffed")
+            .field("stem", &self.stem)
+            .field("mime", &self.mime)
+            .finish()
+    }
+}
+
+debug_variants!(crate::attachment::FindingKind {
+    Location,
+    Device,
+    Person,
+    Time,
+    Software,
+    Thumbnail,
+    Embedded,
+    Unknown,
+});
+
+impl fmt::Debug for crate::attachment::Finding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Finding")
+            .field("id", &self.id)
+            .field("kind", &self.kind)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::attachment::Inventory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Inventory")
+            .field("findings", &self.findings)
+            .field("parse_ok", &self.parse_ok)
+            .finish()
+    }
+}
+
+debug_variants!(crate::attachment::Unstrippable { Ask, Refuse });
+
+impl fmt::Debug for crate::attachment::UploadDest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Room(room) => f.debug_tuple("Room").field(room).finish(),
+            Self::ProfileAvatar => f.write_str("ProfileAvatar"),
+            Self::RoomAvatar(room) => f.debug_tuple("RoomAvatar").field(room).finish(),
+            Self::UserImagePack => f.write_str("UserImagePack"),
+            Self::RoomImagePack(room) => f.debug_tuple("RoomImagePack").field(room).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::attachment::Upload<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Upload")
+            .field("acct", &self.acct)
+            .field("dest", &self.dest)
+            .field("item", &self.item)
+            .field("sniffed", &self.sniffed)
+            .field("caption_len", &self.caption.map(str::len))
+            .field("keep_name", &self.keep_name)
+            .field("original_len", &self.original.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::attachment::NotClean {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ParseFailed => f.write_str("ParseFailed"),
+            Self::Refused => f.write_str("Refused"),
+            Self::Unconfirmed { finding } => f
+                .debug_struct("Unconfirmed")
+                .field("finding", finding)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::attachment::AttachmentPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AttachmentPermit")
+            .field("acct", &self.acct())
+            .field("dest", &self.dest())
+            .field("item", &self.item())
+            .finish_non_exhaustive()
+    }
+}
+
+// Account state (AS-1 to AS-3): the names of the States diagram.
+debug_variants!(crate::account_state::AccountState {
+    Locked,
+    Starting,
+    WaitingForTor,
+    Syncing,
+    Offline,
+    Paused,
+    Unsupported,
+    SoftLoggedOut,
+    SignedOut,
+});
+
+// Device names (DN-1 to DN-8): a verdict names a position of the avoid
+// list, never a string of it.
+impl fmt::Debug for crate::device_name::Verdict {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Clear => f.write_str("Clear"),
+            Self::Flagged(position) => f.debug_tuple("Flagged").field(position).finish(),
+        }
+    }
+}
+
 // The thread rules (TH-1 to TH-12): counts, flags and names of states.
 impl fmt::Debug for crate::thread_rules::UnreadCounts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

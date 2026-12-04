@@ -28,8 +28,13 @@
 //! [privacy-and-security.md](../../docs/privacy-and-security.md#the-inventory);
 //! the module reaches no third party, so it needs no row and no third-party
 //! egress review (D16). What it sends is the user's question, answers and
-//! choices, plus random answer IDs and, on an end, the fixed English text
-//! `kyubi_matrix::account::polls::END_TEXT`.
+//! choices, plus random answer IDs and the two texts MSC3381 requires for
+//! clients that show no polls, both from `kyubi-core`'s one table of
+//! generated text (`kyubi_core::attachment::generated_text`, AT-5): on a
+//! start the question followed by a numbered line for each answer, as the
+//! clients on matrix-sdk's bindings send it (D23), and on an end a fixed
+//! English sentence. The account actor writes both where it builds the
+//! events.
 
 #![forbid(unsafe_code)]
 

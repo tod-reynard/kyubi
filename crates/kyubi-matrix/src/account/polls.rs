@@ -32,6 +32,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
+use kyubi_core::attachment::{Generated, generated_text};
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::room::{IncludeRelations, RelationsOptions};
 use matrix_sdk::ruma::api::Direction;
@@ -67,13 +68,6 @@ const STABLE_RESPONSE: &str = "m.poll.response";
 const UNSTABLE_RESPONSE: &str = "org.matrix.msc3381.poll.response";
 const STABLE_END: &str = "m.poll.end";
 const UNSTABLE_END: &str = "org.matrix.msc3381.poll.end";
-
-/// The fallback text of an end event, which MSC3381 requires and every
-/// member of the room reads: a fixed English constant with no user field
-/// (privacy-and-security.md, File names, bodies and generated text).
-/// TODO(TODO.md, the generated-text table): it belongs in the core's one
-/// table of generated text, which does not exist yet.
-pub const END_TEXT: &str = "The poll has ended.";
 
 /// Which identifier set a poll send uses: the core's `identifier_use`
 /// answer (`NameSet`) for the module's resolution, converted.
@@ -658,6 +652,13 @@ async fn create(
         NewPollKind::Undisclosed => PollKind::Undisclosed,
     };
     let max = UInt::try_from(max_selections).unwrap_or(UInt::MAX);
+    // The text for clients that do not show polls, which MSC3381 requires
+    // in both shapes and every member of the room reads: the core's
+    // generated text (AT-5), the question and a numbered line an answer.
+    let fallback = generated_text(Generated::PollFallback {
+        question: &question,
+        answers: &answers,
+    });
     let content = match names {
         PollNames::Unstable => {
             let answers: Vec<UnstablePollAnswer> = answers
@@ -669,10 +670,8 @@ async fn create(
             let mut block = UnstablePollStartContentBlock::new(question, answers);
             block.kind = kind;
             block.max_selections = max;
-            // No text fallback: it is optional in the unstable shape, and
-            // kyubi generates no text it need not (privacy-and-security.md).
             AnyMessageLikeEventContent::UnstablePollStart(UnstablePollStartEventContent::New(
-                NewUnstablePollStartEventContent::new(block),
+                NewUnstablePollStartEventContent::plain_text(fallback, block),
             ))
         }
         PollNames::Stable => {
@@ -686,14 +685,11 @@ async fn create(
                 })
                 .collect();
             let answers = PollAnswers::try_from(answers).map_err(|_refused| PollError::Answers)?;
-            let mut block =
-                PollContentBlock::new(TextContentBlock::plain(question.clone()), answers);
+            let mut block = PollContentBlock::new(TextContentBlock::plain(question), answers);
             block.kind = kind;
             block.max_selections = max;
-            // The stable shape requires a text fallback: the question, a
-            // user field, and no generated text.
             AnyMessageLikeEventContent::PollStart(PollStartEventContent::with_plain_text(
-                question, block,
+                fallback, block,
             ))
         }
     };
@@ -728,13 +724,16 @@ async fn respond(
 
 /// Queues an end event through the room's send queue.
 async fn end(room: &Room, names: PollNames, poll: OwnedEventId) -> Result<(), PollError> {
+    // The fallback text of an end event, which MSC3381 requires and every
+    // member of the room reads: the core's fixed constant (AT-5).
+    let text = generated_text(Generated::PollEnd);
     let content = match names {
         PollNames::Unstable => AnyMessageLikeEventContent::UnstablePollEnd(
-            UnstablePollEndEventContent::new(END_TEXT, poll),
+            UnstablePollEndEventContent::new(text, poll),
         ),
-        PollNames::Stable => AnyMessageLikeEventContent::PollEnd(
-            PollEndEventContent::with_plain_text(END_TEXT, poll),
-        ),
+        PollNames::Stable => {
+            AnyMessageLikeEventContent::PollEnd(PollEndEventContent::with_plain_text(text, poll))
+        }
     };
     room.send_queue()
         .send(content)

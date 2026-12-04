@@ -2446,16 +2446,70 @@ file came from.
   `audio.ogg`, `voice-message.ogg`, or `file.<ext>`, with the extension
   from a fixed allow-list keyed by the sniffed MIME type and `file.bin`
   as the fallback. "Keep original name" is a per-send toggle plus
-  `privacy.attachments.keep_filenames`.
+  `privacy.attachments.keep_filenames`. The stem says what the item is
+  sent as: `image`, `video`, `audio`, `voice-message` or `file`. The
+  allow-list (`kyubi_core::attachment::MimeKey`, AT-1 of
+  [verification.md](verification.md#17-attachment-decisions); written
+  with the code on 2026-12-04 and waiting for the owner's review):
+
+  | Sniffed type | Extension |
+  |---|---|
+  | `image/jpeg` | `jpg` |
+  | `image/png` | `png` |
+  | `image/gif` | `gif` |
+  | `image/webp` | `webp` |
+  | `image/heic` | `heic` |
+  | `image/avif` | `avif` |
+  | `video/mp4` | `mp4` |
+  | `video/webm` | `webm` |
+  | `video/quicktime` | `mov` |
+  | `audio/ogg` | `ogg` |
+  | `audio/mpeg` | `mp3` |
+  | `audio/mp4` | `m4a` |
+  | `audio/flac` | `flac` |
+  | `audio/wav` | `wav` |
+  | `application/pdf` | `pdf` |
+  | `application/zip` | `zip` |
+  | `text/plain` | `txt` |
+
+  Every other type has no entry and is sent as `file.bin`. A kept name
+  that is empty counts as not kept.
+
 - **`body` and `filename`.** The spec requires `body` in media events,
   so an empty body is not an option. With a caption, `body` is the
   caption and `filename` the neutral name. Without one, `body` is the
   neutral name.
+
 - **Generated text in a fixed language.** Every string kyubi generates
   for others to read (voice-message and location fallbacks, poll
   fallbacks, `location attachment`) is a fixed English constant from one
   table in `kyubi-core`, whatever the UI language. Element Web's voice
-  messages and matrix-js-sdk's location fallback do the same.
+  messages and matrix-js-sdk's location fallback do the same. The table
+  (`kyubi_core::attachment::generated_text`, AT-5 of
+  [verification.md](verification.md#17-attachment-decisions); since
+  2026-12-04):
+
+  | Kind | Text |
+  |---|---|
+  | `VoiceMessage` | `Voice message` |
+  | `Location` | `Location` |
+  | `LocationAttachment` | `location attachment` |
+  | `PollFallback { question, answers }` | the question, then for each answer a line break, its number from 1, `.`, a space and the answer: `Tea?`, `1. Yes`, `2. No` on three lines |
+  | `PollEnd` | `The poll has ended.` |
+
+  The poll fallback is what matrix-sdk-ffi's `PollData::fallback_text`
+  builds and what the clients on those bindings send as
+  `org.matrix.msc1767.text`
+  ([`bindings/matrix-sdk-ffi/src/timeline/mod.rs`](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/bindings/matrix-sdk-ffi/src/timeline/mod.rs)
+  at the tag `matrix-sdk-0.20.0`, read 2026-12-04), and the shape of
+  MSC3381's own examples for both the stable and the unstable start
+  ([proposals/3381-polls.md](https://github.com/matrix-org/matrix-spec-proposals/blob/main/proposals/3381-polls.md),
+  read 2026-12-04). Kyubi sends it in both shapes, so its polls read
+  like theirs ([D23](architecture.md#decision-records)). The bindings
+  take a poll end's text from the application, so the SDK's source does
+  not show what those clients send there; `The poll has ended.` is
+  kyubi's own constant. `Location` and `location attachment` have no
+  caller yet.
 
 ### Timezone in content
 

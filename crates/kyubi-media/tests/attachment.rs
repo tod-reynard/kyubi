@@ -1,0 +1,261 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Tests of `kyubi_core::attachment` (component 17 of verification.md, AT-1
+//! to AT-8), kept here because the verified core holds no tests
+//! ([verification.md, Property tests in the shell](../../../docs/verification.md#property-tests-in-the-shell)).
+//! They check that the specification says what was meant: every sniffed
+//! type gives a name of the reviewed set, an original name seeded with a
+//! date, a language and a counter reaches `body` and `filename` only when
+//! kept, and no permit is issued for an item that is not clean without the
+//! user's confirmation. The corpus of real files that section asks for
+//! waits on the parsers, which this crate does not hold yet.
+
+use kyubi_core::attachment::{
+    Finding, FindingKind, Inventory, MimeKey, NotClean, Sniffed, Stem, Unstrippable, Upload,
+    UploadDest, attachment_permit, body_and_filename, neutral_name, outbound_name,
+};
+use kyubi_core::key_pool::AcctId;
+
+/// The stems, as privacy-and-security.md lists them.
+const STEMS: [(Stem, &str); 5] = [
+    (Stem::Image, "image"),
+    (Stem::Video, "video"),
+    (Stem::Audio, "audio"),
+    (Stem::VoiceMessage, "voice-message"),
+    (Stem::File, "file"),
+];
+
+/// The allow-list of sniffed types and their extensions, as
+/// privacy-and-security.md lists them.
+const EXTENSIONS: [(MimeKey, &str); 17] = [
+    (MimeKey::Jpeg, "jpg"),
+    (MimeKey::Png, "png"),
+    (MimeKey::Gif, "gif"),
+    (MimeKey::Webp, "webp"),
+    (MimeKey::Heic, "heic"),
+    (MimeKey::Avif, "avif"),
+    (MimeKey::Mp4, "mp4"),
+    (MimeKey::Webm, "webm"),
+    (MimeKey::QuickTime, "mov"),
+    (MimeKey::Ogg, "ogg"),
+    (MimeKey::Mp3, "mp3"),
+    (MimeKey::M4a, "m4a"),
+    (MimeKey::Flac, "flac"),
+    (MimeKey::Wav, "wav"),
+    (MimeKey::Pdf, "pdf"),
+    (MimeKey::Zip, "zip"),
+    (MimeKey::Text, "txt"),
+];
+
+/// Original names of the kinds privacy-and-security.md warns about: a local
+/// time, the UI's language, a counter, the application a file came from.
+const ORIGINALS: [&str; 5] = [
+    "IMG_20261128_143012.jpg",
+    "Bildschirmfoto 2026-11-28 um 14.30.12.png",
+    "DSC_0412.JPG",
+    "WhatsApp Image 2026-11-28 at 14.30.12.jpeg",
+    "",
+];
+
+fn finding(id: u64, kind: FindingKind) -> Finding {
+    Finding { id, kind }
+}
+
+fn upload<'a>(caption: Option<&'a str>, keep_name: bool, original: &'a str) -> Upload<'a> {
+    Upload {
+        acct: AcctId::new(7),
+        dest: UploadDest::Room(3),
+        item: 11,
+        sniffed: Sniffed {
+            stem: Stem::Image,
+            mime: Some(MimeKey::Jpeg),
+        },
+        caption,
+        keep_name,
+        original,
+    }
+}
+
+/// AT-1, AT-3: every sniffed type gives its stem, a full stop and its
+/// extension, in `a` to `z`, `0` to `9`, `.` and `-`; a type that is not on
+/// the allow-list gives `file.bin` whatever its stem.
+#[test]
+fn every_sniffed_type_gives_a_name_of_the_set() {
+    for (stem, stem_text) in STEMS {
+        for (mime, extension) in EXTENSIONS {
+            let name = neutral_name(Sniffed {
+                stem,
+                mime: Some(mime),
+            });
+            assert_eq!(name, format!("{stem_text}.{extension}"));
+            assert!(
+                name.bytes().all(|b| b.is_ascii_lowercase()
+                    || b.is_ascii_digit()
+                    || b == b'.'
+                    || b == b'-')
+            );
+        }
+        assert_eq!(neutral_name(Sniffed { stem, mime: None }), "file.bin");
+    }
+    // The names the design gives as examples.
+    for (stem, mime, name) in [
+        (Stem::Image, MimeKey::Jpeg, "image.jpg"),
+        (Stem::Image, MimeKey::Png, "image.png"),
+        (Stem::Video, MimeKey::Mp4, "video.mp4"),
+        (Stem::Audio, MimeKey::Ogg, "audio.ogg"),
+        (Stem::VoiceMessage, MimeKey::Ogg, "voice-message.ogg"),
+        (Stem::File, MimeKey::Pdf, "file.pdf"),
+    ] {
+        assert_eq!(
+            neutral_name(Sniffed {
+                stem,
+                mime: Some(mime)
+            }),
+            name
+        );
+    }
+}
+
+/// AT-2: unless the name is kept, no original name changes the outbound
+/// name, `body` or `filename`, with or without a caption.
+#[test]
+fn an_original_name_never_leaks_unless_kept() {
+    let sniffed = Sniffed {
+        stem: Stem::Image,
+        mime: Some(MimeKey::Jpeg),
+    };
+    for original in ORIGINALS {
+        assert_eq!(outbound_name(false, sniffed, original), "image.jpg");
+        assert_eq!(
+            body_and_filename(None, false, sniffed, original),
+            ("image.jpg".to_owned(), None)
+        );
+        assert_eq!(
+            body_and_filename(Some("Look"), false, sniffed, original),
+            ("Look".to_owned(), Some("image.jpg".to_owned()))
+        );
+    }
+}
+
+/// AT-4: with a caption `body` is the caption and `filename` the name;
+/// without one, or with an empty one, `body` is the name and `filename` is
+/// absent. A kept name is the original, unless that is empty.
+#[test]
+fn body_and_filename_follow_the_caption_and_the_kept_name() {
+    let sniffed = Sniffed {
+        stem: Stem::File,
+        mime: Some(MimeKey::Pdf),
+    };
+    assert_eq!(
+        body_and_filename(Some("The minutes"), true, sniffed, "minutes.pdf"),
+        ("The minutes".to_owned(), Some("minutes.pdf".to_owned()))
+    );
+    assert_eq!(
+        body_and_filename(None, true, sniffed, "minutes.pdf"),
+        ("minutes.pdf".to_owned(), None)
+    );
+    assert_eq!(
+        body_and_filename(Some(""), true, sniffed, "minutes.pdf"),
+        ("minutes.pdf".to_owned(), None)
+    );
+    assert_eq!(
+        body_and_filename(Some(""), false, sniffed, "minutes.pdf"),
+        ("file.pdf".to_owned(), None)
+    );
+    // An empty name cannot be kept: `body` is never empty.
+    assert_eq!(
+        body_and_filename(None, true, sniffed, ""),
+        ("file.pdf".to_owned(), None)
+    );
+}
+
+/// AT-6: a clean inventory gets a permit under either policy, and a failed
+/// re-parse gets none, even with every finding confirmed.
+#[test]
+fn clean_items_pass_and_unparsed_ones_never_do() {
+    let clean = Inventory {
+        findings: Vec::new(),
+        parse_ok: true,
+    };
+    let unparsed = Inventory {
+        findings: Vec::new(),
+        parse_ok: false,
+    };
+    let unparsed_with_findings = Inventory {
+        findings: vec![finding(1, FindingKind::Location)],
+        parse_ok: false,
+    };
+    let request = upload(None, false, "IMG_20261128_143012.jpg");
+    for policy in [Unstrippable::Ask, Unstrippable::Refuse] {
+        let permit = attachment_permit(&request, &clean, &[], policy)
+            .expect("a clean item is permitted under either policy");
+        assert_eq!(permit.item(), 11);
+        assert_eq!(
+            attachment_permit(&request, &unparsed, &[], policy).err(),
+            Some(NotClean::ParseFailed)
+        );
+        assert_eq!(
+            attachment_permit(&request, &unparsed_with_findings, &[1], policy).err(),
+            Some(NotClean::ParseFailed)
+        );
+    }
+}
+
+/// AT-6: an inventory with findings gets a permit only under `Ask`, and
+/// only when every finding is confirmed; an `Unknown` finding counts like
+/// any other, and the refusal names the first finding not confirmed.
+#[test]
+fn findings_need_every_confirmation() {
+    let found = Inventory {
+        findings: vec![
+            finding(4, FindingKind::Location),
+            finding(9, FindingKind::Unknown),
+            finding(2, FindingKind::Device),
+        ],
+        parse_ok: true,
+    };
+    let request = upload(None, false, "DSC_0412.JPG");
+    for confirmed in [&[][..], &[4], &[4, 9], &[4, 9, 2], &[2, 9, 4, 7]] {
+        assert_eq!(
+            attachment_permit(&request, &found, confirmed, Unstrippable::Refuse).err(),
+            Some(NotClean::Refused)
+        );
+    }
+    let ask = |confirmed: &[u64]| {
+        attachment_permit(&request, &found, confirmed, Unstrippable::Ask).map(|_permit| ())
+    };
+    assert_eq!(ask(&[]), Err(NotClean::Unconfirmed { finding: 4 }));
+    assert_eq!(ask(&[4]), Err(NotClean::Unconfirmed { finding: 9 }));
+    assert_eq!(ask(&[4, 2]), Err(NotClean::Unconfirmed { finding: 9 }));
+    assert_eq!(ask(&[9, 2]), Err(NotClean::Unconfirmed { finding: 4 }));
+    assert_eq!(ask(&[4, 9]), Err(NotClean::Unconfirmed { finding: 2 }));
+    assert_eq!(ask(&[4, 9, 2]), Ok(()));
+    assert_eq!(ask(&[2, 9, 4, 7]), Ok(()));
+}
+
+/// AT-7: a permit names the account, the destination and the item it was
+/// asked for, and the name, `body` and `filename` the rules give.
+#[test]
+fn a_permit_names_what_the_rules_gave() {
+    let clean = Inventory {
+        findings: Vec::new(),
+        parse_ok: true,
+    };
+    let request = upload(Some("At the lake"), false, "IMG_20261128_143012.jpg");
+    let permit = attachment_permit(&request, &clean, &[], Unstrippable::Refuse)
+        .expect("a clean item is permitted");
+    assert_eq!(permit.acct(), AcctId::new(7));
+    assert_eq!(permit.dest(), UploadDest::Room(3));
+    assert_eq!(permit.item(), 11);
+    assert_eq!(permit.name(), "image.jpg");
+    assert_eq!(permit.body(), "At the lake");
+    assert_eq!(permit.filename(), Some("image.jpg"));
+
+    let kept = upload(None, true, "lake.jpg");
+    let permit = attachment_permit(&kept, &clean, &[], Unstrippable::Ask)
+        .expect("a clean item is permitted");
+    assert_eq!(permit.name(), "lake.jpg");
+    assert_eq!(permit.body(), "lake.jpg");
+    assert_eq!(permit.filename(), None);
+}

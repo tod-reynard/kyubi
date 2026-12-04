@@ -19,6 +19,26 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       queue). Done when each has a recorded answer and the documents
       that link to it are updated.
 
+- [ ] Review what the M6 F4c run wrote where the design was silent
+      (2026-12-04). Each is in the code and proposed in its document:
+  - the device-name word lists, 512 words the agent wrote; section 5 of
+    verification.md requires a review by hand that they are inoffensive
+    and non-identifying. The copy to read is
+    `crates/kyubi-matrix/tests/golden/device-name-words.txt`;
+  - the allow-list of sniffed types and their extensions, 17 entries
+    ([privacy-and-security.md](docs/privacy-and-security.md#file-names-bodies-and-generated-text));
+  - two readings of
+    [verification.md §17](docs/verification.md#17-attachment-decisions):
+    a kept original name that is empty counts as not kept (AT-4), and a
+    finding of kind `Unknown` counts like any other (AT-6);
+  - the two questions the run left in
+    [open-questions.md](docs/open-questions.md#for-the-user): Q140
+    (whether a poll end's text should be what Element X sends) and Q141
+    (whether a failed re-parse may be confirmed).
+
+  Done when each is confirmed or changed, with the change recorded in
+  its document.
+
 ## Workspace
 
 - [ ] Continuous integration with the jobs and operating systems in
@@ -246,7 +266,6 @@ What M6 built is under Done. What is left of the rules in
   - the timing schedule (component 11): TM-2, TM-3, TM-6, TM-7 and TM-4
     for schedules (TM-8 was withdrawn by D46) (TM-1, TM-4 for one delay,
     TM-5, TM-9 and TM-10 were verified on 2026-12-02);
-  - device names;
   - the smaller decisions.
 
   Verified so far, each with its ledger entry: the log redactor (LR-1 to
@@ -290,6 +309,31 @@ What M6 built is under Done. What is left of the rules in
   account, a room not joined, or a relation to another context sends
   nothing, that `always` and `first-in-session` ask as SA-6 says, and
   that no send reaches the SDK without a permit.
+
+- [ ] Callers for the components verified without one (M6 F4c, 2026-12-04).
+  Each is verified in `kyubi-core` and tested against tables, and no
+  shell code calls it:
+  - device names
+    ([verification.md §5](docs/verification.md#5-device-name-generator)):
+    the rename view that offers a name from
+    `kyubi_core::device_name::generate`, with two indices drawn from the
+    operating system's random number generator, and runs a typed name
+    through `check_typed` with the avoid list collected locally (the
+    MXID's localpart, the server name, the host name, the OS user name),
+    both after the spec's warning that device names are public. Done
+    when the view exists with its actions (D25) and a test shows that a
+    flagged name is not sent without the user's say;
+  - attachment names and the permit
+    ([verification.md §17](docs/verification.md#17-attachment-decisions)):
+    `kyubi-media` is empty. The upload path in `kyubi-matrix` has to
+    take an `AttachmentPermit` by value and send the name, `body` and
+    `filename` it carries, and the review panel has to show the values
+    of `outbound_name` and `body_and_filename`. Done when no upload path
+    lacks the permit, which a shell test checks, and the corpus test of
+    section 17 runs through the real parsers;
+  - the voice-message and location texts of
+    `kyubi_core::attachment::generated_text` (`VoiceMessage`,
+    `Location`, `LocationAttachment`) wait for their features.
 
 - [ ] Network decisions not yet made
   ([verification.md](docs/verification.md#account-policy-and-accepted-urls);
@@ -919,18 +963,6 @@ What is left:
       result is the old ballot with the answer added or removed, no
       longer than `max_selections`, with no answer the poll lacks). Done
       when the core has it and the renderer offers toggles.
-- [ ] Poll text that leaves the machine. The end event's required
-      fallback is the English constant
-      `kyubi_matrix::account::polls::END_TEXT`, which belongs in the
-      core's one table of generated text
-      ([privacy-and-security.md](docs/privacy-and-security.md#file-names-bodies-and-generated-text);
-      `Generated::PollFallback` in verification.md §17), which does not
-      exist yet. A new unstable poll is sent with no
-      `org.matrix.msc1767.text`, which ruma writes as `null`. If other
-      matrix-rust-sdk clients send a fallback made of the question and
-      the answers (recalled of Element X, not checked), the null may
-      single kyubi out among them (D23). Needs the owner's choice
-      between the two, then the core table.
 - [ ] A poll row's accessible label. `kyubi-ui` labels a renderer's row
       "sender, event type"; the polls module has a better one
       (`PollView::label`: the question, open or closed, how many voted,
@@ -965,10 +997,21 @@ What is left:
 
 - [ ] The account actor's next steps. Each needs a `kyubi-core` decision
   written and proved first (D15); M2's report gives their specs:
-  - the account state after `SessionChange::UnknownToken`
-    (`after_unknown_token`); the actor reports `TokenRejected` with the
-    server's `soft_logout` unread, and tells the key pool, which ends
-    the account's candidacy (KS-36);
+  - the account state after `SessionChange::UnknownToken`: the core's
+    `after_unknown_token` is written and verified (2026-12-04,
+    [verification.md §18](docs/verification.md#18-account-state)), and
+    the actor does not call it yet. It still reports `TokenRejected`
+    with the server's `soft_logout` unread, and tells the key pool,
+    which ends the account's candidacy (KS-36). Left, for a shell task:
+    the actor's `AccountState` (`Starting`, `Syncing`, `Offline`,
+    `Error`, `TokenRejected`, `Stopped`) is not the States diagram's
+    enum, so its states have to be mapped onto the diagram's first,
+    which is a choice for the core or the diagram and not for the
+    session task; the session task has to learn the actor's current
+    state; and the name `token_rejected`, which the automation protocol
+    documents, becomes `soft_logged_out` or `signed_out`. Done when the
+    actor publishes the core's answer for every `UnknownToken` and an
+    actor test shows it, soft and hard, from every state it can be in;
   - the send-as check and its `SendPermit`, which the composer's send
     must take (SA-4 to SA-7);
   - the timeline's `VectorDiff`-to-`ListState` mapping, selection and
@@ -1853,3 +1896,52 @@ What is left:
       answered and Q88 partly (Invoke reaching `on_click` is open) in
       [open-questions.md](docs/open-questions.md); the open items are
       under Accessibility.
+- [x] Poll text that leaves the machine. The end event's required
+      fallback is the English constant
+      `kyubi_matrix::account::polls::END_TEXT`, which belongs in the
+      core's one table of generated text
+      ([privacy-and-security.md](docs/privacy-and-security.md#file-names-bodies-and-generated-text);
+      `Generated::PollFallback` in verification.md §17), which does not
+      exist yet. A new unstable poll is sent with no
+      `org.matrix.msc1767.text`, which ruma writes as `null`. If other
+      matrix-rust-sdk clients send a fallback made of the question and
+      the answers (recalled of Element X, not checked), the null may
+      single kyubi out among them (D23). Needs the owner's choice
+      between the two, then the core table. Done 2026-12-04 (M6 F4c).
+      The item waited on the owner's choice; the F4c task's brief made
+      it (send the fallback), which overrides that wait. Checked first:
+      matrix-sdk-ffi's `PollData::fallback_text` at the tag
+      `matrix-sdk-0.20.0` builds the question and a line `N. answer` an
+      answer, and MSC3381's own examples have that shape.
+      `kyubi_core::attachment::generated_text` is the table (AT-5,
+      verified; ledger entry "Attachment decisions"), and the actor's
+      `create` and `end` call it for both identifier sets; `END_TEXT` is
+      gone. Evidence: `polls::` in `crates/kyubi-matrix/tests/polls.rs`
+      (the wire text of a stable and an unstable start and of an end,
+      and the table against the bindings' fold written out again). Left
+      for the owner: whether the end's text should match what Element X
+      sends, which the SDK's source does not show (the bindings take it
+      from the application).
+- [x] Attachment decisions (component 17, M6 F4c, 2026-12-04): the
+      neutral outbound name, `body` and `filename`, the table of
+      generated text and the attachment permit, in
+      `kyubi-core::attachment`. AT-1 to AT-8 verified under
+      `just verify`. Evidence: the ledger entry "Attachment decisions"
+      in [verification-ledger.md](docs/verification-ledger.md), and the
+      tests `attachment::` in `kyubi-media` and `polls::` in
+      `kyubi-matrix`. The callers that do not exist yet are an open item
+      under Verified core.
+- [x] The account state after a rejected token, in the core (component
+      18, M6 F4c, 2026-12-04): `kyubi_core::account_state` with
+      `after_unknown_token`. AS-1 to AS-3 verified under `just verify`.
+      Evidence: the ledger entry "Account state" and the test
+      `account_state::` in `kyubi-matrix`. The actor's call is left, in
+      the item "The account actor's next steps".
+- [x] Device names (component 5, M6 F4c, 2026-12-04): the generator over
+      two word lists and the typed-name checker, in
+      `kyubi-core::device_name`. DN-1 to DN-8 verified under
+      `just verify`. Evidence: the ledger entry "Device-name generator"
+      and the tests `device_name::` in `kyubi-matrix`, which hold all
+      65,536 names to the word lists under review. The rename view is an
+      open item under Verified core, and the owner's review of the lists
+      is under Decisions waiting on the user.
