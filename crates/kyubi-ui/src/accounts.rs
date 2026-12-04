@@ -241,6 +241,7 @@ impl AccountModel {
             // yet.
             | AccountEvent::ServerFacts(_)
             | AccountEvent::RoomFacts { .. }
+            | AccountEvent::RoomSettings { .. }
             // The workspace hands a space browser's hierarchy to the browser
             // before the model sees the event.
             | AccountEvent::Hierarchy { .. }

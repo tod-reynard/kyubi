@@ -147,6 +147,11 @@ pub(crate) struct Kyubi {
     pub(crate) threads: Vec<kyubi_matrix::account::threads::ThreadEvent>,
     /// The pinned-events lists the actor sent, in order.
     pub(crate) pins: Vec<kyubi_matrix::account::pins::PinEvent>,
+    /// Each room-scope settings answer, in order (D54).
+    pub(crate) room_settings: Vec<(
+        RoomKey,
+        kyubi_matrix::account::room_settings::RoomSettingValues,
+    )>,
 }
 
 /// A temporary data root, removed on drop.
@@ -179,6 +184,18 @@ impl Kyubi {
         role: &str,
         name: &str,
         threading: kyubi_matrix::account::Threading,
+    ) -> Self {
+        Self::login_full(fixture, role, name, threading, None).await
+    }
+
+    /// Logs the fixture's user `role` in, as [`Self::login_with`] does, with
+    /// the actor's room-scope settings lookups sent to `room_settings`.
+    pub(crate) async fn login_full(
+        fixture: &Fixture,
+        role: &str,
+        name: &str,
+        threading: kyubi_matrix::account::Threading,
+        room_settings: Option<kyubi_matrix::account::room_settings::RoomSettingsLookups>,
     ) -> Self {
         let user = fixture
             .user(role)
@@ -228,7 +245,11 @@ impl Kyubi {
             acct,
             key,
         };
-        let (handle, events) = actor::start(acct, client, writer)
+        let options = actor::Options {
+            room_settings,
+            ..actor::Options::default()
+        };
+        let (handle, events) = actor::start_with(acct, client, writer, options)
             .await
             .expect("the actor starts");
         Self {
@@ -240,6 +261,7 @@ impl Kyubi {
             hierarchy: Vec::new(),
             threads: Vec::new(),
             pins: Vec::new(),
+            room_settings: Vec::new(),
         }
     }
 
@@ -277,6 +299,9 @@ impl Kyubi {
                 | AccountEvent::ServerFacts(_)
                 | AccountEvent::RoomFacts { .. }
                 | AccountEvent::ServiceStatus { .. } => {}
+                AccountEvent::RoomSettings { room, values } => {
+                    self.room_settings.push((room, values));
+                }
                 AccountEvent::Hierarchy { browser, update } => {
                     self.hierarchy.push((browser, update));
                 }

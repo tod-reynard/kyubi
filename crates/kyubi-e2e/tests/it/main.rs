@@ -29,6 +29,8 @@ mod polls;
 mod real;
 #[path = "../reporting.rs"]
 mod reporting;
+#[path = "../room_settings.rs"]
+mod room_settings;
 #[path = "../spaces.rs"]
 mod spaces;
 #[path = "../supervisor.rs"]

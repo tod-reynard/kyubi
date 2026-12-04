@@ -23,6 +23,7 @@ pub mod manager;
 pub mod pins;
 pub mod polls;
 pub mod reporting;
+pub mod room_settings;
 pub mod rows;
 pub mod services;
 pub mod spaces;

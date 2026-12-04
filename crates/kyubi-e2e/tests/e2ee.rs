@@ -194,6 +194,7 @@ impl Account {
         let options = actor::Options {
             pool,
             receive_from: how.receive_from,
+            room_settings: None,
         };
         let (handle, events) = actor::start_with(acct, client, writer, options)
             .await
@@ -234,6 +235,7 @@ impl Account {
             | AccountEvent::Backup(_)
             | AccountEvent::ServerFacts(_)
             | AccountEvent::RoomFacts { .. }
+            | AccountEvent::RoomSettings { .. }
             | AccountEvent::Hierarchy { .. }
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)

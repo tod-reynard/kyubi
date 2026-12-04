@@ -659,3 +659,30 @@ fn a_space_opened_as_a_room_takes_its_rooms_pin() {
         json!(true)
     );
 }
+
+/// `room_values` answers a room lookup as the account actor asks it (D54):
+/// the room's own table decides for that room only, keys come back in the
+/// order asked, and an unknown key or account resolves to nothing.
+#[test]
+fn room_values_take_the_rooms_own_table() {
+    let dir = config("room-values");
+    write(
+        &dir,
+        "accounts/acct-a/settings.yaml",
+        &format!("rooms:\n  \"{Y}\":\n    privacy.receipts.public: true\n"),
+    );
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
+    let g = graph();
+    let keys = [
+        "privacy.receipts.public".to_owned(),
+        "no.such.key".to_owned(),
+    ];
+    let at = |room| settings.room_values("acct-a", room, facts(false, JoinRule::Invite), &g, &keys);
+    assert_eq!(at(Y), [Some(json!(true)), None]);
+    assert_eq!(at(X), [Some(json!(false)), None]);
+    assert_eq!(
+        settings.room_values("acct-z", Y, facts(false, JoinRule::Invite), &g, &keys),
+        [None, None]
+    );
+}

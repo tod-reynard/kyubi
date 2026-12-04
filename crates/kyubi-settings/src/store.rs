@@ -1284,6 +1284,41 @@ pub struct ContextStack<'s> {
     built: Vec<Built>,
 }
 
+impl Settings {
+    /// The effective values of `keys` for one room of `account`, in `keys`
+    /// order: the lookup the account actor asks for a room it holds
+    /// (D54). `None` for a key that does not resolve: an unknown account
+    /// or key, or a value that does not convert. The caller decides what an
+    /// unresolved value means; a module flag counts as off.
+    #[must_use]
+    pub fn room_values(
+        &self,
+        account: &str,
+        room: &str,
+        facts: core::Facts,
+        graph: &core::SpaceGraph,
+        keys: &[String],
+    ) -> Vec<Option<Value>> {
+        let stack = self.stack(&Context::Account {
+            account,
+            place: Place::Room {
+                id: room,
+                facts,
+                graph,
+            },
+        });
+        keys.iter()
+            .map(|key| {
+                stack
+                    .as_ref()
+                    .ok()
+                    .and_then(|s| s.get(key).ok())
+                    .map(|r| r.value)
+            })
+            .collect()
+    }
+}
+
 impl ContextStack<'_> {
     /// The effective value of a setting in this context (SR-1 to SR-22).
     ///

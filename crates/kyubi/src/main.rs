@@ -23,6 +23,7 @@
 mod config;
 mod features;
 mod logs;
+mod room_settings;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -597,11 +598,17 @@ fn main() -> ExitCode {
         Err(reason) => return refuse(&reason),
     };
     let threading = resolved_threading(&settings);
+    // Room-scope settings lookups: the actors send them, the window
+    // answers them against its settings store (D54).
+    let (lookups, lookups_rx) =
+        kyubi_matrix::account::room_settings::RoomSettingsLookups::channel();
+    let mut lookups_rx = Some(lookups_rx);
     let manager = Arc::new(
         account_manager(accounts, &dirs, handle.clone(), &redactor)
             .with_ipv4_only(ipv4_only)
             .with_backup_download(backup_download)
             .with_threading(threading)
+            .with_room_settings(lookups)
             // The window tells the pool `key_pool.enabled` for each profile
             // (kyubi-ui, when an account starts and after a settings write).
             .with_key_pool(kyubi_matrix::key_pool::KeyPool::new()),
@@ -623,6 +630,9 @@ fn main() -> ExitCode {
         cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));
         if let Some(settings) = settings.take() {
             cx.set_global(kyubi_ui::settings::SettingsGlobal(settings));
+        }
+        if let Some(lookups) = lookups_rx.take() {
+            room_settings::serve(lookups, cx);
         }
         // The linked feature modules, frozen, with their default bindings
         // bound after the core's (features-and-mscs.md, Build tier).

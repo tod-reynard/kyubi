@@ -229,6 +229,7 @@ impl AccountHandle for FakeAccount {
             Command::OpenTimeline { .. } => "open_timeline",
             Command::WatchRoomFacts { .. } => "watch_room_facts",
             Command::UnwatchRoomFacts { .. } => "unwatch_room_facts",
+            Command::RefreshRoomSettings => "refresh_room_settings",
             Command::StartServices {
                 module: "kyubi_test",
                 ..
@@ -280,6 +281,18 @@ fn load(dir: &std::path::Path) -> Settings {
         },
     );
     settings
+}
+
+/// A room's resolved settings as its actor reports them: the test
+/// module's flag, and nothing else resolved.
+fn room_settings(room: RoomKey, flag: bool) -> AccountEvent {
+    AccountEvent::RoomSettings {
+        room,
+        values: RoomSettingValues(vec![(
+            "features.kyubi_test".to_owned(),
+            Some(serde_json::Value::Bool(flag)),
+        )]),
+    }
 }
 
 fn server(versions: &[(u64, u64)], flags: &[&str], policy: NetworkPolicy) -> ServerFactsData {
@@ -440,9 +453,17 @@ fn flag_gate_palette_and_services(cx: &mut TestAppContext) {
             },
             cx,
         );
+        s.before_event(
+            0,
+            ACCT,
+            &handle,
+            AccountState::Syncing,
+            &room_settings(RoomKey(1), true),
+            cx,
+        );
     });
-    // The room's facts make the module active there, so its timeline is
-    // opened again with the module's claims.
+    // The room's facts and settings make the module active there, so its
+    // timeline is opened again with the module's claims.
     assert_eq!(
         account.take(),
         vec![
@@ -501,7 +522,25 @@ fn flag_gate_palette_and_services(cx: &mut TestAppContext) {
         );
         window.refresh();
     });
-    assert_eq!(account.take(), vec!["stop_services", "open_timeline"]);
+    // The account closes at once; the room asks its actor again and
+    // keeps its resolutions until the answer comes.
+    assert_eq!(
+        account.take(),
+        vec!["stop_services", "refresh_room_settings"]
+    );
+    assert!(test_entry(state.borrow().resolutions(0, Some(RoomKey(1)))).is_some_and(|r| r.active));
+    cx.update(|window, cx| {
+        state.borrow_mut().before_event(
+            0,
+            ACCT,
+            &handle,
+            AccountState::Syncing,
+            &room_settings(RoomKey(1), false),
+            cx,
+        );
+        window.refresh();
+    });
+    assert_eq!(account.take(), vec!["open_timeline"]);
     let r = test_entry(state.borrow().resolutions(0, Some(RoomKey(1)))).unwrap();
     assert!(matches!(r.reason, GateReason::Flag));
     cx.run_until_parked();
@@ -532,6 +571,8 @@ fn new_server_facts_reach_watched_rooms(cx: &mut TestAppContext) {
             facts: room(100),
         };
         state.before_event(0, ACCT, &handle, syncing, &room_facts, cx);
+        let settings = room_settings(RoomKey(2), true);
+        state.before_event(0, ACCT, &handle, syncing, &settings, cx);
         assert!(test_entry(state.resolutions(0, Some(RoomKey(2)))).is_some_and(|r| r.active));
         let unsupported = AccountEvent::ServerFacts(server(&[(1, 3)], &[], NetworkPolicy::Direct));
         state.before_event(0, ACCT, &handle, syncing, &unsupported, cx);
@@ -764,8 +805,14 @@ fn the_timeline_is_opened_again_when_the_gate_changes(cx: &mut TestAppContext) {
             facts: room(100),
         };
         state.before_event(0, ACCT, &handle, syncing, &room_facts, cx);
+        // Facts alone resolve nothing: the room's settings are not in yet.
+        assert_eq!(account.take(), Vec::<&str>::new());
+        assert_eq!(state.resolutions(0, Some(RoomKey(4))).len(), 0);
+        let settings = room_settings(RoomKey(4), true);
+        state.before_event(0, ACCT, &handle, syncing, &settings, cx);
         assert_eq!(account.take(), vec!["open_timeline"]);
         state.before_event(0, ACCT, &handle, syncing, &room_facts, cx);
+        state.before_event(0, ACCT, &handle, syncing, &settings, cx);
         assert_eq!(account.take(), Vec::<&str>::new());
         // The panel opens again: the same claim set, no second watch.
         state.open_timeline(0, &handle, RoomKey(4), cx);
@@ -773,5 +820,103 @@ fn the_timeline_is_opened_again_when_the_gate_changes(cx: &mut TestAppContext) {
         state.keep_rooms(&[], &|_| Some(Arc::clone(&handle)));
         assert_eq!(account.take(), vec!["unwatch_room_facts"]);
         assert_eq!(state.resolutions(0, Some(RoomKey(4))).len(), 0);
+    });
+}
+
+/// A room's own value of a module's flag decides for that room (D54): the
+/// actor reports each room's values by `RoomKey`, and the same account has
+/// the module active in one room and not in the other. A room whose values
+/// have not arrived has no resolutions, whatever the account's value.
+#[gpui::test]
+fn a_rooms_own_flag_value_takes_effect(cx: &mut TestAppContext) {
+    let dir = config("room-scope", "{}");
+    let account = Arc::new(FakeAccount {
+        sent: Mutex::new(Vec::new()),
+    });
+    let handle: Arc<dyn AccountHandle> = Arc::clone(&account) as Arc<dyn AccountHandle>;
+    let mut state = FeatureState::default();
+    cx.update(|cx| {
+        cx.set_global(SettingsGlobal(load(&dir)));
+        install(Modules::collect(), cx);
+        state.account_added(0, &handle, NetworkPolicy::Direct, cx);
+        let syncing = AccountState::Syncing;
+        let facts = AccountEvent::ServerFacts(server(&[(1, 4)], &[], NetworkPolicy::Direct));
+        state.before_event(0, ACCT, &handle, syncing, &facts, cx);
+        for key in [RoomKey(5), RoomKey(6), RoomKey(7)] {
+            state.open_timeline(0, &handle, key, cx);
+            let room_facts = AccountEvent::RoomFacts {
+                room: key,
+                facts: room(100),
+            };
+            state.before_event(0, ACCT, &handle, syncing, &room_facts, cx);
+        }
+        // Room 5's own table turns the flag off; room 6 keeps it on; room
+        // 7's answer has not arrived.
+        state.before_event(
+            0,
+            ACCT,
+            &handle,
+            syncing,
+            &room_settings(RoomKey(5), false),
+            cx,
+        );
+        state.before_event(
+            0,
+            ACCT,
+            &handle,
+            syncing,
+            &room_settings(RoomKey(6), true),
+            cx,
+        );
+    });
+    assert!(state.account_active(0, "kyubi_test").unwrap_or(false));
+    let off = test_entry(state.resolutions(0, Some(RoomKey(5)))).unwrap();
+    assert!(!off.active);
+    assert!(matches!(off.reason, GateReason::Flag));
+    assert!(test_entry(state.resolutions(0, Some(RoomKey(6)))).is_some_and(|r| r.active));
+    assert_eq!(state.resolutions(0, Some(RoomKey(7))).len(), 0);
+    // The watch asked for every module flag and the unsupported-events
+    // setting.
+    let keys = cx.update(|cx| {
+        cx.try_global::<ModulesGlobal>()
+            .map_or_else(Vec::new, |m| room_setting_keys(&m.0))
+    });
+    assert!(keys.contains(&"features.kyubi_test".to_owned()));
+    assert!(keys.contains(&"timeline.unsupported_events".to_owned()));
+}
+
+/// `timeline.unsupported_events` for a room is the room's own value once
+/// its actor resolved it, and the account's before.
+#[gpui::test]
+fn unsupported_events_follow_the_rooms_value(cx: &mut TestAppContext) {
+    let dir = config(
+        "room-unsupported",
+        "{ \"timeline.unsupported_events\": \"stub\" }",
+    );
+    let account = Arc::new(FakeAccount {
+        sent: Mutex::new(Vec::new()),
+    });
+    let handle: Arc<dyn AccountHandle> = Arc::clone(&account) as Arc<dyn AccountHandle>;
+    let mut state = FeatureState::default();
+    cx.update(|cx| {
+        cx.set_global(SettingsGlobal(load(&dir)));
+        install(Modules::collect(), cx);
+        state.account_added(0, &handle, NetworkPolicy::Direct, cx);
+        assert!(matches!(
+            state.unsupported_events(0, RoomKey(8), ACCT, cx),
+            UnsupportedEvents::Stub
+        ));
+        let hide = AccountEvent::RoomSettings {
+            room: RoomKey(8),
+            values: RoomSettingValues(vec![(
+                "timeline.unsupported_events".to_owned(),
+                Some(serde_json::json!("hide")),
+            )]),
+        };
+        state.before_event(0, ACCT, &handle, AccountState::Syncing, &hide, cx);
+        assert!(matches!(
+            state.unsupported_events(0, RoomKey(8), ACCT, cx),
+            UnsupportedEvents::Hide
+        ));
     });
 }
