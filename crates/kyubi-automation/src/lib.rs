@@ -94,23 +94,7 @@ pub fn start(
     };
 
     let (jobs_tx, mut jobs_rx) = mpsc::channel::<Job>(16);
-    let expected = token.clone();
-    let owner_dir = dir.clone();
-    tokio.spawn(async move {
-        loop {
-            let Ok(stream) = listener.accept().await else {
-                continue;
-            };
-            // A client that runs as another user is dropped before it reads
-            // a byte; the token is the second, independent check.
-            if !same_user(&stream, &owner_dir) {
-                continue;
-            }
-            let jobs = jobs_tx.clone();
-            let expected = expected.clone();
-            tokio::spawn(async move { serve(stream, &expected, jobs).await });
-        }
-    });
+    tokio.spawn(accept_loop(listener, token.clone(), jobs_tx, dir.clone()));
 
     // The GPUI side: one job at a time, on the main thread.
     let screenshots = dir.join("screenshots");
@@ -144,6 +128,33 @@ pub fn start(
     })
     .detach();
     Ok(())
+}
+
+/// Accepts connections for as long as the app runs, each served on a task
+/// of its own, so a client that leaves early (one that connects and closes,
+/// or a `kyubi-ctl` that times out mid-request and exits) costs only its
+/// own connection. A failed accept is retried after a pause, so an error
+/// that repeats cannot spin a runtime thread.
+async fn accept_loop(
+    listener: interprocess::local_socket::tokio::Listener,
+    expected: String,
+    jobs: mpsc::Sender<Job>,
+    owner_dir: PathBuf,
+) {
+    loop {
+        let Ok(stream) = listener.accept().await else {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            continue;
+        };
+        // A client that runs as another user is dropped before it reads
+        // a byte; the token is the second, independent check.
+        if !same_user(&stream, &owner_dir) {
+            continue;
+        }
+        let jobs = jobs.clone();
+        let expected = expected.clone();
+        tokio::spawn(async move { serve(stream, &expected, jobs).await });
+    }
 }
 
 /// The listening socket and its endpoint string for the discovery file.
@@ -1141,5 +1152,129 @@ mod tests {
         });
         let _gone = std::fs::remove_dir_all(&dir);
         assert!(same, "a client of the same user must pass");
+    }
+}
+
+/// The endpoint keeps answering after clients that leave early: one that
+/// connects and closes without a word, one that sends a request and exits
+/// before its answer (a `kyubi-ctl` call that timed out), and a burst of
+/// short connections, as `kyubi-ctl wait text` makes one every 200 ms.
+#[cfg(test)]
+mod endpoint_tests {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::time::Duration;
+
+    use interprocess::local_socket::prelude::*;
+    use interprocess::local_socket::{GenericFilePath, GenericNamespaced, Stream};
+    use kyubi_automation_proto::{PROTOCOL_VERSION, Request, Response};
+    use tokio::sync::mpsc;
+
+    fn connect(endpoint: &str) -> std::io::Result<Stream> {
+        if let Some(ns) = endpoint.strip_prefix("ns:") {
+            Stream::connect(ns.to_ns_name::<GenericNamespaced>()?)
+        } else {
+            let path = endpoint.strip_prefix("fs:").unwrap_or(endpoint);
+            Stream::connect(path.to_fs_name::<GenericFilePath>()?)
+        }
+    }
+
+    fn send(stream: &mut Stream, request: &Request) -> std::io::Result<()> {
+        let mut line = serde_json::to_string(request).map_err(std::io::Error::other)?;
+        line.push('\n');
+        stream.write_all(line.as_bytes())
+    }
+
+    fn read(reader: &mut BufReader<Stream>) -> std::io::Result<Response> {
+        let mut line = String::new();
+        reader.read_line(&mut line)?;
+        serde_json::from_str(&line).map_err(std::io::Error::other)
+    }
+
+    fn hello(token: &str) -> Request {
+        Request::Hello {
+            token: token.to_owned(),
+            protocol_version: PROTOCOL_VERSION,
+        }
+    }
+
+    /// One complete call, as `kyubi-ctl` makes it: hello, then `idle`.
+    fn call(endpoint: &str, token: &str) -> std::io::Result<Response> {
+        let mut stream = connect(endpoint)?;
+        send(&mut stream, &hello(token))?;
+        let mut reader = BufReader::new(stream);
+        let Response::Hello { .. } = read(&mut reader)? else {
+            return Err(std::io::Error::other("no hello"));
+        };
+        send(reader.get_mut(), &Request::Idle)?;
+        read(&mut reader)
+    }
+
+    #[test]
+    fn clients_that_leave_early_leave_the_endpoint_answering() {
+        let dir =
+            std::env::temp_dir().join(format!("kyubi-automation-endpoint-{}", std::process::id()));
+        super::create_private_dir(&dir).expect("the directory should be creatable");
+        let raw = [7u8; 32];
+        let token = super::hex(&raw);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("a runtime should build");
+        let (endpoint, listener) = {
+            let _guard = runtime.enter();
+            super::listen(&dir, std::process::id(), &raw).expect("the endpoint should listen")
+        };
+        let (jobs_tx, mut jobs_rx) = mpsc::channel::<super::Job>(16);
+        runtime.spawn(super::accept_loop(
+            listener,
+            token.clone(),
+            jobs_tx,
+            dir.clone(),
+        ));
+        // The app's side: every request is answered late, as a snapshot of
+        // a busy window is.
+        runtime.spawn(async move {
+            while let Some((_, reply)) = jobs_rx.recv().await {
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    let _gone = reply.send(Response::Done);
+                });
+            }
+        });
+
+        // Connects and closes without a word.
+        drop(connect(&endpoint).expect("the first client should connect"));
+        // Sends a request and exits before the answer, like a call that
+        // timed out.
+        {
+            let mut stream = connect(&endpoint).expect("the second client should connect");
+            send(&mut stream, &hello(&token)).expect("hello should be sent");
+            send(&mut stream, &Request::Idle).expect("the request should be sent");
+        }
+        // A burst of short connections, closed before any answer.
+        for _ in 0..30 {
+            if let Ok(mut stream) = connect(&endpoint) {
+                let _sent = send(&mut stream, &hello(&token));
+            }
+        }
+        // The abandoned answers arrive while nobody reads them.
+        // The sleep is built inside the runtime: its timer needs the
+        // runtime's context when it is created, not only when polled.
+        runtime.block_on(async { tokio::time::sleep(Duration::from_millis(500)).await });
+
+        for _ in 0..3 {
+            let answer = call(&endpoint, &token);
+            let shown = answer
+                .as_ref()
+                .map(|r| serde_json::to_string(r).unwrap_or_default())
+                .map_err(ToString::to_string);
+            assert!(
+                matches!(answer, Ok(Response::Done)),
+                "the endpoint should still answer: {shown:?}"
+            );
+        }
+        drop(runtime);
+        let _gone = std::fs::remove_dir_all(&dir);
     }
 }

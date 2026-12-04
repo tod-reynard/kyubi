@@ -1106,6 +1106,29 @@ What is left:
 
 ## Done
 
+- [x] The automation endpoint "lost its pipe" after a timed-out
+      `kyubi-ctl wait text` (Windows, found and investigated
+      2026-12-04). The calls that answered `NoInstance` with "the
+      system cannot find the path specified" never reached the pipe: os
+      error 3 is kyubi-ctl's `read_dir` of `<root>/automation` failing.
+      A pipe with no instance answers os error 2, and a `NoInstance`
+      from the pipe deletes the discovery file, which survived. The
+      calls named another root than the one `launch` used: another
+      `--fixture` or `--instance`, a relative `--data-root` from another
+      directory, or a `kyubi-ctl` built in another worktree. The
+      session's commands were not kept, so which of these is not known.
+      Shipped: a call on a root where nothing was launched says so and
+      lists the roots beside it that have a discovery file (`kyubi-ctl`
+      `ctl::a_root_never_launched_names_the_roots_that_were`); the
+      endpoint's accept loop is a function of its own that pauses after
+      a failed accept instead of spinning, tested with clients that
+      leave early, one of them abandoning a request mid-answer
+      (`kyubi-automation`
+      `endpoint_tests::clients_that_leave_early_leave_the_endpoint_answering`;
+      it passes on the old loop too, so it guards against a regression
+      and reproduces nothing); and the T1b test checks that a `wait
+      text` that times out is followed by a `wait idle` that answers
+      (`gui.rs`).
 - [x] Q11 with NVDA (M6, 2026-12-03). NVDA 2026.3.2 announced every row
       `j` and `k` selected, sender then text, and the OS tree held only
       the rows inside the list's overdraw (50 of 92 loaded), so NVDA's

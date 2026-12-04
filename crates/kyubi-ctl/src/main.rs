@@ -740,13 +740,7 @@ fn wait_gone(root: &Path, pid: u32, within: Duration) {
 /// The newest discovery file in the root.
 fn discover(root: &Path) -> Result<Discovery, Failure> {
     let dir = root.join(DISCOVERY_DIR);
-    let entries = std::fs::read_dir(&dir).map_err(|e| {
-        Failure::new(
-            3,
-            "NoInstance",
-            format!("no running instance ({e}); run `kyubi-ctl launch`"),
-        )
-    })?;
+    let entries = std::fs::read_dir(&dir).map_err(|e| no_root(root, &e))?;
     let mut found: Vec<Discovery> = entries
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
@@ -761,6 +755,57 @@ fn discover(root: &Path) -> Result<Discovery, Failure> {
             "no running instance; run `kyubi-ctl launch`",
         )
     })
+}
+
+/// The failure for a root whose automation directory cannot be read. No
+/// instance was ever launched there: the call names another root than the
+/// one `launch` used (another `--fixture` or `--instance`, a relative
+/// `--data-root` from another directory, or a `kyubi-ctl` built in another
+/// worktree). The message names the root and the roots beside it that have
+/// a discovery file, so the caller can see which one it meant.
+fn no_root(root: &Path, error: &std::io::Error) -> Failure {
+    let name = root
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let mut message = format!(
+        "no instance was launched at the root `{name}` (its automation directory: {error}); \
+         run `kyubi-ctl launch` with the same --fixture and --instance, or name the root \
+         the instance runs at"
+    );
+    let others = roots_beside(root);
+    if !others.is_empty() {
+        let _infallible = write!(
+            message,
+            "; roots beside it with a discovery file: {}",
+            others.join(", ")
+        );
+    }
+    Failure::new(3, "NoInstance", message)
+}
+
+/// The names of the directories beside `root` whose automation directory
+/// holds a discovery file, sorted.
+fn roots_beside(root: &Path) -> Vec<String> {
+    let Some(parent) = root.parent() else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = entries
+        .flatten()
+        .filter(|e| e.path() != root)
+        .filter(|e| {
+            std::fs::read_dir(e.path().join(DISCOVERY_DIR)).is_ok_and(|files| {
+                files
+                    .flatten()
+                    .any(|f| f.path().extension().is_some_and(|x| x == "json"))
+            })
+        })
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    out.sort();
+    out
 }
 
 fn hello(d: &Discovery) -> Request {

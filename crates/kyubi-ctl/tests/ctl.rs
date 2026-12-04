@@ -303,6 +303,34 @@ fn a_root_without_an_instance_exits_3() {
     let _gone = std::fs::remove_dir_all(&root);
 }
 
+/// A call that names a root where nothing was launched says so, and names
+/// the roots beside it that have an instance, rather than an OS error
+/// about a path (found 2026-12-04: calls on another root than `launch`
+/// used answered "the system cannot find the path specified" while the
+/// app ran on its own root).
+#[test]
+fn a_root_never_launched_names_the_roots_that_were() {
+    let parent = temp_root("parent");
+    std::fs::create_dir_all(parent.join("live").join(DISCOVERY_DIR))
+        .expect("the live root should be creatable");
+    std::fs::write(parent.join("live").join(DISCOVERY_DIR).join("1.json"), "{}")
+        .expect("the discovery file should be writable");
+    let gone = parent.join("gone");
+    let (code, value, _) = ctl(&["--data-root", &root_arg(&gone), "snapshot"]);
+    assert_eq!(code, 3, "{value}");
+    assert_eq!(value["error"]["kind"], "NoInstance");
+    let message = value["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("no instance was launched at the root `gone`"),
+        "{message}"
+    );
+    assert!(
+        message.ends_with("roots beside it with a discovery file: live"),
+        "{message}"
+    );
+    let _gone = std::fs::remove_dir_all(&parent);
+}
+
 #[test]
 fn snapshot_as_aria_text_is_ascii_and_names_refs() {
     let root = temp_root("aria");
