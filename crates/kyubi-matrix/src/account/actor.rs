@@ -65,6 +65,7 @@ use super::filter::{self, TimelineClaims};
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::reporting::{self, ReportCommand};
+use super::room_settings::{RoomSettingValues, RoomSettingsLookups};
 use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::services::ServiceStart;
 use super::spaces::{Hierarchies, HierarchyError, HierarchyUpdate, SpaceTarget};
@@ -314,7 +315,14 @@ pub enum Command {
         room: RoomKey,
         /// The types whose required power levels the facts carry.
         send: Vec<SendType>,
+        /// The room-scope settings to resolve for the room (D54): sent as
+        /// [`AccountEvent::RoomSettings`] now and whenever the room's
+        /// settings inputs change or [`Command::RefreshRoomSettings`] asks.
+        /// Empty, or an account started without a lookup route, sends none.
+        settings: Vec<String>,
     },
+    /// Resolve every watched room's settings again: the settings changed.
+    RefreshRoomSettings,
     /// Stop watching a room's facts.
     UnwatchRoomFacts {
         /// The room.
@@ -392,6 +400,9 @@ pub struct Options {
     pub pool: Option<KeyPool>,
     /// The `encryption.receive_from` the account's client was built with.
     pub receive_from: ReceiveFrom,
+    /// Where room-scope settings lookups go (D54); none, and watched rooms
+    /// get no [`AccountEvent::RoomSettings`].
+    pub room_settings: Option<RoomSettingsLookups>,
 }
 
 /// A space tab of the navigator (D38).
@@ -462,6 +473,15 @@ pub enum AccountEvent {
         room: RoomKey,
         /// Its facts.
         facts: RoomFactsData,
+    },
+    /// A watched room's room-scope settings, resolved by the settings
+    /// store for the room's inputs (D54): when first read, when the inputs
+    /// change and after [`Command::RefreshRoomSettings`].
+    RoomSettings {
+        /// The room.
+        room: RoomKey,
+        /// The values of the keys the watch named.
+        values: RoomSettingValues,
     },
     /// An open space browser's hierarchy changed.
     Hierarchy {
@@ -900,7 +920,7 @@ pub async fn start_with(
             invites: PendingInvites::empty(),
             next_key: 0,
             seat,
-            gate: GateInputs::new(recovered_rx),
+            gate: GateInputs::new(recovered_rx, acct, options.room_settings.clone()),
             hierarchies: Hierarchies::default(),
             pins,
             threads,
@@ -1235,7 +1255,12 @@ async fn serve(mut actor: Actor) {
                 actor.gate.set_facts_inputs(policy, capabilities);
                 actor.refresh_server_facts().await;
             }
-            Command::WatchRoomFacts { room, send } => actor.watch_room_facts(room, send),
+            Command::WatchRoomFacts {
+                room,
+                send,
+                settings,
+            } => actor.watch_room_facts(room, send, settings),
+            Command::RefreshRoomSettings => actor.gate.refresh_room_settings(),
             Command::UnwatchRoomFacts { room } => actor.gate.unwatch(room),
             Command::StartServices { module, services } => {
                 actor.start_services(module, &services);

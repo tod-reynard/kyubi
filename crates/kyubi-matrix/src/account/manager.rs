@@ -18,6 +18,7 @@ use kyubi_core::network::{Environment, UrlParts};
 use tokio::sync::{mpsc, oneshot};
 
 use super::actor::{self, AccountEvent, ActorHandle, SessionWriter, StartError};
+use super::room_settings::RoomSettingsLookups;
 use super::{
     AccountDirs, BackupDownload, ClientSpec, LoginError, ReceiveFrom, Threading, login_password,
 };
@@ -113,6 +114,7 @@ struct Shared {
     receive_from: ReceiveFrom,
     threading: Threading,
     key_pool: KeyPool,
+    room_settings: Option<RoomSettingsLookups>,
 }
 
 impl std::fmt::Debug for Manager {
@@ -150,6 +152,7 @@ impl Manager {
                 receive_from: ReceiveFrom::default(),
                 threading: Threading::Off,
                 key_pool: KeyPool::new(),
+                room_settings: None,
             },
         }
     }
@@ -178,6 +181,15 @@ impl Manager {
     #[must_use]
     pub fn with_threading(mut self, threading: Threading) -> Self {
         self.shared.threading = threading;
+        self
+    }
+
+    /// Sends the room-scope settings lookups of the accounts this manager
+    /// adds to `lookups` (D54), which the window serves against its
+    /// settings store.
+    #[must_use]
+    pub fn with_room_settings(mut self, lookups: RoomSettingsLookups) -> Self {
+        self.shared.room_settings = Some(lookups);
         self
     }
 
@@ -241,6 +253,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         receive_from,
         threading,
         key_pool,
+        room_settings,
     } = shared;
     let harness: &[UrlParts] = &harness;
     let acct = AcctId::new_random();
@@ -314,6 +327,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
     let options = actor::Options {
         pool: Some(key_pool),
         receive_from,
+        room_settings,
     };
     let (handle, events) = actor::start_with(acct, client, writer, options)
         .await

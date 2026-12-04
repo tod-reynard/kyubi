@@ -212,16 +212,6 @@ What M6 built is under Done. What is left of the rules in
       and proved with ledger entries, the actor's own check is gone, and
       the shell's tests cover the new rows and actions.
 
-- [ ] Room-scope settings lookups through the account actor
-      ([D54](docs/architecture.md#decision-records), Q128). `kyubi-ui`
-      resolves `features.<id>` and `timeline.unsupported_events` at
-      account scope, so a room's own value changes nothing. Done when
-      the UI asks the room's actor for a room-scope value by `RoomKey`,
-      the actor gathers the room's inputs and calls the core's resolver,
-      the UI caches the answer and refreshes it on the actor's
-      facts-changed report, and a test shows a room's own flag value
-      taking effect.
-
 - [ ] Tighten EG-6 and SR-15 for D48 (no calls on `proxy` accounts, from
       [Q19](docs/open-questions.md#for-the-user), 2026-12-03).
       `kyubi-core`'s egress decision still allows a `proxy` account a
@@ -550,13 +540,6 @@ What is left:
       with the module's flag off drawn by the fallback. The pieces are
       tested apart (`kyubi-matrix` `tests/filter.rs`, `kyubi-ui`
       `features::tests`). Done when the T0 test passes.
-- [ ] Room-scope module settings. `kyubi-ui/src/features.rs` resolves
-      `features.<id>` and `timeline.unsupported_events` at account scope
-      for every context, because a room-scope lookup needs the room ID,
-      which no UI code holds
-      ([Q128](docs/open-questions.md#for-the-user)). Done when a room's
-      own `features.<id>` value changes the room's resolution, with a
-      test.
 - [ ] The rest of the module UI: the settings editor's "Experimental"
       grouping and "takes effect at next start" note
       ([Settings contributions](docs/features-and-mscs.md#settings-contributions));
@@ -1106,6 +1089,29 @@ What is left:
 
 ## Done
 
+- [x] Room-scope settings lookups through the account actor (M6,
+      2026-12-04; [D54](docs/architecture.md#decision-records), Q128;
+      also closes the feature-module item "Room-scope module settings").
+      A room watch names every module flag and
+      `timeline.unsupported_events`; the actor reads the room's ID,
+      condition facts and space edges from its client
+      (`kyubi_matrix::account::room_settings`), sends them on the lookup
+      route the `kyubi` binary serves on the window's thread
+      (`Settings::room_values`, through the store and the core's
+      resolver), and reports the values by `RoomKey`
+      (`AccountEvent::RoomSettings`) when the watch starts, when the
+      room's inputs change, and after `RefreshRoomSettings`, which a
+      settings write sends. `kyubi-ui` evaluates a room only once its
+      facts and its settings both arrived. No room ID reaches
+      `kyubi-ui`. Evidence: `kyubi-ui`
+      `features::tests::a_rooms_own_flag_value_takes_effect` and
+      `unsupported_events_follow_the_rooms_value`; `kyubi-settings`
+      `room_values_take_the_rooms_own_table`; the T1a
+      `room_settings::a_rooms_own_flag_value_comes_back_by_room_key`,
+      where the real actor and a real store answer one room's own table.
+      Not measured: reading the space graph walks every joined space on
+      each sync that touches a room, for each watched room; expected to
+      be cheap at the first release's sizes.
 - [x] The automation endpoint "lost its pipe" after a timed-out
       `kyubi-ctl wait text` (Windows, found and investigated
       2026-12-04). The calls that answered `NoInstance` with "the

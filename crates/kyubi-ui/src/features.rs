@@ -19,6 +19,16 @@
 //! facts from the actor ([`FeatureState::before_event`]). A change of
 //! network policy restarts the account, which starts over.
 //!
+//! A module's flag in a room is a room-scope setting, resolved with the
+//! room's ID, condition facts and space graph, which only the account
+//! actor holds (D54). The watch of a room asks the actor for the room's
+//! values of every module flag and `timeline.unsupported_events`; the
+//! actor resolves them through the settings store and reports them by
+//! `RoomKey` ([`AccountEvent::RoomSettings`]), now, when the room's inputs
+//! change and after a settings write. Until a room's values arrive the
+//! room has no resolutions, as before its facts arrive: no module is
+//! active there on the strength of another scope's value.
+//!
 //! Each open timeline is built with the claim set of the modules active
 //! for its (account, room) (`kyubi_core::timeline::claim_set`, through
 //! [`Modules::claim_set`]). When a re-evaluation changes which modules are
@@ -40,6 +50,7 @@ use kyubi_feature_api::registry::{ModuleEntry, Modules};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Command};
 use kyubi_matrix::account::facts::{RoomFactsData, ServerFactsData};
 use kyubi_matrix::account::filter::TimelineClaims;
+use kyubi_matrix::account::room_settings::RoomSettingValues;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::services::ServiceStart;
 use kyubi_settings::store::{Context as SettingsContext, Place};
@@ -125,6 +136,9 @@ struct AccountGate {
     server: Option<ServerFactsData>,
     /// The facts of each watched room.
     rooms: BTreeMap<RoomKey, RoomFactsData>,
+    /// The room-scope settings of each watched room, as its actor resolved
+    /// them (D54).
+    room_settings: HashMap<RoomKey, RoomSettingValues>,
     /// The account-level resolutions: what services follow.
     account: Vec<(ModuleId, Resolution)>,
     /// Each watched room's resolutions: what panels install handlers by.
@@ -149,10 +163,10 @@ fn modules(cx: &App) -> Option<Rc<Modules>> {
     cx.try_global::<ModulesGlobal>().map(|m| Rc::clone(&m.0))
 }
 
-/// The resolved flag of each module for one account, at account scope.
-/// Room-scope values wait for room contexts in settings lookups (TODO.md,
-/// room-scope module flags). A flag that cannot be read counts as off: a
-/// failed read is never replaced by a default.
+/// The resolved flag of each module for one account, at account scope: the
+/// account-level resolution, which starts services. A room's flags come
+/// from its actor ([`room_flags`]). A flag that cannot be read counts as
+/// off: a failed read is never replaced by a default.
 fn flags_for(acct: &str, modules: &Modules, cx: &App) -> HashMap<ModuleId, bool> {
     let mut out = HashMap::new();
     let Some(settings) = cx.try_global::<SettingsGlobal>() else {
@@ -252,6 +266,7 @@ impl FeatureState {
         let _sent = handle.command(Command::WatchRoomFacts {
             room,
             send: modules.send_types(),
+            settings: room_setting_keys(&modules),
         });
     }
 
@@ -282,6 +297,7 @@ impl FeatureState {
                     let _sent = handle.command(Command::UnwatchRoomFacts { room });
                 }
                 gate.rooms.remove(&room);
+                gate.room_settings.remove(&room);
                 gate.room.remove(&room);
                 gate.claims.remove(&room);
             }
@@ -320,12 +336,16 @@ impl FeatureState {
                 // The server tier is part of every room's answer too.
                 let rooms: Vec<RoomKey> = self.gate(index).rooms.keys().copied().collect();
                 for room in rooms {
-                    self.resolve_room(index, acct, handle, room, cx);
+                    self.resolve_room(index, handle, room, cx);
                 }
             }
             AccountEvent::RoomFacts { room, facts } => {
                 self.gate(index).rooms.insert(*room, facts.clone());
-                self.resolve_room(index, acct, handle, *room, cx);
+                self.resolve_room(index, handle, *room, cx);
+            }
+            AccountEvent::RoomSettings { room, values } => {
+                self.gate(index).room_settings.insert(*room, values.clone());
+                self.resolve_room(index, handle, *room, cx);
             }
             AccountEvent::State(new) => {
                 self.maybe_ready(index, handle, *new, cx);
@@ -334,9 +354,11 @@ impl FeatureState {
         }
     }
 
-    /// A setting changed: every account and watched room is evaluated
-    /// again. `accounts` gives each account's `acct-id`, handle and state,
-    /// by index.
+    /// A setting changed: every account is evaluated again, and every
+    /// account with watched rooms asks its actor for their room-scope
+    /// values again; each room is evaluated when its answer arrives, and
+    /// keeps its resolutions until then. `accounts` gives each account's
+    /// `acct-id`, handle and state, by index.
     pub fn settings_changed(
         &mut self,
         accounts: &[(String, Arc<dyn AccountHandle>, AccountState)],
@@ -344,13 +366,35 @@ impl FeatureState {
     ) {
         for (index, (acct, handle, state)) in accounts.iter().enumerate() {
             self.resolve_account(index, acct, handle, *state, cx);
-            let rooms: Vec<RoomKey> = self
+            if self
                 .accounts
                 .get(index)
-                .map_or_else(Vec::new, |g| g.rooms.keys().copied().collect());
-            for room in rooms {
-                self.resolve_room(index, acct, handle, room, cx);
+                .is_some_and(|g| !g.watched.is_empty())
+            {
+                let _sent = handle.command(Command::RefreshRoomSettings);
             }
+        }
+    }
+
+    /// `timeline.unsupported_events` for a timeline panel's room: the
+    /// room's own value once its actor resolved it, else the account's,
+    /// since the setting governs only how a row looks.
+    pub fn unsupported_events(
+        &self,
+        index: usize,
+        room: RoomKey,
+        acct: &str,
+        cx: &App,
+    ) -> UnsupportedEvents {
+        let value = self
+            .accounts
+            .get(index)
+            .and_then(|g| g.room_settings.get(&room))
+            .and_then(|values| values.get(UNSUPPORTED_EVENTS))
+            .and_then(|v| v.as_str().map(str::to_owned));
+        match value {
+            Some(value) => unsupported_from(Some(&value)),
+            None => unsupported_events(acct, cx),
         }
     }
 
@@ -442,10 +486,12 @@ impl FeatureState {
         self.maybe_ready(index, handle, state, cx);
     }
 
+    /// Evaluates a watched room once its facts and its room-scope settings
+    /// have both arrived; until then it keeps what it had, which for a new
+    /// room is nothing.
     fn resolve_room(
         &mut self,
         index: usize,
-        acct: &str,
         handle: &Arc<dyn AccountHandle>,
         room: RoomKey,
         cx: &mut App,
@@ -454,11 +500,14 @@ impl FeatureState {
             return;
         };
         let gate = self.gate(index);
-        let (Some(server), Some(facts)) = (gate.server.clone(), gate.rooms.get(&room).cloned())
-        else {
+        let (Some(server), Some(facts), Some(values)) = (
+            gate.server.clone(),
+            gate.rooms.get(&room).cloned(),
+            gate.room_settings.get(&room).cloned(),
+        ) else {
             return;
         };
-        let flags = flags_for(acct, &modules, cx);
+        let flags = room_flags(&values, &modules);
         let now = modules.resolve(
             &mut |m: &ModuleEntry| flags.get(&m.id).copied().unwrap_or(false),
             &server,
@@ -520,11 +569,49 @@ impl FeatureState {
     }
 }
 
+/// The room-scope setting that says how an unsupported event looks.
+const UNSUPPORTED_EVENTS: &str = "timeline.unsupported_events";
+
+/// The room-scope settings a room watch asks its actor to resolve: every
+/// module's flag and `timeline.unsupported_events`.
+fn room_setting_keys(modules: &Modules) -> Vec<String> {
+    modules
+        .modules()
+        .iter()
+        .map(|m| m.flag_key.clone())
+        .chain(std::iter::once(UNSUPPORTED_EVENTS.to_owned()))
+        .collect()
+}
+
+/// Each module's flag in a room, from the room's resolved values. A flag
+/// the lookup could not resolve counts as off: a failed read is never
+/// replaced by a default or by another scope's value.
+fn room_flags(values: &RoomSettingValues, modules: &Modules) -> HashMap<ModuleId, bool> {
+    modules
+        .modules()
+        .iter()
+        .map(|m| {
+            let on = values
+                .get(&m.flag_key)
+                .is_some_and(|v| v.as_bool() == Some(true));
+            (m.id, on)
+        })
+        .collect()
+}
+
+fn unsupported_from(value: Option<&str>) -> UnsupportedEvents {
+    match value {
+        Some("stub") => UnsupportedEvents::Stub,
+        Some("hide") => UnsupportedEvents::Hide,
+        _ => UnsupportedEvents::Show,
+    }
+}
+
 /// The resolved `timeline.unsupported_events` for account `acct`, at
-/// account scope: room-scope values wait for room contexts in settings
-/// lookups, as the module flags do (TODO.md, room-scope module flags). A
-/// value that cannot be read is the default, `show`: the setting governs
-/// only how an unsupported event looks, never whether anything is sent.
+/// account scope; a room's own value comes through
+/// [`FeatureState::unsupported_events`]. A value that cannot be read is
+/// the default, `show`: the setting governs only how an unsupported event
+/// looks, never whether anything is sent.
 pub fn unsupported_events(acct: &str, cx: &App) -> UnsupportedEvents {
     let value = cx.try_global::<SettingsGlobal>().and_then(|settings| {
         settings
@@ -533,15 +620,11 @@ pub fn unsupported_events(acct: &str, cx: &App) -> UnsupportedEvents {
                 account: acct,
                 place: Place::Account,
             })
-            .and_then(|stack| stack.get("timeline.unsupported_events"))
+            .and_then(|stack| stack.get(UNSUPPORTED_EVENTS))
             .ok()
             .and_then(|r| r.value.as_str().map(str::to_owned))
     });
-    match value.as_deref() {
-        Some("stub") => UnsupportedEvents::Stub,
-        Some("hide") => UnsupportedEvents::Hide,
-        _ => UnsupportedEvents::Show,
-    }
+    unsupported_from(value.as_deref())
 }
 
 #[cfg(test)]

@@ -1180,9 +1180,34 @@ account start, the actor's at sync recovery, and the
 timer is not built: `kyubi_core::timing::delay_in` can give the phase,
 but the design names no period, and the actor has no random seed yet
 ([TODO.md](../TODO.md), the periodic server-facts refresh). A settings
-write re-evaluates every account and watched room; the flag is read at
-account scope for now, room-scope values waiting on room contexts in
-settings lookups ([TODO.md](../TODO.md), room-scope module flags).
+write re-evaluates every account at once, and asks each account's actor
+to resolve its watched rooms' settings again; a room keeps its
+resolutions until the answer comes.
+
+A module's flag in a room is a room-scope setting, and the room's ID,
+condition facts and space graph are the actor's
+([D54](architecture.md#decision-records), built 2026-12-04). The watch
+of a room (`WatchRoomFacts`) names every module flag and
+`timeline.unsupported_events`. The actor reads the room's inputs from
+its client's local state (`kyubi_matrix::account::room_settings`: the
+condition facts, and the child and parent edges, memberships,
+`canonical` flags and power levels of the room and every joined space)
+and sends them to the lookup route the `kyubi` binary serves on the
+window's thread, where `Settings::room_values` resolves them through the
+settings store and the core (the space chain is `kyubi-core`'s). The
+actor reports the values by `RoomKey` (`AccountEvent::RoomSettings`):
+when the watch starts, when the room's inputs change (its own info, or a
+sync that touches any room, which may change the space graph), and after
+`RefreshRoomSettings`. `kyubi-ui` keeps them by `RoomKey` and evaluates
+a room only once both its facts and its settings arrived: no module is
+active in a room on the strength of another scope's value.
+`timeline.unsupported_events` takes the room's value once it arrived and
+the account's before, since it governs only how a row looks. No room ID
+reaches `kyubi-ui`. Tests: `kyubi-ui` `features::tests`
+(`a_rooms_own_flag_value_takes_effect`), `kyubi-settings`
+`room_values_take_the_rooms_own_table`, and the T1a
+`a_rooms_own_flag_value_comes_back_by_room_key`, where the real actor
+and a real store answer one room's own table.
 
 ## ruma unstable features versus runtime gating
 

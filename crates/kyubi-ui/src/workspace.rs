@@ -1892,7 +1892,9 @@ impl Workspace {
             &no_modules
         };
         let resolutions = self.features.resolutions(account, Some(room));
-        let setting = crate::features::unsupported_events(&model.acct.to_string(), cx);
+        let setting = self
+            .features
+            .unsupported_events(account, room, &model.acct.to_string(), cx);
         let rows: Vec<AnyElement> = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
             // The rows the panel draws: those the core's selection rests on
             // (KS-35), and the dispatched rows the core did not hide.

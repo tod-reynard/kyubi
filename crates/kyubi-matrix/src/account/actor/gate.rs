@@ -12,15 +12,18 @@
 
 use std::collections::HashMap;
 
-use tokio::sync::{mpsc, watch};
+use matrix_sdk::Client;
+use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::{AccountEvent, Actor};
 use crate::account::facts::{self, SendType, ServerFactsData};
+use crate::account::room_settings::{self, RoomInputs, RoomSettingValues, RoomSettingsLookups};
 use crate::account::rows::RoomKey;
 use crate::account::services::{ServiceCtx, ServiceStart};
 use crate::log_events;
+use crate::storage::secrets::AcctId;
 
 /// One running service.
 struct Running {
@@ -41,18 +44,35 @@ pub(super) struct GateInputs {
     room_watches: HashMap<RoomKey, JoinHandle<()>>,
     /// Each module's running services.
     services: HashMap<&'static str, Vec<Running>>,
+    /// The account and the route its room-scope settings lookups take
+    /// (D54); none, and no watch resolves settings.
+    lookups: Option<(String, RoomSettingsLookups)>,
+    /// Bumped when the UI says the settings changed: every room watch
+    /// resolves its settings again.
+    refresh: watch::Sender<u64>,
 }
 
 impl GateInputs {
     /// Nothing read and nothing running yet.
-    pub(super) fn new(recovered: mpsc::UnboundedReceiver<()>) -> Self {
+    pub(super) fn new(
+        recovered: mpsc::UnboundedReceiver<()>,
+        acct: AcctId,
+        lookups: Option<RoomSettingsLookups>,
+    ) -> Self {
         Self {
             recovered,
             facts_inputs: None,
             last_facts: None,
             room_watches: HashMap::new(),
             services: HashMap::new(),
+            lookups: lookups.map(|l| (acct.to_string(), l)),
+            refresh: watch::Sender::new(0),
         }
+    }
+
+    /// The settings changed: every room watch resolves its settings again.
+    pub(super) fn refresh_room_settings(&self) {
+        self.refresh.send_modify(|n| *n = n.wrapping_add(1));
     }
 
     /// Keeps the inputs of a [`super::Command::RefreshServerFacts`].
@@ -117,9 +137,18 @@ impl Actor {
     }
 
     /// Watches a room's facts: sends them now, and again each time the
-    /// room's info changes and the facts with it. A watch of the same room
-    /// is replaced.
-    pub(super) fn watch_room_facts(&mut self, room: RoomKey, send: Vec<SendType>) {
+    /// room's info changes and the facts with it. With `settings` named and
+    /// a lookup route, it also resolves those settings for the room (D54):
+    /// now, whenever the room's settings inputs change (its own info, or a
+    /// sync that touches any room, which may change the space graph) and
+    /// when the UI says the settings changed. A watch of the same room is
+    /// replaced.
+    pub(super) fn watch_room_facts(
+        &mut self,
+        room: RoomKey,
+        send: Vec<SendType>,
+        settings: Vec<String>,
+    ) {
         if let Some(old) = self.gate.room_watches.remove(&room) {
             old.abort();
         }
@@ -130,10 +159,25 @@ impl Actor {
             return;
         };
         let events = self.events.clone();
+        let lookups = self
+            .gate
+            .lookups
+            .clone()
+            .filter(|_| !settings.is_empty())
+            .map(|lookups| SettingsWatch {
+                lookups,
+                keys: settings,
+                client: self.client.clone(),
+                last: None,
+                asked: 0,
+            });
+        let mut refresh = self.gate.refresh.subscribe();
+        let mut updates = self.client.subscribe_to_all_room_updates();
         let task = tokio::spawn(
             async move {
                 let mut info = sdk_room.subscribe_info();
                 let mut last = None;
+                let mut settings = lookups;
                 loop {
                     let read = facts::room_facts(&sdk_room, &send).await;
                     if last.as_ref() != Some(&read) {
@@ -146,8 +190,26 @@ impl Actor {
                         }
                         last = Some(read);
                     }
-                    if info.next().await.is_none() {
-                        break;
+                    if let Some(watch) = &mut settings {
+                        let generation = *refresh.borrow_and_update();
+                        if let Some(values) = watch.resolve(&sdk_room, generation).await
+                            && events
+                                .send(AccountEvent::RoomSettings { room, values })
+                                .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    tokio::select! {
+                        changed = info.next() => if changed.is_none() { break },
+                        changed = refresh.changed(), if settings.is_some() => {
+                            if changed.is_err() { break }
+                        }
+                        update = updates.recv(), if settings.is_some() => {
+                            if matches!(update, Err(broadcast::error::RecvError::Closed)) {
+                                break;
+                            }
+                        }
                     }
                 }
             }
@@ -182,5 +244,43 @@ impl Actor {
             services = running.len()
         );
         self.gate.services.insert(module, running);
+    }
+}
+
+/// A room watch's settings part: what it asks for and what it asked last.
+struct SettingsWatch {
+    lookups: (String, RoomSettingsLookups),
+    keys: Vec<String>,
+    client: Client,
+    /// The inputs of the last lookup.
+    last: Option<RoomInputs>,
+    /// The settings generation of the last lookup.
+    asked: u64,
+}
+
+impl SettingsWatch {
+    /// Resolves the settings when the room's inputs or the settings
+    /// generation changed since the last lookup; `None` when nothing
+    /// changed or nothing answered.
+    async fn resolve(
+        &mut self,
+        room: &matrix_sdk::Room,
+        generation: u64,
+    ) -> Option<RoomSettingValues> {
+        let inputs = room_settings::read_inputs(&self.client, room).await;
+        if self.last.as_ref() == Some(&inputs) && self.asked == generation {
+            return None;
+        }
+        let (account, lookups) = &self.lookups;
+        let values = lookups.ask(account, &inputs, &self.keys).await?;
+        self.last = Some(inputs);
+        self.asked = generation;
+        tracing::info!(
+            name: log_events::ACCOUNT_ROOM_SETTINGS,
+            keys = self.keys.len()
+        );
+        Some(RoomSettingValues(
+            self.keys.iter().cloned().zip(values).collect(),
+        ))
     }
 }
