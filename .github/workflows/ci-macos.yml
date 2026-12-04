@@ -43,6 +43,14 @@ jobs:
 
   test:
     runs-on: macos-26
+    env:
+      # The debug `kyubi` binary's __eh_frame passes 16 MB, so Apple's ld
+      # warns that it cannot encode compact unwind offsets (unwinding still
+      # works, more slowly), and CARGO_BUILD_WARNINGS=deny made that warning
+      # fail the nightly run (issue #1, run 47041999208, 2026-12-03). Only
+      # rustc's `linker_messages` lint is allowed, and only here; every other
+      # warning still fails, and Linux and Windows keep the lint.
+      RUSTFLAGS: -A linker_messages
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
