@@ -816,6 +816,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     thread_panel(&ctl, &reply);
     edit_settings(&ctl);
     key_pool(&ctl, &fixture);
+    space_browser(&ctl);
 
     if let Some(dir) = std::env::var_os("KYUBI_E2E_ARTIFACTS") {
         let file = Path::new(&dir).join(format!("gui-{}.png", fixture.run_id));
@@ -887,5 +888,153 @@ fn thread_panel(ctl: &Ctl, root: &str) {
         thread["thread"]
             .as_str()
             .is_some_and(|t| t.starts_with("thread:"))
+    );
+}
+
+/// The space browser's model.
+fn browser(snapshot: &Value) -> Option<&Value> {
+    model(snapshot, "space_browser")
+}
+
+/// The name of the space browser's selected child.
+fn selected_name(browser: &Value) -> Option<String> {
+    browser["entries"]
+        .as_array()?
+        .iter()
+        .find(|e| e["selected"] == true)
+        .and_then(|e| e["name"].as_str())
+        .map(str::to_owned)
+}
+
+/// The spaces module through the real window (features-and-mscs.md,
+/// Spaces): from the navigator's `team` tab through account 1,
+/// `spaces::OpenBrowser` opens the space browser, which pages the space
+/// through that account and lists `planning`, joined, and the seeded
+/// `lobby`, not joined. `spaces::Preview` shows `lobby`'s summary from
+/// the server; the real keymap's `shift-enter` asks to join it through
+/// the panel's account and `y` joins it. `spaces::Leave` lists the space
+/// and the rooms under it the account joined; choosing `lobby` and
+/// confirming leaves `team` and `lobby` and keeps `planning`, which the
+/// navigator then lists outside any space.
+fn space_browser(ctl: &Ctl) {
+    ctl.act("workspace::OpenNavigator", None);
+    ctl.act("navigator::BrowseAccount", Some(json!({ "account": 1 })));
+    ctl.act("navigator::NextTab", None);
+    ctl.until("the team tab", Duration::from_secs(30), |s| {
+        let nav = model(s, "navigator")?;
+        (nav["tabs"][1]["selected"] == true).then_some(())
+    });
+    ctl.act("spaces::OpenBrowser", None);
+    let opened = ctl.until("the space browser's rooms", Duration::from_secs(60), |s| {
+        let b = browser(s)?;
+        let names: Vec<&str> = b["entries"]
+            .as_array()?
+            .iter()
+            .filter_map(|e| e["name"].as_str())
+            .collect();
+        (names.contains(&"planning") && names.contains(&"lobby")).then(|| b.clone())
+    });
+    assert_eq!(opened["account"], "acct:1");
+    assert_eq!(opened["space_name"], "team");
+    let entry = |name: &str| {
+        opened["entries"]
+            .as_array()
+            .and_then(|e| e.iter().find(|e| e["name"] == name))
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(entry("planning")["membership"], "joined");
+    assert_eq!(entry("lobby")["membership"], "none");
+    assert_eq!(entry("lobby")["join_rule"], "public");
+
+    // Select the lobby.
+    let mut found = false;
+    for _ in 0..10 {
+        if selected_name(browser(&ctl.snapshot()).unwrap_or(&Value::Null)).as_deref()
+            == Some("lobby")
+        {
+            found = true;
+            break;
+        }
+        ctl.act("spaces::SelectNext", None);
+    }
+    assert!(
+        found,
+        "the lobby could not be selected in the space browser"
+    );
+
+    // Its summary, through the panel's account.
+    ctl.act("spaces::Preview", None);
+    let summary = ctl.until("the lobby's summary", Duration::from_secs(30), |s| {
+        let p = browser(s)?.get("preview")?.clone();
+        (p["state"] != "loading").then_some(p)
+    });
+    assert_eq!(summary["state"], "shown", "{summary}");
+    assert_eq!(summary["name"], "lobby");
+    assert_eq!(summary["join_rule"], "public");
+    assert_eq!(summary["membership"], "none");
+    ctl.act("spaces::ClosePreview", None);
+
+    // Join it through the real keymap: the question, then `y`.
+    ctl.run(&["keys", "shift-enter"]);
+    ctl.until("the join question", Duration::from_secs(10), |s| {
+        browser(s)?["confirm"].as_str().map(|_| ())
+    });
+    ctl.run(&["keys", "y"]);
+    ctl.until("the lobby joined", Duration::from_secs(60), |s| {
+        let b = browser(s)?;
+        let lobby = b["entries"]
+            .as_array()?
+            .iter()
+            .find(|e| e["name"] == "lobby")?;
+        (lobby["membership"] == "joined").then_some(())
+    });
+
+    // Leave the space with the lobby, keeping planning.
+    ctl.act("spaces::Leave", None);
+    let question = ctl.until("the leave question", Duration::from_secs(30), |s| {
+        let l = browser(s)?.get("leave")?.clone();
+        (l["loading"] == false).then_some(l)
+    });
+    let rooms = question["rooms"].as_array().expect("the rooms to leave");
+    let names: Vec<&str> = rooms.iter().filter_map(|r| r["name"].as_str()).collect();
+    assert!(
+        names.contains(&"planning") && names.contains(&"lobby"),
+        "{question}"
+    );
+    assert_eq!(names.last(), Some(&"team"), "the space last");
+    let chosen: Vec<&str> = rooms
+        .iter()
+        .filter(|r| r["chosen"] == true)
+        .filter_map(|r| r["name"].as_str())
+        .collect();
+    assert_eq!(chosen, ["team"], "only the space at first");
+    for _ in 0..rooms.len() {
+        let snapshot = ctl.snapshot();
+        let selected = browser(&snapshot)
+            .and_then(|b| b["leave"]["rooms"].as_array().cloned())
+            .and_then(|r| r.into_iter().find(|r| r["selected"] == true));
+        if selected.is_some_and(|r| r["name"] == "lobby") {
+            break;
+        }
+        ctl.act("spaces::SelectNext", None);
+    }
+    ctl.act("spaces::ToggleLeaveRoom", None);
+    ctl.act("spaces::ConfirmLeave", None);
+    // The navigator no longer has the team tab, and lists planning
+    // outside any space.
+    ctl.act("workspace::OpenNavigator", None);
+    ctl.until(
+        "team left and planning kept",
+        Duration::from_secs(60),
+        |s| {
+            let nav = model(s, "navigator")?;
+            let tabs = nav["tabs"].as_array()?;
+            let names = entry_names(s, "acct:1")?;
+            (tabs.len() == 1
+                && names.iter().any(|n| n == "planning")
+                && !names.iter().any(|n| n == "lobby"))
+            .then_some(())
+        },
     );
 }

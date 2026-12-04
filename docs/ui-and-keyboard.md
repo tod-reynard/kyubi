@@ -1522,7 +1522,9 @@ every space's descendants and `new_filter_space`), and nothing is
 requested from the server to browse. Which rooms a tab lists becomes a
 `kyubi-core` decision with verification.md §14's rewrite (TODO.md).
 Every entry carries the browsed account's marker and opens through that
-account alone.
+account alone. When the browsed tab's space is no longer one of the
+account's tabs, as after leaving it, the navigator browses the pinned
+tab (built 2026-12-04, M6, with the core's `First` move, NV-3).
 
 | Keys | Action | Not in text |
 |---|---|---|

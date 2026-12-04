@@ -1308,9 +1308,11 @@ fixture as above, with three differences from the plan:
   its room `planning`. Since M5 (2026-12-02) it also has the encrypted
   room `vault`, with `shared` history and only `peer-a` in it, so the
   key pool's GUI scenario can invite each kyubi user at its own moment.
-  The users are registered in that order, because tuwunel makes the
-  first user a server admin and kyubi's accounts should be ordinary
-  users.
+  Since M6 (2026-12-04) `team` has a second child, the public room
+  `lobby`, which only `peer-a` has joined, so the space browser has a
+  room to preview and join. The users are registered in that order,
+  because tuwunel makes the first user a server admin and kyubi's
+  accounts should be ordinary users.
 - **No fixture user has a device.** Every seeding session logs out
   afterwards.
 - **The fixture carries the registration token,** so tests can register
@@ -1425,12 +1427,21 @@ stack alone, for live automation sessions.
   nothing, and `pooled_row::Continue` must make the next message the
   reply; with `key_pool.enabled` set to `false` in the profile file
   through the settings editor, the row must turn `undecryptable` with no
-  text. It ends with a screenshot in `target/e2e/artifacts/`. Without
-  the runtime the tier is `SKIPPED reason=no-homeserver-runtime`, and on
-  Linux without a display `SKIPPED reason=no-display`. The real tier
-  excludes the GUI tier's tests (`not test(/^gui::/)`, the `gui` module
-  of the crate's one test binary), so it never runs the GUI test and
-  still runs the ignored T1a tests of every other module.
+  text. Then the space browser (M6, 2026-12-04): from the navigator's
+  `team` tab through account 1, `spaces::OpenBrowser` must list
+  `planning`, joined, and `lobby`, not joined and public;
+  `spaces::Preview` on `lobby` must show the server's summary; the real
+  keymap's `shift-enter` and `y` must join it and the row turn `joined`;
+  and `spaces::Leave` must list `planning`, `lobby` and `team` last,
+  only `team` chosen, after which choosing `lobby` and
+  `spaces::ConfirmLeave` must remove the `team` tab and leave `planning`
+  listed outside any space. It ends with a screenshot in
+  `target/e2e/artifacts/`. Without the runtime the tier is
+  `SKIPPED reason=no-homeserver-runtime`, and on Linux without a display
+  `SKIPPED reason=no-display`. The real tier excludes the GUI tier's
+  tests (`not test(/^gui::/)`, the `gui` module of the crate's one test
+  binary), so it never runs the GUI test and still runs the ignored T1a
+  tests of every other module.
 
 On 2026-11-30 the run on Windows passed: `RAN tier=mock tests=3` and
 `RAN tier=real tests=3`.

@@ -313,6 +313,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), HostError> {
+        // A refusal left from an earlier request is not this one's.
+        self.status = None;
         let kind = self.panel_kind(panel);
         let context = match kind {
             PanelKind::SpaceBrowser(context) => Some(context),
@@ -772,11 +774,13 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let outcome = joined.await;
             let _updated = this.update(cx, |this, cx| {
-                this.status = Some(if matches!(outcome, Ok(Ok(()))) {
-                    "Joined".into()
+                // A join is no edit: success is a notice, and a failure
+                // the status line's refusal.
+                if matches!(outcome, Ok(Ok(()))) {
+                    this.notice = Some("Joined".into());
                 } else {
-                    "Join failed".into()
-                });
+                    this.status = Some("Join failed".into());
+                }
                 this.data_revision += 1;
                 cx.notify();
             });
@@ -969,13 +973,19 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
-                this.status = Some(match outcome {
-                    Ok(Ok(())) if count == 0 => "Left the space".into(),
-                    Ok(Ok(())) => format!("Left the space and {count} of its rooms").into(),
+                match outcome {
+                    Ok(Ok(())) if count == 0 => this.notice = Some("Left the space".into()),
+                    Ok(Ok(())) => {
+                        this.notice =
+                            Some(format!("Left the space and {count} of its rooms").into());
+                    }
                     // The SDK stops at the first failure: what came before
                     // it was left.
-                    _ => "Leave failed; rooms listed before the failure were left".into(),
-                });
+                    _ => {
+                        this.status =
+                            Some("Leave failed; rooms listed before the failure were left".into());
+                    }
+                }
                 this.data_revision += 1;
                 cx.notify();
             });
