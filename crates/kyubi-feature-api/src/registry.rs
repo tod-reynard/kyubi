@@ -185,6 +185,16 @@ fn list(duplicates: &[Duplicated]) -> String {
         .join("; ")
 }
 
+/// The core's answer on the registrations, in the shell's terms.
+struct Report {
+    /// Each dropped registration with the one it lost to.
+    duplicates: Vec<Duplicated>,
+    /// The registrations the core keeps, in registration order.
+    kept: Vec<Registration>,
+    /// What startup does.
+    outcome: RegistryOutcome,
+}
+
 /// What the startup check left: the registries to use, and what it
 /// dropped, for the diagnostic.
 #[derive(Debug)]
@@ -333,8 +343,8 @@ impl Modules {
     }
 
     /// The core's report on the registrations: each dropped one with the
-    /// one it lost to, and what startup does.
-    fn report(&self, debug_build: bool) -> (Vec<Duplicated>, RegistryOutcome) {
+    /// one it lost to, the registrations it keeps, and what startup does.
+    fn report(&self, debug_build: bool) -> Report {
         let registrations = self.registrations();
         let keys: Vec<RegistryKey> = registrations.iter().map(Registration::key).collect();
         let check = kyubi_core::registry::check_registry(&keys);
@@ -349,10 +359,16 @@ impl Modules {
                 })
             })
             .collect();
-        (
+        let kept = check
+            .kept
+            .iter()
+            .filter_map(|at| registrations.get(*at).copied())
+            .collect();
+        Report {
             duplicates,
-            kyubi_core::registry::outcome(&check, debug_build),
-        )
+            kept,
+            outcome: kyubi_core::registry::outcome(&check, debug_build),
+        }
     }
 
     /// The startup duplicate check (features-and-mscs.md, The
@@ -361,17 +377,23 @@ impl Modules {
     /// `outcome`, RG-1 to RG-8), and carries the answer out. `debug_build`
     /// is whether the build has debug assertions on.
     ///
-    /// A module whose ID was dropped is dropped whole, with every
-    /// registration it made, since its other entries name an ID that is
-    /// now another module's; the rest is checked again and the later
-    /// registration of each remaining key is dropped.
+    /// When startup goes on with the first registration of each key, the
+    /// registries keep exactly the registrations the core lists as kept
+    /// and nothing else is dropped (RG-2, RG-6). A module whose ID was
+    /// registered twice loses only that registration: its event types,
+    /// actions and renderers stay when each is the first of its key, and
+    /// belong from then on to the module that kept the ID.
     ///
     /// # Errors
     ///
     /// [`Refused`] when the core refuses to start: any duplicate in a debug
     /// build, and two renderers for one key in every build.
     pub fn check(self, debug_build: bool) -> Result<Checked, Refused> {
-        let (duplicates, outcome) = self.report(debug_build);
+        let Report {
+            duplicates,
+            kept,
+            outcome,
+        } = self.report(debug_build);
         match outcome {
             RegistryOutcome::Clean => Ok(Checked {
                 modules: self,
@@ -379,45 +401,35 @@ impl Modules {
             }),
             RegistryOutcome::Refuse => Err(Refused(duplicates)),
             RegistryOutcome::FirstWins => Ok(Checked {
-                modules: self.first_wins(&duplicates),
+                modules: self.keep_only(&kept),
                 duplicates,
             }),
         }
     }
 
-    /// The registries without what a first-wins report dropped.
-    fn first_wins(self, duplicates: &[Duplicated]) -> Self {
-        let dropped_modules: Vec<usize> = duplicates
-            .iter()
-            .filter(|d| d.dropped.what == Registered::Module)
-            .map(|d| d.dropped.at)
-            .collect();
-        let mut out = if dropped_modules.is_empty() {
-            self
-        } else {
-            Self::freeze(
-                self.modules
-                    .iter()
-                    .enumerate()
-                    .filter(|(at, _)| !dropped_modules.contains(at))
-                    .map(|(_, m)| m.module),
-            )
+    /// The registries with only the `kept` registrations among those the
+    /// check reads. What the check does not read (event-type tables,
+    /// bindings, settings, slash commands) stays as it is.
+    fn keep_only(mut self, kept: &[Registration]) -> Self {
+        let positions = |of: fn(&Registered) -> bool| -> Vec<usize> {
+            kept.iter().filter(|r| of(&r.what)).map(|r| r.at).collect()
         };
-        // What is left to drop, now that each module ID is registered once.
-        let (left, _) = out.report(false);
-        let names: Vec<usize> = left
-            .iter()
-            .filter(|d| matches!(d.dropped.what, Registered::EventType { .. }))
-            .map(|d| d.dropped.at)
+        let modules = positions(|w| matches!(w, Registered::Module));
+        let names = positions(|w| matches!(w, Registered::EventType { .. }));
+        let actions = positions(|w| matches!(w, Registered::Action(_)));
+        let renderers = positions(|w| matches!(w, Registered::Renderer(_)));
+        self.modules = keep_at(self.modules, &modules);
+        // A type a module only reads is not a registration: it stays.
+        self.event_names = self
+            .event_names
+            .into_iter()
+            .enumerate()
+            .filter(|(at, e)| e.role == EventRole::Hidden || names.contains(at))
+            .map(|(_, e)| e)
             .collect();
-        let actions: Vec<usize> = left
-            .iter()
-            .filter(|d| matches!(d.dropped.what, Registered::Action(_)))
-            .map(|d| d.dropped.at)
-            .collect();
-        out.event_names = drop_at(out.event_names, &names);
-        out.actions = drop_at(out.actions, &actions);
-        out
+        self.actions = keep_at(self.actions, &actions);
+        self.renderers = keep_at(self.renderers, &renderers);
+        self
     }
 
     /// Every module, by ID.
@@ -623,10 +635,10 @@ impl Modules {
 }
 
 /// `list` without the entries at `positions`.
-fn drop_at<T>(list: Vec<T>, positions: &[usize]) -> Vec<T> {
+fn keep_at<T>(list: Vec<T>, positions: &[usize]) -> Vec<T> {
     list.into_iter()
         .enumerate()
-        .filter(|(at, _)| !positions.contains(at))
+        .filter(|(at, _)| positions.contains(at))
         .map(|(_, item)| item)
         .collect()
 }

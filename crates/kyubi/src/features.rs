@@ -18,7 +18,8 @@ use kyubi_matrix::log_events;
 /// Every linked module, frozen into the registries and checked for
 /// duplicates by `kyubi-core` (`check_registry` and `outcome`, RG-1 to
 /// RG-8), with the answer carried out: the registries as they are; in a
-/// release build, the first registration of each key, with a diagnostic
+/// release build, exactly the registrations the core keeps (the first of
+/// each key), with a diagnostic
 /// for each one dropped; or a refusal to start, whose reason names every
 /// clash. `debug_build` is whether debug assertions are on.
 pub(crate) fn modules(debug_build: bool) -> Result<Modules, String> {
