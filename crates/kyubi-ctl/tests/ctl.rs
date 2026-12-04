@@ -17,7 +17,7 @@ use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOpt
 use kyubi_automation_proto::{
     AccountSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot, NodeSnapshot, PROTOCOL_VERSION,
     PanelModel, PanelSnapshot, RailSnapshot, RegionSnapshot, Request, Response, RowSnapshot,
-    Snapshot, TabSnapshot,
+    RowThreadSnapshot, Snapshot, TabSnapshot,
 };
 use serde_json::{Value, json};
 
@@ -90,16 +90,37 @@ fn snapshot(unredacted: bool) -> Snapshot {
             account_label: text("Alice"),
             room: "room:1".to_owned(),
             room_name: text("general"),
-            rows: vec![RowSnapshot {
-                reference: "msg:1".to_owned(),
-                from: Some("user:2".to_owned()),
-                own: false,
-                state: "remote".to_owned(),
-                text: Some(text("hello there")),
-                undecryptable: false,
-                pool: None,
-                thread: None,
-            }],
+            rows: vec![
+                RowSnapshot {
+                    reference: "msg:1".to_owned(),
+                    from: Some("user:2".to_owned()),
+                    own: false,
+                    state: "remote".to_owned(),
+                    text: Some(text("hello there")),
+                    undecryptable: false,
+                    pool: None,
+                    thread: None,
+                },
+                RowSnapshot {
+                    reference: "msg:2".to_owned(),
+                    from: Some("user:2".to_owned()),
+                    own: false,
+                    state: "remote".to_owned(),
+                    text: Some(text("a question")),
+                    undecryptable: false,
+                    pool: None,
+                    thread: Some(RowThreadSnapshot {
+                        thread: "thread:7".to_owned(),
+                        role: "root".to_owned(),
+                        replies: Some(2),
+                        latest_sender: Some(text("Bob")),
+                        latest_text: Some(text("a reply")),
+                        mark: Some("unread".to_owned()),
+                        count: Some(2),
+                        mentions: Some(0),
+                    }),
+                },
+            ],
             draft_chars: 0,
             selected: None,
             reply_to: None,
@@ -360,6 +381,14 @@ fn snapshot_as_aria_text_is_ascii_and_names_refs() {
     assert!(
         aria.contains(
             "- article \"msg:1\" [ref=msg:1] [from=user:2] [state=remote] text=\"hello there\""
+        ),
+        "{aria}"
+    );
+    // A thread root's row names its thread, its role, its replies and its
+    // mark (features-and-mscs.md, Threads).
+    assert!(
+        aria.contains(
+            "- article \"msg:2\" [ref=msg:2] [from=user:2] [state=remote] [thread=thread:7] [thread-role=root] [replies=2] [thread-mark=unread] text=\"a question\""
         ),
         "{aria}"
     );

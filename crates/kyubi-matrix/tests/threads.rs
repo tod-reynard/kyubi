@@ -570,3 +570,93 @@ async fn main_timeline_rows_carry_their_thread() {
     threads.stop();
     let _removed = std::fs::remove_dir_all(dir);
 }
+
+/// With threads off (a client without threading support) a root that
+/// arrived with no bundled thread relation still gets its summary when a
+/// reply arrives later, so the inline reply's "in thread" link finds its
+/// root among the rows: matrix-sdk 0.20.0's event cache keeps thread
+/// summaries whatever the threading support, which feeds its read-receipt
+/// counting alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_threading_support_a_later_reply_summarises_its_root() {
+    let server = MatrixMockServer::new().await;
+    let client = client(&server, ThreadingSupport::Disabled, &[]).await;
+    let room_id = room_id!("!room:hs.test");
+    let plain_root = json!({
+        "type": "m.room.message",
+        "event_id": "$root:hs.test",
+        "sender": "@other:hs.test",
+        "origin_server_ts": 1_700_000_000_000_u64,
+        "content": { "msgtype": "m.text", "body": "their question" },
+    });
+    let sdk_room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id).add_timeline_event(
+                serde_json::from_value::<Raw<AnySyncTimelineEvent>>(plain_root).expect("raw"),
+            ),
+        )
+        .await;
+    let keys = Keys::default();
+    let room = keys.room(room_id);
+    let (tx, _events) = mpsc::unbounded_channel();
+    let dir = std::env::temp_dir().join(format!("kyubi-roots-{}", AcctId::new_random()));
+    let store = FileStore::new(&dir).expect("a fixture store");
+    let key = Arc::new(StoreKey::create(&store, AcctId::new_random()).expect("a store key"));
+    let threads = Threads::new(client.clone(), keys.clone(), tx, key);
+    let roots = threads.roots();
+    assert!(!roots.reads_facts(), "the module is off");
+    let timeline = TimelineBuilder::new(&sdk_room)
+        .with_focus(TimelineFocus::Live {
+            hide_threaded_events: false,
+        })
+        .build()
+        .await
+        .expect("a timeline");
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id).add_timeline_event(
+                serde_json::from_value::<Raw<AnySyncTimelineEvent>>(reply(
+                    "$reply:hs.test",
+                    "$root:hs.test",
+                    "@other:hs.test",
+                    "a reply",
+                ))
+                .expect("raw"),
+            ),
+        )
+        .await;
+    let mut shown = Vec::new();
+    for _ in 0..200 {
+        shown = main_rows(&keys, room, room_id, &timeline, &roots).await;
+        if shown
+            .iter()
+            .any(|r| matches!(&r.thread, Some(RowThread::Root(s)) if s.replies >= 1))
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let root = shown
+        .iter()
+        .find(|r| body_of(r) == Some("their question"))
+        .and_then(|r| match &r.thread {
+            Some(RowThread::Root(s)) => Some(Arc::clone(s)),
+            _ => None,
+        })
+        .expect("the root's row carries its summary once the reply arrives");
+    assert!(root.replies >= 1);
+    assert!(root.info.is_none(), "no facts with the module off");
+    let reply_row = shown
+        .iter()
+        .find(|r| body_of(r) == Some("a reply"))
+        .expect("the inline reply's row");
+    assert_eq!(
+        reply_row.thread,
+        Some(RowThread::Reply {
+            thread: root.thread
+        })
+    );
+    let _removed = std::fs::remove_dir_all(dir);
+}

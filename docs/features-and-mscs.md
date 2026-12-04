@@ -1715,15 +1715,17 @@ forwarder fills each main-timeline row's `thread`
 matrix-sdk-ui's `ThreadSummary` (`num_replies` and the latest reply,
 which the SDK keeps up to date from the event cache and sends as a `Set`
 of the root's item; `msg_like.rs` and `state_transaction.rs` in the
-locked 0.20.0 source, read 2026-12-04), and an inline reply its thread,
-both by the key the thread list uses. Where the timeline hides thread
-replies, the forwarder also reads each root's facts, as the thread list
-does, and reads them again on the room's event-cache and room-info
-updates; the timeline panel asks the core's `thread_badge` for the mark
-it draws under the row. With threads off, the "in thread" link under an
-inline reply is `timeline::SelectThreadRoot` (`g r`), a core timeline
-action because the module's actions are not installed there; it selects
-the root when the root is loaded. What is not built is in
+locked 0.20.0 source, read 2026-12-04; the event cache keeps thread
+summaries whatever the client's threading support, so roots are
+summarised with the module off too, tested), and an inline reply its
+thread, both by the key the thread list uses. Where the timeline hides
+thread replies, the forwarder also reads each root's facts, as the
+thread list does, and reads them again on the room's event-cache and
+room-info updates; the timeline panel asks the core's `thread_badge` for
+the mark it draws under the row. With threads off, the "in thread" link
+under an inline reply is `timeline::SelectThreadRoot` (`g r`), a core
+timeline action because the module's actions are not installed there; it
+selects the root when the root is loaded. What is not built is in
 [TODO.md](../TODO.md), the threads module item.
 
 ## Spaces
@@ -1832,8 +1834,11 @@ homeserver (egress inventory rows 1 and 29). Tests: `kyubi-matrix`'s
 `spaces` tests (the summary is the only request and carries the child's
 `via`; leaving with no room chosen leaves the space alone; a chosen room
 is left before the space; no question, a cancelled one or an unjoined
-space leaves nothing), and the browser's leave-question and key-context
-tests in `kyubi-ui`.
+space leaves nothing), the browser's leave-question and key-context
+tests in `kyubi-ui`, and the GUI tier's space browser scenario against
+tuwunel ([testing-and-automation.md](testing-and-automation.md)). When
+the space left was the navigator's browsed tab, the navigator browses
+its pinned tab, as a tab that is gone lists nothing.
 
 **Space browser.** View *space browser*, context (account, space), key
 context `SpaceBrowser`, hosted in `kyubi-ui` and enabled by the spaces

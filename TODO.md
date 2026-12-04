@@ -609,7 +609,10 @@ What is left:
   tests; and `spaces::Preview` (a summary through the panel's account)
   and `spaces::Leave` with the `LeaveSpaceHandle` choice, answered by
   keyboard, with `kyubi-matrix` mock-server tests and `kyubi-ui` unit
-  tests (features-and-mscs.md, Spaces). Left:
+  tests (features-and-mscs.md, Spaces); and the T1b check of the browser
+  through `kyubi-ctl` (open from the navigator's `team` tab, snapshot,
+  preview and join the seeded `lobby`, leave `team` with it), in
+  `kyubi-e2e`'s `gui` tier. Left:
   - In-place expansion of subspaces: `hierarchy_permit` grants a permit
     for the panel's own space only, so a subspace opens its own browser.
     A tree needs a core decision: whether a panel's context may page a
@@ -628,9 +631,7 @@ What is left:
     `PrevSpace`. The merged space list and the union of filtered room
     lists lean on the superseded merged room list (verification.md §14,
     D38); decide whether the navigator's space tabs replace them, then
-    write the core functions or drop the view.
-  - A T1b check of the browser through `kyubi-ctl` (`space o b` on the
-    navigator's `team` tab, snapshot, join). Done when each is built
+    write the core functions or drop the view. Done when each is built
     with its test, or recorded as not planned.
 - [ ] Threads: the rest of the module
   ([Threads](docs/features-and-mscs.md#threads)). Built 2026-12-03:
@@ -678,8 +679,10 @@ What is left:
     receipt kind. Property: a read-receipt permit exactly when that
     account and room are the focused panel's, its timeline is at its
     tail and the window is active (SA-1, SA-2), and at most one account
-    can hold one for a focus state (SA-3). A thread panel's context adds
-    the thread root, so the permit names the thread the receipt is for.
+    can hold one for a focus state (SA-3). Wanted, beyond §9's sketch,
+    whose `ReceiptPermit` names only (account, room, kind): a thread
+    panel's context adds the thread root, so that the permit names the
+    thread the receipt is for.
   - The room list's badge with thread counts (TH-6, TH-7): `RoomEntry`
     has no unread counts at all yet. `room_badge` is drawn only in the
     thread list's header, over the threads it has loaded, because the
