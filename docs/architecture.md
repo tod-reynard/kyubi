@@ -1708,3 +1708,59 @@ that the core's `needs_confirmation` (KS-24) answers.
 
 Reason: the linkage risk is the one D46 asks about for replies,
 quotations and reactions, and a pin is more public than any of them.
+
+### D57. A module reaches the views kyubi-ui hosts for it only through typed host requests (proposed)
+
+Proposed on 2026-12-04 by the M6 implementation, after the threads, pins
+and reporting modules were built on it (2026-12-03); the code depends on
+it, and the owner has not reviewed it. Some module views need
+`kyubi-ui`'s own components: the thread panel and the thread list are
+timelines and lists with a composer, and the report dialog and the
+pinned-events list sit in a timeline panel. Such a view is hosted in
+`kyubi-ui`. The module's action handler, installed only where its gate
+is open, turns its action into a `HostRequest`, a variant of a closed
+enum in `kyubi_feature_api::host`, and hands it with its `ActionCx` to
+`host::request`. The `ViewHost` that `kyubi-ui` installs as a GPUI
+global carries it out as layout edits and account commands for the panel
+the handler ran on, with that panel's account, room and selection, and
+answers with a `HostError` that names no identifier. A module that needs
+another request adds its variant to the enum.
+
+Reason: a module crate must not depend on `kyubi-ui` (D2 keeps
+gpui-component and `kyubi-ui`'s internals out of module crates), and a
+view built twice, once in `kyubi-ui` and once in a module, would drift.
+A typed request keeps the module's side to its gate and its action, and
+keeps the account the panel's own (D11): the host has no "current
+account" to fall back on. It rules out a module reaching `kyubi-ui`'s
+entities or views directly, requests by string name, a module view that
+holds a `matrix_sdk::Client` or a Matrix identifier, and a host that
+acts on any panel but the one the handler ran on.
+
+### D58. The account actor keeps a per-account thread memory, sealed under the account's store key (proposed)
+
+Proposed on 2026-12-04 by the M6 implementation, after the threads
+module was built on it (2026-12-03); the code depends on it, and the
+owner has not reviewed it. D53 counts a thread as the user's own when
+the user took part in it or was mentioned in it *at any time*.
+matrix-sdk keeps unread counts only, and a mention stops being counted
+once it is read, so the account actor remembers, per room and thread
+root, two facts once seen: the user participated, and the user was
+mentioned. A fact once true stays true. The memory is one custom value
+in the account's SDK state store, under the key `threads.memory.v1`,
+which names nothing. matrix-sdk-sqlite 0.20.0 keeps custom values as
+given, so the value is sealed with the account's store key under its own
+purpose label (`Purpose::ThreadMemory` in `kyubi_matrix::storage`), and
+is never logged; the log event `account.thread_memory` carries only
+whether a write succeeded. Room and event IDs inside it never leave the
+actor (`ThreadKey` is what the UI sees). The code is
+`kyubi_matrix::account::threads`.
+
+Reason: TH-2 needs "mentioned at any time", which neither the SDK nor
+the server keeps without MSC4306 subscriptions, and the account's own
+store is where the rest of its room data already lives. It rules out
+keeping the memory in a plain file or in the SDK store unsealed, naming
+an account, room or thread in the store key or in a log line, sharing
+the memory between accounts, and sending it anywhere: nothing of it
+leaves the machine (D16). An unreadable value is treated as an empty
+memory: what was learnt before is lost, and the actor learns again only
+from the events it sees afterwards.
