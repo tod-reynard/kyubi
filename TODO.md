@@ -26,15 +26,15 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       and [verification.md](docs/verification.md). Built (M0):
       `.github/workflows/ci.yml` (fmt, lint, test and deny, verify and
       erasure, with pinned actions and the Verus zip's SHA-256). First
-      run (2026-12-02, on 3fec637, once the owner added the GitHub
+      run (2026-12-02, on af09bf2, once the owner added the GitHub
       remote): fmt and verify passed; lint, test and e2e failed, for
-      four causes fixed in 7848410 (clippy's `unnecessary_wraps` on
+      four causes fixed in 356673b (clippy's `unnecessary_wraps` on
       Unix, the wire test's offline `cargo metadata`, `e2e.sh`'s count
       under coloured output, and rust-cache saving the Windows target
       directory); the macOS jobs were never acquired by a hosted runner
       (GitHub's internal error under macOS arm64 capacity limits). Later
       the same day the Linux lint job caught a rustdoc link to a
-      Windows-only function (fixed in efde730), and the run on efde730
+      Windows-only function (fixed in f4b5d15), and the run on f4b5d15
       passed everywhere except macOS, whose jobs were turned away again.
       The owner made the repository public (standard runners are then
       free) and moved macOS out of the per-push run: `ci.yml` runs on
@@ -1258,8 +1258,8 @@ What is left:
       [open-questions.md](docs/open-questions.md#settled-by-a-test-or-prototype).
 - [x] Q89 (M6, 2026-12-03): `a11y-linux.yml` printed
       `Q89-RESULT populated`, and the a11y tier passed on Linux (run
-      47195747630 on 44415a7) after the window was launched shown and
-      the endpoint's socket path made to fit `sun_path` (0db4f79).
+      47195747630 on c1c5bb8) after the window was launched shown and
+      the endpoint's socket path made to fit `sun_path` (ffb738f).
       Recorded in
       [open-questions.md](docs/open-questions.md#settled-by-a-test-or-prototype).
 - [x] The polls module (M6, 2026-12-03; MSC3381;

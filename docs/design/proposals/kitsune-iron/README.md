@@ -12,7 +12,7 @@ owns the workspace layout, keymap, token names and accessibility rules.
 
 Status: **proposed**, 2026-11-30. No crate embeds these assets. The TOML
 themes, marks and mockups live in this folder. It was written in a
-separate session on branch `t3/kyubi-design-language` (commit `9e70b5f`)
+separate session on branch `t3/kyubi-design-language` (commit `3be9f12`)
 and moved here unchanged except for its links, this header and the
 [Provenance and open issues](#provenance-and-open-issues) section.
 

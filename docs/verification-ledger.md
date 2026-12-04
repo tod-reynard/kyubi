@@ -6135,7 +6135,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (KS-36). What changed is listed below, and the parent may overrule it.
 
   Until this entry the coordinator in `kyubi-matrix/src/key_pool.rs`
-  (commit `70dcd95`), the account actor and `kyubi-ui` made these seven
+  (commit `f9273d9`), the account actor and `kyubi-ui` made these seven
   choices in shell code. The task edited no shell crate, so they still
   stand there until the parent has the shell wired to the core. Two of
   them stand there against the properties: the coordinator keeps a row
@@ -6589,7 +6589,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   The brief named five things that the coordinator in
   `kyubi-matrix/src/key_pool.rs` and the account actor still do in shell
   code (TODO.md, "The key-pool coordinator's row bookkeeping into the
-  core", commit `8f7d637`), and asked for a step function over plain
+  core", commit `fc5728e`), and asked for a step function over plain
   data that covers them. Four became properties and the fifth needed
   none. The task edited no shell crate, so all five still stand in the
   shell until the parent has it wired.
@@ -6675,7 +6675,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Model and effort**: `claude-fable-5-2`, as the verus-prover in a T3
   Code child task (Claude Code harness) in a git worktree made from
-  `7771d02`. The agent definition names `xhigh`; the session shows a
+  `633e0b6`. The agent definition names `xhigh`; the session shows a
   reasoning-effort setting of 80 and no level name. No switch of model.
   The harness's advisor tool, a reviewer model whose ID the session does
   not show, was called twice.
@@ -6917,7 +6917,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     actor that ended before it took its seat never calls. The session
     task is spawned before the seat is taken, so the order "rejected,
     then ended, then started again" would start the next actor as
-    `TokenRejected`. By reading `account/actor.rs` at `7771d02`:
+    `TokenRejected`. By reading `account/actor.rs` at `633e0b6`:
     `start_with` has no early return between the spawn of the session
     task and `attach`, so an actor ends before it takes its seat only
     when its start is dropped while it awaits `sync.start()`. The other

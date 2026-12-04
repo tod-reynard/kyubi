@@ -1305,10 +1305,10 @@ document in brackets at the end of an entry is the one that raised it.
   `at-spi-bus-launcher` and `IsEnabled` set, and no Orca,
   `accesskit_unix` built kyubi's tree and xa11y found the workspace's
   regions by role and name. The a11y tier then passed there (both tests,
-  run 47195747630 on 44415a7) once two launch faults were fixed: the
+  run 47195747630 on c1c5bb8) once two launch faults were fixed: the
   tier ran each window shown, since Xvfb has no window manager to draw a
   minimized one, and the endpoint's Unix socket moved out of a fixture
-  path longer than `sun_path` holds (0db4f79). One limit holds on Linux
+  path longer than `sun_path` holds (ffb738f). One limit holds on Linux
   only: `set-value` cannot write text, because `accesskit_atspi_common`
   0.19.1 implements no AT-SPI `EditableText`, which xa11y-linux 0.16.2
   writes through (both read in the locked source, 2026-12-03); the Linux
