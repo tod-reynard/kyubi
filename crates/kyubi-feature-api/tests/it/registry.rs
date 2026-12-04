@@ -38,6 +38,16 @@ mod beta {
     );
 }
 
+mod beta_too {
+    gpui::actions!(
+        beta_too,
+        [
+            /// Go.
+            Go
+        ]
+    );
+}
+
 feature_flag! {
     static ALPHA_FLAG: alpha {
         title: "Alpha",
@@ -324,10 +334,49 @@ fn a_duplicate_refuses_debug_and_keeps_the_first_in_release() {
     );
 }
 
-/// A module ID registered twice drops the later module whole in a release
-/// build.
+/// A second module under beta's ID, with an action and an event type of
+/// its own that no other module registers.
+struct BetaToo;
+
+static BETA_TOO_TYPES: [EventTypeSpec; 1] = [EventTypeSpec {
+    kind: EventKind::MessageLike,
+    stable: "org.example.beta",
+    unstable: &[],
+    role: EventRole::Item,
+}];
+
+impl FeatureModule for BetaToo {
+    fn id(&self) -> ModuleId {
+        ModuleId::new("beta")
+    }
+    fn info(&self) -> &ModuleInfo {
+        &INFO
+    }
+    fn gate(&self) -> &Gate {
+        &BETA_GATE
+    }
+    fn event_types(&self) -> &'static [EventTypeSpec] {
+        &BETA_TOO_TYPES
+    }
+    fn actions(&self, reg: &mut ActionRegistry) {
+        reg.register::<beta_too::Go>(
+            PaletteEntry {
+                title: "Go",
+                description: "Go beta, too",
+                category: "Beta",
+                when: "Timeline",
+            },
+            |_, _, _, _| {},
+        );
+    }
+}
+
+static BETA_TOO: BetaToo = BetaToo;
+
+/// A module registered twice keeps its first registration in a release
+/// build; the second's action is the second of its key and is dropped too.
 #[test]
-fn a_duplicate_module_is_dropped_whole() {
+fn a_module_registered_twice_keeps_the_first() {
     let Ok(checked) = Modules::freeze([&BETA as &dyn FeatureModule, &BETA, &GAMMA]).check(false)
     else {
         panic!("no renderer clashes");
@@ -343,6 +392,54 @@ fn a_duplicate_module_is_dropped_whole() {
     assert_eq!(ids, ["beta", "gamma"]);
     let actions: Vec<&str> = checked.modules.actions().iter().map(|a| a.name).collect();
     assert_eq!(actions, ["beta::Go"]);
+}
+
+/// Startup drops exactly what the core does not keep (RG-2, RG-6): a
+/// module whose ID was registered before loses that registration only, and
+/// its action and event type, each the first of its key, stay.
+#[test]
+fn a_release_build_keeps_exactly_the_cores_kept_list() {
+    let Ok(checked) =
+        Modules::freeze([&BETA as &dyn FeatureModule, &BETA_TOO, &GAMMA]).check(false)
+    else {
+        panic!("no renderer clashes");
+    };
+    let dropped: Vec<String> = checked.duplicates.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        dropped,
+        ["module `beta` is already registered as module `beta`"]
+    );
+    let ids: Vec<&str> = checked
+        .modules
+        .modules()
+        .iter()
+        .map(|m| m.id.as_str())
+        .collect();
+    assert_eq!(ids, ["beta", "gamma"]);
+    let actions: Vec<&str> = checked.modules.actions().iter().map(|a| a.name).collect();
+    assert_eq!(actions, ["beta::Go", "beta_too::Go"]);
+    let names: Vec<(&str, &str)> = checked
+        .modules
+        .event_names()
+        .iter()
+        .map(|e| (e.module.as_str(), e.name))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("beta", "org.example.beta"),
+            ("gamma", "m.alpha.response"),
+            ("gamma", "m.alpha")
+        ]
+    );
+    // The kept type belongs to the module that kept the ID.
+    let table = checked.modules.event_table();
+    assert_eq!(table.first().map(|e| e.module), Some(0));
+    // A debug build refuses the same registries.
+    let refused = Modules::freeze([&BETA as &dyn FeatureModule, &BETA_TOO, &GAMMA])
+        .check(true)
+        .expect_err("a debug build refuses a duplicate");
+    assert_eq!(refused.0.len(), 1);
 }
 
 /// Two renderers for one key refuse every build (RG-7).

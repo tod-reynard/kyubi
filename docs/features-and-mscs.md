@@ -213,15 +213,18 @@ RG-1 to RG-8 in
 2026-12-03. A renderer key held twice is refused in every build
 ([Renderer registry](#renderer-registry), RG-7). A refusal stops `kyubi`
 with a message naming every clash; a release build's diagnostic is the
-log event `features.duplicate`. In a release build a module whose ID was
-registered twice is dropped whole, with everything it registered, since
-its other entries name an ID that is now another module's. A type a
-module only reads (`EventRole::Hidden`) is not passed: two modules may
-read the same state. Slash command names and default bindings have no
-kind of key in the core's check yet, so they are not checked at startup
-([TODO.md](../TODO.md), slash commands and default bindings in the
-startup check). Registries are immutable after startup. The gate changes
-which entries are *active*; it does not add or remove entries.
+log event `features.duplicate`. A release build keeps exactly the
+registrations the core lists as kept and drops nothing else (RG-2, RG-6;
+changed 2026-12-04, when it had dropped a module whose ID was registered
+twice whole): such a module loses its ID's registration, and its event
+types and actions that are the first of their key stay, under the module
+that kept the ID. A type a module only reads (`EventRole::Hidden`) is
+not passed: two modules may read the same state. Slash command names and
+default bindings have no kind of key in the core's check yet, so they
+are not checked at startup ([TODO.md](../TODO.md), slash commands and
+default bindings in the startup check). Registries are immutable after
+startup. The gate changes which entries are *active*; it does not add or
+remove entries.
 
 **Built (2026-12-03):** renderers draw with plain `gpui` elements plus a
 small widget kit that `kyubi-feature-api` defines as a trait and
