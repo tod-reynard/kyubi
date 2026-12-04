@@ -7,11 +7,14 @@
 //! hierarchy (MSC2946, `GET /v1/rooms/{roomId}/hierarchy`), both in spec
 //! v1.2.
 //!
-//! The module declares its gate, its flag and its event types as data. Its
-//! view, the space browser, is hosted in `kyubi-ui`, because it needs
-//! `kyubi-ui`'s list components and the workspace's panels; `kyubi-ui`
-//! offers it only where `kyubi-core` resolves this module active for the
-//! panel's account. The browser's paging and joins run in the account actor
+//! The module declares its gate, its flag, its event types, its actions and
+//! their default bindings. Its view, the space browser, is hosted in
+//! `kyubi-ui`, because it needs `kyubi-ui`'s list components and the
+//! workspace's panels; each action's handler, installed only where
+//! `kyubi-core` resolves this module active for the panel's account, hands
+//! its request to the host (`kyubi_feature_api::host`), which carries it
+//! out for the panel the handler ran on, with that panel's account and
+//! selection (D11). The browser's paging and joins run in the account actor
 //! (`kyubi_matrix::account::spaces`), which already owns the account's
 //! `SpaceService` for the navigator's space tabs (D38); a hierarchy is paged
 //! only under the core's `HierarchyPermit` for the browser's own account
@@ -28,11 +31,15 @@
 
 #![forbid(unsafe_code)]
 
+use gpui::{Action, App, Window, actions};
 use kyubi_core::egress::Transport;
+use kyubi_feature_api::actions::{ActionCx, ActionRegistry, PaletteEntry};
 use kyubi_feature_api::events::{EventKind, EventRole, EventTypeSpec};
 use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, ServerRequirement, SpecVersion, TransportNeeds,
 };
+use kyubi_feature_api::host::{self, HostRequest};
+use kyubi_feature_api::keys::KeyBindingSpec;
 use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, register_module};
 use kyubi_settings::SettingGroup;
 
@@ -115,6 +122,190 @@ static EVENT_TYPES: [EventTypeSpec; 2] = [
 
 static SETTINGS: [&SettingGroup; 1] = [&SPACES_FLAG];
 
+actions!(
+    spaces,
+    [
+        /// Open the space browser for the navigator's space tab, through the browsed account, or for the subspace selected in a space browser.
+        OpenBrowser,
+        /// Select the next child of the space; reaching the last loads the next page.
+        SelectNext,
+        /// Select the previous child of the space.
+        SelectPrev,
+        /// Open the selected child through the panel's account: a joined room's timeline, or a subspace's own browser. An unjoined room asks to join it first.
+        Open,
+        /// Load the next page of the space's hierarchy through the panel's account.
+        LoadMore,
+        /// Join the selected room through the panel's account, after showing which account will join.
+        Join,
+        /// Go on with the join the browser asked about.
+        ConfirmJoin,
+        /// Do not join.
+        CancelJoin,
+        /// Browse the space as the next account of the rail: the panel then pages through that account alone.
+        NextAccount,
+        /// Browse the space as the previous account of the rail.
+        PrevAccount,
+    ]
+);
+
+/// Where an action is meant for, as its palette entry says: the space
+/// browser, and the navigator too for the action that opens one.
+/// `kyubi-ui` installs the handlers on a navigator only where this
+/// predicate matches its key context.
+const IN_BROWSER: &str = "SpaceBrowser";
+const IN_NAVIGATOR: &str = "Navigator || SpaceBrowser";
+
+/// Every action with its palette entry and the request it hands the host.
+const ACTIONS: [(PaletteEntry, HostRequest); 10] = [
+    (
+        palette(
+            "Open space browser",
+            "Browse the rooms of the navigator's space tab, or of the selected subspace",
+            IN_NAVIGATOR,
+        ),
+        HostRequest::OpenSpaceBrowser,
+    ),
+    (
+        palette(
+            "Select next",
+            "Select the next room of the space",
+            IN_BROWSER,
+        ),
+        HostRequest::SelectNextSpaceChild,
+    ),
+    (
+        palette(
+            "Select previous",
+            "Select the previous room of the space",
+            IN_BROWSER,
+        ),
+        HostRequest::SelectPrevSpaceChild,
+    ),
+    (
+        palette(
+            "Open",
+            "Open the selected room or subspace, or ask to join it",
+            IN_BROWSER,
+        ),
+        HostRequest::OpenSpaceChild,
+    ),
+    (
+        palette(
+            "Load more rooms",
+            "Load the next page of the space's rooms",
+            IN_BROWSER,
+        ),
+        HostRequest::LoadMoreSpaceChildren,
+    ),
+    (
+        palette(
+            "Join room",
+            "Join the selected room through this panel's account",
+            IN_BROWSER,
+        ),
+        HostRequest::JoinSpaceChild,
+    ),
+    (
+        palette(
+            "Confirm join",
+            "Join the room the browser asked about",
+            IN_BROWSER,
+        ),
+        HostRequest::ConfirmJoinSpaceChild,
+    ),
+    (
+        palette("Cancel join", "Do not join the room", IN_BROWSER),
+        HostRequest::CancelJoinSpaceChild,
+    ),
+    (
+        palette(
+            "Browse as next account",
+            "Browse this space through the next account of the rail",
+            IN_BROWSER,
+        ),
+        HostRequest::BrowseSpaceAsNext,
+    ),
+    (
+        palette(
+            "Browse as previous account",
+            "Browse this space through the previous account of the rail",
+            IN_BROWSER,
+        ),
+        HostRequest::BrowseSpaceAsPrev,
+    ),
+];
+
+const fn palette(
+    title: &'static str,
+    description: &'static str,
+    when: &'static str,
+) -> PaletteEntry {
+    PaletteEntry {
+        title,
+        description,
+        category: "Spaces",
+        when,
+    }
+}
+
+/// Registers action `A` with the palette entry and request at `index` of
+/// [`ACTIONS`]. Its handler hands the request to the host; a refusal is
+/// the host's to show in the status line, and with no host installed there
+/// is nothing to do.
+fn register<A: Action>(reg: &mut ActionRegistry, index: usize) {
+    let Some((entry, request)) = ACTIONS.get(index).copied() else {
+        return;
+    };
+    reg.register::<A>(
+        entry,
+        move |_: &A, cx: &ActionCx, window: &mut Window, app: &mut App| {
+            let _carried = host::request(request, cx, window, app);
+        },
+    );
+}
+
+const WORKSPACE: &str = "Workspace && !Input";
+const BROWSER: &str = "SpaceBrowser && !Input";
+const CONFIRMING: &str = "SpaceBrowser && confirming && !Input";
+
+/// The default bindings (ui-and-keyboard.md, `SpaceBrowser`). They load
+/// after the core's, so in a browser, whose panel is also `Navigation`,
+/// its `enter`, `o`, `l`, `j` and `k` win over the navigator's; and the
+/// join question's `y` and `enter`, listed after `Open`'s, win while it
+/// waits. `space o b` is bound for the whole workspace, but acts only on a
+/// navigator or a browser, where the handler is.
+static BINDINGS: [KeyBindingSpec; 16] = [
+    bind(WORKSPACE, "space o b", "spaces::OpenBrowser"),
+    bind(BROWSER, "j", "spaces::SelectNext"),
+    bind(BROWSER, "down", "spaces::SelectNext"),
+    bind(BROWSER, "k", "spaces::SelectPrev"),
+    bind(BROWSER, "up", "spaces::SelectPrev"),
+    bind(BROWSER, "enter", "spaces::Open"),
+    bind(BROWSER, "o", "spaces::Open"),
+    bind(BROWSER, "l", "spaces::Open"),
+    bind(BROWSER, "m", "spaces::LoadMore"),
+    bind(BROWSER, "shift-enter", "spaces::Join"),
+    bind(BROWSER, "a", "spaces::NextAccount"),
+    bind(BROWSER, "shift-a", "spaces::PrevAccount"),
+    bind(CONFIRMING, "y", "spaces::ConfirmJoin"),
+    bind(CONFIRMING, "enter", "spaces::ConfirmJoin"),
+    bind(CONFIRMING, "n", "spaces::CancelJoin"),
+    bind(CONFIRMING, "escape", "spaces::CancelJoin"),
+];
+
+const fn bind(
+    context: &'static str,
+    keystrokes: &'static str,
+    action: &'static str,
+) -> KeyBindingSpec {
+    KeyBindingSpec {
+        context,
+        keystrokes,
+        action,
+        args: None,
+    }
+}
+
 impl FeatureModule for Spaces {
     fn id(&self) -> ModuleId {
         ID
@@ -130,6 +321,23 @@ impl FeatureModule for Spaces {
 
     fn event_types(&self) -> &'static [EventTypeSpec] {
         &EVENT_TYPES
+    }
+
+    fn actions(&self, reg: &mut ActionRegistry) {
+        register::<OpenBrowser>(reg, 0);
+        register::<SelectNext>(reg, 1);
+        register::<SelectPrev>(reg, 2);
+        register::<Open>(reg, 3);
+        register::<LoadMore>(reg, 4);
+        register::<Join>(reg, 5);
+        register::<ConfirmJoin>(reg, 6);
+        register::<CancelJoin>(reg, 7);
+        register::<NextAccount>(reg, 8);
+        register::<PrevAccount>(reg, 9);
+    }
+
+    fn keybindings(&self) -> &'static [KeyBindingSpec] {
+        &BINDINGS
     }
 
     fn settings(&self) -> &'static [&'static SettingGroup] {

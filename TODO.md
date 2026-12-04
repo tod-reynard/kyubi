@@ -602,14 +602,11 @@ What is left:
   `kyubi-feature-spaces` (gate, flag, event types), the space browser in
   `kyubi-ui/src/workspace/space_browser.rs` (paging under the core's
   `HierarchyPermit`, open, join over `via`, browse as), and the actor's
-  `kyubi_matrix::account::spaces`, with mock-server and T1a tests. Left:
-  - The space browser's actions are `kyubi-ui`'s (`space_browser::*`),
-    because a module's handler gets no view selection, no confirmation
-    state and no way to open a panel in `ActionCx`. A host interface for
-    views `kyubi-ui` hosts for a module (`kyubi_feature_api::host`,
-    written for the threads module's `threads::Open`) is the way to move
-    them: once it is on master, add `HostRequest` variants for the
-    browser and register the actions as `spaces::*` in the module.
+  `kyubi_matrix::account::spaces`, with mock-server and T1a tests. Built
+  2026-12-04: the browser's actions are the module's (`spaces::*`, with
+  their bindings), carried out through `HostRequest` variants on the
+  view host (D57), with the module's binding, request and placement
+  tests. Left:
   - In-place expansion of subspaces: `hierarchy_permit` grants a permit
     for the panel's own space only, so a subspace opens its own browser.
     A tree needs a core decision: whether a panel's context may page a

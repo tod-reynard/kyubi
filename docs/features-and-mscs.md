@@ -507,8 +507,11 @@ is still on the panel), with its palette entry's title and description.
 An inactive module's actions therefore drop out of the palette and the
 which-key overlay without extra bookkeeping. Core actions are listed as
 before. The action's doc comment is its keymap schema documentation.
-Status: built (2026-12-03) for timeline panels. The palette and
-which-key overlay are designed in
+Status: built (2026-12-03) for timeline panels, and (2026-12-04) for
+space browsers and the navigator, which take only the spaces module's
+actions meant for them (`ActionEntry::meant_for`, the entry's `when`
+predicate against the panel's key context). The palette and which-key
+overlay are designed in
 [ui-and-keyboard.md](ui-and-keyboard.md).
 
 A handler cannot reach a view `kyubi-ui` hosts for its module, such as
@@ -516,8 +519,9 @@ the thread panel. It hands a typed `HostRequest` to
 `kyubi_feature_api::host::request`, and the `ViewHost` `kyubi-ui`
 installs carries it out for the panel the handler ran on, with that
 panel's selection and account. Built (2026-12-03) for the threads
-module; a module that needs another request adds its variant. The bridge
-is [D57](architecture.md#decision-records) (proposed).
+module, and (2026-12-04) for the spaces module's browser; a module that
+needs another request adds its variant. The bridge is
+[D57](architecture.md#decision-records) (proposed).
 
 ### Key binding fragments
 
@@ -1757,29 +1761,31 @@ the second page carries the server's token, browse-as pages through the
 chosen account alone, joins use `via`), the module's gate table across
 tiers, flags and the four network policies, and the T1a test
 `spaces::kyubi_pages_a_space_joins_a_child_and_browses_as_another_account`
-against tuwunel. Not built: the action names below in the module's
-namespace, the space list, filtering by space, `Preview`, `AddChild`,
-`RemoveChild` and `Leave`, and in-place expansion of subspaces
-([TODO.md](../TODO.md), Spaces).
+against tuwunel. Not built: the space list, filtering by space,
+`Preview`, `AddChild`, `RemoveChild` and `Leave`, and in-place expansion
+of subspaces ([TODO.md](../TODO.md), Spaces).
 
-The browser's actions are `kyubi-ui`'s, in the namespace `space_browser`
-(`SelectNext`, `SelectPrev`, `Open`, `LoadMore`, `Join`, `ConfirmJoin`,
-`CancelJoin`, `NextAccount`, `PrevAccount`), and
-`workspace::OpenSpaceBrowser` opens it, not `spaces::*` actions the
-module registers: a module's handler gets the panel's account and room
-in `ActionCx` but neither the browser's selection, nor its join
-question, nor a way to open a panel, so a handler in the module could
-not carry them out. Their handlers sit on space browser panels alone,
-and `workspace::OpenSpaceBrowser`'s on the navigator and browsers in a
-build that links the module, so the palette and the which-key overlay
-leave them out elsewhere; a browser opens only where the module is
-active for the account. The module crate depends on `kyubi-core` and
-`kyubi-settings` directly, beside `kyubi-feature-api`, to name the
-egress `Transport` and the flag group's type, which `kyubi-feature-api`
-does not re-export; it needs no `kyubi-matrix` or `gpui` edge, as it
-registers no action. Whether `ActionCx` should grow a host interface for
-views `kyubi-ui` hosts for a module is open in [TODO.md](../TODO.md)
-(Spaces).
+**Built (2026-12-04, M6): the actions are the module's.** The module
+registers the browser's actions in its own namespace, `spaces::`
+(`OpenBrowser`, `SelectNext`, `SelectPrev`, `Open`, `LoadMore`, `Join`,
+`ConfirmJoin`, `CancelJoin`, `NextAccount`, `PrevAccount`), with their
+default bindings
+([ui-and-keyboard.md](ui-and-keyboard.md#spacebrowser)). Each handler
+hands its `HostRequest` to the view host (D57), which carries it out for
+the panel the handler ran on, with that browser's account and selection.
+`kyubi-ui` installs the module's handlers, where the core resolves it
+active for the panel's account, on space browsers (every action, through
+the browser's account) and on the navigator (the actions whose palette
+`when` predicate matches its key context, `spaces::OpenBrowser` alone,
+through the browsed account), and never on room panels, so the palette
+and the which-key overlay leave them out elsewhere. The earlier
+`kyubi-ui` names `space_browser::*` and `workspace::OpenSpaceBrowser`
+are gone. The module crate depends on `gpui` for its actions, and on
+`kyubi-core` and `kyubi-settings` directly, beside `kyubi-feature-api`,
+to name the egress `Transport` and the flag group's type, which
+`kyubi-feature-api` does not re-export; it needs no `kyubi-matrix` edge.
+Tests: the module's binding, request and placement tests in
+`kyubi-feature-spaces`.
 
 **Space browser.** View *space browser*, context (account, space), key
 context `SpaceBrowser`, hosted in `kyubi-ui` and enabled by the spaces

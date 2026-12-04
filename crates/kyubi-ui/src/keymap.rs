@@ -247,34 +247,8 @@ pub fn bind_defaults(cx: &mut App) {
         KeyBinding::new("enter", settings_editor::Apply, SET_INPUT),
         KeyBinding::new("escape", settings_editor::Cancel, SET_INPUT),
     ]);
-    // The space browser (features-and-mscs.md, Spaces), shown where the
-    // spaces module is active; its context is deeper than `Navigation`, so
-    // its `enter`, `o` and `l` win. The join question, which the panel's
-    // context names `confirming` while it waits, is answered with `y` or
-    // `enter`.
-    {
-        use crate::workspace::space_browser_actions as sb;
-        const SB: Option<&str> = Some("SpaceBrowser && !Input");
-        const SB_CONFIRM: Option<&str> = Some("SpaceBrowser && confirming && !Input");
-        cx.bind_keys([
-            KeyBinding::new("space o b", sb::OpenSpaceBrowser, WS),
-            KeyBinding::new("j", sb::SelectNext, SB),
-            KeyBinding::new("down", sb::SelectNext, SB),
-            KeyBinding::new("k", sb::SelectPrev, SB),
-            KeyBinding::new("up", sb::SelectPrev, SB),
-            KeyBinding::new("enter", sb::Open, SB),
-            KeyBinding::new("o", sb::Open, SB),
-            KeyBinding::new("l", sb::Open, SB),
-            KeyBinding::new("m", sb::LoadMore, SB),
-            KeyBinding::new("shift-enter", sb::Join, SB),
-            KeyBinding::new("a", sb::NextAccount, SB),
-            KeyBinding::new("shift-a", sb::PrevAccount, SB),
-            KeyBinding::new("y", sb::ConfirmJoin, SB_CONFIRM),
-            KeyBinding::new("enter", sb::ConfirmJoin, SB_CONFIRM),
-            KeyBinding::new("n", sb::CancelJoin, SB_CONFIRM),
-            KeyBinding::new("escape", sb::CancelJoin, SB_CONFIRM),
-        ]);
-    }
+    // The space browser's bindings are the spaces module's
+    // (`kyubi-feature-spaces`), loaded after these.
     // `1` to `9` browse that account of the rail.
     cx.bind_keys((1..=9).map(|n| {
         KeyBinding::new(

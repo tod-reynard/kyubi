@@ -1549,17 +1549,23 @@ Context `SpaceBrowser`, inside `Navigation`, and
 *Built, 2026-12-03 (M6):* a panel of context (account, space) that lists
 the space's direct children, page by page, through the panel's account
 only (SH-1). It opens only where the `spaces` module is active for the
-account. Its header and every entry name the account it browses as.
+account. Its header and every entry name the account it browses as. The
+actions are the module's, in the `spaces::` namespace, with its default
+bindings (2026-12-04); their handlers are on space browsers, and
+`spaces::OpenBrowser`'s on the navigator too, through the panel's
+account, and they reach the browser through the view host (D57). The
+earlier names `space_browser::*` and `workspace::OpenSpaceBrowser` are
+gone.
 
 | Keys | Action | Not in text |
 |---|---|---|
-| `space o b` | open the browser of the navigator's space tab, or of the subspace selected in a browser (`workspace::OpenSpaceBrowser`) | yes |
-| `j` / `down`, `k` / `up` | next / previous child (`space_browser::SelectNext`, `SelectPrev`); reaching the last child loads the next page | yes |
-| `enter`, `o`, `l` | open the selected child (`space_browser::Open`): a joined room's timeline, a subspace's own browser, or the join question for an unjoined room | yes |
-| `shift-enter` | ask to join the selected room through the panel's account (`space_browser::Join`) | yes |
-| `y` / `enter`, `n` / `escape` | while the question waits: join (`space_browser::ConfirmJoin`) or not (`space_browser::CancelJoin`) | yes |
-| `m` | load the next page (`space_browser::LoadMore`) | yes |
-| `a` / `shift-a` | browse the space as the next / previous account of the rail (`space_browser::NextAccount`, `PrevAccount`): the panel is replaced through `replace_context` and pages through that account from then on (SH-3) | yes |
+| `space o b` | open the browser of the navigator's space tab, or of the subspace selected in a browser (`spaces::OpenBrowser`) | yes |
+| `j` / `down`, `k` / `up` | next / previous child (`spaces::SelectNext`, `SelectPrev`); reaching the last child loads the next page | yes |
+| `enter`, `o`, `l` | open the selected child (`spaces::Open`): a joined room's timeline, a subspace's own browser, or the join question for an unjoined room | yes |
+| `shift-enter` | ask to join the selected room through the panel's account (`spaces::Join`) | yes |
+| `y` / `enter`, `n` / `escape` | while the question waits: join (`spaces::ConfirmJoin`) or not (`spaces::CancelJoin`) | yes |
+| `m` | load the next page (`spaces::LoadMore`) | yes |
+| `a` / `shift-a` | browse the space as the next / previous account of the rail (`spaces::NextAccount`, `PrevAccount`): the panel is replaced through `replace_context` and pages through that account from then on (SH-3) | yes |
 
 #### SettingsEditor
 

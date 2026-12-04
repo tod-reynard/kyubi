@@ -58,7 +58,6 @@ pub use pins::actions as pins_actions;
 pub use reporting::actions as report_dialog_actions;
 use row_actions::{Act, TimelineUi};
 use space_browser::BrowserUi;
-pub use space_browser::actions as space_browser_actions;
 
 const RESIZE_STEP: u32 = 500;
 
@@ -1554,27 +1553,17 @@ impl Workspace {
                     }
                     this.sync_focus(w, cx);
                 }));
-            // The space browser's actions, on its own panels only, and the
-            // action that opens one, where the spaces module is linked.
-            let body = Self::install_browser_actions(body, kind, cx);
             // The handlers of the modules active for a timeline's (account,
             // room): an inactive module's actions have none here, so they
-            // drop out of the palette (features-and-mscs.md, Actions).
+            // drop out of the palette (features-and-mscs.md, Actions). The
+            // spaces module's go on space browsers and the navigator.
             let body = match kind {
                 PanelKind::Timeline(account, room)
                 | PanelKind::Thread(account, room, _)
-                | PanelKind::ThreadList(account, room) => match self.accounts.get(account) {
-                    Some(model) => self.features.install_actions(
-                        body,
-                        account,
-                        &model.handle,
-                        Some(room),
-                        panel.raw(),
-                        cx,
-                    ),
-                    None => body,
-                },
-                _ => body,
+                | PanelKind::ThreadList(account, room) => {
+                    self.install_room_actions(body, account, room, panel.raw(), cx)
+                }
+                _ => self.install_space_actions(body, kind, panel.raw(), cx),
             };
             let body = match kind {
                 PanelKind::View(ViewKind::Navigator) if !self.accounts.is_empty() => {

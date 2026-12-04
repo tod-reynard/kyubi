@@ -86,9 +86,9 @@ fn the_module_is_registered() {
     assert_eq!(Spaces.info().mscs, &[1772, 2946]);
 }
 
-/// Its claims: no timeline item type, no aggregation, no renderer, action,
-/// command or binding, so it can clash with no other module's; the two
-/// state types it reads are hidden.
+/// Its claims: no timeline item type, aggregation, renderer or command, so
+/// it can clash with no other module's; the two state types it reads are
+/// hidden.
 #[test]
 fn the_module_claims_only_hidden_state_types() {
     let modules = Modules::freeze([&Spaces as &'static dyn kyubi_feature_api::FeatureModule]);
@@ -97,15 +97,55 @@ fn the_module_claims_only_hidden_state_types() {
     assert_eq!(claims.item_types, []);
     assert_eq!(claims.aggregation_types, []);
     assert_eq!(claims.renderer_keys, []);
-    assert_eq!(claims.actions, []);
     assert_eq!(claims.commands, []);
-    assert_eq!(claims.bindings, []);
     let types: Vec<_> = Spaces.event_types().iter().map(|t| t.stable).collect();
     assert_eq!(types, ["m.space.child", "m.space.parent"]);
     for t in Spaces.event_types() {
         assert_eq!(t.kind, EventKind::State);
         assert_eq!(t.role, EventRole::Hidden);
         assert!(t.unstable.is_empty(), "spec v1.2 names only");
+    }
+}
+
+/// The browser's actions are the module's, in the `spaces::` namespace,
+/// with the names the design gives them; every default binding names one
+/// of them, once per (context, keystrokes); and every action is reachable
+/// from a key (D25).
+#[test]
+fn every_action_and_binding_is_in_the_spaces_namespace() {
+    let modules = Modules::freeze([&Spaces as &'static dyn kyubi_feature_api::FeatureModule]);
+    let claims = modules.claims();
+    let actions: Vec<&str> = claims.actions.iter().map(|(_, a)| *a).collect();
+    assert_eq!(
+        actions,
+        [
+            "spaces::OpenBrowser",
+            "spaces::SelectNext",
+            "spaces::SelectPrev",
+            "spaces::Open",
+            "spaces::LoadMore",
+            "spaces::Join",
+            "spaces::ConfirmJoin",
+            "spaces::CancelJoin",
+            "spaces::NextAccount",
+            "spaces::PrevAccount",
+        ]
+    );
+    let mut seen = Vec::new();
+    for binding in Spaces.keybindings() {
+        assert!(actions.contains(&binding.action), "{}", binding.action);
+        let key = (binding.context, binding.keystrokes);
+        assert!(!seen.contains(&key), "{key:?} bound twice");
+        seen.push(key);
+    }
+    for action in &actions {
+        assert!(
+            Spaces.keybindings().iter().any(|b| b.action == *action),
+            "{action} has no binding"
+        );
+    }
+    for entry in modules.actions() {
+        assert_eq!(entry.palette.category, "Spaces");
     }
 }
 
