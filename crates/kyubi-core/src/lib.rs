@@ -22,12 +22,13 @@
 //! timeline filter ([`timeline`]) and the choice of a row's renderer or
 //! fallback row ([`renderer`]). The `fmt` module holds the `Debug` and
 //! `Display` impls of the core's types, outside `verus!` (D30).
-#![forbid(unsafe_code)]
-#![warn(missing_docs, clippy::missing_errors_doc)]
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
-//! ([`account_state`]) and device names ([`device_name`]).
+//! ([`account_state`]), device names ([`device_name`]) and the rich-text
+//! sanitizer ([`rich_text`]).
+#![forbid(unsafe_code)]
+#![warn(missing_docs, clippy::missing_errors_doc)]
 
 use vstd::prelude::*;
 
@@ -42,17 +43,17 @@ verus! {
 #[verus::trusted]
 mod trusted;
 
-pub mod appearance;
-
 pub mod account_state;
 
-pub mod capture;
+pub mod appearance;
 
 pub mod attachment;
 
-pub mod dirs;
+pub mod capture;
 
 pub mod device_name;
+
+pub mod dirs;
 
 pub mod egress;
 
@@ -83,6 +84,8 @@ pub mod redact;
 pub mod registry;
 
 pub mod renderer;
+
+pub mod rich_text;
 
 pub mod send;
 

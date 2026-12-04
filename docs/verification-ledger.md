@@ -7958,3 +7958,160 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   change to its three places, which the test against the reviewed copy
   catches if one is missed in the exec table and Verus if the
   specification and the exec table disagree.
+
+### 2026-12-04, Rich-text sanitizer, partly verified
+
+- **Component and properties**:
+  [16. Rich-text sanitizer](verification.md#16-rich-text-sanitizer),
+  never attempted before, in a new module `kyubi-core::rich_text`.
+  Attempted and proved: HS-1, HS-2, HS-4, HS-5, HS-6, HS-7, HS-8, and of
+  HS-3 the half that refuses. Not proved, because not built: HS-3's
+  other half, a Matrix link that becomes a mention or in-app navigation,
+  which needs component 4's parser for `matrix:` URIs and `matrix.to`
+  links (ID-9, ID-11), and that parser is not written.
+  - `sanitize` is proved equal to one specification function,
+    `spec_sanitize`: a run over the input's tokens (`spec_run`, a fold
+    of `spec_step`), then a `Close` for every node still open. Every
+    property is a lemma over that function, and the conjunction
+    `spec_sanitized_ok` is in the `ensures` of `sanitize` too, through
+    `lemma_hs_the_answer_is_sanitized`.
+  - HS-1 is `lemma_hs1_only_the_allowlist_makes_nodes` over the
+    classification table and the clause of `spec_sanitized_ok` that
+    every token comes from the input element its `source` names, which
+    the table classifies as that token.
+  - HS-2 is `lemma_hs2_what_survives_of_the_attributes`; HS-3's refusal
+    is `lemma_hs3_a_matrix_uri_is_no_link`.
+  - HS-4 is the two depth clauses of `spec_sanitized_ok`, with
+    `lemma_hs4_every_start_is_within_depth` to spell the first out.
+  - HS-5 is the three size clauses, the character boundary in
+    `spec_token_from`, `lemma_hs5_a_cut_is_at_a_character_boundary` and
+    `lemma_hs5_a_run_stops_only_at_a_limit`.
+  - HS-6 is the two text clauses, with `lemma_hs6_what_a_start_is`.
+  - HS-7 is `lemma_hs7_kept_colours_are_readable` over
+    `lemma_hs7_adjusted_colours_contrast`, whose core is that white or
+    black reaches 4.5:1 against every background.
+  - HS-8 is the absence of a `requires`, and no recursion over the
+    input.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F4c of milestone M6, as the entry "Attachment decisions" of this
+  date says). No switch of model.
+
+- **Size**: 1,098 exec lines and 2,224 proof lines (1,430 spec, 794
+  proof), ratio 2.0, in `rich_text.rs`. Counted as the entry "Attachment
+  decisions" of this date says. Of these, 389 exec and 706 proof lines
+  are the table of 256 linear channel values, written by a generator
+  script as a specification table, an exec table and their dispatchers.
+  Without the table the module is 709 exec lines and 1,518 proof lines
+  (835 spec, 683 proof), ratio 2.1.
+
+- **Effort**: part of the same agent session, about 75 minutes from the
+  first experiment to the whole module verifying, in about 16 runs, and
+  about 40 minutes more for what the advisor's second review and
+  clippy's pedantic lints asked for, in 5 runs that all verified.
+  - The design changed once before any proof. The first experiment cut a
+    text by iterating its characters, and `str::chars` panics the
+    API-safety check at the pinned release (below). The output's text
+    runs then became references into the input, a position and a byte
+    count, which needs no string to be built in the core.
+  - The colour part (34 functions) failed once, on the bounds of the
+    blend's products, closed with four `nonlinear_arith` asserts.
+  - The attribute parsers failed once in two loops: an early `return`
+    inside each needed the loop's invariant to say what the bytes are
+    the bytes of (loop isolation).
+  - The classification (a table of 38 tag comparisons and its exec
+    mirror) verified on its first run.
+  - The run: the exec loop was proved equal to `spec_run` on the first
+    run that compiled (one before it stopped on `String::as_bytes`,
+    which `vstd` does not specify; `as_str().as_bytes()` is).
+  - The properties: the inductive step first exceeded the resource
+    limit. The classification table was then marked
+    `#[verifier::opaque]`, after which one case of thirteen failed, a
+    text that fits whole, for want of the fact that a text is a start of
+    itself. Thirteen asserts added to find that case were removed again.
+  - After the proofs, exec code was reshaped for clippy's pedantic
+    lints, which run on the verified crate too: `matches!` for matches
+    that answer `true` or `false`, `u64::from` for widening casts, a
+    `match` over a tuple for nested `Option`s, and helper functions
+    where a `match` arm was a block. Each shape was first tried on a
+    plain file with `clippy-driver`, which needs no cargo lock. None
+    changed a specification.
+  - Verification of the module alone, with the release's `verus` binary:
+    110 verified, 17 to 22 s of verify time over three runs on a machine
+    busy with other builds. In a profile of the version before the
+    reshaping, `sanitize` took 3.6 s, the two lemmas that reveal the
+    classification table 3.0 s and 2.7 s, and the inductive step 2.1 s.
+    That is more than the 10 seconds verification.md's maintenance rule
+    8 asks a change to explain: the cost is the classification table's
+    string comparisons and the thirteen-case step, and neither was
+    trimmed further.
+
+- **Human help**: none. The inductive invariant (`spec_run_ok`) was the
+  agent's: the run's counters are what they count, the output's depths
+  are within the limit, every token comes from its input token, and the
+  output's text is a start of the kept text, equal to it until the run
+  stops.
+
+- **Unsupported features met**:
+  - Iterating a `str` by characters (`str::chars` in a `loop` with
+    `next`) panics the API-safety check at the pinned release
+    (`vir/src/safe_api.rs`, line 212: "no entry found for key"), the
+    panic the companion's gotcha 9 records for `String == String`. The
+    module reads bytes.
+  - `String::as_bytes` has no specification in `vstd`; `as_str()` then
+    `as_bytes()` has.
+  - A `str` cannot be sliced without a call that carries a `requires`
+    (`split_at`) or an unspecified result (`get`), so the core returns a
+    byte count and the shell slices.
+  - A specification function with dozens of string-literal comparisons
+    is expensive wherever it is unfolded; `#[verifier::opaque]` and a
+    `reveal` in the three places that read it keeps it out of the other
+    proofs.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none by a person. Section 16 was rewritten in the
+  same commit where the code departs from its sketch or fills what it
+  left open, and each point is for the owner to confirm:
+  - the input and the output are flat token lists, not trees;
+  - the rule of HS-7, which no document had: the integer table, the
+    4.5:1 test in integers, and the adjustment toward white or black an
+    eighth at a time (Q142);
+  - a background colour is not kept (Q142). The first version kept it,
+    with a text colour adjusted against it, and the advisor's second
+    review showed that HS-7 then failed for a text colour nested inside
+    such an element: it was adjusted against the theme's background and
+    drawn on another. The lemma had been true element by element and the
+    property was not;
+  - `div` is a paragraph, `thead` and `tbody` make no node, and
+    `data-mx-maths` and an image's `width`, `height` and `title` are not
+    kept;
+  - a link's scheme is matched at the very start of the target, a code
+    language is taken only from a class that is `language-` and a plain
+    name, and a list's `start` only from one to nine digits;
+  - a span is an inline node, a text run, a line break or an image.
+
+  Tests in `kyubi-ui` (`rich_text_tests`) run token lists written by
+  hand against expectations written apart from the specification, and
+  compare the kept colours with WCAG's formula in floating point.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing in the core but HS-3's other half. No
+  shell code calls the module: the HTML parser, the flattening of its
+  tree into tokens and the renderer are not built, and section 16's
+  **Not proved** lists what of them no proof covers.
+
+- **Notes**: the advisor's review, before any code, asked for an input
+  that needs no recursion or a recorded depth cap, for HS-7's rule to be
+  written down with a fallback that always reaches the contrast, and for
+  HS-3's dependency to be recorded and its clause kept. The functional
+  specification was chosen over a relation so that "content is kept
+  until a limit" (HS-5) and "any other tag keeps its text" (HS-1) need
+  no clause of their own: the step function says what every token adds,
+  and the exec code is that function.

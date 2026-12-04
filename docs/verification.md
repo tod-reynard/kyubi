@@ -4855,29 +4855,95 @@ model under the allowlist and limits in
 which follows the spec's suggested tags and attributes
 ([spec v1.19, m.room.message msgtypes][spec-msgtypes]).
 
-*Unchecked sketch:*
+**Status (2026-12-04).** Written and verified in
+`kyubi-core::rich_text`: HS-1, HS-2, HS-4 to HS-8, and of HS-3 the half
+that refuses (ledger entry "Rich-text sanitizer"). The other half of
+HS-3, a Matrix link that becomes a mention or in-app navigation, is not
+built: component 4's parser for `matrix:` URIs and `matrix.to` links
+(ID-9, ID-11) does not exist yet ([TODO.md](../TODO.md)). Nothing calls
+the sanitizer: the HTML parser and the renderer are not built
+([TODO.md](../TODO.md)).
+
+*Sketch, as the code has it:*
 
 ```rust
-pub enum HtmlNode { Element { tag: String, attrs: Vec<(String, String)>, children: Vec<HtmlNode> },
-                    Text(String) }
-pub fn sanitize(root: &HtmlNode, limits: &Limits, theme: &ThemeColours) -> (r: Sanitized)
-    ensures sanitized_ok(root@, limits@, theme@, r@);
+pub struct HtmlAttr { name: String, value: String }
+pub enum HtmlToken { Open { tag: String, attrs: Vec<HtmlAttr> }, Close, Text(String) }
+pub struct Limits { max_depth: usize, max_spans: usize, max_text: usize }   // Limits::standard(): 32, 4096, 65536
+pub struct Theme { background: Rgb, high_contrast: bool }
+
+pub enum Kind { Paragraph, Heading(u8), Quote, BulletList, OrderedList { start: Option<u64> }, Item,
+                CodeBlock, Table, Row, Cell { header: bool }, Caption, Details, Summary,
+                Bold, Italic, Underline, Strike, Code { language: Option<String> }, Superscript,
+                Subscript, Link { href: String }, Colour { colour: Rgb },
+                Spoiler { reason: Option<String> } }
+pub enum RichToken { Open { kind: Kind, source: usize }, Close, Text { source: usize, len: usize },
+                     Break { source: usize }, Rule { source: usize },
+                     Image { source: usize, src: String, alt: Option<String> } }
+
+pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (r: RichText)
+    ensures (r.models(), r.cut_short()) == spec_sanitize(input@, limits, theme),
+            spec_sanitized_ok(input@, limits, theme, r.models(), r.cut_short());
 ```
+
+The sketch departs from the one this section had before the code
+(2026-12-04). Both the input and the output are flat lists in document
+order, where the earlier sketch had a recursive `HtmlNode` tree and left
+the output's shape open: the shell writes the parser's tree out as
+`Open`, the element's content and `Close`, and the model's tree of
+blocks and inlines is written the same way. No function recurses over
+the input, so a message nested ten thousand levels deep costs a counter
+and no stack, which totality (HS-8) needs and Verus's termination check
+does not see. The layout tree is a flat arena for a like reason
+([D8](architecture.md#decision-records)). A text run names the input
+text it comes from and how many of its bytes are kept, so the core
+copies no message text, and the shell slices the text at a place proved
+to be a character boundary. Every other token names its input element
+too, which is what lets HS-1 and HS-2 be stated token by token.
+
+`sanitize` is proved equal to one specification function,
+`spec_sanitize`: a run over the tokens whose step says, case by case,
+what each token adds. The properties below are lemmas over that
+function, and `spec_sanitized_ok` gathers them in the function's
+`ensures`.
 
 - HS-1. Tags. Every block and inline in the output comes from a tag in
   the allowlist. Any other tag is dropped and its text kept, except
   `mx-reply`, `script` and `style`, which are dropped with their
-  content.
+  content. As built: `p` and `div` are paragraphs; `h1` to `h6`,
+  `blockquote`, `ul`, `ol`, `li`, `pre`, `table`, `tr`, `th`, `td`,
+  `caption`, `details` and `summary` are their blocks; `b` and `strong`,
+  `i` and `em`, `u`, `del` and `s`, `code`, `sup` and `sub` are their
+  inlines; `br`, `hr` and `img` are leaves; `a` and `span` are nodes
+  only with an attribute HS-2 keeps, and their content alone otherwise;
+  `thead` and `tbody` keep their rows and make no node. Tags are
+  compared as the parser gives them, in lower case.
 - HS-2. Attributes. Only the listed attributes survive. A link keeps its
   `href` only for the schemes `https`, `http`, `ftp`, `mailto` and
   `magnet`. An image keeps its source only for `mxc://`, so a remote
   `<img src="https://…">` produces no image and nothing to fetch.
-  Colours survive only as `#RRGGBB`.
+  Colours survive only as `#RRGGBB`. As built: a scheme and its colon
+  stand at the very start of the target, in any ASCII case, and the
+  target is kept unchanged; an image's `src` is an `mxc://` URI that
+  component 4's parser accepts, and its `alt` is kept beside it; an
+  `ol`'s `start` is one to nine decimal digits; a `code`'s `class` is
+  `language-` and a name of 1 to 32 bytes from `A-Z a-z 0-9 + - # . _`,
+  and nothing else; a `span` with `data-mx-spoiler` is a spoiler, with
+  the attribute's value as its reason when it is not empty, and its
+  colours are then not read. `data-mx-maths`, `data-mx-bg-color` and an
+  image's `width`, `height` and `title` are not kept.
 - HS-3. Matrix links. A `matrix:` or `https://matrix.to/#/` link becomes
   in-app navigation or a mention only when component 4's parser accepts
-  it; otherwise it is an ordinary link under HS-2.
+  it; otherwise it is an ordinary link under HS-2. As built: no link
+  becomes navigation or a mention, because that parser is not written
+  (ID-9, ID-11). A `matrix:` target has none of HS-2's schemes and is
+  refused as a link, and a `matrix.to` target is an ordinary `https`
+  link. The property's other half is open.
 - HS-4. Nesting. No output path is deeper than 32 levels; content below
-  that is flattened into its parent block, in order.
+  that is flattened into its parent block, in order. The limit is
+  `limits.max_depth`: an element that would open a node at that depth
+  keeps only its content. Every node the output opens it also closes, at
+  the element's own end or at the end of the output.
 - HS-5. Size. An event's output holds at most `RICH_TEXT_MAX_SPANS`
   (4,096) spans, counting every inline node of the model, and at most
   `RICH_TEXT_MAX_TEXT` (65,536) UTF-8 bytes of text over all its text
@@ -4887,22 +4953,48 @@ pub fn sanitize(root: &HtmlNode, limits: &Limits, theme: &ThemeColours) -> (r: S
   or byte would pass a limit, a text run is cut only at a Unicode scalar
   boundary, and the rest is dropped, with the result marked as
   shortened. The output size is bounded by a linear function of the
-  input size.
+  input size. As built: a span is an inline node, a text run, a line
+  break or an image; a block and a rule are none. A text that does not
+  fit is cut at the last scalar boundary that does, and adds no run when
+  that is its start. The output holds at most two tokens for each token
+  of the input. An empty text makes no run.
 - HS-6. Text kept in order. The output's text is the input's text in
   order, minus the content of the elements HS-1 drops with their
-  content, cut only where HS-5 requires.
+  content, cut only where HS-5 requires. Stated as one equation: the
+  bytes the output's text runs show, joined, are a start of the bytes of
+  the input's texts outside the dropped elements, joined, and all of
+  them unless the result is marked as shortened.
 - HS-7. Colour contrast. A kept colour is adjusted to at least 4.5:1
   contrast against the theme's background, computed in integers, and
-  dropped under a high-contrast theme.
+  dropped under a high-contrast theme. The rule, written with the code
+  (2026-12-04): relative luminance is WCAG's 0.2126 R + 0.7152 G +
+  0.0722 B over a table of the 256 linear channel values in
+  ten-thousandths, and two colours have the contrast when 2 (L1 + 0.05)
+  is at least 9 (L2 + 0.05), L1 the lighter. A colour that has it is
+  kept as it is. One that lacks it is moved toward white when the
+  background's luminance is at most 0.18333333 and toward black
+  otherwise, an eighth of the way at a time, and the first step that has
+  the contrast is taken; the eighth step is white or black itself, which
+  is proved to have it against every background. Only a text colour is
+  kept. A `data-mx-bg-color` is dropped: text inside an element with its
+  own background, a nested `data-mx-color` among it, would be drawn on a
+  background the adjustment did not see, and keeping it needs the
+  sanitizer to carry the background down the nesting
+  ([Q142](open-questions.md#for-the-user)).
 - HS-8. Totality. `sanitize` never panics. An empty result is reported
-  as such, so the shell shows `body` as plain text.
+  as such, so the shell shows `body` as plain text. It takes any list of
+  tokens: a `Close` without its `Open` is passed over, and an element
+  left open is closed at the end.
 
 **Not proved.** That the HTML parser builds the tree the input means,
-which fuzzing checks; that GPUI draws the model faithfully; that the
-integer linearization table for contrast is correct, which is
-ui-and-keyboard.md's proposal and unchecked; that the composer's
-Markdown output stays within the same allowlist, unless the composer
-passes it through `sanitize` too (proposed).
+which fuzzing checks, and that the shell writes it out in document
+order; that GPUI draws the model faithfully; that the integer
+linearization table for contrast is correct, which a test compares with
+WCAG's formula in floating point; that the composer's Markdown output
+stays within the same allowlist, unless the composer passes it through
+`sanitize` too (proposed); that blocks and inlines nest as HTML's
+content model says, since the renderer draws any nesting; white space,
+which is kept as the parser gives it.
 
 **Effort.** 300 to 500 exec lines; 900 to 2,000 proof lines; 2 to 3
 weeks.
