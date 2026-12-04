@@ -16,14 +16,14 @@ its `out/` holds either linked output (`.rlib`, `.exe`, ...) or metadata
 alone (`.rmeta`, from `cargo check`, clippy and rustdoc). Directories of the
 same profile, crate, unit and kind are copies of one another for different
 feature sets or dependency versions. The sweep keeps, of each such group,
-the most recently used directory and every directory used within the last
+the most recently built directory and every directory built within the last
 `--hours` hours (default 72), and deletes the rest. It deletes incremental
-caches not used within that time. A directory without a fingerprint is a
+caches not written within that time. A directory without a fingerprint is a
 leftover and goes once it is that old, and a profile none of whose units
-was used within the window goes whole. `just check` runs the sweep first.
+was built within the window goes whole. `just check` runs the sweep first.
 
-What it deletes may be rebuilt: a copy last used before the window is built
-again if a command needs it after all.
+What it deletes may be rebuilt: a copy last built before the window is
+built again if a command needs it after all.
 
 The sweep takes cargo's own locks on each profile directory before it
 touches it, and skips a profile whose lock a running build holds, so it
@@ -57,19 +57,21 @@ class Unit:
     crate: str
     key: str | None  # the unit's fingerprint name, or None for a leftover
     linked: bool
-    used: float  # when any file inside was last written or read
+    used: float  # when any file inside was last written
     size: int
 
 
 def walk_stats(path: Path) -> tuple[float, int]:
-    """When the files under `path` were last used, and their total size.
+    """When the files under `path` were last written, and their total size.
 
-    "Used" is the later of a file's modification and access time: cargo reads
-    every unit's fingerprint on each run, and rustc reads the outputs it links,
-    so a unit still in use has a recent access time though cargo has not
-    rewritten it for days. Where the file system does not record access times
-    (`noatime`, or NTFS with last-access updates off), this falls back to the
-    modification time, and the sweep keeps less of what is in use but old.
+    Access times are not counted. They would tell a unit that is still linked
+    from one nothing uses, but on the development machine (Windows, NTFS
+    last-access updates on) something outside cargo, not identified, reads
+    every file under `target/` again within the hour: on 2026-12-04 all 486 of
+    the units in `target/debug` unwritten for over 72 hours had an access time
+    under an hour old, so a sweep that counted them deleted nothing while the
+    drive filled. By modification time an old copy still in use may go and be
+    rebuilt; the newest copy of each unit is always kept.
     """
     newest = 0.0
     total = 0
@@ -79,7 +81,7 @@ def walk_stats(path: Path) -> tuple[float, int]:
                 st = os.stat(os.path.join(root, name), follow_symlinks=False)
             except OSError:
                 continue
-            newest = max(newest, st.st_mtime, st.st_atime)
+            newest = max(newest, st.st_mtime)
             total += st.st_size
     if newest == 0.0:
         with contextlib.suppress(OSError):
@@ -143,7 +145,7 @@ def units(profile: Path) -> list[Unit]:
 
 
 def stale_units(found: list[Unit], cutoff: float) -> list[Unit]:
-    # A profile no command has used within the window (one that was
+    # A profile no command has built within the window (one that was
     # removed, or `automation-opt` left alone) goes whole: keeping the newest
     # copy of each unit would keep its entire tree for good.
     if found and max(u.used for u in found) < cutoff:
@@ -243,7 +245,7 @@ def main() -> int:
         "--hours",
         type=float,
         default=72.0,
-        help="keep anything used this recently (default 72)",
+        help="keep anything built this recently (default 72)",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="print what would go, delete nothing"
