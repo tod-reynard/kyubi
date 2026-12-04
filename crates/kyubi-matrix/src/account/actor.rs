@@ -2078,6 +2078,27 @@ impl Forward {
                     if reset {
                         self.refill(mirror.len());
                     }
+                    if !self.refresh_roots(&mirror, &mut shown, false).await {
+                        break;
+                    }
+                }
+                update = next_generic(&mut generic) => {
+                    match update {
+                        Some(room) if room == self.room_id => {
+                            if !self.refresh_roots(&mirror, &mut shown, true).await {
+                                break;
+                            }
+                        }
+                        Some(_) => {}
+                        None => generic = None,
+                    }
+                }
+                changed = next_info(&mut info) => {
+                    if changed.is_none() {
+                        info = None;
+                    } else if !self.refresh_roots(&mirror, &mut shown, true).await {
+                        break;
+                    }
                 }
                 change = next_change(&mut changes) => {
                     match change {
@@ -2109,27 +2130,6 @@ impl Forward {
                     if resend.is_none()
                         || !self.send(vec![VectorDiff::Reset { values: shown.clone() }])
                     {
-                        break;
-                    }
-                    if !self.refresh_roots(&mirror, &mut shown, false).await {
-                        break;
-                    }
-                }
-                update = next_generic(&mut generic) => {
-                    match update {
-                        Some(room) if room == self.room_id => {
-                            if !self.refresh_roots(&mirror, &mut shown, true).await {
-                                break;
-                            }
-                        }
-                        Some(_) => {}
-                        None => generic = None,
-                    }
-                }
-                changed = next_info(&mut info) => {
-                    if changed.is_none() {
-                        info = None;
-                    } else if !self.refresh_roots(&mirror, &mut shown, true).await {
                         break;
                     }
                 }
