@@ -539,6 +539,21 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered by the user, 2026-12-04:* yes, the permit names the thread.
   Recorded as [D61](architecture.md#decision-records).
 
+- **Q135. Does a receipt the user asks for by a command need a permit?**
+  D61 says the shell sends a threaded receipt only for the thread its
+  permit names. The core's `receipt_permit`
+  ([verification.md §9](verification.md#9-sending-account-checks),
+  verified 2026-12-04) issues a read-receipt permit only while the
+  focused panel's timeline is at its tail and the window is active,
+  which are the focus rules' conditions for *automatic* receipts. The
+  focus rules exempt a deliberate command on one entry, and
+  `threads::MarkRead` sends a threaded receipt on the user's command
+  from a thread panel that need not be at its tail. Assumed until
+  answered: only automatic receipts and typing notices need a permit,
+  and a mark-read command stays as it is. If such a command should need
+  one too, the core gains a third kind whose condition is the focused
+  panel alone, and `threads::MarkRead` asks for it. [verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

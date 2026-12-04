@@ -1,0 +1,352 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Tests of `kyubi-core::send` from the shell
+//! ([verification.md](../../../docs/verification.md#property-tests-in-the-shell)):
+//! every focus state and every send command over a small universe, against
+//! references written here from the prose of ui-and-keyboard.md's focus
+//! rules and accounts-and-crypto.md's "Never sending from the wrong
+//! account", independently of the specs. SA-1 to SA-6, and D61's thread.
+
+use kyubi_core::key_pool::AcctId;
+use kyubi_core::layout::AcctRef;
+use kyubi_core::send::{
+    ConfirmSend, FocusFacts, PanelContext, ReceiptKind, Refusal, SendAnswer, SendContext,
+    SendFacts, receipt_permit, send_check,
+};
+
+const BOOLS: [bool; 2] = [false, true];
+const KINDS: [ReceiptKind; 2] = [ReceiptKind::Read, ReceiptKind::Typing];
+
+/// Two accounts, two rooms, and the main timeline or one of two threads.
+fn contexts() -> Vec<PanelContext> {
+    let mut all = Vec::new();
+    for account in [1, 2] {
+        for room in [10, 11] {
+            for thread in [None, Some(5), Some(6)] {
+                all.push(PanelContext {
+                    account: AcctRef::new(account),
+                    room,
+                    thread,
+                });
+            }
+        }
+    }
+    all
+}
+
+/// Every focus state over [`contexts`]: no panel of one account and room,
+/// or one of them, with each combination of the four flags.
+fn focus_states() -> Vec<FocusFacts> {
+    let mut panels: Vec<Option<PanelContext>> = vec![None];
+    panels.extend(contexts().into_iter().map(Some));
+    let mut all = Vec::new();
+    for panel in panels {
+        for composer_focused in BOOLS {
+            for draft_nonempty in BOOLS {
+                for at_tail in BOOLS {
+                    for window_active in BOOLS {
+                        all.push(FocusFacts {
+                            panel,
+                            composer_focused,
+                            draft_nonempty,
+                            at_tail,
+                            window_active,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    all
+}
+
+/// The focus rules, read from ui-and-keyboard.md: "Read receipts and typing
+/// notices go only from the focused panel's account. A typing notice is
+/// sent only while that panel's composer has focus and a non-empty draft. A
+/// read receipt is sent only when the focused panel's timeline is at its
+/// tail and the window is active." D61 adds the thread on screen.
+fn focus_rules_allow(focus: FocusFacts, asked: PanelContext, kind: ReceiptKind) -> bool {
+    let Some(focused) = focus.panel else {
+        return false;
+    };
+    if focused.account != asked.account || focused.room != asked.room {
+        return false;
+    }
+    if focused.thread != asked.thread {
+        return false;
+    }
+    match kind {
+        ReceiptKind::Typing => focus.composer_focused && focus.draft_nonempty,
+        ReceiptKind::Read => focus.at_tail && focus.window_active,
+    }
+}
+
+#[test]
+fn sa1_sa2_a_permit_exactly_under_the_focus_rules() {
+    let mut issued = 0_u32;
+    for focus in focus_states() {
+        for asked in contexts() {
+            for kind in KINDS {
+                let permit = receipt_permit(focus, asked, kind);
+                assert_eq!(
+                    permit.is_some(),
+                    focus_rules_allow(focus, asked, kind),
+                    "{focus:?} {asked:?} {kind:?}"
+                );
+                if let Some(permit) = permit {
+                    issued += 1;
+                    assert_eq!(permit.account(), asked.account);
+                    assert_eq!(permit.room(), asked.room);
+                    assert_eq!(permit.thread(), asked.thread);
+                    assert_eq!(permit.kind(), kind);
+                }
+            }
+        }
+    }
+    // Each of the 12 panels gets a permit of each kind under 4 of the 16
+    // flag combinations: the test is not vacuous.
+    assert_eq!(issued, 12 * 2 * 4);
+}
+
+#[test]
+fn sa1_a_panel_without_one_account_gets_no_permit() {
+    for focus in focus_states().into_iter().filter(|f| f.panel.is_none()) {
+        for asked in contexts() {
+            for kind in KINDS {
+                assert!(receipt_permit(focus, asked, kind).is_none());
+            }
+        }
+    }
+}
+
+#[test]
+fn sa3_at_most_one_account_holds_a_permit() {
+    for focus in focus_states() {
+        let mut holders = Vec::new();
+        for asked in contexts() {
+            for kind in KINDS {
+                if receipt_permit(focus, asked, kind).is_some() && !holders.contains(&asked) {
+                    holders.push(asked);
+                }
+            }
+        }
+        assert!(holders.len() <= 1, "{focus:?} permits {holders:?}");
+    }
+}
+
+#[test]
+fn d61_a_read_receipt_names_the_thread_on_screen() {
+    let account = AcctRef::new(1);
+    let reading = |thread| FocusFacts {
+        panel: Some(PanelContext {
+            account,
+            room: 10,
+            thread,
+        }),
+        composer_focused: false,
+        draft_nonempty: false,
+        at_tail: true,
+        window_active: true,
+    };
+    let ask = |focus, thread| {
+        receipt_permit(
+            focus,
+            PanelContext {
+                account,
+                room: 10,
+                thread,
+            },
+            ReceiptKind::Read,
+        )
+    };
+    // A focused thread panel: its own thread, and neither the main timeline
+    // nor another thread.
+    let permit = ask(reading(Some(5)), Some(5)).expect("the thread on screen");
+    assert_eq!(permit.thread(), Some(5));
+    assert!(ask(reading(Some(5)), None).is_none());
+    assert!(ask(reading(Some(5)), Some(6)).is_none());
+    // A focused room timeline: the main timeline, and no thread.
+    let permit = ask(reading(None), None).expect("the main timeline");
+    assert_eq!(permit.thread(), None);
+    assert!(ask(reading(None), Some(5)).is_none());
+}
+
+/// What the send-as check answers, without its permit.
+#[derive(Debug, PartialEq, Eq)]
+enum Expected {
+    Permit(SendContext),
+    NeedsConfirmation,
+    Refused(Refusal),
+}
+
+/// "Never sending from the wrong account", read from accounts-and-crypto.md:
+/// a refusal "when the `acct-id` is not the actor's own or the room is not
+/// joined" (rule 1); "the send-as check refuses a relation whose target
+/// event belongs to another context" (rule 2); and `composer.confirm_send`
+/// "requires a confirmation that names the account" (rule 4).
+fn send_rules(
+    cmd: SendFacts,
+    actor: AcctId,
+    joined: bool,
+    confirm: ConfirmSend,
+    confirmed_this_session: bool,
+) -> Expected {
+    if cmd.account != actor {
+        return Expected::Refused(Refusal::NotOwnAccount);
+    }
+    if !joined {
+        return Expected::Refused(Refusal::NotJoined);
+    }
+    if let Some(target) = cmd.relation
+        && (target.account != cmd.account || target.room != cmd.room)
+    {
+        return Expected::Refused(Refusal::CrossContext);
+    }
+    let asks = match confirm {
+        ConfirmSend::Never => false,
+        ConfirmSend::FirstInSession => !confirmed_this_session,
+        ConfirmSend::Always => true,
+    };
+    if asks && cmd.confirmed_for != Some(cmd.account) {
+        return Expected::NeedsConfirmation;
+    }
+    Expected::Permit(SendContext {
+        account: cmd.account,
+        room: cmd.room,
+    })
+}
+
+fn answered(answer: &SendAnswer) -> Expected {
+    match answer {
+        SendAnswer::Permit(permit) => Expected::Permit(SendContext {
+            account: permit.account(),
+            room: permit.room(),
+        }),
+        SendAnswer::NeedsConfirmation => Expected::NeedsConfirmation,
+        SendAnswer::Refused(refusal) => Expected::Refused(*refusal),
+    }
+}
+
+/// Every command over two accounts and two rooms: with no relation or a
+/// target event in each of the four contexts, and with no confirmation or
+/// one that names either account.
+fn commands() -> Vec<SendFacts> {
+    let accounts = [AcctId::new(0xa), AcctId::new(0xb)];
+    let rooms = [1, 2];
+    let mut relations: Vec<Option<SendContext>> = vec![None];
+    let mut confirmations: Vec<Option<AcctId>> = vec![None];
+    for account in accounts {
+        confirmations.push(Some(account));
+        for room in rooms {
+            relations.push(Some(SendContext { account, room }));
+        }
+    }
+    let mut all = Vec::new();
+    for account in accounts {
+        for room in rooms {
+            for relation in &relations {
+                for confirmed_for in &confirmations {
+                    all.push(SendFacts {
+                        account,
+                        room,
+                        relation: *relation,
+                        confirmed_for: *confirmed_for,
+                    });
+                }
+            }
+        }
+    }
+    all
+}
+
+#[test]
+fn sa4_sa5_sa6_the_send_as_check_follows_the_layered_rules() {
+    let modes = [
+        ConfirmSend::Never,
+        ConfirmSend::FirstInSession,
+        ConfirmSend::Always,
+    ];
+    let mut permits = 0_u32;
+    let mut confirmations = 0_u32;
+    for cmd in commands() {
+        for actor in [AcctId::new(0xa), AcctId::new(0xb)] {
+            for joined in BOOLS {
+                for confirm in modes {
+                    for confirmed in BOOLS {
+                        let answer = send_check(cmd, actor, joined, confirm, confirmed);
+                        let got = answered(&answer);
+                        assert_eq!(
+                            got,
+                            send_rules(cmd, actor, joined, confirm, confirmed),
+                            "{cmd:?} {actor:?} {joined} {confirm:?} {confirmed}"
+                        );
+                        match got {
+                            Expected::Permit(context) => {
+                                permits += 1;
+                                assert_eq!(context.account, actor);
+                            }
+                            Expected::NeedsConfirmation => confirmations += 1,
+                            Expected::Refused(_) => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(permits > 0 && confirmations > 0);
+}
+
+#[test]
+fn sa5_a_relation_to_another_context_is_refused() {
+    let own = AcctId::new(0xa);
+    let other = AcctId::new(0xb);
+    for target in [
+        SendContext {
+            account: other,
+            room: 1,
+        },
+        SendContext {
+            account: own,
+            room: 2,
+        },
+    ] {
+        let cmd = SendFacts {
+            account: own,
+            room: 1,
+            relation: Some(target),
+            confirmed_for: Some(own),
+        };
+        let answer = send_check(cmd, own, true, ConfirmSend::Never, true);
+        assert!(matches!(answer, SendAnswer::Refused(Refusal::CrossContext)));
+    }
+}
+
+#[test]
+fn sa6_a_confirmation_for_another_account_does_not_count() {
+    let own = AcctId::new(0xa);
+    let cmd = |confirmed_for| SendFacts {
+        account: own,
+        room: 1,
+        relation: None,
+        confirmed_for,
+    };
+    let other = Some(AcctId::new(0xb));
+    assert!(matches!(
+        send_check(cmd(other), own, true, ConfirmSend::Always, true),
+        SendAnswer::NeedsConfirmation
+    ));
+    assert!(matches!(
+        send_check(cmd(Some(own)), own, true, ConfirmSend::Always, true),
+        SendAnswer::Permit(_)
+    ));
+    // `first-in-session` asks once: before the session's first confirmation.
+    assert!(matches!(
+        send_check(cmd(None), own, true, ConfirmSend::FirstInSession, false),
+        SendAnswer::NeedsConfirmation
+    ));
+    assert!(matches!(
+        send_check(cmd(None), own, true, ConfirmSend::FirstInSession, true),
+        SendAnswer::Permit(_)
+    ));
+}
