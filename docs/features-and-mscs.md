@@ -1882,7 +1882,10 @@ for a first-level space, all descendants recursively
 ([spaces/mod.rs L779–L791](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-ui/src/spaces/mod.rs#L779-L791)).
 Deeper filtering waits for the SDK. Actions: `spaces::FilterBy`
 (palette: "Filter rooms by space"), `spaces::ClearFilter`, and
-`spaces::NextSpace` / `spaces::PrevSpace`.
+`spaces::NextSpace` / `spaces::PrevSpace`. Not built: D59 (proposed)
+recommends that the navigator's space tabs replace this view and its
+actions, which leaned on the merged room list D38 replaced; the owner
+decides it in [Q132](open-questions.md#for-the-user).
 
 **Hierarchy pagination and D11.** A merged space browser could page the
 same `/hierarchy` through every account that has joined the space. That

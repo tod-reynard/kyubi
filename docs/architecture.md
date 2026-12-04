@@ -1764,3 +1764,37 @@ the memory between accounts, and sending it anywhere: nothing of it
 leaves the machine (D16). An unreadable value is treated as an empty
 memory: what was learnt before is lost, and the actor learns again only
 from the events it sees afterwards.
+
+### D59. The navigator's space tabs replace the space list (proposed)
+
+Proposed on 2026-12-04 by the M6 implementation of the spaces module;
+nothing depends on it yet, and the owner decides it
+([Q132](open-questions.md#for-the-user)). The spaces design
+([features-and-mscs.md](features-and-mscs.md#spaces)) still describes a
+*space list* view, `SpaceList`, stacked above a merged cross-account
+room list, with `spaces::FilterBy`, `ClearFilter`, `NextSpace` and
+`PrevSpace`: a space joined by several accounts listed once, and
+selecting it filtering the merged room list to the union of each
+account's filtered list. Recommended: do not build that view or those
+actions. The navigator's space tabs (D38, built M3) are the space list
+and the space filter: choosing a tab filters the browsed account's room
+tree with the SDK's `SpaceFilter` on that account's room list,
+`navigator::NextTab` and `PrevTab` move between spaces, and the pinned
+tab of rooms outside any space clears the filter. The illustrative
+settings `spaces.bar` and `spaces.merge_across_accounts` go with the
+view.
+
+Reason: the space list existed to filter the merged room list, which D38
+replaced; built beside the navigator it would be a second way to do what
+the tabs do. Its merge by room ID and the union of filtered lists are
+the space parts of the merged room list's core functions
+([verification.md §14](verification.md#14-room-list), RL-1 and RL-6),
+which D38 superseded and which would need a cross-account room identity
+the navigator does not: there every entry is one (account, room)
+context. It rules out a second space filter beside the tabs, and
+filtering rooms of one account by a space another account joined. What
+stays open: D38's proposed "all accounts" rail item, whose tabs would be
+every space of every account. Whether a space two accounts joined is one
+tab there or two is the same question for spaces as
+[Q16](open-questions.md#for-the-user) is for rooms; one tab would need
+RL-6's union, rewritten for the navigator, as a core function.

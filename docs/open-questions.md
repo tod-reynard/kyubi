@@ -442,6 +442,21 @@ document in brackets at the end of an entry is the one that raised it.
   linkage, and goes ahead only on the user's choice. Pin and report
   become `RowAction` variants that `needs_confirmation` (KS-24) answers,
   a change for the verus-prover. Recorded as D56.
+- **Q132. Do the navigator's space tabs replace the space list?** The
+  spaces design still describes a space list view with
+  `spaces::FilterBy`, `ClearFilter`, `NextSpace` and `PrevSpace`, which
+  merges spaces across accounts and filters the merged room list that
+  D38 replaced. [D59](architecture.md#decision-records) (proposed)
+  recommends not building it: the tabs already choose and clear a space
+  filter for the browsed account. If the answer is yes, the view, its
+  four actions and its settings are dropped, and §14's RL-6 survives
+  only for D38's "all accounts" item, if that is built. If no, the view
+  needs two `kyubi-core` functions written first: the merge of each
+  account's top-level spaces (property: each space once, naming exactly
+  the accounts that joined it) and the union of each account's filtered
+  room list (property: an entry for every (account, room) whose
+  account's `SpaceFilter` for the space admits it, and no other).
+  [features-and-mscs.md]
 
 ## Settled by a test or prototype
 
