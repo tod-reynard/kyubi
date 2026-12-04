@@ -939,17 +939,16 @@ impl Workspace {
         context: u64,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), HostError> {
-        let Some((account, rooms)) =
-            self.browsers
-                .get_mut(&context)
-                .and_then(|ui| match ui.leave.take() {
-                    Some(leave) if !leave.loading => Some((ui.account, leave.to_leave())),
-                    waiting => {
-                        ui.leave = waiting;
-                        None
-                    }
-                })
-        else {
+        let Some((account, space, rooms)) = self.browsers.get_mut(&context).and_then(|ui| match ui
+            .leave
+            .take()
+        {
+            Some(leave) if !leave.loading => Some((ui.account, ui.room, leave.to_leave())),
+            waiting => {
+                ui.leave = waiting;
+                None
+            }
+        }) else {
             self.refuse("Refused: no leave question is ready", cx);
             return Err(HostError::NothingSelected);
         };
@@ -973,6 +972,9 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
+                if matches!(outcome, Ok(Ok(()))) {
+                    this.leave_nav_tab(account, space);
+                }
                 match outcome {
                     Ok(Ok(())) if count == 0 => this.notice = Some("Left the space".into()),
                     Ok(Ok(())) => {
@@ -992,6 +994,30 @@ impl Workspace {
         })
         .detach();
         Ok(())
+    }
+
+    /// After account `account` left `space`: if the navigator browses that
+    /// space's tab, it browses the first tab, the pinned one, as the left
+    /// space's tab goes (the core's `First` move, NV-3). Done here rather
+    /// than when the tabs change, since the SDK replaces the list of
+    /// spaces as a clear and an append, which a batch may split.
+    fn leave_nav_tab(&mut self, account: usize, space: Option<RoomKey>) {
+        let Some(space) = space else {
+            return;
+        };
+        if self.nav.account != account || self.nav.tab != Tab::Space(space) {
+            return;
+        }
+        let tabs = self.nav_tabs();
+        let Some(tab) = move_in(None, tabs.len(), Step::First).and_then(|i| tabs.get(i).copied())
+        else {
+            return;
+        };
+        if let Some(model) = self.accounts.get(account) {
+            let _sent = model.handle.command(Command::BrowseTab { tab });
+        }
+        self.nav.tab = tab;
+        self.nav.selection = 0;
     }
 
     /// `spaces::CancelLeave`: drops the leave question here and on the

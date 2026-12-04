@@ -1837,8 +1837,12 @@ is left before the space; no question, a cancelled one or an unjoined
 space leaves nothing), the browser's leave-question and key-context
 tests in `kyubi-ui`, and the GUI tier's space browser scenario against
 tuwunel ([testing-and-automation.md](testing-and-automation.md)). When
-the space left was the navigator's browsed tab, the navigator browses
-its pinned tab, as a tab that is gone lists nothing.
+the space left was the navigator's browsed tab through the same account,
+the navigator browses its pinned tab once the leave succeeds, as a tab
+that is gone lists nothing. It does so there, not when the account's
+tabs change, because matrix-sdk-ui 0.20.0 replaces the list of joined
+spaces with a `clear` and an `append` (`update_space_state_if_needed`),
+which a batch of diffs may deliver apart.
 
 **Space browser.** View *space browser*, context (account, space), key
 context `SpaceBrowser`, hosted in `kyubi-ui` and enabled by the spaces
