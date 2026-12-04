@@ -7,15 +7,18 @@
 //! `/relations` and kept from sync, each once and none redacted, with each
 //! end's `can_redact` from the room's power levels; a room where the module
 //! is not active makes no request; and creating, answering and ending a
-//! poll send the identifier set the command names, with no generated text
-//! but the end's fixed one.
+//! poll send the identifier set the command names, with the core's
+//! generated text (AT-5 of verification.md, component 17) as the fallback
+//! of a start and of an end.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kyubi_core::attachment::{Generated, generated_text};
 use kyubi_matrix::account::filter::{self, TimelineClaims};
 use kyubi_matrix::account::polls::{
-    END_TEXT, NewPollKind, PollCommand, PollError, PollNames, PollRelations, Polls,
+    NewPollKind, PollCommand, PollError, PollNames, PollRelations, Polls,
 };
 use kyubi_matrix::account::rows::{self, ContentKind, Keys, RoomKey, RowContent, TimelineRow};
 use matrix_sdk::Client;
@@ -426,9 +429,9 @@ async fn turning_the_room_off_forgets_its_polls() {
 }
 
 /// Creating, answering and ending send the names the command carries: the
-/// unstable start with random answer IDs and no text fallback, the
-/// response with exactly the answers chosen, and the end with its fixed
-/// text.
+/// unstable start with random answer IDs and the core's fallback text (the
+/// question, then a numbered line an answer), the response with exactly
+/// the answers chosen, and the end with its fixed text (AT-5).
 #[tokio::test(flavor = "multi_thread")]
 async fn sends_use_the_names_given() {
     let mut a = account_with(50, &poll_start()).await;
@@ -492,12 +495,7 @@ async fn sends_use_the_names_given() {
         ids.iter().all(|id| id.len() > 4),
         "random IDs, not positions"
     );
-    assert!(
-        start
-            .get("org.matrix.msc1767.text")
-            .is_none_or(Value::is_null),
-        "no generated fallback (ruma writes the empty one as null)"
-    );
+    assert_eq!(start["org.matrix.msc1767.text"], "Tea?\n1. Yes\n2. No");
     let response = sent
         .iter()
         .find(|(k, _)| k == "org.matrix.msc3381.poll.response")
@@ -514,7 +512,95 @@ async fn sends_use_the_names_given() {
         .map(|(_, v)| v)
         .expect("the end was sent under the stable name");
     assert_eq!(end["m.relates_to"]["event_id"], POLL);
-    assert_eq!(end["m.text"][0]["body"], END_TEXT);
+    assert_eq!(end["m.text"][0]["body"], "The poll has ended.");
+    assert_eq!(generated_text(Generated::PollEnd), "The poll has ended.");
+}
+
+/// A stable start carries the same fallback as an unstable one, as its
+/// `m.text` (AT-5).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stable_start_carries_the_fallback() {
+    let mut a = account().await;
+    a.server.mock_room_state_encryption().plain().mount().await;
+    a.server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    let room = a.room;
+    let created = a
+        .command(|done| PollCommand::Create {
+            room,
+            names: PollNames::Stable,
+            question: "Tea?".to_owned(),
+            answers: vec!["Yes".to_owned(), "No".to_owned()],
+            kind: NewPollKind::Disclosed,
+            max_selections: 1,
+            done,
+        })
+        .await;
+    created.expect("the poll is queued");
+    let sent = a.until_sent(1).await;
+    let start = sent
+        .iter()
+        .find(|(k, _)| k == "m.poll.start")
+        .map(|(_, v)| v)
+        .expect("the start was sent under the stable name");
+    assert_eq!(start["m.text"][0]["body"], "Tea?\n1. Yes\n2. No");
+    assert_eq!(start["m.poll"]["question"]["m.text"][0]["body"], "Tea?");
+}
+
+/// AT-5: the core's poll fallback is the text matrix-sdk-ffi 0.20.0's
+/// `PollData::fallback_text` builds (`bindings/matrix-sdk-ffi/src/timeline/mod.rs`,
+/// read 2026-12-04 at the tag `matrix-sdk-0.20.0`), written out again
+/// here: the question, then `"\n{index + 1}. {answer}"` for each answer.
+/// The numbers cross 9 to 10 and 99 to 100, and the user's text is kept
+/// byte for byte, line breaks and non-ASCII included.
+#[test]
+fn the_poll_fallback_is_the_bindings_text() {
+    let questions = ["Tea?", "", "Où ça ?\nIci", "1. Not an answer"];
+    let pool = [
+        "Yes",
+        "No",
+        "",
+        "Thé 🍵",
+        "two\nlines",
+        " spaced ",
+        "7. seven",
+    ];
+    for question in questions {
+        for count in [0_usize, 1, 2, 9, 10, 11, 20, 99, 100, 101] {
+            let answers: Vec<String> = (0..count)
+                .map(|i| pool[i % pool.len()].to_owned())
+                .collect();
+            let expected =
+                answers
+                    .iter()
+                    .enumerate()
+                    .fold(question.to_owned(), |mut acc, (index, answer)| {
+                        write!(&mut acc, "\n{}. {answer}", index + 1).expect("a String takes it");
+                        acc
+                    });
+            let text = generated_text(Generated::PollFallback {
+                question,
+                answers: &answers,
+            });
+            assert_eq!(text, expected, "{count} answers");
+        }
+    }
+}
+
+/// AT-5: the texts without a place for the user's own are the table's
+/// constants.
+#[test]
+fn the_fixed_texts_are_the_tables() {
+    assert_eq!(generated_text(Generated::VoiceMessage), "Voice message");
+    assert_eq!(generated_text(Generated::Location), "Location");
+    assert_eq!(
+        generated_text(Generated::LocationAttachment),
+        "location attachment"
+    );
+    assert_eq!(generated_text(Generated::PollEnd), "The poll has ended.");
 }
 
 /// ruma refuses a poll without answers, and nothing is sent.

@@ -7679,3 +7679,282 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   What the component buys is the tokens: the thread a receipt marks read
   is now part of what the core permits (D61), not something the shell
   picks.
+
+### 2026-12-04, Attachment decisions, verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  never attempted before, in a new module `kyubi-core::attachment`.
+  Attempted and proved: AT-1 to AT-8. Not proved: none.
+  - AT-1 and AT-3 are the `ensures` of `neutral_name` and
+    `lemma_at1_names_are_few_and_plain` (the name is in the finite
+    language, in the alphabet, 1 to 18 characters, and `file.bin`
+    without an allow-list entry), with
+    `lemma_at1_bytes_are_the_characters` for the bytes.
+  - AT-2 is `lemma_at2_original_name_never_leaks` and the clauses of
+    `outbound_name` and `body_and_filename` that give the answer without
+    naming `original` when `keep_name` is false.
+  - AT-4 is `lemma_at4_body_and_filename` and the `ensures` of
+    `body_and_filename`.
+  - AT-5 is the `ensures` of `generated_text`, which equates its text
+    with the table `spec_generated`, and three lemmas over the table:
+    `lemma_at5_fixed_texts` (the four constants),
+    `lemma_at5_poll_fallback_by_answer` (a poll's fallback is the
+    question, and each further answer adds exactly a line break, its
+    number, `.`, a space and the answer) and
+    `lemma_at5_decimal_is_the_numeral` (a number is written in digits
+    only, at least one, with no leading zero, and reads back as the
+    number). AT-5's clause on times is vacuous: no kind takes a time, so
+    no UTC ISO 8601 writer was built.
+  - AT-6 is the `ensures` of `attachment_permit` (a permit exactly when
+    `spec_clean_or_confirmed`, and a refusal's reason is true),
+    `lemma_at6_clean_or_confirmed` and
+    `lemma_at6_a_refused_item_is_not_clean`.
+  - AT-7 is the type invariant of `AttachmentPermit`, `spec_permit_ok`
+    over the facts the permit was issued under, which it carries as
+    ghost state the way `KeyPoolPermit` does, and the clauses of
+    `attachment_permit` that name the account, destination, item, name,
+    `body` and `filename`.
+  - AT-8 is the absence of a `requires` on the six public functions and
+    the permit's accessors.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover (a
+  T3 Code child task in the Claude Code harness, run F4c of milestone
+  M6, in the shared checkout). No switch of model. The harness's advisor
+  tool, a reviewer model whose ID the session does not show, reviewed
+  the plan for the run's four components once, before any code was
+  written.
+- **Size**: 344 exec lines and 553 proof lines (256 spec, 297 proof),
+  ratio 1.6, in `attachment.rs`. Counted by a script written again for
+  this task from the definition in the first entry of 2026-11-29. Run on
+  `renderer.rs` as `5cc2810` has it, it gives 148 exec, 60 spec and 109
+  proof lines where that file's entry gives 128, 60 and 129, so the exec
+  and proof figures of this task's entries are not comparable with
+  earlier ones to better than about 20 lines. `fmt.rs` (about 130 lines
+  added, outside `verus!`) is not counted.
+- **Effort**: one agent session; about 10 minutes of reading shared by
+  the run's four components.
+  - Generated text: about 10 minutes to the first verified version. The
+    exec function, its loop invariant and the specs verified on the
+    first run, and so did the four lemmas when they were added. Two
+    asserts of `lemma_at5_poll_fallback_by_answer` were then removed as
+    unneeded; the two of `lemma_at5_decimal_is_the_numeral` stay, since
+    the proof fails without either.
+  - Names, `body` and `filename`, and the permit: about 25 minutes and
+    five runs. The first run failed on a `matches` binding used past its
+    scope in a lemma's `ensures`. The second failed in two places: the
+    emptiness test was written `len() > 0`, which `vstd` specifies over
+    bytes while the specification speaks of characters (`is_empty()` is
+    specified over characters and replaced it), and the refusal that
+    names the first unconfirmed finding lacked its witness. The witness
+    alone did not close it: the loop's invariant did not restate that
+    the re-parse had succeeded and that the policy was `Ask` (loop
+    isolation). The alphabet lemma was admitted until then and proved
+    last, on its first run, with `reveal_strlit` for the 24 literals.
+  - The module was written and verified as single files with the
+    release's `verus` binary and its bundled `vstd` (6 to 20 s a run),
+    outside the crate, because a run in the crate compiles the other two
+    runs' unfinished modules and waits for their builds; then verified
+    in the crate. Verification of the module alone: 44 verified, 7.4 s
+    in the solver on a machine busy with three other builds.
+- **Human help**: none.
+- **Unsupported features met**:
+  - `str::len` is specified by `vstd` over the UTF-8 bytes
+    (`spec_bytes().len()`), `str::is_empty` over the characters. A proof
+    about an empty text uses the second.
+  - An enum with a lifetime parameter that borrows a `str` and a slice
+    of `String` (`Generated<'a>`), with a `View` onto a ghost enum,
+    verified and built as written, and so did a struct that borrows
+    (`Upload<'a>`). A recursive exec function with `decreases` writes
+    the decimal digits. Slice indexing passes the API-safety check, as
+    the companion's gotcha 9 says.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. The agent departed from section
+  17's sketch in four places, each written into the section in the same
+  commit: `generated_text(kind, fields: &[UserField])` with a template
+  became one argument, an enum whose kinds carry their own typed inputs,
+  because a poll's fallback takes any number of answers and a public
+  function cannot require a field count; `body_and_filename` takes the
+  sniffed type and not a neutral name as a string; the upload's facts
+  are one struct; and `outbound_name` is a function of its own. Three
+  readings were made where the section left room, and are recorded in it
+  for the owner: a kept name that is empty counts as not kept, so that
+  `body` is never empty (AT-4); a failed re-parse is never made good by
+  a confirmation (AT-6); and a finding of kind `Unknown` counts like any
+  other (AT-6). The allow-list of sniffed types and their extensions did
+  not exist: the agent wrote 17 entries, which privacy-and-security.md
+  now lists and which wait for the owner's review. The generated texts
+  were checked against their sources on 2026-12-04: the poll fallback
+  against `PollData::fallback_text` in matrix-sdk-ffi at the tag
+  `matrix-sdk-0.20.0` and against MSC3381's examples; `Voice message`,
+  `Location` and `location attachment` are the constants
+  research/privacy-content-metadata.md lists; `The poll has ended.` is
+  the constant the actor already sent. Tests compare the exec functions
+  with tables written apart from the specification:
+  `polls::the_poll_fallback_is_the_bindings_text` in `kyubi-matrix` (the
+  bindings' fold, written out again, for 0 to 101 answers) and
+  `attachment::` in `kyubi-media` (every stem and extension, seeded
+  original names, the permit's cases).
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. The actor's `create` and
+  `end` (`kyubi_matrix::account::polls`) build ruma's content types
+  around the generated text, which is library glue. No shell code calls
+  the names or the permit yet: `kyubi-media` is empty, and the upload
+  path that takes the permit by value does not exist. The rest of
+  privacy-and-security.md's table of attachment decisions (strip,
+  re-encode, ask or refuse; the keep allow-lists; the orientation
+  transform) has no properties yet.
+- **Notes**: the advisor's review asked for the typed inputs, for the
+  poll fallback to be wired where the event is built, for the end
+  event's text to stay as it was (the bindings take that text from the
+  application, so the SDK's source does not show what Element X sends),
+  for the fail-closed reading of AT-6, and for the permit to carry its
+  facts as `KeyPoolPermit` does. `FindingKind` names what
+  privacy-and-security.md says a file can leak; the decision reads only
+  a finding's ID, and the kinds are there for the review panel and so
+  that `Unknown` can be named.
+
+### 2026-12-04, Account state, verified
+
+- **Component and properties**:
+  [18. Account state](verification.md#18-account-state), never attempted
+  before, in a new module `kyubi-core::account_state`. Attempted and
+  proved: AS-1 to AS-3. Not proved: none. AS-1 is the `ensures` of
+  `after_unknown_token`, `lemma_as1_soft_only_when_the_server_said_so`
+  and `lemma_as1_hard_stays_hard`; AS-2 is the clause
+  `!spec_syncs_or_sends(next)` and `lemma_as2_never_syncs_or_sends`,
+  which also says which four states the predicate holds for; AS-3 is the
+  absence of a `requires` and a `match` over all nine states.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F4c of milestone M6, as the entry "Attachment decisions" of this
+  date says). No switch of model.
+- **Size**: 35 exec lines and 46 proof lines (13 spec, 33 proof), ratio
+  1.3, in `account_state.rs`. Counted as the entry "Attachment
+  decisions" of this date says.
+- **Effort**: part of the same agent session, about 5 minutes. The
+  function and the three lemmas, whose bodies are empty, verified on the
+  first run. Verification of the module alone: 5 verified, 0.3 s in the
+  solver.
+- **Human help**: none.
+- **Unsupported features met**: none. The function matches on the state
+  where the sketch compares with `!=`, as the other modules do, since
+  `==` on a derived `PartialEq` needs a specification in exec code.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. The `ensures` is section 18's
+  sketch; the agent added `spec_syncs_or_sends` for AS-2, which names
+  the four states section 18 lists. A test in `kyubi-matrix`
+  (`account_state::`) runs all nine states with both flags against the
+  prose of accounts-and-crypto.md.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. The actor does not call the
+  function: its `AccountState` is not the States diagram's enum, and
+  mapping one onto the other is a choice that needs a place in the core
+  or the diagram first (TODO.md). Until then the actor publishes
+  `TokenRejected` with the server's flag unread, as before. The other
+  transitions of the States diagram have no properties.
+- **Notes**: the advisor's review asked for the component to be proved
+  and for the wiring to be left unless it was confined to the session
+  task, which it is not: the state's name `token_rejected` is read by
+  the automation protocol, and the session task does not hold the
+  actor's current state.
+
+### 2026-12-04, Device-name generator, verified
+
+- **Component and properties**:
+  [5. Device-name generator](verification.md#5-device-name-generator),
+  never attempted before, in a new module `kyubi-core::device_name`.
+  Attempted and proved: DN-1 to DN-8. Not proved: none.
+  - DN-1 is `lemma_dn1_generated_names_are_in_the_language` and the
+    clause `spec_language(name@)` of `generate`; DN-2 and DN-3 are
+    `lemma_dn2_dn3_names_are_plain_and_short` (every character `a` to
+    `z` or `-`, 7 to 19 characters, the UTF-8 bytes equal to the
+    characters and at most 64) over 32 lemmas that reveal the 512
+    literals, 16 at a time; DN-4 is `lemma_dn4_every_name_is_generated`;
+    DN-5 and DN-8 are the absence of a `requires`.
+  - DN-6 is the `ensures` of `check_typed` (a flagged position flags and
+    no earlier one does; `Clear` means none does),
+    `lemma_dn6_what_flags_a_name` and `lemma_dn6_what_occurs`, which
+    open the closed specifications for a reader. DN-7 is the function's
+    type: it returns a `Verdict` and no string.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F4c of milestone M6, as the entry "Attachment decisions" of this
+  date says). No switch of model.
+- **Size**: 848 exec lines and 2,327 proof lines (1,229 spec, 1,098
+  proof), ratio 2.7, in `device_name.rs`. Counted as the entry
+  "Attachment decisions" of this date says. Almost all of it is the 512
+  words written three times by a generator script: once in a
+  specification table, once in an exec table and once in a
+  `reveal_strlit`. Without the tables the module is 70 exec lines and
+  183 proof lines (39 spec, 144 proof).
+- **Effort**: part of the same agent session, about 35 minutes and six
+  runs.
+  - The first complete version put each list in one specification
+    function, an `if` chain of 256 arms, with one exec `match` of 256
+    arms and lemmas of 32 words. It took 150 s to verify and two lemmas
+    that only mention the lists ran out of resources (rlimit): every
+    proof that named a list unfolded all of it.
+  - The second version splits each list into 16 opaque tables of 16
+    words under an opaque dispatcher, with exec functions and lemmas
+    split the same way, so no proof looks at more than 16 words. It
+    verifies in 4 s (83 functions) on a quiet machine and 7 s on a busy
+    one, at the default rlimit.
+  - Two runs before those failed on triggers: a quantifier over two
+    indices whose trigger named one, and an `exists` over a position
+    that occurs only in arithmetic, which became a lemma about
+    `spec_occurs_at` and one about what it means.
+  - One overflow: `at + k` in the comparison loop needed
+    `name@.len() <= usize::MAX` in the precondition and the invariant.
+  - The plain build then refused two things Verus had accepted: an
+    import of a specification function (`vstd::utf8::encode_utf8`), now
+    written with its path where it is used, and a variable read only by
+    an invariant.
+- **Human help**: none.
+- **Unsupported features met**:
+  - A specification table with hundreds of string literals needs
+    `#[verifier::opaque]` and a split: the literals are cheap, the long
+    `if` chain is not.
+  - `assert(...) by (compute)` over the lists, which section 5 named as
+    a possibility, was not tried: `reveal_strlit` gives each literal's
+    length and characters directly.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. The lists did not exist: the agent
+  wrote 512 words (256 plain adjectives, 256 nouns of nature and plain
+  things), with no third-party list as a source, and a script checked
+  that each is 3 to 9 letters `a` to `z`, that none occurs twice in or
+  across the lists, and that none is `kyubi`, `fox`, `tail`, `nine`,
+  `kitsune`, `matrix`, `element`, `tor` or `onion`. They wait for the
+  owner's review by hand, which section 5 requires
+  (`crates/kyubi-matrix/tests/golden/device-name-words.txt` is the copy
+  to review). Section 5 changed in the same commit where the code
+  departs from it: the lists are tables of literals and not constant
+  arrays of byte strings, the language is stated over characters with a
+  lemma for the bytes, and DN-6 now says that `k` is the position in
+  `avoid` as given and that an empty entry flags nothing. Tests in
+  `kyubi-matrix` (`device_name::`) hold all 65,536 names to the copy
+  under review, check that they are distinct, and run the checker on
+  seeded strings in mixed case.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. No shell code calls the
+  module: the rename view, the draw of the two indices from the
+  operating system's generator and the collection of the avoid list are
+  not built. That the words are inoffensive, that the two lists hold no
+  word twice (tested), and that the checker catches a listed string
+  written with letters outside ASCII in another case are section 5's
+  **Not proved**.
+- **Notes**: the advisor's review asked for the tables to be generated
+  by a script, for the machine checks, for a scale test at 256 arms
+  before the approach was adopted (which found the 150 s), and for the
+  bytes of DN-2 and DN-3 to be bridged to the characters with `vstd`'s
+  ASCII lemmas. The generator script is not in the repository: the
+  tables in `device_name.rs` are the source, and a change to a word is a
+  change to its three places, which the test against the reviewed copy
+  catches if one is missed in the exec table and Verus if the
+  specification and the exec table disagree.

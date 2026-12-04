@@ -554,6 +554,37 @@ document in brackets at the end of an entry is the one that raised it.
   one too, the core gains a third kind whose condition is the focused
   panel alone, and `threads::MarkRead` asks for it. [verification.md]
 
+- **Q140. Should a poll end's text be what Element X sends?** An end
+  event's required text is kyubi's own constant, `The poll has ended.`,
+  from the core's table of generated text
+  ([verification.md §17](verification.md#17-attachment-decisions),
+  AT-5). A new poll's text was matched on 2026-12-04 to what the clients
+  on matrix-sdk's bindings send (D23), from `PollData::fallback_text` in
+  the SDK's source. The end's text cannot be matched from there: the
+  bindings take it from the application (`end_poll` in
+  `bindings/matrix-sdk-ffi/src/timeline/mod.rs` at the tag
+  `matrix-sdk-0.20.0`), so what Element X sends is in its own sources,
+  which were not read. MSC3381's example is
+  `The poll has ended. Top answer: …`, and ruma's helper writes
+  `The poll has closed. Top answer: …`; both name the winning answer,
+  which kyubi's constant does not. Should kyubi send the text of the
+  largest matrix-rust-sdk client, name the top answer, or keep its
+  constant? [privacy-and-security.md, verification.md]
+
+- **Q141. May the user confirm an attachment whose re-parse failed?**
+  AT-6 ([verification.md §17](verification.md#17-attachment-decisions))
+  says a permit is issued exactly when the re-parse succeeded and the
+  inventory is clean or confirmed, while that document's row of shell
+  tests says no permit is issued "for an unclean or unparsable item
+  without a confirmation", which reads as if a confirmation could admit
+  an unparsable item. The core takes the first: a failed re-parse never
+  gets a permit (`NotClean::ParseFailed`), under either value of
+  `privacy.attachments.unstrippable`. So a file kyubi's parsers cannot
+  read is not sent at all, unless `kyubi-media` reports it as a parsed
+  item with a finding of kind `Unknown`, which the user can confirm
+  under `ask`. Is that the intent, or should a failed re-parse be
+  confirmable like a finding? [verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

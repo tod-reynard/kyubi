@@ -6,9 +6,15 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 description = "Attachment processing: decoding, metadata stripping, re-encoding, thumbnails"
+# One test binary for all of tests/ (tests/it/main.rs).
+autotests = false
 
 [lints]
 workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [dependencies]
 blurhash.workspace = true

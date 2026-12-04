@@ -3199,8 +3199,19 @@ lists is easier and stronger than proving the absence of PII substrings
 checker that flags it if it contains a string the user would not want to
 publish ([privacy-and-security.md](privacy-and-security.md)).
 
-**Exec data structure.** Two constant word lists in
-`kyubi-core::device_name` (`FIRST: [&[u8]; N]`, `SECOND: [&[u8]; M]`),
+**Status (2026-12-04).** Written and verified in
+`kyubi-core::device_name`: DN-1 to DN-8 (ledger entry "Device-name
+generator"). Nothing calls it yet: the rename view is not built
+([TODO.md](../TODO.md)). The two word lists were written for kyubi by
+the agent that proved the component and wait for the owner's review by
+hand ([TODO.md](../TODO.md)); the copy to review is
+`crates/kyubi-matrix/tests/golden/device-name-words.txt`, which a test
+holds the code's tables to.
+
+**Exec data structure.** Two word lists in `kyubi-core::device_name`,
+each a table of 256 string literals by position (`first_word(i)`,
+`second_word(j)`; the earlier sketch's constant arrays of byte strings
+became tables, which Verus reads literal by literal),
 `pub fn generate(i: u16, j: u16) -> String`, and
 `pub fn check_typed(name: &str, avoid: &[String]) -> Verdict`. The shell
 draws the indices from the OS random number generator, and collects the
@@ -3209,29 +3220,34 @@ name and the OS user name). The output format and the word lists are
 owned by [privacy-and-security.md](privacy-and-security.md), which
 proposes `<word>-<word>` from two fixed lists of 256 lowercase ASCII
 words, at most 64 bytes, with no `kyubi-` prefix, because a prefix would
-put kyubi's name on the wire.
+put kyubi's name on the wire. The lists as written hold words of 3 to 9
+letters, so a name has 7 to 19 bytes.
 
-**Spec model.** `spec fn language() -> Set<Seq<u8>>` = every
-`f + "-" + s` with `f` in `FIRST` and `s` in `SECOND`.
-`spec fn contains_folded(name, s)` holds when `s` occurs in `name` with
-ASCII letters compared case-insensitively.
+**Spec model.** `spec_language(name)` holds for every `f + "-" + s` with
+`f` in the first list and `s` in the second.
+`spec_contains_folded(name, s)` holds when `s` occurs in `name`, both as
+UTF-8 bytes, with ASCII letters compared case-insensitively: a byte of
+`A` to `Z` is compared as its small letter and every other byte as
+itself.
 
 **Properties to prove.**
 
-- DN-1. Language. For all indices, `generate(i, j)@` is in `language()`.
+- DN-1. Language. For all indices, `generate(i, j)@` is in the language.
   Indices out of range are reduced modulo the list length.
-- DN-2. Alphabet. Every byte of the output is in `a-z` or is `-`. Proved
-  for the constant word lists themselves, for example with
-  `assert(...) by (compute)` over the constants (unchecked: whether
-  `compute` mode handles the arrays as written).
+- DN-2. Alphabet. Every byte of the output is in `a-z` or is `-`, one
+  byte a character. Proved for the word lists themselves, literal by
+  literal with `reveal_strlit`, 16 words to a lemma.
 - DN-3. Length. The output is at most 64 bytes.
-- DN-4. Coverage. Every element of `language()` is produced by some pair
+- DN-4. Coverage. Every element of the language is produced by some pair
   of indices.
 - DN-5. Totality. `generate` never panics.
 - DN-6. Checker exactness. `check_typed` returns `Flagged(k)` exactly
-  when the `k`-th non-empty string in `avoid` satisfies
-  `contains_folded(name, avoid[k])`, naming the first such `k`, and
-  `Clear` when none does.
+  when the `k`-th string in `avoid` is the first one that is not empty
+  and satisfies `contains_folded(name, avoid[k])`, and `Clear` when none
+  does. `k` is the string's position in `avoid` as given, counted from
+  0, empty strings included in the count; an empty string flags nothing
+  (2026-12-04; the sentence read "the `k`-th non-empty string" before,
+  which left open whether `k` counted the empty ones).
 - DN-7. The checker decides and changes nothing. It returns a verdict,
   never an altered name, so the shell sends either the user's text or
   nothing.
@@ -3243,12 +3259,14 @@ hostname or any account data is a fact about its signature and the
 crate's lack of I/O, not a proof.
 
 **Not proved.** That the words are inoffensive and non-identifying, and
-that none of them names kyubi (reviewed by hand); index quality and
-uniformity of the distribution; that the `avoid` list holds the right
-strings; that the checker catches identifying names it was not given (a
-nickname, a street); that the shell sends this string and not another;
-that the homeserver keeps the name, including after OAuth login
-([Q12](open-questions.md#settled-by-a-test-or-prototype)).
+that none of them names kyubi (reviewed by hand); that no two words of a
+list are the same, which a test checks; index quality and uniformity of
+the distribution; that the `avoid` list holds the right strings; that
+the checker catches identifying names it was not given (a nickname, a
+street) or a listed string written with other letters (case outside
+ASCII, another normalization form); that the shell sends this string and
+not another; that the homeserver keeps the name, including after OAuth
+login ([Q12](open-questions.md#settled-by-a-test-or-prototype)).
 
 **Effort.** 100 to 200 exec lines; 300 to 700 proof lines; 1 to 2 weeks.
 
@@ -4909,100 +4927,146 @@ component decides on (a candidate island,
 upload path: message attachments, profile, room and space avatars,
 image-pack images and stickers. Every rule here is **proposed**.
 
-*Unchecked sketch:*
+**Status (2026-12-04).** Written and verified in
+`kyubi-core::attachment`: AT-1 to AT-8 (ledger entry "Attachment
+decisions"). The account actor's poll sends call `generated_text` for
+the fallback of a poll start and of a poll end. Nothing calls
+`neutral_name`, `body_and_filename` or `attachment_permit` yet:
+`kyubi-media` and the upload path are not built ([TODO.md](../TODO.md)).
+
+*Sketch, as the code has it:*
 
 ```rust
 pub enum Stem { Image, Video, Audio, VoiceMessage, File }
-pub struct Sniffed { stem: Stem, mime: Option<MimeKey> }  // MimeKey: an entry of the fixed allow-list, or none
+pub enum MimeKey { Jpeg, Png, Gif, Webp, Heic, Avif, Mp4, Webm, QuickTime,
+                   Ogg, Mp3, M4a, Flac, Wav, Pdf, Zip, Text }   // the fixed allow-list
+pub struct Sniffed { stem: Stem, mime: Option<MimeKey> }        // None: no entry on the list
 
-pub fn neutral_name(s: &Sniffed) -> (r: String)
-    ensures r@ == spec_neutral(s@), name_language().contains(r@);
+pub fn neutral_name(s: Sniffed) -> (r: String)
+    ensures r@ == spec_neutral(s), spec_name_language(r@);
 
-pub fn body_and_filename(caption: Option<&str>, keep_name: bool, neutral: &str, original: &str)
+pub fn outbound_name(keep_name: bool, s: Sniffed, original: &str) -> (r: String)
+    ensures r@ == spec_outbound_name(keep_name, s, original@);
+
+pub fn body_and_filename(caption: Option<&str>, keep_name: bool, s: Sniffed, original: &str)
     -> (r: (String, Option<String>))                       // (body, filename)
-    ensures r@ == spec_body_filename(caption.map(|c| c@), keep_name, neutral@, original@);
+    ensures r@ == spec_body_filename(caption, spec_outbound_name(keep_name, s, original@));
 
-pub enum Generated { VoiceMessage, Location, LocationAttachment, PollFallback, ... }
-pub fn generated_text(kind: Generated, fields: &[UserField]) -> (r: String)
-    ensures r@ == spec_template(kind).fill(fields@);
+pub enum Generated<'a> { VoiceMessage, Location, LocationAttachment,
+                         PollFallback { question: &'a str, answers: &'a [String] }, PollEnd }
+pub fn generated_text(kind: Generated<'_>) -> (r: String)
+    ensures r@ == spec_generated(kind@);
 
+pub struct Finding { id: u64, kind: FindingKind }          // FindingKind: Location, ..., Unknown
 pub struct Inventory { findings: Vec<Finding>, parse_ok: bool }   // from the independent re-parse
 pub enum Unstrippable { Ask, Refuse }
+pub enum UploadDest { Room(u64), ProfileAvatar, RoomAvatar(u64), UserImagePack, RoomImagePack(u64) }
+pub struct Upload<'a> { acct: AcctId, dest: UploadDest, item: u64, sniffed: Sniffed,
+                        caption: Option<&'a str>, keep_name: bool, original: &'a str }
+pub enum NotClean { ParseFailed, Refused, Unconfirmed { finding: u64 } }
 
 pub struct AttachmentPermit {                              // capability token: private fields, no Clone
-    acct: AcctId, dest: UploadDest, item: ItemId,          // UploadDest: a room, an avatar, an image pack
-    outbound_name: String, body: String,
+    acct: AcctId, dest: UploadDest, item: u64,
+    name: String, body: String, filename: Option<String>,
+    _issued: Ghost<IssueFacts>,                            // the facts it was issued under
 }
 
-pub fn attachment_permit(acct: AcctId, dest: UploadDest, item: ItemId, inv: &Inventory,
-                         confirmed: &[FindingId], policy: Unstrippable, sniffed: &Sniffed,
-                         caption: Option<&str>, keep_name: bool, original: &str)
+pub fn attachment_permit(upload: &Upload<'_>, inv: &Inventory, confirmed: &[u64],
+                         policy: Unstrippable)
     -> (r: Result<AttachmentPermit, NotClean>)
-    ensures r is Ok <==> clean_or_confirmed(inv@, confirmed@, policy),
-            r is Ok ==> (r->Ok_0@.body, r->Ok_0@.filename)
-                        == spec_body_filename(caption.map(|c| c@), keep_name,
-                                              spec_neutral(sniffed@), original@);
+    ensures r is Ok <==> spec_clean_or_confirmed(inv@, confirmed@, policy),
+            r matches Err(reason) ==> spec_refusal(inv@, confirmed@, policy, reason),
+            r matches Ok(p) ==> spec_permit_ok(p@, p.issued_under());
 ```
 
-`ItemId` is the handle `kyubi-media` gives one processed item, so a
-permit names the bytes the shell will upload without the core holding
-them. The fixed table of stems, extensions and generated texts is owned
-by
+`item` is the handle `kyubi-media` gives one processed item, so a permit
+names the bytes the shell will upload without the core holding them. A
+room is the shell's interned key, never a room ID. The fixed table of
+stems, extensions and generated texts is owned by
 [privacy-and-security.md](privacy-and-security.md#file-names-bodies-and-generated-text).
+
+The sketch departs from the one this section had before the code, in
+four places (2026-12-04). `body_and_filename` takes the sniffed type and
+computes the neutral name itself, where it took a neutral name as a
+string: a caller could have passed any text. `generated_text` takes one
+argument whose kinds carry their own inputs (AT-5). The upload's facts
+are one struct, `Upload`. And `outbound_name` is a function of its own,
+because the permit and the review panel both need the name the item is
+sent under.
 
 **Properties to prove.**
 
 - AT-1. Neutral names come from a finite set. Every output of
   `neutral_name` is a stem (`image`, `video`, `audio`, `voice-message`,
   `file`), a `.`, and an extension from the fixed allow-list, or
-  `file.bin`. Every byte is in `[a-z0-9.-]`. (privacy-and-security.md
-  states `[a-z.-]`, but its own example `video.mp4` has a digit; the
-  alphabet here includes digits.) This is the device-name proof pattern
-  (DN-1, DN-2).
+  `file.bin`. Every byte is in `[a-z0-9.-]`, one byte a character, and a
+  name has at most 18 bytes. (privacy-and-security.md states `[a-z.-]`,
+  but its own example `video.mp4` has a digit; the alphabet here
+  includes digits.) This is the device-name proof pattern (DN-1, DN-2).
+  The stem says what the item is sent as and the extension comes from
+  the sniffed type; the two are independent facts from the shell, so
+  `image.mp4` is a name of the set.
 - AT-2. The original name never leaks. `neutral_name` takes no name at
-  all, and with `keep_name` false, `body_and_filename` gives the same
-  answer for every `original`: no byte of the original name reaches
-  `body` or `filename`.
+  all, and with `keep_name` false, `outbound_name` and
+  `body_and_filename` give the same answer for every `original`: no byte
+  of the original name reaches `body` or `filename`.
 - AT-3. Fallback. A sniffed type with no allow-list entry gives
-  `file.bin`.
-- AT-4. `body` and `filename`. With a non-empty caption, `body` is the
-  caption and `filename` is the neutral name, or the original name when
-  `keep_name` is true. Without one (an empty caption counts as none),
-  `body` is that same name and `filename` is absent. `body` is never
-  empty, because the spec requires it in media events.
+  `file.bin`, whatever its stem.
+- AT-4. `body` and `filename`. The name an item is sent under is the
+  neutral name, or the original name when `keep_name` is true and the
+  original name is not empty: an empty name cannot be kept. With a
+  non-empty caption, `body` is the caption and `filename` is that name.
+  Without one (an empty caption counts as none), `body` is that name and
+  `filename` is absent. `body` is never empty, because the spec requires
+  it in media events.
 - AT-5. Generated text in a fixed language. `generated_text` returns its
-  kind's constant from the one table, with the user-supplied fields
-  inserted at the template's slots and nothing else. It has no locale
-  input, so its output is the same whatever the UI language. A template
-  that needs a time takes it as an integer and writes it as UTC ISO
-  8601, never in a locale format.
+  kind's entry of the one table, `spec_generated`: a fixed English
+  constant, or, for a kind that carries the user's own text, that text
+  at the kind's places and nothing else. Each kind takes its own typed
+  inputs (the earlier sketch's `fields: &[UserField]` is gone), so a
+  text cannot be asked for with the wrong number of fields. It has no
+  locale input, so its output is the same whatever the UI language. A
+  number is written as its decimal numeral: ASCII digits, no sign, no
+  separator, no leading zero. A kind that needs a time takes it as an
+  integer and writes it as UTC ISO 8601, never in a locale format; no
+  kind takes a time yet (2026-12-04). The table's texts are in
+  [privacy-and-security.md](privacy-and-security.md#file-names-bodies-and-generated-text).
 - AT-6. The send permit. `attachment_permit` returns `Ok` exactly when
   the re-parse succeeded and either the inventory holds no finding, or
   `policy` is `Ask` and every finding in it is among those the user
   confirmed for this item. A failed re-parse, or a finding of kind
-  `Unknown`, counts as not clean.
+  `Unknown`, counts as not clean. Read as follows (2026-12-04): a failed
+  re-parse never gets a permit, whatever was confirmed, since the first
+  sentence asks for a re-parse that succeeded; a finding of kind
+  `Unknown` counts like any other, so it refuses the item under `Refuse`
+  and needs its own confirmation under `Ask`. A refusal says why: the
+  re-parse failed, the policy refuses, or a finding is not confirmed, in
+  which case it names the first such finding.
 - AT-7. Binding. A permit names its account, its destination, the
-  processed item, and the `body` and `filename` that `attachment_permit`
-  computed itself by AT-1 to AT-4 from the sniffed type, the caption,
-  the keep-name flag and the original name, so the shell cannot pass in
-  a name the rules did not produce. The review panel shows these values,
-  read from the same functions. It satisfies a type invariant recording
-  that AT-6 held, has private fields, no public constructor and no
-  `Clone`, and the upload path in `kyubi-matrix` takes it by value.
-  (Unforgeability is Rust privacy, as for KS-26.)
+  processed item, the name the item is sent under, and the `body` and
+  `filename` that `attachment_permit` computed itself by AT-1 to AT-4
+  from the sniffed type, the caption, the keep-name flag and the
+  original name, so the shell cannot pass in a name the rules did not
+  produce. The review panel shows these values, read from the same
+  functions. It satisfies a type invariant recording that AT-6 held for
+  the facts it was issued under, which it carries as ghost state, has
+  private fields, no public constructor and no `Clone`, and the upload
+  path in `kyubi-matrix` takes it by value. (Unforgeability is Rust
+  privacy, as for KS-26.)
 - AT-8. Determinism and totality. Every function never panics and
   depends only on its inputs.
 
 **Not proved.** That the sniffed type is right; that the independent
 parser finds everything the file holds (the reason it is independent of
 the writer); that the bytes `kyubi-media` uploads are the bytes it
-inventoried under that `ItemId`; that `kyubi-matrix` builds only
+inventoried under that item; that `kyubi-matrix` builds only
 `AttachmentSource::Data`, never a path-based source (a wrapper API and
 review,
 [What the SDK does not do](privacy-and-security.md#what-the-sdk-does-not-do));
 the image pipeline, decoders and encoders (EX-3); that the English
-constants say what they should; that the user understood what they
-confirmed.
+constants say what they should; that the allow-list's extensions are the
+right ones for their types; that the user understood what they
+confirmed; that a kept original name is one the user wants to publish.
 
 **Effort.** 150 to 300 exec lines; 450 to 1,000 proof lines; 1 to 2
 weeks.
@@ -5022,7 +5086,15 @@ module `kyubi-core::account_state` and its property are
 accounts-and-crypto.md's (proposed there); the states are its
 [States](accounts-and-crypto.md#states) diagram.
 
-*Unchecked sketch:*
+**Status (2026-12-04).** Written and verified in
+`kyubi-core::account_state`: AS-1 to AS-3 (ledger entry "Account
+state"). The account actor does not call it yet: the actor's own state
+enum is not the States diagram's (it has `Error`, `Stopped` and
+`TokenRejected`, and lacks `Locked`, `WaitingForTor`, `Paused`,
+`Unsupported`, `SoftLoggedOut` and `SignedOut`), so the call needs the
+actor's states mapped onto the diagram's first ([TODO.md](../TODO.md)).
+
+*Sketch, as the code has it:*
 
 ```rust
 pub enum AccountState { Locked, Starting, WaitingForTor, Syncing, Offline, Paused,
@@ -5030,7 +5102,8 @@ pub enum AccountState { Locked, Starting, WaitingForTor, Syncing, Offline, Pause
 
 pub fn after_unknown_token(current: AccountState, soft_logout: bool) -> (r: AccountState)
     ensures r == (if soft_logout && current != AccountState::SignedOut { AccountState::SoftLoggedOut }
-                  else { AccountState::SignedOut });
+                  else { AccountState::SignedOut }),
+            !spec_syncs_or_sends(r);
 ```
 
 **Properties to prove** (proposed).
