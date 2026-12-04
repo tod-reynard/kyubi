@@ -698,11 +698,12 @@ What is left:
   `space o p`, `]` and `[`), with mock-server tests and a T1a test. Done
   when each item below is built with its test, or recorded as not
   planned. Left:
-  - Pin and unpin on a row the key pool decrypted are refused by a check
-    in the actor, which should be the core's
-    ([Q130](docs/open-questions.md#for-the-user)). Inputs: the row's
-    provenance and the action. Done when `RowAction` has pin and report
-    variants and the actor asks `needs_confirmation`.
+  - Pin and unpin on a row the key pool decrypted ask first
+    ([D56](docs/architecture.md#decision-records)). Until the core's
+    `RowAction` has pin and report (the verus-prover item under Verified
+    core), the actor refuses such a row. Then: the actor asks
+    `needs_confirmation`, and the timeline panel's pooled-row
+    confirmation carries pin and report as it carries reply.
   - A pinned mark on the timeline's rows, and jumping from a list entry
     to its event, which needs an event-focused timeline
     (`TimelineFocus::Event`).
@@ -729,8 +730,9 @@ What is left:
   (`kyubi-ui/src/workspace/reporting.rs`), and egress inventory row 43,
   with mock-server tests and a T1a test. Done when each item below is
   built with its test, or recorded as not planned. Left:
-  - Reporting a pooled row is refused by a check in the actor
-    ([Q130](docs/open-questions.md#for-the-user)), as for pins.
+  - Reporting a pooled row asks first
+    ([D56](docs/architecture.md#decision-records)); refused by the actor
+    until then, as for pins.
   - Reporting from the navigator, the room list or a member list, and
     reporting a room the account has not joined (a room directory entry,
     an invite): the actions are installed on timeline panels only.

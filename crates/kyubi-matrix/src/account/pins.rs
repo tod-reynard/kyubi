@@ -115,8 +115,9 @@ pub enum PinError {
     /// The row is a local echo that has no event ID yet.
     #[error("the message is not sent yet")]
     NotSent,
-    /// The row was decrypted with another account's keys (D46). Whether
-    /// pinning such a row asks first is not decided yet, so it is refused.
+    /// The row was decrypted with another account's keys (D46). Pinning
+    /// such a row asks first (D56); until the core's `RowAction` has the
+    /// pin action, it is refused.
     #[error("that row was decrypted with another account's keys")]
     Pooled,
     /// The homeserver refused, or the request failed.
