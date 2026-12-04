@@ -608,17 +608,32 @@ impl Modules {
     /// the modules that `resolutions` says are active there.
     pub fn install_actions(
         &self,
-        mut element: Stateful<Div>,
+        element: Stateful<Div>,
         resolutions: &[(ModuleId, Resolution)],
         account: &Arc<dyn AccountHandle>,
         room: Option<RoomKey>,
         panel: u64,
     ) -> Stateful<Div> {
+        self.install_actions_where(element, resolutions, account, room, panel, |_| true)
+    }
+
+    /// As [`Self::install_actions`], for the actions `keep` accepts alone:
+    /// a panel that hosts one module's view takes that module's actions
+    /// meant for it, and no others.
+    pub fn install_actions_where(
+        &self,
+        mut element: Stateful<Div>,
+        resolutions: &[(ModuleId, Resolution)],
+        account: &Arc<dyn AccountHandle>,
+        room: Option<RoomKey>,
+        panel: u64,
+        keep: impl Fn(&ActionEntry) -> bool,
+    ) -> Stateful<Div> {
         for (id, resolution) in resolutions {
             if !resolution.active {
                 continue;
             }
-            for action in self.actions.iter().filter(|a| a.module == *id) {
+            for action in self.actions.iter().filter(|a| a.module == *id && keep(a)) {
                 element = (action.install)(
                     element,
                     ActionCx {

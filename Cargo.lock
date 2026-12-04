@@ -5273,6 +5273,7 @@ dependencies = [
 name = "kyubi-feature-spaces"
 version = "0.0.0"
 dependencies = [
+ "gpui-pre",
  "kyubi-core",
  "kyubi-feature-api",
  "kyubi-matrix",

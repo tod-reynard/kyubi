@@ -16,7 +16,10 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{Action, App, Div, InteractiveElement as _, Stateful, Window};
+use gpui::{
+    Action, App, Div, InteractiveElement as _, KeyBindingContextPredicate, KeyContext, Stateful,
+    Window,
+};
 use kyubi_core::gate::Resolution;
 use kyubi_matrix::account::actor::AccountHandle;
 use kyubi_matrix::account::rows::RoomKey;
@@ -79,6 +82,16 @@ pub struct ActionEntry {
     pub palette: PaletteEntry,
     /// Puts its handler on a panel.
     pub install: Install,
+}
+
+impl ActionEntry {
+    /// Whether the action is meant for a panel whose key context is
+    /// `context`, as its palette entry's `when` predicate says. A predicate
+    /// that does not parse is meant for nothing.
+    pub fn meant_for(&self, context: &KeyContext) -> bool {
+        KeyBindingContextPredicate::parse(self.palette.when)
+            .is_ok_and(|p| p.eval(std::slice::from_ref(context)))
+    }
 }
 
 impl std::fmt::Debug for ActionEntry {

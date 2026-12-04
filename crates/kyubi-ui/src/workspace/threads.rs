@@ -405,6 +405,14 @@ impl Workspace {
         let Some(panel) = self.layout.panels().into_iter().find(|p| p.raw() == panel) else {
             return Err(HostError::NotHere);
         };
+        // The spaces module's requests (`space_browser.rs`), which say in
+        // the status line why they refuse.
+        if Self::is_space_request(request) {
+            let result = self.space_request(request, panel, window, cx);
+            self.data_revision += 1;
+            cx.notify();
+            return result;
+        }
         let kind = self.panel_kind(panel);
         let result = match (request, kind) {
             (HostRequest::OpenThread, PanelKind::Timeline(account, room)) => {

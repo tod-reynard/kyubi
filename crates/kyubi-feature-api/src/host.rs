@@ -6,7 +6,8 @@
 //! ([features-and-mscs.md, Shape of a feature module](../../../docs/features-and-mscs.md#shape-of-a-feature-module)).
 //!
 //! A view that needs `kyubi-ui`'s timeline, composer or list components,
-//! such as the thread panel and the thread list, is hosted in `kyubi-ui`,
+//! such as the thread panel, the thread list and the space browser, or
+//! that opens a panel, is hosted in `kyubi-ui`,
 //! and the module never reaches `kyubi-ui`'s internals. The module's action
 //! handler, installed only where its gate is open, turns its action into a
 //! [`HostRequest`] and passes it with its [`ActionCx`] to [`request`]. The
@@ -77,6 +78,33 @@ pub enum HostRequest {
     /// Open the report dialog for the sender of the timeline's selected
     /// row (`reporting::ReportUser`).
     ReportSelectedSender,
+    /// Open the space browser of the navigator's space tab, through the
+    /// browsed account, or of the subspace selected in a space browser,
+    /// through that browser's account (`spaces::OpenBrowser`).
+    OpenSpaceBrowser,
+    /// Select the space browser's next child; reaching the last loads the
+    /// next page (`spaces::SelectNext`).
+    SelectNextSpaceChild,
+    /// As [`Self::SelectNextSpaceChild`], backwards (`spaces::SelectPrev`).
+    SelectPrevSpaceChild,
+    /// Open the space browser's selected child: a joined room's timeline,
+    /// a subspace's own browser, or the join question for an unjoined room
+    /// (`spaces::Open`).
+    OpenSpaceChild,
+    /// Load the next page of the space's hierarchy (`spaces::LoadMore`).
+    LoadMoreSpaceChildren,
+    /// Ask to join the selected child through the panel's account
+    /// (`spaces::Join`).
+    JoinSpaceChild,
+    /// Join the child the browser asked about (`spaces::ConfirmJoin`).
+    ConfirmJoinSpaceChild,
+    /// Do not join it (`spaces::CancelJoin`).
+    CancelJoinSpaceChild,
+    /// Browse the space as the next account of the rail
+    /// (`spaces::NextAccount`).
+    BrowseSpaceAsNext,
+    /// As [`Self::BrowseSpaceAsNext`], backwards (`spaces::PrevAccount`).
+    BrowseSpaceAsPrev,
 }
 
 /// Why a request was not carried out. The messages name no identifier.

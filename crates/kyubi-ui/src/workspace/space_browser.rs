@@ -8,7 +8,10 @@
 //! children from its hierarchy, page by page, and opens, joins or browses
 //! into them through the panel's own account. The view is hosted here and
 //! offered only where `kyubi-core` resolves the `spaces` module active for
-//! the account (`kyubi-feature-spaces`).
+//! the account (`kyubi-feature-spaces`). The actions are the module's
+//! (`spaces::*`): their handlers, installed here on browsers and the
+//! navigator only, hand a `HostRequest` to the view host, which passes it
+//! to [`Workspace::space_request`] for the panel the handler ran on.
 //!
 //! Which account may load a page is `kyubi_core::space::hierarchy_permit`
 //! (SH-1 to SH-4): this file asks it with the panel's context as the
@@ -28,12 +31,13 @@
 
 use eyeball_im::Vector;
 use gpui::{
-    AnyElement, Context, Div, IntoElement, ParentElement, Role, SharedString, Stateful, Styled,
-    Window, div, prelude::*,
+    AnyElement, App, Context, Div, IntoElement, KeyContext, ParentElement, Role, SharedString,
+    Stateful, Styled, Window, div, prelude::*,
 };
 use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::navigator::Step;
 use kyubi_core::space::{BrowserContext, browse_as, hierarchy_permit};
+use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::spaces::{
@@ -48,47 +52,6 @@ use crate::views::ViewKind;
 
 /// The ID of the module whose resolution enables the view.
 const MODULE: &str = "spaces";
-
-/// The space browser's actions, and the workspace action that opens it.
-pub mod actions {
-    gpui::actions!(
-        space_browser,
-        [
-            /// Select the next child of the space.
-            SelectNext,
-            /// Select the previous child of the space.
-            SelectPrev,
-            /// Open the selected child through the panel's account: a
-            /// joined room's timeline, or a subspace's own browser. An
-            /// unjoined room asks to join it first.
-            Open,
-            /// Load the next page of the space's hierarchy through the
-            /// panel's account.
-            LoadMore,
-            /// Join the selected room through the panel's account, after
-            /// showing which account will join.
-            Join,
-            /// Go on with the join the browser asked about.
-            ConfirmJoin,
-            /// Do not join.
-            CancelJoin,
-            /// Browse the space as the next account of the rail: the panel
-            /// then pages through that account alone.
-            NextAccount,
-            /// Browse the space as the previous account of the rail.
-            PrevAccount,
-        ]
-    );
-
-    gpui::actions!(
-        workspace,
-        [
-            /// Open the space browser for the navigator's space tab, or for
-            /// the subspace selected in a space browser.
-            OpenSpaceBrowser,
-        ]
-    );
-}
 
 /// One space browser's state, by its context key. The browser's number on
 /// the account's actor is that key.
@@ -132,69 +95,154 @@ impl BrowserUi {
 }
 
 impl Workspace {
-    /// Puts the space browser's action handlers on a panel's element: the
-    /// browser's own actions on a space browser panel, and
-    /// `workspace::OpenSpaceBrowser` on the navigator and on a browser,
-    /// where the spaces module is linked. Elsewhere they have no handler,
-    /// so the palette and the which-key overlay leave them out, as they
-    /// leave out a module's actions where it is inactive.
-    pub(super) fn install_browser_actions(
+    /// Puts the spaces module's action handlers on a panel's element, for
+    /// the panel's account and where the core resolves the module active
+    /// for it: every one on a space browser, through the browser's account,
+    /// and those whose palette entry is meant for the navigator
+    /// (`spaces::OpenBrowser`) on the navigator, through the browsed
+    /// account. Elsewhere they have no handler, so the palette and the
+    /// which-key overlay leave them out.
+    pub(super) fn install_space_actions(
+        &self,
         element: Stateful<Div>,
         kind: PanelKind,
-        cx: &mut Context<'_, Self>,
+        panel: u64,
+        cx: &App,
     ) -> Stateful<Div> {
-        let linked = cx
-            .try_global::<ModulesGlobal>()
-            .is_some_and(|m| m.0.get(MODULE).is_some());
-        let opens = linked
-            && matches!(
-                kind,
-                PanelKind::View(ViewKind::Navigator) | PanelKind::SpaceBrowser(_)
-            );
-        let element = if opens {
-            element.on_action(cx.listener(|this, _: &actions::OpenSpaceBrowser, w, cx| {
-                this.open_space_browser(w, cx);
-            }))
-        } else {
-            element
+        let (account, navigator) = match kind {
+            PanelKind::SpaceBrowser(context) => match self.browsers.get(&context) {
+                Some(ui) => (ui.account, false),
+                None => return element,
+            },
+            PanelKind::View(ViewKind::Navigator) => (self.nav.account, true),
+            _ => return element,
         };
-        if !matches!(kind, PanelKind::SpaceBrowser(_)) {
+        let (Some(modules), Some(model)) =
+            (cx.try_global::<ModulesGlobal>(), self.accounts.get(account))
+        else {
             return element;
+        };
+        let resolutions: Vec<_> = self
+            .features
+            .resolutions(account, None)
+            .iter()
+            .filter(|(id, _)| id.as_str() == MODULE)
+            .copied()
+            .collect();
+        let here = KeyContext::parse(ViewKind::Navigator.key_context()).unwrap_or_default();
+        modules.0.install_actions_where(
+            element,
+            &resolutions,
+            &model.handle,
+            None,
+            panel,
+            |entry| !navigator || entry.meant_for(&here),
+        )
+    }
+
+    /// Puts the handlers of the modules active for a room panel's (account,
+    /// room) on its element, except the spaces module's: its actions act on
+    /// space browsers and the navigator alone, which take them from
+    /// [`Self::install_space_actions`].
+    pub(super) fn install_room_actions(
+        &self,
+        element: Stateful<Div>,
+        account: usize,
+        room: RoomKey,
+        panel: u64,
+        cx: &App,
+    ) -> Stateful<Div> {
+        let (Some(modules), Some(model)) =
+            (cx.try_global::<ModulesGlobal>(), self.accounts.get(account))
+        else {
+            return element;
+        };
+        modules.0.install_actions_where(
+            element,
+            self.features.resolutions(account, Some(room)),
+            &model.handle,
+            Some(room),
+            panel,
+            |entry| entry.module.as_str() != MODULE,
+        )
+    }
+
+    /// Whether `request` is the spaces module's, which
+    /// [`Self::space_request`] carries out.
+    pub(super) fn is_space_request(request: HostRequest) -> bool {
+        matches!(
+            request,
+            HostRequest::OpenSpaceBrowser
+                | HostRequest::SelectNextSpaceChild
+                | HostRequest::SelectPrevSpaceChild
+                | HostRequest::OpenSpaceChild
+                | HostRequest::LoadMoreSpaceChildren
+                | HostRequest::JoinSpaceChild
+                | HostRequest::ConfirmJoinSpaceChild
+                | HostRequest::CancelJoinSpaceChild
+                | HostRequest::BrowseSpaceAsNext
+                | HostRequest::BrowseSpaceAsPrev
+        )
+    }
+
+    /// Carries out a spaces module request for `panel`, the panel its
+    /// handler ran on: the navigator for `spaces::OpenBrowser`, a space
+    /// browser for the rest. A refusal says why in the status line.
+    pub(super) fn space_request(
+        &mut self,
+        request: HostRequest,
+        panel: PanelId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let kind = self.panel_kind(panel);
+        let context = match kind {
+            PanelKind::SpaceBrowser(context) => Some(context),
+            PanelKind::View(ViewKind::Navigator) if request == HostRequest::OpenSpaceBrowser => {
+                None
+            }
+            _ => {
+                self.refuse("Refused: this panel is not a space browser", cx);
+                return Err(HostError::NotHere);
+            }
+        };
+        match (request, context) {
+            (HostRequest::OpenSpaceBrowser, _) => self.open_space_browser(panel, window, cx),
+            (HostRequest::SelectNextSpaceChild, Some(context)) => {
+                self.browser_select(context, Step::Next, cx);
+                Ok(())
+            }
+            (HostRequest::SelectPrevSpaceChild, Some(context)) => {
+                self.browser_select(context, Step::Prev, cx);
+                Ok(())
+            }
+            (HostRequest::OpenSpaceChild, Some(context)) => self.browser_open(context, window, cx),
+            (HostRequest::LoadMoreSpaceChildren, Some(context)) => {
+                self.page(context, cx);
+                Ok(())
+            }
+            (HostRequest::JoinSpaceChild, Some(context)) => self.browser_join(context, cx),
+            (HostRequest::ConfirmJoinSpaceChild, Some(context)) => {
+                self.browser_confirm_join(context, cx)
+            }
+            (HostRequest::CancelJoinSpaceChild, Some(context)) => {
+                self.browser_cancel_join(context, cx);
+                Ok(())
+            }
+            (HostRequest::BrowseSpaceAsNext, Some(_)) => {
+                self.browser_browse_as(panel, Step::Next, window, cx)
+            }
+            (HostRequest::BrowseSpaceAsPrev, Some(_)) => {
+                self.browser_browse_as(panel, Step::Prev, window, cx)
+            }
+            _ => Err(HostError::NotHere),
         }
-        element
-            .on_action(cx.listener(|this, _: &actions::SelectNext, _, cx| {
-                this.browser_select(Step::Next, cx);
-            }))
-            .on_action(cx.listener(|this, _: &actions::SelectPrev, _, cx| {
-                this.browser_select(Step::Prev, cx);
-            }))
-            .on_action(cx.listener(|this, _: &actions::Open, w, cx| {
-                this.browser_open(w, cx);
-            }))
-            .on_action(cx.listener(|this, _: &actions::LoadMore, _, cx| {
-                this.browser_load_more(cx);
-            }))
-            .on_action(cx.listener(|this, _: &actions::Join, _, cx| {
-                this.browser_join(cx);
-            }))
-            .on_action(cx.listener(|this, _: &actions::ConfirmJoin, _, cx| {
-                this.browser_confirm_join(cx);
-            }))
-            .on_action(cx.listener(|this, _: &actions::CancelJoin, _, cx| {
-                this.browser_cancel_join(cx);
-            }))
-            .on_action(cx.listener(|this, _: &actions::NextAccount, w, cx| {
-                this.browser_browse_as(Step::Next, w, cx);
-            }))
-            .on_action(cx.listener(|this, _: &actions::PrevAccount, w, cx| {
-                this.browser_browse_as(Step::Prev, w, cx);
-            }))
     }
 
     /// Whether the spaces module is active for account `index`'s
     /// account-level context, as the core resolved it; why not, as the
     /// status line says it.
-    fn spaces_active(&self, index: usize, cx: &gpui::App) -> Result<(), &'static str> {
+    fn spaces_active(&self, index: usize, cx: &App) -> Result<(), &'static str> {
         let linked = cx
             .try_global::<ModulesGlobal>()
             .is_some_and(|m| m.0.get(MODULE).is_some());
@@ -224,12 +272,16 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `workspace::OpenSpaceBrowser`: the browser of the navigator's space
-    /// tab, through the browsed account, or of the subspace selected in a
-    /// space browser, through that browser's account.
-    pub(super) fn open_space_browser(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let focused = self.layout.focused_panel();
-        let target = match self.panel_kind(focused) {
+    /// `spaces::OpenBrowser` on `panel`: the browser of the navigator's
+    /// space tab, through the browsed account, or of the subspace selected
+    /// in a space browser, through that browser's account.
+    fn open_space_browser(
+        &mut self,
+        panel: PanelId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let target = match self.panel_kind(panel) {
             PanelKind::View(ViewKind::Navigator) => match self.nav.tab {
                 Tab::Space(space) => Some((self.nav.account, space)),
                 Tab::Outside => None,
@@ -246,27 +298,27 @@ impl Workspace {
                 "Refused: choose a space tab in the navigator, or a subspace in a space browser",
                 cx,
             );
-            return;
+            return Err(HostError::NothingSelected);
         };
-        self.open_browser(account, space, OpenKind::Target, window, cx);
+        self.open_browser(panel, account, space, window, cx)
     }
 
-    /// Opens, or focuses, the browser of (`account`, `space`) from the
-    /// focused panel, and loads its first page through that account.
+    /// Opens, or focuses, the browser of (`account`, `space`) from `from`,
+    /// and loads its first page through that account.
     fn open_browser(
         &mut self,
+        from: PanelId,
         account: usize,
         space: RoomKey,
-        kind: OpenKind,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
-    ) {
+    ) -> Result<(), HostError> {
         if let Err(why) = self.spaces_active(account, cx) {
             self.refuse(why, cx);
-            return;
+            return Err(HostError::NotHere);
         }
         let Ok(raw) = u32::try_from(account + 1) else {
-            return;
+            return Err(HostError::NotHere);
         };
         let existing = self
             .browsers
@@ -301,11 +353,11 @@ impl Workspace {
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: true,
         };
-        let from = self.layout.focused_panel();
-        self.edit(window, cx, |l| l.open(from, facts, kind));
+        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
         if fresh {
             self.start_browser(context, SpaceTarget::Room(space), cx);
         }
+        Ok(())
     }
 
     /// Asks the browser's account to open it, then loads the first page.
@@ -417,17 +469,9 @@ impl Workspace {
         }
     }
 
-    /// The focused panel's browser, if it is a space browser.
-    fn focused_browser(&self) -> Option<u64> {
-        self.browser_of(self.layout.focused_panel())
-    }
-
-    /// Moves the focused browser's selection by one child (NV-2); reaching
-    /// the last child loads the next page.
-    pub(super) fn browser_select(&mut self, step: Step, cx: &mut Context<'_, Self>) {
-        let Some(context) = self.focused_browser() else {
-            return;
-        };
+    /// Moves a browser's selection by one child (NV-2); reaching the last
+    /// child loads the next page.
+    fn browser_select(&mut self, context: u64, step: Step, cx: &mut Context<'_, Self>) {
         let at_end = if let Some(ui) = self.browsers.get_mut(&context) {
             ui.selection = move_in(Some(ui.selection), ui.rows.len(), step).unwrap_or(0);
             ui.confirm = None;
@@ -442,55 +486,60 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `space_browser::LoadMore`.
-    pub(super) fn browser_load_more(&mut self, cx: &mut Context<'_, Self>) {
-        if let Some(context) = self.focused_browser() {
-            self.page(context, cx);
-        }
+    /// The panel that shows browser `context`.
+    fn browser_panel(&self, context: u64) -> Option<PanelId> {
+        self.layout.panels().into_iter().find(|p| {
+            self.layout
+                .facts(*p)
+                .is_some_and(|f| f.context.raw() == context)
+        })
     }
 
-    /// `space_browser::Open`: a subspace opens in a browser of its own, a
-    /// joined room's timeline opens through the panel's account, and an
-    /// unjoined room asks to join first.
-    pub(super) fn browser_open(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some(context) = self.focused_browser() else {
-            return;
-        };
+    /// `spaces::Open`: a subspace opens in a browser of its own, a joined
+    /// room's timeline opens through the panel's account, and an unjoined
+    /// room asks to join first.
+    fn browser_open(
+        &mut self,
+        context: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
         let Some((account, child)) = self
             .browsers
             .get(&context)
             .and_then(|ui| ui.selected().map(|c| (ui.account, c.clone())))
         else {
             self.refuse("Refused: no room selected", cx);
-            return;
+            return Err(HostError::NothingSelected);
         };
         if child.is_space {
-            self.open_browser(account, child.room, OpenKind::Target, window, cx);
+            let from = self.browser_panel(context).ok_or(HostError::NotHere)?;
+            self.open_browser(from, account, child.room, window, cx)
         } else if child.membership == Membership::Joined {
             self.open_room(account, child.room, OpenKind::Target, window, cx);
+            Ok(())
         } else {
             self.ask_join(context, child.room, cx);
+            Ok(())
         }
     }
 
-    /// `space_browser::Join`: asks before joining, showing the account.
-    pub(super) fn browser_join(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(context) = self.focused_browser() else {
-            return;
-        };
+    /// `spaces::Join`: asks before joining, showing the account.
+    fn browser_join(&mut self, context: u64, cx: &mut Context<'_, Self>) -> Result<(), HostError> {
         let Some(child) = self
             .browsers
             .get(&context)
             .and_then(|ui| ui.selected().cloned())
         else {
             self.refuse("Refused: no room selected", cx);
-            return;
+            return Err(HostError::NothingSelected);
         };
         if child.membership == Membership::Joined {
             self.refuse("Refused: the account has joined it already", cx);
-            return;
+            return Err(HostError::NotHere);
         }
         self.ask_join(context, child.room, cx);
+        Ok(())
     }
 
     fn ask_join(&mut self, context: u64, room: RoomKey, cx: &mut Context<'_, Self>) {
@@ -502,33 +551,32 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `space_browser::CancelJoin`.
-    pub(super) fn browser_cancel_join(&mut self, cx: &mut Context<'_, Self>) {
-        if let Some(ui) = self
-            .focused_browser()
-            .and_then(|c| self.browsers.get_mut(&c))
-        {
+    /// `spaces::CancelJoin`.
+    fn browser_cancel_join(&mut self, context: u64, cx: &mut Context<'_, Self>) {
+        if let Some(ui) = self.browsers.get_mut(&context) {
             ui.confirm = None;
         }
         self.data_revision += 1;
         cx.notify();
     }
 
-    /// `space_browser::ConfirmJoin`: joins through the browser's own
-    /// account, over the child's `via` servers (the actor's choice).
-    pub(super) fn browser_confirm_join(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(context) = self.focused_browser() else {
-            return;
-        };
+    /// `spaces::ConfirmJoin`: joins through the browser's own account,
+    /// over the child's `via` servers (the actor's choice).
+    fn browser_confirm_join(
+        &mut self,
+        context: u64,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
         let Some((account, room)) = self
             .browsers
             .get_mut(&context)
             .and_then(|ui| ui.confirm.take().map(|r| (ui.account, r)))
         else {
-            return;
+            self.refuse("Refused: no join is waiting", cx);
+            return Err(HostError::NothingSelected);
         };
         let Some(model) = self.accounts.get(account) else {
-            return;
+            return Err(HostError::NotHere);
         };
         let (done, joined) = join_reply();
         if model
@@ -541,7 +589,7 @@ impl Workspace {
             .is_err()
         {
             self.refuse("Refused: the account has stopped", cx);
-            return;
+            return Err(HostError::NotHere);
         }
         self.data_revision += 1;
         cx.notify();
@@ -558,42 +606,43 @@ impl Workspace {
             });
         })
         .detach();
+        Ok(())
     }
 
-    /// `space_browser::NextAccount` and `PrevAccount`: browse the panel's
-    /// space as the next account of the rail. The core gives the new
-    /// context (SH-3); the layout replaces the panel; the old account's
-    /// browser closes, and the new account's opens and pages.
-    pub(super) fn browser_browse_as(
+    /// `spaces::NextAccount` and `PrevAccount` on browser panel `panel`:
+    /// browse its space as the next account of the rail. The core gives
+    /// the new context (SH-3); the layout replaces the panel; the old
+    /// account's browser closes, and the new account's opens and pages.
+    fn browser_browse_as(
         &mut self,
+        panel: PanelId,
         step: Step,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
-    ) {
-        let panel = self.layout.focused_panel();
+    ) -> Result<(), HostError> {
         let Some(context) = self.browser_of(panel) else {
-            return;
+            return Err(HostError::NotHere);
         };
         let Some(ui) = self.browsers.get(&context) else {
-            return;
+            return Err(HostError::NotHere);
         };
         let Some(next) = move_in(Some(ui.account), self.accounts.len(), step) else {
-            return;
+            return Ok(());
         };
         if next == ui.account {
-            return;
+            return Ok(());
         }
         let Some(handle) = ui.handle.clone() else {
             self.refuse("Refused: the space has not opened yet", cx);
-            return;
+            return Err(HostError::NotHere);
         };
         if let Err(why) = self.spaces_active(next, cx) {
             self.refuse(why, cx);
-            return;
+            return Err(HostError::NotHere);
         }
         let (Ok(from_raw), Ok(to_raw)) = (u32::try_from(ui.account + 1), u32::try_from(next + 1))
         else {
-            return;
+            return Err(HostError::NotHere);
         };
         let now = BrowserContext {
             account: AcctRef::new(from_raw),
@@ -628,7 +677,7 @@ impl Workspace {
         self.edit(window, cx, |l| l.replace_context(panel, facts));
         if self.revision == before {
             self.browsers.remove(&new_context);
-            return;
+            return Err(HostError::NotHere);
         }
         if let Some(model) = self.accounts.get(old_account) {
             let _sent = model
@@ -637,6 +686,7 @@ impl Workspace {
         }
         self.browsers.remove(&context);
         self.start_browser(new_context, SpaceTarget::Ref(handle), cx);
+        Ok(())
     }
 
     /// Drops the state of browsers no panel shows any more, and closes them
