@@ -2274,6 +2274,20 @@ impl fmt::Debug for crate::poll::PollTally {
     }
 }
 
+debug_variants!(crate::poll::BallotRefusal {
+    Closed,
+    UnknownAnswer,
+    Full,
+});
+debug_variants!(crate::poll::DraftFault {
+    NoQuestion,
+    NoAnswers,
+    TooManyAnswers,
+    BlankAnswer,
+    NoSelections,
+    TooManySelections,
+});
+
 // Attachment decisions (AT-1 to AT-8). A poll's question and answers, a
 // caption and an original file name are the user's: kinds are named and
 // lengths counted, no such text is written. A permit's name, `body` and

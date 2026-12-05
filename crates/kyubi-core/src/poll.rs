@@ -3,7 +3,7 @@
 //! The poll tally: which responses to a poll count, and for which answers.
 //!
 //! Component 26 of [verification.md](../../../docs/verification.md),
-//! properties PL-1 to PL-12. The rules are MSC3381's (read 2026-12-03 from
+//! properties PL-1 to PL-17. The rules are MSC3381's (read 2026-12-03 from
 //! the proposal's text on the `main` branch of matrix-spec-proposals), in the
 //! reading of ruma-events 0.36.0's `compile_poll_results`, which matrix-sdk
 //! 0.20 uses for the polls it aggregates itself:
@@ -24,6 +24,12 @@
 //! [`PollEnd`] or a [`PollResponse`], and asks [`tally`] (D15). Users and
 //! answers are the shell's interned keys, never a Matrix identifier or an
 //! answer's text.
+//!
+//! Two decisions about what an account sends are here too: [`next_ballot`],
+//! the ballot to send when the user toggles one answer (PL-13 to PL-16),
+//! and [`check_poll_draft`], whether a drafted poll can be sent (PL-17).
+//! The second reads the question and the answers as text, to tell a blank
+//! one, and keeps none of it.
 use vstd::prelude::*;
 
 verus! {
@@ -251,8 +257,169 @@ pub closed spec fn spec_results_visible(kind: PollKind, closed: bool) -> bool {
     closed || kind is Disclosed
 }
 
+/// PL-13. The ballot an account holds, read from the first `n` of the
+/// selections the tally counts for it: those that name an answer of the
+/// poll, each once, in their order, up to `max_selections`.
+pub closed spec fn spec_held_upto(
+    answers: Seq<u64>,
+    max_selections: u64,
+    counted: Seq<u64>,
+    n: nat,
+) -> Seq<u64>
+    recommends
+        n <= counted.len(),
+    decreases n,
+{
+    if n == 0 {
+        Seq::empty()
+    } else {
+        let before = spec_held_upto(answers, max_selections, counted, (n - 1) as nat);
+        let key = counted[n - 1];
+        if answers.contains(key) && !before.contains(key) && before.len() < max_selections {
+            before.push(key)
+        } else {
+            before
+        }
+    }
+}
+
+/// PL-13. The ballot an account holds: its counted selections that name an
+/// answer of the poll, each once, in their order, up to `max_selections`.
+pub closed spec fn spec_held(answers: Seq<u64>, max_selections: u64, counted: Seq<u64>) -> Seq<
+    u64,
+> {
+    spec_held_upto(answers, max_selections, counted, counted.len())
+}
+
+/// PL-14. The first `n` entries of a ballot without the answer `answer`, in
+/// their order.
+pub closed spec fn spec_without_upto(ballot: Seq<u64>, answer: u64, n: nat) -> Seq<u64>
+    recommends
+        n <= ballot.len(),
+    decreases n,
+{
+    if n == 0 {
+        Seq::empty()
+    } else {
+        let before = spec_without_upto(ballot, answer, (n - 1) as nat);
+        if ballot[n - 1] == answer {
+            before
+        } else {
+            before.push(ballot[n - 1])
+        }
+    }
+}
+
+/// PL-14. A ballot without the answer `answer`.
+pub closed spec fn spec_without(ballot: Seq<u64>, answer: u64) -> Seq<u64> {
+    spec_without_upto(ballot, answer, ballot.len())
+}
+
+/// PL-13 to PL-15. The ballot an account sends when it toggles `answer`, or
+/// why it sends none. A closed poll takes no vote, and neither does an
+/// answer the poll does not have. An answer the account holds is taken out
+/// of its ballot. Otherwise the answer is put in: in a poll of one selection
+/// it replaces the ballot, and in any other it is added at the end unless
+/// the ballot is full.
+pub closed spec fn spec_next_ballot(
+    answers: Seq<u64>,
+    max_selections: u64,
+    closed: bool,
+    counted: Seq<u64>,
+    answer: u64,
+) -> Result<Seq<u64>, BallotRefusal> {
+    let held = spec_held(answers, max_selections, counted);
+    if closed {
+        Err(BallotRefusal::Closed)
+    } else if !answers.contains(answer) {
+        Err(BallotRefusal::UnknownAnswer)
+    } else if held.contains(answer) {
+        Ok(spec_without(held, answer))
+    } else if max_selections == 1 {
+        Ok(seq![answer])
+    } else if held.len() >= max_selections {
+        Err(BallotRefusal::Full)
+    } else {
+        Ok(held.push(answer))
+    }
+}
+
+/// PL-17. Whether a byte is blank: a space, a tab, a line feed or a carriage
+/// return.
+pub closed spec fn spec_blank_byte(byte: u8) -> bool {
+    byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D
+}
+
+/// PL-17. Whether a text, given as its UTF-8 bytes, is blank: empty, or
+/// nothing but blank bytes.
+pub closed spec fn spec_blank(text: Seq<u8>) -> bool {
+    forall|i: int| 0 <= i < text.len() ==> spec_blank_byte(#[trigger] text[i])
+}
+
+/// The UTF-8 bytes of each text of a list.
+pub closed spec fn spec_texts(list: Seq<String>) -> Seq<Seq<u8>> {
+    list.map_values(|text: String| vstd::utf8::encode_utf8(text@))
+}
+
+/// PL-17. What keeps a drafted poll from being sent: the first of the
+/// conditions that fails, in the order of [`DraftFault`]'s variants, or
+/// `None` when the draft can be sent. A poll needs a question, 1 to 20
+/// answers none of which is blank, and a number of selections from 1 to the
+/// number of its answers.
+pub closed spec fn spec_draft_fault(
+    question: Seq<u8>,
+    answers: Seq<Seq<u8>>,
+    max_selections: u64,
+) -> Option<DraftFault> {
+    if spec_blank(question) {
+        Some(DraftFault::NoQuestion)
+    } else if answers.len() == 0 {
+        Some(DraftFault::NoAnswers)
+    } else if answers.len() > MAX_ANSWERS {
+        Some(DraftFault::TooManyAnswers)
+    } else if exists|i: int| 0 <= i < answers.len() && spec_blank(#[trigger] answers[i]) {
+        Some(DraftFault::BlankAnswer)
+    } else if max_selections == 0 {
+        Some(DraftFault::NoSelections)
+    } else if max_selections > answers.len() {
+        Some(DraftFault::TooManySelections)
+    } else {
+        None
+    }
+}
+
 /// The most answers a poll has (MSC3381).
 pub const MAX_ANSWERS: usize = 20;
+
+/// Why toggling an answer sends no ballot.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BallotRefusal {
+    /// The poll is closed.
+    Closed,
+    /// The poll does not have the answer.
+    UnknownAnswer,
+    /// The account's ballot already holds as many answers as one user may
+    /// select.
+    Full,
+}
+
+/// What keeps a drafted poll from being sent. The variants are in the order
+/// the conditions are checked.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DraftFault {
+    /// The question is blank.
+    NoQuestion,
+    /// The draft lists no answer.
+    NoAnswers,
+    /// The draft lists more than 20 answers.
+    TooManyAnswers,
+    /// An answer is blank.
+    BlankAnswer,
+    /// No answer may be selected.
+    NoSelections,
+    /// More answers may be selected than the poll has.
+    TooManySelections,
+}
 
 /// A poll, as its start event describes it.
 pub struct Poll {
@@ -762,6 +929,233 @@ pub fn tally(poll: &Poll, ends: &[PollEnd], responses: &[PollResponse]) -> (t: P
         );
     }
     PollTally { closed_at: closed, votes, voters }
+}
+
+/// The ballot an account holds, from the selections the tally counts for it
+/// (PL-13).
+fn held_ballot(answers: &[u64], max_selections: u64, counted: &[u64]) -> (held: Vec<u64>)
+    ensures
+        held@ == spec_held(answers@, max_selections, counted@),
+{
+    let mut held: Vec<u64> = Vec::new();
+    let mut at: usize = 0;
+    while at < counted.len()
+        invariant
+            at <= counted@.len(),
+            held@ == spec_held_upto(answers@, max_selections, counted@, at as nat),
+            held@.len() <= at,
+        decreases counted@.len() - at,
+    {
+        let key = counted[at];
+        if is_answer(answers, key) && !is_answer(held.as_slice(), key) && (held.len() as u64)
+            < max_selections {
+            held.push(key);
+        }
+        at += 1;
+    }
+    held
+}
+
+/// A ballot without the answer `answer` (PL-14).
+fn without(ballot: &[u64], answer: u64) -> (rest: Vec<u64>)
+    ensures
+        rest@ == spec_without(ballot@, answer),
+{
+    let mut rest: Vec<u64> = Vec::new();
+    let mut at: usize = 0;
+    while at < ballot.len()
+        invariant
+            at <= ballot@.len(),
+            rest@ == spec_without_upto(ballot@, answer, at as nat),
+        decreases ballot@.len() - at,
+    {
+        if ballot[at] != answer {
+            rest.push(ballot[at]);
+        }
+        at += 1;
+    }
+    rest
+}
+
+/// Decides the ballot an account sends when the user toggles the answer
+/// `answer` of a poll, or why it sends none. `closed` says whether the poll
+/// has closed, and `counted` holds the answers the tally counts the account
+/// for, in the poll's order.
+///
+/// - PL-13: the ballot the account holds is read from `counted`: the
+///   selections that name an answer of the poll, each once, in their order,
+///   up to `max_selections`. A list the tally gave is that ballot as it is.
+/// - PL-14: an answer the account holds is taken out, and the other answers
+///   stay; an answer it does not hold is put in, added to the others, or in
+///   a poll of one selection in their place.
+/// - PL-15: nothing is sent for a closed poll, for an answer the poll does
+///   not have, or for one more answer than `max_selections` allows.
+/// - PL-16: the ballot names answers of the poll alone, each once, and at
+///   most `max_selections` of them, so the tally counts it exactly as it is
+///   sent. It may be empty, which takes the account's vote back.
+/// - PL-12: the function has no precondition and never panics.
+///
+/// # Errors
+///
+/// PL-15: why no ballot is sent.
+#[expect(clippy::vec_init_then_push, reason = "Verus's API-safety check rejects `vec!`")]
+pub fn next_ballot(poll: &Poll, closed: bool, counted: &[u64], answer: u64) -> (r: Result<
+    Vec<u64>,
+    BallotRefusal,
+>)
+    ensures
+        r matches Ok(ballot) ==> spec_next_ballot(
+            spec_answers(poll.answers@),
+            poll.max_selections,
+            closed,
+            counted@,
+            answer,
+        ) == Ok::<Seq<u64>, BallotRefusal>(ballot@),
+        r matches Err(refusal) ==> spec_next_ballot(
+            spec_answers(poll.answers@),
+            poll.max_selections,
+            closed,
+            counted@,
+            answer,
+        ) == Err::<Seq<u64>, BallotRefusal>(refusal),
+        // PL-15. Never for a closed poll or an answer the poll lacks.
+        r is Ok ==> !closed && spec_answers(poll.answers@).contains(answer),
+        // PL-16. The tally counts the ballot exactly as it is sent.
+        r matches Ok(ballot) ==> {
+            &&& ballot@.len() <= poll.max_selections
+            &&& ballot@.no_duplicates()
+            &&& !spec_spoiled(spec_answers(poll.answers@), ballot@)
+            &&& spec_ballot(spec_answers(poll.answers@), poll.max_selections, ballot@) == ballot@
+        },
+{
+    let answers = kept_answers(poll.answers.as_slice());
+    proof {
+        lemma_pl16_a_ballot_is_counted_as_sent(
+            answers@,
+            poll.max_selections,
+            closed,
+            counted@,
+            answer,
+        );
+    }
+    if closed {
+        return Err(BallotRefusal::Closed);
+    }
+    if !is_answer(answers.as_slice(), answer) {
+        return Err(BallotRefusal::UnknownAnswer);
+    }
+    let mut held = held_ballot(answers.as_slice(), poll.max_selections, counted);
+    if is_answer(held.as_slice(), answer) {
+        Ok(without(held.as_slice(), answer))
+    } else if poll.max_selections == 1 {
+        let mut ballot: Vec<u64> = Vec::new();
+        ballot.push(answer);
+        assert(ballot@ =~= seq![answer]);
+        Ok(ballot)
+    } else if (held.len() as u64) >= poll.max_selections {
+        Err(BallotRefusal::Full)
+    } else {
+        held.push(answer);
+        Ok(held)
+    }
+}
+
+/// Whether a text, given as its UTF-8 bytes, is blank (PL-17).
+fn blank(text: &[u8]) -> (is_blank: bool)
+    ensures
+        is_blank == spec_blank(text@),
+{
+    let mut at: usize = 0;
+    while at < text.len()
+        invariant
+            at <= text@.len(),
+            forall|i: int| 0 <= i < at ==> spec_blank_byte(#[trigger] text@[i]),
+        decreases text@.len() - at,
+    {
+        let byte = text[at];
+        if !(byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D) {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// Whether one of the answers of a draft is blank (PL-17).
+fn any_blank(answers: &[String]) -> (found: bool)
+    ensures
+        found == exists|i: int|
+            0 <= i < spec_texts(answers@).len() && spec_blank(#[trigger] spec_texts(answers@)[i]),
+{
+    let mut at: usize = 0;
+    while at < answers.len()
+        invariant
+            at <= answers@.len(),
+            spec_texts(answers@).len() == answers@.len(),
+            forall|i: int| 0 <= i < at ==> !spec_blank(#[trigger] spec_texts(answers@)[i]),
+        decreases answers@.len() - at,
+    {
+        // `String::as_bytes` has no specification in `vstd`; `str`'s has.
+        let text: &str = answers[at].as_str();
+        if blank(text.as_bytes()) {
+            assert(spec_blank(spec_texts(answers@)[at as int]));
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Decides whether a drafted poll can be sent: `question` is its question,
+/// `answers` the texts of its answers in order, and `max_selections` how
+/// many answers one user may select.
+///
+/// PL-17: a poll is sent only with a question that is not blank, 1 to 20
+/// answers none of which is blank, and a number of selections from 1 to the
+/// number of its answers. Such a poll has every answer it lists (PL-10), and
+/// a ballot for it can name an answer (PL-6). Blank means empty or nothing
+/// but spaces, tabs and line breaks. PL-12: the function has no precondition
+/// and never panics.
+///
+/// # Errors
+///
+/// PL-17: the first failing condition, in the order of [`DraftFault`]'s
+/// variants.
+pub fn check_poll_draft(question: &str, answers: &[String], max_selections: u64) -> (r: Result<
+    (),
+    DraftFault,
+>)
+    ensures
+        r is Ok <==> spec_draft_fault(
+            vstd::utf8::encode_utf8(question@),
+            spec_texts(answers@),
+            max_selections,
+        ) is None,
+        r matches Err(fault) ==> spec_draft_fault(
+            vstd::utf8::encode_utf8(question@),
+            spec_texts(answers@),
+            max_selections,
+        ) == Some(fault),
+        // PL-17. What a draft that is sent has.
+        r is Ok ==> 1 <= answers@.len() <= MAX_ANSWERS && 1 <= max_selections <= answers@.len(),
+{
+    let count = answers.len();
+    assert(spec_texts(answers@).len() == answers@.len());
+    if blank(question.as_bytes()) {
+        Err(DraftFault::NoQuestion)
+    } else if count == 0 {
+        Err(DraftFault::NoAnswers)
+    } else if count > MAX_ANSWERS {
+        Err(DraftFault::TooManyAnswers)
+    } else if any_blank(answers) {
+        Err(DraftFault::BlankAnswer)
+    } else if max_selections == 0 {
+        Err(DraftFault::NoSelections)
+    } else if max_selections > count as u64 {
+        Err(DraftFault::TooManySelections)
+    } else {
+        Ok(())
+    }
 }
 
 /// What the earliest valid end among the first `n` end events is (PL-2).
@@ -1477,6 +1871,346 @@ pub proof fn lemma_pl11_undisclosed_results_wait(kind: PollKind, closed: bool)
         spec_results_visible(kind, false) <==> kind is Disclosed,
         !spec_results_visible(PollKind::Undisclosed, false),
         !spec_results_visible(PollKind::Unknown, false),
+{
+}
+
+/// The first `n` entries of a list hold what its first `n - 1` hold, and
+/// the entry after them.
+proof fn lemma_take_contains_step(list: Seq<u64>, n: nat, key: u64)
+    requires
+        0 < n <= list.len(),
+    ensures
+        list.take(n as int).contains(key) <==> list.take(n - 1).contains(key) || list[n - 1] == key,
+{
+    let more = list.take(n as int);
+    let less = list.take(n - 1);
+    // Each side's witness: the place where the other side holds the key.
+    if less.contains(key) {
+        let i = choose|i: int| 0 <= i < less.len() && less[i] == key;
+    }
+    if list[n - 1] == key {
+        assert(more[n - 1] == key);
+    }
+    if more.contains(key) {
+        let i = choose|i: int| 0 <= i < more.len() && more[i] == key;
+    }
+}
+
+/// A list without duplicates stays without them when an entry it does not
+/// hold is added, and then holds what it held and the new entry.
+proof fn lemma_push_new(list: Seq<u64>, key: u64)
+    requires
+        list.no_duplicates(),
+        !list.contains(key),
+    ensures
+        list.push(key).no_duplicates(),
+        forall|k: u64| #[trigger] list.push(key).contains(k) <==> list.contains(k) || k == key,
+{
+    let grown = list.push(key);
+    assert forall|k: u64| #[trigger] grown.contains(k) <==> list.contains(k) || k == key by {
+        if list.contains(k) {
+            let i = choose|i: int| 0 <= i < list.len() && list[i] == k;
+            assert(grown[i] == k);
+        }
+        if k == key {
+            assert(grown[list.len() as int] == k);
+        }
+        if grown.contains(k) {
+            let i = choose|i: int| 0 <= i < grown.len() && grown[i] == k;
+        }
+    }
+}
+
+/// What the ballot read from the first `n` counted selections is (PL-13):
+/// answers of the poll, each once, at most `max_selections` of them, all of
+/// them among the selections read; and while it is not full it holds every
+/// selection read that names an answer.
+proof fn lemma_held_upto(answers: Seq<u64>, max_selections: u64, counted: Seq<u64>, n: nat)
+    requires
+        n <= counted.len(),
+    ensures
+        ({
+            let held = spec_held_upto(answers, max_selections, counted, n);
+            &&& held.no_duplicates()
+            &&& held.len() <= max_selections
+            &&& held.len() <= n
+            &&& forall|k: u64| #[trigger]
+                held.contains(k) ==> answers.contains(k) && counted.take(n as int).contains(k)
+            &&& held.len() < max_selections ==> forall|k: u64|
+                answers.contains(k) && #[trigger] counted.take(n as int).contains(k)
+                    ==> held.contains(k)
+        }),
+    decreases n,
+{
+    if n > 0 {
+        let before = spec_held_upto(answers, max_selections, counted, (n - 1) as nat);
+        let key = counted[n - 1];
+        lemma_held_upto(answers, max_selections, counted, (n - 1) as nat);
+        assert forall|k: u64|
+            counted.take(n as int).contains(k) <==> counted.take(n - 1).contains(k) || key == k by {
+            lemma_take_contains_step(counted, n, k);
+        }
+        if answers.contains(key) && !before.contains(key) && before.len() < max_selections {
+            lemma_push_new(before, key);
+        }
+    }
+}
+
+/// PL-13. A list that is a ballot already (answers of the poll, each once,
+/// at most `max_selections` of them) is read as it is.
+proof fn lemma_held_of_a_ballot(answers: Seq<u64>, max_selections: u64, counted: Seq<u64>, n: nat)
+    requires
+        n <= counted.len(),
+        counted.no_duplicates(),
+        counted.len() <= max_selections,
+        forall|i: int| 0 <= i < counted.len() ==> answers.contains(#[trigger] counted[i]),
+    ensures
+        spec_held_upto(answers, max_selections, counted, n) == counted.take(n as int),
+    decreases n,
+{
+    if n > 0 {
+        let before = counted.take(n - 1);
+        lemma_held_of_a_ballot(answers, max_selections, counted, (n - 1) as nat);
+        // No earlier entry is this one, so it is taken up.
+        if before.contains(counted[n - 1]) {
+            let i = choose|i: int| 0 <= i < before.len() && before[i] == counted[n - 1];
+        }
+    }
+}
+
+/// What the first `n` entries of a ballot without an answer are (PL-14):
+/// the entries other than the answer, each once, one fewer than `n` when the
+/// answer was among them.
+proof fn lemma_without_upto(ballot: Seq<u64>, answer: u64, n: nat)
+    requires
+        n <= ballot.len(),
+        ballot.no_duplicates(),
+    ensures
+        ({
+            let rest = spec_without_upto(ballot, answer, n);
+            &&& rest.no_duplicates()
+            &&& forall|k: u64| #[trigger]
+                rest.contains(k) <==> k != answer && ballot.take(n as int).contains(k)
+            &&& rest.len() == if ballot.take(n as int).contains(answer) {
+                n - 1
+            } else {
+                n as int
+            }
+        }),
+    decreases n,
+{
+    if n > 0 {
+        let before = spec_without_upto(ballot, answer, (n - 1) as nat);
+        let last = ballot[n - 1];
+        lemma_without_upto(ballot, answer, (n - 1) as nat);
+        assert forall|k: u64|
+            ballot.take(n as int).contains(k) <==> ballot.take(n - 1).contains(k) || last == k by {
+            lemma_take_contains_step(ballot, n, k);
+        }
+        // No earlier entry is the last one.
+        let earlier = ballot.take(n - 1);
+        if earlier.contains(last) {
+            let i = choose|i: int| 0 <= i < earlier.len() && earlier[i] == last;
+        }
+        if last != answer {
+            lemma_push_new(before, last);
+        }
+    }
+}
+
+/// PL-13. The ballot an account holds: answers of the poll, each once, at
+/// most `max_selections` of them, all among its counted selections. While
+/// it is not full it holds every counted selection that names an answer,
+/// and a list that is a ballot already is held as it is.
+pub proof fn lemma_pl13_the_held_ballot(answers: Seq<u64>, max_selections: u64, counted: Seq<u64>)
+    ensures
+        spec_held(answers, max_selections, counted).no_duplicates(),
+        spec_held(answers, max_selections, counted).len() <= max_selections,
+        forall|k: u64| #[trigger]
+            spec_held(answers, max_selections, counted).contains(k) ==> answers.contains(k)
+                && counted.contains(k),
+        spec_held(answers, max_selections, counted).len() < max_selections ==> forall|k: u64|
+            answers.contains(k) && #[trigger] counted.contains(k) ==> spec_held(
+                answers,
+                max_selections,
+                counted,
+            ).contains(k),
+        counted.no_duplicates() && counted.len() <= max_selections && (forall|i: int|
+            0 <= i < counted.len() ==> answers.contains(#[trigger] counted[i])) ==> spec_held(
+            answers,
+            max_selections,
+            counted,
+        ) == counted,
+{
+    lemma_held_upto(answers, max_selections, counted, counted.len());
+    assert(counted.take(counted.len() as int) =~= counted);
+    if counted.no_duplicates() && counted.len() <= max_selections && (forall|i: int|
+        0 <= i < counted.len() ==> answers.contains(#[trigger] counted[i])) {
+        lemma_held_of_a_ballot(answers, max_selections, counted, counted.len());
+    }
+}
+
+/// PL-14. Toggling takes an answer out or puts it in. For an open poll and
+/// an answer it has: an answer the account holds is taken out and every
+/// other answer stays; an answer it does not hold replaces the ballot in a
+/// poll of one selection, and is otherwise added to the ballot, which keeps
+/// what it held, unless the ballot is full.
+pub proof fn lemma_pl14_toggling_takes_out_or_puts_in(
+    answers: Seq<u64>,
+    max_selections: u64,
+    counted: Seq<u64>,
+    answer: u64,
+    key: u64,
+)
+    requires
+        answers.contains(answer),
+    ensures
+        ({
+            let held = spec_held(answers, max_selections, counted);
+            let next = spec_next_ballot(answers, max_selections, false, counted, answer);
+            &&& held.contains(answer) ==> (next matches Ok(ballot) && (ballot.contains(key)
+                <==> held.contains(key) && key != answer) && ballot.len() == held.len() - 1)
+            &&& !held.contains(answer) && max_selections == 1 ==> next == Ok::<
+                Seq<u64>,
+                BallotRefusal,
+            >(seq![answer])
+            &&& !held.contains(answer) && max_selections != 1 && held.len() < max_selections ==> (
+            next matches Ok(ballot) && (ballot.contains(key) <==> held.contains(key) || key
+                == answer) && ballot.len() == held.len() + 1)
+        }),
+{
+    let held = spec_held(answers, max_selections, counted);
+    lemma_pl13_the_held_ballot(answers, max_selections, counted);
+    assert(held.take(held.len() as int) =~= held);
+    if held.contains(answer) {
+        lemma_without_upto(held, answer, held.len());
+    } else if max_selections != 1 && held.len() < max_selections {
+        lemma_push_new(held, answer);
+    }
+}
+
+/// PL-15. When no ballot is sent: for a closed poll; for an answer the poll
+/// does not have; and for an answer the account does not hold when its
+/// ballot already holds `max_selections` answers and the poll allows more
+/// than one. A poll that allows none takes no answer.
+pub proof fn lemma_pl15_when_no_ballot_is_sent(
+    answers: Seq<u64>,
+    max_selections: u64,
+    closed: bool,
+    counted: Seq<u64>,
+    answer: u64,
+)
+    ensures
+        ({
+            let held = spec_held(answers, max_selections, counted);
+            let next = spec_next_ballot(answers, max_selections, closed, counted, answer);
+            &&& next == Err::<Seq<u64>, BallotRefusal>(BallotRefusal::Closed) <==> closed
+            &&& next == Err::<Seq<u64>, BallotRefusal>(BallotRefusal::UnknownAnswer) <==> !closed
+                && !answers.contains(answer)
+            &&& next == Err::<Seq<u64>, BallotRefusal>(BallotRefusal::Full) <==> !closed
+                && answers.contains(answer) && !held.contains(answer) && max_selections != 1
+                && held.len() == max_selections
+            &&& max_selections == 0 && !closed && answers.contains(answer) ==> next == Err::<
+                Seq<u64>,
+                BallotRefusal,
+            >(BallotRefusal::Full)
+        }),
+{
+    lemma_pl13_the_held_ballot(answers, max_selections, counted);
+    let held = spec_held(answers, max_selections, counted);
+    if max_selections == 0 && held.contains(answer) {
+        let i = choose|i: int| 0 <= i < held.len() && held[i] == answer;
+    }
+}
+
+/// PL-16. The tally counts a ballot exactly as it is sent: the ballot
+/// `next_ballot` gives is for an open poll and an answer it has, names
+/// answers of the poll alone, each once, and at most `max_selections` of
+/// them, so it is not spoiled (PL-5) and nothing is cut from it (PL-6).
+pub proof fn lemma_pl16_a_ballot_is_counted_as_sent(
+    answers: Seq<u64>,
+    max_selections: u64,
+    closed: bool,
+    counted: Seq<u64>,
+    answer: u64,
+)
+    ensures
+        spec_next_ballot(answers, max_selections, closed, counted, answer) matches Ok(ballot) ==> {
+            &&& !closed
+            &&& answers.contains(answer)
+            &&& ballot.len() <= max_selections
+            &&& ballot.no_duplicates()
+            &&& forall|i: int| 0 <= i < ballot.len() ==> answers.contains(#[trigger] ballot[i])
+            &&& !spec_spoiled(answers, ballot)
+            &&& spec_ballot(answers, max_selections, ballot) == ballot
+        },
+{
+    let held = spec_held(answers, max_selections, counted);
+    lemma_pl13_the_held_ballot(answers, max_selections, counted);
+    if let Ok(ballot) = spec_next_ballot(answers, max_selections, closed, counted, answer) {
+        assert(held.take(held.len() as int) =~= held);
+        if held.contains(answer) {
+            lemma_without_upto(held, answer, held.len());
+        } else if max_selections != 1 {
+            lemma_push_new(held, answer);
+        }
+        assert forall|i: int| 0 <= i < ballot.len() implies answers.contains(
+            #[trigger] ballot[i],
+        ) by {
+            assert(ballot.contains(ballot[i]));
+        }
+    }
+}
+
+/// PL-17. A drafted poll that can be sent: its question is not blank, it
+/// has 1 to 20 answers and none is blank, and one user may select from 1 to
+/// as many answers as it has. So the poll has every answer the draft lists
+/// (PL-10). An empty text is blank.
+pub proof fn lemma_pl17_a_draft_that_is_sent(
+    question: Seq<u8>,
+    answers: Seq<Seq<u8>>,
+    max_selections: u64,
+    listed: Seq<u64>,
+)
+    requires
+        listed.len() == answers.len(),
+    ensures
+        spec_blank(Seq::<u8>::empty()),
+        spec_draft_fault(question, answers, max_selections) is None <==> {
+            &&& !spec_blank(question)
+            &&& 1 <= answers.len() <= 20
+            &&& forall|i: int| 0 <= i < answers.len() ==> !spec_blank(#[trigger] answers[i])
+            &&& 1 <= max_selections <= answers.len()
+        },
+        spec_draft_fault(question, answers, max_selections) is None ==> spec_answers(listed)
+            == listed,
+{
+}
+
+/// PL-17. Reasons: a draft that cannot be sent is refused with the first
+/// failing condition, in the order of `DraftFault`'s variants.
+pub proof fn lemma_pl17_the_first_fault_is_reported(
+    question: Seq<u8>,
+    answers: Seq<Seq<u8>>,
+    max_selections: u64,
+)
+    ensures
+        ({
+            let fault = spec_draft_fault(question, answers, max_selections);
+            let counted = !spec_blank(question) && 1 <= answers.len() <= 20;
+            let none_blank = forall|i: int|
+                0 <= i < answers.len() ==> !spec_blank(#[trigger] answers[i]);
+            &&& fault == Some(DraftFault::NoQuestion) <==> spec_blank(question)
+            &&& fault == Some(DraftFault::NoAnswers) <==> !spec_blank(question) && answers.len()
+                == 0
+            &&& fault == Some(DraftFault::TooManyAnswers) <==> !spec_blank(question)
+                && answers.len() > 20
+            &&& fault == Some(DraftFault::BlankAnswer) <==> counted && !none_blank
+            &&& fault == Some(DraftFault::NoSelections) <==> counted && none_blank && max_selections
+                == 0
+            &&& fault == Some(DraftFault::TooManySelections) <==> counted && none_blank
+                && max_selections > answers.len()
+        }),
 {
 }
 

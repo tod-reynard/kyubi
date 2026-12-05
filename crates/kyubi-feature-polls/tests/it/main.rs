@@ -4,6 +4,8 @@
 //! The crate's integration tests in one binary, one module per file in
 //! `tests/`.
 
+#[path = "../ballot.rs"]
+mod ballot;
 #[path = "../convert.rs"]
 mod convert;
 #[path = "../module.rs"]

@@ -9195,3 +9195,71 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the node carries the target and not the parsed value, so
   the model stays a list of plain tokens and the property is one
   equivalence with the parser's specification.
+
+### 2026-12-05, Poll ballots and drafts, verified
+
+- **Component and properties**:
+  [26. Poll tally](verification.md#26-poll-tally), additions to
+  `kyubi-core::poll`, which the entry "Poll tally" of 2026-12-03
+  verified. Attempted and proved: PL-13 to PL-17, all new. Not proved:
+  none.
+  - `next_ballot` (PL-13 to PL-16) is the ballot an account sends when
+    the user toggles one answer. `spec_next_ballot` reads the ballot the
+    account holds from its counted selections (`spec_held`, a recursive
+    function that keeps the selections naming an answer, each once, up
+    to `max_selections`), then takes the answer out (`spec_without`) or
+    puts it in. The exec code follows it with two loops, and its
+    postcondition says the answer is `spec_next_ballot`'s.
+  - `lemma_pl16_a_ballot_is_counted_as_sent` ties the result to the
+    tally's own specification: the ballot is not `spec_spoiled` and
+    `spec_ballot` of it is the ballot itself, so PL-5 and PL-6 cut
+    nothing from what is sent. `lemma_pl13_the_held_ballot`,
+    `lemma_pl14_toggling_takes_out_or_puts_in` and
+    `lemma_pl15_when_no_ballot_is_sent` state the other properties.
+  - `check_poll_draft` (PL-17) reports the first failing condition of a
+    drafted poll. Blank text is decided over UTF-8 bytes, read through
+    `str::as_bytes`, so the proof needs no fact about UTF-8.
+    `lemma_pl17_a_draft_that_is_sent` joins it to PL-10: a poll that
+    passes has every answer it lists.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F5b of milestone M6, in Claude Code under T3 Code). No switch of
+  model. The harness's advisor tool reviewed the plan once before any
+  code was written. It asked that a toggle at a full ballot have its own
+  numbered property, that the result be free of duplicates because two
+  answers can share a key, that the creation bounds be read from ruma's
+  source and the MSC's text, and that the actor's create path enforce
+  the check.
+- **Size**: `poll.rs` gains 116 exec lines and 459 proof lines; ratio
+  4.0. Counted by the script that the entry "The reveal permit and the
+  idle settle rule" of this date describes.
+- **Effort**: part of one agent session on 2026-12-05, written and
+  iterated outside the crate on a copy of the module (8 s a run for its
+  74 functions). The first two runs stopped on syntax (`matches` with
+  `&&` on the right of `==>` needs parentheses; a `choose` over
+  `ballot.take(n - 1)[i]` had no trigger until the sequence had a name).
+  The third verified everything. The trimming script then removed 12
+  one-line asserts from the helper lemmas. Verification time of the
+  final version: see the commit's `just verify` run.
+- **Human help**: none.
+- **Unsupported features met**: none new. The lists are `Vec<u64>` read
+  through slices, as in the tally.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. Readings for the owner are in
+  section 26: a toggle at a full ballot is refused; in a poll of one
+  selection a new answer replaces the old; the draft check refuses a
+  number of selections above the number of answers, a blank question and
+  a blank answer, none of which MSC3381 spells out; blank is decided
+  over bytes, so other Unicode spaces are text.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core.
+  `kyubi_matrix::account::polls` asks `check_poll_draft` before it
+  builds a poll start, which is tested, not verified (EX-4). No shell
+  code calls `next_ballot` yet: `polls::Vote` still sends exactly one
+  answer (TODO.md, "Voting for more than one answer").
+- **Notes**: the property test in `kyubi-feature-polls`
+  (`tests/ballot.rs`) checks `next_ballot` against a model written with
+  sets, and against the core's own `tally`: every answer of the ballot
+  it sends, and no other, counts the voter.
