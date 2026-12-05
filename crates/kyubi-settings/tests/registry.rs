@@ -33,6 +33,7 @@ fn inventory_collects_every_first_setting() {
         "accounts.marker_color",
         "accounts.marker_tag",
         "window.default_profile",
+        "composer.confirm_send",
         "composer.send_key",
         "composer.spellcheck.languages",
         "timeline.show_membership_events",
@@ -68,6 +69,7 @@ fn defaults_are_the_documented_ones() {
         ("accounts.marker_color", json!("auto")),
         ("accounts.marker_tag", json!("")),
         ("window.default_profile", json!("default")),
+        ("composer.confirm_send", json!("never")),
         ("composer.send_key", json!("enter")),
         ("composer.spellcheck.languages", json!([])),
         ("timeline.show_membership_events", json!(true)),
@@ -111,6 +113,8 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(meta("composer.send_key").max_scope, Scope::Room);
     assert_eq!(meta("timeline.unsupported_events").max_scope, Scope::Room);
     assert_eq!(meta("privacy.typing.send").max_scope, Scope::Room);
+    assert_eq!(meta("composer.confirm_send").max_scope, Scope::Room);
+    assert_eq!(meta("composer.confirm_send").merge, MergeKind::Replace);
     assert_eq!(meta("privacy.typing.send").merge, MergeKind::Replace);
     assert_eq!(
         meta("timeline.unsupported_events").merge,

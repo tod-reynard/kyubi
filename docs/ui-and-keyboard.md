@@ -1704,12 +1704,24 @@ the panel's context adds `confirming`, and `enter`
 a `Status` under its row (`kyubi.panel.timeline.<p>.row.<k>.badge`), and
 the reply target a `Status` above the composer
 (`kyubi.panel.timeline.<p>.reply`); `escape` in the composer cancels a
-pending reply before it leaves. *Built (2026-12-03):* `g s`
-(`timeline::ViewSource`) shows the selected row's source below the rows,
-in a `Group` labelled with how the event was encrypted
-(`kyubi.panel.timeline.<p>.source`), and `g c` (`timeline::CopySource`)
-or its button (`kyubi.panel.timeline.<p>.source.copy`) copies it; the
-JSON itself carries no role or label
+pending reply before it leaves. *Built (2026-12-05):* a message, reply
+or reaction the account's actor answers with "confirm first"
+(`composer.confirm_send`,
+[accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account))
+waits in the panel, which adds `send_confirming` to its context and
+takes focus from the composer; the `AlertDialog`
+(`kyubi.panel.timeline.<p>.send_confirm`) names the account, and `enter`
+(`send_as::Confirm`) sends it with the confirmation or `escape`
+(`send_as::Cancel`) drops it, in
+`Timeline && send_confirming && !Input`. The draft stays in the composer
+until the message is queued. Snapshots show the dialog as the timeline's
+`send_as` (`message`, `reply` or `react`, the account and the text).
+*Built (2026-12-03):* `g s` (`timeline::ViewSource`) shows the selected
+row's source below the rows, in a `Group` labelled with how the event
+was encrypted (`kyubi.panel.timeline.<p>.source`), and `g c`
+(`timeline::CopySource`) or its button
+(`kyubi.panel.timeline.<p>.source.copy`) copies it; the JSON itself
+carries no role or label
 ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
 Rows a feature module's renderer or the generic fallback draws are
 `Article`s of the feed too, and the widget kit names a module's controls

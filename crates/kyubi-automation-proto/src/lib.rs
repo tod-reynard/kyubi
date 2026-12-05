@@ -334,6 +334,10 @@ pub enum PanelModel {
         /// The confirmation before acting on a row decrypted with another
         /// account's keys, while it waits (D46).
         confirm: Option<ConfirmSnapshot>,
+        /// The confirmation `composer.confirm_send` asks for, while a send
+        /// waits for it.
+        #[serde(default)]
+        send_as: Option<SendAsSnapshot>,
     },
     /// A settings editor, for one account or for the window.
     Settings {
@@ -730,6 +734,17 @@ pub struct ReportSnapshot {
     pub row: Option<String>,
     /// How many characters the reason holds.
     pub reason_chars: usize,
+}
+
+/// The confirmation `composer.confirm_send` asks for before a send.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SendAsSnapshot {
+    /// `message`, `reply` or `react`.
+    pub send: String,
+    /// `acct:<n>`: the account the send goes out as.
+    pub account: String,
+    /// The dialog's text, which names that account, or a length marker.
+    pub text: String,
 }
 
 /// The confirmation before acting on a row the key pool decrypted.

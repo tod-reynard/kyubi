@@ -29,7 +29,7 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, ConfirmSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot,
     ErrorCode, FieldOutline, LogOutline, NodeSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
     PinnedEntrySnapshot, PinnedSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot,
-    ReportSnapshot, Request, Response, RowSnapshot, RowThreadSnapshot, SENTINEL,
+    ReportSnapshot, Request, Response, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
     SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, TabSnapshot,
     ThreadEntrySnapshot,
 };
@@ -864,6 +864,7 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
             report,
             reply_to,
             confirm,
+            send_as,
         } => PanelModel::Timeline {
             account: format!("acct:{account}"),
             account_label: shown(account_label, unredacted),
@@ -904,6 +905,11 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                 row: format!("msg:{}", c.row),
                 by: c.by.map(|n| format!("acct:{n}")),
                 text: shown(&c.text, unredacted),
+            }),
+            send_as: send_as.as_ref().map(|s| SendAsSnapshot {
+                send: s.send.to_owned(),
+                account: format!("acct:{account}"),
+                text: shown(&s.text, unredacted),
             }),
             pinned: pinned.as_ref().map(|p| PinnedSnapshot {
                 entries: p

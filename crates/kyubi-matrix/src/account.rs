@@ -26,6 +26,7 @@ pub mod receipts;
 pub mod reporting;
 pub mod room_settings;
 pub mod rows;
+pub mod send_as;
 pub mod services;
 pub mod spaces;
 pub mod threads;

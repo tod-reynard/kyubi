@@ -3846,8 +3846,11 @@ Specified and verified 2026-12-04 for milestone M6, in
 window activation or draft, and the actor's
 `kyubi_matrix::account::receipts` takes the permit by value and is the
 only caller of `Timeline::mark_as_read` and `Room::typing_notice` for
-automatic sending. No shell code calls `send_check` yet (TODO.md, "Wire
-the send-as check").
+automatic sending. `send_check` is called since 2026-12-05 by the
+actor's `kyubi_matrix::account::send_as` for the timeline panel's
+message, reply and reaction, whose send functions take the permit by
+value; the thread panel's and the polls' sends do not ask it yet
+(TODO.md, "Wire the send-as check into every send path").
 
 *Sketch (as verified):*
 

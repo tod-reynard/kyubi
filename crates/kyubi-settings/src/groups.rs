@@ -191,10 +191,28 @@ pub enum SendKey {
     CtrlEnter,
 }
 
+/// When kyubi asks before a message goes out, in a dialog that names the
+/// account it is sent as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConfirmSend {
+    /// Never ask.
+    #[default]
+    Never,
+    /// Ask before the first send of the session.
+    FirstInSession,
+    /// Ask before every send.
+    Always,
+}
+
 /// # Composer
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "composer", order = 500)]
 pub struct Composer {
+    /// Ask before sending, naming the account the message goes out as. For
+    /// accounts you want to be careful with.
+    #[setting(keywords = ["confirm", "send", "account"])]
+    pub confirm_send: ConfirmSend,
     /// The key that sends the message you are writing.
     #[setting(keywords = ["enter", "send"])]
     pub send_key: SendKey,

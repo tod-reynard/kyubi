@@ -33,6 +33,8 @@ mod reporting;
 mod room_list;
 #[path = "../send.rs"]
 mod send;
+#[path = "../send_as.rs"]
+mod send_as;
 #[path = "../spaces.rs"]
 mod spaces;
 #[path = "../storage.rs"]

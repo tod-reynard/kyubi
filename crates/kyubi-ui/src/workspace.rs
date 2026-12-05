@@ -40,7 +40,7 @@ use crate::settings::SettingsGlobal;
 use crate::settings_editor::{self, EditorState, Subject};
 use crate::snapshot::{
     AccountSnap, ConfirmSnap, EntrySnap, ModelSnap, NodeSnap, PanelSnap, PoolSnap, RailSnap,
-    RegionSnap, RowSnap, SettingRowSnap, TabSnap, WorkspaceSnap,
+    RegionSnap, RowSnap, SendAsSnap, SettingRowSnap, TabSnap, WorkspaceSnap,
 };
 use crate::theme::Tokens;
 use crate::views::ViewKind;
@@ -52,6 +52,7 @@ mod pins;
 mod receipts;
 mod reporting;
 pub(crate) mod row_actions;
+mod send_as;
 mod space_browser;
 mod thread_rows;
 mod threads;
@@ -701,43 +702,16 @@ impl Workspace {
         if body.trim().is_empty() {
             return;
         }
-        let Some(model) = self.accounts.get(account) else {
-            return;
-        };
-        let (done, sent) = kyubi_matrix::account::actor::send_reply();
         // A reply target set by `timeline::Reply` makes this message its
-        // reply, carrying the confirmation the user gave for a pooled row.
-        let command = match self
+        // reply, carrying the confirmation the user gave for a pooled row
+        // and the row's context. The draft stays until the message is
+        // queued (`send_as.rs`).
+        let reply = self
             .timeline_ui
             .get_mut(&panel.raw())
-            .and_then(|u| u.reply_to.take())
-        {
-            Some((row, confirmed)) => Command::SendReply {
-                room,
-                row,
-                body,
-                confirmed,
-                done,
-            },
-            None => Command::SendText { room, body, done },
-        };
-        if model.handle.command(command).is_err() {
-            self.status = Some("Refused: the account has stopped".into());
-            cx.notify();
-            return;
-        }
-        composer.update(cx, |state, cx| state.set_value("", window, cx));
-        cx.spawn(async move |this, cx| {
-            let outcome = sent.await;
-            let _updated = this.update(cx, |this, cx| {
-                if !matches!(outcome, Ok(Ok(()))) {
-                    this.status = Some("Send failed".into());
-                }
-                this.data_revision += 1;
-                cx.notify();
-            });
-        })
-        .detach();
+            .and_then(|u| u.reply_to.take());
+        let pending = send_as::PendingSend::Text { body, reply };
+        self.dispatch_send(panel.raw(), account, room, pending, false, window, cx);
     }
 
     /// What `panel` shows.
@@ -1243,7 +1217,7 @@ impl Workspace {
                     rows,
                     draft_chars: draft,
                     selected: ui.and_then(|u| u.selected).map(|k| k.0),
-                    reply_to: ui.and_then(|u| u.reply_to).map(|(k, _)| k.0),
+                    reply_to: ui.and_then(|u| u.reply_to).map(|(k, _, _)| k.0),
                     pinned: self.pinned_snap(panel.raw()),
                     report: self.report_snap(panel.raw(), cx),
                     confirm: ui.and_then(|u| u.confirm.as_ref()).map(|c| {
@@ -1255,6 +1229,12 @@ impl Workspace {
                             text: row_actions::confirm_text(&c.act, &model.label, &by_label),
                         }
                     }),
+                    send_as: ui
+                        .and_then(|u| u.send_confirm.as_ref())
+                        .map(|s| SendAsSnap {
+                            send: s.name(),
+                            text: send_as::confirm_text(&model.label),
+                        }),
                 })
             }
             PanelKind::Settings(account) => {
@@ -1511,6 +1491,14 @@ impl Workspace {
                         .is_some_and(|u| u.confirm.is_some()) =>
                 {
                     "Timeline confirming"
+                }
+                PanelKind::Timeline(..)
+                    if self
+                        .timeline_ui
+                        .get(&panel.raw())
+                        .is_some_and(|u| u.send_confirm.is_some()) =>
+                {
+                    "Timeline send_confirming"
                 }
                 PanelKind::Timeline(..) => "Timeline",
                 PanelKind::Settings(_) => ViewKind::Settings.key_context(),
@@ -2048,7 +2036,33 @@ impl Workspace {
                         .child("escape: cancel"),
                 )
         });
-        let reply = ui.and_then(|u| u.reply_to).map(|(row, _)| {
+        // The confirmation `composer.confirm_send` asks for, naming the
+        // account the send goes out as.
+        let send_confirm = ui.and_then(|u| u.send_confirm.as_ref()).map(|_| {
+            let text = send_as::confirm_text(&model.label);
+            div()
+                .id(SharedString::from(format!("send-confirm-{p}")))
+                .role(Role::AlertDialog)
+                .aria_label(text.clone())
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.send_confirm"))
+                .border_1()
+                .border_color(t.border)
+                .p_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(text)
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_2()
+                        .text_color(t.muted)
+                        .child(format!("enter: send as {}", model.label))
+                        .child("escape: cancel"),
+                )
+        });
+        let reply = ui.and_then(|u| u.reply_to).map(|(row, _, _)| {
             let sender = model
                 .timelines
                 .get(&room)
@@ -2124,6 +2138,7 @@ impl Workspace {
             )
             .children(self.render_source(p, account, room))
             .children(confirm)
+            .children(send_confirm)
             .children(self.render_report(p, &room_name))
             .children(composer)
             .into_any_element()
@@ -2489,6 +2504,12 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &pooled_row::OpenInDecrypter, w, cx| {
                 this.confirm_open_in_decrypter(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::send_as::Confirm, w, cx| {
+                this.send_confirm_continue(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::send_as::Cancel, _, cx| {
+                this.send_confirm_cancel(cx);
             }))
             .on_action(cx.listener(|this, _: &pins::actions::ShowPinned, _, cx| {
                 this.toggle_pinned(cx);

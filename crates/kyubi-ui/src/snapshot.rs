@@ -133,6 +133,9 @@ pub enum ModelSnap {
         report: Option<ReportSnap>,
         /// The confirmation before acting on a pooled row, while it waits.
         confirm: Option<ConfirmSnap>,
+        /// The confirmation `composer.confirm_send` asks for, while a send
+        /// waits for it.
+        send_as: Option<SendAsSnap>,
     },
     /// A settings editor: its context, its edited scope and its rows.
     Settings {
@@ -464,6 +467,15 @@ pub struct PoolSnap {
     /// The decrypting account's label.
     pub by_label: String,
     /// The badge's or the notice's text, which names that account.
+    pub text: String,
+}
+
+/// The confirmation `composer.confirm_send` asks for before a send.
+#[derive(Debug)]
+pub struct SendAsSnap {
+    /// `message`, `reply` or `react`.
+    pub send: &'static str,
+    /// The dialog's text, which names the panel's account.
     pub text: String,
 }
 

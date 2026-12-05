@@ -1,0 +1,203 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! T0 tests of the actor's send-as check (`kyubi_matrix::account::send_as`)
+//! against matrix-sdk's `MatrixMockServer`: what the actor reads of a
+//! command, its account's membership and `composer.confirm_send`, and what
+//! the core's `send_check` answers (SA-4 to SA-6). The actor's send
+//! functions take the `SendPermit` by value, so a command the check does
+//! not permit has no way to the SDK. Every identifier is synthetic.
+
+use std::collections::HashMap;
+
+use kyubi_matrix::account::actor::SendError;
+use kyubi_matrix::account::room_settings::RoomSettingsLookups;
+use kyubi_matrix::account::rows::{Keys, RoomKey};
+use kyubi_matrix::account::send_as::{SendAs, SendChecks, SendRefusal, Target};
+use kyubi_matrix::storage::AcctId;
+use matrix_sdk::Client;
+use matrix_sdk::ruma::room_id;
+use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder};
+use serde_json::{Value, json};
+
+/// A client that has joined one room and is invited to another.
+struct Rooms {
+    _server: MatrixMockServer,
+    client: Client,
+    keys: Keys,
+    joined: RoomKey,
+    invited: RoomKey,
+}
+
+async fn rooms() -> Rooms {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let joined = room_id!("!joined:hs.test");
+    let invited = room_id!("!invited:hs.test");
+    server
+        .sync_room(&client, JoinedRoomBuilder::new(joined))
+        .await;
+    server
+        .sync_room(&client, InvitedRoomBuilder::new(invited))
+        .await;
+    let keys = Keys::default();
+    Rooms {
+        joined: keys.room(joined),
+        invited: keys.room(invited),
+        _server: server,
+        client,
+        keys,
+    }
+}
+
+/// A settings route that answers `composer.confirm_send` with `value`, or
+/// nothing when it is `None`.
+fn confirm_send(value: Option<&str>) -> RoomSettingsLookups {
+    let values: HashMap<String, Value> = value
+        .map(|v| ("composer.confirm_send".to_owned(), json!(v)))
+        .into_iter()
+        .collect();
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    tokio::spawn(async move {
+        while let Some(lookup) = asked.recv().await {
+            let answer = lookup.keys.iter().map(|k| values.get(k).cloned()).collect();
+            let _answered = lookup.reply.send(answer);
+        }
+    });
+    route
+}
+
+fn confirmed(acct: AcctId, by: AcctId) -> SendAs {
+    SendAs {
+        acct,
+        confirmed_for: Some(by),
+    }
+}
+
+/// A command naming another account, a room the account has not joined,
+/// or a relation whose target row is of another account or room is
+/// refused (SA-4, SA-5). One naming the actor's own account in a joined
+/// room is permitted, for that room.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_actors_own_account_in_a_joined_room_is_permitted() {
+    let r = rooms().await;
+    let own = AcctId::new_random();
+    let other = AcctId::new_random();
+    let mut checks = SendChecks::new(own, None);
+
+    let not_own = checks
+        .check(&r.client, &r.keys, SendAs::new(other), r.joined, None)
+        .await;
+    assert!(matches!(
+        not_own,
+        Err(SendError::Refused(SendRefusal::NotOwnAccount))
+    ));
+    let not_joined = checks
+        .check(&r.client, &r.keys, SendAs::new(own), r.invited, None)
+        .await;
+    assert!(matches!(
+        not_joined,
+        Err(SendError::Refused(SendRefusal::NotJoined))
+    ));
+    for target in [
+        Target {
+            acct: other,
+            room: r.joined,
+        },
+        Target {
+            acct: own,
+            room: r.invited,
+        },
+    ] {
+        let crossed = checks
+            .check(&r.client, &r.keys, SendAs::new(own), r.joined, Some(target))
+            .await;
+        assert!(matches!(
+            crossed,
+            Err(SendError::Refused(SendRefusal::CrossContext))
+        ));
+    }
+    let same = Target {
+        acct: own,
+        room: r.joined,
+    };
+    let permit = checks
+        .check(&r.client, &r.keys, SendAs::new(own), r.joined, Some(same))
+        .await
+        .expect("a permit");
+    assert_eq!(permit.room(), r.joined.0);
+}
+
+/// `always` asks before every send unless the command carries the user's
+/// confirmation for its own account; a confirmation that names another
+/// account counts for nothing, and a refusal comes before any question
+/// (SA-6).
+#[tokio::test(flavor = "multi_thread")]
+async fn always_asks_before_every_send() {
+    let r = rooms().await;
+    let own = AcctId::new_random();
+    let other = AcctId::new_random();
+    let mut checks = SendChecks::new(own, Some(confirm_send(Some("always"))));
+    for _ in 0..2 {
+        let asked = checks
+            .check(&r.client, &r.keys, SendAs::new(own), r.joined, None)
+            .await;
+        assert!(matches!(asked, Err(SendError::ConfirmSend)));
+        let permitted = checks
+            .check(&r.client, &r.keys, confirmed(own, own), r.joined, None)
+            .await;
+        assert!(permitted.is_ok(), "{:?}", permitted.err());
+    }
+    let wrong = checks
+        .check(&r.client, &r.keys, confirmed(own, other), r.joined, None)
+        .await;
+    assert!(matches!(wrong, Err(SendError::ConfirmSend)));
+    let refused = checks
+        .check(&r.client, &r.keys, SendAs::new(other), r.joined, None)
+        .await;
+    assert!(matches!(
+        refused,
+        Err(SendError::Refused(SendRefusal::NotOwnAccount))
+    ));
+}
+
+/// `first-in-session` asks until the session's first confirmed send, and
+/// never after it (SA-6).
+#[tokio::test(flavor = "multi_thread")]
+async fn first_in_session_asks_once() {
+    let r = rooms().await;
+    let own = AcctId::new_random();
+    let mut checks = SendChecks::new(own, Some(confirm_send(Some("first-in-session"))));
+    let asked = checks
+        .check(&r.client, &r.keys, SendAs::new(own), r.joined, None)
+        .await;
+    assert!(matches!(asked, Err(SendError::ConfirmSend)));
+    let first = checks
+        .check(&r.client, &r.keys, confirmed(own, own), r.joined, None)
+        .await;
+    assert!(first.is_ok(), "{:?}", first.err());
+    let later = checks
+        .check(&r.client, &r.keys, SendAs::new(own), r.joined, None)
+        .await;
+    assert!(later.is_ok(), "{:?}", later.err());
+}
+
+/// A settings route that cannot resolve `composer.confirm_send` refuses
+/// the send; an actor with no route at all has no settings store, so the
+/// setting is its default, `never`.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unreadable_setting_refuses_and_no_store_means_never() {
+    let r = rooms().await;
+    let own = AcctId::new_random();
+    let mut unread = SendChecks::new(own, Some(confirm_send(None)));
+    let refused = unread
+        .check(&r.client, &r.keys, SendAs::new(own), r.joined, None)
+        .await;
+    assert!(matches!(refused, Err(SendError::SettingUnread)));
+    let mut none = SendChecks::new(own, None);
+    let permitted = none
+        .check(&r.client, &r.keys, SendAs::new(own), r.joined, None)
+        .await;
+    assert!(permitted.is_ok(), "{:?}", permitted.err());
+}
