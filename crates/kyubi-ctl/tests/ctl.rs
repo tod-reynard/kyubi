@@ -169,6 +169,7 @@ fn snapshot(unredacted: bool) -> Snapshot {
             state: "syncing".to_owned(),
             rooms: 2,
         }],
+        hints: Vec::new(),
     }
 }
 
