@@ -807,9 +807,13 @@ automatic effect in another.
 - Reading a shared room in A's context does not mark it read for B.
 - Receipts and typing notices go only from the focused panel's account
   ([D11][dr]). Which account may send one is a `kyubi-core` decision
-  over the focus and the panel's context ([D15][dr]). It returns the one
-  `acct-id` allowed, or none, and an actor sends a receipt only with
-  that answer.
+  over the focus and the panel's context ([D15][dr]):
+  `kyubi_core::send::receipt_permit`
+  ([verification.md §9](verification.md#9-sending-account-checks),
+  verified 2026-12-04). It issues a permit for the focused panel's
+  account, room and thread or main timeline ([D61][dr]), or none, and an
+  actor sends a receipt only with that permit. Nothing calls it yet
+  ([TODO.md](../TODO.md)).
 - Joining, leaving, muting or favouriting a room, and accepting an
   invite, act on one account. "Leave with all my accounts" exists only
   as an explicit action. It runs the leaves one after another, separated

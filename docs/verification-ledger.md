@@ -7680,6 +7680,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   is now part of what the core permits (D61), not something the shell
   picks.
 
+  *Added 2026-12-05, after a second review by the harness's advisor
+  tool.* The first review, before any code, shaped this specification,
+  and **Spec review** above should have said so. It proposed the shape
+  of the request (the asker names account, room and thread, and gets a
+  permit only when that equals the focused context, as
+  `hierarchy_permit` does), the lemma that a focused thread panel allows
+  no read receipt for the main timeline, isolating the typing choice in
+  one spec function, the "carries the confirmation" input with a refusal
+  before a confirmation, a real type invariant for SA-7, and asking Q135
+  instead of settling it. The readings listed are the agent's in that it
+  chose them; no person reviewed any. The size was counted again on the
+  committed text and is unchanged. The property tests table promised
+  `kyubi-ui` focus scenarios and an actor test for this component; only
+  the `kyubi-matrix` tables exist, and the table now says so.
+
 ### 2026-12-04, Attachment decisions, verified
 
 - **Component and properties**:
@@ -8227,6 +8242,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   held, each held place admitted, strictly ascending. The two loops were
   copied from there and needed no other hint.
 
+  *Added 2026-12-05, after a second review by the harness's advisor
+  tool.* **Spec review** above should have said what the first review,
+  before any code, changed: that RL-6 and the all-accounts forms of RL-1
+  and RL-3 are deferred and not superseded, that the withdrawn numbers
+  are retired in place and the new ones start at RL-10, that the lists
+  be stated in the shape the key pool already proves, and that a new
+  permit goes into the token lists of verification.md and the Verus
+  companion. The size was counted again on the committed text and is
+  unchanged.
+
 ### 2026-12-04, Notification decision, verified
 
 - **Component and properties**:
@@ -8364,6 +8389,42 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   is where it went wrong twice: as a pair of facts it loops, and alone
   it cannot be instantiated when its hypothesis has no indexed term. A
   named predicate for the inner `exists` settled both.
+
+  *Added 2026-12-05, after a second review by the harness's advisor
+  tool, which asked for the corrections and the trimming below.*
+  - There were eight runs, not seven. Between runs 5 and 6 one more
+    restated the helper's assertion in the postcondition's own terms and
+    failed in the same way.
+  - The two causes given for runs 4 and 5, a matching loop and a
+    conclusion whose inner term the solver does not take up, are
+    inferred from which changes made the failures go away. Neither was
+    profiled.
+  - "No hint was trimmed" no longer holds. The `verus` binary run on the
+    crate root waits for no build lock, so the module was trimmed in six
+    runs of about a minute each, one of which failed. 51 lines of proof
+    text went: every assertion in the bodies of
+    `lemma_nt3_own_accounts`, `lemma_nt4_a_kept_record_ends_the_event`
+    and `lemma_nt4_names_keep_their_order`, the restated equations of
+    the two names lemmas and of `lemma_nt8_activation`, and the whole
+    witness block of `lemma_named_come_from_records`. The witness
+    assertions of `lemma_records_are_named` are needed: without them its
+    `assert forall` fails. The predicate `spec_from_a_record` moved up
+    into the spec model (rule 15). The module verifies as before, 38
+    verified and 0 errors, 1.2 s in the solver, and no `spec fn` of the
+    decision and no `ensures` changed.
+  - Size on the final text: 270 exec lines and 668 proof lines (219
+    spec, 449 proof), ratio 2.5.
+  - **Spec review** above should have said what the first review, before
+    any code, changed: text goes in and comes out, where the plan had
+    flags; a merged notification is cut to the lowest level among its
+    accounts; events and senders are profile-wide identities; NT-5
+    saturates; the thread rule got a number of its own, NT-9, and reads
+    the push-rule result NT-1 reads; and `content_allowed` got one spec
+    function and a question for the owner.
+  - `kyubi-core` as committed before the trim (`f15551c`) was verified
+    apart from the shared working tree: exported from the commit and run
+    through the `verus` binary with `--no-cheating` and
+    `-V check-api-safety`, 2,498 verified, 0 errors.
 
 ### 2026-12-04, Key-pool policy (D55 and D56) and the fallback row's kind, verified
 
