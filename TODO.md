@@ -384,6 +384,19 @@ What M6 built is under Done. What is left of the rules in
   and a test shows two accounts of one start or one fan-out getting
   their waits from one call.
 
+  Read on 2026-12-05 (M6 S-wire3): none of the three has a caller site
+  yet. No shell code starts several accounts at once: an account starts
+  by its own login (the T1b test logs in each fixture account
+  explicitly), nothing restores the registry's accounts at application
+  start (`kyubi_matrix::account::restore` has no caller), and there is
+  no pause and resume. No dehydrated device and no server-facts refresh
+  timer exist, and the fan-out's gap bounds are unnamed. The shell
+  decides no delay of its own (a search for timers and sleeps in
+  `kyubi-matrix` and `kyubi-ui` finds the which-key overlay's display
+  delay and the announcer's wake, which the core names). So the start
+  delay waits on the restore-at-start path, and the rest on the items
+  above.
+
 - [ ] Hint mode in the shell, for an Opus shell task. The decisions are
   built and verified (2026-12-05): `kyubi_core::keys::hint_labels` and
   `hint_narrow`
