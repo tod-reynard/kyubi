@@ -2586,6 +2586,119 @@ impl fmt::Debug for crate::send::SendAnswer {
     }
 }
 
+// The notification decision (NT-1 to NT-9). A sender's name and a message's
+// text are the user's correspondents' words: only their lengths are written.
+debug_variants!(crate::notify::ContentLevel {
+    Generic,
+    Sender,
+    Full,
+});
+
+impl fmt::Debug for crate::notify::ThreadReply {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ThreadReply")
+            .field("mode", &self.mode)
+            .field("subscription", &self.subscription)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::notify::EventFacts<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EventFacts")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("event", &self.event)
+            .field("sender", &self.sender)
+            .field("encrypted", &self.encrypted)
+            .field("push_notify", &self.push_notify)
+            .field("push_highlight", &self.push_highlight)
+            .field("thread", &self.thread)
+            .field("sender_name", &self.sender_name.len())
+            .field("body", &self.body.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::notify::NotifySettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NotifySettings")
+            .field("enabled", &self.enabled)
+            .field("content", &self.content)
+            .field("images", &self.images)
+            .field("show_account", &self.show_account)
+            .field("from_own_accounts", &self.from_own_accounts)
+            .field("muted", &self.muted)
+            .field("do_not_disturb", &self.do_not_disturb)
+            .finish()
+    }
+}
+
+debug_variants!(crate::notify::Silence {
+    PushRules,
+    Thread,
+    Disabled,
+    Muted,
+    DoNotDisturb,
+    OwnAccount,
+    AlreadyNamed,
+});
+
+impl fmt::Debug for crate::notify::Named {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Named")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("label", &self.label)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::notify::Shown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Shown")
+            .field("event", &self.event)
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("content", &self.content)
+            .field("images", &self.images)
+            .field("show_account", &self.show_account)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::notify::Notification<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Notification")
+            .field("accounts", &self.accounts)
+            .field("sender", &self.sender.map(str::len))
+            .field("text", &self.text.len())
+            .field("image", &self.image)
+            .field("opens", &self.opens)
+            .field("record", &self.record)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::notify::NotifyAnswer<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Silent(reason) => f.debug_tuple("Silent").field(reason).finish(),
+            Self::Show(notification) => f.debug_tuple("Show").field(notification).finish(),
+            Self::Merge(notification) => f.debug_tuple("Merge").field(notification).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::notify::AccountCounts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccountCounts")
+            .field("highlights", &self.highlights)
+            .field("muted", &self.muted)
+            .finish()
+    }
+}
+
 // The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-15):
 // interned accounts, rooms and spaces, power levels and flags.
 impl fmt::Debug for crate::room_list::Tab {

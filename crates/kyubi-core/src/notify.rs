@@ -1,0 +1,1337 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The notification decision: whether an event one account received
+//! produces a desktop notification, what the notification carries, how the
+//! notifications of several local accounts for one event are merged, and
+//! the badge total.
+//!
+//! Component 10 of [verification.md](../../../docs/verification.md),
+//! properties NT-1 to NT-9. The shell gathers plain facts of the event, the
+//! settings resolved for its (account, room) and the records of the
+//! notifications already shown, asks [`decide_notification`], and posts
+//! what it returns (D15):
+//!
+//! - nothing is shown against the push rules, with notifications off, for a
+//!   muted account or one in do-not-disturb, for an event another local
+//!   account sent unless `notifications.from_own_accounts` allows it, or
+//!   for a thread reply the thread rules do not let through
+//!   ([`reply_notifies`]);
+//! - the answer's text is the message text only at the `full` level and
+//!   outside an encrypted room, and the fixed text "New message" otherwise;
+//!   the sender is named only from the `sender` level up;
+//! - one event shows one notification: a second account that receives the
+//!   event is merged into the one already shown, which is then cut to what
+//!   every account it names allows.
+//!
+//! [`badge_total`] is the sum of the highlight counts of the accounts that
+//! are not muted.
+//!
+//! Accounts are the layout's interned accounts and rooms are interned keys.
+//! An event and a sender are identities the shell interns for the whole
+//! profile, so that two accounts name one event, or one user, by one
+//! number. The sender's name and the message text pass through as text and
+//! are never compared or stored here.
+use crate::layout::AcctRef;
+use crate::thread_rules::{Subscription, ThreadNotify, reply_notifies};
+#[cfg(verus_only)]
+use crate::thread_rules::{lemma_th8_notify_rule, spec_reply_notifies};
+use vstd::prelude::*;
+
+verus! {
+
+/// NT-2. The fixed text of a notification that carries no message text.
+pub closed spec fn spec_fixed_text() -> Seq<char> {
+    "New message"@
+}
+
+/// NT-2. The order of the content levels, least revealing first: `generic`,
+/// `sender`, `full`.
+pub closed spec fn spec_rank(level: ContentLevel) -> nat {
+    match level {
+        ContentLevel::Generic => 0,
+        ContentLevel::Sender => 1,
+        ContentLevel::Full => 2,
+    }
+}
+
+/// NT-4. The less revealing of two content levels.
+pub closed spec fn spec_meet(a: ContentLevel, b: ContentLevel) -> ContentLevel {
+    if spec_rank(a) <= spec_rank(b) {
+        a
+    } else {
+        b
+    }
+}
+
+/// NT-2. `content_allowed`, the sender: a notification names the sender
+/// from the `sender` level up, and never at `generic`.
+pub closed spec fn spec_shows_sender(level: ContentLevel) -> bool {
+    !(level is Generic)
+}
+
+/// NT-2. `content_allowed`, the message text: a notification carries it
+/// only at the `full` level, and never for an encrypted room.
+pub closed spec fn spec_shows_body(level: ContentLevel, encrypted: bool) -> bool {
+    level is Full && !encrypted
+}
+
+/// NT-3. Whether the event's sender is one of the local accounts' users.
+pub closed spec fn spec_own_sender(sender: u64, own: Seq<u64>) -> bool {
+    exists|i: int| 0 <= i < own.len() && #[trigger] own[i] == sender
+}
+
+/// NT-9. Whether the thread rules let the event through: an event that is
+/// no thread reply always, and a thread reply exactly when `reply_notifies`
+/// (TH-8, TH-9) says so for its room's `threads.notify`, its thread's
+/// subscription and the push-rule result NT-1 reads.
+pub closed spec fn spec_thread_allows(ev: EventModel) -> bool {
+    match ev.thread {
+        None => true,
+        Some(reply) => spec_reply_notifies(
+            reply.mode,
+            reply.subscription,
+            ev.push_notify,
+            ev.push_highlight,
+        ),
+    }
+}
+
+/// NT-1, NT-3, NT-9. Why the event's own account shows nothing for it, or
+/// `None` when it may: the first of the push rules, the thread rules, the
+/// context's `notifications.enabled`, the account's mute, its
+/// do-not-disturb, and a sender that is a local account's user.
+pub closed spec fn spec_silence(ev: EventModel, s: NotifySettings, own: Seq<u64>) -> Option<
+    Silence,
+> {
+    if !ev.push_notify {
+        Some(Silence::PushRules)
+    } else if !spec_thread_allows(ev) {
+        Some(Silence::Thread)
+    } else if !s.enabled {
+        Some(Silence::Disabled)
+    } else if s.muted {
+        Some(Silence::Muted)
+    } else if s.do_not_disturb {
+        Some(Silence::DoNotDisturb)
+    } else if spec_own_sender(ev.sender, own) && !s.from_own_accounts {
+        Some(Silence::OwnAccount)
+    } else {
+        None
+    }
+}
+
+/// NT-4. Whether a notification already shown names the event.
+pub closed spec fn spec_event_named(already: Seq<Shown>, event: u64) -> bool {
+    exists|i: int| 0 <= i < already.len() && (#[trigger] already[i]).event == event
+}
+
+/// NT-4. Whether a notification already shown names the event for the
+/// account.
+pub closed spec fn spec_account_named(already: Seq<Shown>, event: u64, account: AcctRef) -> bool {
+    exists|i: int|
+        0 <= i < already.len() && (#[trigger] already[i]).event == event && already[i].account
+            == account
+}
+
+/// NT-7. An account as a notification names it, from the record of the
+/// notification it was shown in: its label appears exactly when
+/// `notifications.show_account` was true for its context.
+pub closed spec fn spec_named_of(record: Shown) -> Named {
+    Named { account: record.account, room: record.room, label: record.show_account }
+}
+
+/// NT-4. The accounts the first `n` records name for the event, in the
+/// records' order.
+pub closed spec fn spec_named(already: Seq<Shown>, event: u64, n: nat) -> Seq<Named>
+    decreases n,
+{
+    if n == 0 || n > already.len() {
+        Seq::empty()
+    } else {
+        let before = spec_named(already, event, (n - 1) as nat);
+        if already[n - 1].event == event {
+            before.push(spec_named_of(already[n - 1]))
+        } else {
+            before
+        }
+    }
+}
+
+/// NT-4. The content level every account allows: `level` met with the
+/// level of each of the first `n` records that names the event.
+pub closed spec fn spec_merged_level(
+    already: Seq<Shown>,
+    event: u64,
+    n: nat,
+    level: ContentLevel,
+) -> ContentLevel
+    decreases n,
+{
+    if n == 0 || n > already.len() {
+        level
+    } else {
+        let before = spec_merged_level(already, event, (n - 1) as nat, level);
+        if already[n - 1].event == event {
+            spec_meet(before, already[n - 1].content)
+        } else {
+            before
+        }
+    }
+}
+
+/// NT-4, NT-7. Whether every account allows an image: `images`, and
+/// `notifications.images` of each of the first `n` records that names the
+/// event.
+pub closed spec fn spec_merged_images(already: Seq<Shown>, event: u64, n: nat, images: bool) -> bool
+    decreases n,
+{
+    if n == 0 || n > already.len() {
+        images
+    } else {
+        let before = spec_merged_images(already, event, (n - 1) as nat, images);
+        if already[n - 1].event == event {
+            before && already[n - 1].images
+        } else {
+            before
+        }
+    }
+}
+
+/// NT-4, NT-7. The record of the event's own account, which the shell keeps
+/// once the notification is shown: what its context allows.
+pub closed spec fn spec_record(ev: EventModel, s: NotifySettings) -> Shown {
+    Shown {
+        event: ev.event,
+        account: ev.account,
+        room: ev.room,
+        content: s.content,
+        images: s.images,
+        show_account: s.show_account,
+    }
+}
+
+/// NT-2, NT-4, NT-7, NT-8. The notification for an event its own account
+/// may show: it names the accounts the earlier records name for the event
+/// and then the event's own; its content is cut to the level every one of
+/// them allows; it carries an image only where every one of them allows
+/// images and the sender is named; and it opens the context of the first
+/// account it names.
+pub closed spec fn spec_notification(
+    ev: EventModel,
+    s: NotifySettings,
+    already: Seq<Shown>,
+) -> NotificationModel {
+    let level = spec_merged_level(already, ev.event, already.len(), s.content);
+    let accounts = spec_named(already, ev.event, already.len()).push(
+        spec_named_of(spec_record(ev, s)),
+    );
+    NotificationModel {
+        accounts,
+        sender: if spec_shows_sender(level) {
+            Some(ev.sender_name)
+        } else {
+            None
+        },
+        text: if spec_shows_body(level, ev.encrypted) {
+            ev.body
+        } else {
+            spec_fixed_text()
+        },
+        image: spec_merged_images(already, ev.event, already.len(), s.images) && spec_shows_sender(
+            level,
+        ),
+        opens: accounts[0],
+        record: spec_record(ev, s),
+    }
+}
+
+/// NT-1 to NT-4, NT-7 to NT-9. The notification decision. Nothing is shown
+/// when the event's own account may show nothing for it, or is named
+/// already by a notification shown for the event. Otherwise the event's
+/// notification is shown: as a new one when none is shown for the event
+/// yet, and merged into the one already shown when one is.
+pub closed spec fn spec_notify(
+    ev: EventModel,
+    s: NotifySettings,
+    own: Seq<u64>,
+    already: Seq<Shown>,
+) -> AnswerModel {
+    match spec_silence(ev, s, own) {
+        Some(reason) => AnswerModel::Silent(reason),
+        None => if spec_account_named(already, ev.event, ev.account) {
+            AnswerModel::Silent(Silence::AlreadyNamed)
+        } else if spec_event_named(already, ev.event) {
+            AnswerModel::Merge(spec_notification(ev, s, already))
+        } else {
+            AnswerModel::Show(spec_notification(ev, s, already))
+        },
+    }
+}
+
+/// NT-5. The sum of the highlight counts of the first `n` accounts that are
+/// not muted.
+pub closed spec fn spec_unmuted_highlights(accounts: Seq<AccountCounts>, n: nat) -> nat
+    decreases n,
+{
+    if n == 0 || n > accounts.len() {
+        0
+    } else {
+        spec_unmuted_highlights(accounts, (n - 1) as nat) + if accounts[n - 1].muted {
+            0nat
+        } else {
+            accounts[n - 1].highlights as nat
+        }
+    }
+}
+
+/// NT-5. A total as the badge holds it: the sum, or the largest number a
+/// badge holds when the sum is larger.
+pub closed spec fn spec_capped(sum: nat) -> u64 {
+    if sum >= u64::MAX {
+        u64::MAX
+    } else {
+        sum as u64
+    }
+}
+
+/// The resolved `notifications.content`, least revealing first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ContentLevel {
+    /// `generic`: the fixed text and the account label.
+    Generic,
+    /// `sender`: the sender as well.
+    Sender,
+    /// `full`: the message text as well, outside encrypted rooms.
+    Full,
+}
+
+/// What a thread reply's notification depends on, beside the push rules.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ThreadReply {
+    /// The resolved `threads.notify` of the room.
+    pub mode: ThreadNotify,
+    /// What is known of the account's subscription to the thread.
+    pub subscription: Subscription,
+}
+
+/// The facts of an event as one account received it.
+pub struct EventFacts<'a> {
+    /// The account that received the event.
+    pub account: AcctRef,
+    /// The event's room, as an interned key.
+    pub room: u64,
+    /// The event, as an identity interned for the profile: two accounts
+    /// that receive one event name it by one number.
+    pub event: u64,
+    /// The event's sender, as an identity interned for the profile.
+    pub sender: u64,
+    /// Whether the room is encrypted.
+    pub encrypted: bool,
+    /// Whether the account's push rules say notify.
+    pub push_notify: bool,
+    /// Whether they highlight the event: a mention.
+    pub push_highlight: bool,
+    /// For a reply in a thread, what the thread rules read; `None` for any
+    /// other event.
+    pub thread: Option<ThreadReply>,
+    /// The sender's name, as a notification could show it.
+    pub sender_name: &'a str,
+    /// The message text, as a notification could show it.
+    pub body: &'a str,
+}
+
+/// An event's facts as the specification reads them.
+pub ghost struct EventModel {
+    /// The account that received the event.
+    pub account: AcctRef,
+    /// The event's room.
+    pub room: u64,
+    /// The event.
+    pub event: u64,
+    /// The event's sender.
+    pub sender: u64,
+    /// Whether the room is encrypted.
+    pub encrypted: bool,
+    /// Whether the push rules say notify.
+    pub push_notify: bool,
+    /// Whether they highlight the event.
+    pub push_highlight: bool,
+    /// What the thread rules read, for a thread reply.
+    pub thread: Option<ThreadReply>,
+    /// The sender's name.
+    pub sender_name: Seq<char>,
+    /// The message text.
+    pub body: Seq<char>,
+}
+
+impl View for EventFacts<'_> {
+    type V = EventModel;
+
+    open spec fn view(&self) -> EventModel {
+        EventModel {
+            account: self.account,
+            room: self.room,
+            event: self.event,
+            sender: self.sender,
+            encrypted: self.encrypted,
+            push_notify: self.push_notify,
+            push_highlight: self.push_highlight,
+            thread: self.thread,
+            sender_name: self.sender_name@,
+            body: self.body@,
+        }
+    }
+}
+
+/// The settings resolved for an event's (account, room), and the account's
+/// own switches.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct NotifySettings {
+    /// `notifications.enabled`.
+    pub enabled: bool,
+    /// `notifications.content`.
+    pub content: ContentLevel,
+    /// `notifications.images`.
+    pub images: bool,
+    /// `notifications.show_account`.
+    pub show_account: bool,
+    /// `notifications.from_own_accounts`.
+    pub from_own_accounts: bool,
+    /// Whether the account is muted.
+    pub muted: bool,
+    /// Whether the account is in do-not-disturb.
+    pub do_not_disturb: bool,
+}
+
+/// Why nothing is shown for an event.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Silence {
+    /// The account's push rules do not say notify.
+    PushRules,
+    /// The event is a thread reply the thread rules do not let through.
+    Thread,
+    /// `notifications.enabled` is off for the context.
+    Disabled,
+    /// The account is muted.
+    Muted,
+    /// The account is in do-not-disturb.
+    DoNotDisturb,
+    /// A local account's user sent the event, and
+    /// `notifications.from_own_accounts` is off for the context.
+    OwnAccount,
+    /// A notification shown for the event names the account already.
+    AlreadyNamed,
+}
+
+/// An account as a notification names it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Named {
+    /// The account.
+    pub account: AcctRef,
+    /// The event's room as that account's interned key: with the account,
+    /// the context the event was received in.
+    pub room: u64,
+    /// Whether the notification shows the account's label.
+    pub label: bool,
+}
+
+/// The record of one account named by a notification that was shown: the
+/// event, the account's context, and what that context allowed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Shown {
+    /// The event.
+    pub event: u64,
+    /// The account.
+    pub account: AcctRef,
+    /// The event's room as that account's interned key.
+    pub room: u64,
+    /// `notifications.content` for the account's context.
+    pub content: ContentLevel,
+    /// `notifications.images` for the account's context.
+    pub images: bool,
+    /// `notifications.show_account` for the account's context.
+    pub show_account: bool,
+}
+
+/// A notification as the specification reads it.
+pub ghost struct NotificationModel {
+    /// The accounts it names.
+    pub accounts: Seq<Named>,
+    /// The sender's name, where it is shown.
+    pub sender: Option<Seq<char>>,
+    /// Its text.
+    pub text: Seq<char>,
+    /// Whether it carries the sender's image.
+    pub image: bool,
+    /// The account whose context it opens.
+    pub opens: Named,
+    /// The record of the event's own account.
+    pub record: Shown,
+}
+
+/// A notification for the shell to post. It holds text and flags and no
+/// address: an image is the sender's, which the shell hands to the OS as a
+/// local file and never as a URL (NT-7).
+pub struct Notification<'a> {
+    /// Every account the notification names, in the order they were named:
+    /// those of the notification already shown for the event, then the
+    /// event's own.
+    pub accounts: Vec<Named>,
+    /// The sender's name, where the content level shows it.
+    pub sender: Option<&'a str>,
+    /// The notification's text: the message text where the content level
+    /// shows it, and the fixed text "New message" otherwise.
+    pub text: &'a str,
+    /// Whether the notification carries the sender's image.
+    pub image: bool,
+    /// The account, with its room, whose context the notification opens
+    /// when the user activates it.
+    pub opens: Named,
+    /// The record of the event's own account, which the shell keeps with
+    /// the records it passes as `already` from now on.
+    pub record: Shown,
+}
+
+impl View for Notification<'_> {
+    type V = NotificationModel;
+
+    open spec fn view(&self) -> NotificationModel {
+        NotificationModel {
+            accounts: self.accounts@,
+            sender: match self.sender {
+                Some(name) => Some(name@),
+                None => None,
+            },
+            text: self.text@,
+            image: self.image,
+            opens: self.opens,
+            record: self.record,
+        }
+    }
+}
+
+/// The notification decision's answer, as the specification reads it.
+pub ghost enum AnswerModel {
+    /// Nothing is shown.
+    Silent(Silence),
+    /// A new notification is shown.
+    Show(NotificationModel),
+    /// The notification already shown for the event is replaced.
+    Merge(NotificationModel),
+}
+
+/// The notification decision's answer.
+pub enum NotifyAnswer<'a> {
+    /// Nothing is shown, and why.
+    Silent(Silence),
+    /// Show this notification: none is shown for the event yet.
+    Show(Notification<'a>),
+    /// Replace the notification already shown for the event with this one,
+    /// which names its accounts and the event's own.
+    Merge(Notification<'a>),
+}
+
+impl View for NotifyAnswer<'_> {
+    type V = AnswerModel;
+
+    open spec fn view(&self) -> AnswerModel {
+        match self {
+            NotifyAnswer::Silent(reason) => AnswerModel::Silent(*reason),
+            NotifyAnswer::Show(notification) => AnswerModel::Show(notification@),
+            NotifyAnswer::Merge(notification) => AnswerModel::Merge(notification@),
+        }
+    }
+}
+
+/// One account's part of the badge total.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct AccountCounts {
+    /// The account's highlight count, over all its rooms.
+    pub highlights: u64,
+    /// Whether the account is muted.
+    pub muted: bool,
+}
+
+/// The less revealing of two content levels (NT-4).
+fn meet(a: ContentLevel, b: ContentLevel) -> (level: ContentLevel)
+    ensures
+        level == spec_meet(a, b),
+{
+    match (a, b) {
+        (ContentLevel::Generic, _) | (_, ContentLevel::Generic) => ContentLevel::Generic,
+        (ContentLevel::Sender, _) | (_, ContentLevel::Sender) => ContentLevel::Sender,
+        (ContentLevel::Full, ContentLevel::Full) => ContentLevel::Full,
+    }
+}
+
+/// Whether the sender is one of the local accounts' users (NT-3).
+fn own_sender(sender: u64, own: &[u64]) -> (found: bool)
+    ensures
+        found == spec_own_sender(sender, own@),
+{
+    let mut at: usize = 0;
+    while at < own.len()
+        invariant
+            at <= own@.len(),
+            forall|i: int| 0 <= i < at ==> #[trigger] own@[i] != sender,
+        decreases own@.len() - at,
+    {
+        if own[at] == sender {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Why the event's own account shows nothing for it, if it shows nothing
+/// (NT-1, NT-3, NT-9).
+fn silence(ev: &EventFacts<'_>, s: NotifySettings, own: &[u64]) -> (reason: Option<Silence>)
+    ensures
+        reason == spec_silence(ev@, s, own@),
+{
+    if !ev.push_notify {
+        return Some(Silence::PushRules);
+    }
+    let thread_allows = match ev.thread {
+        None => true,
+        Some(reply) => reply_notifies(
+            reply.mode,
+            reply.subscription,
+            ev.push_notify,
+            ev.push_highlight,
+        ),
+    };
+    if !thread_allows {
+        return Some(Silence::Thread);
+    }
+    if !s.enabled {
+        return Some(Silence::Disabled);
+    }
+    if s.muted {
+        return Some(Silence::Muted);
+    }
+    if s.do_not_disturb {
+        return Some(Silence::DoNotDisturb);
+    }
+    if !s.from_own_accounts && own_sender(ev.sender, own) {
+        return Some(Silence::OwnAccount);
+    }
+    None
+}
+
+/// Decides whether an event one account received produces a notification,
+/// and which. `s` holds the settings resolved for the event's (account,
+/// room), `own` the users of the profile's local accounts, and `already`
+/// the records of the notifications shown so far, each as an earlier answer
+/// returned it.
+///
+/// - NT-1: a notification is shown only when the push rules say notify,
+///   notifications are enabled for the context, and the account is neither
+///   muted nor in do-not-disturb.
+/// - NT-2: the answer's text is the message text only at the `full` level
+///   and outside an encrypted room, and the fixed text "New message"
+///   otherwise; the sender is named only from the `sender` level up. The
+///   level is the lowest of the levels of every account the notification
+///   names.
+/// - NT-3: an event a local account's user sent shows nothing unless
+///   `notifications.from_own_accounts` is true for the context.
+/// - NT-4: a new notification is shown only while none is shown for the
+///   event. An account that receives an event already shown is merged into
+///   that notification, once, and the notification then names every
+///   account that would have shown one, in the order they came.
+/// - NT-7: an account's label appears exactly when
+///   `notifications.show_account` is true for its context; an image is
+///   carried only when `notifications.images` is true for every account
+///   named and the sender is named.
+/// - NT-8: the notification opens the context of an account it names: the
+///   event's own for a new one, the first named for a merged one.
+/// - NT-9: a thread reply shows nothing unless `reply_notifies` (TH-8,
+///   TH-9) lets it through.
+/// - NT-6: the function has no precondition and never panics.
+pub fn decide_notification<'a>(
+    ev: &EventFacts<'a>,
+    s: NotifySettings,
+    own: &[u64],
+    already: &[Shown],
+) -> (answer: NotifyAnswer<'a>)
+    ensures
+        answer@ == spec_notify(ev@, s, own@, already@),
+        // NT-1. Shown only when allowed.
+        !(answer is Silent) ==> ev.push_notify && s.enabled && !s.muted && !s.do_not_disturb,
+        // NT-3. Own accounts.
+        !(answer is Silent) && !s.from_own_accounts ==> forall|i: int|
+            0 <= i < own@.len() ==> #[trigger] own@[i] != ev.sender,
+        // NT-4. One notification an event.
+        answer is Show ==> forall|i: int|
+            0 <= i < already@.len() ==> (#[trigger] already@[i]).event != ev.event,
+        answer is Merge ==> exists|i: int|
+            0 <= i < already@.len() && (#[trigger] already@[i]).event == ev.event,
+        !(answer is Silent) ==> forall|i: int|
+            0 <= i < already@.len() && (#[trigger] already@[i]).event == ev.event
+                ==> already@[i].account != ev.account,
+{
+    if let Some(reason) = silence(ev, s, own) {
+        return NotifyAnswer::Silent(reason);
+    }
+    let record = Shown {
+        event: ev.event,
+        account: ev.account,
+        room: ev.room,
+        content: s.content,
+        images: s.images,
+        show_account: s.show_account,
+    };
+    let mut accounts: Vec<Named> = Vec::new();
+    let mut level = s.content;
+    let mut images = s.images;
+    let mut event_named = false;
+    let mut account_named = false;
+    let mut at: usize = 0;
+    while at < already.len()
+        invariant
+            at <= already@.len(),
+            accounts@ == spec_named(already@, ev.event, at as nat),
+            level == spec_merged_level(already@, ev.event, at as nat, s.content),
+            images == spec_merged_images(already@, ev.event, at as nat, s.images),
+            event_named <==> exists|i: int|
+                0 <= i < at && (#[trigger] already@[i]).event == ev.event,
+            account_named <==> exists|i: int|
+                0 <= i < at && (#[trigger] already@[i]).event == ev.event && already@[i].account
+                    == ev.account,
+        decreases already@.len() - at,
+    {
+        let earlier = already[at];
+        if earlier.event == ev.event {
+            event_named = true;
+            if earlier.account.same(ev.account) {
+                account_named = true;
+            }
+            accounts.push(
+                Named { account: earlier.account, room: earlier.room, label: earlier.show_account },
+            );
+            level = meet(level, earlier.content);
+            images = images && earlier.images;
+        }
+        at += 1;
+    }
+    if account_named {
+        return NotifyAnswer::Silent(Silence::AlreadyNamed);
+    }
+    let own_named = Named { account: ev.account, room: ev.room, label: s.show_account };
+    let opens = if accounts.is_empty() {
+        own_named
+    } else {
+        accounts.as_slice()[0]
+    };
+    accounts.push(own_named);
+    let shows_sender = !matches!(level, ContentLevel::Generic);
+    let shows_body = matches!(level, ContentLevel::Full) && !ev.encrypted;
+    let sender = if shows_sender {
+        Some(ev.sender_name)
+    } else {
+        None
+    };
+    let text = if shows_body {
+        ev.body
+    } else {
+        "New message"
+    };
+    let notification = Notification {
+        accounts,
+        sender,
+        text,
+        image: images && shows_sender,
+        opens,
+        record,
+    };
+    if event_named {
+        NotifyAnswer::Merge(notification)
+    } else {
+        NotifyAnswer::Show(notification)
+    }
+}
+
+/// Decides the badge total: the number the window title and the taskbar
+/// badge show.
+///
+/// NT-5: the sum of the highlight counts of the accounts that are not
+/// muted. A muted account adds nothing. A sum too large for a `u64` is held
+/// as the largest one, never wrapped. NT-6: the function has no
+/// precondition and never panics.
+pub fn badge_total(accounts: &[AccountCounts]) -> (total: u64)
+    ensures
+        total == spec_capped(spec_unmuted_highlights(accounts@, accounts@.len())),
+        total <= spec_unmuted_highlights(accounts@, accounts@.len()),
+        spec_unmuted_highlights(accounts@, accounts@.len()) <= u64::MAX ==> total
+            == spec_unmuted_highlights(accounts@, accounts@.len()),
+{
+    let mut total: u64 = 0;
+    let mut at: usize = 0;
+    while at < accounts.len()
+        invariant
+            at <= accounts@.len(),
+            total == spec_capped(spec_unmuted_highlights(accounts@, at as nat)),
+        decreases accounts@.len() - at,
+    {
+        let account = accounts[at];
+        if !account.muted {
+            total =
+            if total > u64::MAX - account.highlights {
+                u64::MAX
+            } else {
+                total + account.highlights
+            };
+        }
+        at += 1;
+    }
+    total
+}
+
+/// The merged level is no more revealing than the level it started from
+/// and than the level of any record that names the event (NT-2, NT-4).
+proof fn lemma_merged_level_is_lowest(already: Seq<Shown>, event: u64, n: nat, level: ContentLevel)
+    requires
+        n <= already.len(),
+    ensures
+        spec_rank(spec_merged_level(already, event, n, level)) <= spec_rank(level),
+        forall|i: int|
+            0 <= i < n && (#[trigger] already[i]).event == event ==> spec_rank(
+                spec_merged_level(already, event, n, level),
+            ) <= spec_rank(already[i].content),
+    decreases n,
+{
+    if n > 0 {
+        lemma_merged_level_is_lowest(already, event, (n - 1) as nat, level);
+    }
+}
+
+/// An image is allowed only where the starting value and every record that
+/// names the event allow one (NT-7).
+proof fn lemma_merged_images_need_all(already: Seq<Shown>, event: u64, n: nat, images: bool)
+    requires
+        n <= already.len(),
+    ensures
+        spec_merged_images(already, event, n, images) ==> images,
+        forall|i: int|
+            0 <= i < n && (#[trigger] already[i]).event == event && spec_merged_images(
+                already,
+                event,
+                n,
+                images,
+            ) ==> already[i].images,
+    decreases n,
+{
+    if n > 0 {
+        lemma_merged_images_need_all(already, event, (n - 1) as nat, images);
+    }
+}
+
+/// Whether a name is that of one of the first `n` records that name the
+/// event: it carries that record's account, room and label (NT-4).
+spec fn spec_from_a_record(already: Seq<Shown>, event: u64, n: nat, name: Named) -> bool {
+    exists|i: int|
+        0 <= i < n && (#[trigger] already[i]).event == event && name == spec_named_of(already[i])
+}
+
+/// Every account named for an event comes from a record that names the
+/// event (NT-4).
+proof fn lemma_named_come_from_records(already: Seq<Shown>, event: u64, n: nat)
+    requires
+        n <= already.len(),
+    ensures
+        forall|j: int|
+            0 <= j < spec_named(already, event, n).len() ==> spec_from_a_record(
+                already,
+                event,
+                n,
+                #[trigger] spec_named(already, event, n)[j],
+            ),
+        spec_named(already, event, n).len() <= n,
+    decreases n,
+{
+    if n > 0 {
+        let m = (n - 1) as nat;
+        lemma_named_come_from_records(already, event, m);
+        let before = spec_named(already, event, m);
+        let now = spec_named(already, event, n);
+        assert forall|j: int| 0 <= j < now.len() implies spec_from_a_record(
+            already,
+            event,
+            n,
+            #[trigger] now[j],
+        ) by {
+            if j < before.len() {
+                assert(now[j] == before[j]);
+                assert(spec_from_a_record(already, event, m, before[j]));
+                let i = choose|i: int|
+                    0 <= i < m && (#[trigger] already[i]).event == event && before[j]
+                        == spec_named_of(already[i]);
+                assert(already[i].event == event && now[j] == spec_named_of(already[i]));
+            } else {
+                assert(already[m as int].event == event && now[j] == spec_named_of(
+                    already[m as int],
+                ));
+            }
+        }
+    }
+}
+
+/// Every record that names an event has its account named for the event
+/// (NT-4).
+proof fn lemma_records_are_named(already: Seq<Shown>, event: u64, n: nat)
+    requires
+        n <= already.len(),
+    ensures
+        forall|i: int|
+            0 <= i < n && (#[trigger] already[i]).event == event ==> exists|j: int|
+                0 <= j < spec_named(already, event, n).len() && #[trigger] spec_named(
+                    already,
+                    event,
+                    n,
+                )[j] == spec_named_of(already[i]),
+    decreases n,
+{
+    if n > 0 {
+        let m = (n - 1) as nat;
+        lemma_records_are_named(already, event, m);
+        let before = spec_named(already, event, m);
+        let now = spec_named(already, event, n);
+        assert forall|i: int| 0 <= i < n && (#[trigger] already[i]).event == event implies exists|
+            j: int,
+        |
+            0 <= j < now.len() && #[trigger] now[j] == spec_named_of(already[i]) by {
+            if i < m {
+                let j = choose|j: int|
+                    0 <= j < before.len() && #[trigger] before[j] == spec_named_of(already[i]);
+                assert(now[j] == spec_named_of(already[i]));
+            } else {
+                assert(now[before.len() as int] == spec_named_of(already[i]));
+            }
+        }
+    }
+}
+
+/// Where a record names the event, some account is named for it (NT-4).
+proof fn lemma_named_nonempty(already: Seq<Shown>, event: u64, n: nat, i: int)
+    requires
+        n <= already.len(),
+        0 <= i < n,
+        already[i].event == event,
+    ensures
+        spec_named(already, event, n).len() > 0,
+{
+    lemma_records_are_named(already, event, n);
+}
+
+/// The accounts named over the first `n` records read those records alone
+/// (NT-4).
+proof fn lemma_named_of_prefix(a: Seq<Shown>, b: Seq<Shown>, event: u64, n: nat)
+    requires
+        n <= a.len(),
+        n <= b.len(),
+        forall|i: int| 0 <= i < n ==> a[i] == b[i],
+    ensures
+        spec_named(a, event, n) == spec_named(b, event, n),
+    decreases n,
+{
+    if n > 0 {
+        lemma_named_of_prefix(a, b, event, (n - 1) as nat);
+    }
+}
+
+/// NT-1. Shown only when allowed: a notification is shown, new or merged,
+/// only when the push rules say notify, notifications are enabled for the
+/// context, and the account is neither muted nor in do-not-disturb.
+pub proof fn lemma_nt1_shown_only_when_allowed(
+    ev: EventModel,
+    s: NotifySettings,
+    own: Seq<u64>,
+    already: Seq<Shown>,
+)
+    ensures
+        !(spec_notify(ev, s, own, already) is Silent) ==> ev.push_notify && s.enabled && !s.muted
+            && !s.do_not_disturb,
+        !ev.push_notify ==> spec_notify(ev, s, own, already) == AnswerModel::Silent(
+            Silence::PushRules,
+        ),
+        spec_silence(ev, s, own) is None <==> ev.push_notify && spec_thread_allows(ev) && s.enabled
+            && !s.muted && !s.do_not_disturb && !(spec_own_sender(ev.sender, own)
+            && !s.from_own_accounts),
+        spec_silence(ev, s, own) matches Some(reason) ==> spec_notify(ev, s, own, already)
+            == AnswerModel::Silent(reason),
+{
+}
+
+/// NT-2. Content: a notification's fields are no more revealing than the
+/// resolved `notifications.content` of the event's context allows. At
+/// `generic` it carries the fixed text "New message", no sender and no
+/// image. At `sender` it may name the sender, and its text is still the
+/// fixed one. Only `full` may carry the message text, and never for an
+/// encrypted room. What is carried is the event's own sender name and text.
+pub proof fn lemma_nt2_content(ev: EventModel, s: NotifySettings, already: Seq<Shown>)
+    ensures
+        spec_fixed_text() == "New message"@,
+        s.content is Generic ==> spec_notification(ev, s, already).sender is None
+            && spec_notification(ev, s, already).text == spec_fixed_text() && !spec_notification(
+            ev,
+            s,
+            already,
+        ).image,
+        s.content is Sender ==> spec_notification(ev, s, already).text == spec_fixed_text(),
+        ev.encrypted ==> spec_notification(ev, s, already).text == spec_fixed_text(),
+        spec_notification(ev, s, already).text == spec_fixed_text() || (s.content is Full
+            && !ev.encrypted && spec_notification(ev, s, already).text == ev.body),
+        spec_notification(ev, s, already).sender matches Some(name) ==> name == ev.sender_name,
+        forall|level: ContentLevel| spec_shows_sender(level) <==> level is Sender || level is Full,
+        forall|level: ContentLevel, encrypted: bool|
+            spec_shows_body(level, encrypted) <==> level is Full && !encrypted,
+{
+    lemma_merged_level_is_lowest(already, ev.event, already.len(), s.content);
+}
+
+/// NT-2, NT-4. A merged notification reveals no more than any account it
+/// names allows: for every earlier record that names the event, a
+/// `generic` record leaves no sender, no message text and no image, a
+/// `sender` record leaves no message text, and a record without images
+/// leaves no image.
+pub proof fn lemma_nt2_merge_respects_every_account(
+    ev: EventModel,
+    s: NotifySettings,
+    already: Seq<Shown>,
+    i: int,
+)
+    requires
+        0 <= i < already.len(),
+        already[i].event == ev.event,
+    ensures
+        already[i].content is Generic ==> spec_notification(ev, s, already).sender is None
+            && spec_notification(ev, s, already).text == spec_fixed_text() && !spec_notification(
+            ev,
+            s,
+            already,
+        ).image,
+        !(already[i].content is Full) ==> spec_notification(ev, s, already).text
+            == spec_fixed_text(),
+        !already[i].images ==> !spec_notification(ev, s, already).image,
+{
+    lemma_merged_level_is_lowest(already, ev.event, already.len(), s.content);
+    lemma_merged_images_need_all(already, ev.event, already.len(), s.images);
+}
+
+/// NT-3. Own accounts: an event whose sender is one of the local accounts'
+/// users produces no notification unless `notifications.from_own_accounts`
+/// is true for the context.
+pub proof fn lemma_nt3_own_accounts(
+    ev: EventModel,
+    s: NotifySettings,
+    own: Seq<u64>,
+    already: Seq<Shown>,
+)
+    ensures
+        spec_own_sender(ev.sender, own) <==> own.contains(ev.sender),
+        own.contains(ev.sender) && !s.from_own_accounts ==> spec_notify(
+            ev,
+            s,
+            own,
+            already,
+        ) is Silent,
+        spec_notify(ev, s, own, already) == AnswerModel::Silent(Silence::OwnAccount)
+            ==> own.contains(ev.sender) && !s.from_own_accounts,
+{
+    if spec_own_sender(ev.sender, own) {
+        let i = choose|i: int| 0 <= i < own.len() && #[trigger] own[i] == ev.sender;
+        assert(own.contains(ev.sender));
+    }
+    if own.contains(ev.sender) {
+        let i = choose|i: int| 0 <= i < own.len() && own[i] == ev.sender;
+        assert(own[i] == ev.sender);
+    }
+}
+
+/// NT-4. Deduplication, the answer: a new notification is shown only while
+/// no record names the event, and an account is merged in only while a
+/// record names the event and none names it for that account.
+pub proof fn lemma_nt4_one_notification_an_event(
+    ev: EventModel,
+    s: NotifySettings,
+    own: Seq<u64>,
+    already: Seq<Shown>,
+)
+    ensures
+        spec_notify(ev, s, own, already) is Show ==> forall|i: int|
+            0 <= i < already.len() ==> (#[trigger] already[i]).event != ev.event,
+        spec_notify(ev, s, own, already) is Merge ==> exists|i: int|
+            0 <= i < already.len() && (#[trigger] already[i]).event == ev.event,
+        !(spec_notify(ev, s, own, already) is Silent) ==> forall|i: int|
+            0 <= i < already.len() && (#[trigger] already[i]).event == ev.event
+                ==> already[i].account != ev.account,
+        spec_notify(ev, s, own, already) matches AnswerModel::Show(n) ==> n == spec_notification(
+            ev,
+            s,
+            already,
+        ),
+        spec_notify(ev, s, own, already) matches AnswerModel::Merge(n) ==> n == spec_notification(
+            ev,
+            s,
+            already,
+        ),
+{
+}
+
+/// NT-4. Deduplication, the names: the notification names the account of
+/// every record that names the event, and then, last, the event's own
+/// account; and it returns the record of that account, which names the
+/// event.
+pub proof fn lemma_nt4_names_every_account(ev: EventModel, s: NotifySettings, already: Seq<Shown>)
+    ensures
+        spec_notification(ev, s, already).accounts.len() >= 1,
+        spec_notification(ev, s, already).accounts.last() == (Named {
+            account: ev.account,
+            room: ev.room,
+            label: s.show_account,
+        }),
+        forall|i: int|
+            0 <= i < already.len() && (#[trigger] already[i]).event == ev.event ==> exists|j: int|
+                0 <= j < spec_notification(ev, s, already).accounts.len() - 1
+                    && #[trigger] spec_notification(ev, s, already).accounts[j] == (Named {
+                    account: already[i].account,
+                    room: already[i].room,
+                    label: already[i].show_account,
+                }),
+        spec_notification(ev, s, already).record == (Shown {
+            event: ev.event,
+            account: ev.account,
+            room: ev.room,
+            content: s.content,
+            images: s.images,
+            show_account: s.show_account,
+        }),
+{
+    lemma_records_are_named(already, ev.event, already.len());
+    let named = spec_named(already, ev.event, already.len());
+    let n = spec_notification(ev, s, already);
+    assert(n.accounts == named.push(spec_named_of(spec_record(ev, s))));
+    assert forall|i: int|
+        0 <= i < already.len() && (#[trigger] already[i]).event == ev.event implies exists|j: int|
+        0 <= j < n.accounts.len() - 1 && #[trigger] n.accounts[j] == (Named {
+            account: already[i].account,
+            room: already[i].room,
+            label: already[i].show_account,
+        }) by {
+        let j = choose|j: int|
+            0 <= j < named.len() && #[trigger] named[j] == spec_named_of(already[i]);
+        assert(n.accounts[j] == named[j]);
+    }
+}
+
+/// NT-4. Deduplication, no other names: every account the notification
+/// names before the event's own is the account of a record that names the
+/// event, with that record's room and label.
+pub proof fn lemma_nt4_names_only_those_accounts(
+    ev: EventModel,
+    s: NotifySettings,
+    already: Seq<Shown>,
+)
+    ensures
+        forall|j: int|
+            #![trigger spec_notification(ev, s, already).accounts[j]]
+            0 <= j < spec_notification(ev, s, already).accounts.len() - 1 ==> exists|i: int|
+                0 <= i < already.len() && (#[trigger] already[i]).event == ev.event
+                    && spec_notification(ev, s, already).accounts[j] == (Named {
+                    account: already[i].account,
+                    room: already[i].room,
+                    label: already[i].show_account,
+                }),
+{
+    lemma_named_come_from_records(already, ev.event, already.len());
+    let named = spec_named(already, ev.event, already.len());
+    let n = spec_notification(ev, s, already);
+    assert(n.accounts == named.push(spec_named_of(spec_record(ev, s))));
+    assert forall|j: int| #![trigger n.accounts[j]] 0 <= j < n.accounts.len() - 1 implies exists|
+        i: int,
+    |
+        0 <= i < already.len() && (#[trigger] already[i]).event == ev.event && n.accounts[j] == (
+        Named {
+            account: already[i].account,
+            room: already[i].room,
+            label: already[i].show_account,
+        }) by {
+        assert(n.accounts[j] == named[j]);
+        assert(spec_from_a_record(already, ev.event, already.len(), named[j]));
+        let i = choose|i: int|
+            0 <= i < already.len() && (#[trigger] already[i]).event == ev.event && named[j]
+                == spec_named_of(already[i]);
+        assert(already[i].event == ev.event);
+    }
+}
+
+/// NT-4. Deduplication, the order: the accounts are named in the order
+/// their records were kept. Keeping one more record leaves the names
+/// before it as they were and, when the record names the event, adds its
+/// account after them.
+pub proof fn lemma_nt4_names_keep_their_order(already: Seq<Shown>, record: Shown, event: u64)
+    ensures
+        record.event == event ==> spec_named(already.push(record), event, already.len() + 1)
+            == spec_named(already, event, already.len()).push(
+            Named { account: record.account, room: record.room, label: record.show_account },
+        ),
+        record.event != event ==> spec_named(already.push(record), event, already.len() + 1)
+            == spec_named(already, event, already.len()),
+{
+    let kept = already.push(record);
+    lemma_named_of_prefix(kept, already, event, already.len());
+    assert(kept[already.len() as int] == record);
+}
+
+/// NT-4. Deduplication, over time: once a record that names an event is
+/// kept, no later answer for the event is a new notification, and the
+/// record's own account gets nothing more for it. Every `Show` and `Merge`
+/// answer returns such a record, so one event shows one notification.
+pub proof fn lemma_nt4_a_kept_record_ends_the_event(
+    later: EventModel,
+    s: NotifySettings,
+    own: Seq<u64>,
+    already: Seq<Shown>,
+    record: Shown,
+)
+    requires
+        record.event == later.event,
+    ensures
+        !(spec_notify(later, s, own, already.push(record)) is Show),
+        record.account == later.account ==> spec_notify(
+            later,
+            s,
+            own,
+            already.push(record),
+        ) is Silent,
+{
+    hide(spec_notification);
+    let kept = already.push(record);
+    assert(kept[already.len() as int] == record);
+    assert(spec_event_named(kept, later.event));
+    if record.account == later.account {
+        assert(spec_account_named(kept, later.event, later.account));
+    }
+}
+
+/// NT-7. Account label and images: each account's label appears exactly
+/// when `notifications.show_account` is true for its context, the event's
+/// own account's by its settings; and an image is carried only when
+/// `notifications.images` is true for the event's context.
+pub proof fn lemma_nt7_label_and_images(ev: EventModel, s: NotifySettings, already: Seq<Shown>)
+    ensures
+        spec_notification(ev, s, already).accounts.last().label == s.show_account,
+        spec_notification(ev, s, already).accounts.last().account == ev.account,
+        forall|record: Shown| (#[trigger] spec_named_of(record)).label == record.show_account,
+        spec_notification(ev, s, already).image ==> s.images && spec_notification(
+            ev,
+            s,
+            already,
+        ).sender is Some,
+{
+    lemma_merged_images_need_all(already, ev.event, already.len(), s.images);
+}
+
+/// NT-8. Activation: the notification opens the context of an account it
+/// names. A new notification opens the event's own (account, room), and a
+/// merged one the context of the first account named for the event.
+pub proof fn lemma_nt8_activation(
+    ev: EventModel,
+    s: NotifySettings,
+    own: Seq<u64>,
+    already: Seq<Shown>,
+)
+    ensures
+        spec_notification(ev, s, already).accounts.contains(
+            spec_notification(ev, s, already).opens,
+        ),
+        spec_notification(ev, s, already).opens == spec_notification(ev, s, already).accounts[0],
+        spec_notify(ev, s, own, already) is Show ==> spec_notification(ev, s, already).opens.account
+            == ev.account && spec_notification(ev, s, already).opens.room == ev.room,
+        spec_notify(ev, s, own, already) is Merge ==> exists|i: int|
+            0 <= i < already.len() && (#[trigger] already[i]).event == ev.event
+                && spec_notification(ev, s, already).opens.account == already[i].account
+                && spec_notification(ev, s, already).opens.room == already[i].room,
+{
+    lemma_named_come_from_records(already, ev.event, already.len());
+    let named = spec_named(already, ev.event, already.len());
+    let n = spec_notification(ev, s, already);
+    assert(n.accounts == named.push(spec_named_of(spec_record(ev, s))));
+    assert(n.accounts[0] == n.opens);
+    if spec_notify(ev, s, own, already) is Show {
+        if named.len() > 0 {
+            // A name would come from a record that names the event.
+            assert(spec_from_a_record(already, ev.event, already.len(), named[0]));
+            let i = choose|i: int|
+                0 <= i < already.len() && (#[trigger] already[i]).event == ev.event && named[0]
+                    == spec_named_of(already[i]);
+            assert(already[i].event == ev.event);
+        }
+        assert(named.len() == 0);
+    }
+    if spec_notify(ev, s, own, already) is Merge {
+        let k = choose|k: int| 0 <= k < already.len() && (#[trigger] already[k]).event == ev.event;
+        lemma_named_nonempty(already, ev.event, already.len(), k);
+        assert(named.len() > 0);
+        assert(n.accounts[0] == named[0]);
+        assert(spec_from_a_record(already, ev.event, already.len(), named[0]));
+        let i = choose|i: int|
+            0 <= i < already.len() && (#[trigger] already[i]).event == ev.event && named[0]
+                == spec_named_of(already[i]);
+        assert(already[i].event == ev.event);
+    }
+}
+
+/// NT-9. Thread replies: an event the shell reports as a thread reply
+/// shows nothing unless the thread rules let it through (TH-8, TH-9), read
+/// over the same push-rule result NT-1 reads. So a reply that mentions
+/// nobody shows nothing under `mentions`, and under `subscribed` shows
+/// something only in a thread the server says the account is subscribed
+/// to. An event that is no thread reply is not put to the thread rules.
+pub proof fn lemma_nt9_thread_replies(
+    ev: EventModel,
+    s: NotifySettings,
+    own: Seq<u64>,
+    already: Seq<Shown>,
+)
+    ensures
+        ev.thread is None ==> spec_thread_allows(ev),
+        ev.thread matches Some(reply) ==> (spec_thread_allows(ev) <==> spec_reply_notifies(
+            reply.mode,
+            reply.subscription,
+            ev.push_notify,
+            ev.push_highlight,
+        )),
+        !spec_thread_allows(ev) ==> spec_notify(ev, s, own, already) is Silent,
+        ev.thread matches Some(reply) ==> (!ev.push_highlight && !(spec_notify(
+            ev,
+            s,
+            own,
+            already,
+        ) is Silent) ==> reply.mode is All || (reply.mode is Subscribed
+            && reply.subscription is Subscribed)),
+{
+    if let Some(reply) = ev.thread {
+        lemma_th8_notify_rule(reply.mode, reply.subscription, ev.push_notify, ev.push_highlight);
+    }
+}
+
+/// NT-5. Totals: each account that is not muted adds its highlight count
+/// and a muted account adds nothing, one account at a time; the total is
+/// held as itself up to the largest number a badge holds.
+pub proof fn lemma_nt5_totals(accounts: Seq<AccountCounts>, n: nat)
+    requires
+        n < accounts.len(),
+    ensures
+        spec_unmuted_highlights(accounts, 0) == 0,
+        accounts[n as int].muted ==> spec_unmuted_highlights(accounts, n + 1)
+            == spec_unmuted_highlights(accounts, n),
+        !accounts[n as int].muted ==> spec_unmuted_highlights(accounts, n + 1)
+            == spec_unmuted_highlights(accounts, n) + accounts[n as int].highlights,
+        forall|sum: nat| sum <= u64::MAX ==> #[trigger] spec_capped(sum) == sum,
+        forall|sum: nat| sum > u64::MAX ==> #[trigger] spec_capped(sum) == u64::MAX,
+{
+}
+
+} // verus!
