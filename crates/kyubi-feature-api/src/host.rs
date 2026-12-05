@@ -135,6 +135,12 @@ pub enum HostRequest {
     ConfirmSpaceEdit,
     /// Do not edit the space (`spaces::CancelEdit`).
     CancelSpaceEdit,
+    /// Show the selected subspace's children in place, under it, paged
+    /// through the panel's account (`spaces::Expand`).
+    ExpandSpaceChild,
+    /// Stop showing the selected subspace's children in place, or, on a
+    /// child shown in place, its parent's (`spaces::Collapse`).
+    CollapseSpaceChild,
 }
 
 /// Why a request was not carried out. The messages name no identifier.

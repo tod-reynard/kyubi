@@ -167,6 +167,10 @@ actions!(
         ConfirmEdit,
         /// Do not change the space's rooms.
         CancelEdit,
+        /// Show the selected subspace's rooms in place, under it, through the panel's account.
+        Expand,
+        /// Stop showing the selected subspace's rooms in place, or, on a room shown in place, its parent's.
+        Collapse,
     ]
 );
 
@@ -178,7 +182,7 @@ const IN_BROWSER: &str = "SpaceBrowser";
 const IN_NAVIGATOR: &str = "Navigator || SpaceBrowser";
 
 /// Every action with its palette entry and the request it hands the host.
-const ACTIONS: [(PaletteEntry, HostRequest); 21] = [
+const ACTIONS: [(PaletteEntry, HostRequest); 23] = [
     (
         palette(
             "Open space browser",
@@ -335,6 +339,22 @@ const ACTIONS: [(PaletteEntry, HostRequest); 21] = [
         ),
         HostRequest::CancelSpaceEdit,
     ),
+    (
+        palette(
+            "Expand subspace",
+            "Show the selected subspace's rooms in place, through the panel's account",
+            IN_BROWSER,
+        ),
+        HostRequest::ExpandSpaceChild,
+    ),
+    (
+        palette(
+            "Collapse subspace",
+            "Stop showing the selected subspace's rooms in place, or its parent's",
+            IN_BROWSER,
+        ),
+        HostRequest::CollapseSpaceChild,
+    ),
 ];
 
 const fn palette(
@@ -381,7 +401,7 @@ const EDITING: &str = "SpaceBrowser && editing && !Input";
 /// `j` and `k` move through the rooms it lists. `space o b` is bound for
 /// the whole workspace, but acts only on a navigator or a browser, where
 /// the handler is.
-static BINDINGS: [KeyBindingSpec; 31] = [
+static BINDINGS: [KeyBindingSpec; 33] = [
     bind(WORKSPACE, "space o b", "spaces::OpenBrowser"),
     bind(BROWSER, "j", "spaces::SelectNext"),
     bind(BROWSER, "down", "spaces::SelectNext"),
@@ -413,6 +433,8 @@ static BINDINGS: [KeyBindingSpec; 31] = [
     bind(EDITING, "enter", "spaces::ConfirmEdit"),
     bind(EDITING, "n", "spaces::CancelEdit"),
     bind(EDITING, "escape", "spaces::CancelEdit"),
+    bind(BROWSER, "right", "spaces::Expand"),
+    bind(BROWSER, "left", "spaces::Collapse"),
 ];
 
 const fn bind(
@@ -467,6 +489,8 @@ impl FeatureModule for Spaces {
         register::<NextEditor>(reg, 18);
         register::<ConfirmEdit>(reg, 19);
         register::<CancelEdit>(reg, 20);
+        register::<Expand>(reg, 21);
+        register::<Collapse>(reg, 22);
     }
 
     fn keybindings(&self) -> &'static [KeyBindingSpec] {

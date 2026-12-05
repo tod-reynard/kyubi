@@ -22,12 +22,17 @@
 //! from then on pages through the chosen account alone. Other accounts are
 //! never asked for the hierarchy (D11).
 //!
-//! The browser is flat: one space's direct children, as the SDK's
-//! `SpaceRoomList` pages them (`max_depth` 1). Opening a subspace opens a
-//! browser of its own, for (account, subspace), with its own permit;
-//! expanding a subspace in place would page a second space under one
-//! panel, which `hierarchy_permit` does not allow (TODO.md, the space
-//! browser's tree).
+//! Each page is one space's direct children, as the SDK's `SpaceRoomList`
+//! pages them (`max_depth` 1). Opening a subspace opens a browser of its
+//! own, for (account, subspace), with its own permit. Expanding one
+//! (`spaces::Expand`) shows its children in place, under it: the browser
+//! keeps an [`Expansion`] for it, with the chain of children from the
+//! panel's space down to it that pages listed, each with the account whose
+//! page listed it, and asks `kyubi_core::space::descendant_permit` (SH-5,
+//! SH-6) before each of its pages. The subspace pages under a number of its
+//! own on the panel's account's actor, which checks the permit against it
+//! as it does a browser's. "Browse as" and closing the panel drop every
+//! expansion.
 
 use eyeball_im::Vector;
 use gpui::{
@@ -36,7 +41,9 @@ use gpui::{
 };
 use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::navigator::Step;
-use kyubi_core::space::{BrowserContext, browse_as, hierarchy_permit};
+use kyubi_core::space::{
+    BrowserContext, ChildLink, browse_as, descendant_permit, hierarchy_permit,
+};
 use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::rows::RoomKey;
@@ -85,6 +92,66 @@ pub(super) struct BrowserUi {
     /// An edit of the space's children, while it waits for the user
     /// (`space_edit.rs`).
     pub(super) edit: Option<EditUi>,
+    /// The subspaces shown in place, in the order they were expanded.
+    pub(super) expanded: Vec<Expansion>,
+}
+
+/// A subspace a browser shows in place, under the row that lists it
+/// (`spaces::Expand`).
+pub(super) struct Expansion {
+    /// The number the panel's account's actor pages it under.
+    pub(super) browser: u64,
+    /// The expansion whose page listed it, by its number; `None` for the
+    /// browser's own space.
+    pub(super) parent: Option<u64>,
+    /// Its key in the account's interner, as its parent's row names it.
+    pub(super) room: RoomKey,
+    /// The subspace, as this window interns it for `kyubi_core::space`.
+    pub(super) space: u64,
+    /// The account whose actor pages it, by its index.
+    pub(super) account: usize,
+    /// What the core reads: from the panel's space down to this subspace,
+    /// each child a page listed, with the account whose page it was.
+    pub(super) chain: Vec<ChildLink>,
+    /// Its children, in the SDK's order.
+    pub(super) rows: Vector<SpaceChild>,
+    /// Where its paging stands.
+    pub(super) paging: Paging,
+}
+
+/// One row a browser shows: which list holds it, how deep it stands, and
+/// the child.
+#[derive(Clone, Copy)]
+pub(super) struct Shown<'a> {
+    /// The expansion whose page listed it, by its number; `None` for a
+    /// child of the browser's own space.
+    pub(super) list: Option<u64>,
+    /// 0 for a child of the browser's own space, one more for each
+    /// subspace above it.
+    pub(super) depth: usize,
+    /// The child.
+    pub(super) child: &'a SpaceChild,
+}
+
+/// The chain to a subspace interned as `space`, which a page of the space
+/// interned as `parent`, loaded through account `lister` (by its index),
+/// listed; `above` is the chain to `parent`, empty for the browser's own
+/// space. It records what happened and decides nothing: the core reads it
+/// (SH-5).
+fn chain_below(
+    parent: u64,
+    above: &[ChildLink],
+    lister: usize,
+    space: u64,
+) -> Option<Vec<ChildLink>> {
+    let listed_by = AcctRef::new(u32::try_from(lister.checked_add(1)?).ok()?);
+    let mut chain = above.to_vec();
+    chain.push(ChildLink {
+        parent,
+        child: space,
+        listed_by,
+    });
+    Some(chain)
 }
 
 /// A child's summary in a browser (`spaces::Preview`).
@@ -157,8 +224,110 @@ impl LeaveUi {
 }
 
 impl BrowserUi {
-    fn selected(&self) -> Option<&SpaceChild> {
-        self.rows.get(self.selection)
+    /// The rows the browser shows, in order: each child of its space, and
+    /// under each expanded subspace, that subspace's children.
+    pub(super) fn shown(&self) -> Vec<Shown<'_>> {
+        let mut out = Vec::new();
+        self.walk(None, &self.rows, 0, &mut out);
+        out
+    }
+
+    fn walk<'a>(
+        &'a self,
+        list: Option<u64>,
+        rows: &'a Vector<SpaceChild>,
+        depth: usize,
+        out: &mut Vec<Shown<'a>>,
+    ) {
+        for child in rows {
+            out.push(Shown { list, depth, child });
+            // An expansion's parent is always an earlier one, so the walk
+            // ends.
+            if let Some(expansion) = self.expansion_at(list, child.room) {
+                self.walk(Some(expansion.browser), &expansion.rows, depth + 1, out);
+            }
+        }
+    }
+
+    /// The expansion of child `room` of list `parent`, if it is expanded.
+    fn expansion_at(&self, parent: Option<u64>, room: RoomKey) -> Option<&Expansion> {
+        self.expanded
+            .iter()
+            .find(|e| e.parent == parent && e.room == room)
+    }
+
+    /// The selected row.
+    pub(super) fn selected(&self) -> Option<Shown<'_>> {
+        self.shown().get(self.selection).copied()
+    }
+
+    /// The expansion whose page lists `room`, the first where several do,
+    /// by its number; `None` for the browser's own space, or a room no
+    /// list holds. The actor finds the child's `via` servers in that list.
+    fn list_of(&self, room: RoomKey) -> Option<u64> {
+        self.shown()
+            .iter()
+            .find(|s| s.child.room == room)
+            .and_then(|s| s.list)
+    }
+
+    /// The expansion of the selected subspace, numbered `browser` and
+    /// interned as `space`, for the actor of the browser's account: the
+    /// chain is its parent's, and one link more, listed by the account
+    /// whose page listed the row. `None` when the selection is no subspace
+    /// or is expanded already.
+    fn expansion_of_selected(&self, browser: u64, space: u64) -> Option<Expansion> {
+        let selected = self.selected()?;
+        if !selected.child.is_space
+            || self
+                .expansion_at(selected.list, selected.child.room)
+                .is_some()
+        {
+            return None;
+        }
+        let chain = match selected.list {
+            None => chain_below(self.space, &[], self.account, space)?,
+            Some(list) => {
+                let parent = self.expanded.iter().find(|e| e.browser == list)?;
+                chain_below(parent.space, &parent.chain, parent.account, space)?
+            }
+        };
+        Some(Expansion {
+            browser,
+            parent: selected.list,
+            room: selected.child.room,
+            space,
+            account: self.account,
+            chain,
+            rows: Vector::new(),
+            paging: Paging::Idle { end: false },
+        })
+    }
+
+    /// Drops expansion `browser` and every expansion under it, and returns
+    /// their numbers, for their actors to close.
+    fn collapse(&mut self, browser: u64) -> Vec<u64> {
+        let mut gone = vec![browser];
+        let mut grew = true;
+        while grew {
+            grew = false;
+            for e in &self.expanded {
+                if e.parent.is_some_and(|p| gone.contains(&p)) && !gone.contains(&e.browser) {
+                    gone.push(e.browser);
+                    grew = true;
+                }
+            }
+        }
+        self.expanded.retain(|e| !gone.contains(&e.browser));
+        gone
+    }
+
+    /// Keeps the selection on a row.
+    fn clamp_selection(&mut self) {
+        let len = self.shown().len();
+        if self.selection >= len {
+            self.selection = len.saturating_sub(1);
+        }
     }
 
     /// The panel's key context: `confirming` while a join waits,
@@ -311,6 +480,8 @@ impl Workspace {
                 | HostRequest::NextSpaceEditor
                 | HostRequest::ConfirmSpaceEdit
                 | HostRequest::CancelSpaceEdit
+                | HostRequest::ExpandSpaceChild
+                | HostRequest::CollapseSpaceChild
         )
     }
 
@@ -388,7 +559,15 @@ impl Workspace {
             }
             (HostRequest::OpenSpaceChild, Some(context)) => self.browser_open(context, window, cx),
             (HostRequest::LoadMoreSpaceChildren, Some(context)) => {
-                self.page(context, cx);
+                let list = self
+                    .browsers
+                    .get(&context)
+                    .and_then(BrowserUi::selected)
+                    .and_then(|s| s.list);
+                match list {
+                    Some(browser) => self.page_expansion(context, browser, cx),
+                    None => self.page(context, cx),
+                }
                 Ok(())
             }
             (HostRequest::JoinSpaceChild, Some(context)) => self.browser_join(context, cx),
@@ -431,6 +610,8 @@ impl Workspace {
                 self.browser_cancel_edit(context);
                 Ok(())
             }
+            (HostRequest::ExpandSpaceChild, Some(context)) => self.browser_expand(context, cx),
+            (HostRequest::CollapseSpaceChild, Some(context)) => self.browser_collapse(context, cx),
             _ => Err(HostError::NotHere),
         }
     }
@@ -484,8 +665,8 @@ impl Workspace {
             },
             PanelKind::SpaceBrowser(context) => self.browsers.get(&context).and_then(|ui| {
                 ui.selected()
-                    .filter(|c| c.is_space)
-                    .map(|c| (ui.account, c.room))
+                    .filter(|s| s.child.is_space)
+                    .map(|s| (ui.account, s.child.room))
             }),
             _ => None,
         };
@@ -542,6 +723,7 @@ impl Workspace {
                     preview: None,
                     leave: None,
                     edit: None,
+                    expanded: Vec::new(),
                 },
             );
             (context, true)
@@ -593,19 +775,7 @@ impl Workspace {
         if matches!(ui.paging, Paging::Loading | Paging::Idle { end: true }) {
             return;
         }
-        let panel_context = self
-            .layout
-            .panels()
-            .into_iter()
-            .filter_map(|p| self.layout.facts(p))
-            .find(|f| f.context.raw() == context)
-            .and_then(|f| match f.accounts {
-                PanelAccounts::One(account) => Some(BrowserContext {
-                    account,
-                    space: ui.space,
-                }),
-                _ => None,
-            });
+        let panel_context = self.panel_browser_context(context, ui.space);
         let Ok(raw) = u32::try_from(ui.account + 1) else {
             return;
         };
@@ -638,15 +808,205 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Applies what account `account`'s actor says about browser `browser`.
-    /// Updates from an account the browser no longer browses as are
-    /// dropped.
+    /// The space-browser context the layout gives the panel of browser
+    /// `context`, whose space is `space`: what the core reads as `panel`.
+    fn panel_browser_context(&self, context: u64, space: u64) -> Option<BrowserContext> {
+        self.layout
+            .panels()
+            .into_iter()
+            .filter_map(|p| self.layout.facts(p))
+            .find(|f| f.context.raw() == context)
+            .and_then(|f| match f.accounts {
+                PanelAccounts::One(account) => Some(BrowserContext { account, space }),
+                _ => None,
+            })
+    }
+
+    /// Loads the next page of expansion `browser` of browser `context`,
+    /// under the core's permit for a descendant (SH-5): the panel's context
+    /// from the layout, the browser's account, and the chain the expansion
+    /// holds. The permit goes to the actor of the account it names.
+    fn page_expansion(&mut self, context: u64, browser: u64, cx: &mut Context<'_, Self>) {
+        let Some(ui) = self.browsers.get(&context) else {
+            return;
+        };
+        let Some(expansion) = ui.expanded.iter().find(|e| e.browser == browser) else {
+            return;
+        };
+        if matches!(
+            expansion.paging,
+            Paging::Loading | Paging::Idle { end: true }
+        ) {
+            return;
+        }
+        let panel_context = self.panel_browser_context(context, ui.space);
+        let Ok(raw) = u32::try_from(ui.account + 1) else {
+            return;
+        };
+        let Some(permit) = descendant_permit(
+            panel_context,
+            AcctRef::new(raw),
+            expansion.space,
+            &expansion.chain,
+        ) else {
+            self.refuse(
+                "Refused: only the panel's own account may load this subspace",
+                cx,
+            );
+            return;
+        };
+        let through = (permit.account().raw() as usize).saturating_sub(1);
+        let Some(model) = self.accounts.get(through) else {
+            return;
+        };
+        if model
+            .handle
+            .command(Command::PageHierarchy { browser, permit })
+            .is_err()
+        {
+            self.refuse("Refused: the account has stopped", cx);
+            return;
+        }
+        if let Some(expansion) = self
+            .browsers
+            .get_mut(&context)
+            .and_then(|ui| ui.expanded.iter_mut().find(|e| e.browser == browser))
+        {
+            expansion.paging = Paging::Loading;
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `spaces::Expand`: shows the selected subspace's children in place,
+    /// paged through the panel's account under the core's permit.
+    fn browser_expand(
+        &mut self,
+        context: u64,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let browser = self.next_context;
+        let space = self.next_context + 1;
+        let Some(ui) = self.browsers.get(&context) else {
+            return Err(HostError::NotHere);
+        };
+        let Some(selected) = ui.selected() else {
+            self.refuse("Refused: no room selected", cx);
+            return Err(HostError::NothingSelected);
+        };
+        if !selected.child.is_space {
+            self.refuse("Refused: only a subspace expands", cx);
+            return Err(HostError::NotHere);
+        }
+        let Some(expansion) = ui.expansion_of_selected(browser, space) else {
+            // Already shown in place.
+            return Ok(());
+        };
+        let Some(model) = self.accounts.get(expansion.account) else {
+            return Err(HostError::NotHere);
+        };
+        let Ok(raw) = u32::try_from(expansion.account + 1) else {
+            return Err(HostError::NotHere);
+        };
+        if model
+            .handle
+            .command(Command::OpenHierarchy {
+                browser,
+                target: SpaceTarget::Room(expansion.room),
+                account: AcctRef::new(raw),
+                space,
+            })
+            .is_err()
+        {
+            self.refuse("Refused: the account has stopped", cx);
+            return Err(HostError::NotHere);
+        }
+        self.next_context += 2;
+        if let Some(ui) = self.browsers.get_mut(&context) {
+            ui.expanded.push(expansion);
+        }
+        self.page_expansion(context, browser, cx);
+        Ok(())
+    }
+
+    /// `spaces::Collapse`: on an expanded subspace, stops showing its
+    /// children; on a child shown in place, collapses its parent and
+    /// selects it. Every expansion dropped is closed on its actor.
+    fn browser_collapse(
+        &mut self,
+        context: u64,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let Some(ui) = self.browsers.get_mut(&context) else {
+            return Err(HostError::NotHere);
+        };
+        let Some(selected) = ui.selected() else {
+            self.refuse("Refused: no room selected", cx);
+            return Err(HostError::NothingSelected);
+        };
+        let (target, to_parent) =
+            if let Some(e) = ui.expansion_at(selected.list, selected.child.room) {
+                (e.browser, false)
+            } else if let Some(list) = selected.list {
+                (list, true)
+            } else {
+                self.refuse("Refused: nothing is expanded here", cx);
+                return Err(HostError::NotHere);
+            };
+        let Some((parent, room, account)) = ui
+            .expanded
+            .iter()
+            .find(|e| e.browser == target)
+            .map(|e| (e.parent, e.room, e.account))
+        else {
+            return Err(HostError::NotHere);
+        };
+        let gone = ui.collapse(target);
+        if to_parent
+            && let Some(at) = ui
+                .shown()
+                .iter()
+                .position(|s| s.list == parent && s.child.room == room)
+        {
+            ui.selection = at;
+        }
+        ui.clamp_selection();
+        ui.confirm = None;
+        ui.preview = None;
+        if let Some(model) = self.accounts.get(account) {
+            for browser in gone {
+                let _sent = model.handle.command(Command::CloseHierarchy { browser });
+            }
+        }
+        self.data_revision += 1;
+        cx.notify();
+        Ok(())
+    }
+
+    /// Closes every expansion of a browser on its actor.
+    fn close_expansions(&self, ui: &BrowserUi) {
+        for expansion in &ui.expanded {
+            if let Some(model) = self.accounts.get(expansion.account) {
+                let _sent = model.handle.command(Command::CloseHierarchy {
+                    browser: expansion.browser,
+                });
+            }
+        }
+    }
+
+    /// Applies what account `account`'s actor says about browser `browser`,
+    /// or about an expansion of one. Updates from an account the browser
+    /// no longer browses as are dropped.
     pub(super) fn apply_hierarchy(
         &mut self,
         account: usize,
         browser: u64,
         update: HierarchyUpdate,
     ) {
+        if !self.browsers.contains_key(&browser) {
+            self.apply_expansion(account, browser, update);
+            return;
+        }
         let Some(ui) = self.browsers.get_mut(&browser) else {
             return;
         };
@@ -663,11 +1023,38 @@ impl Workspace {
                 for diff in diffs {
                     diff.apply(&mut ui.rows);
                 }
-                if ui.selection >= ui.rows.len() {
-                    ui.selection = ui.rows.len().saturating_sub(1);
-                }
+                ui.clamp_selection();
             }
             HierarchyUpdate::Paging(paging) => ui.paging = paging,
+        }
+    }
+
+    /// Applies an update for expansion `browser`, from the account whose
+    /// actor pages it. Its own summary is its parent's row already.
+    fn apply_expansion(&mut self, account: usize, browser: u64, update: HierarchyUpdate) {
+        let Some(ui) = self
+            .browsers
+            .values_mut()
+            .find(|ui| ui.expanded.iter().any(|e| e.browser == browser))
+        else {
+            return;
+        };
+        let Some(expansion) = ui
+            .expanded
+            .iter_mut()
+            .find(|e| e.browser == browser && e.account == account)
+        else {
+            return;
+        };
+        match update {
+            HierarchyUpdate::Rooms(diffs) => {
+                for diff in diffs {
+                    diff.apply(&mut expansion.rows);
+                }
+                ui.clamp_selection();
+            }
+            HierarchyUpdate::Paging(paging) => expansion.paging = paging,
+            HierarchyUpdate::Opened { .. } | HierarchyUpdate::Space { .. } => {}
         }
     }
 
@@ -675,10 +1062,11 @@ impl Workspace {
     /// child loads the next page.
     fn browser_select(&mut self, context: u64, step: Step, cx: &mut Context<'_, Self>) {
         let at_end = if let Some(ui) = self.browsers.get_mut(&context) {
-            ui.selection = move_in(Some(ui.selection), ui.rows.len(), step).unwrap_or(0);
+            let len = ui.shown().len();
+            ui.selection = move_in(Some(ui.selection), len, step).unwrap_or(0);
             ui.confirm = None;
             ui.preview = None;
-            ui.selection + 1 >= ui.rows.len()
+            ui.selection + 1 >= len
         } else {
             false
         };
@@ -710,7 +1098,7 @@ impl Workspace {
         let Some((account, child)) = self
             .browsers
             .get(&context)
-            .and_then(|ui| ui.selected().map(|c| (ui.account, c.clone())))
+            .and_then(|ui| ui.selected().map(|s| (ui.account, s.child.clone())))
         else {
             self.refuse("Refused: no room selected", cx);
             return Err(HostError::NothingSelected);
@@ -732,7 +1120,7 @@ impl Workspace {
         let Some(child) = self
             .browsers
             .get(&context)
-            .and_then(|ui| ui.selected().cloned())
+            .and_then(|ui| ui.selected().map(|s| s.child.clone()))
         else {
             self.refuse("Refused: no room selected", cx);
             return Err(HostError::NothingSelected);
@@ -770,11 +1158,10 @@ impl Workspace {
         context: u64,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), HostError> {
-        let Some((account, room)) = self
-            .browsers
-            .get_mut(&context)
-            .and_then(|ui| ui.confirm.take().map(|r| (ui.account, r)))
-        else {
+        let Some((account, room, list)) = self.browsers.get_mut(&context).and_then(|ui| {
+            let room = ui.confirm.take()?;
+            Some((ui.account, room, ui.list_of(room)))
+        }) else {
             self.refuse("Refused: no join is waiting", cx);
             return Err(HostError::NothingSelected);
         };
@@ -785,7 +1172,7 @@ impl Workspace {
         if model
             .handle
             .command(Command::JoinChild {
-                browser: context,
+                browser: list.unwrap_or(context),
                 room,
                 done,
             })
@@ -821,10 +1208,10 @@ impl Workspace {
         context: u64,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), HostError> {
-        let Some((account, room)) = self
+        let Some((account, room, list)) = self
             .browsers
             .get(&context)
-            .and_then(|ui| ui.selected().map(|c| (ui.account, c.room)))
+            .and_then(|ui| ui.selected().map(|s| (ui.account, s.child.room, s.list)))
         else {
             self.refuse("Refused: no room selected", cx);
             return Err(HostError::NothingSelected);
@@ -836,7 +1223,7 @@ impl Workspace {
         if model
             .handle
             .command(Command::PreviewChild {
-                browser: context,
+                browser: list.unwrap_or(context),
                 room,
                 done,
             })
@@ -1125,6 +1512,7 @@ impl Workspace {
                 preview: None,
                 leave: None,
                 edit: None,
+                expanded: Vec::new(),
             },
         );
         self.edit(window, cx, |l| l.replace_context(panel, facts));
@@ -1137,7 +1525,11 @@ impl Workspace {
                 .handle
                 .command(Command::CloseHierarchy { browser: context });
         }
-        self.browsers.remove(&context);
+        // Its chains were listed through the old account: none carries over
+        // (SH-6).
+        if let Some(old) = self.browsers.remove(&context) {
+            self.close_expansions(&old);
+        }
         self.start_browser(new_context, SpaceTarget::Ref(handle), cx);
         Ok(())
     }
@@ -1159,7 +1551,9 @@ impl Workspace {
             .map(|(k, ui)| (*k, ui.account))
             .collect();
         for (context, account) in gone {
-            self.browsers.remove(&context);
+            if let Some(old) = self.browsers.remove(&context) {
+                self.close_expansions(&old);
+            }
             if let Some(model) = self.accounts.get(account) {
                 let _sent = model
                     .handle
@@ -1190,7 +1584,7 @@ impl Workspace {
     pub(super) fn browser_model(&self, context: u64) -> Option<ModelSnap> {
         let marks: Vec<Vec<usize>> = match self.browsers.get(&context) {
             Some(ui) => {
-                let handles: Vec<_> = ui.rows.iter().map(|c| c.handle.clone()).collect();
+                let handles: Vec<_> = ui.shown().iter().map(|s| s.child.handle.clone()).collect();
                 handles.iter().map(|h| self.joined.joined(h)).collect()
             }
             None => Vec::new(),
@@ -1198,7 +1592,14 @@ impl Workspace {
         let ui = self.browsers.get(&context)?;
         let account = ui.account;
         let label = self.accounts.get(account)?.label.clone();
-        let rows: Vec<SpaceChild> = ui.rows.iter().cloned().collect();
+        let shown: Vec<(usize, bool, SpaceChild)> = ui
+            .shown()
+            .iter()
+            .map(|s| {
+                let open = ui.expansion_at(s.list, s.child.room).is_some();
+                (s.depth, open, s.child.clone())
+            })
+            .collect();
         let selection = ui.selection;
         let confirm = ui.confirm;
         let paging = ui.paging_name();
@@ -1224,10 +1625,12 @@ impl Workspace {
                 })
                 .collect(),
         });
-        let entries = rows
+        let entries = shown
             .iter()
             .enumerate()
-            .map(|(i, c)| SpaceEntrySnap {
+            .map(|(i, (depth, open, c))| SpaceEntrySnap {
+                depth: *depth,
+                expanded: *open,
                 entry: self.interned_context(account, c.room).unwrap_or(0),
                 room: c.room.0,
                 name: c.name.clone(),
@@ -1266,7 +1669,7 @@ impl Workspace {
         let p = panel.raw();
         let marks: Vec<Vec<usize>> = match self.browsers.get(&context) {
             Some(ui) => {
-                let handles: Vec<_> = ui.rows.iter().map(|c| c.handle.clone()).collect();
+                let handles: Vec<_> = ui.shown().iter().map(|s| s.child.handle.clone()).collect();
                 handles.iter().map(|h| self.joined.joined(h)).collect()
             }
             None => Vec::new(),
@@ -1275,7 +1678,18 @@ impl Workspace {
             return div().into_any_element();
         };
         let account = ui.account;
-        let rows: Vec<SpaceChild> = ui.rows.iter().cloned().collect();
+        let shown: Vec<(usize, Option<bool>)> = ui
+            .shown()
+            .iter()
+            .map(|s| {
+                let open = s
+                    .child
+                    .is_space
+                    .then(|| ui.expansion_at(s.list, s.child.room).is_some());
+                (s.depth, open)
+            })
+            .collect();
+        let rows: Vec<SpaceChild> = ui.shown().iter().map(|s| s.child.clone()).collect();
         let selection = ui.selection;
         let confirm = ui.confirm;
         let paging = ui.paging_name();
@@ -1318,23 +1732,44 @@ impl Workspace {
                 } else {
                     format!(", joined by {}", joined.join(" "))
                 };
+                let (depth, open) = shown.get(i).copied().unwrap_or((0, None));
+                // Drawn indentation stops deepening past 16 levels.
+                let indent = f32::from(u8::try_from(depth.min(16)).unwrap_or(16));
+                let open_text = match open {
+                    Some(true) => ", expanded",
+                    Some(false) => ", collapsed",
+                    None => "",
+                };
+                let twisty = match open {
+                    Some(true) => "v",
+                    Some(false) => ">",
+                    None => " ",
+                };
                 div()
-                    .id(SharedString::from(format!("sbentry-{p}-{k}")))
+                    .id(SharedString::from(format!("sbentry-{p}-{k}-{i}")))
                     .role(Role::ListBoxOption)
                     .aria_label(format!(
-                        "{}, {kind}, {} members, {state}{joined_text}, as {label}",
+                        "{}, {kind}, {} members, {state}{joined_text}{open_text}, as {label}",
                         c.name, c.members
                     ))
                     .aria_selected(selected)
+                    .aria_level(depth + 1)
+                    .when_some(open, StatefulInteractiveElement::aria_expanded)
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
-                    .accessibility_id(format!("kyubi.panel.space_browser.{p}.entry.{k}"))
+                    .accessibility_id(if depth == 0 {
+                        format!("kyubi.panel.space_browser.{p}.entry.{k}")
+                    } else {
+                        format!("kyubi.panel.space_browser.{p}.entry.{k}.{i}")
+                    })
                     .when(selected, StatefulInteractiveElement::aria_active_descendant)
                     .px_1()
+                    .pl(gpui::px(4.0 + 16.0 * indent))
                     .flex()
                     .flex_row()
                     .gap_2()
                     .when(selected, |d| d.bg(t.accent_bg))
+                    .child(div().text_color(t.muted).child(twisty))
                     .child(div().text_color(t.muted).child(kind))
                     .child(c.name.clone())
                     .child(
@@ -1528,10 +1963,12 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
+    use kyubi_core::layout::AcctRef;
+    use kyubi_core::space::{BrowserContext, ChildLink, descendant_permit};
     use kyubi_matrix::account::rows::RoomKey;
-    use kyubi_matrix::account::spaces::LeaveRoom;
+    use kyubi_matrix::account::spaces::{LeaveRoom, Paging};
 
-    use super::{BrowserUi, LeaveUi};
+    use super::{BrowserUi, Expansion, LeaveUi, chain_below};
 
     fn room(key: u64, is_target: bool) -> LeaveRoom {
         LeaveRoom {
@@ -1574,17 +2011,95 @@ mod tests {
             handle: None,
             name: String::new(),
             rows: eyeball_im::Vector::new(),
-            paging: kyubi_matrix::account::spaces::Paging::Idle { end: false },
+            paging: Paging::Idle { end: false },
             selection: 0,
             confirm: None,
             preview: None,
             leave: None,
             edit: None,
+            expanded: Vec::new(),
         };
         assert_eq!(ui.key_context(), "Navigation SpaceBrowser");
         ui.confirm = Some(RoomKey(3));
         assert_eq!(ui.key_context(), "Navigation SpaceBrowser confirming");
         ui.leave = Some(LeaveUi::default());
         assert_eq!(ui.key_context(), "Navigation SpaceBrowser leaving");
+    }
+
+    fn browser() -> BrowserUi {
+        BrowserUi {
+            account: 0,
+            space: 1,
+            room: None,
+            handle: None,
+            name: String::new(),
+            rows: eyeball_im::Vector::new(),
+            paging: Paging::Idle { end: false },
+            selection: 0,
+            confirm: None,
+            preview: None,
+            leave: None,
+            edit: None,
+            expanded: Vec::new(),
+        }
+    }
+
+    fn expansion(browser: u64, parent: Option<u64>, room: u64, chain: Vec<ChildLink>) -> Expansion {
+        Expansion {
+            browser,
+            parent,
+            room: RoomKey(room),
+            space: browser + 1,
+            account: 0,
+            chain,
+            rows: eyeball_im::Vector::new(),
+            paging: Paging::Idle { end: false },
+        }
+    }
+
+    /// The chain the browser records for a subspace two levels down leads
+    /// from the panel's space through pages of the panel's account, so the
+    /// core grants each level a page (SH-5); a link another account's page
+    /// listed, or another account asking, gets none (SH-6).
+    #[test]
+    fn a_subspace_pages_only_through_the_panels_own_listing() {
+        let one = AcctRef::new(1);
+        let panel = Some(BrowserContext {
+            account: one,
+            space: 1,
+        });
+        // Account index 0 is `AcctRef` 1. A subspace (interned 11) listed
+        // by the panel's space, and one under it (interned 21).
+        let first = chain_below(1, &[], 0, 11).expect("a chain");
+        assert!(descendant_permit(panel, one, 11, &first).is_some());
+        let second = chain_below(11, &first, 0, 21).expect("a chain");
+        assert!(descendant_permit(panel, one, 21, &second).is_some());
+        // The same subspace as the second account's page listed it.
+        let theirs = chain_below(11, &first, 1, 21).expect("a chain");
+        assert!(descendant_permit(panel, one, 21, &theirs).is_none());
+        assert!(descendant_permit(panel, AcctRef::new(2), 11, &first).is_none());
+        // The chain names the subspace it leads to, and no other.
+        assert!(descendant_permit(panel, one, 21, &first).is_none());
+        assert!(descendant_permit(None, one, 11, &first).is_none());
+    }
+
+    /// Collapsing an expansion drops every expansion under it and nothing
+    /// else, and names them all for their actors to close.
+    #[test]
+    fn collapsing_drops_what_is_under_it() {
+        let mut ui = browser();
+        ui.expanded = vec![
+            expansion(10, None, 5, Vec::new()),
+            expansion(20, Some(10), 6, Vec::new()),
+            expansion(30, Some(20), 7, Vec::new()),
+            expansion(40, None, 8, Vec::new()),
+        ];
+        let mut gone = ui.collapse(10);
+        gone.sort_unstable();
+        assert_eq!(gone, [10, 20, 30]);
+        let left: Vec<u64> = ui.expanded.iter().map(|e| e.browser).collect();
+        assert_eq!(left, [40]);
+        assert!(ui.expansion_at(None, RoomKey(8)).is_some());
+        assert!(ui.expansion_at(None, RoomKey(5)).is_none());
     }
 }

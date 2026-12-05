@@ -1584,7 +1584,8 @@ gone.
 | `enter`, `o`, `l` | open the selected child (`spaces::Open`): a joined room's timeline, a subspace's own browser, or the join question for an unjoined room | yes |
 | `shift-enter` | ask to join the selected room through the panel's account (`spaces::Join`) | yes |
 | `y` / `enter`, `n` / `escape` | while the question waits: join (`spaces::ConfirmJoin`) or not (`spaces::CancelJoin`) | yes |
-| `m` | load the next page (`spaces::LoadMore`) | yes |
+| `m` | load the next page (`spaces::LoadMore`) of the list that holds the selected child: the space's own, or that of the subspace shown in place above it | yes |
+| `right` / `left` | show the selected subspace's children in place (`spaces::Expand`, built 2026-12-05), paged through the panel's account under the core's `descendant_permit`; or stop showing them (`spaces::Collapse`), which on a child shown in place collapses its parent and selects it. Rows shown in place carry their depth (`aria_level`, the snapshot's `depth`) and a subspace whether it is expanded; "browse as" drops every expansion | yes |
 | `a` / `shift-a` | browse the space as the next / previous account of the rail (`spaces::NextAccount`, `PrevAccount`): the panel is replaced through `replace_context` and pages through that account from then on (SH-3) | yes |
 | `p` | show a summary of the selected child through the panel's account (`spaces::Preview`): the room summary endpoint for a room the account has not joined, its own store for one it has | yes |
 | `escape` | while the summary shows: close it (`spaces::ClosePreview`); moving the selection closes it too | yes |
