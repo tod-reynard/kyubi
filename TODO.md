@@ -318,7 +318,8 @@ What M6 built is under Done. What is left of the rules in
   read (component 29: RG-12), where a space child's preview comes from
   (component 28: SH-8), which offered account a space edit shows
   (component 14: RL-19) and which rows the announcer hears as new
-  messages (component 34: AN-9).
+  messages (component 34: AN-9); and what the notification path decides
+  around the notification decision (component 10: NT-10 to NT-15).
 
 - [ ] Matrix links in the shell, for an Opus shell task. The decisions are
   built and verified (2026-12-05): `kyubi_core::ids::MatrixUri` reads a
@@ -509,6 +510,14 @@ What M6 built is under Done. What is left of the rules in
     in an empty room is not announced.
   - RG-12 of section 29: a flag registered `deep-merge` or `union` is
     read as `replace`, and a default that is no boolean as on.
+  - the readings section 10 lists under "Where the design did not speak"
+    (NT-10 to NT-15): a completed sync is read off the room list's
+    state; an absent `threads.notify` is `subscribed`; the account's
+    answer stands in for the room's where the threads module's activity
+    for a room is not known; an invite shows nothing; the title joins
+    labels with a comma and the body is "sender: text".
+  - [Q147](docs/open-questions.md#for-the-user): which events of an
+    account's backlog may notify.
 
 - [ ] Wire the send-as check into every send path. The timeline panel's
   sends are checked since 2026-12-05: `kyubi_core::send::send_check`
@@ -599,16 +608,9 @@ What M6 built is under Done. What is left of the rules in
     would be a decision, with its own rule for when the answer is stale;
   - whether the threaded read receipt of `threads::MarkRead` needs a
     permit is [Q135](docs/open-questions.md#for-the-user);
-  - the desktop notification path (S-wire2, 2026-12-05) takes these in
-    the shell: `kyubi_matrix::account::notify` reads a room whose
-    encryption state is unknown as encrypted, reports nothing for an
-    event when a `notifications.*` setting cannot be read, reads a
-    missing `threads.notify` (the threads module not linked) as
-    `subscribed`, takes the account-level `threads::HideThreaded`
-    resolution for "the threads module is active for the room", and
-    drops an invite's stripped event; and the window's notifier
-    (`kyubi-ui/src/workspace/notifier.rs`) composes the posted title
-    from the labels the core names and the body as `sender: text`.
+  - the gate's answer for the threads module in an event's room does not
+    reach the notification task, which passes none to
+    `thread_rules_apply`, so the account's answer stands in (NT-13).
 
   Moved on 2026-12-05 by run F7, each asked by its caller: where a space
   child's preview comes from
@@ -619,7 +621,16 @@ What M6 built is under Done. What is left of the rules in
   ([§14](docs/verification.md#14-room-list), RL-19: `first_editor` and
   `next_editor`, which `workspace/space_edit.rs` asks).
   `threads::MarkRead` reports a `PrivacyRead` and asks SA-9's
-  `receipt_public` (`workspace/threads.rs`, `mark_read`).
+  `receipt_public` (`workspace/threads.rs`, `mark_read`). What the
+  desktop notification path decided is the core's too
+  ([§10](docs/verification.md#10-notification-decision), NT-10 to
+  NT-15): `kyubi_matrix::account::notify` asks `NotifySession::step`
+  which flagged events it reports (none before the session's first
+  completed sync, and no invite), `counts_as_encrypted` for a room whose
+  encryption state is unknown, `settings_as_read` with what reading each
+  setting gave, and `thread_rules_apply` with what it knows of the
+  threads module's activity; and the window's notifier asks
+  `posted_text` for the title and the body.
 
   Both things this item also asked of the core are written since
   2026-12-05: the actor's state is the core's (the item "The account
@@ -703,15 +714,17 @@ What M6 built is under Done. What is left of the rules in
   quiet push rule; an event two accounts receive posted once and then
   merged naming both; no message text for an encrypted room at any
   level). Left:
-  - the first sync's backlog: the handler is registered before sync
-    starts, so every event the account's first sync of a session
-    delivers that the push rules flag can notify, including old ones.
-    Whether such an event notifies is a decision the core does not make
-    yet (inputs: whether the event came in the account's first sync of
-    the session, or its timestamp against the session's start; property:
-    nothing received before the account's first completed sync
-    notifies). Needs a verus-prover task and probably the owner's choice
-    of rule;
+  - the backlog beyond the first sync. Nothing an account's first sync
+    of a session delivers is reported since 2026-12-05: the task passes
+    each flagged event and each state of the room list to the core's
+    `NotifySession::step`
+    ([verification.md §10](docs/verification.md#10-notification-decision),
+    NT-10), tested by `kyubi-matrix`'s
+    `notify::facts::nothing_from_the_first_sync_is_reported`. With
+    sliding sync the room list fills over several responses, and an old
+    event of a room that first arrives later is still reported; which
+    rule holds those back is
+    [Q147](docs/open-questions.md#for-the-user);
   - dropping a record when its notification is dismissed or expires:
     GPUI 0.3.14 reports neither (read again 2026-12-05 in
     `gpui-pre-windows` 0.3.14's `system_notifications.rs`, which handles
@@ -745,7 +758,9 @@ What M6 built is under Done. What is left of the rules in
   - `ToastNotification.ExpiresOnReboot` stays unset (D62's recorded
     gap), and `notifications.images` has no path: `SystemNotification`
     has no image field;
-  - an invite (stripped state) is not reported;
+  - an invite (stripped state) is not reported, which is the core's
+    NT-14 since 2026-12-05; whether an invite should notify is the
+    owner's to say;
   - the T1b tier seeing a notification's content through `kyubi-ctl`:
     the snapshot counts what was posted and withheld (below), not what
     each said.
@@ -765,8 +780,8 @@ What M6 built is under Done. What is left of the rules in
   counted as withheld, none posted). A registry entry an earlier
   automation session wrote stays until someone removes it.
 
-  Done when the first-sync rule is the core's and called, the badge and
-  title show `badge_total`, and the T1b tier sees a notification.
+  Done when Q147 is answered, the badge and title show `badge_total`,
+  and the T1b tier sees a notification.
 
 - [ ] Network decisions not yet made
   ([verification.md](docs/verification.md#account-policy-and-accepted-urls);

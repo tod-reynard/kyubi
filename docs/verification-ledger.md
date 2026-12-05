@@ -10376,3 +10376,105 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `space_editors` has. A first design took the diffs with their rows
   nested, which would have needed a loop in a loop for the same
   property.
+
+### 2026-12-05, Notification decision (what the notification path decides), verified
+
+- **Component and properties**:
+  [10. Notification decision](verification.md#10-notification-decision),
+  in the new submodule `kyubi-core::notify::report`. This entry
+  continues
+  [the one on the notification decision](#2026-12-04-notification-decision-verified).
+  The M6 shell task that built desktop notifications listed what it had
+  decided in `kyubi-matrix` and `kyubi-ui` around `decide_notification`
+  ([TODO.md](../TODO.md), "Shell-side decisions of the M6 wiring" and
+  "Desktop notifications"). Attempted and proved, all new: NT-10 to
+  NT-15.
+  - NT-10 and NT-14 are `NotifySession::step`, a step over each flagged
+    event and each state of the account's room list in the order they
+    arrive. `lemma_nt10_nothing_before_the_first_completed_sync` is over
+    any run of things heard from `start`: an event is reported exactly
+    when it is a timeline event and a state that follows a completed
+    sync was heard before it. `lemma_nt14_an_invite_is_not_reported`.
+  - NT-11 is `counts_as_encrypted`;
+    `lemma_nt11_an_unknown_room_shows_no_text` joins it to NT-2 through
+    `lemma_nt2_content`.
+  - NT-12 is `settings_as_read` over a `NotifyReads`;
+    `lemma_nt12_a_setting_as_read`.
+  - NT-13 is `thread_rules_apply`;
+    `lemma_nt13_the_rooms_answer_decides_when_known`.
+  - NT-15 is `posted_text`, which builds the two strings and whose
+    `ensures` gives each as a specification over the notification's
+    view; `lemma_nt15_what_is_posted`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F7 of milestone M6). No switch of model. The advisor's review of
+  the run's plan, described in the entry above, said of this component:
+  not to bake the account-level thread flag into the core as if it were
+  the room's answer, but to make the fallback the core's visible choice;
+  to check whether sliding sync delivers old events after the first
+  response, and if so to record it as not proved and as a question, and
+  not to pick the timestamp rule; and to check whether the existing
+  mock-server tests deliver their event in the first sync.
+
+- **Size**: the module is 177 exec lines and 334 proof lines (116 spec,
+  218 proof), ratio 1.9. `notify.rs` gained the 8 lines that declare and
+  re-export it. Counted by the script of the entry above.
+
+- **Effort**: about 10 minutes to write, in the same session, with the
+  release's `verus` binary on a copy of `notify.rs` and
+  `thread_rules.rs` with a stub for `AcctRef` (10 s a run). The module
+  verified on its first run, 30 obligations beside the 72 of the modules
+  it stands on. `posted_text`'s loop needed the two facts about `push`
+  and `drop_last` that its invariant names, written with the code. One
+  change after the first run: the test of a state became a private
+  function, for the formatter (the entry above).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. A generic enum (`Read<T>`) with a
+  generic specification function and a generic private exec function
+  verified and passed the API-safety check without a derive; the type
+  takes none, since `NotifyReads` is passed by value once.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - planted `false` as an extra postcondition in each function and lemma
+    of the module, one a run: Verus rejected every one;
+  - wrote tests in `kyubi-matrix` against rules written apart from the
+    specifications: `notify::nt10_nt14_` (every run of four things
+    heard, 4,096 runs), `notify::nt11_`, `notify::nt12_` (the defaults
+    against configuration.md's, each single failed read),
+    `notify::nt13_` and `notify::nt15_` (the title and body of shown and
+    merged notifications), and the mock-server test
+    `notify::facts::nothing_from_the_first_sync_is_reported`.
+
+  The readings are in section 10 for the owner, and one is a question:
+  [Q147](open-questions.md#for-the-user).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the order in which events and states reach the
+  session, which is the task's one channel (EX-4); reading a setting's
+  JSON value into a `Read` (EX-5); the SDK's `State`,
+  `RawAnySyncOrStrippedTimelineEvent` and `EncryptionState` into the
+  core's enums, variant by variant; the sender's display name, which the
+  actor takes from the room's member list or, without one, from the user
+  ID. An event that does not parse is dropped before any decision: it
+  has no event ID to report.
+
+- **Notes**: NT-10 is the rule TODO.md proposed, and it holds back the
+  first response of a session, no more. matrix-sdk-ui 0.20.0 sets the
+  room list to growing mode after the first response
+  (`room_list_service/state.rs`), so later responses bring rooms the
+  session has not seen, each with its latest events, and the push rules
+  flag those like new ones. The rule that would hold them back needs a
+  fact the notification handler is not given, or the event's timestamp,
+  and is the owner's choice (Q147). `settings_as_read` is stricter than
+  the shell was in one case: a `threads.notify` that has a value which
+  is no text is a failed read, where the shell read it as `subscribed`.

@@ -937,18 +937,28 @@ pub async fn start_with(
     ];
 
     // Desktop notifications: the handler is registered before sync starts,
-    // so which events are reported does not depend on timing.
+    // so every flagged event reaches the core's session, which reports none
+    // that arrives before the session's first completed sync (NT-10).
     let threads_active = ThreadsActive::default();
     if let Some(ids) = options.notify.clone() {
-        let reported = notify::watch(notify::Watch {
-            acct,
-            client: client.clone(),
-            keys: keys.clone(),
-            ids,
-            lookups: options.room_settings.clone(),
-            threads: threads_active.clone(),
-            events: events.clone(),
-        })
+        // The room list's states tell the core's session when a sync of
+        // the session has completed (NT-10).
+        let list_states = sync
+            .room_list_service()
+            .state()
+            .map(|state| notify::list_state(&state));
+        let reported = notify::watch(
+            notify::Watch {
+                acct,
+                client: client.clone(),
+                keys: keys.clone(),
+                ids,
+                lookups: options.room_settings.clone(),
+                threads: threads_active.clone(),
+                events: events.clone(),
+            },
+            list_states,
+        )
         .await;
         tasks.push(tokio::spawn(reported.instrument(span.clone())));
     }

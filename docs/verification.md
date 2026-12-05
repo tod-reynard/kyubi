@@ -104,7 +104,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-11 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-13 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)) |
 | 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-14 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due; a privacy setting that cannot be read gives the private receipt and no typing notice, and an unread `composer.confirm_send` sends nothing ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records)) |
-| 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-9 | A notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive; a thread reply is put to the thread rules first |
+| 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-15 | Nothing an account's first sync of a session delivers is reported, and nothing under a setting that could not be read; a notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive; a thread reply is put to the thread rules first |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-20, LA-1 to LA-7, NP-1 to NP-8, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
@@ -369,7 +369,7 @@ existing one:
 | Whether a feature module's gate is open for a context, at which server tier, for which reason, and which identifiers the module then uses | [8. Gate evaluation](#8-gate-evaluation) | [features-and-mscs.md](features-and-mscs.md#the-gate) |
 | Which account may send a receipt or typing notice, and when the window asks for one; whether a read receipt is public and which typing notice is ended and turned on, from what reading their settings gave | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
 | The send-as check and its send permit; what an unread `composer.confirm_send` does to a send, and when a session counts as having confirmed one | [9. Sending-account checks](#9-sending-account-checks) | [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account) |
-| Whether a notification is shown, and with what content | [10. Notification decision](#10-notification-decision) | [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts), [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls) |
+| Which flagged events are reported at all, what an unknown encryption state, the settings as they were read and the threads module's activity count as, whether a notification is shown, with what content, and its posted title and body | [10. Notification decision](#10-notification-decision) | [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts), [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls) |
 | Start, rotation, batching, leave and upload delays and orders, and the wait before a Tor account's connect gate reopens, from a seed the shell supplies | [11. Timing schedule](#11-timing-schedule) | [accounts-and-crypto.md](accounts-and-crypto.md#timing-linkage-d11), [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob), [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated) |
 | The theme mode | [12. Appearance resolution](#12-appearance-resolution) | [ui-and-keyboard.md](ui-and-keyboard.md#following-the-os) |
 | Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); whether a redirect hop is followed; which action a clicked link gets; which network policies an account may have; accepted homeserver and proxy URLs; the Tor helper's restart rule, what a failed spawn counts as, when a lease is sent to the helper, and whether the helper is needed | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Redirects](privacy-and-security.md#the-one-http-client-constructor), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
@@ -4253,9 +4253,13 @@ event facts
 What a notification may reveal follows the privacy defaults, which
 [privacy-and-security.md](privacy-and-security.md) owns. The shell posts
 what the core returns. Specified and verified 2026-12-04 for milestone
-M6, in `kyubi-core::notify` (ledger entry "Notification decision"); no
-shell code calls it yet, because no notification path exists (TODO.md,
-"Desktop notifications").
+M6, in `kyubi-core::notify` (ledger entry "Notification decision").
+Asked since 2026-12-05 by each window's notifier (`kyubi-ui`'s
+`workspace/notifier.rs`), over the facts each account's actor reports
+(`kyubi_matrix::account::notify`). What those two decided on the way is
+the core's since 2026-12-05 too, in `kyubi-core::notify::report` (NT-10
+to NT-15; ledger entry "Notification decision (what the notification
+path decides)").
 
 *Sketch (as verified):*
 
@@ -4285,6 +4289,35 @@ pub fn decide_notification<'a>(ev: &EventFacts<'a>, s: NotifySettings, own: &[u6
 pub struct AccountCounts { pub highlights: u64, pub muted: bool }
 pub fn badge_total(accounts: &[AccountCounts]) -> (total: u64)
     ensures total == spec_capped(spec_unmuted_highlights(accounts@, accounts@.len()));
+
+// What the notification path decides around the decision (`notify::report`).
+pub enum ListState { Init, SettingUp, Recovering, Running, Error, Terminated }
+pub enum FlaggedAs { Sync, Stripped }
+pub enum Passed { Flagged(FlaggedAs), State(ListState) }
+pub struct NotifySession { /* private */ }
+pub struct SessionStep { pub session: NotifySession, pub reports: bool }
+impl NotifySession {
+    pub fn start() -> (session: NotifySession);
+    pub fn step(self, passed: Passed) -> (r: SessionStep)
+        ensures r.session.synced() == spec_synced_after(self.synced(), passed),
+                r.reports == spec_reports(self.synced(), passed);
+}
+pub enum RoomEncryption { Encrypted, NotEncrypted, Unknown }
+pub fn counts_as_encrypted(state: RoomEncryption) -> (encrypted: bool);
+pub enum Read<T> { Value(T), Failed, Absent }
+pub struct NotifyReads { pub enabled: Read<bool>, pub content: Read<ContentLevel>,
+                         pub images: Read<bool>, pub show_account: Read<bool>,
+                         pub from_own_accounts: Read<bool>,
+                         pub threads_notify: Read<ThreadNotify> }
+pub struct AsRead { pub settings: NotifySettings, pub threads_notify: ThreadNotify }
+pub fn settings_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool)
+    -> (r: Option<AsRead>)
+    ensures r == spec_settings_as_read(reads, muted, do_not_disturb);
+pub fn thread_rules_apply(in_thread: bool, room_active: Option<bool>, account_active: bool)
+    -> (r: bool);
+pub struct Posted { pub title: String, pub body: String }
+pub fn posted_text(notification: &Notification<'_>, labels: &[Option<String>])
+    -> (posted: Posted);
 ```
 
 `EventFacts` holds the event as one account received it: the account, as
@@ -4369,6 +4402,66 @@ shown for the event.
   TH-9) lets it through, for the room's `threads.notify`, the thread's
   subscription and the same push-rule result NT-1 reads. An event that
   is no thread reply is not put to the thread rules.
+- NT-10. Nothing before the first completed sync (added 2026-12-05). An
+  account's actor registers its notification handler before its sync
+  starts, so the handler is handed every event the push rules flag, old
+  ones included. `NotifySession::step` hears, in the order they arrive,
+  each flagged event and each state the account's room list reports, by
+  the names of matrix-sdk-ui's `room_list_service::State`. An event is
+  reported only when a state that follows a completed sync (`SettingUp`,
+  `Recovering` or `Running`) was heard before it in the session. `Init`,
+  `Error` and `Terminated` open nothing, and once such a state is heard
+  the session stays open whatever follows. So in any run of things heard
+  from `start`, nothing heard before the first completed sync is
+  reported, and every timeline event heard after it is. The session's
+  one flag is private: no caller sets it.
+- NT-11. Unknown encryption (added 2026-12-05). `counts_as_encrypted`
+  reads a room as encrypted unless it is known not to be. A room whose
+  encryption state the client does not know yet counts as encrypted, so
+  by NT-2 its notification carries the fixed text at every content
+  level.
+- NT-12. Settings as read (added 2026-12-05). `settings_as_read` takes
+  what reading each of the five `notifications.*` settings and
+  `threads.notify` gave: a value, a failed read, or nothing to read.
+  Where any read failed it answers none and the event is not reported,
+  so no notification is shown under a setting that could not be read. A
+  value read is used as read. A setting with nothing to read takes its
+  registered default: enabled, `generic` (the least revealing level), no
+  images, the account label shown, nothing from own accounts, and
+  `subscribed` for `threads.notify`. The account's mute and
+  do-not-disturb pass through.
+- NT-13. Where the thread rules apply (added 2026-12-05).
+  `thread_rules_apply` says whether an event is put to the thread rules
+  (NT-9): exactly a reply in a thread where the threads module is active
+  for the event's room. The room's own answer decides when the shell
+  knows it. Where it does not, the account's answer stands in.
+- NT-14. Only timeline events (added 2026-12-05). A session step reports
+  an event only when it was handed over as an event of a room's
+  timeline. An invite's stripped state, which has no event ID by which
+  NT-4 could know it again, is never reported.
+- NT-15. What is posted (added 2026-12-05). `posted_text` puts a
+  notification's title and body together, from the notification and the
+  label the window has for each account it names. The title is the label
+  of each account named with `label` for which a label is given, in the
+  order named, joined by a comma and a space, and nothing else. The body
+  is the notification's text, behind the sender's name and a colon
+  exactly when the notification names the sender. So what is posted
+  holds nothing the notification does not: no sender at `generic`, and
+  no label of an account whose context hides it.
+
+Where the design did not speak, these readings were made on 2026-12-05
+(run F7), for the owner to confirm. NT-10 is the rule TODO.md proposed,
+and it reads "a completed sync" off the room list's state; the other
+rule TODO.md named, an event's timestamp against the session's start,
+was not taken ([Q147](open-questions.md#for-the-user)). A
+`threads.notify` with nothing to read is `subscribed`, its registered
+default, which is not the strictest of its three values. A
+`threads.notify` the settings lookup has no value for is reported as
+nothing to read, since only the threads module registers it and the
+lookup does not say why a key has no value. Where the threads module's
+activity for a room is not known, the account's stands in, and no shell
+code knows the room's yet. An invite shows nothing. The title's
+separator and the body's "sender: text" are what the shell wrote before.
 
 **Not proved.** The SDK's push-rule evaluation and unread counts; that
 the OS shows what kyubi posts; what the OS notification centre stores or
@@ -4380,7 +4473,21 @@ subscription, and no other event; that it keeps each returned record and
 drops the records of a notification the user dismissed or that expired;
 that two accounts report the same encryption state for one room; that
 the shell shows a `Merge` in place of the earlier notification and not
-beside it.
+beside it. For NT-10: that the actor passes events and states in the
+order they arrived; that matrix-sdk-ui sets `SettingUp`, `Recovering`
+and `Running` only after a response was taken in and its handlers ran
+(0.20.0, `room_list_service/mod.rs`, read 2026-12-05); and what a
+session receives after its first response. With sliding sync the room
+list grows over several responses, and an old event of a room that first
+arrives in a later one is flagged and reported like a new event: NT-10
+holds back the first response's events, not the whole backlog
+([Q147](open-questions.md#for-the-user)). For NT-11 and NT-12: that the
+actor reports the encryption state its client holds, a missing or
+malformed value as a failed read, and no settings route as nothing to
+read. For NT-13: the gate's answer for the room, which the actor does
+not have and so never passes. For NT-15: that the window gives the label
+of each named account in the order named, and posts the two strings
+unchanged.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
