@@ -752,7 +752,12 @@ What M6 built is under Done. What is left of the rules in
     of `notifications.enabled` to off, which every context then reads,
     or ends it (`Store::session_toggle` tells which); the snapshot's
     `notifications.do_not_disturb` says whether it is on. The core's
-    separate `do_not_disturb` input stays `false`;
+    separate `do_not_disturb` input stays `false`. That it silences is
+    read from the code, not tested: the actor's notify path asks the
+    room-scope lookup for every event, and the store puts the session
+    layer in every context's stack (`Store::stack`, read 2026-12-05).
+    Left: a T1b step that turns it on, has a peer send, and sees
+    `notifications.withheld` stay where it was;
   - the taskbar badge: GPUI 0.3.14 has no badge or overlay-icon API (no
     match in the `gpui-pre` platform crates, 2026-12-05). Built
     2026-12-05 (M6 S-wire4): the window title shows the core's
@@ -1167,13 +1172,13 @@ What is left:
     equality across accounts (`kyubi-ui/src/workspace/space_edit.rs`),
     and each row's marks are the core's `joined_by`, drawn and in the
     snapshot's `joined_by`. Left: a test that draws the marks for two
-    accounts (none exists; `joined_by` itself is verified, SH-7). Read
-    on 2026-12-05 (M6 S-wire4): a `kyubi-ui` view test cannot build a
-    browser row, because `SpaceRef` has no constructor outside
-    `kyubi-matrix` and `kyubi-ui` has no matrix-sdk to make a room ID
-    with; it needs a test-support constructor in `kyubi-matrix` (behind
-    a feature `kyubi-ui`'s dev-dependency enables) first. The harness in
-    `kyubi-ui/src/workspace/view_tests.rs` is there to use.
+    accounts (none exists; `joined_by` itself is verified, SH-7). Built
+    2026-12-05 (M6 S-wire4):
+    `workspace::view_tests::a_browser_row_marks_the_accounts_that_joined_it`
+    (two fake accounts report their joined sets; each row's snapshot
+    marks name the accounts that joined it, across accounts by handle).
+    `SpaceRef::of` over `Keys::room` builds a row's handle in a test,
+    with the room ID's type inferred.
   - `AddChild` and `RemoveChild`. Built 2026-12-05
     ([D63](docs/architecture.md#decision-records)): `spaces::AddChild`
     (`c`) and `spaces::RemoveChild` (`shift-d`, the selected child) ask
@@ -1207,8 +1212,9 @@ What is left:
       without a token and the rows are replaced). The UI half has no
       view test yet (below);
     - a `kyubi-ui` view test of the offer and the picker, and a T1b
-      check through `kyubi-ctl`. The view test waits on the same
-      `SpaceRef` constructor as the `joined_by` marks above.
+      check through `kyubi-ctl`. The harness of
+      `kyubi-ui/src/workspace/view_tests.rs` builds the rows and
+      accounts such a test needs.
   - The browser's context menu into the settings editor at the (account,
     space) scope: not in the M6 brief; the editor's space scope is not
     built either.
