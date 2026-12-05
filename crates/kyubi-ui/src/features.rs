@@ -42,8 +42,10 @@ use std::sync::Arc;
 
 use gpui::{App, Div, Global, KeyBinding, Stateful, Window};
 use kyubi_core::egress::NetworkPolicy;
-use kyubi_core::gate::Resolution;
-use kyubi_core::renderer::UnsupportedEvents;
+use kyubi_core::gate::{
+    Arrivals, FlagRead, GateScope, Resolution, flag_value, gate_change, ready_step, room_ready,
+};
+use kyubi_core::renderer::{UnsupportedEvents, UnsupportedRead};
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::keys::BindingError;
 use kyubi_feature_api::registry::{ModuleEntry, Modules};
@@ -163,28 +165,41 @@ fn modules(cx: &App) -> Option<Rc<Modules>> {
     cx.try_global::<ModulesGlobal>().map(|m| Rc::clone(&m.0))
 }
 
+/// What reading a flag gave, as the core's `flag_value` takes it (GT-8):
+/// the boolean a value holds, a value that is no boolean, or nothing.
+fn flag_read(value: Option<&serde_json::Value>) -> FlagRead {
+    match value {
+        Some(value) => value
+            .as_bool()
+            .map_or(FlagRead::NotBoolean, FlagRead::Value),
+        None => FlagRead::Unresolved,
+    }
+}
+
 /// The resolved flag of each module for one account, at account scope: the
 /// account-level resolution, which starts services. A room's flags come
-/// from its actor ([`room_flags`]). A flag that cannot be read counts as
-/// off: a failed read is never replaced by a default.
+/// from its actor ([`room_flags`]). Whether a read counts as on is the
+/// core's `flag_value` (GT-8): a flag that cannot be read is off, never a
+/// default.
 fn flags_for(acct: &str, modules: &Modules, cx: &App) -> HashMap<ModuleId, bool> {
-    let mut out = HashMap::new();
-    let Some(settings) = cx.try_global::<SettingsGlobal>() else {
-        return out;
-    };
-    let Ok(stack) = settings.0.stack(&SettingsContext::Account {
-        account: acct,
-        place: Place::Account,
-    }) else {
-        return out;
-    };
-    for m in modules.modules() {
-        let on = stack
-            .get(&m.flag_key)
-            .is_ok_and(|r| r.value.as_bool() == Some(true));
-        out.insert(m.id, on);
-    }
-    out
+    let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
+        settings
+            .0
+            .stack(&SettingsContext::Account {
+                account: acct,
+                place: Place::Account,
+            })
+            .ok()
+    });
+    modules
+        .modules()
+        .iter()
+        .map(|m| {
+            let resolved = stack.as_ref().and_then(|s| s.get(&m.flag_key).ok());
+            let read = flag_read(resolved.as_ref().map(|r| &r.value));
+            (m.id, flag_value(read))
+        })
+        .collect()
 }
 
 /// A module's resolution in an earlier answer, if it had one.
@@ -386,16 +401,18 @@ impl FeatureState {
         acct: &str,
         cx: &App,
     ) -> UnsupportedEvents {
-        let value = self
+        let room = self
             .accounts
             .get(index)
             .and_then(|g| g.room_settings.get(&room))
             .and_then(|values| values.get(UNSUPPORTED_EVENTS))
-            .and_then(|v| v.as_str().map(str::to_owned));
-        match value {
-            Some(value) => unsupported_from(Some(&value)),
-            None => unsupported_events(acct, cx),
-        }
+            .and_then(serde_json::Value::as_str);
+        // The room's value when it was read, else the account's: the core
+        // decides (RN-11).
+        kyubi_core::renderer::unsupported_events(
+            unsupported_read(room),
+            account_unsupported_read(acct, cx),
+        )
     }
 
     /// The resolutions for a panel's context: the room's, once its facts
@@ -445,22 +462,22 @@ impl FeatureState {
             return;
         };
         let flags = flags_for(acct, &modules, cx);
-        let now = modules.resolve(
-            &mut |m: &ModuleEntry| flags.get(&m.id).copied().unwrap_or(false),
-            &server,
-            None,
-        );
+        let now = modules.resolve(&mut |m: &ModuleEntry| flag_of(&flags, m), &server, None);
         let before = std::mem::replace(&mut self.gate(index).account, now.clone());
         for (id, resolution) in &now {
-            let old = previous(&before, *id);
-            if old == Some(*resolution) {
-                continue;
-            }
             let Some(entry) = modules.get(id.as_str()) else {
                 continue;
             };
-            let was_active = old.is_some_and(|r| r.active);
-            if resolution.active && !was_active && !entry.module.services().is_empty() {
+            // What the new resolution does is the core's (GT-11): services
+            // follow the account-level resolution, and the hook hears of
+            // every change.
+            let change = gate_change(
+                GateScope::Account,
+                previous(&before, *id),
+                *resolution,
+                !entry.module.services().is_empty(),
+            );
+            if change.start_services {
                 let _sent = handle.command(Command::StartServices {
                     module: id.as_str(),
                     services: entry
@@ -474,12 +491,14 @@ impl FeatureState {
                         .collect(),
                 });
             }
-            if !resolution.active && was_active {
+            if change.stop_services {
                 let _sent = handle.command(Command::StopServices {
                     module: id.as_str(),
                 });
             }
-            if let Some(hooks) = entry.module.account_hooks() {
+            if change.notify
+                && let Some(hooks) = entry.module.account_hooks()
+            {
                 hooks.on_gate_changed(handle.as_ref(), None, *resolution, cx);
             }
         }
@@ -500,6 +519,16 @@ impl FeatureState {
             return;
         };
         let gate = self.gate(index);
+        // Whether the room is evaluated yet is the core's (GT-9): once its
+        // server facts, room facts and room settings have all arrived.
+        let arrived = Arrivals {
+            server: gate.server.is_some(),
+            room: gate.rooms.contains_key(&room),
+            settings: gate.room_settings.contains_key(&room),
+        };
+        if !room_ready(arrived) {
+            return;
+        }
         let (Some(server), Some(facts), Some(values)) = (
             gate.server.clone(),
             gate.rooms.get(&room).cloned(),
@@ -509,7 +538,7 @@ impl FeatureState {
         };
         let flags = room_flags(&values, &modules);
         let now = modules.resolve(
-            &mut |m: &ModuleEntry| flags.get(&m.id).copied().unwrap_or(false),
+            &mut |m: &ModuleEntry| flag_of(&flags, m),
             &server,
             Some(&facts),
         );
@@ -532,7 +561,10 @@ impl FeatureState {
             });
         }
         for (id, resolution) in &now {
-            if previous(&before, *id) == Some(*resolution) {
+            // A room's resolution starts and stops nothing; its hook hears
+            // of every change (GT-11).
+            let change = gate_change(GateScope::Room, previous(&before, *id), *resolution, false);
+            if !change.notify {
                 continue;
             }
             if let Some(hooks) = modules
@@ -554,10 +586,17 @@ impl FeatureState {
         cx: &mut App,
     ) {
         let gate = self.gate(index);
-        if gate.ready || gate.server.is_none() || state != AccountState::Syncing {
+        // When the hooks run is the core's (GT-12): once, at the first
+        // step where the account is resolved and syncing.
+        let step = ready_step(
+            gate.ready,
+            gate.server.is_some(),
+            state == AccountState::Syncing,
+        );
+        gate.ready = step.ready;
+        if !step.run_hooks {
             return;
         }
-        gate.ready = true;
         let Some(modules) = modules(cx) else {
             return;
         };
@@ -583,36 +622,42 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
         .collect()
 }
 
-/// Each module's flag in a room, from the room's resolved values. A flag
-/// the lookup could not resolve counts as off: a failed read is never
-/// replaced by a default or by another scope's value.
+/// Each module's flag in a room, from the room's resolved values. Whether
+/// a read counts as on is the core's `flag_value` (GT-8): a flag the
+/// lookup could not resolve is off, never a default or another scope's
+/// value.
 fn room_flags(values: &RoomSettingValues, modules: &Modules) -> HashMap<ModuleId, bool> {
     modules
         .modules()
         .iter()
-        .map(|m| {
-            let on = values
-                .get(&m.flag_key)
-                .is_some_and(|v| v.as_bool() == Some(true));
-            (m.id, on)
-        })
+        .map(|m| (m.id, flag_value(flag_read(values.get(&m.flag_key)))))
         .collect()
 }
 
-fn unsupported_from(value: Option<&str>) -> UnsupportedEvents {
+/// A module's flag from a list of flags. A module the list lacks was not
+/// read, which the core counts as off (GT-8).
+fn flag_of(flags: &HashMap<ModuleId, bool>, module: &ModuleEntry) -> bool {
+    flags
+        .get(&module.id)
+        .copied()
+        .unwrap_or_else(|| flag_value(FlagRead::Unresolved))
+}
+
+/// What reading `timeline.unsupported_events` gave, by the text's name, as
+/// the core's `unsupported_events` takes it (RN-11).
+fn unsupported_read(value: Option<&str>) -> UnsupportedRead {
     match value {
-        Some("stub") => UnsupportedEvents::Stub,
-        Some("hide") => UnsupportedEvents::Hide,
-        _ => UnsupportedEvents::Show,
+        None => UnsupportedRead::Nothing,
+        Some("show") => UnsupportedRead::Show,
+        Some("stub") => UnsupportedRead::Stub,
+        Some("hide") => UnsupportedRead::Hide,
+        Some(_) => UnsupportedRead::Unknown,
     }
 }
 
-/// The resolved `timeline.unsupported_events` for account `acct`, at
-/// account scope; a room's own value comes through
-/// [`FeatureState::unsupported_events`]. A value that cannot be read is
-/// the default, `show`: the setting governs only how an unsupported event
-/// looks, never whether anything is sent.
-pub fn unsupported_events(acct: &str, cx: &App) -> UnsupportedEvents {
+/// What reading `timeline.unsupported_events` for account `acct` gave, at
+/// account scope.
+fn account_unsupported_read(acct: &str, cx: &App) -> UnsupportedRead {
     let value = cx.try_global::<SettingsGlobal>().and_then(|settings| {
         settings
             .0
@@ -624,7 +669,20 @@ pub fn unsupported_events(acct: &str, cx: &App) -> UnsupportedEvents {
             .ok()
             .and_then(|r| r.value.as_str().map(str::to_owned))
     });
-    unsupported_from(value.as_deref())
+    unsupported_read(value.as_deref())
+}
+
+/// The resolved `timeline.unsupported_events` for account `acct`, at
+/// account scope; a room's own value comes through
+/// [`FeatureState::unsupported_events`]. A value that cannot be read is
+/// the default, `show` (the core's `unsupported_events`, RN-11): the
+/// setting governs only how an unsupported event looks, never whether
+/// anything is sent.
+pub fn unsupported_events(acct: &str, cx: &App) -> UnsupportedEvents {
+    kyubi_core::renderer::unsupported_events(
+        UnsupportedRead::Nothing,
+        account_unsupported_read(acct, cx),
+    )
 }
 
 #[cfg(test)]

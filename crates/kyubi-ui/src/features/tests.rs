@@ -968,5 +968,50 @@ fn unsupported_events_follow_the_rooms_value(cx: &mut TestAppContext) {
             state.unsupported_events(0, RoomKey(8), ACCT, cx),
             UnsupportedEvents::Hide
         ));
+        // A room whose lookup resolved nothing for the setting falls back
+        // to the account's value; a text that is no value of the setting
+        // is the default, `show`, and does not (the core's RN-11).
+        let unresolved = AccountEvent::RoomSettings {
+            room: RoomKey(8),
+            values: RoomSettingValues(vec![("timeline.unsupported_events".to_owned(), None)]),
+        };
+        state.before_event(0, ACCT, &handle, AccountState::Syncing, &unresolved, cx);
+        assert!(matches!(
+            state.unsupported_events(0, RoomKey(8), ACCT, cx),
+            UnsupportedEvents::Stub
+        ));
+        let unknown = AccountEvent::RoomSettings {
+            room: RoomKey(8),
+            values: RoomSettingValues(vec![(
+                "timeline.unsupported_events".to_owned(),
+                Some(serde_json::json!("sideways")),
+            )]),
+        };
+        state.before_event(0, ACCT, &handle, AccountState::Syncing, &unknown, cx);
+        assert!(matches!(
+            state.unsupported_events(0, RoomKey(8), ACCT, cx),
+            UnsupportedEvents::Show
+        ));
     });
+}
+
+/// The shell's conversions for the core's flag rule (GT-8): only a value
+/// read as the boolean `true` turns a module's flag on in a room.
+#[test]
+fn only_a_flag_read_as_true_is_on() {
+    let modules = Modules::collect();
+    let flag = |value: Option<serde_json::Value>| {
+        let values = RoomSettingValues(vec![("features.kyubi_test".to_owned(), value)]);
+        let flags = room_flags(&values, &modules);
+        let entry = modules.get("kyubi_test").expect("the test module");
+        flag_of(&flags, entry)
+    };
+    assert!(flag(Some(serde_json::json!(true))));
+    assert!(!flag(Some(serde_json::json!(false))));
+    assert!(!flag(Some(serde_json::json!("true"))));
+    assert!(!flag(Some(serde_json::json!(1))));
+    assert!(!flag(None));
+    // A module the list lacks was not read.
+    let entry = modules.get("kyubi_test").expect("the test module");
+    assert!(!flag_of(&HashMap::new(), entry));
 }

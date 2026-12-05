@@ -5,7 +5,7 @@
 //! generic fallback's table draws it otherwise.
 //!
 //! Component 31 of [verification.md](../../../docs/verification.md),
-//! properties RN-1 to RN-10. The renderer registry in `kyubi-feature-api`
+//! properties RN-1 to RN-11. The renderer registry in `kyubi-feature-api`
 //! maps keys to renderers
 //! ([features-and-mscs.md](../../../docs/features-and-mscs.md#renderer-registry)).
 //! For each row it asks here (D15):
@@ -207,6 +207,46 @@ pub closed spec fn spec_fallback_kind(row: FallbackRow) -> RowKind {
     } else {
         RowKind::Fallback
     }
+}
+
+/// RN-11. The setting one scope's read stands for: `stub` and `hide` as they
+/// were read, and `show`, the default, for anything else.
+pub closed spec fn spec_read_setting(read: UnsupportedRead) -> UnsupportedEvents {
+    match read {
+        UnsupportedRead::Stub => UnsupportedEvents::Stub,
+        UnsupportedRead::Hide => UnsupportedEvents::Hide,
+        _ => UnsupportedEvents::Show,
+    }
+}
+
+/// RN-11. The `timeline.unsupported_events` of a timeline: what was read for
+/// its room when something was, and otherwise what was read for its account.
+pub closed spec fn spec_unsupported_events(
+    room: UnsupportedRead,
+    account: UnsupportedRead,
+) -> UnsupportedEvents {
+    if room is Nothing {
+        spec_read_setting(account)
+    } else {
+        spec_read_setting(room)
+    }
+}
+
+/// What reading `timeline.unsupported_events` at one scope gave: the room's
+/// value as its account actor resolved it (D54), or the account's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum UnsupportedRead {
+    /// Nothing was read: the scope's values have not arrived, the read
+    /// failed, or the values hold no text for the setting.
+    Nothing,
+    /// The text `show`.
+    Show,
+    /// The text `stub`.
+    Stub,
+    /// The text `hide`.
+    Hide,
+    /// A text that is none of the three.
+    Unknown,
 }
 
 /// The row of the fallback's table that draws an event.
@@ -425,6 +465,42 @@ pub fn fallback_kind(row: FallbackRow) -> (kind: RowKind)
     kind
 }
 
+/// Decides the `timeline.unsupported_events` a timeline panel draws its
+/// fallback rows by, from what reading the setting gave for the panel's room
+/// and for its account.
+///
+/// RN-11: the room's read decides whenever something was read for the room,
+/// and the account's read otherwise. A read stands for `stub` or `hide`
+/// only when it is that text; a text that is neither, and nothing read at
+/// either scope, is `show`, the default. The setting governs only how an
+/// unsupported event looks, so a read that failed never hides one. No
+/// precondition and no panic.
+pub fn unsupported_events(room: UnsupportedRead, account: UnsupportedRead) -> (setting:
+    UnsupportedEvents)
+    ensures
+        setting == spec_unsupported_events(room, account),
+        // The room's read decides when there is one.
+        !(room is Nothing) ==> (setting is Stub <==> room is Stub) && (setting is Hide
+            <==> room is Hide),
+        // Otherwise the account's does.
+        room is Nothing ==> (setting is Stub <==> account is Stub) && (setting is Hide
+            <==> account is Hide),
+        // Nothing read at either scope is the default.
+        room is Nothing && account is Nothing ==> setting is Show,
+{
+    let read = match room {
+        UnsupportedRead::Nothing => account,
+        _ => room,
+    };
+    match read {
+        UnsupportedRead::Stub => UnsupportedEvents::Stub,
+        UnsupportedRead::Hide => UnsupportedEvents::Hide,
+        UnsupportedRead::Nothing | UnsupportedRead::Show | UnsupportedRead::Unknown => {
+            UnsupportedEvents::Show
+        },
+    }
+}
+
 /// RN-1. The key: one slot for each shape of content, and the name is the
 /// row's own string for that slot. A row that keeps only its event type is
 /// looked up by that type whether it is message-like or a state event.
@@ -554,6 +630,29 @@ pub proof fn lemma_rn10_the_selection_rests_on_what_the_fallback_draws(
     crate::key_pool::lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(
         spec_fallback_kind(row),
     );
+}
+
+/// RN-11. The room's value, else the account's: what was read for the room
+/// decides whenever something was, whatever the account's read; with nothing
+/// read for the room the account's read decides; and only a read of `stub`
+/// or `hide` at the deciding scope gives that setting, so an unknown text
+/// and nothing at all are `show`.
+pub proof fn lemma_rn11_the_rooms_value_else_the_accounts(
+    room: UnsupportedRead,
+    account: UnsupportedRead,
+    other: UnsupportedRead,
+)
+    ensures
+        !(room is Nothing) ==> spec_unsupported_events(room, account) == spec_unsupported_events(
+            room,
+            other,
+        ),
+        spec_unsupported_events(UnsupportedRead::Nothing, account) == spec_read_setting(account),
+        spec_read_setting(room) is Stub <==> room is Stub,
+        spec_read_setting(room) is Hide <==> room is Hide,
+        spec_read_setting(room) is Show <==> room is Show || room is Unknown || room is Nothing,
+        spec_unsupported_events(UnsupportedRead::Nothing, UnsupportedRead::Nothing) is Show,
+{
 }
 
 } // verus!

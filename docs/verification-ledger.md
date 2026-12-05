@@ -8448,3 +8448,74 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   such a row, since the renderer needs the window to answer, so the
   selection can rest on a row that draws as nothing (section 3,
   **Not proved**).
+
+### 2026-12-04, Gate wiring, the room's unsupported-events setting and the timeline refill, verified
+
+- **Component and properties**:
+  [8. Gate evaluation](verification.md#8-gate-evaluation), a new
+  submodule `kyubi-core::gate::wiring`;
+  [31. Renderer choice and fallback row](verification.md#31-renderer-choice-and-fallback-row),
+  an addition to `kyubi-core::renderer`; and
+  [30. Timeline filter](verification.md#30-timeline-filter), an addition
+  to `kyubi-core::timeline`. Attempted and proved: GT-8 to GT-13, RN-11
+  and EF-10, all new. Not proved: none.
+  - These are decisions the M6 shell made itself, in `kyubi-ui`'s
+    feature state and in the account actor, which D15 places in the
+    core. Each is a table or a one-line rule: `flag_value` (GT-8),
+    `room_ready` (GT-9), `SettingsMemo` with `lookup_due` and
+    `after_lookup` (GT-10), `gate_change` (GT-11), `ready_step` (GT-12),
+    `refresh_due` (GT-13), `unsupported_events` (RN-11) and
+    `refills_first_screen` (EF-10).
+  - The lemmas state what the rules are for:
+    `lemma_gt8_only_a_flag_read_as_true_is_on` joins GT-8 to GT-1 (with
+    the flag off nothing is active);
+    `lemma_gt10_a_lookup_after_every_change_and_none_repeated`;
+    `lemma_gt11_services_run_exactly_while_active` (if services ran
+    exactly while the earlier account-level resolution was active, they
+    run exactly while the new one is);
+    `lemma_gt12_ready_hooks_run_once`;
+    `lemma_gt13_facts_are_read_again_on_recovery`;
+    `lemma_rn11_the_rooms_value_else_the_accounts`;
+    `lemma_ef10_a_refill_follows_a_replaced_list`.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F4a of milestone M6, in Claude Code under T3 Code). No switch of
+  model. The harness's advisor tool reviewed the plan once before any
+  code was written. It asked that the settings watch be a step with its
+  state rather than a predicate, that one flag rule serve the account's
+  flags and a room's, and that the unsupported-events rule say what a
+  room's unreadable value does.
+- **Size**: 134 exec lines and 199 proof lines in `gate/wiring.rs`, 23
+  exec and 41 proof lines added to `renderer.rs`, and 26 exec and 43
+  proof lines added to `timeline.rs`; ratio 1.5. Counted by the script
+  that the entry "Key-pool policy (D55 and D56) and the fallback row's
+  kind" of this date describes. `fmt.rs` is not counted.
+- **Effort**: part of one agent session on 2026-12-04. `gate::wiring`
+  verified on its first focused run (23 verified). The first version
+  drew three clippy style warnings (two `match`es that are `matches!`,
+  and a `new` without `Default`, renamed `unasked`). Verification time
+  of the final version: see the commit's `just verify` run.
+- **Human help**: none.
+- **Unsupported features met**: the core does not use exec `==` on a
+  struct of enums (the API-safety check); `gate_change` compares two
+  `Resolution`s with private `same_tier`, `same_reason` and
+  `same_resolution`, each proved equal to `==`.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. Readings fixed here, for the owner:
+  a module without services is no longer told to stop them (GT-11; the
+  shell sent `StopServices` to such a module before, which did nothing);
+  `on_ready` counts the account as resolved once its server facts have
+  arrived, as the shell did (GT-12); a room's
+  `timeline.unsupported_events` that was read as a text which is none of
+  the three values is `show` and does not fall back to the account's
+  value, while a room whose lookup resolved nothing does fall back
+  (RN-11, both as the shell did).
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. The shell's conversions and
+  its carrying out of each answer are tested, not verified (sections 8,
+  30 and 31, **Not proved**; EX-4).
+- **Notes**: `SettingsMemo` keeps only the generation. The room's inputs
+  hold Matrix identifiers and stay in the actor, which tells the core
+  whether they equal those of the last answered lookup.

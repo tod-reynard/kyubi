@@ -754,16 +754,6 @@ What is left:
       representations (drawn as text with markup removed now). A module
       row's text in the panel's snapshot (`RowSnap::text` is `None` for
       it). Done when each has its view test.
-- [ ] Move the gate glue left in the shell into `kyubi-core` (D15, D18).
-      `kyubi-ui/src/features.rs` and the actor still decide four small
-      things over plain data: which modules to start or stop services
-      for and call `on_gate_changed` on, from the earlier and the new
-      resolution lists; when `on_ready` runs (a first account-level
-      resolution and the state `Syncing`); that a sync state of
-      `Syncing` after `Error` or `Offline` asks for a facts refresh
-      (inside the actor's async state task); and that a flag that cannot
-      be read counts as off. Done when each is a core function the shell
-      calls, with its property stated.
 - [ ] `AccountHooks::on_removed` is never called, because no account can
       be removed yet. Done when account removal calls it for every
       module.
@@ -1408,6 +1398,38 @@ What is left:
 
 ## Done
 
+- [x] The gate glue and the M6 C9 shell decisions moved into
+      `kyubi-core` (M6, 2026-12-04; D15, D18). Nine small decisions that
+      `kyubi-ui/src/features.rs` and the account actor made over plain
+      data are core functions now, each with its property in
+      [verification.md](docs/verification.md): in `kyubi-core::gate`
+      (GT-8 to GT-13) `flag_value` (a flag that is not read as `true` is
+      off, for the account's flags and a room's), `room_ready` (a room
+      is evaluated once its server facts, room facts and room settings
+      have all arrived), `SettingsMemo` (a room watch asks the settings
+      store after every change of the room's inputs or the settings
+      generation, and never twice for the same), `gate_change` (services
+      start and stop with the account-level resolution, and
+      `on_gate_changed` hears of every change), `ready_step` (`on_ready`
+      runs once) and `refresh_due` (the server facts are read again when
+      sync recovers); in `kyubi-core::renderer` `unsupported_events`
+      (RN-11: the room's `timeline.unsupported_events` when it was read,
+      else the account's); in `kyubi-core::timeline`
+      `refills_first_screen` (EF-10: the first screen is filled again
+      exactly after a batch with a clear or a reset). All verified
+      (ledger entry "Gate wiring, the room's unsupported-events setting
+      and the timeline refill"). The shell calls each:
+      `FeatureState::{resolve_account, resolve_room, maybe_ready,
+      unsupported_events}`, `flags_for` and `room_flags` in `kyubi-ui`,
+      and `resets_list`, the sync-state task and
+      `SettingsWatch::resolve` in `kyubi-matrix`. One behaviour changed:
+      a module without services is no longer sent `StopServices` when it
+      stops being active (it had nothing to stop). Evidence: `just
+      verify`; `kyubi-ui`'s `features::tests`
+      (`unsupported_events_follow_the_rooms_value`,
+      `only_a_flag_read_as_true_is_on`,
+      `flag_gate_palette_and_services`); `kyubi-matrix`'s
+      `a_limited_sync_resets_the_list_and_a_refill_restores_it`.
 - [x] Rewrite verification.md §14 for the navigator
       ([D38](docs/architecture.md#decision-records), 2026-12-01; M6,
       2026-12-04). Section 14 states the navigator's properties over one

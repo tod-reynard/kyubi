@@ -12,6 +12,7 @@
 
 use std::collections::HashMap;
 
+use kyubi_core::gate::SettingsMemo;
 use matrix_sdk::Client;
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
@@ -169,7 +170,7 @@ impl Actor {
                 keys: settings,
                 client: self.client.clone(),
                 last: None,
-                asked: 0,
+                memo: SettingsMemo::unasked(),
             });
         let mut refresh = self.gate.refresh.subscribe();
         let mut updates = self.client.subscribe_to_all_room_updates();
@@ -252,29 +253,34 @@ struct SettingsWatch {
     lookups: (String, RoomSettingsLookups),
     keys: Vec<String>,
     client: Client,
-    /// The inputs of the last lookup.
+    /// The inputs of the last lookup that answered.
     last: Option<RoomInputs>,
-    /// The settings generation of the last lookup.
-    asked: u64,
+    /// The settings generation of the last lookup that answered, as the
+    /// core keeps it (GT-10).
+    memo: SettingsMemo,
 }
 
 impl SettingsWatch {
-    /// Resolves the settings when the room's inputs or the settings
-    /// generation changed since the last lookup; `None` when nothing
-    /// changed or nothing answered.
+    /// Resolves the settings when the core's memo says a lookup is due
+    /// (GT-10): the room's inputs or the settings generation changed since
+    /// the last lookup that answered, or none has. `None` when nothing is
+    /// due or nothing answered; a lookup that did not answer is made again
+    /// at the next call.
     async fn resolve(
         &mut self,
         room: &matrix_sdk::Room,
         generation: u64,
     ) -> Option<RoomSettingValues> {
         let inputs = room_settings::read_inputs(&self.client, room).await;
-        if self.last.as_ref() == Some(&inputs) && self.asked == generation {
+        let same_inputs = self.last.as_ref() == Some(&inputs);
+        if !self.memo.lookup_due(same_inputs, generation) {
             return None;
         }
         let (account, lookups) = &self.lookups;
-        let values = lookups.ask(account, &inputs, &self.keys).await?;
+        let answer = lookups.ask(account, &inputs, &self.keys).await;
+        self.memo.after_lookup(answer.is_some(), generation);
+        let values = answer?;
         self.last = Some(inputs);
-        self.asked = generation;
         tracing::info!(
             name: log_events::ACCOUNT_ROOM_SETTINGS,
             keys = self.keys.len()

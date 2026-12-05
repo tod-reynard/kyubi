@@ -1926,7 +1926,7 @@ impl fmt::Debug for crate::key_pool::ActorStep {
 
 debug_model!(crate::key_pool::AskModel => "AskModel");
 
-// The feature gate (GT-1 to GT-7). Flag names, capability keys and event
+// The feature gate (GT-1 to GT-13). Flag names, capability keys and event
 // types are text a server or a room supplies: their lengths and counts are
 // written, never the text. Versions, tiers and reasons are numbers and names.
 impl fmt::Debug for crate::gate::SpecVersion {
@@ -2078,6 +2078,64 @@ impl fmt::Debug for crate::gate::Resolution {
 }
 
 debug_variants!(crate::gate::NameSet { Stable, Unstable });
+
+// The gate's wiring (GT-8 to GT-13): flags, a settings generation and the
+// names of states.
+impl fmt::Debug for crate::gate::FlagRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Value(value) => f.debug_tuple("Value").field(value).finish(),
+            Self::NotBoolean => f.write_str("NotBoolean"),
+            Self::Unresolved => f.write_str("Unresolved"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::gate::Arrivals {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Arrivals")
+            .field("server", &self.server)
+            .field("room", &self.room)
+            .field("settings", &self.settings)
+            .finish()
+    }
+}
+
+debug_variants!(crate::gate::GateScope { Account, Room });
+
+impl fmt::Debug for crate::gate::GateChange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GateChange")
+            .field("start_services", &self.start_services)
+            .field("stop_services", &self.stop_services)
+            .field("notify", &self.notify)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::gate::ReadyStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReadyStep")
+            .field("ready", &self.ready)
+            .field("run_hooks", &self.run_hooks)
+            .finish()
+    }
+}
+
+debug_variants!(crate::gate::SyncPhase {
+    Starting,
+    Syncing,
+    Offline,
+    Error,
+    TokenRejected,
+    Stopped,
+});
+
+impl fmt::Debug for crate::gate::SettingsMemo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SettingsMemo").finish_non_exhaustive()
+    }
+}
 
 impl fmt::Debug for crate::gate::IdentifierUse {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -2819,7 +2877,7 @@ debug_variants!(crate::registry::RegistryOutcome {
     Refuse,
 });
 
-// The timeline filter (EF-1 to EF-9). An event's type may come from the
+// The timeline filter (EF-1 to EF-10). An event's type may come from the
 // wire: lengths and counts are written, never a type string.
 debug_variants!(crate::timeline::EventRole {
     Item,
@@ -2853,7 +2911,21 @@ impl fmt::Debug for crate::timeline::ClaimSet {
     }
 }
 
-// The renderer choice (RN-1 to RN-10): shapes, flags and names of states. A
+debug_variants!(crate::timeline::DiffKind {
+    Append,
+    Clear,
+    PushFront,
+    PushBack,
+    PopFront,
+    PopBack,
+    Insert,
+    Set,
+    Remove,
+    Truncate,
+    Reset,
+});
+
+// The renderer choice (RN-1 to RN-11): shapes, flags and names of states. A
 // key's name may be a type or a `msgtype` from the wire, so its length is
 // written.
 debug_variants!(crate::renderer::RowShape {
@@ -2898,6 +2970,13 @@ impl fmt::Debug for crate::renderer::Rendering {
 }
 
 debug_variants!(crate::renderer::UnsupportedEvents { Show, Stub, Hide });
+debug_variants!(crate::renderer::UnsupportedRead {
+    Nothing,
+    Show,
+    Stub,
+    Hide,
+    Unknown,
+});
 
 impl fmt::Debug for crate::renderer::FallbackFacts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
