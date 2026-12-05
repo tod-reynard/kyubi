@@ -71,6 +71,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [29. Registry duplicates](#29-registry-duplicates)
   - [30. Timeline filter](#30-timeline-filter)
   - [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row)
+  - [32. The composer's draft](#32-the-composers-draft)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -120,9 +121,10 @@ are listed there. Every attempt, successful or not, is recorded in
 | 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-12 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters |
 | 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-13 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-7 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts ([D11](architecture.md#decision-records)) |
-| 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-8 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key ([D10](architecture.md#decision-records)) |
+| 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-10 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key ([D10](architecture.md#decision-records)) |
 | 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-10 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing ([D10](architecture.md#decision-records)) |
 | 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-11 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)) |
+| 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-5 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)) |
 
 Components 8 to 31 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -383,6 +385,7 @@ existing one:
 | Which of the feature modules' registrations are kept when two name the same thing, which are reported, and whether kyubi then starts | [29. Registry duplicates](#29-registry-duplicates) | [features-and-mscs.md](features-and-mscs.md#the-featuremodule-trait), [D10](architecture.md#decision-records) |
 | Terms 2 and 3 of the timeline filter: the claim set of a timeline, the deny list, and whether an event is admitted | [30. Timeline filter](#30-timeline-filter) | [features-and-mscs.md](features-and-mscs.md#timeline-filter-composition), [D10](architecture.md#decision-records) |
 | Which renderer key a row is looked up by, whether the key's holder or the generic fallback draws it, and which row of the fallback's table applies | [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) | [features-and-mscs.md](features-and-mscs.md#renderer-registry), [D10](architecture.md#decision-records) |
+| Whether the composer's draft is a message, an escaped message or a slash command, and where the command's name and arguments are | [32. The composer's draft](#32-the-composers-draft) | [features-and-mscs.md](features-and-mscs.md#composer-slash-commands) |
 
 #### Decisions without a section yet
 
@@ -409,12 +412,12 @@ may be written in a shell crate meanwhile:
   attachment (strip, re-encode, ask, refuse), the keep allow-lists for
   segments and chunks, the orientation transform and the eight synthetic
   EXIF byte strings; the saved-file name and extension rule;
-- from [features-and-mscs.md](features-and-mscs.md): the check of each
-  module's egress declaration, which the design gives to the registry
-  check and which component 29 does not make yet; whether a gate change
-  altered an open timeline's claim set, so that it is reopened, which
-  the design gives to `kyubi-ui` without naming the core and which the
-  M6 F2 task lists here by the placement test; the slash-command split;
+- from [features-and-mscs.md](features-and-mscs.md): whether a gate
+  change altered an open timeline's claim set, so that it is reopened,
+  which the design gives to `kyubi-ui` without naming the core and which
+  the M6 F2 task lists here by the placement test (the check of each
+  module's egress declaration landed as RG-9 and RG-10 of component 29,
+  and the slash-command split as component 32, both on 2026-12-05);
   module-side aggregation other than the poll tally, which landed as
   component 26 on 2026-12-03: which edit of a custom event applies and
   how a reaction row is grouped (the room predicates, "can send" in
@@ -6426,6 +6429,21 @@ pub enum RegistryOutcome { Clean, FirstWins, Refuse }
 
 pub fn check_registry(keys: &[RegistryKey]) -> (r: RegistryCheck);
 pub fn outcome(check: &RegistryCheck, debug_build: bool) -> (o: RegistryOutcome);
+
+// A module's own declaration (`registry::declaration`, RG-9 and RG-10).
+pub enum DeclaredClass { Homeserver, OtherHomeserver, ThirdParty, OperatingSystem }
+pub enum DeclaredSwitch { None, ModuleFlag, OtherSetting }
+pub struct DeclaredEgress { pub class: DeclaredClass, pub transport: Transport,
+                            pub switch: DeclaredSwitch }
+pub enum Maturity { Spec, Accepted, Experimental }
+pub enum FlagMerge { Replace, TightenOnly }
+pub struct ModuleDeclaration { pub maturity: Maturity, pub transport: TransportNeeds,
+                               pub egress: Vec<DeclaredEgress>, pub flag_default_on: bool,
+                               pub flag_merge: FlagMerge }
+pub struct DeclarationFaults { /* one flag for each rule a declaration breaks */ }
+pub fn check_declaration(declaration: &ModuleDeclaration) -> (faults: DeclarationFaults)
+    ensures faults == spec_faults(*declaration);
+pub fn sound(faults: DeclarationFaults) -> (r: bool);
 ```
 
 `keys` lists every registration in registration order: each module's ID,
@@ -6460,9 +6478,28 @@ assertions on.
   registration is a renderer key, the outcome is a refusal to start, so
   that the order modules register in never changes what a row is drawn
   with.
-- RG-8. Determinism and totality. The two functions have no
+- RG-8. Determinism and totality. The four functions have no
   precondition, never panic, and their answers depend only on their
   arguments.
+- RG-9. The egress declaration (added 2026-12-05, with RG-10, from
+  [Egress needs](features-and-mscs.md#egress-needs)).
+  `check_declaration` reports a fault for each rule a module's
+  `Gate::egress` breaks against its transport: a `ThirdParty` entry that
+  names no switch; an entry of another class that names one; a `Udp`
+  entry of a module whose transport is `HttpOnly`, which the gate would
+  not keep off `tor` and `tor-external` accounts (GT-3); and a module
+  whose transport is `Webview` that does not declare both a
+  (`ThirdParty`, `Tcp`) and a (`ThirdParty`, `Udp`) entry switched by
+  its own flag. So in a declaration with no fault an entry names a
+  switch exactly when it reaches a third party.
+- RG-10. The flag ([Flag tier](features-and-mscs.md#flag-tier)). A
+  module that reaches a third party, or whose transport is not
+  `HttpOnly`, must have its flag off by default and tighten-only, and an
+  `Experimental` module must have its flag off by default;
+  `check_declaration` reports each breach. So a flag that is on by
+  default belongs to a module that is not experimental, needs HTTP alone
+  and reaches no third party. `sound` holds exactly when no fault of
+  RG-9 or RG-10 is reported.
 
 Where the design's two passages said different things, they were
 reconciled on 2026-12-03 as follows. "The FeatureModule trait" gives the
@@ -6486,10 +6523,13 @@ is what makes a lookup by event type match both; which event types it
 passes, and so whether a type two modules only read is reported; that it
 freezes the registries from the kept registrations and carries the
 outcome out; that the order `inventory` yields is the same from one
-build to the next, on which "first registered" rests; the check of each
-module's egress declaration, which the design gives to the same check
-and which has no properties yet
-([Decisions without a section yet](#decisions-without-a-section-yet)).
+build to the next, on which "first registered" rests. For RG-9 and RG-10
+(no shell code calls `check_declaration` yet): that the startup check
+gives each module's `Gate::egress`, transport, maturity and flag
+metadata as the module declares them, with `ModuleFlag` exactly for a
+switch that is the module's own `features.<id>` key, and refuses to
+start on a declaration that is not `sound`; that a module asks for
+permits only for entries it declared, which no startup check can see.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -6757,6 +6797,67 @@ unknown event; the resolution of `timeline.unsupported_events`
 read by the text's own name, `Nothing` for a room whose values have not
 arrived or hold no text for the setting, and draws by its answer
 (`kyubi-ui`'s `unsupported_events_follow_the_rooms_value` exercises it).
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 32. The composer's draft
+
+**Purpose.** "The composer splits `/name rest`, calls the command's
+`parse` and dispatches the returned action. It never sends the text as a
+message. Text starting with `//` is sent literally, with one slash
+removed. The split and the `//` rule are a `kyubi-core` function over
+the composer's text"
+([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)).
+That function is `kyubi-core::composer::split_draft`, specified and
+verified 2026-12-05 for milestone M6 (ledger entry "The composer's draft
+and a module's declaration"). No shell code calls it yet.
+
+*Sketch (as verified):*
+
+```rust
+pub enum Draft { Message, Escaped, Command { name_end: usize, rest: usize } }
+pub fn split_draft(text: &[u8]) -> (draft: Draft)
+    ensures draft is Message <==> spec_is_message(text@),
+            draft is Escaped <==> spec_is_escaped(text@),
+            draft is Command <==> spec_is_command(text@),
+            draft matches Draft::Command { name_end, rest } ==> spec_name_end(text@, name_end as int);
+```
+
+`text` is the draft's bytes. The offsets in a `Command` are byte offsets
+into it: the name is the bytes from 1 to `name_end`, and the arguments
+are the bytes from `rest` on.
+
+**Properties.**
+
+- SL-1. A message. A draft that does not start with a slash, the empty
+  draft included, is a `Message`: the whole draft is sent.
+- SL-2. The escape. A draft that starts with two slashes is `Escaped`:
+  it is sent from its second byte on, so a message can begin with a
+  slash.
+- SL-3. A command. Any other draft, which starts with one slash that no
+  second slash follows, is a `Command` and is never a message. Its name
+  ends at the first space, tab, line feed or carriage return after the
+  slash, or at the end of the draft, and holds none of the four. Its
+  arguments start one byte after the name's end, or are empty when the
+  name ends the draft. A lone slash is a command with an empty name.
+- SL-4. One of three. Every draft is exactly one of the three.
+- SL-5. Determinism and totality. `split_draft` has no precondition,
+  never panics, and its answer depends only on the draft.
+
+Where the design did not speak, these choices were made on 2026-12-05.
+The name ends at ASCII whitespace of four kinds, not at any Unicode
+space. Exactly one separator byte is skipped before the arguments, so a
+command's `parse` sees any further spaces. A draft that is a slash and
+then a separator is a command with an empty name, which no command has:
+the composer says so and sends nothing.
+
+**Not proved.** That the offsets fall between characters: a slash and
+the four separators are single bytes below `0x80`, which never occur
+inside a longer UTF-8 character, but the core has no model of UTF-8
+here; that the composer asks `split_draft` before it sends anything and
+never sends a `Command` as a message; the lookup of the name among the
+registered commands, the command's `parse`, the dispatch of its action,
+and the hint for a command of an inactive module.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
