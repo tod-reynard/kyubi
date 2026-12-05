@@ -291,7 +291,9 @@ What M6 built is under Done. What is left of the rules in
   Hint mode (component 15: KT-4 to KT-8) was verified on 2026-12-05 as
   well, which completes KT-1 to KT-11. The account actor's steps
   (component 18: AS-4 to AS-8) were verified on 2026-12-05 too, and the
-  actor takes its state from them.
+  actor takes its state from them. So was the kept tab over the batches
+  an account's spaces change in (component 14: RL-16), which the
+  navigator asks.
 
 - [ ] Matrix links in the shell, for an Opus shell task. The decisions are
   built and verified (2026-12-05): `kyubi_core::ids::MatrixUri` reads a
@@ -411,6 +413,11 @@ What M6 built is under Done. What is left of the rules in
     diagram, an idle sync service changes nothing, a sync that ended by
     itself stops the account, no sync report starts a stopped account,
     and a stop keeps a signed-out account signed out.
+  - RL-16 of section 14: the navigator waits after a batch that ends in
+    a clear, or that holds nothing, and decides by RL-14 after every
+    other batch. It rests on the SDK following each clear of the spaces
+    with an append; if a clear ever came alone, the navigator would stay
+    on a tab that lists nothing until the next batch.
 
 - [ ] Wire the send-as check into every send path. The timeline panel's
   sends are checked since 2026-12-05: `kyubi_core::send::send_check`
@@ -490,10 +497,11 @@ What M6 built is under Done. What is left of the rules in
   - every typing permit costs a room-settings lookup even while
     `privacy.typing.send` is off.
 
-  Also needed from the core, not written yet: `kept_tab` over a change
-  that arrives as a `clear` and an `append` (the item "The navigator's
-  lists from the core"). The actor's state is the core's since
-  2026-12-05 (the item "The account actor's next steps").
+  Both things this item also asked of the core are written since
+  2026-12-05: the actor's state is the core's (the item "The account
+  actor's next steps"), and `kept_tab_after` decides over a change that
+  arrives as a `clear` and an `append` (the item "The navigator's lists
+  from the core").
 
 - [ ] Callers for the components verified without one (M6 F4c, 2026-12-04).
   Each is verified in `kyubi-core` and tested against tables, and no
@@ -626,24 +634,30 @@ What M6 built is under Done. What is left of the rules in
   `tab_lists` with the `SpaceFilter`s converted to `SpaceList`s
   (`top_level` is `level == 0`) when the tab or the space graph changes;
   `kyubi-ui`'s `Workspace::nav_tabs` asks `nav_tabs` over the browsed
-  account's space keys. Left:
-  - when the browsed account's spaces change, ask
-    `kept_tab(current, &spaces)` and browse the answer when it differs.
-    Not wired: matrix-sdk-ui 0.20.0 replaces the joined spaces with a
-    `clear` and an `append` under one lock (`spaces/mod.rs`,
-    `update_space_state_if_needed`), but its batched stream can be
-    polled between the two on the multi-thread runtime, so asking on
-    every batch would send the navigator to the pinned tab while the
-    spaces are briefly empty. It needs the two seen as one change first
-    (the item "A space left other than from a space browser" under
-    "Spaces: the rest of the module").
+  account's space keys. Also built 2026-12-05: when the browsed
+  account's spaces change, `kyubi-ui`'s `workspace/nav_tab.rs` asks the
+  core's `kept_tab_after` (RL-16) with the tab browsed, the kinds of the
+  batch's changes and the spaces once the batch is applied, and browses
+  the pinned tab when the answer names it. matrix-sdk-ui 0.20.0 replaces
+  the joined spaces with a `clear` and an `append` under one lock
+  (`spaces/mod.rs`, `update_space_state_if_needed`), and its batched
+  stream can be polled between the two; the core answers a batch that
+  ends in a clear with `Wait`, so the navigator keeps its tab while the
+  spaces are briefly empty. Tests: `kyubi-matrix`'s `room_list::rl16_`
+  and `kyubi-ui`'s `nav_tab::tests`. Left:
+  - between the two batches the tab strip, which draws `nav_tabs` of the
+    mirrored list, shows the pinned tab alone for a frame while the
+    navigator stays on its space's tab;
+  - a check of the live navigator through `kyubi-ctl` (the item "A space
+    left other than from a space browser" under "Spaces: the rest of the
+    module").
 
   Not planned until decided: the all-accounts rail item of
   [D38](docs/architecture.md#decision-records), proposed, with the
   coverage and per-account counts of RL-1 and RL-3 and the space union
   of RL-6, which section 14 lists as waiting; and unread counts on room
-  entries, which `RoomEntry` does not carry. Done when `kept_tab` is
-  asked too and the navigator's tests pass on the core's answers.
+  entries, which `RoomEntry` does not carry. Done when the tab strip
+  holds through a replacement and the live check passes.
 
 - [ ] Profiles hold accounts
       ([D37](docs/architecture.md#decision-records)): a core property
@@ -997,13 +1011,17 @@ What is left:
     space) scope: not in the M6 brief; the editor's space scope is not
     built either.
   - A space left other than from a space browser (another client, or a
-    kick) leaves the navigator on that space's tab, which then lists
-    nothing. Falling back when the account's tabs change needs the SDK's
-    `clear` and `append` of the joined spaces seen as one change, or a
-    later recheck; a stale tab is harmless otherwise. Which tab to
-    browse then is the core's `kept_tab` (RL-14, verified 2026-12-04).
-    Done when the navigator leaves a vanished tab by itself, with a
-    test.
+    kick) left the navigator on that space's tab, which then listed
+    nothing. Built 2026-12-05: after every batch of changes to the
+    browsed account's spaces the navigator asks the core's
+    `kept_tab_after` (RL-16), which sees the SDK's `clear` and `append`
+    as one change, and browses the pinned tab when the tab's space is
+    gone (`kyubi-ui`'s `workspace/nav_tab.rs`, with unit tests over the
+    mirrored list). The browser's own `leave_nav_tab`, which moved the
+    navigator at the leave because the tabs could not be trusted, is no
+    longer needed for that and can go. Left: a T1b check through
+    `kyubi-ctl` that a space left from another client moves the
+    navigator to the pinned tab. Done when that check passes.
   - The space list view and `FilterBy`, `ClearFilter`, `NextSpace`,
     `PrevSpace`: not planned. The owner accepted D59 on 2026-12-04
     ([Q132](docs/open-questions.md#for-the-user)): the navigator's space

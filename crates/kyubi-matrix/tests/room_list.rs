@@ -7,13 +7,14 @@
 //! and of the tab filter the account actor builds from the SDK's space
 //! filters, and the space-edit offer against the power-level rule of
 //! accounts-and-crypto.md's "Spaces across accounts", written here
-//! independently of the specs. RL-7 and RL-10 to RL-15.
+//! independently of the specs. RL-7 and RL-10 to RL-16.
 
 use kyubi_core::layout::AcctRef;
 use kyubi_core::room_list::{
-    EditorFacts, RoomFacts, SpaceList, Tab, kept_tab, nav_tabs, space_edit_permit, space_editors,
-    tab_entries, tab_lists,
+    EditorFacts, RoomFacts, SpaceList, Tab, TabStep, kept_tab, kept_tab_after, nav_tabs,
+    space_edit_permit, space_editors, tab_entries, tab_lists,
 };
+use kyubi_core::timeline::DiffKind;
 
 const BOOLS: [bool; 2] = [false, true];
 
@@ -151,6 +152,97 @@ fn rl14_the_tab_of_a_space_that_is_gone_falls_back_to_the_pinned_tab() {
             assert!(nav_tabs(&spaces).contains(&kept_tab(current, &spaces)));
         }
     }
+}
+
+/// Every kind of change a batch can end with.
+const DIFFS: [DiffKind; 11] = [
+    DiffKind::Append,
+    DiffKind::Clear,
+    DiffKind::PushFront,
+    DiffKind::PushBack,
+    DiffKind::PopFront,
+    DiffKind::PopBack,
+    DiffKind::Insert,
+    DiffKind::Set,
+    DiffKind::Remove,
+    DiffKind::Truncate,
+    DiffKind::Reset,
+];
+
+/// RL-16: after a batch that holds nothing or ends in a clear the navigator
+/// waits, whatever the list holds; after every other batch it keeps its tab
+/// while the tab's space is listed and browses the pinned tab when it is
+/// not, which is RL-14's tab.
+#[test]
+fn rl16_the_navigator_waits_while_the_spaces_are_being_replaced() {
+    let lists = [vec![], vec![200], vec![200, 100]];
+    let tabs = [Tab::Outside, Tab::Space(100), Tab::Space(200)];
+    for spaces in &lists {
+        for current in tabs {
+            assert_eq!(kept_tab_after(current, &[], spaces), TabStep::Wait);
+            for before in DIFFS {
+                let batch = [before, DiffKind::Clear];
+                assert_eq!(kept_tab_after(current, &batch, spaces), TabStep::Wait);
+            }
+            assert_eq!(
+                kept_tab_after(current, &[DiffKind::Clear], spaces),
+                TabStep::Wait
+            );
+        }
+    }
+    for last in DIFFS {
+        if last == DiffKind::Clear {
+            continue;
+        }
+        for first in [None, Some(DiffKind::Clear), Some(DiffKind::Append)] {
+            let batch: Vec<DiffKind> = first.into_iter().chain([last]).collect();
+            for spaces in &lists {
+                for current in tabs {
+                    let listed = match current {
+                        Tab::Outside => true,
+                        Tab::Space(space) => spaces.contains(&space),
+                    };
+                    let want = if listed {
+                        TabStep::Keep
+                    } else {
+                        TabStep::Browse(Tab::Outside)
+                    };
+                    let step = kept_tab_after(current, &batch, spaces);
+                    assert_eq!(step, want, "{current:?} {batch:?} {spaces:?}");
+                    let after = match step {
+                        TabStep::Browse(tab) => tab,
+                        TabStep::Wait | TabStep::Keep => current,
+                    };
+                    assert_eq!(after, kept_tab(current, spaces));
+                }
+            }
+        }
+    }
+}
+
+/// RL-16: the SDK's clear and append, in two batches, never move the
+/// navigator off a tab whose space is listed again after the append.
+#[test]
+fn rl16_a_replacement_in_two_batches_decides_as_one_change() {
+    let tab = Tab::Space(100);
+    assert_eq!(kept_tab_after(tab, &[DiffKind::Clear], &[]), TabStep::Wait);
+    assert_eq!(
+        kept_tab_after(tab, &[DiffKind::Append], &[200, 100]),
+        TabStep::Keep
+    );
+    assert_eq!(
+        kept_tab_after(tab, &[DiffKind::Clear, DiffKind::Append], &[200, 100]),
+        TabStep::Keep
+    );
+    // The space is gone: the pinned tab, at the append and not before.
+    assert_eq!(
+        kept_tab_after(tab, &[DiffKind::Append], &[200]),
+        TabStep::Browse(Tab::Outside)
+    );
+    assert_eq!(
+        kept_tab_after(tab, &[DiffKind::Clear, DiffKind::Append], &[]),
+        TabStep::Browse(Tab::Outside)
+    );
 }
 
 /// What account `raw` reports of a space.

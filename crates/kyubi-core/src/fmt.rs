@@ -2970,13 +2970,23 @@ impl fmt::Debug for crate::notify::AccountCounts {
     }
 }
 
-// The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-15):
+// The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-16):
 // interned accounts, rooms and spaces, power levels and flags.
 impl fmt::Debug for crate::room_list::Tab {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Outside => f.write_str("Outside"),
             Self::Space(space) => f.debug_tuple("Space").field(space).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::room_list::TabStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Wait => f.write_str("Wait"),
+            Self::Keep => f.write_str("Keep"),
+            Self::Browse(tab) => f.debug_tuple("Browse").field(tab).finish(),
         }
     }
 }
