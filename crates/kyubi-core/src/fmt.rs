@@ -2544,8 +2544,8 @@ impl fmt::Debug for crate::thread_rules::RoomBadge {
 debug_variants!(crate::thread_rules::ThreadFilter { All, Mine });
 debug_variants!(crate::thread_rules::UnreadMove { Next, Prev });
 
-// Space hierarchy paging (SH-1 to SH-4): an interned account and an interned
-// space key.
+// Space hierarchy paging (SH-1 to SH-7): interned accounts, interned space
+// keys and the shell's room identities, which name nothing.
 impl fmt::Debug for crate::space::BrowserContext {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("BrowserContext")
@@ -2560,6 +2560,25 @@ impl fmt::Debug for crate::space::HierarchyPermit {
         f.debug_struct("HierarchyPermit")
             .field("account", &self.account())
             .field("space", &self.space())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::space::ChildLink {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChildLink")
+            .field("parent", &self.parent)
+            .field("child", &self.child)
+            .field("listed_by", &self.listed_by)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::space::JoinedRooms {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JoinedRooms")
+            .field("account", &self.account)
+            .field("rooms", &self.rooms.len())
             .finish()
     }
 }

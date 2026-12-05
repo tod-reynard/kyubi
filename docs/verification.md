@@ -119,7 +119,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-8 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)) |
 | 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-12 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters |
 | 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-13 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone |
-| 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-4 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts ([D11](architecture.md#decision-records)) |
+| 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-7 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts ([D11](architecture.md#decision-records)) |
 | 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-8 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key ([D10](architecture.md#decision-records)) |
 | 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-10 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing ([D10](architecture.md#decision-records)) |
 | 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-11 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)) |
@@ -6306,7 +6306,23 @@ pub fn hierarchy_permit(panel: Option<BrowserContext>, account: AcctRef, space: 
     -> (permit: Option<HierarchyPermit>)
     ensures permit is Some <==> spec_may_page(panel, account, space);
 pub fn browse_as(panel: BrowserContext, account: AcctRef) -> (next: BrowserContext);
+
+pub struct ChildLink { pub parent: u64, pub child: u64, pub listed_by: AcctRef }
+pub fn descendant_permit(panel: Option<BrowserContext>, account: AcctRef, space: u64,
+                         chain: &[ChildLink]) -> (permit: Option<HierarchyPermit>)
+    ensures permit is Some <==> spec_may_page_descendant(panel, account, space, chain@);
+pub struct JoinedRooms { pub account: AcctRef, pub rooms: Vec<u64> }
+pub fn joined_by(accounts: &[JoinedRooms], room: u64) -> (joined: Vec<AcctRef>)
+    ensures joined@ == spec_joined_by(accounts@, room);
 ```
+
+A `ChildLink` is one step of the chain a browser holds from its own
+space down to a subspace it shows in place: a space, a child that a page
+of that space's hierarchy listed, and the account the page was loaded
+through. A `JoinedRooms` is one local account with the rooms and spaces
+it has joined, as the shell's cross-account room identities, which are
+the same for one room whichever account sees it; the list is the
+profile's accounts in registry order.
 
 `panel` is the context of the space browser panel that asks for a page:
 its account, as the layout interns it, and its space, as the shell's
@@ -6326,12 +6342,32 @@ no single account.
   account to the chosen one. From then on the chosen account may page
   for the panel and no other may.
 - SH-4. Token, totality and determinism. `HierarchyPermit` has private
-  fields, no public constructor other than `hierarchy_permit` and no
-  `Clone`, and is taken by value by the paging call. (Unforgeability is
-  Rust privacy, as for KS-26.) Its two fields are any account and any
-  space, so it has no type invariant to state. Both functions have no
-  precondition, never panic, and their answers depend only on their
-  arguments.
+  fields, no public constructor other than `hierarchy_permit` and
+  `descendant_permit` and no `Clone`, and is taken by value by the
+  paging call. (Unforgeability is Rust privacy, as for KS-26.) Its two
+  fields are any account and any space, so it has no type invariant to
+  state. The four functions have no precondition, never panic, and their
+  answers depend only on their arguments.
+- SH-5. A descendant is paged over the panel's own chain (added
+  2026-12-04, as are SH-6 and SH-7). `descendant_permit` issues a permit
+  for `space` exactly when the panel's context is the asking account and
+  the chain leads from the panel's space to `space`: an empty chain when
+  `space` is the panel's own (SH-1's answer); otherwise the first link
+  starts at the panel's space, each link's child is the next link's
+  parent, the last link ends at `space`, and every link was listed by a
+  page loaded through that account. The permit names that account and
+  `space`.
+- SH-6. One account for the whole tree. Whatever the panel's context,
+  and whichever spaces and chains are asked about, at most one account
+  gets a permit for the panel from either function. A chain with a link
+  that another account's page listed grants none, and a panel without a
+  space-browser context gets none. So one panel never pages any part of
+  a tree through two accounts ([D11](architecture.md#decision-records)).
+- SH-7. The accounts that joined. `joined_by(accounts, room)` names
+  exactly the accounts whose joined set holds `room`, once for each
+  entry, in the order the entries were given: the answer for the first
+  `k` entries is the start of the answer for all of them. It reads the
+  lists alone.
 
 **Not proved.** That the space browser, which `kyubi-ui` hosts for the
 spaces module and which asks on its behalf, asks for a permit before
@@ -6341,6 +6377,15 @@ learns of other accounts' membership from their local room lists, with
 no request; that it re-targets the panel only on the user's "browse as";
 that two panels showing one space through two accounts are not paged at
 the same moment, which is the timing schedule's matter (component 11).
+For SH-5 to SH-7 (no shell code calls them yet): that the browser builds
+a chain only from children its own pages listed, records for each link
+the account whose page it was, and drops the chain on "browse as"; that
+the identities given to `joined_by` name one room by one value across
+accounts and are read from each account's local room list, with no
+request, which is what keeps the answer "computed from local data alone"
+(the function is pure, so it cannot ask; whether its inputs were
+gathered without a request is the shell's); that the accounts are given
+in registry order.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 

@@ -780,27 +780,28 @@ What is left:
   `kyubi-e2e`'s `gui` tier. Left:
   - In-place expansion of subspaces. `hierarchy_permit` grants a permit
     for the panel's own space only, so a subspace opens a browser of its
-    own. A tree needs a `kyubi-core` decision first, for the
-    verus-prover: whether a panel's context may page a descendant space
-    under one account's permit. Inputs: the panel's `BrowserContext`
-    (account, space), the asking account, the space to page and the
-    descendant chain the browser holds from its own space to it (each
-    link a child the panel's account's own pages listed). Property: a
-    permit exactly when the asking account is the panel's account and
-    the space is the panel's space or reached from it through that
-    chain; the permit names that account, so every page of the tree goes
-    through one account (SH-1 extended), and another account's chain
-    never grants one.
+    own. The core's decision for a tree is built and verified
+    (2026-12-04): `kyubi_core::space::descendant_permit` issues a permit
+    for a subspace exactly when the asking account is the panel's and
+    the chain of `ChildLink`s leads from the panel's space to it through
+    that account's own pages (SH-5, SH-6). Left, for a shell task: the
+    browser keeping, for each expanded subspace, the chain of children
+    its own pages listed with the account that listed each; asking
+    `descendant_permit` before each page of a subspace; drawing the
+    tree; dropping the chains on "browse as". Done when a subspace
+    expands in place under the panel's account, with a mock-server test
+    that another account's listing grants no page.
   - Each row's "whether each local account has joined". Other accounts'
     membership must come from their local room lists, with no request
-    (D11). Room keys are per actor, so this needs a cross-account room
-    identity (the opaque `SpaceRef` compares rooms) and a `kyubi-core`
-    function first. Inputs: the row's room identity and, per local
-    account of the profile, the set of rooms it has joined, as opaque
-    identities. Property: the answer names exactly the accounts whose
-    joined set holds the room, in registry order, and is computed from
-    local data alone. Until then a row shows the panel account's
-    membership only.
+    (D11). The core's function is built and verified (2026-12-04):
+    `kyubi_core::space::joined_by` names exactly the accounts whose
+    joined set holds the row's room, in the order given (SH-7). Left,
+    for a shell task: room keys are per actor, so the shell needs a
+    cross-account room identity (the opaque `SpaceRef` compares rooms)
+    that gives one `u64` for one room across the profile's accounts,
+    each account's joined set read from its local room list, and the
+    row's marks drawn from the answer. Until then a row shows the panel
+    account's membership only.
   - `AddChild` and `RemoveChild` where `editable_spaces` lists the
     space, for an Opus shell task. Which accounts may edit is built and
     verified (2026-12-04, RL-7 and RL-15):
