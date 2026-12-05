@@ -15,10 +15,10 @@
 //! RG-8) and carries out its answer: the registries as they are, the first
 //! registration of each key alone, or a refusal to start. The keys it
 //! passes are module IDs, the names of item and aggregation event types,
-//! action names and renderer keys, in [`Modules::registrations`] order.
-//! Slash commands and default bindings have no kind of key in the core's
-//! check yet (TODO.md, the composer's slash commands; the key-fragment
-//! test of features-and-mscs.md, Key binding fragments).
+//! action names, renderer keys, slash command names and default bindings
+//! (keystrokes in a key context, RG-11), in [`Modules::registrations`]
+//! order. The core's own slash commands and default bindings are not
+//! passed: this crate does not see them (TODO.md).
 
 use std::sync::Arc;
 
@@ -114,6 +114,16 @@ pub enum Registered {
     Action(&'static str),
     /// A renderer key.
     Renderer(RendererKey),
+    /// A slash command, by its name without the slash.
+    Command(&'static str),
+    /// A default binding: keystrokes in a key context, each as the
+    /// module's fragment writes it.
+    Binding {
+        /// The key-context predicate.
+        context: &'static str,
+        /// The keystrokes.
+        keystrokes: &'static str,
+    },
 }
 
 /// One registration, with the module that made it.
@@ -125,7 +135,9 @@ pub struct Registration {
     pub what: Registered,
     /// Its position in its own list: the module's in [`Modules::modules`],
     /// the name's in [`Modules::event_names`], the action's in
-    /// [`Modules::actions`], the renderer's in [`Modules::renderers`].
+    /// [`Modules::actions`], the renderer's in [`Modules::renderers`], the
+    /// command's in [`Modules::commands`], the binding's in
+    /// [`Modules::bindings`].
     at: usize,
 }
 
@@ -137,6 +149,11 @@ impl std::fmt::Display for Registration {
             Registered::EventType { name, .. } => write!(f, "event type `{name}` of `{module}`"),
             Registered::Action(name) => write!(f, "action `{name}` of `{module}`"),
             Registered::Renderer(key) => write!(f, "renderer `{}` of `{module}`", key.name()),
+            Registered::Command(name) => write!(f, "slash command `/{name}` of `{module}`"),
+            Registered::Binding {
+                context,
+                keystrokes,
+            } => write!(f, "binding `{keystrokes}` in `{context}` of `{module}`"),
         }
     }
 }
@@ -144,15 +161,23 @@ impl std::fmt::Display for Registration {
 impl Registration {
     /// The registration as the core's check takes it.
     fn key(&self) -> RegistryKey {
-        let (kind, name) = match self.what {
-            Registered::Module => (KeyKind::Module, self.module.as_str()),
-            Registered::EventType { kind, name } => (KeyKind::Event(kind.to_core()), name),
-            Registered::Action(name) => (KeyKind::Action, name),
-            Registered::Renderer(key) => (KeyKind::Renderer(key.slot()), key.name()),
+        // Only a binding has a context; the core reads it for no other
+        // kind (RG-11).
+        let (kind, name, context) = match self.what {
+            Registered::Module => (KeyKind::Module, self.module.as_str(), ""),
+            Registered::EventType { kind, name } => (KeyKind::Event(kind.to_core()), name, ""),
+            Registered::Action(name) => (KeyKind::Action, name, ""),
+            Registered::Renderer(key) => (KeyKind::Renderer(key.slot()), key.name(), ""),
+            Registered::Command(name) => (KeyKind::Command, name, ""),
+            Registered::Binding {
+                context,
+                keystrokes,
+            } => (KeyKind::Binding, keystrokes, context),
         };
         RegistryKey {
             kind,
             name: name.to_owned(),
+            context: context.to_owned(),
         }
     }
 }
@@ -299,11 +324,11 @@ impl Modules {
 
     /// Every registration the startup check reads, in registration order
     /// within each kind: module IDs, the names of item and aggregation
-    /// event types, action names and renderer keys. A type a module only
-    /// reads (`EventRole::Hidden`) is not a registration: two modules may
-    /// read the same state. The core timeline registers no renderer key: its
-    /// renderers are for the content kinds outside `ContentKind`, which no
-    /// module may claim.
+    /// event types, action names, renderer keys, slash command names and
+    /// default bindings. A type a module only reads (`EventRole::Hidden`)
+    /// is not a registration: two modules may read the same state. The
+    /// core timeline registers no renderer key: its renderers are for the
+    /// content kinds outside `ContentKind`, which no module may claim.
     pub fn registrations(&self) -> Vec<Registration> {
         let mut out = Vec::new();
         for (at, m) in self.modules.iter().enumerate() {
@@ -336,6 +361,23 @@ impl Modules {
             out.push(Registration {
                 module: r.module,
                 what: Registered::Renderer(r.key),
+                at,
+            });
+        }
+        for (at, (module, command)) in self.commands.iter().enumerate() {
+            out.push(Registration {
+                module: *module,
+                what: Registered::Command(command.name),
+                at,
+            });
+        }
+        for (at, (module, binding)) in self.bindings.iter().enumerate() {
+            out.push(Registration {
+                module: *module,
+                what: Registered::Binding {
+                    context: binding.context,
+                    keystrokes: binding.keystrokes,
+                },
                 at,
             });
         }
@@ -408,8 +450,8 @@ impl Modules {
     }
 
     /// The registries with only the `kept` registrations among those the
-    /// check reads. What the check does not read (event-type tables,
-    /// bindings, settings, slash commands) stays as it is.
+    /// check reads. What the check does not read (event-type tables and
+    /// settings) stays as it is.
     fn keep_only(mut self, kept: &[Registration]) -> Self {
         let positions = |of: fn(&Registered) -> bool| -> Vec<usize> {
             kept.iter().filter(|r| of(&r.what)).map(|r| r.at).collect()
@@ -418,6 +460,8 @@ impl Modules {
         let names = positions(|w| matches!(w, Registered::EventType { .. }));
         let actions = positions(|w| matches!(w, Registered::Action(_)));
         let renderers = positions(|w| matches!(w, Registered::Renderer(_)));
+        let commands = positions(|w| matches!(w, Registered::Command(_)));
+        let bindings = positions(|w| matches!(w, Registered::Binding { .. }));
         self.modules = keep_at(self.modules, &modules);
         // A type a module only reads is not a registration: it stays.
         self.event_names = self
@@ -429,6 +473,8 @@ impl Modules {
             .collect();
         self.actions = keep_at(self.actions, &actions);
         self.renderers = keep_at(self.renderers, &renderers);
+        self.commands = keep_at(self.commands, &commands);
+        self.bindings = keep_at(self.bindings, &bindings);
         self
     }
 
@@ -485,6 +531,15 @@ impl Modules {
     /// table (EF-1 to EF-3).
     pub fn claim_set(&self, resolutions: &[(ModuleId, Resolution)]) -> ClaimSet {
         kyubi_core::timeline::claim_set(&self.event_table(), &self.active(resolutions))
+    }
+
+    /// Whether a timeline whose filter was built for the gates
+    /// `built_with` is built again now that its (account, room) resolves
+    /// to `active`, each as [`Self::active`] gives it: the core's
+    /// `kyubi_core::timeline::rebuild_due` over the event-type table
+    /// (EF-11). Which modules are active may change without it.
+    pub fn rebuild_due(&self, built_with: &[bool], active: &[bool]) -> bool {
+        kyubi_core::timeline::rebuild_due(&self.event_table(), built_with, active)
     }
 
     /// Every renderer.

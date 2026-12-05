@@ -8,6 +8,7 @@
 
 use kyubi_core::egress::Transport;
 use kyubi_feature_api::actions::{ActionRegistry, PaletteEntry};
+use kyubi_feature_api::composer::{ArgError, SlashCommand};
 use kyubi_feature_api::events::{EventKind, EventRole, EventTypeSpec};
 use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity, RoomPredicate, ServerRequirement, TransportNeeds,
@@ -455,4 +456,182 @@ fn a_renderer_clash_refuses_every_build() {
             kyubi_feature_api::registry::Registered::Renderer(_)
         )));
     }
+}
+
+fn no_action(_: &str) -> Result<Box<dyn gpui::Action>, ArgError> {
+    Err(ArgError("a test command dispatches nothing"))
+}
+
+static POLL_COMMAND: [SlashCommand; 1] = [SlashCommand {
+    name: "poll",
+    usage: "/poll",
+    summary: "A test command.",
+    parse: no_action,
+}];
+
+static DELTA_BINDINGS: [KeyBindingSpec; 2] = [
+    KeyBindingSpec {
+        context: "Timeline",
+        keystrokes: "g d",
+        action: "delta::Go",
+        args: None,
+    },
+    // Alpha binds the same keystrokes, in another context.
+    KeyBindingSpec {
+        context: "Composer",
+        keystrokes: "g a",
+        action: "delta::Go",
+        args: None,
+    },
+];
+
+static EPSILON_BINDINGS: [KeyBindingSpec; 1] = [KeyBindingSpec {
+    context: "Timeline",
+    keystrokes: "g d",
+    action: "epsilon::Go",
+    args: None,
+}];
+
+/// A module with a slash command and two bindings.
+struct Delta;
+
+impl FeatureModule for Delta {
+    fn id(&self) -> ModuleId {
+        ModuleId::new("delta")
+    }
+    fn info(&self) -> &ModuleInfo {
+        &INFO
+    }
+    fn gate(&self) -> &Gate {
+        &BETA_GATE
+    }
+    fn keybindings(&self) -> &'static [KeyBindingSpec] {
+        &DELTA_BINDINGS
+    }
+    fn composer_commands(&self) -> &'static [SlashCommand] {
+        &POLL_COMMAND
+    }
+}
+
+/// A module that registers delta's command and one of its bindings again.
+struct Epsilon;
+
+impl FeatureModule for Epsilon {
+    fn id(&self) -> ModuleId {
+        ModuleId::new("epsilon")
+    }
+    fn info(&self) -> &ModuleInfo {
+        &INFO
+    }
+    fn gate(&self) -> &Gate {
+        &BETA_GATE
+    }
+    fn keybindings(&self) -> &'static [KeyBindingSpec] {
+        &EPSILON_BINDINGS
+    }
+    fn composer_commands(&self) -> &'static [SlashCommand] {
+        &POLL_COMMAND
+    }
+}
+
+static DELTA: Delta = Delta;
+static EPSILON: Epsilon = Epsilon;
+
+/// A slash command or a default binding registered twice is reported like
+/// an action (RG-6, RG-11): a debug build refuses, and a release build
+/// keeps the first registration of each and drops the other.
+#[test]
+fn a_command_or_binding_registered_twice_is_reported_like_an_action() {
+    let refused = Modules::freeze([&DELTA as &dyn FeatureModule, &EPSILON])
+        .check(true)
+        .expect_err("a debug build refuses a duplicate");
+    let said: Vec<String> = refused.0.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        said,
+        [
+            "slash command `/poll` of `epsilon` is already registered as slash command `/poll` \
+             of `delta`",
+            "binding `g d` in `Timeline` of `epsilon` is already registered as binding `g d` in \
+             `Timeline` of `delta`"
+        ]
+    );
+
+    let Ok(checked) = Modules::freeze([&EPSILON as &dyn FeatureModule, &DELTA]).check(false) else {
+        panic!("a release build keeps the first registration");
+    };
+    assert_eq!(checked.duplicates.len(), 2);
+    let commands: Vec<(&str, &str)> = checked
+        .modules
+        .commands()
+        .iter()
+        .map(|(module, command)| (module.as_str(), command.name))
+        .collect();
+    assert_eq!(commands, [("delta", "poll")]);
+    let bindings: Vec<(&str, &str, &str)> = checked
+        .modules
+        .bindings()
+        .iter()
+        .map(|(module, b)| (module.as_str(), b.context, b.keystrokes))
+        .collect();
+    assert_eq!(
+        bindings,
+        [("delta", "Timeline", "g d"), ("delta", "Composer", "g a")]
+    );
+}
+
+/// The same keystrokes in two contexts are two keys (RG-11), and a slash
+/// command clashes with nothing of another kind.
+#[test]
+fn one_keystroke_in_two_contexts_is_no_clash() {
+    let Ok(checked) = Modules::freeze([&ALPHA as &dyn FeatureModule, &DELTA]).check(true) else {
+        panic!("`g a` in `Timeline` and in `Composer` do not clash");
+    };
+    assert_eq!(checked.duplicates, []);
+    assert_eq!(checked.modules.bindings().len(), 3);
+}
+
+/// A module whose one item type is a state event, which only its claim
+/// admits to a timeline.
+struct Zeta;
+
+static ZETA_TYPES: [EventTypeSpec; 1] = [EventTypeSpec {
+    kind: EventKind::State,
+    stable: "org.example.board",
+    unstable: &[],
+    role: EventRole::Item,
+}];
+
+impl FeatureModule for Zeta {
+    fn id(&self) -> ModuleId {
+        ModuleId::new("zeta")
+    }
+    fn info(&self) -> &ModuleInfo {
+        &INFO
+    }
+    fn gate(&self) -> &Gate {
+        &BETA_GATE
+    }
+    fn event_types(&self) -> &'static [EventTypeSpec] {
+        &ZETA_TYPES
+    }
+}
+
+static ZETA: Zeta = Zeta;
+
+/// An open timeline is built again only when terms 2 and 3 of its filter
+/// would answer differently under the new gates (EF-11).
+#[test]
+fn a_timeline_is_rebuilt_only_when_its_filter_would_answer_differently() {
+    // Alpha's item is message-like and not on the deny table: the fallback
+    // admits it while alpha is inactive, so alpha's gate changes no answer.
+    let modules = Modules::freeze([&ALPHA as &dyn FeatureModule, &ZETA]);
+    assert!(!modules.rebuild_due(&[false, false], &[true, false]));
+    assert!(!modules.rebuild_due(&[], &[true]));
+    assert!(!modules.rebuild_due(&[false, true], &[true, true]));
+    // Zeta's state type is admitted by its claim alone.
+    assert!(modules.rebuild_due(&[false, false], &[false, true]));
+    assert!(modules.rebuild_due(&[true, true], &[true, false]));
+    assert!(modules.rebuild_due(&[true], &[true, true]));
+    // The same gates never ask for a rebuild.
+    assert!(!modules.rebuild_due(&[true, true], &[true, true]));
 }

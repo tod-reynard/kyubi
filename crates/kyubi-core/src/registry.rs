@@ -4,11 +4,12 @@
 //! when two of them name the same thing.
 //!
 //! Component 29 of [verification.md](../../../docs/verification.md),
-//! properties RG-1 to RG-8, and RG-9 and RG-10 in its `declaration`
-//! submodule. At startup `kyubi` collects what every linked
-//! module registers: its ID, its event types, its action names and its
-//! renderer keys. Before it freezes the registries it passes them here, in
-//! registration order, as [`RegistryKey`]s (D10, D15):
+//! properties RG-1 to RG-8 and RG-11, and RG-9 and RG-10 in its
+//! `declaration` submodule. At startup `kyubi` collects what every linked
+//! module registers: its ID, its event types, its action names, its
+//! renderer keys, its slash commands and its default key bindings. Before
+//! it freezes the registries it passes them here, in registration order,
+//! as [`RegistryKey`]s (D10, D15):
 //!
 //! - [`check_registry`] keeps the first registration of each key and reports
 //!   every later one, with the position of the registration it lost to;
@@ -16,9 +17,11 @@
 //!   empty, a refusal to start in a debug build and whenever two renderers
 //!   hold one key, and otherwise a diagnostic and "first registered wins".
 //!
-//! A key is a kind and a name. The names are ones kyubi's own code declares:
-//! a module ID, an action name, an event type, a renderer key. None is a
-//! Matrix identifier of a user, a room or a server.
+//! A key is a kind and a name, and for a default binding its key context
+//! too (RG-11). The names are ones kyubi's own code declares: a module ID,
+//! an action name, an event type, a renderer key, a command's name, a
+//! binding's keystrokes. None is a Matrix identifier of a user, a room or a
+//! server.
 use vstd::prelude::*;
 
 mod declaration;
@@ -30,10 +33,11 @@ pub use declaration::{
 
 verus! {
 
-/// RG-1. Whether two registered keys are the same: they name the same kind
-/// of thing by the same name.
+/// RG-1, RG-11. Whether two registered keys are the same: they name the
+/// same kind of thing by the same name, and two default bindings also have
+/// the same context. For every other kind the context plays no part.
 pub closed spec fn spec_same_key(a: RegistryKey, b: RegistryKey) -> bool {
-    a.kind == b.kind && a.name@ == b.name@
+    a.kind == b.kind && a.name@ == b.name@ && (a.kind is Binding ==> a.context@ == b.context@)
 }
 
 /// RG-2. Whether entry `i` is the first registration of its key: no earlier
@@ -118,14 +122,23 @@ pub enum KeyKind {
     Action,
     /// A renderer key of a slot.
     Renderer(RendererSlot),
+    /// A slash command of the composer, by its name without the slash.
+    Command,
+    /// A default key binding: keystrokes in a key context.
+    Binding,
 }
 
 /// One registration: what it names, and the name.
 pub struct RegistryKey {
     /// What the name names.
     pub kind: KeyKind,
-    /// The name, as kyubi's code declares it.
+    /// The name, as kyubi's code declares it. A binding's name is its
+    /// keystrokes.
     pub name: String,
+    /// The key context of a binding, as its fragment writes the predicate.
+    /// It is read for bindings alone; every other registration leaves it
+    /// empty.
+    pub context: String,
 }
 
 /// A registration that lost to an earlier one of the same key.
@@ -233,19 +246,29 @@ fn same_kind(a: KeyKind, b: KeyKind) -> (same: bool)
         same == (a == b),
 {
     match (a, b) {
-        (KeyKind::Module, KeyKind::Module) | (KeyKind::Action, KeyKind::Action) => true,
+        (KeyKind::Module, KeyKind::Module)
+        | (KeyKind::Action, KeyKind::Action)
+        | (KeyKind::Command, KeyKind::Command)
+        | (KeyKind::Binding, KeyKind::Binding) => true,
         (KeyKind::Event(left), KeyKind::Event(right)) => same_event_kind(left, right),
         (KeyKind::Renderer(left), KeyKind::Renderer(right)) => same_slot(left, right),
         _ => false,
     }
 }
 
-/// Whether two registered keys are the same (RG-1).
+/// Whether two registered keys are the same (RG-1, RG-11).
 fn same_key(a: &RegistryKey, b: &RegistryKey) -> (same: bool)
     ensures
         same == spec_same_key(*a, *b),
 {
-    same_kind(a.kind, b.kind) && same_text(a.name.as_str(), b.name.as_str())
+    same_kind(a.kind, b.kind) && same_text(a.name.as_str(), b.name.as_str()) && (
+    !matches!(
+        a.kind,
+        KeyKind::Binding
+    ) || same_text(
+        a.context.as_str(),
+        b.context.as_str(),
+    ))
 }
 
 /// The position of the first registration of the key of entry `at` (RG-2).
@@ -473,15 +496,32 @@ pub fn outcome(check: &RegistryCheck, debug_build: bool) -> (o: RegistryOutcome)
 }
 
 /// RG-1. Keys: two keys are the same exactly when they name the same kind
-/// of thing by the same name, so a module ID, an action name, an event type
-/// of one kind and a renderer key of one slot never clash with each other.
-/// Being the same key is reflexive, symmetric and transitive.
+/// of thing by the same name (and, for two bindings, in the same context,
+/// RG-11), so a module ID, an action name, an event type of one kind and a
+/// renderer key of one slot never clash with each other. Being the same key
+/// is reflexive, symmetric and transitive.
 pub proof fn lemma_rg1_same_key(a: RegistryKey, b: RegistryKey, c: RegistryKey)
     ensures
-        spec_same_key(a, b) <==> a.kind == b.kind && a.name@ == b.name@,
+        !(a.kind is Binding) ==> (spec_same_key(a, b) <==> a.kind == b.kind && a.name@ == b.name@),
+        spec_same_key(a, b) ==> a.kind == b.kind && a.name@ == b.name@,
         spec_same_key(a, a),
         spec_same_key(a, b) ==> spec_same_key(b, a),
         spec_same_key(a, b) && spec_same_key(b, c) ==> spec_same_key(a, c),
+{
+}
+
+/// RG-11. Commands and bindings: a slash command is a key by its name, and
+/// clashes with no action, module ID, event type or renderer key of that
+/// name. Two default bindings are the same key exactly when they have the
+/// same keystrokes in the same context, so one keystroke may be bound in two
+/// contexts. For every kind but a binding the context plays no part.
+pub proof fn lemma_rg11_commands_and_bindings(a: RegistryKey, b: RegistryKey)
+    ensures
+        a.kind is Command ==> (spec_same_key(a, b) <==> b.kind is Command && a.name@ == b.name@),
+        a.kind is Binding ==> (spec_same_key(a, b) <==> b.kind is Binding && a.name@ == b.name@
+            && a.context@ == b.context@),
+        a.kind is Binding && b.kind is Binding && a.context@ != b.context@ ==> !spec_same_key(a, b),
+        !(a.kind is Binding) && a.kind == b.kind && a.name@ == b.name@ ==> spec_same_key(a, b),
 {
 }
 

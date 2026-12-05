@@ -9263,3 +9263,87 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (`tests/ballot.rs`) checks `next_ballot` against a model written with
   sets, and against the core's own `tally`: every answer of the ballot
   it sends, and no other, counts the voter.
+
+### 2026-12-05, The timeline's rebuild rule and the registry's command and binding keys, verified
+
+- **Component and properties**:
+  [30. Timeline filter](verification.md#30-timeline-filter), an addition
+  to `kyubi-core::timeline`, and
+  [29. Registry duplicates](verification.md#29-registry-duplicates), a
+  change to `kyubi-core::registry`. Attempted and proved: EF-11 and
+  RG-11, both new, and with RG-11 the properties RG-1 to RG-8 again,
+  since `spec_same_key` changed under them. Not proved: none.
+  - EF-11 is `rebuild_due`. Its specification, `spec_filter_differs`,
+    quantifies over every type: some kind and name is admitted under one
+    list of gates and not under the other. The exec code cannot try
+    every name, so it walks the table for an entry that makes the
+    difference (`spec_entry_differs`: the first registration of its
+    type, an item, its module active under one list alone, and a type
+    the fallback does not admit anyway), and
+    `lemma_filter_differs_by_an_entry` proves the two the same.
+    `lemma_ef11_a_rebuild_follows_a_changed_answer` and
+    `lemma_ef11_the_filter_in_place_still_answers` state what the shell
+    relies on: without a rebuild, the claim set in place admits every
+    event as a new one would.
+  - RG-11 adds `KeyKind::Command` and `KeyKind::Binding`, and a
+    `context` field to `RegistryKey`, which `spec_same_key` reads for
+    two bindings alone. This is a change of an existing specification,
+    made to extend the keys and not to get a proof through: for every
+    kind that existed, `spec_same_key` says what it said, which
+    `lemma_rg1_same_key` now states with the binding set apart, and
+    `lemma_rg11_commands_and_bindings` states the new kinds. The check
+    and the outcome are unchanged.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F5b of milestone M6, in Claude Code under T3 Code). No switch of
+  model. The harness's advisor tool reviewed the plan once before any
+  code was written. It pointed out that "the filter's answer changed" is
+  not the trigger the documents named ("the claim set changed") and is
+  sound only if the filter is the claim set's sole reader, which was
+  then checked in `kyubi-matrix`; it asked that the binding's context be
+  a field of its own and not a string the shell joins, and that a
+  duplicate command follow TODO.md's "reported like an action", with the
+  conflict against the design's "startup error" recorded.
+- **Size**: `timeline.rs` gains 19 exec lines and 123 proof lines, and
+  `registry.rs` 11 exec and 12 proof lines; ratio 4.5. Counted by the
+  script that the entry "The reveal permit and the idle settle rule" of
+  this date describes.
+- **Effort**: part of one agent session on 2026-12-05, iterated outside
+  the crate on copies of the two modules. Both verified on their first
+  run. The trimming script removed three asserts from the rebuild rule's
+  lemmas. Verification time of the final version: see the commit's
+  `just verify` run.
+- **Human help**: none.
+- **Unsupported features met**: none. `KeyKind` stays `Copy`, so a
+  binding's context could not be its payload; it is a field of the key.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. Readings for the owner:
+  - EF-11 departs from the wording of the design and of TODO.md, which
+    asked for "the claim set changed". The claim set can change while
+    terms 2 and 3 answer the same for every event, and then a rebuild
+    builds the same items again. With the modules of this release no
+    gate change makes a rebuild due: the only item types a module
+    declares are the two names of the poll start, which the SDK or the
+    fallback admits anyway. Section 30 records the reading and why it is
+    sound.
+  - The core cannot see term 1, the SDK's own filter, which keeps every
+    state event. So a state type's claim makes a rebuild due that
+    changes nothing: one rebuild too many, never one too few.
+  - RG-11 treats a duplicate slash command like a duplicate action (a
+    debug build refuses, a release build keeps the first), where the
+    design says "is a startup error". Section 29 records the conflict.
+  - Bindings are compared as text. Two spellings of one keystroke, or
+    two predicates that match one panel, are not found.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. `kyubi-feature-api`'s
+  `Modules::check` passes commands and bindings and
+  `Modules::rebuild_due` converts the table, and `kyubi-ui`'s feature
+  state asks it before it reopens a timeline: tested, not verified
+  (EX-4). The core's own slash commands and default bindings are not
+  passed to the check.
+- **Notes**: `spec_filter_differs` is symmetric and never holds between
+  equal lists, so comparing against the gates the open timeline was
+  built with, and keeping those when no rebuild is due, is the same as
+  comparing step by step.

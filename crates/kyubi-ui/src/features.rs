@@ -148,7 +148,7 @@ struct AccountGate {
     /// The rooms whose facts the actor was asked to watch.
     watched: BTreeSet<RoomKey>,
     /// Each open timeline's claim set, with which modules were active when
-    /// it was made.
+    /// it was made: the gates the timeline's filter was built with.
     claims: HashMap<RoomKey, (Vec<bool>, TimelineClaims)>,
     /// Whether `on_ready` has run.
     ready: bool,
@@ -547,11 +547,13 @@ impl FeatureState {
             .room
             .insert(room, now.clone())
             .unwrap_or_default();
-        // An open timeline whose active modules changed is opened again
-        // with the new claim set.
+        // An open timeline is built again only when the filter it was
+        // built with would answer differently under the new gates, which
+        // is the core's to say (EF-11). The active modules may change
+        // without that; the timeline then keeps the claim set it has.
         let active = modules.active(&now);
         if let Some((built_with, claims)) = self.gate(index).claims.get_mut(&room)
-            && *built_with != active
+            && modules.rebuild_due(built_with, &active)
         {
             *claims = TimelineClaims::new(modules.claim_set(&now));
             *built_with = active;

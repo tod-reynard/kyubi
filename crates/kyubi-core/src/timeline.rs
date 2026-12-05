@@ -4,7 +4,7 @@
 //! fallback admit to a timeline, beside what the SDK shows anyway.
 //!
 //! Component 30 of [verification.md](../../../docs/verification.md),
-//! properties EF-1 to EF-10. kyubi gives matrix-sdk-ui a filter of three
+//! properties EF-1 to EF-11. kyubi gives matrix-sdk-ui a filter of three
 //! terms
 //! ([features-and-mscs.md](../../../docs/features-and-mscs.md#timeline-filter-composition)).
 //! The first is the SDK's own `default_event_filter`, a library call the
@@ -24,7 +24,9 @@
 //! order. [`claim_set`] reads it once for a timeline, with which modules are
 //! active there, and [`admits`] answers for each event from the claim set.
 //! Where a type is declared twice, its first registration decides, as the
-//! registry check keeps it (RG-2).
+//! registry check keeps it (RG-2). When the gates of an open timeline's
+//! context are resolved anew, [`rebuild_due`] says whether the timeline is
+//! built again: only when the two terms would answer differently (EF-11).
 //!
 //! Event types here are type strings, some of them from the wire. None is
 //! written to a log.
@@ -1013,6 +1015,181 @@ pub proof fn lemma_ef10_a_refill_follows_a_replaced_list(
         assert((batch + more)[i] == batch[i]);
         assert((more + batch)[more.len() + i] == batch[i]);
     }
+}
+
+/// EF-11. Whether terms 2 and 3 of the filter answer differently for some
+/// event under two lists of resolved gates: some type, a kind and a name, is
+/// admitted under one and not under the other.
+pub closed spec fn spec_filter_differs(
+    table: Seq<EventTypeEntry>,
+    before: Seq<bool>,
+    after: Seq<bool>,
+) -> bool {
+    exists|kind: EventKind, name: Seq<char>|
+        #![trigger spec_admits(table, before, kind, name)]
+        spec_admits(table, before, kind, name) != spec_admits(table, after, kind, name)
+}
+
+/// EF-11. Whether entry `i` makes the filter answer differently: it is the
+/// first registration of its type, it declares an item, its module is
+/// active under one list of gates and not under the other, and the fallback
+/// does not admit the type whoever claims it.
+spec fn spec_entry_differs(
+    table: Seq<EventTypeEntry>,
+    before: Seq<bool>,
+    after: Seq<bool>,
+    i: int,
+) -> bool {
+    &&& 0 <= i < table.len()
+    &&& spec_first_declaring(table, i, table[i].kind, table[i].name@)
+    &&& table[i].role is Item
+    &&& spec_module_active(before, table[i].module) != spec_module_active(after, table[i].module)
+    &&& !(table[i].kind is MessageLike && !spec_protocol_denied(table[i].name@))
+}
+
+/// The filter answers differently under two lists of gates exactly when
+/// some entry of the table makes it (EF-11).
+proof fn lemma_filter_differs_by_an_entry(
+    table: Seq<EventTypeEntry>,
+    before: Seq<bool>,
+    after: Seq<bool>,
+)
+    ensures
+        spec_filter_differs(table, before, after) <==> exists|i: int|
+            spec_entry_differs(table, before, after, i),
+{
+    if spec_filter_differs(table, before, after) {
+        let (kind, name) = choose|kind: EventKind, name: Seq<char>|
+            #![trigger spec_admits(table, before, kind, name)]
+            spec_admits(table, before, kind, name) != spec_admits(table, after, kind, name);
+        // The fallback term is the same under both lists, so the claim is
+        // what differs, and its first registration is one entry.
+        let gates = if spec_claimed(table, before, kind, name) {
+            before
+        } else {
+            after
+        };
+        let i = choose|i: int|
+            #![trigger spec_first_declaring(table, i, kind, name)]
+            spec_first_declaring(table, i, kind, name) && table[i].role is Item
+                && spec_module_active(gates, table[i].module);
+        assert(spec_entry_differs(table, before, after, i));
+    }
+    if exists|i: int| spec_entry_differs(table, before, after, i) {
+        let i = choose|i: int| spec_entry_differs(table, before, after, i);
+        let kind = table[i].kind;
+        let name = table[i].name@;
+        assert(spec_admits(table, before, kind, name) != spec_admits(table, after, kind, name));
+    }
+}
+
+/// Decides whether an open timeline is built again after its (account,
+/// room)'s gates were resolved anew: `before` holds the resolved gates the
+/// timeline's filter was built with, `after` the new ones, and `table` the
+/// modules' event-type entries, as [`claim_set`] takes them.
+///
+/// EF-11: exactly when terms 2 and 3 of the filter answer differently for
+/// some event under the two lists. Which modules are active may change, and
+/// the claim set with it, without that: a message-like type the protocol
+/// table does not deny is admitted whether a module claims it or the
+/// fallback draws it. The function has no precondition and never panics.
+pub fn rebuild_due(table: &[EventTypeEntry], before: &[bool], after: &[bool]) -> (due: bool)
+    ensures
+        due == spec_filter_differs(table@, before@, after@),
+        // EF-11. Without a rebuild the filter in place answers as a new one
+        // would, for every event.
+        !due ==> forall|kind: EventKind, name: Seq<char>|
+            #![trigger spec_admits(table@, before@, kind, name)]
+            spec_admits(table@, before@, kind, name) == spec_admits(table@, after@, kind, name),
+{
+    let mut at: usize = 0;
+    while at < table.len()
+        invariant
+            at <= table@.len(),
+            forall|i: int| 0 <= i < at ==> !spec_entry_differs(table@, before@, after@, i),
+        decreases table@.len() - at,
+    {
+        let entry = &table[at];
+        let admitted_anyway = matches!(entry.kind, EventKind::MessageLike) && !protocol_denied(
+            entry.name.as_str(),
+        );
+        if !admitted_anyway && matches!(entry.role, EventRole::Item) && module_active(
+            before,
+            entry.module,
+        ) != module_active(after, entry.module) && first_declaration(table, at) {
+            proof {
+                assert(spec_entry_differs(table@, before@, after@, at as int));
+                lemma_filter_differs_by_an_entry(table@, before@, after@);
+            }
+            return true;
+        }
+        at += 1;
+    }
+    proof {
+        lemma_filter_differs_by_an_entry(table@, before@, after@);
+    }
+    false
+}
+
+/// EF-11. A rebuild follows a changed answer and nothing else. Without one
+/// every type is admitted under the new gates exactly as under the old. An
+/// answer that changed is a claim that changed, so a rebuild is due only
+/// when the claim set differs, and never between equal lists of gates. A
+/// message-like type the protocol table does not deny never makes one due.
+pub proof fn lemma_ef11_a_rebuild_follows_a_changed_answer(
+    table: Seq<EventTypeEntry>,
+    before: Seq<bool>,
+    after: Seq<bool>,
+    kind: EventKind,
+    name: Seq<char>,
+)
+    ensures
+        !spec_filter_differs(table, before, after) ==> spec_admits(table, before, kind, name)
+            == spec_admits(table, after, kind, name),
+        spec_admits(table, before, kind, name) != spec_admits(table, after, kind, name)
+            ==> spec_filter_differs(table, before, after) && spec_claimed(table, before, kind, name)
+            != spec_claimed(table, after, kind, name),
+        !spec_filter_differs(table, before, before),
+        spec_filter_differs(table, before, after) == spec_filter_differs(table, after, before),
+        kind is MessageLike && !spec_protocol_denied(name) ==> spec_admits(
+            table,
+            before,
+            kind,
+            name,
+        ) == spec_admits(table, after, kind, name),
+{
+    if spec_filter_differs(table, before, after) {
+        let (k, n) = choose|k: EventKind, n: Seq<char>|
+            #![trigger spec_admits(table, before, k, n)]
+            spec_admits(table, before, k, n) != spec_admits(table, after, k, n);
+    }
+    if spec_filter_differs(table, after, before) {
+        let (k, n) = choose|k: EventKind, n: Seq<char>|
+            #![trigger spec_admits(table, after, k, n)]
+            spec_admits(table, after, k, n) != spec_admits(table, before, k, n);
+    }
+}
+
+/// EF-11. The filter in place still answers: when no rebuild is due, the
+/// claim set a timeline was built with admits every event exactly as the
+/// claim set of the new gates would.
+pub proof fn lemma_ef11_the_filter_in_place_still_answers(
+    built_with: ClaimSet,
+    anew: ClaimSet,
+    table: Seq<EventTypeEntry>,
+    before: Seq<bool>,
+    after: Seq<bool>,
+    kind: EventKind,
+    name: Seq<char>,
+)
+    requires
+        built_with.built_from(table, before),
+        anew.built_from(table, after),
+        !spec_filter_differs(table, before, after),
+    ensures
+        built_with.admits(kind, name) == anew.admits(kind, name),
+{
+    assert(spec_admits(table, before, kind, name) == spec_admits(table, after, kind, name));
 }
 
 } // verus!

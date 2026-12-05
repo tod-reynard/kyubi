@@ -220,11 +220,12 @@ twice whole): such a module loses its ID's registration, and its event
 types and actions that are the first of their key stay, under the module
 that kept the ID. A type a module only reads (`EventRole::Hidden`) is
 not passed: two modules may read the same state. Slash command names and
-default bindings have no kind of key in the core's check yet, so they
-are not checked at startup ([TODO.md](../TODO.md), slash commands and
-default bindings in the startup check). Registries are immutable after
-startup. The gate changes which entries are *active*; it does not add or
-remove entries.
+default bindings are passed too since 2026-12-05, a binding as its
+keystrokes with its key context, and a duplicate of either is reported
+like an action name (RG-11); the core's own commands and default
+bindings are not passed yet ([TODO.md](../TODO.md)). Registries are
+immutable after startup. The gate changes which entries are *active*; it
+does not add or remove entries.
 
 **Built (2026-12-03):** renderers draw with plain `gpui` elements plus a
 small widget kit that `kyubi-feature-api` defines as a trait and
@@ -392,12 +393,17 @@ timeline and builds it with the new filter. The rebuilt timeline's rows
 get new keys, so a selection or reply target on the old rows lapses.
 Status: built (2026-12-03), except restoring the scroll anchor by event
 ID, which waits on the timeline's `ListState`. A room's timeline opens
-before its room facts arrive, with no module active, and is built again
-when they make one active. Whether "the active list changed" is the
-right trigger, rather than "the claim set changed", is a choice of the
-shell's for now. What a rebuild costs, and whether the anchor survives
-it, is [Q47](open-questions.md#settled-by-a-test-or-prototype). A test
-in `kyubi-matrix` (`tests/filter.rs`) pins the deny table against
+before its room facts arrive, with no module active. Whether it is built
+again when they arrive is `kyubi-core`'s answer since 2026-12-05
+(`kyubi_core::timeline::rebuild_due`, EF-11 in
+[verification.md](verification.md#30-timeline-filter)): only when terms
+2 and 3 would answer differently for some event under the new gates.
+That is narrower than "the active list changed", which the shell used
+until then, and than "the claim set changed": a module whose item types
+the fallback admits anyway, such as `polls`, becomes active without a
+rebuild. What a rebuild costs, and whether the anchor survives it, is
+[Q47](open-questions.md#settled-by-a-test-or-prototype). A test in
+`kyubi-matrix` (`tests/filter.rs`) pins the deny table against
 ruma-events 0.36.0's message-like types and the locked version.
 
 ### Renderer registry
@@ -625,9 +631,13 @@ verified 2026-12-05), which the composer does not call yet
 ([TODO.md](../TODO.md)). A command's `parse` returns a GPUI action, so
 it is conversion at the boundary; any rule it applies to the arguments
 beyond splitting them is a core function it calls. A command name
-already taken by the core or another module is a startup error. Commands
-of inactive modules complete with a "not available in this room" hint
-instead of disappearing, so the user learns why. Status: **proposed**.
+already taken by the core or another module is a startup error. Since
+2026-12-05 the startup check finds a name two modules register (RG-11,
+reported like an action name: a debug build refuses, a release build
+keeps the first); a clash with a command of the core's is not found yet.
+Commands of inactive modules complete with a "not available in this
+room" hint instead of disappearing, so the user learns why. Status:
+**proposed**.
 
 ### Account lifecycle hooks
 

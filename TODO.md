@@ -255,21 +255,6 @@ What M6 built is under Done. What is left of the rules in
       and the report of a sender. Done when the T1a case has passed and
       a test drives the confirmation.
 
-- [ ] One feature-registry decision the M6 F2 task left without
-      properties (2026-12-03).
-      [Timeline filter composition](docs/features-and-mscs.md#timeline-filter-composition)
-      reopens a timeline when a gate change alters its claim set. The
-      design does not name the core for it; it is listed by the
-      placement test and is the owner's to confirm. It has no properties
-      in
-      [verification.md](docs/verification.md#decisions-without-a-section-yet)
-      and no code in `kyubi-core`: the shell reopens when the list of
-      active modules changes, which is at least as often. Done when it
-      has properties in component 30, verifies under `just verify`, and
-      has its ledger entry. (The other decision of this item, the check
-      of each module's egress declaration, landed on 2026-12-05 as RG-9
-      and RG-10 of component 29, `registry::check_declaration`.)
-
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order. Left:
   - the timing schedule (component 11): TM-2, TM-3, TM-6, TM-7 and TM-4
@@ -763,14 +748,22 @@ What is left:
       seed per actor for the phase, which `kyubi_core::timing::delay_in`
       turns into a delay (D11). Done when each actor refreshes on its
       own phase and a test shows two accounts' phases differ.
-- [ ] Slash commands and default bindings in the startup check. The
-      core's `KeyKind` has no kind for a command name or a (context,
-      keystrokes) pair, so `Modules::check` passes neither
-      ([The FeatureModule trait](docs/features-and-mscs.md#the-featuremodule-trait)).
-      Needs the core's key kinds extended, or the fragment test of
-      [Key binding fragments](docs/features-and-mscs.md#key-binding-fragments)
-      for bindings. Done when a command or binding registered twice is
-      reported like an action.
+- [ ] The core's own slash commands and default bindings in the startup
+      check. Since 2026-12-05 `Modules::check` passes every module's
+      slash commands and default bindings to the core's check
+      (`KeyKind::Command`, and `KeyKind::Binding` with the binding's key
+      context, RG-11), and a duplicate is reported like an action.
+      `kyubi-feature-api` does not see `kyubi-ui`'s keymap or the
+      composer's own commands (there are none yet), so a module's clash
+      with one of the core's is not found
+      ([verification.md §29](docs/verification.md#29-registry-duplicates),
+      **Not proved**). Bindings are compared as text: two spellings of
+      one keystroke, or two predicates that match one panel, are keymap
+      conflict findings, which fold into component 15. Whether a release
+      build should refuse a command clash, as the design's "startup
+      error" can be read, is the owner's. Done when the core's defaults
+      are passed first and a module that binds one of them again is
+      reported.
 - [ ] A timeline rebuilt for a new claim set keeps its place: restore
       the scroll anchor by event ID once the timeline panel has its
       `ListState`, and measure what a rebuild costs
@@ -782,11 +775,18 @@ What is left:
       is active every open builds and paginates twice. The panel's reply
       target, pending confirmation and shown source survive a rebuild
       and name keys of the old timeline, so a pending reply then fails
-      with `NoSuchRow`. Whether to rebuild when the active list changes,
-      as now, or only when the claim set does, is a candidate core
-      decision. Done when the selected event is still selected after a
-      gate change, the panel's other row references follow it, and a
-      room with an active module is built once, with tests.
+      with `NoSuchRow`. Whether a gate change means a rebuild is the
+      core's since 2026-12-05 (`kyubi_core::timeline::rebuild_due`,
+      EF-11): only when terms 2 and 3 of the filter would answer
+      differently for some event. With the modules of this release that
+      is never, since the only item types a module declares are the poll
+      start's, which the fallback admits anyway, so a room with `polls`
+      active is built once (`kyubi-feature-api`'s test
+      `a_timeline_is_rebuilt_only_when_its_filter_would_answer_differently`).
+      A module that claims a state type, or a type on the protocol deny
+      table, still rebuilds. Done when the selected event is still
+      selected after such a rebuild and the panel's other row references
+      follow it, with tests.
 - [ ] A custom event end to end: a T0 test that sends an unknown
       message-like type through `MatrixMockServer`, sees it admitted by
       the actor's filter and drawn by a test module's renderer, then
@@ -2247,3 +2247,23 @@ What is left:
       and `polls::a_draft_the_core_refuses_is_not_sent` in
       `kyubi-matrix`. The toggle's caller is an open item under Feature
       modules ("Voting for more than one answer").
+- [x] Whether a gate change means an open timeline is built again, in
+      the core (component 30, M6 F5b, 2026-12-05):
+      `kyubi_core::timeline::rebuild_due`, EF-11, verified under
+      `just verify`. `kyubi-ui`'s feature state asks it, through
+      `Modules::rebuild_due`, where it compared the lists of active
+      modules. Evidence: the ledger entry "The timeline's rebuild rule
+      and the registry's command and binding keys" in
+      [verification-ledger.md](docs/verification-ledger.md), and
+      `kyubi-feature-api`'s test
+      `a_timeline_is_rebuilt_only_when_its_filter_would_answer_differently`.
+- [x] Slash commands and default bindings as keys of the startup
+      duplicate check (component 29, M6 F5b, 2026-12-05):
+      `KeyKind::Command` and `KeyKind::Binding`, with a binding's key
+      context in `RegistryKey::context`. RG-11 verified under
+      `just verify`, with RG-1 to RG-8 again. `Modules::check` passes
+      both and drops a duplicate in a release build. Evidence: the same
+      ledger entry, and `kyubi-feature-api`'s tests
+      `a_command_or_binding_registered_twice_is_reported_like_an_action`
+      and `one_keystroke_in_two_contexts_is_no_clash`. The core's own
+      commands and bindings are an open item under Feature modules.

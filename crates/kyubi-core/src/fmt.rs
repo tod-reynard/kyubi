@@ -2935,7 +2935,7 @@ impl fmt::Debug for crate::room_list::SpaceEditPermit {
     }
 }
 
-// The registry check (RG-1 to RG-10). A key's name is one kyubi's own code
+// The registry check (RG-1 to RG-11). A key's name is one kyubi's own code
 // declares, and still only its length is written, as for the gate's names.
 debug_variants!(crate::registry::EventKind {
     MessageLike,
@@ -2958,6 +2958,8 @@ impl fmt::Debug for crate::registry::KeyKind {
             Self::Event(kind) => f.debug_tuple("Event").field(kind).finish(),
             Self::Action => f.write_str("Action"),
             Self::Renderer(slot) => f.debug_tuple("Renderer").field(slot).finish(),
+            Self::Command => f.write_str("Command"),
+            Self::Binding => f.write_str("Binding"),
         }
     }
 }
@@ -2967,6 +2969,7 @@ impl fmt::Debug for crate::registry::RegistryKey {
         f.debug_struct("RegistryKey")
             .field("kind", &self.kind)
             .field("name_len", &self.name.len())
+            .field("context_len", &self.context.len())
             .finish()
     }
 }

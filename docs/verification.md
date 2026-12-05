@@ -122,8 +122,8 @@ are listed there. Every attempt, successful or not, is recorded in
 | 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-17 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters; the ballot a toggle sends names answers of the poll alone, each once and at most `max_selections`, so it is counted as sent; a poll is sent only with a question, 1 to 20 answers and a number of selections it can honour |
 | 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-13 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-7 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts ([D11](architecture.md#decision-records)) |
-| 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-10 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key ([D10](architecture.md#decision-records)) |
-| 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-10 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing ([D10](architecture.md#decision-records)) |
+| 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-11 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key; a slash command is a key by its name and a default binding by its keystrokes and context ([D10](architecture.md#decision-records)) |
+| 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-11 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing; an open timeline is built again exactly when those two terms would answer differently for some event under the new gates ([D10](architecture.md#decision-records)) |
 | 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-11 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)) |
 | 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-5 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)) |
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
@@ -384,8 +384,8 @@ existing one:
 | Which responses to a poll count and for which answers, when a poll closed, who may end it, and whether its results are shown | [26. Poll tally](#26-poll-tally) | [features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), MSC3381 |
 | Which threads are treated as subscribed, what a thread adds to its own and its room's badge, whether a thread reply notifies, which threads the thread list's filter shows, and whether the subscription toggle is offered | [27. Thread rules](#27-thread-rules) | [features-and-mscs.md](features-and-mscs.md#threads), MSC4306 |
 | Which account pages a space's hierarchy, and the `HierarchyPermit` | [28. Space hierarchy paging](#28-space-hierarchy-paging) | [features-and-mscs.md](features-and-mscs.md#spaces), [D11](architecture.md#decision-records) |
-| Which of the feature modules' registrations are kept when two name the same thing, which are reported, and whether kyubi then starts | [29. Registry duplicates](#29-registry-duplicates) | [features-and-mscs.md](features-and-mscs.md#the-featuremodule-trait), [D10](architecture.md#decision-records) |
-| Terms 2 and 3 of the timeline filter: the claim set of a timeline, the deny list, and whether an event is admitted | [30. Timeline filter](#30-timeline-filter) | [features-and-mscs.md](features-and-mscs.md#timeline-filter-composition), [D10](architecture.md#decision-records) |
+| Which of the feature modules' registrations are kept when two name the same thing (module IDs, event types, actions, renderer keys, slash commands and default bindings), which are reported, and whether kyubi then starts | [29. Registry duplicates](#29-registry-duplicates) | [features-and-mscs.md](features-and-mscs.md#the-featuremodule-trait), [D10](architecture.md#decision-records) |
+| Terms 2 and 3 of the timeline filter: the claim set of a timeline, the deny list, whether an event is admitted, and whether an open timeline is built again after a gate change | [30. Timeline filter](#30-timeline-filter) | [features-and-mscs.md](features-and-mscs.md#timeline-filter-composition), [D10](architecture.md#decision-records) |
 | Which renderer key a row is looked up by, whether the key's holder or the generic fallback draws it, and which row of the fallback's table applies | [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) | [features-and-mscs.md](features-and-mscs.md#renderer-registry), [D10](architecture.md#decision-records) |
 | Whether the composer's draft is a message, an escaped message or a slash command, and where the command's name and arguments are | [32. The composer's draft](#32-the-composers-draft) | [features-and-mscs.md](features-and-mscs.md#composer-slash-commands) |
 | Whether the automation endpoint may show a snapshot's text, a named log value, the window's pixels or the OS accessibility tree in clear, and the `RevealPermit` | [19. Data root and the automation gate](#19-data-root-and-the-automation-gate), AG-5 to AG-8 | [testing-and-automation.md](testing-and-automation.md#redaction-and-the-d16-review), [D25](architecture.md#decision-records) |
@@ -416,22 +416,20 @@ may be written in a shell crate meanwhile:
   attachment (strip, re-encode, ask, refuse), the keep allow-lists for
   segments and chunks, the orientation transform and the eight synthetic
   EXIF byte strings; the saved-file name and extension rule;
-- from [features-and-mscs.md](features-and-mscs.md): whether a gate
-  change altered an open timeline's claim set, so that it is reopened,
-  which the design gives to `kyubi-ui` without naming the core and which
-  the M6 F2 task lists here by the placement test (the check of each
+- from [features-and-mscs.md](features-and-mscs.md): module-side
+  aggregation (whether a gate change means an open timeline is built
+  again landed as EF-11 of component 30 on 2026-12-05; the check of each
   module's egress declaration landed as RG-9 and RG-10 of component 29,
-  and the slash-command split as component 32, both on 2026-12-05);
-  module-side aggregation other than the poll tally, which landed as
-  component 26 on 2026-12-03: which edit of a custom event applies and
-  how a reaction row is grouped (the room predicates, "can send" in
-  rooms of version 12 included, are GT-6; which account pages a space's
-  hierarchy is component 28 and the thread badge, notify and
-  treat-as-subscribed rules are component 27, both since 2026-12-03;
-  duplicate detection at startup is component 29, filter terms 2 and 3
-  with the claim set and the deny-list table are component 30, and the
-  renderer key and fallback-row choice are component 31, all three since
-  2026-12-03);
+  and the slash-command split as component 32, both on 2026-12-05) other
+  than the poll tally, which landed as component 26 on 2026-12-03: which
+  edit of a custom event applies and how a reaction row is grouped (the
+  room predicates, "can send" in rooms of version 12 included, are GT-6;
+  which account pages a space's hierarchy is component 28 and the thread
+  badge, notify and treat-as-subscribed rules are component 27, both
+  since 2026-12-03; duplicate detection at startup is component 29,
+  filter terms 2 and 3 with the claim set and the deny-list table are
+  component 30, and the renderer key and fallback-row choice are
+  component 31, all three since 2026-12-03);
 
 Until a decision has property IDs, nothing checks that its code is
 properly verified, so this list is the record of that gap and shrinks
@@ -6651,8 +6649,8 @@ the window opens.
 ```rust
 pub enum EventKind { MessageLike, State, RoomAccountData, GlobalAccountData, ToDevice, Ephemeral }
 pub enum RendererSlot { Content, EventType, MsgType }
-pub enum KeyKind { Module, Event(EventKind), Action, Renderer(RendererSlot) }
-pub struct RegistryKey { pub kind: KeyKind, pub name: String }
+pub enum KeyKind { Module, Event(EventKind), Action, Renderer(RendererSlot), Command, Binding }
+pub struct RegistryKey { pub kind: KeyKind, pub name: String, pub context: String }
 pub struct Duplicate { pub index: usize, pub first: usize, pub kind: KeyKind }
 pub struct RegistryCheck { pub kept: Vec<usize>, pub duplicates: Vec<Duplicate> }
 pub enum RegistryOutcome { Clean, FirstWins, Refuse }
@@ -6678,18 +6676,21 @@ pub fn sound(faults: DeclarationFaults) -> (r: bool);
 
 `keys` lists every registration in registration order: each module's ID,
 each name of each of its event types with the type's kind, each action
-name, and each renderer key with its slot. A key is a kind and a name,
-and the names are ones kyubi's own code declares. The answer gives
-positions in that list. `debug_build` says whether the build has debug
-assertions on.
+name, each renderer key with its slot, each slash command's name, and
+each default binding with its keystrokes as the name and its key context
+as `context`. A key is a kind and a name, and for a binding a context
+too; the names are ones kyubi's own code declares. Every registration
+but a binding leaves `context` empty, and the check does not read it for
+them. The answer gives positions in that list. `debug_build` says
+whether the build has debug assertions on.
 
 **Properties.**
 
 - RG-1. Keys. Two registrations have the same key exactly when they name
-  the same kind of thing by the same name. A module ID, an action name,
-  an event type of one kind and a renderer key of one slot never clash
-  with one another, and an event type clashes only with the same name of
-  the same kind.
+  the same kind of thing by the same name (and, for two bindings, in the
+  same context, RG-11). A module ID, an action name, an event type of
+  one kind and a renderer key of one slot never clash with one another,
+  and an event type clashes only with the same name of the same kind.
 - RG-2. First registered is kept. The kept registrations are exactly the
   first registration of each key, each once, in registration order.
 - RG-3. Kept registrations are duplicate-free. No two of them have the
@@ -6730,6 +6731,16 @@ assertions on.
   default belongs to a module that is not experimental, needs HTTP alone
   and reaches no third party. `sound` holds exactly when no fault of
   RG-9 or RG-10 is reported.
+- RG-11. Commands and bindings (added 2026-12-05, an extension of RG-1's
+  keys; ledger entry "The timeline's rebuild rule and the registry's
+  command and binding keys"). A slash command is a key by its name, and
+  clashes with no action, module ID, event type or renderer key of that
+  name. Two default bindings are the same key exactly when they have the
+  same keystrokes in the same context, both compared as the fragments
+  write them, so one keystroke may be bound in two contexts. A duplicate
+  of either is kept, reported and handled as RG-2 to RG-6 say of an
+  action name: a debug build refuses to start, and a release build keeps
+  the first registration.
 
 Where the design's two passages said different things, they were
 reconciled on 2026-12-03 as follows. "The FeatureModule trait" gives the
@@ -6742,7 +6753,18 @@ give. RG-6 and RG-7 keep both passages as written: one check, and a
 renderer clash refused in every build. Neither passage says whether an
 event type that two modules only read (`EventRole::Hidden`) is a clash;
 the check answers for the keys it is given, and which names the shell
-passes is listed below.
+passes is listed below. For slash commands the design says "A command
+name already taken by the core or another module is a startup error"
+([Composer slash commands](features-and-mscs.md#composer-slash-commands)),
+with no word on the build, and TODO.md asked that a command or binding
+registered twice be "reported like an action". RG-11 follows the second
+(2026-12-05): a debug build refuses, which is a startup error where the
+clash can be fixed, and a release build keeps the first registration, as
+for an action. Whether a release build should refuse a command clash
+too, as it refuses a renderer clash, is the owner's to say. For bindings
+the design has a test, not a startup rule ("A test loads every compiled
+module's fragments into one keymap and fails on a duplicate (context,
+keystrokes) pair"); RG-11 gives the startup check the same pair.
 
 **Not proved.** That the shell passes every registration, in the order
 the modules registered, and passes the core timeline's own renderers
@@ -6753,12 +6775,21 @@ is what makes a lookup by event type match both; which event types it
 passes, and so whether a type two modules only read is reported; that it
 freezes the registries from the kept registrations and carries the
 outcome out; that the order `inventory` yields is the same from one
-build to the next, on which "first registered" rests. For RG-9 and RG-10
-(no shell code calls `check_declaration` yet): that the startup check
-gives each module's `Gate::egress`, transport, maturity and flag
-metadata as the module declares them, with `ModuleFlag` exactly for a
-switch that is the module's own `features.<id>` key, and refuses to
-start on a declaration that is not `sound`; that a module asks for
+build to the next, on which "first registered" rests. For RG-11: that
+the shell passes every module's slash commands and default bindings,
+with a binding's context in `context` and nothing there for any other
+kind; that two bindings which differ as text but mean the same (another
+spelling of a keystroke, `secondary-` against the modifier it resolves
+to, two predicates that both match one panel) are found, which this
+check does not try (keymap conflict findings are to fold into
+[15. Keyboard tools](#15-keyboard-tools)); and the core's own commands
+and default bindings, which `kyubi-feature-api` does not see and so does
+not pass, so a module's clash with one of them is not reported. For RG-9
+and RG-10 (no shell code calls `check_declaration` yet): that the
+startup check gives each module's `Gate::egress`, transport, maturity
+and flag metadata as the module declares them, with `ModuleFlag` exactly
+for a switch that is the module's own `features.<id>` key, and refuses
+to start on a declaration that is not `sound`; that a module asks for
 permits only for entries it declared, which no startup check can see.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
@@ -6796,6 +6827,10 @@ pub enum DiffKind { Append, Clear, PushFront, PushBack, PopFront, PopBack,
                     Insert, Set, Remove, Truncate, Reset }   // eyeball_im::VectorDiff's variants
 pub fn refills_first_screen(batch: &[DiffKind]) -> (refill: bool)
     ensures refill == exists|i| 0 <= i < batch@.len() && (batch@[i] is Clear || batch@[i] is Reset);
+
+pub fn rebuild_due(table: &[EventTypeEntry], before: &[bool], after: &[bool]) -> (due: bool)
+    ensures due == exists|kind, name| spec_admits(table@, before@, kind, name)
+                                   != spec_admits(table@, after@, kind, name);
 ```
 
 `table` is the modules' event-type tables flattened into one list, one
@@ -6858,6 +6893,18 @@ and `org.matrix.call.sdp_stream_metadata_changed`; `m.call.notify` and
   replaced the timeline's whole list, as matrix-sdk 0.20.0's event cache
   does after a limited sync with a gap, and the first screen is filled
   again. Any other batch, an empty one included, asks for no refill.
+- EF-11. A rebuild follows a changed answer (added 2026-12-05, ledger
+  entry "The timeline's rebuild rule and the registry's command and
+  binding keys"). `rebuild_due(table, before, after)` answers `true`
+  exactly when some type, a kind and a name, is admitted by terms 2 and
+  3 under one of the two lists of resolved gates and not under the
+  other. `before` is the list the open timeline's filter was built with
+  and `after` the newly resolved one. Without a rebuild the filter in
+  place answers for every event as the claim set of the new gates would
+  (EF-8). An answer that changed is a claim that changed, so a rebuild
+  is never due between equal claim sets or equal gates. A message-like
+  type the protocol table does not deny never makes one due: the
+  fallback admits it while no module claims it.
 
 Where this section and features-and-mscs.md say different things, they
 were reconciled on 2026-12-03 as follows. The design lists the event's
@@ -6873,20 +6920,40 @@ an active module claims as an item and the protocol table denies, and
 EF-5 follows the closure. No module of the first release claims such a
 type.
 
+The design had the shell reopen a timeline "when a gate change alters
+which modules are active", and asked whether "the claim set changed" was
+the better trigger. EF-11 (2026-12-05) is narrower than both: the claim
+set can change while the filter's answer for every event stays the same,
+and then nothing about the timeline's items changes. The filter closure
+is the claim set's only reader in `kyubi-matrix` (read 2026-12-05:
+`account::filter::compose`, and an identity test in the actor's
+`open_timeline`), so a rebuild that changes no answer would build the
+same items again. A timeline opens before its room's facts arrive, with
+no module active; under EF-11 it is built a second time only where a
+module that then becomes active claims a type the fallback would not
+have admitted.
+
 **Not proved.** That the closure calls `default_event_filter` and ors it
 with `admits`; that `EventFacts` gives the event's kind and type as ruma
 reports them; that `table` holds every name of every module's
 `EventTypeSpec` in registration order and `active` the gates resolved
-for the timeline's (account, room); that the claim set is recomputed,
-and the timeline reopened, when a gate change alters it
-([Decisions without a section yet](#decisions-without-a-section-yet));
-that the protocol table matches ruma's message-like types, which a test
-in `kyubi-matrix` is to pin; that the SDK applies an aggregation
-whatever the filter answers, and builds an item for every event the
-filter admits. For EF-10: that the account actor gives each diff the
-`DiffKind` of its variant's name, and paginates back when
-`refills_first_screen` says so and only then (the mock-server test
+for the timeline's (account, room); that the protocol table matches
+ruma's message-like types, which a test in `kyubi-matrix` is to pin;
+that the SDK applies an aggregation whatever the filter answers, and
+builds an item for every event the filter admits. For EF-10: that the
+account actor gives each diff the `DiffKind` of its variant's name, and
+paginates back when `refills_first_screen` says so and only then (the
+mock-server test
 `a_limited_sync_resets_the_list_and_a_refill_restores_it` exercises it).
+For EF-11: that `kyubi-ui` asks `rebuild_due` with the gates the open
+timeline's filter was built with, and with the same table `claim_set`
+read, and sends `OpenTimeline` with the new claim set exactly when it
+says so; that nothing but the filter reads a timeline's claim set, on
+which "no answer changed, so nothing to rebuild" rests; and term 1,
+which the core cannot see: `default_event_filter` keeps every state
+event, so a state type's claim changes no item, and `rebuild_due` still
+says a rebuild is due for it. That errs towards one rebuild too many,
+never one too few.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -7309,8 +7376,8 @@ island lands.
 | Poll tally | `kyubi-feature-polls` | Random end events and responses against ruma's `compile_poll_results`, the function matrix-sdk tallies unstable polls with, leaving out timestamps of 0; the cases MSC3381 names: a changed vote, a vote withdrawn with an empty selection, a spoiled vote, a vote after the end, an end by a user who may not end the poll, a second end; for the ballot a toggle sends, random polls, counted selections and answers against a model written with sets, and against the core's own tally: every answer of the ballot, and no other, counts the voter; toggling twice gives the ballot back; the draft check on each of its bounds, and in `kyubi-matrix` an actor test that a draft the core refuses is not sent |
 | Thread rules | `kyubi-feature-threads` | Tables of subscription state, participation, mention, counts and `threads.notify` written from features-and-mscs.md's prose; random thread sets against a naive sum; a module test that no thread reply notifies when the push rules say none |
 | Space hierarchy paging | `kyubi-feature-spaces` | A module test that no page of a hierarchy is requested without a permit, and that a space two accounts have joined is paged through the panel's account alone, before and after "browse as" |
-| Registry duplicates | `kyubi-feature-api` | Random lists of keys against a naive first-seen map; the registry test of features-and-mscs.md's "Adding a module" over the linked modules; a renderer key held twice refused under both values of `debug_build` |
-| Timeline filter | `kyubi-matrix` (the deny table), `kyubi-feature-api` | The pin test: every message-like type of ruma's enum is classified, and every name of `protocol_deny_list` is one ruma knows; tables of events (claimed, declared by an inactive module, an aggregation, denied, unknown) against the classification in features-and-mscs.md; a timeline test that an unknown message-like event reaches the fallback and a denied one makes no item |
+| Registry duplicates | `kyubi-feature-api` | Random lists of keys against a naive first-seen map; the registry test of features-and-mscs.md's "Adding a module" over the linked modules; a renderer key held twice refused under both values of `debug_build`; a slash command and a default binding registered twice, refused in a debug build and dropped in a release build, and one keystroke in two contexts kept |
+| Timeline filter | `kyubi-matrix` (the deny table), `kyubi-feature-api` | The pin test: every message-like type of ruma's enum is classified, and every name of `protocol_deny_list` is one ruma knows; tables of events (claimed, declared by an inactive module, an aggregation, denied, unknown) against the classification in features-and-mscs.md; a timeline test that an unknown message-like event reaches the fallback and a denied one makes no item; for the rebuild rule, a module whose item the fallback admits anyway against one whose state type only its claim admits, under each change of the gates |
 | Renderer choice and fallback row | `kyubi-feature-api`, `kyubi-ui` | Every shape and holder against the matching order in features-and-mscs.md; every row of the fallback's table under each value of `timeline.unsupported_events`, with mixed lists of representations |
 | Data root and the automation gate (the reveal decision) | `kyubi-automation` | A permit only when every held homeserver is on the allowlist, none for one account outside it, an empty allowlist or the platform's own directories; text shown only under a permit for text and a log value only under one for log fields, with a permit for another thing showing neither |
 | The idle settle rule | `kyubi-ctl` | Fixed runs of observations: one observation never settles; a revision bump and a busy observation restart the quiet period; a quiet period of zero still takes two observations that agree; a clock set back counts as no time |
