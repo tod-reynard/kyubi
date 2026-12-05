@@ -6,7 +6,7 @@
 //! the badge total.
 //!
 //! Component 10 of [verification.md](../../../docs/verification.md),
-//! properties NT-1 to NT-9. The shell gathers plain facts of the event, the
+//! properties NT-1 to NT-15. The shell gathers plain facts of the event, the
 //! settings resolved for its (account, room) and the records of the
 //! notifications already shown, asks [`decide_notification`], and posts
 //! what it returns (D15):
@@ -31,11 +31,25 @@
 //! profile, so that two accounts name one event, or one user, by one
 //! number. The sender's name and the message text pass through as text and
 //! are never compared or stored here.
+//!
+//! The submodule `report` holds NT-10 to NT-15: which flagged events are
+//! reported at all ([`NotifySession`]), what an unknown encryption state
+//! ([`counts_as_encrypted`]), the settings as they were read
+//! ([`settings_as_read`]) and the threads module's activity
+//! ([`thread_rules_apply`]) count as, and the text that is posted
+//! ([`posted_text`]).
 use crate::layout::AcctRef;
 use crate::thread_rules::{Subscription, ThreadNotify, reply_notifies};
 #[cfg(verus_only)]
 use crate::thread_rules::{lemma_th8_notify_rule, spec_reply_notifies};
 use vstd::prelude::*;
+
+mod report;
+
+pub use report::{
+    AsRead, FlaggedAs, ListState, NotifyReads, NotifySession, Passed, Posted, Read, RoomEncryption,
+    SessionStep, counts_as_encrypted, posted_text, settings_as_read, thread_rules_apply,
+};
 
 verus! {
 

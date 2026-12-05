@@ -21,10 +21,17 @@
 //! store. Nothing here decides whether a notification is shown or what it
 //! says: the UI's notifier asks `kyubi_core::notify::decide_notification`.
 //!
+//! What the task decides on the way is the core's too (NT-10 to NT-14). It
+//! passes each flagged event and each state of the account's room list to
+//! `NotifySession::step`, in the order they arrive, and reports an event
+//! only when the step says so: a timeline event, heard after a sync of the
+//! session has completed. It passes the room's encryption state to
+//! `counts_as_encrypted`, what reading each setting gave to
+//! `settings_as_read`, and whether the event is a reply in a thread, with
+//! what it knows of the threads module's activity, to `thread_rules_apply`.
+//!
 //! An event that no sync of the account delivered is not reported, and
-//! nothing is requested: every fact is read from local state. A setting
-//! that cannot be read reports nothing for the event, so no notification
-//! can show more than the settings allow.
+//! nothing is requested: every fact is read from local state.
 //!
 //! Event IDs, user IDs, names and message text never leave this file
 //! except inside [`NotifyFacts`], whose `Debug` prints none of them, and
@@ -34,7 +41,12 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use kyubi_core::notify::{ContentLevel, NotifySettings, ThreadReply};
+use futures_util::{Stream, StreamExt as _};
+use kyubi_core::notify::{
+    AsRead, ContentLevel, FlaggedAs, ListState, NotifyReads, NotifySession, NotifySettings, Passed,
+    Read as SettingRead, RoomEncryption, ThreadReply, counts_as_encrypted, settings_as_read,
+    thread_rules_apply,
+};
 use kyubi_core::thread_rules::ThreadNotify;
 use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedTimelineEvent;
 use matrix_sdk::ruma::events::room::message::Relation;
@@ -45,6 +57,7 @@ use matrix_sdk::ruma::push::Action;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedUserId, UserId};
 use matrix_sdk::sync::Notification;
 use matrix_sdk::{Client, Room};
+use matrix_sdk_ui::room_list_service::State;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -244,24 +257,89 @@ pub struct Watch {
     pub events: mpsc::UnboundedSender<AccountEvent>,
 }
 
+/// What reaches the notification task, in the order it arrived.
+enum Heard {
+    /// The push rules flagged an event.
+    Flagged(Box<(Notification, Room)>),
+    /// The account's room list reported a state.
+    State(ListState),
+}
+
+/// The state of the SDK's room list as the core names it: the variant of
+/// the same name. The state an error or a stop came from is dropped.
+#[must_use]
+pub fn list_state(state: &State) -> ListState {
+    match state {
+        State::Init => ListState::Init,
+        State::SettingUp => ListState::SettingUp,
+        State::Recovering => ListState::Recovering,
+        State::Running => ListState::Running,
+        State::Error { .. } => ListState::Error,
+        State::Terminated { .. } => ListState::Terminated,
+    }
+}
+
+/// How the push rules' event was handed over, as the core names it: the
+/// variant of the same name.
+fn flagged_as(event: &RawAnySyncOrStrippedTimelineEvent) -> FlaggedAs {
+    match event {
+        RawAnySyncOrStrippedTimelineEvent::Sync(_) => FlaggedAs::Sync,
+        RawAnySyncOrStrippedTimelineEvent::Stripped(_) => FlaggedAs::Stripped,
+    }
+}
+
 /// Registers the account's notification handler and returns the task that
 /// turns what it hands over into [`AccountEvent::Notification`]s. The
 /// handler only passes each notification on: the reading happens in the
 /// task, outside the sync loop.
-pub async fn watch(watch: Watch) -> impl Future<Output = ()> + Send + 'static {
-    let (tx, mut rx) = mpsc::unbounded_channel::<(Notification, Room)>();
+///
+/// `states` gives the states of the account's room list as they change.
+/// They go through the channel the handler writes to, so the core's
+/// `NotifySession` hears events and states in the order they arrived, and
+/// says which events are reported (NT-10, NT-14). matrix-sdk-ui 0.20.0 sets
+/// the list's state after a response's handlers have run
+/// (`RoomListService::sync`), so the events of the session's first sync
+/// are in the channel before the state that follows it.
+pub async fn watch(
+    watch: Watch,
+    states: impl Stream<Item = ListState> + Send + 'static,
+) -> impl Future<Output = ()> + Send + 'static {
+    let (tx, mut rx) = mpsc::unbounded_channel::<Heard>();
     if let Some(own) = watch.client.user_id() {
         watch.ids.add_own(own);
     }
+    let flagged = tx.clone();
     watch
         .client
         .register_notification_handler(move |notification, room, _client| {
-            let _passed = tx.send((notification, room));
+            let _passed = flagged.send(Heard::Flagged(Box::new((notification, room))));
             std::future::ready(())
         })
         .await;
-    async move {
-        while let Some((notification, room)) = rx.recv().await {
+    let forward = async move {
+        let mut states = std::pin::pin!(states);
+        while let Some(state) = states.next().await {
+            if tx.send(Heard::State(state)).is_err() {
+                break;
+            }
+        }
+    };
+    let report = async move {
+        let mut session = NotifySession::start();
+        while let Some(heard) = rx.recv().await {
+            let (passed, flagged) = match heard {
+                Heard::Flagged(flagged) => {
+                    (Passed::Flagged(flagged_as(&flagged.0.event)), Some(flagged))
+                }
+                Heard::State(state) => (Passed::State(state), None),
+            };
+            // Whether the event is reported is the core's answer.
+            let stepped = session.step(passed);
+            session = stepped.session;
+            let Some(flagged) = flagged.filter(|_| stepped.reports) else {
+                continue;
+            };
+            let (notification, room) = *flagged;
             let Some(facts) = facts(&watch, &notification, &room).await else {
                 continue;
             };
@@ -273,6 +351,9 @@ pub async fn watch(watch: Watch) -> impl Future<Output = ()> + Send + 'static {
                 break;
             }
         }
+    };
+    async move {
+        futures_util::future::join(forward, report).await;
     }
 }
 
@@ -285,7 +366,8 @@ struct Read {
 }
 
 /// Reads an event as the push rules received it. An invite's stripped
-/// state has no event ID and is not reported.
+/// state has no event ID; the core's session step reports none (NT-14),
+/// so none reaches here.
 fn read(event: &RawAnySyncOrStrippedTimelineEvent) -> Option<Read> {
     let RawAnySyncOrStrippedTimelineEvent::Sync(raw) = event else {
         return None;
@@ -311,83 +393,133 @@ fn read(event: &RawAnySyncOrStrippedTimelineEvent) -> Option<Read> {
     })
 }
 
-/// The settings a lookup answered, in [`KEYS`]' order, or the registered
-/// defaults without a route; `None` when one cannot be read.
-fn settings(values: Option<&[Option<Value>]>) -> Option<(NotifySettings, ThreadNotify)> {
-    let Some(values) = values else {
-        return Some((
-            NotifySettings {
-                enabled: true,
-                content: ContentLevel::Generic,
-                images: false,
-                show_account: true,
-                from_own_accounts: false,
-                muted: false,
-                do_not_disturb: false,
-            },
-            ThreadNotify::Subscribed,
-        ));
+/// What reading a boolean setting gave: its value, or a failed read.
+fn flag(value: Option<&Value>) -> SettingRead<bool> {
+    value
+        .and_then(Value::as_bool)
+        .map_or(SettingRead::Failed, SettingRead::Value)
+}
+
+/// What reading each setting gave, as the core's `settings_as_read` takes
+/// it (NT-12), from a lookup's answer in [`KEYS`]' order. This converts
+/// and picks no default:
+///
+/// - without a settings route (`Reads::NoRoute`) every setting is absent;
+/// - where nothing serves the lookups any more (`Reads::Gone`) every read
+///   failed;
+/// - in an answer, a `notifications.*` value that is missing, or is none
+///   the setting has, is a failed read. `threads.notify` is registered by
+///   the threads module alone, and the lookup does not say why a key has
+///   no value: with no value it is absent, and with a value that is none
+///   of its three it is a failed read.
+fn reads(answer: &Reads<'_>) -> NotifyReads {
+    let values = match answer {
+        Reads::NoRoute => {
+            return NotifyReads {
+                enabled: SettingRead::Absent,
+                content: SettingRead::Absent,
+                images: SettingRead::Absent,
+                show_account: SettingRead::Absent,
+                from_own_accounts: SettingRead::Absent,
+                threads_notify: SettingRead::Absent,
+            };
+        }
+        Reads::Gone => {
+            return NotifyReads {
+                enabled: SettingRead::Failed,
+                content: SettingRead::Failed,
+                images: SettingRead::Failed,
+                show_account: SettingRead::Failed,
+                from_own_accounts: SettingRead::Failed,
+                threads_notify: SettingRead::Failed,
+            };
+        }
+        Reads::Answered(values) => values,
     };
     let value = |at: usize| values.get(at).and_then(Option::as_ref);
-    let flag = |at: usize| value(at).and_then(Value::as_bool);
-    let content = match value(1).and_then(Value::as_str)? {
-        "generic" => ContentLevel::Generic,
-        "sender" => ContentLevel::Sender,
-        "full" => ContentLevel::Full,
-        _ => return None,
-    };
-    // `threads.notify` is registered by the threads module; without it, no
-    // reply is read as a thread reply, and its default stands in.
-    let thread = match value(5).and_then(Value::as_str) {
-        Some("subscribed") | None => ThreadNotify::Subscribed,
-        Some("all") => ThreadNotify::All,
-        Some("mentions") => ThreadNotify::Mentions,
-        Some(_) => return None,
-    };
-    Some((
-        NotifySettings {
-            enabled: flag(0)?,
-            content,
-            images: flag(2)?,
-            show_account: flag(3)?,
-            from_own_accounts: flag(4)?,
-            muted: false,
-            do_not_disturb: false,
+    NotifyReads {
+        enabled: flag(value(0)),
+        content: match value(1).and_then(Value::as_str) {
+            Some("generic") => SettingRead::Value(ContentLevel::Generic),
+            Some("sender") => SettingRead::Value(ContentLevel::Sender),
+            Some("full") => SettingRead::Value(ContentLevel::Full),
+            _ => SettingRead::Failed,
         },
-        thread,
-    ))
+        images: flag(value(2)),
+        show_account: flag(value(3)),
+        from_own_accounts: flag(value(4)),
+        threads_notify: match value(5) {
+            None => SettingRead::Absent,
+            Some(value) => match value.as_str() {
+                Some("subscribed") => SettingRead::Value(ThreadNotify::Subscribed),
+                Some("all") => SettingRead::Value(ThreadNotify::All),
+                Some("mentions") => SettingRead::Value(ThreadNotify::Mentions),
+                _ => SettingRead::Failed,
+            },
+        },
+    }
+}
+
+/// What became of asking the settings of an event's (account, room).
+enum Reads<'a> {
+    /// The actor has no settings route.
+    NoRoute,
+    /// Nothing serves the lookups any more.
+    Gone,
+    /// The lookup's answer, in [`KEYS`]' order.
+    Answered(&'a [Option<Value>]),
 }
 
 /// The facts of one notification, or `None` when it is not reported: an
-/// invite, an event that does not parse, or a setting that cannot be read.
+/// event that does not parse, or settings the core gives none for.
 async fn facts(watch: &Watch, notification: &Notification, room: &Room) -> Option<NotifyFacts> {
     let read = read(&notification.event)?;
+    // What the client knows of the room's encryption, as it is: what an
+    // unknown state counts as is the core's answer (NT-11).
     let state = room.encryption_state();
-    let encrypted = state.is_encrypted() || state.is_unknown();
+    let encrypted = counts_as_encrypted(if state.is_unknown() {
+        RoomEncryption::Unknown
+    } else if state.is_encrypted() {
+        RoomEncryption::Encrypted
+    } else {
+        RoomEncryption::NotEncrypted
+    });
     let inputs = room_settings::read_inputs(&watch.client, room).await;
-    let parsed = match &watch.lookups {
+    let answered = match &watch.lookups {
         Some(lookups) => {
             let keys: Vec<String> = KEYS.iter().map(|k| (*k).to_owned()).collect();
-            let Some(values) = lookups.ask(&watch.acct.to_string(), &inputs, &keys).await else {
-                tracing::warn!(
-                    name: log_events::ACCOUNT_NOTIFICATION_SKIPPED,
-                    reason = "settings_gone"
-                );
-                return None;
-            };
-            settings(Some(&values))
+            Some(lookups.ask(&watch.acct.to_string(), &inputs, &keys).await)
         }
-        None => settings(None),
+        None => None,
     };
-    let Some((settings, mode)) = parsed else {
+    let answer = match &answered {
+        None => Reads::NoRoute,
+        Some(None) => Reads::Gone,
+        Some(Some(values)) => Reads::Answered(values),
+    };
+    // The settings, from what reading each gave, are the core's answer
+    // (NT-12): none where a read failed, and then nothing is reported. The
+    // account's mute and do-not-disturb have no state yet.
+    let Some(AsRead {
+        settings,
+        threads_notify: mode,
+    }) = settings_as_read(reads(&answer), false, false)
+    else {
         tracing::warn!(
             name: log_events::ACCOUNT_NOTIFICATION_SKIPPED,
-            reason = "setting_unread"
+            reason = match answer {
+                Reads::Gone => "settings_gone",
+                Reads::NoRoute | Reads::Answered(_) => "setting_unread",
+            }
         );
         return None;
     };
+    // Whether the event is put to the thread rules is the core's answer
+    // (NT-13). The gate's answer for the room does not reach the actor, so
+    // none is passed, beside the threads module's answer for the account.
+    let applies = thread_rules_apply(read.thread_root.is_some(), None, watch.threads.get());
     let thread = match &read.thread_root {
-        Some(root) if watch.threads.get() => Some(ThreadReply {
+        Some(root) if applies => Some(ThreadReply {
             mode,
             subscription: threads::subscription_of(&watch.client, room.room_id(), root).await,
         }),

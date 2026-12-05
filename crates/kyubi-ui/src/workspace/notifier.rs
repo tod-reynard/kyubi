@@ -13,8 +13,9 @@
 //! event's (account, room) and the records of the notifications shown so
 //! far. It posts a `Show`, replaces the earlier notification of the event
 //! on a `Merge` (one tag an event), keeps the returned record, and posts
-//! nothing otherwise. It builds nothing of the text itself: the sender,
-//! the text and each named account's label are shown as returned.
+//! nothing otherwise. It builds nothing of the text itself: the title and
+//! the body are the core's `posted_text` over the notification and the
+//! label the window has for each account it names (NT-15).
 //!
 //! Activating a notification dispatches `notifications::Open` to this
 //! window (`crate::notify`), which opens the room the notification names
@@ -39,7 +40,7 @@ use std::collections::HashMap;
 use gpui::{App, Context, SharedString, SystemNotification, Window};
 use kyubi_core::layout::{AcctRef, OpenKind};
 use kyubi_core::notify::{AccountCounts, badge_total};
-use kyubi_core::notify::{EventFacts, NotifyAnswer, Shown, decide_notification};
+use kyubi_core::notify::{EventFacts, NotifyAnswer, Shown, decide_notification, posted_text};
 use kyubi_matrix::account::notify::NotifyFacts;
 use kyubi_matrix::account::rows::RoomKey;
 
@@ -97,16 +98,15 @@ impl Notifier {
                 NotifyAnswer::Show(n) | NotifyAnswer::Merge(n) => n,
             };
         let opens = index_of(notification.opens.account)?;
-        let labels: Vec<String> = notification
+        // The label the window has for each account named, in order: which
+        // of them the title shows, and the title and the body, are the
+        // core's (NT-15).
+        let labels: Vec<Option<String>> = notification
             .accounts
             .iter()
-            .filter(|named| named.label)
-            .filter_map(|named| label(index_of(named.account)?))
+            .map(|named| index_of(named.account).and_then(label))
             .collect();
-        let body = match notification.sender {
-            Some(sender) => format!("{sender}: {}", notification.text),
-            None => notification.text.to_owned(),
-        };
+        let posted = posted_text(&notification, &labels);
         self.shown.push(notification.record);
         self.opens
             .insert(facts.event, (opens, RoomKey(notification.opens.room)));
@@ -115,8 +115,8 @@ impl Notifier {
         notify::post(
             SystemNotification {
                 tag: tag.clone(),
-                title: labels.join(", ").into(),
-                body: body.into(),
+                title: posted.title.into(),
+                body: posted.body.into(),
                 actions: Vec::new(),
             },
             cx,

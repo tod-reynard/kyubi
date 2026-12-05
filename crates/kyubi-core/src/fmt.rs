@@ -3042,6 +3042,90 @@ impl fmt::Debug for crate::notify::AccountCounts {
     }
 }
 
+// What the notification path decides around the decision (NT-10 to
+// NT-15): states, kinds and flags. A posted title and body hold labels, a
+// sender's name and message text, so `Posted` prints their lengths.
+debug_variants!(crate::notify::ListState {
+    Init,
+    SettingUp,
+    Recovering,
+    Running,
+    Error,
+    Terminated,
+});
+debug_variants!(crate::notify::FlaggedAs { Sync, Stripped });
+
+impl fmt::Debug for crate::notify::Passed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Flagged(flagged) => f.debug_tuple("Flagged").field(flagged).finish(),
+            Self::State(state) => f.debug_tuple("State").field(state).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::notify::NotifySession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NotifySession").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::notify::SessionStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SessionStep")
+            .field("session", &self.session)
+            .field("reports", &self.reports)
+            .finish()
+    }
+}
+
+debug_variants!(crate::notify::RoomEncryption {
+    Encrypted,
+    NotEncrypted,
+    Unknown,
+});
+
+impl<T: fmt::Debug> fmt::Debug for crate::notify::Read<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Value(value) => f.debug_tuple("Value").field(value).finish(),
+            Self::Failed => f.write_str("Failed"),
+            Self::Absent => f.write_str("Absent"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::notify::NotifyReads {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NotifyReads")
+            .field("enabled", &self.enabled)
+            .field("content", &self.content)
+            .field("images", &self.images)
+            .field("show_account", &self.show_account)
+            .field("from_own_accounts", &self.from_own_accounts)
+            .field("threads_notify", &self.threads_notify)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::notify::AsRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AsRead")
+            .field("settings", &self.settings)
+            .field("threads_notify", &self.threads_notify)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::notify::Posted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Posted")
+            .field("title", &self.title.len())
+            .field("body", &self.body.len())
+            .finish()
+    }
+}
+
 // The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-18):
 // interned accounts, rooms and spaces, power levels and flags.
 impl fmt::Debug for crate::room_list::Tab {

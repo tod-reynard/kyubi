@@ -1,0 +1,738 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What the notification path decides around the notification decision:
+//! which flagged events are reported at all, what a room's encryption
+//! state, the settings as they were read and the threads module's activity
+//! count as, and the text that is posted.
+//!
+//! Component 10 of [verification.md](../../../../docs/verification.md),
+//! properties NT-10 to NT-15. The account's actor and the window's notifier
+//! pass what they read, as it is, and the core picks what an unknown, unread
+//! or missing fact counts as (D15):
+//!
+//! - [`NotifySession::step`] hears, in the order they arrive, each event the
+//!   push rules flag and each state of the account's room list. An event is
+//!   reported only after a state that follows a completed sync, and only
+//!   when it is a timeline event: an invite's stripped state is not.
+//! - [`counts_as_encrypted`] reads a room whose encryption state is not
+//!   known as encrypted.
+//! - [`settings_as_read`] gives the settings of an event's (account, room)
+//!   from what reading each gave: nothing when one could not be read, and
+//!   the registered default for one that is absent.
+//! - [`thread_rules_apply`] says whether a reply in a thread is put to the
+//!   thread rules: where the threads module is active for the room, and
+//!   where the room's own answer is not known, for the account.
+//! - [`posted_text`] puts a notification's title and body together.
+use super::{ContentLevel, Notification, NotifySettings};
+#[cfg(verus_only)]
+use super::{
+    EventModel, Named, Shown, lemma_nt2_content, spec_fixed_text, spec_notification,
+    spec_shows_body,
+};
+use crate::thread_rules::ThreadNotify;
+use vstd::prelude::*;
+
+verus! {
+
+/// NT-10. Whether a state of the room list follows a completed sync:
+/// `SettingUp`, `Recovering` and `Running` are set only after a response
+/// was taken in.
+pub closed spec fn spec_follows_a_sync(state: ListState) -> bool {
+    state is SettingUp || state is Recovering || state is Running
+}
+
+/// NT-10. Whether a sync of the session has completed once `passed` was
+/// heard: it had before, or `passed` is a state that follows one.
+pub closed spec fn spec_synced_after(synced: bool, passed: Passed) -> bool {
+    synced || (passed matches Passed::State(state) && spec_follows_a_sync(state))
+}
+
+/// NT-10, NT-14. Whether what was heard is reported: a timeline event the
+/// push rules flagged, heard after a sync of the session completed.
+pub closed spec fn spec_reports(synced: bool, passed: Passed) -> bool {
+    synced && passed == Passed::Flagged(FlaggedAs::Sync)
+}
+
+/// NT-10. Whether a sync of the session has completed after the first `n`
+/// of a run of things heard, from the session's start.
+pub closed spec fn spec_session_run(run: Seq<Passed>, n: nat) -> bool
+    decreases n,
+{
+    if n == 0 || n > run.len() {
+        false
+    } else {
+        spec_synced_after(spec_session_run(run, (n - 1) as nat), run[n - 1])
+    }
+}
+
+/// NT-11. Whether a room counts as encrypted: always, unless it is known
+/// not to be.
+pub closed spec fn spec_counts_as_encrypted(state: RoomEncryption) -> bool {
+    !(state is NotEncrypted)
+}
+
+/// NT-12. What reading a setting gives the decision: its value, the
+/// registered default where there are no settings to read, and nothing
+/// where the read failed.
+pub closed spec fn spec_read<T>(read: Read<T>, default: T) -> Option<T> {
+    match read {
+        Read::Value(value) => Some(value),
+        Read::Failed => None,
+        Read::Absent => Some(default),
+    }
+}
+
+/// NT-12. The settings of an event's (account, room) as they were read,
+/// with the account's mute and do-not-disturb as given; nothing when a
+/// setting could not be read.
+pub closed spec fn spec_settings_as_read(
+    reads: NotifyReads,
+    muted: bool,
+    do_not_disturb: bool,
+) -> Option<AsRead> {
+    match (
+        spec_read(reads.enabled, true),
+        spec_read(reads.content, ContentLevel::Generic),
+        spec_read(reads.images, false),
+        spec_read(reads.show_account, true),
+        spec_read(reads.from_own_accounts, false),
+        spec_read(reads.threads_notify, ThreadNotify::Subscribed),
+    ) {
+        (
+            Some(enabled),
+            Some(content),
+            Some(images),
+            Some(show_account),
+            Some(from_own_accounts),
+            Some(threads_notify),
+        ) => Some(
+            AsRead {
+                settings: NotifySettings {
+                    enabled,
+                    content,
+                    images,
+                    show_account,
+                    from_own_accounts,
+                    muted,
+                    do_not_disturb,
+                },
+                threads_notify,
+            },
+        ),
+        _ => None,
+    }
+}
+
+/// NT-13. Whether a reply in a thread is put to the thread rules: where
+/// the threads module is active for the event's room, and, where the room's
+/// own answer is not known, for the account.
+pub closed spec fn spec_thread_rules_apply(
+    in_thread: bool,
+    room_active: Option<bool>,
+    account_active: bool,
+) -> bool {
+    in_thread && match room_active {
+        Some(active) => active,
+        None => account_active,
+    }
+}
+
+/// NT-15. Texts joined by a comma and a space.
+pub closed spec fn spec_joined(parts: Seq<Seq<char>>) -> Seq<char>
+    decreases parts.len(),
+{
+    if parts.len() == 0 {
+        Seq::empty()
+    } else if parts.len() == 1 {
+        parts[0]
+    } else {
+        spec_joined(parts.drop_last()) + ", "@ + parts.last()
+    }
+}
+
+/// NT-15. The labels a notification's title shows, over the first `n`
+/// accounts it names: the label of each account named with `label` for
+/// which the shell has one, in the order named.
+pub closed spec fn spec_title_labels(
+    accounts: Seq<Named>,
+    labels: Seq<Option<String>>,
+    n: nat,
+) -> Seq<Seq<char>>
+    decreases n,
+{
+    if n == 0 || n > accounts.len() {
+        Seq::empty()
+    } else {
+        let before = spec_title_labels(accounts, labels, (n - 1) as nat);
+        if accounts[n - 1].label && n - 1 < labels.len() {
+            match labels[n - 1] {
+                Some(label) => before.push(label@),
+                None => before,
+            }
+        } else {
+            before
+        }
+    }
+}
+
+/// NT-15. A notification's body: its text, behind the sender's name and a
+/// colon exactly when it names the sender.
+pub closed spec fn spec_body(sender: Option<Seq<char>>, text: Seq<char>) -> Seq<char> {
+    match sender {
+        Some(name) => name + ": "@ + text,
+        None => text,
+    }
+}
+
+/// The state of an account's room list, by the names of the variants of
+/// matrix-sdk-ui's `room_list_service::State` (0.20.0). The state an
+/// `Error` or a `Terminated` came from stays in the shell.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ListState {
+    /// `State::Init`: no response has been taken in.
+    Init,
+    /// `State::SettingUp`: the first rooms have been synced.
+    SettingUp,
+    /// `State::Recovering`: syncing again after an error, a stop or a long
+    /// pause.
+    Recovering,
+    /// `State::Running`: all rooms are syncing.
+    Running,
+    /// `State::Error`: the sync stopped on an error.
+    Error,
+    /// `State::Terminated`: the sync was stopped.
+    Terminated,
+}
+
+/// How an event the push rules flagged was handed over, by the names of
+/// the variants of matrix-sdk's `RawAnySyncOrStrippedTimelineEvent`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FlaggedAs {
+    /// `Sync`: an event of a room's timeline.
+    Sync,
+    /// `Stripped`: the stripped state of an invite, which has no event ID.
+    Stripped,
+}
+
+/// One thing the notification path hears, in the order it arrives.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Passed {
+    /// The push rules flagged an event.
+    Flagged(FlaggedAs),
+    /// The account's room list reported a state.
+    State(ListState),
+}
+
+/// Whether a state of the room list follows a completed sync (NT-10).
+fn follows_a_sync(state: ListState) -> (r: bool)
+    ensures
+        r == spec_follows_a_sync(state),
+{
+    matches!(state, ListState::SettingUp | ListState::Recovering | ListState::Running)
+}
+
+/// What the notification path keeps of an account's session: whether a
+/// sync has completed (NT-10). Its field is private: a session starts from
+/// [`NotifySession::start`], and only a step that hears a state which
+/// follows a completed sync changes it.
+pub struct NotifySession {
+    /// Whether a sync of the session has completed.
+    synced: bool,
+}
+
+/// What a step of the session answers.
+pub struct SessionStep {
+    /// The session afterwards.
+    pub session: NotifySession,
+    /// Whether what was heard is reported as an event that may notify.
+    pub reports: bool,
+}
+
+impl NotifySession {
+    /// Whether a sync of the session has completed.
+    pub closed spec fn synced(self) -> bool {
+        self.synced
+    }
+
+    /// The session of an account whose sync has not started.
+    ///
+    /// NT-10: no sync has completed in it.
+    pub fn start() -> (session: NotifySession)
+        ensures
+            !session.synced(),
+    {
+        NotifySession { synced: false }
+    }
+
+    /// Hears one thing, and says whether it is reported.
+    ///
+    /// - NT-10: an event is reported only when a state that follows a
+    ///   completed sync was heard before it, so nothing the account's first
+    ///   sync of the session delivers is reported. Once such a state is
+    ///   heard the session stays synced, whatever follows; an event changes
+    ///   nothing.
+    /// - NT-14: only an event of a room's timeline is reported. An
+    ///   invite's stripped state is not.
+    /// - The function has no precondition and never panics.
+    pub fn step(self, passed: Passed) -> (r: SessionStep)
+        ensures
+            r.session.synced() == spec_synced_after(self.synced(), passed),
+            r.reports == spec_reports(self.synced(), passed),
+            // NT-10. Nothing before the first completed sync.
+            r.reports ==> self.synced(),
+            self.synced() ==> r.session.synced(),
+            passed is Flagged ==> r.session.synced() == self.synced(),
+            r.session.synced() && !self.synced() ==> (passed matches Passed::State(state) && (
+            state is SettingUp || state is Recovering || state is Running)),
+            // NT-14. Only a timeline event.
+            r.reports ==> passed == Passed::Flagged(FlaggedAs::Sync),
+            passed == Passed::Flagged(FlaggedAs::Stripped) ==> !r.reports,
+    {
+        match passed {
+            Passed::Flagged(flagged) => {
+                let reports = self.synced && matches!(flagged, FlaggedAs::Sync);
+                SessionStep { session: self, reports }
+            },
+            Passed::State(state) => {
+                let follows = follows_a_sync(state);
+                SessionStep {
+                    session: NotifySession { synced: self.synced || follows },
+                    reports: false,
+                }
+            },
+        }
+    }
+}
+
+/// What is known of a room's encryption, by the names of the variants of
+/// matrix-sdk's `EncryptionState`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RoomEncryption {
+    /// The room is encrypted.
+    Encrypted,
+    /// The room is not encrypted.
+    NotEncrypted,
+    /// The client does not know yet.
+    Unknown,
+}
+
+/// Decides whether a room counts as encrypted for a notification.
+///
+/// NT-11: always, unless the room is known not to be encrypted. A room
+/// whose state is not known counts as encrypted, so its notification
+/// carries no message text at any content level (NT-2). The function has
+/// no precondition and never panics.
+pub fn counts_as_encrypted(state: RoomEncryption) -> (encrypted: bool)
+    ensures
+        encrypted == spec_counts_as_encrypted(state),
+        encrypted <==> state is Encrypted || state is Unknown,
+{
+    !matches!(state, RoomEncryption::NotEncrypted)
+}
+
+/// What reading one setting gave.
+pub enum Read<T> {
+    /// The read succeeded: the setting's resolved value.
+    Value(T),
+    /// There are settings and the read failed: nothing answered, or the
+    /// value is none the setting has.
+    Failed,
+    /// There is nothing to read: the actor has no settings route, or
+    /// nothing registers the setting.
+    Absent,
+}
+
+/// What reading each setting of a notification gave, for the event's
+/// (account, room).
+pub struct NotifyReads {
+    /// `notifications.enabled`.
+    pub enabled: Read<bool>,
+    /// `notifications.content`.
+    pub content: Read<ContentLevel>,
+    /// `notifications.images`.
+    pub images: Read<bool>,
+    /// `notifications.show_account`.
+    pub show_account: Read<bool>,
+    /// `notifications.from_own_accounts`.
+    pub from_own_accounts: Read<bool>,
+    /// `threads.notify`, which the threads module registers.
+    pub threads_notify: Read<ThreadNotify>,
+}
+
+/// The settings of a notification as they were read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct AsRead {
+    /// The settings the notification decision takes.
+    pub settings: NotifySettings,
+    /// The room's `threads.notify`, for a reply in a thread.
+    pub threads_notify: ThreadNotify,
+}
+
+/// What reading a setting gives the decision (NT-12).
+fn read_or<T>(read: Read<T>, default: T) -> (value: Option<T>)
+    ensures
+        value == spec_read(read, default),
+{
+    match read {
+        Read::Value(value) => Some(value),
+        Read::Failed => None,
+        Read::Absent => Some(default),
+    }
+}
+
+/// Decides the settings of an event's (account, room) from what reading
+/// each gave. `muted` and `do_not_disturb` are the account's own switches,
+/// which pass through.
+///
+/// NT-12: where the read of any setting failed the answer is none, and the
+/// event is not reported: no notification is shown under a setting that
+/// could not be read. A setting read is taken as read. One that is absent
+/// takes its registered default: notifications enabled, the `generic`
+/// content level, no images, the account label shown, nothing from own
+/// accounts, and `subscribed` for `threads.notify`. The function has no
+/// precondition and never panics.
+pub fn settings_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool) -> (r: Option<
+    AsRead,
+>)
+    ensures
+        r == spec_settings_as_read(reads, muted, do_not_disturb),
+        // NT-12. A failed read reports nothing, and nothing else does.
+        r is None <==> reads.enabled is Failed || reads.content is Failed || reads.images is Failed
+            || reads.show_account is Failed || reads.from_own_accounts is Failed
+            || reads.threads_notify is Failed,
+        // NT-12. A value read is the value used.
+        r matches Some(read) ==> {
+            &&& (reads.enabled matches Read::Value(v) ==> read.settings.enabled == v)
+            &&& (reads.content matches Read::Value(v) ==> read.settings.content == v)
+            &&& (reads.images matches Read::Value(v) ==> read.settings.images == v)
+            &&& (reads.show_account matches Read::Value(v) ==> read.settings.show_account == v)
+            &&& (reads.from_own_accounts matches Read::Value(v) ==> read.settings.from_own_accounts
+                == v)
+            &&& (reads.threads_notify matches Read::Value(v) ==> read.threads_notify == v)
+            &&& read.settings.muted == muted
+            &&& read.settings.do_not_disturb == do_not_disturb
+        },
+        // NT-12. An absent setting takes its registered default.
+        r matches Some(read) ==> {
+            &&& (reads.enabled is Absent ==> read.settings.enabled)
+            &&& (reads.content is Absent ==> read.settings.content is Generic)
+            &&& (reads.images is Absent ==> !read.settings.images)
+            &&& (reads.show_account is Absent ==> read.settings.show_account)
+            &&& (reads.from_own_accounts is Absent ==> !read.settings.from_own_accounts)
+            &&& (reads.threads_notify is Absent ==> read.threads_notify is Subscribed)
+        },
+{
+    let enabled = read_or(reads.enabled, true);
+    let content = read_or(reads.content, ContentLevel::Generic);
+    let images = read_or(reads.images, false);
+    let show_account = read_or(reads.show_account, true);
+    let from_own_accounts = read_or(reads.from_own_accounts, false);
+    let threads_notify = read_or(reads.threads_notify, ThreadNotify::Subscribed);
+    match (enabled, content, images, show_account, from_own_accounts, threads_notify) {
+        (
+            Some(enabled),
+            Some(content),
+            Some(images),
+            Some(show_account),
+            Some(from_own_accounts),
+            Some(threads_notify),
+        ) => Some(
+            AsRead {
+                settings: NotifySettings {
+                    enabled,
+                    content,
+                    images,
+                    show_account,
+                    from_own_accounts,
+                    muted,
+                    do_not_disturb,
+                },
+                threads_notify,
+            },
+        ),
+        _ => None,
+    }
+}
+
+/// Decides whether an event is put to the thread rules (NT-9). `in_thread`
+/// says whether the event is a reply in a thread; `room_active` is the
+/// gate's answer for the threads module in the event's room, or `None`
+/// where the shell does not know it; `account_active` is the answer for the
+/// account.
+///
+/// NT-13: exactly a reply in a thread where the threads module is active
+/// for the room. The room's own answer decides when it is known; where it
+/// is not, the account's stands in. The function has no precondition and
+/// never panics.
+pub fn thread_rules_apply(in_thread: bool, room_active: Option<bool>, account_active: bool) -> (r:
+    bool)
+    ensures
+        r == spec_thread_rules_apply(in_thread, room_active, account_active),
+        r ==> in_thread,
+        room_active matches Some(active) ==> (r <==> in_thread && active),
+        room_active is None ==> (r <==> in_thread && account_active),
+{
+    in_thread && room_active.unwrap_or(account_active)
+}
+
+/// The text of a notification as it is posted.
+pub struct Posted {
+    /// The title: the labels of the accounts the notification names.
+    pub title: String,
+    /// The body.
+    pub body: String,
+}
+
+/// Puts a notification's title and body together. `labels` holds, for each
+/// account the notification names and in that order, the label the window
+/// has for it, or `None` where it has none.
+///
+/// NT-15: the title holds the label of each account the notification names
+/// with `label`, in the order named, separated by a comma and a space, and
+/// nothing else. The body is the notification's text, behind the sender's
+/// name and a colon exactly when the notification names the sender. So what
+/// is posted holds no more than the notification does (NT-2, NT-7). The
+/// function has no precondition and never panics.
+pub fn posted_text(notification: &Notification<'_>, labels: &[Option<String>]) -> (posted: Posted)
+    ensures
+        posted.title@ == spec_joined(
+            spec_title_labels(notification@.accounts, labels@, notification@.accounts.len()),
+        ),
+        posted.body@ == spec_body(notification@.sender, notification@.text),
+        notification@.sender is None ==> posted.body@ == notification@.text,
+{
+    let mut title = String::new();
+    let mut any = false;
+    let ghost mut shown: Seq<Seq<char>> = Seq::empty();
+    let accounts = notification.accounts.as_slice();
+    let mut at: usize = 0;
+    while at < accounts.len()
+        invariant
+            at <= accounts@.len(),
+            accounts@ == notification@.accounts,
+            shown == spec_title_labels(accounts@, labels@, at as nat),
+            title@ == spec_joined(shown),
+            any <==> shown.len() > 0,
+        decreases accounts@.len() - at,
+    {
+        // The label shown for this account, where one is.
+        let label = if accounts[at].label && at < labels.len() {
+            labels[at].as_ref()
+        } else {
+            None
+        };
+        if let Some(label) = label {
+            proof {
+                let next = shown.push(label@);
+                assert(next.drop_last() == shown);
+                assert(next.last() == label@);
+                if shown.len() == 0 {
+                    assert(spec_joined(next) == label@);
+                    assert(Seq::<char>::empty() + label@ == label@);
+                }
+                shown = next;
+            }
+            if any {
+                title.push_str(", ");
+            }
+            title.push_str(label.as_str());
+            any = true;
+        }
+        at += 1;
+    }
+    let mut body = String::new();
+    if let Some(name) = notification.sender {
+        body.push_str(name);
+        body.push_str(": ");
+    }
+    body.push_str(notification.text);
+    proof {
+        assert(Seq::<char>::empty() + notification@.text == notification@.text);
+        if let Some(name) = notification@.sender {
+            assert(Seq::<char>::empty() + name == name);
+        }
+    }
+    Posted { title, body }
+}
+
+/// A sync has completed after the first `n` things heard exactly when one
+/// of them is a state that follows a completed sync (NT-10).
+proof fn lemma_synced_after_a_state(run: Seq<Passed>, n: nat)
+    requires
+        n <= run.len(),
+    ensures
+        spec_session_run(run, n) <==> exists|j: int|
+            0 <= j < n && (#[trigger] run[j] matches Passed::State(state) && spec_follows_a_sync(
+                state,
+            )),
+    decreases n,
+{
+    if n > 0 {
+        lemma_synced_after_a_state(run, (n - 1) as nat);
+        if spec_session_run(run, n) && !spec_session_run(run, (n - 1) as nat) {
+            assert(run[n - 1] matches Passed::State(state) && spec_follows_a_sync(state));
+        }
+    }
+}
+
+/// NT-10. Nothing before the first completed sync: in any run of things
+/// heard from a session's start, an event is reported only when a state
+/// that follows a completed sync (`SettingUp`, `Recovering` or `Running`)
+/// was heard before it, and every timeline event heard after such a state
+/// is reported. `Init`, `Error` and `Terminated` open nothing.
+pub proof fn lemma_nt10_nothing_before_the_first_completed_sync(run: Seq<Passed>, i: int)
+    requires
+        0 <= i < run.len(),
+    ensures
+        spec_reports(spec_session_run(run, i as nat), run[i]) <==> run[i] == Passed::Flagged(
+            FlaggedAs::Sync,
+        ) && exists|j: int|
+            0 <= j < i && (#[trigger] run[j] matches Passed::State(state) && (state is SettingUp
+                || state is Recovering || state is Running)),
+        !spec_session_run(run, 0),
+        forall|state: ListState| #[trigger]
+            spec_follows_a_sync(state) <==> state is SettingUp || state is Recovering
+                || state is Running,
+{
+    lemma_synced_after_a_state(run, i as nat);
+}
+
+/// NT-14. Only a timeline event is reported: an invite's stripped state is
+/// reported in no session, and a state of the room list is never an event.
+pub proof fn lemma_nt14_an_invite_is_not_reported(synced: bool, state: ListState)
+    ensures
+        !spec_reports(synced, Passed::Flagged(FlaggedAs::Stripped)),
+        !spec_reports(synced, Passed::State(state)),
+        spec_reports(synced, Passed::Flagged(FlaggedAs::Sync)) <==> synced,
+{
+}
+
+/// NT-11. A room whose encryption state is not known shows no message
+/// text: it counts as encrypted, and the notification of an event of a room
+/// that counts as encrypted carries the fixed text at every content level.
+pub proof fn lemma_nt11_an_unknown_room_shows_no_text(
+    ev: EventModel,
+    s: NotifySettings,
+    already: Seq<Shown>,
+    state: RoomEncryption,
+)
+    requires
+        ev.encrypted == spec_counts_as_encrypted(state),
+    ensures
+        spec_counts_as_encrypted(RoomEncryption::Unknown),
+        spec_counts_as_encrypted(RoomEncryption::Encrypted),
+        !spec_counts_as_encrypted(RoomEncryption::NotEncrypted),
+        !(state is NotEncrypted) ==> spec_notification(ev, s, already).text == spec_fixed_text(),
+        forall|level: ContentLevel|
+            !#[trigger] spec_shows_body(level, spec_counts_as_encrypted(RoomEncryption::Unknown)),
+{
+    lemma_nt2_content(ev, s, already);
+}
+
+/// NT-12. Reading the settings: a failed read gives nothing; a value read
+/// is used as read; an absent setting takes its registered default, which
+/// for the content level is the least revealing one.
+pub proof fn lemma_nt12_a_setting_as_read(reads: NotifyReads, muted: bool, do_not_disturb: bool)
+    ensures
+        forall|read: Read<bool>, default: bool|
+            (#[trigger] spec_read(read, default)) == (match read {
+                Read::Value(value) => Some(value),
+                Read::Failed => None::<bool>,
+                Read::Absent => Some(default),
+            }),
+        reads.enabled is Failed || reads.content is Failed || reads.images is Failed
+            || reads.show_account is Failed || reads.from_own_accounts is Failed
+            || reads.threads_notify is Failed ==> spec_settings_as_read(
+            reads,
+            muted,
+            do_not_disturb,
+        ) is None,
+        reads.enabled is Absent && reads.content is Absent && reads.images is Absent
+            && reads.show_account is Absent && reads.from_own_accounts is Absent
+            && reads.threads_notify is Absent ==> spec_settings_as_read(
+            reads,
+            muted,
+            do_not_disturb,
+        ) == Some(
+            AsRead {
+                settings: NotifySettings {
+                    enabled: true,
+                    content: ContentLevel::Generic,
+                    images: false,
+                    show_account: true,
+                    from_own_accounts: false,
+                    muted,
+                    do_not_disturb,
+                },
+                threads_notify: ThreadNotify::Subscribed,
+            },
+        ),
+{
+}
+
+/// NT-13. The thread rules apply to replies in threads only, the room's
+/// own answer decides when it is known, and the account's stands in when it
+/// is not.
+pub proof fn lemma_nt13_the_rooms_answer_decides_when_known(
+    in_thread: bool,
+    active: bool,
+    account_active: bool,
+)
+    ensures
+        !spec_thread_rules_apply(false, Some(active), account_active),
+        !spec_thread_rules_apply(false, None, account_active),
+        spec_thread_rules_apply(in_thread, Some(active), account_active) <==> in_thread && active,
+        spec_thread_rules_apply(in_thread, None, account_active) <==> in_thread && account_active,
+{
+}
+
+/// NT-15. What is posted: joining adds one label and its separator at a
+/// time; a title shows one label for each account named with `label` that
+/// the shell has a label for, so none for an account named without; and the
+/// body is the text alone exactly when no sender is named.
+pub proof fn lemma_nt15_what_is_posted(
+    accounts: Seq<Named>,
+    labels: Seq<Option<String>>,
+    parts: Seq<Seq<char>>,
+    part: Seq<char>,
+    name: Seq<char>,
+    text: Seq<char>,
+)
+    ensures
+        spec_joined(Seq::empty()) == Seq::<char>::empty(),
+        spec_joined(seq![part]) == part,
+        parts.len() > 0 ==> spec_joined(parts.push(part)) == spec_joined(parts) + ", "@ + part,
+        spec_title_labels(accounts, labels, accounts.len()).len() <= accounts.len(),
+        (forall|i: int| 0 <= i < accounts.len() ==> !(#[trigger] accounts[i]).label)
+            ==> spec_title_labels(accounts, labels, accounts.len()).len() == 0,
+        spec_body(None, text) == text,
+        spec_body(Some(name), text) == name + ": "@ + text,
+{
+    assert(parts.push(part).drop_last() == parts);
+    lemma_title_shows_labelled_accounts(accounts, labels, accounts.len());
+}
+
+/// A title shows at most one label an account, and none where no account
+/// is named with `label` (NT-15).
+proof fn lemma_title_shows_labelled_accounts(
+    accounts: Seq<Named>,
+    labels: Seq<Option<String>>,
+    n: nat,
+)
+    requires
+        n <= accounts.len(),
+    ensures
+        spec_title_labels(accounts, labels, n).len() <= n,
+        (forall|i: int| 0 <= i < n ==> !(#[trigger] accounts[i]).label) ==> spec_title_labels(
+            accounts,
+            labels,
+            n,
+        ).len() == 0,
+    decreases n,
+{
+    if n > 0 {
+        lemma_title_shows_labelled_accounts(accounts, labels, (n - 1) as nat);
+    }
+}
+
+} // verus!

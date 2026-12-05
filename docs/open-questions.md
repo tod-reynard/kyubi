@@ -726,6 +726,19 @@ document in brackets at the end of an entry is the one that raised it.
   itself), or is the SDK's behaviour acceptable as it is?
   [features-and-mscs.md, verification.md]
 
+- **Q147. Which events of an account's backlog may notify?** An
+  account's actor is handed every event its push rules flag, old ones
+  included. NT-10 (2026-12-05) reports nothing that arrives before the
+  session's first completed sync, which it reads off the room list's
+  state. With sliding sync the room list fills over several responses
+  (matrix-sdk-ui 0.20.0 switches it to growing mode after the first), so
+  an old event of a room that first arrives in a later response is
+  flagged and reported like a new one. Should that stay; should an event
+  older than the session's start also be held back, which trusts the
+  sending server's clock; or should the first events of a room on the
+  connection be held back, which needs a fact matrix-sdk does not hand
+  the notification handler? [accounts-and-crypto.md, verification.md]
+
 - **Q148. What is an account's mute?** accounts-and-crypto.md gives each
   account "its own mute and do-not-disturb, set at account scope", and
   the badge total leaves muted accounts out (NT-5). configuration.md
