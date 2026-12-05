@@ -1056,8 +1056,11 @@ async fn publish(client: &Client, keys: &Keys, watch: &PollWatch, room_id: &Owne
 /// What a poll command answers.
 pub type PollOutcome = Result<(), PollError>;
 
+/// Where a poll command's answer arrives.
+pub type PollReply = oneshot::Receiver<PollOutcome>;
+
 /// A reply channel for a poll command.
-pub fn reply() -> (oneshot::Sender<PollOutcome>, oneshot::Receiver<PollOutcome>) {
+pub fn reply() -> (oneshot::Sender<PollOutcome>, PollReply) {
     oneshot::channel()
 }
 

@@ -16,9 +16,16 @@
 //! that account, `send_as::Cancel` (`escape`) drops it. The draft stays in
 //! the composer until the message is queued, and a reply's target stays set
 //! when the send is cancelled. A thread panel's reply asks the same way
-//! (`threads.rs`).
+//! (`threads.rs`). So does a module's send from a timeline panel, such as a
+//! poll's: the module hands the host a `HeldSend`
+//! ([`Workspace::hold_module_send`]), which waits behind the same dialog,
+//! and `send_as::Confirm` lets the module send it again confirmed.
+
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use gpui::{Context, Window};
+use kyubi_feature_api::host::{HeldSend, HostError};
 use kyubi_matrix::account::actor::{Command, SendError};
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
@@ -47,6 +54,13 @@ pub(super) enum PendingSend {
         /// The row's context.
         target: Target,
     },
+    /// A feature module's send, which the module sends again itself.
+    Module {
+        /// What it is, as the module names it.
+        kind: &'static str,
+        /// The send, taken when it goes out again.
+        held: Rc<RefCell<Option<HeldSend>>>,
+    },
 }
 
 impl PendingSend {
@@ -56,6 +70,7 @@ impl PendingSend {
             Self::Text { reply: None, .. } => "message",
             Self::Text { reply: Some(_), .. } => "reply",
             Self::React { .. } => "react",
+            Self::Module { kind, .. } => kind,
         }
     }
 }
@@ -90,6 +105,16 @@ impl Workspace {
             acct: model.acct,
             confirmed_for: confirmed.then_some(model.acct),
         };
+        if let PendingSend::Module { held, .. } = &pending {
+            // The module sends it again, confirmed when `confirmed` is.
+            let taken = held.borrow_mut().take();
+            if let Some(held) = taken
+                && confirmed
+            {
+                (held.resend)(window, cx);
+            }
+            return;
+        }
         let (done, answer) = kyubi_matrix::account::actor::send_reply();
         let command = match pending.clone() {
             PendingSend::Text { body, reply: None } => Command::SendText {
@@ -124,6 +149,8 @@ impl Workspace {
                 confirmed: pooled,
                 done,
             },
+            // Carried out above.
+            PendingSend::Module { .. } => return,
         };
         if model.handle.command(command).is_err() {
             self.status = Some("Refused: the account has stopped".into());
@@ -215,6 +242,35 @@ impl Workspace {
         self.dispatch_send(panel.raw(), account, room, pending, true, window, cx);
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Keeps a module's send in timeline panel `panel` behind the
+    /// confirmation dialog, which names the panel's account; only a
+    /// timeline panel takes one.
+    pub(super) fn hold_module_send(
+        &mut self,
+        panel: u64,
+        held: HeldSend,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let id = self
+            .layout
+            .panels()
+            .into_iter()
+            .find(|p| p.raw() == panel)
+            .ok_or(HostError::NotHere)?;
+        if !matches!(self.panel_kind(id), PanelKind::Timeline(..)) {
+            return Err(HostError::NotHere);
+        }
+        self.timeline_ui.entry(panel).or_default().send_confirm = Some(PendingSend::Module {
+            kind: held.kind,
+            held: Rc::new(RefCell::new(Some(held))),
+        });
+        self.sync_focus(window, cx);
+        self.data_revision += 1;
+        cx.notify();
+        Ok(())
     }
 
     /// `send_as::Cancel`: drops the focused panel's waiting send; its draft
