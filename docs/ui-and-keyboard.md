@@ -1981,10 +1981,12 @@ so that any item on screen is two or three keystrokes away:
   `max(1, ceil(log_k n))`, so a single target still gets a one-letter
   label. Labels of equal length are prefix-free, so a label completes
   the moment its last letter is typed. They are assigned in reading
-  order. Assignment is a `kyubi-core` function over target IDs, integer
-  bounds and the alphabet (D15). Its property: every target gets exactly
-  one label, and the labels are distinct and of length
-  `max(1, ceil(log_k n))`
+  order, which the core takes as it is defined for tab groups: by the
+  top edge of a target's bounds, then by its left edge
+  ([Q145](open-questions.md#for-the-user)). Assignment is a `kyubi-core`
+  function over target IDs, integer bounds and the alphabet (D15). Its
+  property: every target gets exactly one label, and the labels are
+  distinct and of length `max(1, ceil(log_k n))`
   ([verification.md](verification.md#15-keyboard-tools), KT-4).
 - **Input.** The overlay takes focus with key context `HintMode` and
   handles raw key-down events. Typing narrows the labels, `backspace`

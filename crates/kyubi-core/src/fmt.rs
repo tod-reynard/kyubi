@@ -1072,6 +1072,56 @@ debug_length!(crate::ids::RoomId, "RoomId");
 debug_length!(crate::ids::EventId, "EventId");
 debug_length!(crate::ids::MxcUri, "MxcUri");
 
+// Hint mode. A target's identifier is the shell's own number and a label is
+// letters of the hint alphabet, so neither names anything of an account.
+debug_variants!(crate::keys::HintError { Alphabet });
+
+impl fmt::Debug for crate::keys::HintTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HintTarget")
+            .field("id", &self.id)
+            .field("left", &self.left)
+            .field("top", &self.top)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::keys::HintLabel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HintLabel")
+            .field("target", &self.target)
+            .field("source", &self.source)
+            .field("label", &self.label)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::keys::HintKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Letter(letter) => f.debug_tuple("Letter").field(letter).finish(),
+            Self::Backspace => f.write_str("Backspace"),
+            Self::Escape => f.write_str("Escape"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::keys::HintState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Narrowed { typed, remaining } => f
+                .debug_struct("Narrowed")
+                .field("typed", typed)
+                .field("remaining", remaining)
+                .finish(),
+            Self::Completed { target } => {
+                f.debug_struct("Completed").field("target", target).finish()
+            }
+            Self::Cancelled => f.write_str("Cancelled"),
+        }
+    }
+}
+
 // The schedules of `timing`. A seed is random bits and names nothing, but a
 // log has no use for it, so `Draw` writes its account alone.
 impl fmt::Debug for crate::timing::Draw {

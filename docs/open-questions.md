@@ -697,6 +697,17 @@ document in brackets at the end of an entry is the one that raised it.
   `external_type_specification` for `Utf8Error`. Should it be added?
   [verification.md]
 
+- **Q145. What is the reading order of hint targets?** Hint labels are
+  assigned "in reading order"
+  ([ui-and-keyboard.md](ui-and-keyboard.md#hint-mode)), which that
+  document defines for tab groups only: by `y0`, then by `x0`. The core
+  takes the same rule for hint targets (KT-5, 2026-12-05): by the top
+  edge of a target's bounds in whole pixels, then by its left edge, and
+  targets with one corner as the shell listed them. Two targets on one
+  line of text whose tops differ by a pixel then stand apart from where
+  a reader sees them. Should the order put targets into rows first, or
+  read the centre of the bounds? [ui-and-keyboard.md, verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
