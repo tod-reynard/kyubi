@@ -1,17 +1,23 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Keyboard tools: what the which-key overlay shows, and how the command
-//! palette and the quick switcher rank their entries.
+//! Keyboard tools: what the which-key overlay shows, how the command palette
+//! and the quick switcher rank their entries, and which labels hint mode
+//! gives and what a key does to them.
 //!
 //! Component 15 of [verification.md](../../../docs/verification.md):
-//! properties KT-1 to KT-3 and KT-8 for [`which_key`], and KT-9 to KT-11 for
-//! [`rank`]. Hint mode (KT-4 to KT-7) is not written yet.
+//! properties KT-1 to KT-3 and KT-8 for [`which_key`], KT-9 to KT-11 for
+//! [`rank`], and KT-4 to KT-8 for [`hint_labels`] and [`hint_narrow`], which
+//! are in the `hints` module.
 //!
 //! The shell interns keystrokes, actions and group names to integers before it
 //! calls [`which_key`]. It numbers keystrokes in the order their entries must
 //! appear, so ordering by number is ordering by keystroke. For [`rank`] it
 //! case-folds the query and each entry's name into code points.
 use vstd::prelude::*;
+
+mod hints;
+
+pub use hints::{HintError, HintKey, HintLabel, HintState, HintTarget, hint_labels, hint_narrow};
 
 verus! {
 

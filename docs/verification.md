@@ -5238,6 +5238,30 @@ pub fn hint_labels(targets: &[(TargetId, IntRect)], alphabet: &[u8]) -> (r: Resu
 pub fn hint_narrow(labels: &[(TargetId, Label)], typed: &[u8], key: HintKey) -> (r: HintState);
 ```
 
+**Status (2026-12-05).** Written and verified in `kyubi-core::keys`:
+KT-1 to KT-3 and KT-9 to KT-11 (2026-11-29, ledger entry "Keyboard
+tools"), and hint mode, KT-4 to KT-8 (2026-12-05, ledger entry "Keyboard
+tools (hint mode)"). The shell has no hint mode yet
+([TODO.md](../TODO.md)).
+
+*As verified (2026-12-05), hint mode:*
+
+```rust
+pub struct HintTarget { pub id: u64, pub left: i64, pub top: i64 }
+pub struct HintLabel { pub target: u64, pub source: usize, pub label: Vec<u32> }
+pub enum HintKey { Letter(u32), Backspace, Escape }
+pub enum HintState { Narrowed { typed: Vec<u32>, remaining: Vec<usize> }, Completed { target: u64 }, Cancelled }
+
+pub fn hint_labels(targets: &[HintTarget], alphabet: &[u32]) -> (r: Result<Vec<HintLabel>, HintError>)
+    ensures r is Err <==> spec_distinct(alphabet@).len() < 2,
+        r matches Ok(labels) ==> labels_ok(labels@, targets@, spec_distinct(alphabet@));
+pub fn hint_narrow(labels: &[HintLabel], typed: &[u32], key: HintKey) -> (state: HintState)
+    ensures narrowed_ok(state, labels@, typed@, key);
+```
+
+`labels_ok` and `narrowed_ok` are closed predicates; the lemmas named in
+the readings after KT-11 say what they give.
+
 - KT-1. Delay. The overlay is shown exactly when the pending sequence is
   non-empty and `elapsed_ms` is at least `keyboard.which_key_delay`.
 - KT-2. Exactly the pending bindings. Each entry stands for the bindings
@@ -5291,6 +5315,39 @@ pub fn rank(query: &[u32], entries: &[Vec<u32>]) -> (r: Vec<usize>);   // indice
   matched one, plus 3 when the first matched code point is the entry's
   first. An entry equal to the query, or having it as a prefix, scores
   at least as high as any entry that only contains it scattered.
+
+Readings fixed by proof (2026-12-05, ledger entry "Keyboard tools (hint
+mode)"), each for the owner to confirm:
+
+- KT-4. A label is the number of the target's place in reading order,
+  from 0, written with the alphabet's distinct letters as digits, the
+  first letter as 0, with `max(1, ceil(log_k n))` digits: the least
+  length of at least 1 with which `k` letters write `n` labels. So the
+  labels are distinct, all of one length, and none starts another
+  (`lemma_kt4_one_distinct_label_per_target`). The answer names each
+  target by the shell's identifier and by its place in the shell's list.
+- KT-5. Reading order is by the top edge and then by the left edge, as
+  for tab groups, and two targets with one corner stand as the shell
+  listed them. Only the top left corner of the bounds is read
+  ([Q145](open-questions.md#for-the-user)). The labels follow the order
+  of the alphabet's distinct letters as the targets follow reading order
+  (`lemma_kt5_labels_follow_reading_order`).
+- KT-6. `hint_narrow` takes the letters typed before the key, and the
+  key. `escape` cancels. A letter is added, and `backspace` removes the
+  last letter, or nothing when none is typed. Then one of three holds.
+  No label starts with the typed letters, and the mode is cancelled. Or
+  a label is exactly the typed letters, and the mode is completed with
+  its target: the first such label, if a list that `hint_labels` did not
+  make holds two. Or the answer holds the typed letters and the places
+  of exactly the labels that start with them
+  (`lemma_kt6_what_a_key_does`). So `backspace` cancels only when there
+  is no label at all.
+- KT-7. The alphabet's letters are code points, and a letter that occurs
+  twice counts once, at its first place (`lemma_kt7_distinct_letters`).
+  Fewer than two distinct letters is the error `HintError::Alphabet`,
+  with targets or without.
+- KT-8. The length of a label is counted in `usize` and the reach of the
+  alphabet in `u128`, so neither overflows for any number of targets.
 
 **Not proved.** GPUI's pending-input behaviour, including its 1 s
 timeout and what `escape` does during a sequence
@@ -7574,7 +7631,7 @@ island lands.
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
 | Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed` |
 | Room list | `kyubi-matrix` | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account |
-| Keyboard tools | `kyubi-ui` | Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path |
+| Keyboard tools | `kyubi-ui` | Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation |
 | Account state | `kyubi-matrix` | An actor test that `UnknownToken`, soft and hard, from every state stops sync and sending and publishes the core's answer |

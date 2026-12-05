@@ -288,6 +288,8 @@ What M6 built is under Done. What is left of the rules in
   too: `phase_in`, `startup_schedule` and `fan_out_schedule` with TM-2,
   TM-3, TM-7 and what TM-1, TM-4, TM-5, TM-6 and TM-9 say of a schedule
   (one delay, TM-9 and TM-10 on 2026-12-02; TM-8 was withdrawn by D46).
+  Hint mode (component 15: KT-4 to KT-8) was verified on 2026-12-05 as
+  well, which completes KT-1 to KT-11.
 
 - [ ] Matrix links in the shell, for an Opus shell task. The decisions are
   built and verified (2026-12-05): `kyubi_core::ids::MatrixUri` reads a
@@ -346,6 +348,25 @@ What M6 built is under Done. What is left of the rules in
   and a test shows two accounts of one start or one fan-out getting
   their waits from one call.
 
+- [ ] Hint mode in the shell, for an Opus shell task. The decisions are
+  built and verified (2026-12-05): `kyubi_core::keys::hint_labels` and
+  `hint_narrow`
+  ([verification.md §15](docs/verification.md#15-keyboard-tools), KT-4
+  to KT-8). `kyubi-ui` has no hint mode
+  ([ui-and-keyboard.md](docs/ui-and-keyboard.md#hint-mode)). Left:
+  - the `hint_target(id, action)` wrapper, which records the bounds of
+    each visible target during prepaint, rounded to whole pixels;
+  - the overlay with the key context `HintMode`, which draws each label
+    and hands every key-down event to `hint_narrow` with the letters
+    typed so far;
+  - `hint::Start`, `hint::StartSplit`, `link::SetTarget` and
+    `link::ToggleFilter` as named actions (D25);
+  - `keyboard.hint_alphabet`, read as code points.
+
+  Done when `f` labels the visible targets and a typed label runs its
+  target's action in a T1b test, and no shell code assigns or narrows a
+  label.
+
 - [ ] Review what the M6 F5a run wrote where the design was silent
       (2026-12-05). Each is in the code and proposed in its document:
   - the readings of `matrix:` URIs and `matrix.to` links that section 4
@@ -362,6 +383,13 @@ What M6 built is under Done. What is left of the rules in
     twice counts once, the gap of a fan-out is never less than one unit,
     the first account of a fan-out waits its gap too, and a fan-out
     stands in the order of its accounts' seeds.
+  - the readings of hint mode that section 15 of verification.md lists
+    under "Readings fixed by proof (2026-12-05)": a label is the number
+    of the target's place written in the alphabet's distinct letters,
+    `backspace` with nothing typed changes nothing, and the first of two
+    equal labels wins;
+  - [Q145](docs/open-questions.md#for-the-user): the reading order of
+    hint targets, which the design defines for tab groups only.
 
 - [ ] Wire the send-as check into every send path. The timeline panel's
   sends are checked since 2026-12-05: `kyubi_core::send::send_check`

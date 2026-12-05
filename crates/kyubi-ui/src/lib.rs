@@ -13,6 +13,8 @@ pub mod actions;
 mod announce_tests;
 pub mod capture;
 pub mod features;
+#[cfg(test)]
+mod hint_tests;
 pub mod keymap;
 pub mod logs;
 mod module_rows;

@@ -9574,3 +9574,118 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the order, so no counting argument is needed. That a schedule depends
   on the set of its draws rests on `lemma_ordered_lists_agree`: two
   lists in one strict order that hold the same things are the same list.
+
+### 2026-12-05, Keyboard tools (hint mode), verified
+
+- **Component and properties**:
+  [15. Keyboard tools](verification.md#15-keyboard-tools), in a new file
+  of `kyubi-core::keys`, `keys/hints.rs`. This entry continues
+  [the one that proved which-key and the ranking](#2026-11-29-keyboard-tools-partly-verified).
+  Attempted and proved: KT-4, KT-5, KT-6 and KT-7, and what KT-8 says of
+  hint mode. Not proved: none. With this entry every property of the
+  section, KT-1 to KT-11, is proved.
+  - `hint_labels` ensures that it refuses exactly an alphabet with fewer
+    than two distinct letters (KT-7), and otherwise `labels_ok`: one
+    label for each target, the targets in reading order, and the label
+    of each place the number of the place written in the alphabet's
+    distinct letters with the labels' common length.
+  - KT-4 is `lemma_kt4_one_distinct_label_per_target`: each target is
+    named once, the labels have the one length `spec_label_len` fixes,
+    no two are the same, and none starts another. Its core is
+    `lemma_digits_tell_numbers_apart`: two different numbers below `k`
+    to the `len` differ in a digit.
+  - KT-5 is the order clause of `labels_ok` and
+    `lemma_kt5_labels_follow_reading_order`, over
+    `lemma_digits_follow_numbers`: of two numbers the lesser has the
+    lesser digit at the greatest place where they differ.
+  - KT-6 is `hint_narrow`, which ensures `narrowed_ok`, and
+    `lemma_kt6_what_a_key_does`.
+  - KT-7 is the first clause of `hint_labels` and
+    `lemma_kt7_distinct_letters`.
+  - KT-8: neither function has a `requires`, the length of a label is
+    found by a loop with a measure, and its arithmetic is checked.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F5a of milestone M6). No switch of model. The advisor's review of
+  the plan, before any code, said to check whether ui-and-keyboard.md
+  defines reading order for targets (it does for tab groups only, so the
+  rule is a reading and Q145), and to count the alphabet's letters after
+  removing repeats.
+
+- **Size**: `keys/hints.rs` has 280 exec lines and 797 proof lines (138
+  spec, 659 proof), ratio 2.8, by the script of the entry "Matrix
+  identifier and URI parsers (Matrix links)" of this date.
+
+- **Effort**: about fifty minutes of the session, with the release's
+  `verus` binary on a copy of the file.
+  - Two runs stopped on quantifiers without a trigger: a `forall` whose
+    variable occurred only under an `exists`, which got the predicate
+    `labelled`, and one over `int` whose only term was a cast to
+    `usize`, which is quantified over `usize`.
+  - The first run that reached the solver proved 41 of 47 obligations.
+    The six failures were a loop measure that went below zero, facts
+    about the key that the loop of `hint_narrow` did not restate, a cast
+    of a place to `usize` in a specification over a sequence of any
+    length, and two lemmas that needed their witnesses named.
+  - The fourth run passed: 47 obligations, 2.3 million rlimit units, the
+    costliest `reading_order` at 0.3 million. No function has a raised
+    rlimit.
+  - Clippy's pedantic lints then asked for the reshaping the timing
+    module had needed, in `reading_order` and `hint_narrow`: an `if let`
+    for a `match` whose second arm only returns, and the proof of a step
+    ahead of the `push` it supports. They also asked for
+    `saturating_sub`, `*=` and `/=`, which vstd specifies or Verus
+    takes. The file verified on the next run and in the gate on the
+    whole crate (2843 verified, 0 errors). One line of the tests was
+    reshaped for `assert_is_empty`.
+
+- **Human help**: none.
+
+- **Unsupported features met**:
+  - **A loop's measure must not go below zero either**:
+    `decreases count - reach` fails when the last step takes `reach`
+    past `count`. The measure is the difference or 0.
+  - **No sort without `Vec::set`**, as the entry "Keyboard tools" found.
+    Reading order is found by taking, `n` times, the first target not
+    taken yet. A list of flags says which are taken, and it is rebuilt
+    with `push` at each step. That every target is taken follows from
+    counting the set flags, not from a pigeonhole argument.
+  - **`Seq::index_of` gives little to the solver**; a `choose` with the
+    bounds written out proved where it did not.
+
+- **Trusted assumptions added**: none. The proofs lean on vstd's
+  specifications of `Vec::new`, `Vec::push`, `Vec::as_slice`, `Vec::len`
+  and slice indexing.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - planted `false` as an extra postcondition in each of the 21 exec and
+    proof functions of the file that have an `ensures`, one function a
+    run, on the sources as committed: Verus rejected all 21;
+  - wrote tests in `kyubi-ui` (`hint_tests`): fourteen target counts
+    from 0 to 200 under five alphabets, one with a repeated letter and
+    one with a letter outside ASCII, with the label length worked out by
+    multiplying and reading order by a sort; the alphabets that are
+    refused; and every label of twelve targets typed letter by letter,
+    with `backspace`, `escape` and letters that leave no label.
+
+  The readings are in section 15 of verification.md for the owner, and
+  the reading order of targets is Q145.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: collecting the visible targets and their bounds,
+  rounding the bounds to whole pixels (EX-1), reading the alphabet from
+  `keyboard.hint_alphabet`, drawing the labels and dispatching the
+  completed target's action, in the shell, which has no hint mode yet
+  ([TODO.md](../TODO.md)).
+
+- **Notes**: `hint_narrow` keeps no state: the shell holds the typed
+  letters and passes them with each key, and the answer is a function of
+  the labels, those letters and the key. The labels it is given need not
+  come from `hint_labels`, since the function is public and total, so
+  its contract says what happens when two labels are the same.
