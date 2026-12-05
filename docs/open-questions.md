@@ -678,6 +678,10 @@ document in brackets at the end of an entry is the one that raised it.
   `kyubi_matrix::account::space_edits`); the browser's side waits on
   this answer. [features-and-mscs.md, ui-and-keyboard.md]
 
+  *Answered by the user, 2026-12-05:* a room picker over the editing
+  account's joined rooms. Recorded as
+  [D63](architecture.md#decision-records).
+
 - **Q144. Should the core trust `from_utf8`, to hand out typed
   identifiers from a Matrix link?** `MatrixUri`
   ([verification.md §4](verification.md#4-matrix-identifier-and-uri-parsers),

@@ -1834,3 +1834,38 @@ Reason: with threaded receipts, which thread a receipt marks read is
 part of what the receipt says about the user; proving that it is the
 thread on screen keeps that inside the core, as SA-1 does for the
 account and room.
+
+### D62. Desktop notifications go through GPUI's system notifications (accepted)
+
+The owner chose it on 2026-12-05. kyubi posts OS notifications only
+through the pinned GPUI snapshot's `SystemNotification` API (`gpui-pre`
+0.3.14: WinRT toasts on Windows, `notify-rust` over D-Bus on Linux,
+`UNUserNotificationCenter` on macOS; read in the locked source
+2026-12-05), which needs no new dependency and has test hooks
+(`shown_system_notifications`). What a notification shows is still the
+core's `decide_notification` (verification.md §10). On Windows kyubi
+also clears its own toast history itself, through a direct dependency on
+the `windows` crate already in the lockfile, on exit and when
+notifications are turned off. GPUI's Windows code does not set
+`ToastNotification.ExpiresOnReboot`, so that half of the privacy rule
+([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls))
+stays an open gap until GPUI exposes it.
+
+Reason: one notification path for all three platforms, already in the
+dependency graph and testable without a desktop; clearing the history
+ourselves closes most of the Windows exposure without a second toast
+path. Rejected: a Windows toast path of kyubi's own (meets
+`ExpiresOnReboot` too, but a second implementation to maintain), and
+recording both gaps (leaves toast text in Windows' database).
+
+### D63. `spaces::AddChild` chooses its room with a picker (accepted)
+
+The owner chose it on 2026-12-05, answering
+[Q143](open-questions.md#for-the-user). `spaces::AddChild` opens a
+filterable picker over the editing account's joined rooms, chosen by
+keyboard like the palette; the account is one the core's
+`space_edit_permit` (RL-7, RL-15) admits. No room ID or alias is typed,
+and the navigator's selection is not used.
+
+Reason: it works for rooms without an alias, keeps Matrix identifiers
+out of a text field, and avoids adding whatever happens to be selected.
