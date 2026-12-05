@@ -2502,17 +2502,27 @@ impl fmt::Debug for crate::attachment::AttachmentPermit {
     }
 }
 
-// Account state (AS-1 to AS-3): the names of the States diagram.
+// Account state (AS-1 to AS-8): the names of the States diagram, with
+// `Error` and `Stopped`, and the sync service's reports.
 debug_variants!(crate::account_state::AccountState {
     Locked,
     Starting,
     WaitingForTor,
     Syncing,
     Offline,
+    Error,
     Paused,
     Unsupported,
     SoftLoggedOut,
     SignedOut,
+    Stopped,
+});
+debug_variants!(crate::account_state::SyncReport {
+    Idle,
+    Running,
+    Offline,
+    Error,
+    Terminated,
 });
 
 // Device names (DN-1 to DN-8): a verdict names a position of the avoid

@@ -9777,3 +9777,106 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `split_op`, `insert_op` and `add_group_beside`. The public edits only
   had to pass them on through `commit`, which keeps the arrangement it
   is given.
+
+### 2026-12-05, Account state (the actor's steps), verified
+
+- **Component and properties**:
+  [18. Account state](verification.md#18-account-state), in
+  `kyubi-core::account_state`. This entry continues
+  [the one that proved AS-1 to AS-3](#2026-12-04-account-state-verified).
+  That entry left the account actor with a state enum of its own, six
+  states of which `Error` and `Stopped` had no counterpart in the core,
+  and so with no call of `after_unknown_token`. Attempted and proved:
+  AS-4 to AS-8, which are new, and AS-1 to AS-3 again over the larger
+  enum. Not proved: none.
+  - The enum has the States diagram's nine states and `Error` and
+    `Stopped`. `SyncReport` is matrix-sdk-ui's `sync_service::State` by
+    its variant names.
+  - AS-4 (signed out stays) is in the `ensures` of `after_sync` and
+    `after_stop`, and `lemma_as4_signed_out_stays` over one step of the
+    machine.
+  - AS-5 (sync reports) is `after_sync`, whose `ensures` gives the
+    answer for each report and says that no answer syncs or sends unless
+    the state did; `lemma_as5_sync_reports`.
+  - AS-6 (stop) is `after_stop`; `lemma_as6_stop` adds that nothing but
+    a rejected token leaves `Stopped`.
+  - AS-7 (the phase) is `sync_phase`, which gives GT-13's `refresh_due`
+    its `SyncPhase`; `lemma_as7_phase`.
+  - AS-8 (the machine) is `at_start`, `spec_step` and `spec_run`, with
+    `lemma_as8_no_step_restarts`, `lemma_as8_a_run_never_restarts` over
+    a run and what follows it, and
+    `lemma_as8_the_states_the_actor_enters`.
+  - AS-2 now counts `Error` among the states that sync or send, and is
+    stated of `after_stop` too.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F6 of milestone M6, in the Claude Code harness). No switch of
+  model. The harness's advisor tool reviewed the plan for the run's four
+  components once, before any specification was written. It asked that
+  `Stopped` not be made a state that a restarted sync could never leave
+  without saying so, and that the actor's three publishers read, step
+  and publish in one atomic step; both are in the readings and in the
+  shell.
+
+- **Size**: the module is 110 exec lines and 223 proof lines, ratio 2.0;
+  the change added 76 exec and 181 proof lines to the 35 and 46 of the
+  entry above. Counted by the script of the entry "Matrix identifier and
+  URI parsers (Matrix links)" of this date, as corrected there: a line
+  diff against the committed file.
+
+- **Effort**: about 25 minutes of one session for the specification and
+  the proofs, after about an hour of reading shared by the run's four
+  components. The proofs went through on the first run of the release's
+  `verus` binary on a copy of the module with a stub for `SyncPhase` (18
+  obligations, then 19 with `at_start`). Verification of the module:
+  0.44 s, 0.1 s of it in the solver. The gate on the whole crate passed
+  with it (2856 verified, 0 errors).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. The steps are matches over two
+  enums, and the run lemmas are inductions over `Seq::drop_last`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - planted `false` as an extra postcondition in each of the 15
+    functions of the module that have an `ensures`, one a run: Verus
+    rejected all 15;
+  - rewrote `kyubi-matrix/tests/account_state.rs`: every state under
+    every step against tables written from the prose, every run of four
+    events from every state (51,480 steps) for AS-4 and AS-8, the states
+    reached from `Starting`, and the phase against GT-13 for every pair
+    of states.
+
+  The readings the proof fixed are in section 18 for the owner: `Error`
+  and `Stopped` as states of the diagram, an idle sync service changing
+  nothing, a sync that ended by itself stopping the account, no report
+  starting a stopped account, and a stop keeping a signed-out account
+  signed out.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the actor's `StateCell`
+  (`kyubi-matrix/src/account/actor/state.rs`), which reads the state,
+  asks the core and publishes the answer under one lock, converts the
+  sync service's state to a `SyncReport` by its variant, and names a
+  state for logs and snapshots. It decides nothing, so it falls under no
+  exception class; that the three publishers go through it and in what
+  order their steps happen is async control flow (EX-4), tested by
+  driving the cell (`account_state::the_cell_`). The edges of the States
+  diagram that are not built have no function in the core.
+
+- **Notes**: before this change the sync task and the session task each
+  published a state of their own, so the sync service's `Error`, which
+  follows a rejected token, replaced `TokenRejected` in the UI. One cell
+  and AS-4 end that. The actor used to publish `Starting` for an idle
+  service and `Stopped` at every shutdown; both changed, and the
+  automation protocol's `token_rejected` is `soft_logged_out` or
+  `signed_out`. The actor still does not stop its send path by the
+  state.

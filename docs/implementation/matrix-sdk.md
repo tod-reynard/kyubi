@@ -130,7 +130,7 @@ kyubi's names for things the skill describes generically:
 | `kyubi-core::key_pool::candidates`, `permit`, `show_pooled`, `needs_confirmation`, `download_plan` | Which accounts the pool asks, the `KeyPoolPermit`, strict trust for a pooled result, the confirmation on acting on one, and the backup download | proposed; [The local key pool](../accounts-and-crypto.md#the-local-key-pool), [verification.md, 3](../verification.md#3-key-pool-policy) |
 | `kyubi-core::invite::step`, `PendingInvites` | What `Invite`, `RetryInvite` and `InviteWithoutHistory` send, and which failed invites wait for the user (Q70). The actor feeds one `Outcome` for each `Send` | verified, called by the actor since 2026-12-02; [When the history share fails](../accounts-and-crypto.md#when-the-history-share-fails-q70), [verification.md, 24](../verification.md#24-pending-invites) |
 | `kyubi-core::key_verification::flow_step`, `permits`, `allowed` | Where a verification flow stands from the SDK's request and SAS states, and which of the five commands it takes there. The actor asks `permits` before every SDK call of a flow; the panel is to ask `allowed` | verified, `flow_step` and `permits` called by the actor since 2026-12-02; [Verification](../accounts-and-crypto.md#verification), [verification.md, 25](../verification.md#25-verification-actions) |
-| `kyubi-core::account_state::after_unknown_token` | The account state after `SessionChange::UnknownToken` | proposed; [Token refresh and server-side sign-out](../accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
+| `kyubi-core::account_state::at_start`, `after_sync`, `after_unknown_token`, `after_stop`, `sync_phase` | The account's state: where it starts, and what a report of the sync service, `SessionChange::UnknownToken` and the actor's shutdown make of it. The actor keeps the state in one `StateCell` and steps it under a lock | verified, called by the actor since 2026-12-05; [States](../accounts-and-crypto.md#states), [Token refresh and server-side sign-out](../accounts-and-crypto.md#token-refresh-and-server-side-sign-out), [verification.md, 18](../verification.md#18-account-state) |
 | `kyubi-core::send::send_check`, `receipt_permit`, `SendPermit`, `ReceiptPermit` | Permits for a send and for a receipt or typing notice; a `ReceiptPermit` names its account, room and thread or main timeline ([D61][dr]) | verified 2026-12-04, not yet called by the actor ([TODO.md](../../TODO.md)); [verification.md, 9](../verification.md#9-sending-account-checks), [Never sending from the wrong account](../accounts-and-crypto.md#never-sending-from-the-wrong-account), [Types that make bugs uncompilable](../testing-and-automation.md#1-types-that-make-bugs-uncompilable) |
 | `resolve(gate, flag, &ServerFacts, ..)` | Gate evaluation in `kyubi-core` | proposed; [The gate](../features-and-mscs.md#the-gate) |
 | `kyubi_core::timeline::admits(&EventFacts, &claims)` | Terms 2 and 3 of the composed filter; the path is illustrative | proposed; [Timeline filter composition](../features-and-mscs.md#timeline-filter-composition) |
@@ -693,6 +693,11 @@ only that each answer is carried out.
    `current` is not `SignedOut`, and `SignedOut` otherwise.
 4. It stops its sync and send paths and publishes the returned state on
    its status stream. Panels stay readable from the local store.
+
+As built (2026-12-05): the actor's `StateCell::token_rejected` does
+steps 2 and 3 and publishes the answer, with the state read, asked about
+and replaced under one lock, since the sync task steps the same state
+with `after_sync`. Stopping the send path by the state is not built.
 
 No `match` in the actor chooses between the two states; that would be a
 decision in an `async fn` ([D15][dr], [D18][dr]). Design:

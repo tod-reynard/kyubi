@@ -284,8 +284,9 @@ pub struct AccountSnapshot {
     pub reference: String,
     /// Its label, or a length marker.
     pub label: String,
-    /// `starting`, `syncing`, `offline`, `error`, `token_rejected` or
-    /// `stopped`.
+    /// `starting`, `syncing`, `offline`, `error`, `soft_logged_out`,
+    /// `signed_out` or `stopped`; and `locked`, `waiting_for_tor`, `paused`
+    /// or `unsupported` once an account can be in those states.
     pub state: String,
     /// How many rooms it lists.
     pub rooms: usize,

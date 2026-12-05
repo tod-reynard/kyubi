@@ -321,7 +321,7 @@ impl Marker {
 
 /// The state as snapshots and the account manager name it.
 pub fn state_name(state: AccountState) -> &'static str {
-    state.name()
+    kyubi_matrix::account::actor::state_name(state)
 }
 
 #[cfg(test)]
