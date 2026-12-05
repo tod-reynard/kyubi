@@ -1132,8 +1132,16 @@ What is left:
       the account's power in the child allows it, a second state event
       the core's permit does not name
       ([Q146](docs/open-questions.md#for-the-user));
-    - the browser does not page again after an edit, so an added child
-      shows only once the browser is opened again;
+    - paging again after an edit: built 2026-12-05 (M6 S-wire4). After
+      an add or remove succeeds, the browser opens a fresh list under
+      its number on its actor and loads the first page again under the
+      core's permit (`Workspace::reload_browser`), closing its
+      expansions, whose chains came from the replaced pages. Test:
+      `kyubi-matrix`'s
+      `spaces::a_browser_opened_again_pages_from_the_start` (mock
+      server: after the last page, the first page is requested again
+      without a token and the rows are replaced). The UI half has no
+      view test yet (below);
     - a `kyubi-ui` view test of the offer and the picker, and a T1b
       check through `kyubi-ctl`.
   - The browser's context menu into the settings editor at the (account,

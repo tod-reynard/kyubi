@@ -317,6 +317,65 @@ async fn pages_only_under_the_browsers_permit() {
     assert_eq!(hierarchy_requests(&server_b).await, Vec::<String>::new());
 }
 
+/// A browser opened again under its number, as the space browser does
+/// after a change to its space's children, starts over: its first page is
+/// requested again without a token, though the last page had been loaded,
+/// and its rows are replaced.
+#[tokio::test]
+async fn a_browser_opened_again_pages_from_the_start() {
+    let (server, client) = account().await;
+    for page in [first_page(), second_page(), first_page()] {
+        server
+            .mock_get_hierarchy()
+            .ok_json(page)
+            .mock_once()
+            .mount()
+            .await;
+    }
+    let keys = Keys::default();
+    let space_key = keys.room(<&RoomId>::try_from(SPACE).expect("room ID"));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut hierarchies = Hierarchies::default();
+    let one = AcctRef::new(1);
+    let panel = BrowserContext {
+        account: one,
+        space: 7,
+    };
+    let open = async |hierarchies: &mut Hierarchies| {
+        hierarchies
+            .open(&client, &keys, &tx, 5, SpaceTarget::Room(space_key), panel)
+            .await
+            .expect("opened");
+    };
+    open(&mut hierarchies).await;
+    for _ in 0..2 {
+        let permit = hierarchy_permit(Some(panel), one, 7).expect("the panel's own account");
+        hierarchies.page(&tx, 5, permit).await.expect("a page");
+    }
+    let mut seen = Seen::default();
+    seen.until(&mut rx, |s| {
+        s.rooms.len() == 3 && s.paging == Some(Paging::Idle { end: true })
+    })
+    .await;
+
+    open(&mut hierarchies).await;
+    let permit = hierarchy_permit(Some(panel), one, 7).expect("the panel's own account");
+    hierarchies
+        .page(&tx, 5, permit)
+        .await
+        .expect("the first page again");
+    seen.until(&mut rx, |s| {
+        s.rooms.len() == 2 && s.paging == Some(Paging::Idle { end: false })
+    })
+    .await;
+    let queries = hierarchy_requests(&server).await;
+    assert_eq!(queries.len(), 3, "{queries:?}");
+    assert!(
+        !queries[2].contains("from="),
+        "the first page again, without a token: {queries:?}"
+    );
+}
+
 /// SH-5 and SH-6 carried out for a subspace the browser shows in place: it
 /// opens on the panel's account's actor under a number of its own, with
 /// the context (account, subspace), and pages only under the core's
