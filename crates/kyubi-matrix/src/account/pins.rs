@@ -25,6 +25,7 @@ use std::sync::Arc;
 
 use eyeball_im::{Vector, VectorDiff};
 use futures_util::StreamExt as _;
+use kyubi_core::key_pool::{Provenance, RowAction, needs_confirmation};
 use matrix_sdk::Client;
 use matrix_sdk::ruma::OwnedEventId;
 use matrix_sdk_ui::timeline::{
@@ -54,6 +55,10 @@ pub enum PinCommand {
         room: RoomKey,
         /// The row.
         row: RowKey,
+        /// Whether the user confirmed pinning a row the key pool decrypted
+        /// (D56). A pin that needs the confirmation is refused without it:
+        /// the core's `needs_confirmation` (KS-24).
+        confirmed: bool,
         /// Answered when the state event is sent, or refused.
         done: oneshot::Sender<PinOutcome>,
     },
@@ -64,6 +69,9 @@ pub enum PinCommand {
         room: RoomKey,
         /// The row or list entry.
         row: RowKey,
+        /// Whether the user confirmed unpinning a row the key pool
+        /// decrypted, as for [`PinCommand::Pin`].
+        confirmed: bool,
         /// Answered when the state event is sent, or refused.
         done: oneshot::Sender<PinOutcome>,
     },
@@ -115,11 +123,11 @@ pub enum PinError {
     /// The row is a local echo that has no event ID yet.
     #[error("the message is not sent yet")]
     NotSent,
-    /// The row was decrypted with another account's keys (D46). Pinning
-    /// such a row asks first (D56); until the core's `RowAction` has the
-    /// pin action, it is refused.
-    #[error("that row was decrypted with another account's keys")]
-    Pooled,
+    /// The row was decrypted with another account's keys (D46), and the
+    /// user has not confirmed the change: pinning or unpinning such a row
+    /// asks first (D56; the core's `needs_confirmation`, KS-24).
+    #[error("that row was decrypted with another account's keys; confirm first")]
+    NeedsConfirmation,
     /// The homeserver refused, or the request failed.
     #[error("the homeserver refused the change")]
     Request(#[source] Box<matrix_sdk::Error>),
@@ -132,7 +140,7 @@ impl PinError {
             Self::NotOpen => "not_open",
             Self::NoSuchRow => "no_such_row",
             Self::NotSent => "not_sent",
-            Self::Pooled => "pooled",
+            Self::NeedsConfirmation => "needs_confirmation",
             Self::Request(_) => "request",
         }
     }
@@ -208,12 +216,22 @@ impl Pins {
         seat: Option<&Seat>,
     ) {
         match command {
-            PinCommand::Pin { room, row, done } => {
-                let result = self.change(room, row, true, &live, seat).await;
+            PinCommand::Pin {
+                room,
+                row,
+                confirmed,
+                done,
+            } => {
+                let result = self.change(room, row, true, confirmed, &live, seat).await;
                 let _answered = done.send(logged(true, result));
             }
-            PinCommand::Unpin { room, row, done } => {
-                let result = self.change(room, row, false, &live, seat).await;
+            PinCommand::Unpin {
+                room,
+                row,
+                confirmed,
+                done,
+            } => {
+                let result = self.change(room, row, false, confirmed, &live, seat).await;
                 let _answered = done.send(logged(false, result));
             }
             PinCommand::OpenList { room } => self.open(room).await,
@@ -233,12 +251,16 @@ impl Pins {
     }
 
     /// The event a row names: a row of the room's live timeline, else an
-    /// entry of its pinned-events list. A live row the key pool decrypted
-    /// is refused (D46).
+    /// entry of its pinned-events list. Whether `action` on a live row the
+    /// key pool decrypted asks the user first is the core's
+    /// `needs_confirmation` (KS-24, D56); one that does is refused unless
+    /// `confirmed`.
     async fn event_of(
         &self,
         room: RoomKey,
         row: RowKey,
+        action: RowAction,
+        confirmed: bool,
         live: &impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
         seat: Option<&Seat>,
     ) -> Result<OwnedEventId, PinError> {
@@ -255,10 +277,10 @@ impl Pins {
         {
             let undecryptable = event.content().is_unable_to_decrypt();
             let id = event.event_id().ok_or(PinError::NotSent)?.to_owned();
-            if let Some(seat) = seat
-                && seat.provenance(&id, undecryptable) == kyubi_core::key_pool::Provenance::Pooled
-            {
-                return Err(PinError::Pooled);
+            // Outside a key pool every row is the account's own.
+            let provenance = seat.map_or(Provenance::Own, |s| s.provenance(&id, undecryptable));
+            if needs_confirmation(action, provenance) && !confirmed {
+                return Err(PinError::NeedsConfirmation);
             }
             return Ok(id);
         }
@@ -275,10 +297,18 @@ impl Pins {
         room: RoomKey,
         row: RowKey,
         pin: bool,
+        confirmed: bool,
         live: &impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
         seat: Option<&Seat>,
     ) -> PinOutcome {
-        let event = self.event_of(room, row, live, seat).await?;
+        let action = if pin {
+            RowAction::Pin
+        } else {
+            RowAction::Unpin
+        };
+        let event = self
+            .event_of(room, row, action, confirmed, live, seat)
+            .await?;
         let sdk_room = self
             .keys
             .room_id(room)

@@ -27,6 +27,7 @@
 
 use std::sync::Arc;
 
+use kyubi_core::key_pool::{Provenance, RowAction, needs_confirmation};
 use matrix_sdk::Client;
 use matrix_sdk::ruma::api::client::reporting::report_user;
 use matrix_sdk::ruma::api::error::ErrorKind;
@@ -68,6 +69,10 @@ pub struct ReportCommand {
     pub subject: Subject,
     /// The reason the user typed; may be empty.
     pub reason: String,
+    /// Whether the user confirmed reporting a row the key pool decrypted,
+    /// or its sender by it (D56). A report that needs the confirmation is
+    /// refused without it: the core's `needs_confirmation` (KS-24).
+    pub confirmed: bool,
     /// Answered when the homeserver took the report, or refused it.
     pub done: oneshot::Sender<ReportOutcome>,
 }
@@ -78,6 +83,7 @@ impl std::fmt::Debug for ReportCommand {
             .field("room", &self.room)
             .field("subject", &self.subject)
             .field("reason_chars", &self.reason.chars().count())
+            .field("confirmed", &self.confirmed)
             .finish_non_exhaustive()
     }
 }
@@ -95,11 +101,11 @@ pub enum ReportError {
     /// The row is a local echo that has no event ID yet.
     #[error("the message is not sent yet")]
     NotSent,
-    /// The row was decrypted with another account's keys (D46). Reporting
-    /// such a row asks first (D56); until the core's `RowAction` has the
-    /// report action, it is refused.
-    #[error("that row was decrypted with another account's keys")]
-    Pooled,
+    /// The row was decrypted with another account's keys (D46), and the
+    /// user has not confirmed the report: reporting such a row asks first
+    /// (D56; the core's `needs_confirmation`, KS-24).
+    #[error("that row was decrypted with another account's keys; confirm first")]
+    NeedsConfirmation,
     /// The homeserver does not take this kind of report: it answered
     /// `M_UNRECOGNIZED`.
     #[error("the homeserver does not take this kind of report")]
@@ -119,7 +125,7 @@ impl ReportError {
             Self::NotOpen => "not_open",
             Self::NoSuchRow => "no_such_row",
             Self::NotSent => "not_sent",
-            Self::Pooled => "pooled",
+            Self::NeedsConfirmation => "needs_confirmation",
             Self::NotSupported => "not_supported",
             Self::NotFound => "not_found",
             Self::Request(_) => "request",
@@ -176,9 +182,16 @@ pub(crate) async fn send_in(
         room,
         subject,
         reason,
+        confirmed,
         done,
     } = command;
-    let result = report(client, keys, room, subject, reason, &live, seat).await;
+    let what = Report {
+        room,
+        subject,
+        reason,
+        confirmed,
+    };
+    let result = report(client, keys, what, &live, seat).await;
     match &result {
         Ok(()) => tracing::info!(
             name: log_events::ACCOUNT_REPORT_SENT,
@@ -195,15 +208,27 @@ pub(crate) async fn send_in(
     unsupported
 }
 
-async fn report(
-    client: &Client,
-    keys: &Keys,
+/// What a report says, apart from where its answer goes.
+struct Report {
     room: RoomKey,
     subject: Subject,
     reason: String,
+    confirmed: bool,
+}
+
+async fn report(
+    client: &Client,
+    keys: &Keys,
+    what: Report,
     live: &impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
     seat: Option<&Seat>,
 ) -> ReportOutcome {
+    let Report {
+        room,
+        subject,
+        reason,
+        confirmed,
+    } = what;
     let sdk_room = keys
         .room_id(room)
         .and_then(|id| client.get_room(&id))
@@ -227,11 +252,14 @@ async fn report(
         .and_then(|i| i.as_event().cloned())
         .ok_or(ReportError::NoSuchRow)?;
     let event_id = event.event_id().ok_or(ReportError::NotSent)?.to_owned();
-    if let Some(seat) = seat
-        && seat.provenance(&event_id, event.content().is_unable_to_decrypt())
-            == kyubi_core::key_pool::Provenance::Pooled
-    {
-        return Err(ReportError::Pooled);
+    // Whether a report by a row the key pool decrypted asks the user first
+    // is the core's (KS-24, D56). Outside a key pool every row is the
+    // account's own.
+    let provenance = seat.map_or(Provenance::Own, |s| {
+        s.provenance(&event_id, event.content().is_unable_to_decrypt())
+    });
+    if needs_confirmation(RowAction::Report, provenance) && !confirmed {
+        return Err(ReportError::NeedsConfirmation);
     }
     if matches!(subject, Subject::Sender(_)) {
         let request = report_user::v3::Request::new(event.sender().to_owned(), reason);

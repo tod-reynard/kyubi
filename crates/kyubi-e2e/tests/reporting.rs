@@ -29,6 +29,7 @@ async fn report(kyubi: &Kyubi, room: RoomKey, subject: Subject, reason: &str) {
             room,
             subject,
             reason: reason.to_owned(),
+            confirmed: false,
             done,
         }))
         .expect("the actor takes commands");

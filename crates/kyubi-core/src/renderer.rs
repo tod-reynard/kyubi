@@ -5,7 +5,7 @@
 //! generic fallback's table draws it otherwise.
 //!
 //! Component 31 of [verification.md](../../../docs/verification.md),
-//! properties RN-1 to RN-9. The renderer registry in `kyubi-feature-api`
+//! properties RN-1 to RN-10. The renderer registry in `kyubi-feature-api`
 //! maps keys to renderers
 //! ([features-and-mscs.md](../../../docs/features-and-mscs.md#renderer-registry)).
 //! For each row it asks here (D15):
@@ -19,12 +19,15 @@
 //!   inactive for the row's context, or it could not parse the row;
 //! - [`fallback_row`]: which row of the fallback's table applies, from what
 //!   the shell extracted of the event and from
-//!   `timeline.unsupported_events`.
+//!   `timeline.unsupported_events`;
+//! - [`fallback_kind`]: what the timeline's selection makes of that row: a
+//!   row nothing draws when the table hides it, else a fallback row.
 //!
 //! Extracting `body`, `m.text` and `m.relates_to` from an event's JSON is
 //! parsing, and stays in the shell. Nothing here holds message content: the
 //! facts are flags, and a key's name is a content kind, an event type or a
 //! `msgtype`.
+use crate::key_pool::RowKind;
 use crate::registry::RendererSlot;
 use vstd::prelude::*;
 
@@ -194,6 +197,16 @@ pub struct FallbackFacts {
     /// one `text/plain` representation. Empty when the content has neither
     /// key, or an empty list.
     pub text: Vec<bool>,
+}
+
+/// RN-10. What the selection makes of a row of the fallback's table: the
+/// hidden row is drawn by nothing, and every other row is a fallback row.
+pub closed spec fn spec_fallback_kind(row: FallbackRow) -> RowKind {
+    if row is Hidden {
+        RowKind::Undrawn
+    } else {
+        RowKind::Fallback
+    }
 }
 
 /// The row of the fallback's table that draws an event.
@@ -383,6 +396,35 @@ pub fn fallback_row(facts: &FallbackFacts, setting: UnsupportedEvents) -> (row: 
     }
 }
 
+/// Decides what the timeline's selection makes of a row the generic
+/// fallback draws, from the row of the fallback's table that
+/// [`fallback_row`] gave it. `kyubi-ui` passes the answer to
+/// [`selectable`](crate::key_pool::selectable).
+///
+/// RN-10: the hidden row is a row that nothing draws, and every other row
+/// of the table is a fallback row. So the selection rests on a fallback row
+/// exactly when the table draws something for it (KS-35, D55). The function
+/// has no precondition and never panics.
+pub fn fallback_kind(row: FallbackRow) -> (kind: RowKind)
+    ensures
+        kind == spec_fallback_kind(row),
+        row is Hidden <==> kind is Undrawn,
+        !(row is Hidden) <==> kind is Fallback,
+        crate::key_pool::spec_selectable(kind) <==> !(row is Hidden),
+{
+    let kind = match row {
+        FallbackRow::Hidden => RowKind::Undrawn,
+        FallbackRow::Body
+        | FallbackRow::Text(_)
+        | FallbackRow::MessageStub
+        | FallbackRow::StateStub => RowKind::Fallback,
+    };
+    proof {
+        crate::key_pool::lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(kind);
+    }
+    kind
+}
+
 /// RN-1. The key: one slot for each shape of content, and the name is the
 /// row's own string for that slot. A row that keeps only its event type is
 /// looked up by that type whether it is message-like or a state event.
@@ -486,6 +528,32 @@ pub proof fn lemma_rn8_one_row(
     ensures
         a == b,
 {
+}
+
+/// RN-10. The selection and the fallback: a row the table hides is drawn by
+/// nothing and is never selected, and every row the table draws is a
+/// fallback row, which the selection may rest on (KS-35, D55). So under
+/// `timeline.unsupported_events = hide` no unsupported message-like event is
+/// selected, and an unknown state event's stub always may be.
+pub proof fn lemma_rn10_the_selection_rests_on_what_the_fallback_draws(
+    facts: FallbackFacts,
+    setting: UnsupportedEvents,
+    row: FallbackRow,
+)
+    requires
+        spec_fallback_row(facts, setting, row),
+    ensures
+        spec_fallback_kind(row) is Undrawn <==> row is Hidden,
+        spec_fallback_kind(row) is Fallback <==> !(row is Hidden),
+        crate::key_pool::spec_selectable(spec_fallback_kind(row)) <==> !(row is Hidden),
+        !facts.state && (facts.replaces || setting is Hide) ==> !crate::key_pool::spec_selectable(
+            spec_fallback_kind(row),
+        ),
+        facts.state ==> crate::key_pool::spec_selectable(spec_fallback_kind(row)),
+{
+    crate::key_pool::lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(
+        spec_fallback_kind(row),
+    );
 }
 
 } // verus!

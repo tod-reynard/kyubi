@@ -1391,14 +1391,18 @@ Where the build differs from or adds to the text below:
   stops, a token is rejected or the setting changes; otherwise it is
   dropped with its plaintext and the row is asked again.
 - **The selection** rests only on rows the core's `selectable` takes
-  (KS-35): messages, the pool's included, and rows that show as
-  undecryptable.
+  (KS-35): messages, the pool's included, rows that show as
+  undecryptable, and the rows a feature module's renderer or the generic
+  fallback draws ([D55](architecture.md#decision-records)).
 - **The confirmation** is `timeline::Reply`, `timeline::Quote` and
   `timeline::React` on the selected row, answered with
   `pooled_row::Continue`, `pooled_row::OpenInDecrypter` (the room in the
   decrypting account's context, beside the panel) or
   `pooled_row::Cancel`. The actor asks the core again and refuses an
-  unconfirmed reply or reaction that needs it.
+  unconfirmed reply or reaction that needs it. The same confirmation
+  comes before `pins::Pin`, `pins::Unpin` and a report of the selected
+  row or of its sender ([D56](architecture.md#decision-records), built
+  2026-12-04), and the actor refuses each unconfirmed one too.
 - **What is not built.** The shield of a pooled row (the timeline shows
   no shields yet), forwarding (no forward action exists), and the
   per-message backup fetch of `once-and-per-message`

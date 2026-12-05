@@ -82,7 +82,7 @@ document and are **proposed**. The properties to prove belong in
 | Palette ranking | candidate titles and action names, the query, the run history | [Command palette](#command-palette) |
 | Hint labels: assignment in reading order, narrowing, completion and cancel | target IDs with integer bounds, the alphabet, the typed letters | [Hint mode](#hint-mode) |
 | Conflict findings and their severities | the matcher's results for each context stack, each binding's source layer | [Conflict detection](#conflict-detection) |
-| Timeline selection and diffs: the `ListState` splice for each `VectorDiff`, selection moves over the rows the core's `selectable` takes (KS-35: messages and undecryptable rows, so virtual items and membership and state rows are skipped), re-resolving the selected stable ID, the back-pagination trigger | row IDs and kinds, the visible range, whether a request is in flight | [The timeline](#the-timeline) |
+| Timeline selection and diffs: the `ListState` splice for each `VectorDiff`, selection moves over the rows the core's `selectable` takes (KS-35: messages, undecryptable rows and the rows a feature module's renderer or the generic fallback draws, so virtual items, membership and state rows and hidden rows are skipped), re-resolving the selected stable ID, the back-pagination trigger | row IDs and kinds, the visible range, whether a request is in flight | [The timeline](#the-timeline) |
 | Rich-text sanitizing: the allowlist, the limits, colour checks and contrast adjustment | the node tree an HTML parser library produces | [Rich text](#rich-text-formatted_body-to-kyubis-span-model) |
 | Mention ranges in the draft under edits; the order in which `escape` unwinds composer state | the draft's edits and ranges; the composer's state | [The composer](#the-composer) |
 | What `enter` does in the composer: accept the selected completion while a completion menu is open (`completing`), otherwise send; `secondary-enter` always sends | the key pressed, whether a completion menu is open and which entry is selected | [Composer](#composer), [The composer](#the-composer) |
@@ -2333,9 +2333,12 @@ image is freed when its panel closes is
 
 - Selection is a `TimelineRow` stable ID. `j`/`k` move over the rows the
   core's `selectable` takes (KS-35, verified 2026-12-02): messages, the
-  key pool's included, and rows that show as undecryptable. They skip
-  virtual items (date dividers, the read marker, the timeline start) and
-  every other event, such as membership and state changes.
+  key pool's included, rows that show as undecryptable, and, since
+  2026-12-04 ([D55](architecture.md#decision-records)), the rows a
+  feature module's renderer or the generic fallback draws, such as a
+  poll or an unsupported event's stub. They skip virtual items (date
+  dividers, the read marker, the timeline start), every other event,
+  such as membership and state changes, and a row the fallback hides.
 - The selected row owns a `FocusHandle` and receives GPUI focus. Its
   element pushes the `TimelineEvent` key context. Because the row was
   spliced with `splice_focusable`, the list keeps rendering it when it

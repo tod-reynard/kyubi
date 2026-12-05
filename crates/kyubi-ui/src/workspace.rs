@@ -50,7 +50,7 @@ use crate::which_key::WhichKey;
 /// Weights and integer geometry).
 mod pins;
 mod reporting;
-mod row_actions;
+pub(crate) mod row_actions;
 mod space_browser;
 mod thread_rows;
 mod threads;
@@ -1881,17 +1881,24 @@ impl Workspace {
         let setting = self
             .features
             .unsupported_events(account, room, &model.acct.to_string(), cx);
+        let dispatched = row_actions::Dispatched::Chosen {
+            modules,
+            resolutions,
+            setting,
+        };
         let rows: Vec<AnyElement> = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
-            // The rows the panel draws: those the core's selection rests on
-            // (KS-35), and the dispatched rows the core did not hide.
+            // The rows the panel draws are the rows the core's selection
+            // rests on (KS-35): messages, undecryptable rows, and the
+            // dispatched rows a renderer or the fallback draws (D55).
             let drawn: Vec<_> = rows
                 .iter()
+                .filter(|r| row_actions::is_listed(r, dispatched))
                 .filter_map(|r| {
                     if r.content.is_dispatched() {
                         let choice = modules.choose(r, resolutions, setting)?;
                         Some((r, Some(module_rows::prepare(r, choice, setting, &t, p)?)))
                     } else {
-                        row_actions::is_listed(r).then_some((r, None))
+                        Some((r, None))
                     }
                 })
                 .collect();
@@ -1903,19 +1910,26 @@ impl Workspace {
                 .skip(skip)
                 .filter_map(|(at, (r, dispatched))| {
                     if let Some(drawn) = dispatched {
+                        let is_selected = selected == Some(r.key);
                         return Some(
                             div()
                                 .id(SharedString::from(format!("row-{p}-{}", r.key.0)))
                                 .role(Role::Article)
                                 .aria_label(drawn.label)
+                                .aria_selected(is_selected)
                                 .aria_position_in_set(at + 1)
                                 .aria_size_of_set(loaded)
+                                .when(
+                                    is_selected,
+                                    StatefulInteractiveElement::aria_active_descendant,
+                                )
                                 .accessibility_id(format!(
                                     "kyubi.panel.timeline.{p}.row.{}",
                                     r.key.0
                                 ))
                                 .flex()
                                 .flex_col()
+                                .when(is_selected, |d| d.bg(t.accent_bg))
                                 .child(drawn.body)
                                 .into_any_element(),
                         );

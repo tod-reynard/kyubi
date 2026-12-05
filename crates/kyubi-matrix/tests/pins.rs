@@ -127,9 +127,19 @@ impl Account {
         let (done, answer) = pin_reply();
         let room = self.room;
         let command = if pin {
-            PinCommand::Pin { room, row, done }
+            PinCommand::Pin {
+                room,
+                row,
+                confirmed: false,
+                done,
+            }
         } else {
-            PinCommand::Unpin { room, row, done }
+            PinCommand::Unpin {
+                room,
+                row,
+                confirmed: false,
+                done,
+            }
         };
         let timeline = Arc::clone(&self.timeline);
         self.pins
@@ -248,6 +258,7 @@ async fn refusals_send_nothing_or_report_the_server() {
             PinCommand::Pin {
                 room: a.room,
                 row,
+                confirmed: false,
                 done,
             },
             |_| None,
@@ -320,6 +331,7 @@ async fn the_pinned_list_arrives_as_rows_and_unpins() {
             PinCommand::Unpin {
                 room,
                 row: entry.key,
+                confirmed: false,
                 done,
             },
             |_| None,

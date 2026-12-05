@@ -117,6 +117,7 @@ impl Account {
             room,
             subject,
             reason: reason.to_owned(),
+            confirmed: false,
             done,
         };
         let unsupported = send(&self.client, &self.keys, command, move |r| {
@@ -275,6 +276,7 @@ fn the_reason_is_not_in_debug_output() {
         room: RoomKey(1),
         subject: Subject::Room,
         reason: "a private reason".to_owned(),
+        confirmed: false,
         done,
     };
     let shown = format!("{command:?}");

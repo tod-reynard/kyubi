@@ -33,7 +33,7 @@ use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::pins::{PinChange, PinCommand, PinEvent, pin_reply};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
 
-use super::row_actions::UNDECRYPTABLE_TEXT;
+use super::row_actions::{Act, UNDECRYPTABLE_TEXT};
 use super::{PanelKind, Workspace, move_in};
 use crate::snapshot::{PinnedEntrySnap, PinnedSnap};
 
@@ -219,12 +219,54 @@ impl Workspace {
         let row = listed
             .or_else(|| self.timeline_ui.get(&panel).and_then(|u| u.selected))
             .ok_or(HostError::NothingSelected)?;
+        // A row of the timeline that the key pool decrypted asks first
+        // (D56): the core decides, and the panel's confirmation carries the
+        // pin as it carries a reply. An entry of the pinned list has no such
+        // row here; the actor asks the core again either way.
+        let act = if pin { Act::Pin } else { Act::Unpin };
+        let live = self
+            .accounts
+            .get(account)
+            .and_then(|m| m.timelines.get(&room))
+            .and_then(|rows| rows.iter().find(|r| r.key == row).cloned());
+        if let Some(live) = live
+            && self.asks_first(panel, &act, &live)
+        {
+            self.data_revision += 1;
+            cx.notify();
+            return Ok(());
+        }
+        self.send_pin(pin, account, room, row, false, cx)
+    }
+
+    /// Sends the pin or unpin of `row` through account `account`, and
+    /// reports its answer. `confirmed` says the user confirmed acting on a
+    /// row the key pool decrypted.
+    pub(super) fn send_pin(
+        &mut self,
+        pin: bool,
+        account: usize,
+        room: RoomKey,
+        row: RowKey,
+        confirmed: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
         let model = self.accounts.get(account).ok_or(HostError::NotHere)?;
         let (done, answer) = pin_reply();
         let command = if pin {
-            PinCommand::Pin { room, row, done }
+            PinCommand::Pin {
+                room,
+                row,
+                confirmed,
+                done,
+            }
         } else {
-            PinCommand::Unpin { room, row, done }
+            PinCommand::Unpin {
+                room,
+                row,
+                confirmed,
+                done,
+            }
         };
         model
             .handle

@@ -1291,10 +1291,11 @@ timeline panel below its rows rather than a panel of its own: `g s`
 (`timeline::ViewSource`) shows or hides the selected row's source, and
 `g c` (`timeline::CopySource`) or its button copies it. The JSON is
 drawn as text with no role or label, so neither the accessibility tree
-nor a snapshot holds it. It reaches only the rows the selection rests on
-(messages and undecryptable events): module and fallback rows are not
-selectable under the core's `selectable` (KS-35)
-([Q129](open-questions.md#for-the-user)).
+nor a snapshot holds it. It reaches every row the selection rests on:
+messages, undecryptable events and, since 2026-12-04, the rows a
+module's renderer or the fallback draws, which the core's `selectable`
+(KS-35) admits under [D55](architecture.md#decision-records). A row the
+fallback hides is not there to select.
 
 ## Limits of the module path
 
@@ -1988,12 +1989,14 @@ verifications (built 2026-12-03). A subscription is a request of the one
 account whose panel opened the room, to its own homeserver: D11 and D16
 are unchanged. Where the room's info holds no list, `pin_event` reads it
 from the homeserver first, so a pin set elsewhere survives (tested).
-Pinning a row the key pool decrypted asks first, as a reply does
-([D56](architecture.md#decision-records)); until the core's
-`needs_confirmation` has the pin action and the panel offers the
-confirmation for it, the actor refuses such a row. Pinning publishes, to
-every member of the room, which events the account pinned; it is a state
-event of row 1 of the egress inventory and reaches no third party
+Pinning or unpinning a row the key pool decrypted asks first, as a reply
+does ([D56](architecture.md#decision-records)): the core's
+`needs_confirmation` (KS-24) has the pin and unpin actions, the timeline
+panel's pooled-row confirmation carries them, and the actor refuses one
+that needs the confirmation and comes without it (built 2026-12-04).
+Pinning publishes, to every member of the room, which events the account
+pinned; it is a state event of row 1 of the egress inventory and reaches
+no third party
 ([privacy-and-security.md](privacy-and-security.md#the-inventory)).
 
 Tests: the module's gate table across server versions, flags, network
@@ -2061,9 +2064,11 @@ empty reason is sent as none, where the field is optional), and user
 reports as ruma's `reporting::report_user` on the account's client,
 since the SDK has no wrapper. The room, event and user IDs never leave
 the actor; the UI names them by `RoomKey` and `RowKey`. Reporting a row
-the key pool decrypted asks first
-([D56](architecture.md#decision-records)); until the core has the report
-action, the actor refuses such a row.
+the key pool decrypted, or its sender by it, asks first
+([D56](architecture.md#decision-records)): the core's
+`needs_confirmation` (KS-24) has the report action, the panel asks
+before it opens the report dialog, and the actor refuses a report that
+needs the confirmation and comes without it (built 2026-12-04).
 
 Every report goes to the account's own homeserver, never to the reported
 user's or room's server. The reason is text the user typed and leaves

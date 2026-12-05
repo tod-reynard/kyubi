@@ -5,7 +5,7 @@
 //! ([features-and-mscs.md, Renderer registry](../../../docs/features-and-mscs.md#renderer-registry);
 //! [The generic fallback](../../../docs/features-and-mscs.md#the-generic-fallback-and-view-source)).
 //!
-//! Every decision is `kyubi_core::renderer`'s (D15, RN-1 to RN-9): the key
+//! Every decision is `kyubi_core::renderer`'s (D15, RN-1 to RN-10): the key
 //! a row is looked up by (`renderer_key`), whether its holder draws it
 //! (`render_with`, asked before the renderer is called and again when it
 //! reports a parse failure) and which row of the fallback's table applies

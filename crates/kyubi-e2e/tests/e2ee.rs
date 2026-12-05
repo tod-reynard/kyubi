@@ -33,6 +33,8 @@ use kyubi_matrix::account::crypto::{
     CryptoError, CryptoOutcome, DeviceStatus, FlowKey, FlowOutcome, IdentityOutcome,
     IdentityStatus, InviteKey, Invitee, OtherUser, RecoveryKey, VerificationStep,
 };
+use kyubi_matrix::account::pins::{PinCommand, PinError, PinOutcome};
+use kyubi_matrix::account::reporting::{ReportCommand, ReportError, ReportOutcome, Subject};
 use kyubi_matrix::account::rows::{
     RoomEntry, RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow,
 };
@@ -1310,6 +1312,52 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
         matches!(refused, Err(SendError::NeedsConfirmation)),
         "an unconfirmed reaction to a pooled row is refused"
     );
+    // Pinning, unpinning and reporting it ask first too (D56, KS-24).
+    let refused: PinOutcome = second
+        .ask(|done| {
+            Command::Pins(PinCommand::Pin {
+                room: at_b,
+                row,
+                confirmed: false,
+                done,
+            })
+        })
+        .await;
+    assert!(
+        matches!(refused, Err(PinError::NeedsConfirmation)),
+        "an unconfirmed pin of a pooled row is refused"
+    );
+    let refused: PinOutcome = second
+        .ask(|done| {
+            Command::Pins(PinCommand::Unpin {
+                room: at_b,
+                row,
+                confirmed: false,
+                done,
+            })
+        })
+        .await;
+    assert!(
+        matches!(refused, Err(PinError::NeedsConfirmation)),
+        "an unconfirmed unpin of a pooled row is refused"
+    );
+    for subject in [Subject::Event(row), Subject::Sender(row)] {
+        let refused: ReportOutcome = second
+            .ask(|done| {
+                Command::Report(ReportCommand {
+                    room: at_b,
+                    subject,
+                    reason: String::new(),
+                    confirmed: false,
+                    done,
+                })
+            })
+            .await;
+        assert!(
+            matches!(refused, Err(ReportError::NeedsConfirmation)),
+            "an unconfirmed report by a pooled row is refused"
+        );
+    }
     let reply = format!("reply {}", random_tag());
     let sent: SendOutcome = second
         .ask(|done| Command::SendReply {

@@ -28,7 +28,8 @@
 //! - [`show_pooled`] whether the requesting account may show the result,
 //!   given both accounts' `encryption.receive_from` and the verification
 //!   state the decrypting account reports (KS-22, KS-23);
-//! - [`needs_confirmation`] before an action on a row (KS-24);
+//! - [`needs_confirmation`] before an action on a row: a reply, a quote, a
+//!   reaction, a forward, a pin, an unpin or a report (KS-24, D56);
 //! - [`download_plan`] when an account's client is built, and
 //!   [`backup_fetch_allowed`] before any fetch of one key from a backup
 //!   (KS-25);
@@ -63,7 +64,8 @@
 //!   account is left (KS-37).
 //!
 //! `kyubi-ui` asks [`selectable`] which rows of a timeline the selection may
-//! rest on (KS-35).
+//! rest on (KS-35): messages, rows that show as undecryptable, and the rows
+//! a feature module's renderer or the generic fallback draws (D55).
 //!
 //! KS-28 is a fact about every function here: none has a precondition, and
 //! none panics or overflows.
@@ -283,7 +285,9 @@ pub closed spec fn spec_show_pooled(
 }
 
 /// KS-24. Whether an action on a row needs the user's confirmation: the row
-/// was decrypted by the pool, and the action is not a read receipt.
+/// was decrypted by the pool, and the action is not a read receipt. So a
+/// reply, a quote, a reaction, a forward, a pin, an unpin and a report each
+/// ask first (D46, D56).
 pub closed spec fn spec_needs_confirmation(action: RowAction, row: Provenance) -> bool {
     row is Pooled && !(action is ReadReceipt)
 }
@@ -445,10 +449,11 @@ pub closed spec fn spec_pool_enabled(read: EnabledRead) -> bool {
     read == EnabledRead::Value(true)
 }
 
-/// KS-35. Whether a timeline's selection may rest on a row: on a message and
-/// on a row that shows as undecryptable.
+/// KS-35. Whether a timeline's selection may rest on a row: on a message, on
+/// a row that shows as undecryptable, and on a row that a feature module's
+/// renderer or the generic fallback draws (D55).
 pub closed spec fn spec_selectable(kind: RowKind) -> bool {
-    kind is Message || kind is Undecryptable
+    kind is Message || kind is Undecryptable || kind is Module || kind is Fallback
 }
 
 /// KS-36. What an account's actor makes of it for the pool: signed in exactly
@@ -1121,6 +1126,14 @@ pub enum RowAction {
     Forward,
     /// Sends a read receipt for it.
     ReadReceipt,
+    /// Pins it: its event ID goes into room state that every member sees
+    /// (D56).
+    Pin,
+    /// Unpins it: the room's pinned list is sent again without it.
+    Unpin,
+    /// Reports it, or its sender by it, to the homeserver: the event's ID or
+    /// its sender's, and the reason, leave the machine (D56).
+    Report,
 }
 
 /// Whose keys decrypted a row.
@@ -1358,10 +1371,19 @@ pub enum RowKind {
     /// An encrypted event that shows as undecryptable: nothing has decrypted
     /// it, or the account's trust requirement hides the pool's result.
     Undecryptable,
-    /// Any other event: membership, state.
+    /// Any other event the core timeline would draw itself: membership,
+    /// state.
     Other,
     /// A day divider, the read marker or the start of the timeline.
     Virtual,
+    /// A row that a feature module's renderer draws, such as a poll (D55).
+    Module,
+    /// A row that the generic fallback draws: an unsupported event's body,
+    /// one of its text representations, or its stub (D55).
+    Fallback,
+    /// A row that nothing draws: one the generic fallback hides, or a row of
+    /// a module's or the fallback's in a view that draws none of them.
+    Undrawn,
 }
 
 /// What the pool knows of an account's actor (KS-36).
@@ -2316,21 +2338,30 @@ pub fn show_pooled(requester: ReceiveFrom, decrypter: ReceiveFrom, level: Report
 /// Decides whether an action on a row needs the user's confirmation first.
 ///
 /// KS-24: the answer is `true` exactly when the row was decrypted by the pool
-/// and the action is a reply, a quote, a reaction or a forward. A read
-/// receipt never needs it, and no action on a row the account decrypted
-/// itself does. KS-28: no precondition and no panic.
+/// and the action is a reply, a quote, a reaction, a forward, a pin, an
+/// unpin or a report (D46, D56). A read receipt never needs it, and no
+/// action on a row the account decrypted itself does. KS-28: no precondition
+/// and no panic.
 pub fn needs_confirmation(action: RowAction, row: Provenance) -> (r: bool)
     ensures
         r == spec_needs_confirmation(action, row),
         r <==> row is Pooled && (action is Reply || action is Quote || action is React
-            || action is Forward),
+            || action is Forward || action is Pin || action is Unpin || action is Report),
         action is ReadReceipt ==> !r,
         row is Own ==> !r,
+        // D56. A pin, an unpin and a report of a pooled row ask first.
+        row is Pooled && (action is Pin || action is Unpin || action is Report) ==> r,
 {
     match row {
         Provenance::Own => false,
         Provenance::Pooled => match action {
-            RowAction::Reply | RowAction::Quote | RowAction::React | RowAction::Forward => true,
+            RowAction::Reply
+            | RowAction::Quote
+            | RowAction::React
+            | RowAction::Forward
+            | RowAction::Pin
+            | RowAction::Unpin
+            | RowAction::Report => true,
             RowAction::ReadReceipt => false,
         },
     }
@@ -2662,21 +2693,23 @@ pub fn pool_enabled(read: EnabledRead) -> (on: bool)
 }
 
 /// Decides whether a timeline's selection may rest on a row, from what the
-/// row shows. The selection is what a reply, a quote and a reaction act on.
+/// row shows. The selection is what a reply, a quote, a reaction, view
+/// source and a module's row actions act on.
 ///
-/// KS-35: the answer is `true` exactly for a message and for a row that
-/// shows as undecryptable. Any other event, and a day divider, the read
-/// marker or the start of the timeline, is never selected. KS-28: no
-/// precondition and no panic.
+/// KS-35: the answer is `true` exactly for a message, for a row that shows
+/// as undecryptable, and for a row that a feature module's renderer or the
+/// generic fallback draws (D55). Any other event, a day divider, the read
+/// marker or the start of the timeline, and a row that nothing draws, is
+/// never selected. KS-28: no precondition and no panic.
 pub fn selectable(kind: RowKind) -> (r: bool)
     ensures
         r == spec_selectable(kind),
-        r <==> kind is Message || kind is Undecryptable,
-        kind is Other || kind is Virtual ==> !r,
+        r <==> kind is Message || kind is Undecryptable || kind is Module || kind is Fallback,
+        kind is Other || kind is Virtual || kind is Undrawn ==> !r,
 {
     match kind {
-        RowKind::Message | RowKind::Undecryptable => true,
-        RowKind::Other | RowKind::Virtual => false,
+        RowKind::Message | RowKind::Undecryptable | RowKind::Module | RowKind::Fallback => true,
+        RowKind::Other | RowKind::Virtual | RowKind::Undrawn => false,
     }
 }
 
@@ -3367,21 +3400,26 @@ pub proof fn lemma_ks23_safety_order(a: ReceiveFrom, b: ReceiveFrom)
 }
 
 /// KS-24. Confirmation: an action needs it exactly when the row was decrypted
-/// by the pool and the action is a reply, a quote, a reaction or a forward. A
-/// read receipt never needs it, and no action on an `Own` row does.
+/// by the pool and the action is a reply, a quote, a reaction, a forward, a
+/// pin, an unpin or a report (D46, D56). A read receipt never needs it, and
+/// no action on an `Own` row does.
 pub proof fn lemma_ks24_confirmation_only_for_acting_on_a_pooled_row(
     action: RowAction,
     row: Provenance,
 )
     ensures
         spec_needs_confirmation(action, row) <==> row is Pooled && (action is Reply
-            || action is Quote || action is React || action is Forward),
+            || action is Quote || action is React || action is Forward || action is Pin
+            || action is Unpin || action is Report),
         !spec_needs_confirmation(RowAction::ReadReceipt, row),
         !spec_needs_confirmation(action, Provenance::Own),
         spec_needs_confirmation(RowAction::Reply, Provenance::Pooled),
         spec_needs_confirmation(RowAction::Quote, Provenance::Pooled),
         spec_needs_confirmation(RowAction::React, Provenance::Pooled),
         spec_needs_confirmation(RowAction::Forward, Provenance::Pooled),
+        spec_needs_confirmation(RowAction::Pin, Provenance::Pooled),
+        spec_needs_confirmation(RowAction::Unpin, Provenance::Pooled),
+        spec_needs_confirmation(RowAction::Report, Provenance::Pooled),
 {
 }
 
@@ -3761,15 +3799,20 @@ pub proof fn lemma_ks34_the_pool_is_on_only_for_a_value_read_as_true(
 {
 }
 
-/// KS-35. Selectable rows: the selection rests on a message or on a row that
-/// shows as undecryptable, and on nothing else.
-pub proof fn lemma_ks35_the_selection_rests_on_messages_and_undecryptable_rows(kind: RowKind)
+/// KS-35. Selectable rows: the selection rests on a message, on a row that
+/// shows as undecryptable, or on a row that a feature module's renderer or
+/// the generic fallback draws (D55), and on nothing else.
+pub proof fn lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(kind: RowKind)
     ensures
-        spec_selectable(kind) <==> kind is Message || kind is Undecryptable,
+        spec_selectable(kind) <==> kind is Message || kind is Undecryptable || kind is Module
+            || kind is Fallback,
         spec_selectable(RowKind::Message),
         spec_selectable(RowKind::Undecryptable),
+        spec_selectable(RowKind::Module),
+        spec_selectable(RowKind::Fallback),
         !spec_selectable(RowKind::Other),
         !spec_selectable(RowKind::Virtual),
+        !spec_selectable(RowKind::Undrawn),
 {
 }
 
