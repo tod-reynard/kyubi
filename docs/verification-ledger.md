@@ -10478,3 +10478,88 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   and is the owner's choice (Q147). `settings_as_read` is stricter than
   the shell was in one case: a `threads.notify` that has a value which
   is no text is a failed read, where the shell read it as `subscribed`.
+
+### 2026-12-05, Network decisions (what a Matrix link opens), verified
+
+- **Component and properties**:
+  [13. Network decisions](verification.md#13-network-decisions), "Link
+  actions", in the new submodule `kyubi-core::egress::open`. This entry
+  continues the link actions of
+  [the entry of 2026-12-01](#2026-12-01-network-decisions-ipv4-family-link-actions-helper-restart-verified).
+  The shell task that opened Matrix links in the app listed what
+  `kyubi_matrix::account::links` and `kyubi-ui`'s `timeline::OpenLink`
+  decided ([TODO.md](../TODO.md), "Matrix links in the shell").
+  Attempted and proved, all new: LA-8 to LA-11.
+  - LA-8, LA-9 and LA-10 are `link_opens` over the parsed link, the
+    rooms the account's client holds for it and whether the user
+    confirmed. Its `ensures` gives the answer as `spec_link_opens` of
+    the link's kind and of whether it names an event, and spells out
+    that a room is answered exactly when one is joined, the first one,
+    and that `Join` and `Chat` are answered only when confirmed.
+    `lemma_la8_a_joined_room_opens` and
+    `lemma_la9_nothing_starts_without_asking`.
+  - LA-11 is `link_action_for` over a `PanelPolicy`, which calls the
+    unchanged `link_action`;
+    `lemma_la11_an_unknown_policy_is_the_strictest`, on LA-1's, LA-6's
+    and LA-7's lemmas.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F7 of milestone M6). No switch of model. The advisor's review of
+  the run's plan said of this component: the split of a link's scheme
+  before its first colon is EX-5 by the table's own example and needs
+  its comment, not a core function; and the core should answer "ask
+  before a join" and "ask before a chat", mapped to the refusals the
+  shell shows today, with no dialog built.
+
+- **Size**: the module is 58 exec lines and 173 proof lines (34 spec,
+  139 proof), ratio 3.0. `egress.rs` gained the 2 lines that declare and
+  re-export it. Counted by the script of the entry "The flag as read,
+  the preview's source, the editor shown and new messages" of this date.
+
+- **Effort**: about 10 minutes to write, in the same session, checked
+  with the release's `verus` binary on a copy of the whole crate (76 s a
+  run, since the module leans on `link`'s lemmas and on `ids`). The
+  module verified on its first run, 10 obligations. The specification
+  names the first joined room with a `choose`, and one private lemma
+  says that the place the search stops at is that choice.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - planted `false` as an extra postcondition in each function and lemma
+    of the module, one a run: Verus rejected every one;
+  - wrote tests in `kyubi-matrix`, in `matrix_uri::la8_la9_la10_` (eight
+    links, with and without an action and an event, over seven lists of
+    held rooms, confirmed or not, against the rule written apart) and
+    `matrix_uri::la11_` (every scheme of the table, flag and policy,
+    against `link_action` itself).
+
+  The readings are in section 13 for the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the scheme of a clicked link, split off before
+  its first colon in `kyubi-ui`'s `workspace/rich_rows.rs` (EX-5: the
+  class table names "splitting a URL into scheme and host", and the code
+  now names the class); collecting the rooms the client holds for an
+  identifier, and ruma's parse of the identifier (conversion and library
+  calls); the dialogs that would ask about a join or a new chat, which
+  do not exist, so the shell passes `confirmed` as false and shows the
+  two questions as refusals.
+
+- **Notes**: `LinkOpens` has `Join` and `Chat`, which no shell code can
+  be answered yet. They are there so that LA-9 is a property of the
+  function and not of a missing variant: the join and the chat are in
+  the answer's type, and the function gives them only after a
+  confirmation. The actor now collects every room the client holds under
+  an alias, joined or not, where it searched the joined rooms alone; the
+  answer is the same, since the core takes the first joined one.

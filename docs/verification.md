@@ -107,7 +107,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-15 | Nothing an account's first sync of a session delivers is reported, and nothing under a setting that could not be read; a notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive; a thread reply is put to the thread rules first |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
-| 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-20, LA-1 to LA-7, NP-1 to NP-8, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
+| 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-20, LA-1 to LA-11, NP-1 to NP-8, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-19 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
@@ -326,7 +326,7 @@ to write outside the core" is not a class.
 | EX-2 | Text shaping | Done by GPUI's text system and the platform | line breaking, glyph widths, truncation with an ellipsis, the width of a text unit | GPUI tests; visual review |
 | EX-3 | Unicode tables and other work delegated to a library | The tables and algorithms are owned by a library; re-proving them would mean re-implementing it | case folding for palette matching, grapheme boundaries, the HTML parser behind the sanitizer, the log redactor's keyed hash, AEAD encryption of the settings-sync blob | the library's own tests; property tests at the boundary |
 | EX-4 | Async control flow | Verus does not support `async` ([features.md][features]) | account actors, draining diff streams, waiting for a delay the core computed, the Tor connect gate reading the state the core computed, spawning the helper | `#[tokio::test]` and GPUI test-dispatcher tests |
-| EX-5 | Parsing and serializing file and wire formats | serde and the CST editors are third-party and outside the supported subset ([features.md][features]) | JSONC, YAML and TOML in `kyubi-settings`, saved layouts, the helper's stdout protocol, splitting a URL into scheme and host | property tests and fuzzing |
+| EX-5 | Parsing and serializing file and wire formats | serde and the CST editors are third-party and outside the supported subset ([features.md][features]) | JSONC, YAML and TOML in `kyubi-settings`, saved layouts, the helper's stdout protocol, splitting a URL into scheme and host (the scheme of a clicked link, in `kyubi-ui`'s `workspace/rich_rows.rs`) | property tests and fuzzing |
 
 What is not an exception, because it decides nothing: I/O itself
 (reading marker files, mode bits and ACLs, files, sockets), calls into
@@ -372,7 +372,7 @@ existing one:
 | Which flagged events are reported at all, what an unknown encryption state, the settings as they were read and the threads module's activity count as, whether a notification is shown, with what content, and its posted title and body | [10. Notification decision](#10-notification-decision) | [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts), [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls) |
 | Start, rotation, batching, leave and upload delays and orders, and the wait before a Tor account's connect gate reopens, from a seed the shell supplies | [11. Timing schedule](#11-timing-schedule) | [accounts-and-crypto.md](accounts-and-crypto.md#timing-linkage-d11), [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob), [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated) |
 | The theme mode | [12. Appearance resolution](#12-appearance-resolution) | [ui-and-keyboard.md](ui-and-keyboard.md#following-the-os) |
-| Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); whether a redirect hop is followed; which action a clicked link gets; which network policies an account may have; accepted homeserver and proxy URLs; the Tor helper's restart rule, what a failed spawn counts as, when a lease is sent to the helper, and whether the helper is needed | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Redirects](privacy-and-security.md#the-one-http-client-constructor), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
+| Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); whether a redirect hop is followed; which action a clicked link gets, also in a panel whose policy the shell does not know, and what a Matrix link opens; which network policies an account may have; accepted homeserver and proxy URLs; the Tor helper's restart rule, what a failed spawn counts as, when a lease is sent to the helper, and whether the helper is needed | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Redirects](privacy-and-security.md#the-one-http-client-constructor), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
 | The navigator's tabs for an account, which rooms a tab lists, which memberships count as having left a room, the tab kept when the account's spaces change, which accounts are offered for a space edit and which of them is shown, what a space without a level for `m.space.child` asks of them, and the `SpaceEditPermit` | [14. Room list](#14-room-list) | [D38](architecture.md#decision-records), [D59](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#spaces-across-accounts) |
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
@@ -5072,11 +5072,73 @@ pub fn link_action(link: &LinkFacts, policy: NetworkPolicy, require_tor: bool) -
 - LA-7. Determinism and totality. `link_action` never panics and depends
   only on its inputs.
 
+What a link that LA-1 opens in the app then opens, and the action of a
+link in a panel whose policy the shell does not know, are
+`kyubi-core::egress::open`, specified and verified 2026-12-05 (ledger
+entry "Network decisions (what a Matrix link opens)"). The actor of the
+panel's account reads the link with component 4's parser and collects,
+from what its client holds and without a request, the rooms the link's
+identifier names: the room with that ID, the rooms that carry that
+alias, or the direct rooms with that user, each with whether the account
+has joined it.
+
+*Sketch (as verified):*
+
+```rust
+pub struct HeldRoom { pub room: u64, pub joined: bool }
+pub enum LinkOpens { Room { room: u64, event: bool }, AskJoin, AskChat, Join, Chat }
+pub fn link_opens(uri: &MatrixUri, held: &[HeldRoom], confirmed: bool) -> (r: LinkOpens)
+    ensures r == spec_link_opens(uri@.kind, uri@.event is Some, held@, confirmed);
+
+pub enum PanelPolicy { Known { policy: NetworkPolicy, require_tor: bool }, Unknown }
+pub fn link_action_for(link: &LinkFacts, policy: PanelPolicy) -> (r: LinkAction)
+    ensures r == spec_link_action_for(link@, policy);
+```
+
+- LA-8. A joined room opens (added 2026-12-05). Where the account has
+  joined one of the rooms held for the link, `link_opens` answers that
+  room: the first joined one in the order given, whatever the link's
+  kind and whatever `confirmed` says, with whether the link names an
+  event to select there. A room is answered in no other case, so a link
+  never opens a room the account has not joined.
+- LA-9. Nothing starts without asking (added 2026-12-05). Where the
+  account has joined none of the rooms, the answer is a question:
+  `AskJoin` for a link to a room, `AskChat` for a link to a user. `Join`
+  and `Chat` are answered only when the caller passes the user's
+  confirmation, and never while a joined room is held.
+- LA-10. The action and the routing servers change nothing (added
+  2026-12-05). The answer reads the link's kind and whether it names an
+  event. A link's `action=join` or `action=chat` joins nothing and
+  starts nothing by itself: the user is asked with or without it.
+- LA-11. A panel whose policy is not known (added 2026-12-05).
+  `link_action_for` is `link_action` under the panel's policy where the
+  shell knows it. Where it does not, the answer is the one under `tor`
+  with `network.require_tor` on: a Matrix link, and no other, opens in
+  the app, and no link is confirmed, so none reaches the browser. For
+  every policy the panel might have, that answer is the policy's own
+  except that what the policy would confirm is copied.
+
+Where the design did not speak, these readings were made on 2026-12-05
+(run F7), for the owner to confirm. The first joined room wins where
+several are held for one link: several direct rooms with one user, or
+several rooms under one alias. A link to an event in a room the account
+has not joined asks about the join like any link to the room. A link's
+`action` never saves the question. A panel whose policy is not known is
+the strictest panel, and the shell knows no panel's policy yet.
+
 **Not proved.** That the URL library splits the URL the way the browser
 will read it; that the shell copies or opens exactly the URL the
 confirmation showed; that the linkifier never makes a `file:` URL or UNC
 path clickable in the first place; what the browser or mail client then
-does.
+does. For LA-8 to LA-10: that the actor gives every room its client
+holds for the identifier, in the client's order, with the membership the
+client holds, and reads none from the server; that an alias found among
+the client's rooms still names that room; that the shell opens the room
+answered through the panel's own account; and that it joins or starts a
+chat only on `Join` or `Chat`, having passed `confirmed` only after the
+user agreed to that link. No dialog asks yet: the shell passes false and
+shows each question as a refusal. For LA-11: that the shell passes
+`Known` only with the policy of the panel's own account.
 
 #### Account policy and accepted URLs
 

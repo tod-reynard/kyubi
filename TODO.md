@@ -318,8 +318,10 @@ What M6 built is under Done. What is left of the rules in
   read (component 29: RG-12), where a space child's preview comes from
   (component 28: SH-8), which offered account a space edit shows
   (component 14: RL-19) and which rows the announcer hears as new
-  messages (component 34: AN-9); and what the notification path decides
-  around the notification decision (component 10: NT-10 to NT-15).
+  messages (component 34: AN-9); what the notification path decides
+  around the notification decision (component 10: NT-10 to NT-15); and
+  what a Matrix link opens, with the action of a link in a panel whose
+  policy is not known (component 13: LA-8 to LA-11).
 
 - [ ] Matrix links in the shell, for an Opus shell task. The decisions are
   built and verified (2026-12-05): `kyubi_core::ids::MatrixUri` reads a
@@ -340,19 +342,23 @@ What M6 built is under Done. What is left of the rules in
   asking the server; the T1b test `matrix_link` in
   `kyubi-e2e/tests/gui.rs` opens a linked room with `o`. Left:
   - the workspace does not know a panel's network policy, so the shell
-    asks `link_action` with the strictest (`Tor`, Tor required), which
-    opens Matrix links in the app and nothing else. Ordinary links are
-    drawn but open nothing until the link opener exists, with its
-    confirmation, "Copy link" and the panel's real policy;
-  - decisions the shell makes over plain data, which belong in the core
-    (D15) once it has functions for them: `kyubi_matrix::account::links`
-    ignores a link's `action`, `event` and `via`, takes the first joined
-    direct room with a user, and matches an alias against joined rooms'
-    aliases only; `timeline::OpenLink` splits the scheme by hand and
-    asks `link_action` with a fixed policy;
-  - a link to a room the account has not joined, and to a user it has no
-    direct room with, is refused with a status; each should ask before a
-    join or a new chat, and a link to an event should select the event;
+    asks the core's `link_action_for` with `PanelPolicy::Unknown`
+    ([verification.md §13](docs/verification.md#link-actions), LA-11,
+    2026-12-05), which opens Matrix links in the app and nothing else.
+    Ordinary links are drawn but open nothing until the link opener
+    exists, with its confirmation, "Copy link" and the panel's real
+    policy, passed as `PanelPolicy::Known`;
+  - what a Matrix link opens is the core's since 2026-12-05:
+    `kyubi_matrix::account::links` collects the rooms the client holds
+    for the link and asks `kyubi_core::egress::link_opens` (LA-8 to
+    LA-10). The scheme `timeline::OpenLink` splits off is EX-5, named at
+    the code. Left: the core answers `AskJoin` for a room the account
+    has not joined and `AskChat` for a user it has no joined direct room
+    with, and the shell shows each as a refusal. It should ask, and pass
+    the user's confirmation to `link_opens`, whose `Join` and `Chat` it
+    then carries out with the link's `via`. A link to an event opens its
+    room and should select the event (`LinkOpens::Room` says so in
+    `event`);
   - a `matrix:` URI that the operating system hands over is read with
     `MatrixUri::parse`, and its `action` asks the user before a join or
     a new chat;
@@ -518,6 +524,11 @@ What M6 built is under Done. What is left of the rules in
     labels with a comma and the body is "sender: text".
   - [Q147](docs/open-questions.md#for-the-user): which events of an
     account's backlog may notify.
+  - the readings section 13 lists under "Link actions" (LA-8 to LA-11):
+    the first joined room wins where several are held for one link; a
+    link to an event in a room not joined asks about the join; a link's
+    `action` never saves the question; a panel whose policy is not known
+    is the strictest panel.
 
 - [ ] Wire the send-as check into every send path. The timeline panel's
   sends are checked since 2026-12-05: `kyubi_core::send::send_check`

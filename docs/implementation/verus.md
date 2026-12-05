@@ -463,6 +463,33 @@ actor's decisions, the `matrix.to` writer); each is in its ledger entry.
   by the step that reads it (`send::SendSession`, `send::ReceiptWatch`):
   the shell holds the value and cannot set it.
 
+Found by run F7 of the same day (the decisions the M6 shell tasks had
+written in shell crates); each is in its ledger entry.
+
+- **verusfmt lays out a `matches!` badly after `&&` or in a `let`**: its
+  arguments land at the statement's indent. Give the test a private
+  function with an `ensures` (`announce::rows::adds_at_end`,
+  `notify::report::follows_a_sync`).
+- **A generic enum verifies and passes the API-safety check**, with a
+  generic specification function and a generic private exec function
+  over it (`notify::report::Read<T>`). No derive on a generic type was
+  tried.
+- **Text is put together with `String::new`, `push_str` and `push`**,
+  whose specifications give the view as a concatenation. A ghost
+  sequence of the parts joined so far, with the two facts about `push`
+  (`drop_last` and `last`) asserted before each append, carries a join
+  through a loop (`notify::report::posted_text`).
+- **A harness of the new blocks is faster than a copy of the crate.**
+  The release's `verus` binary took 6 to 10 s on a root file that holds
+  the new code with stubs or copies of what it imports, against 76 to
+  108 s on a copy of the whole crate with `--verify-only-module`. The
+  copy is still needed for a module that leans on another module's
+  lemmas (`egress::open` on `egress::link`).
+- **Clippy 1.100's pedantic `assert_is_empty`** refuses
+  `assert!(v.is_empty())` in a test. Compare with a typed empty array
+  (`let none: [usize; 0] = [];`): `assert_eq!(v, [])` does not infer a
+  type.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)

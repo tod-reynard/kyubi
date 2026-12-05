@@ -9,9 +9,16 @@
 //! name, texts that are no Matrix link get the reason their defect has, and
 //! percent-decoded bytes are accepted exactly when the standard library
 //! calls them UTF-8.
+//!
+//! Also here: what a Matrix link opens, and the action of a link in a
+//! panel whose network policy is not known (component 13, LA-8 to LA-11).
 
 use std::fmt::Write as _;
 
+use kyubi_core::egress::{
+    HeldRoom, LinkAction, LinkFacts, LinkOpens, NetworkPolicy, PanelPolicy, link_action,
+    link_action_for, link_opens,
+};
 use kyubi_core::ids::{MatrixUri, UriAction, UriError, UriKind};
 
 /// What a link is expected to name.
@@ -350,5 +357,130 @@ fn decoded_bytes_are_utf8_exactly_when_std_says_so() {
             .map(|_| alphabet[next() % alphabet.len()])
             .collect();
         check(&bytes);
+    }
+}
+
+/// The rooms an account's client holds for a link, by whether it has
+/// joined each: room 10, room 11, and so on.
+fn held(joined: &[bool]) -> Vec<HeldRoom> {
+    joined
+        .iter()
+        .zip(10_u64..)
+        .map(|(joined, room)| HeldRoom {
+            room,
+            joined: *joined,
+        })
+        .collect()
+}
+
+/// LA-8 to LA-10: a link opens the first room the account has joined among
+/// those its client holds for it, whatever else the link says; with none
+/// joined it asks before a join or a chat, and answers the join or the
+/// chat only after the user's confirmation. The rule is written here apart
+/// from the specification.
+#[test]
+fn la8_la9_la10_a_joined_room_opens_and_nothing_starts_without_asking() {
+    let links = [
+        ("matrix:r/somewhere:example.org", false, false),
+        ("matrix:r/somewhere:example.org?action=join", false, false),
+        (
+            "matrix:roomid/somewhere:example.org?via=elsewhere.ca",
+            false,
+            false,
+        ),
+        (
+            "matrix:roomid/somewhere:example.org/e/event?via=elsewhere.ca",
+            false,
+            true,
+        ),
+        ("https://matrix.to/#/%23somewhere:example.org", false, false),
+        ("matrix:u/alice:example.org", true, false),
+        ("matrix:u/alice:example.org?action=chat", true, false),
+        ("https://matrix.to/#/@alice:example.org", true, false),
+    ];
+    let rooms: [&[bool]; 7] = [
+        &[],
+        &[false],
+        &[true],
+        &[false, false],
+        &[false, true],
+        &[true, true],
+        &[false, true, true],
+    ];
+    for (text, user, event) in links {
+        let uri = MatrixUri::parse_link(text).expect(text);
+        for joined in rooms {
+            for confirmed in [false, true] {
+                let want = match joined.iter().position(|joined| *joined) {
+                    Some(first) => LinkOpens::Room {
+                        room: 10 + u64::try_from(first).expect("a small place"),
+                        event,
+                    },
+                    None => match (user, confirmed) {
+                        (true, false) => LinkOpens::AskChat,
+                        (true, true) => LinkOpens::Chat,
+                        (false, false) => LinkOpens::AskJoin,
+                        (false, true) => LinkOpens::Join,
+                    },
+                };
+                assert_eq!(
+                    link_opens(&uri, &held(joined), confirmed),
+                    want,
+                    "{text} {joined:?} {confirmed}"
+                );
+            }
+        }
+    }
+}
+
+/// LA-11: a panel whose network policy is not known gets the answer of the
+/// strictest policy. No link is confirmed, a Matrix link still opens in
+/// the app, and under every policy the panel might have the answer is that
+/// policy's own, except that a confirmation becomes a copy.
+#[test]
+fn la11_a_panel_of_unknown_policy_gets_the_strictest_answer() {
+    let policies = [
+        NetworkPolicy::Tor,
+        NetworkPolicy::TorExternal,
+        NetworkPolicy::Proxy,
+        NetworkPolicy::Direct,
+    ];
+    for scheme in [
+        "https", "HTTP", "ftp", "mailto", "magnet", "file", "matrix", "tel", "",
+    ] {
+        for matrix in [false, true] {
+            for unc_path in [false, true] {
+                let facts = LinkFacts {
+                    scheme: scheme.to_owned(),
+                    matrix,
+                    unc_path,
+                };
+                let unknown = link_action_for(&facts, PanelPolicy::Unknown);
+                assert!(!matches!(unknown, LinkAction::Confirm { .. }), "{facts:?}");
+                assert_eq!(unknown == LinkAction::OpenInApp, matrix, "{facts:?}");
+                assert_eq!(unknown, link_action(&facts, NetworkPolicy::Tor, true));
+                for policy in policies {
+                    for require_tor in [false, true] {
+                        let known = link_action(&facts, policy, require_tor);
+                        assert_eq!(
+                            link_action_for(
+                                &facts,
+                                PanelPolicy::Known {
+                                    policy,
+                                    require_tor
+                                }
+                            ),
+                            known
+                        );
+                        let want = if matches!(known, LinkAction::Confirm { .. }) {
+                            LinkAction::CopyOnly
+                        } else {
+                            known
+                        };
+                        assert_eq!(unknown, want, "{facts:?} {policy:?} {require_tor}");
+                    }
+                }
+            }
+        }
     }
 }
