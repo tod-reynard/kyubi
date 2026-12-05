@@ -2293,5 +2293,5 @@ What is left:
       under `just verify`, the two-second limit over any run of steps.
       Evidence: the ledger entry "Announcements" in
       [verification-ledger.md](docs/verification-ledger.md), and the
-      tests `announce::` in `kyubi-ui`. The element that calls it is an
-      open item under Accessibility.
+      tests `announce_tests::` in `kyubi-ui`. The element that calls it
+      is an open item under Accessibility.
