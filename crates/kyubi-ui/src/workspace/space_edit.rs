@@ -496,6 +496,11 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
+                // The space's children changed: the browser lists them
+                // again from the first page.
+                if matches!(outcome, Ok(Ok(()))) {
+                    this.reload_browser(context, cx);
+                }
                 this.status = Some(
                     match (outcome, what) {
                         (Ok(Ok(())), SpaceEdit::Add) => "Added the room to the space",

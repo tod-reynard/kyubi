@@ -1882,8 +1882,10 @@ As built, each `SpaceRoomList` pages one space's direct children
 shows its children in place, under it, each subspace paged under a
 number of its own on the panel's account's actor and under the core's
 `descendant_permit` for the chain of children the browser's pages listed
-(SH-5, SH-6). Rows show name, topic, member count, join rule, room type
-(space or room), and whether each local account has joined. Actions:
+(SH-5, SH-6). After an add or remove, the browser loads its space from
+the first page again (2026-12-05). Rows show name, topic, member count,
+join rule, room type (space or room), and whether each local account has
+joined. Actions:
 
 - `spaces::Join` joins with a chosen account. The default is the panel's
   account, and the account is always shown before confirming.

@@ -761,6 +761,33 @@ impl Workspace {
         self.page(context, cx);
     }
 
+    /// Loads browser `context`'s hierarchy again from its first page,
+    /// after its space's children changed (`spaces::AddChild`,
+    /// `RemoveChild`): its actor opens a fresh list under the same number,
+    /// whose first update replaces the rows, and the first page loads under
+    /// the core's permit as at the start. The expansions are closed, as the
+    /// pages that listed their chains are gone.
+    pub(super) fn reload_browser(&mut self, context: u64, cx: &mut Context<'_, Self>) {
+        let Some(ui) = self.browsers.get_mut(&context) else {
+            return;
+        };
+        let Some(handle) = ui.handle.clone() else {
+            return;
+        };
+        let expanded = std::mem::take(&mut ui.expanded);
+        ui.paging = Paging::Idle { end: false };
+        ui.confirm = None;
+        ui.preview = None;
+        for expansion in expanded {
+            if let Some(model) = self.accounts.get(expansion.account) {
+                let _sent = model.handle.command(Command::CloseHierarchy {
+                    browser: expansion.browser,
+                });
+            }
+        }
+        self.start_browser(context, SpaceTarget::Ref(handle), cx);
+    }
+
     /// Loads the next page of a browser's hierarchy, under the core's
     /// permit (SH-1): the panel's context is read from the layout, the
     /// asking account is the one whose actor holds the browser, and the
