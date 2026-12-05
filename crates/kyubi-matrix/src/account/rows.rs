@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::key_pool::{PoolResult, RowStanding, row_standing};
-use matrix_sdk::ruma::events::room::message::MessageType;
+use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk_ui::room_list_service::RoomListItem;
@@ -312,6 +312,11 @@ pub struct RowSource {
     pub encrypted: bool,
     /// The event's shield.
     pub shield: Shield,
+    /// The message's `formatted_body`, when its `format` is
+    /// `org.matrix.custom.html`: the rich text `kyubi-ui` parses and the
+    /// core's sanitizer reduces (verification.md section 16). Read from the
+    /// latest edit's content, as `body` is.
+    pub html: Option<Arc<str>>,
 }
 
 impl RowSource {
@@ -630,12 +635,30 @@ fn source(event: &EventTimelineItem) -> RowSource {
         original: event.original_json().map(json_text),
         latest_edit: event.latest_edit_json().map(json_text),
         encrypted: event.encryption_info().is_some(),
+        html: html_body(event),
         shield: match event.get_shield(false) {
             TimelineEventShieldState::None => Shield::None,
             TimelineEventShieldState::Grey { code } => Shield::Grey(shield_code(code)),
             TimelineEventShieldState::Red { code } => Shield::Red(shield_code(code)),
         },
     }
+}
+
+/// A message's HTML `formatted_body`, for the msgtypes that carry one.
+fn html_body(event: &EventTimelineItem) -> Option<Arc<str>> {
+    let TimelineItemContent::MsgLike(msg) = event.content() else {
+        return None;
+    };
+    let MsgLikeKind::Message(message) = &msg.kind else {
+        return None;
+    };
+    let formatted = match message.msgtype() {
+        MessageType::Text(content) => content.formatted.as_ref(),
+        MessageType::Notice(content) => content.formatted.as_ref(),
+        MessageType::Emote(content) => content.formatted.as_ref(),
+        _ => None,
+    }?;
+    (formatted.format == MessageFormat::Html).then(|| Arc::from(formatted.body.as_str()))
 }
 
 /// A shield code's name.

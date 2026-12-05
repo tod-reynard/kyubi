@@ -587,6 +587,26 @@ impl Peer {
         Ok(response.response.event_id)
     }
 
+    /// Sends a message with a plain `body` and an HTML `formatted_body`,
+    /// and returns its event ID.
+    ///
+    /// # Errors
+    ///
+    /// When the room is unknown or the request fails.
+    pub async fn send_html(
+        &self,
+        room: &RoomId,
+        body: &str,
+        html: &str,
+    ) -> Result<OwnedEventId, PeerError> {
+        let response = self
+            .room(room)?
+            .send(RoomMessageEventContent::text_html(body, html))
+            .await
+            .map_err(PeerError::at("send"))?;
+        Ok(response.response.event_id)
+    }
+
     /// Waits until a text message with exactly `body` is in the room's
     /// recent history, syncing as it goes, and returns its event ID and
     /// sender.

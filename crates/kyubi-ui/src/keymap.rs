@@ -223,6 +223,13 @@ pub fn bind_defaults(cx: &mut App) {
         KeyBinding::new("enter", accounts::send_as::Confirm, SEND_AS_THREAD),
         KeyBinding::new("escape", accounts::send_as::Cancel, SEND_AS_THREAD),
     ]);
+    // The first Matrix link of the selected message, opened in the app
+    // (ui-and-keyboard.md, Mouse gestures and their keyboard equivalents).
+    cx.bind_keys([KeyBinding::new(
+        "o",
+        crate::workspace::rich_text_actions::OpenLink::default(),
+        TL,
+    )]);
     // The pinned-events list of a timeline panel, offered where the pins
     // module is active for the account, and the report dialog, whose field
     // pushes `Input` inside `ReportDialog` (features-and-mscs.md, Pinned
