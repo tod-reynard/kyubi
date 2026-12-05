@@ -33,6 +33,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::attachment::{Generated, generated_text};
+use kyubi_core::poll::{DraftFault, check_poll_draft};
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::room::{IncludeRelations, RelationsOptions};
 use matrix_sdk::ruma::api::Direction;
@@ -224,6 +225,11 @@ pub enum PollError {
     /// redact other users' events (the core's `may_end`, PL-1).
     #[error("only the poll's creator or a moderator may end it")]
     NotAllowed,
+    /// The core refused the draft (`check_poll_draft`, PL-17): a poll
+    /// needs a question, 1 to 20 answers none of which is blank, and a
+    /// number of selections from 1 to the number of its answers.
+    #[error("{}", draft_text(.0))]
+    Draft(DraftFault),
     /// ruma refused the answers: a poll has 1 to 20.
     #[error("a poll needs 1 to 20 answers")]
     Answers,
@@ -241,9 +247,34 @@ impl PollError {
             Self::NotOpen => "not_open",
             Self::NoSuchPoll => "no_such_poll",
             Self::NotAllowed => "not_allowed",
+            Self::Draft(fault) => match fault {
+                DraftFault::NoQuestion => "no_question",
+                DraftFault::NoAnswers => "no_answers",
+                DraftFault::TooManyAnswers => "too_many_answers",
+                DraftFault::BlankAnswer => "blank_answer",
+                DraftFault::NoSelections => "no_selections",
+                DraftFault::TooManySelections => "too_many_selections",
+            },
             Self::Answers => "answers",
             Self::Queue => "queue",
             Self::Gone => "gone",
+        }
+    }
+}
+
+/// What the user is told about a draft the core refused: a fixed sentence
+/// for each fault, never the draft's text.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "thiserror hands the variant's field by reference"
+)]
+fn draft_text(fault: &DraftFault) -> &'static str {
+    match fault {
+        DraftFault::NoQuestion => "a poll needs a question",
+        DraftFault::NoAnswers | DraftFault::TooManyAnswers => "a poll needs 1 to 20 answers",
+        DraftFault::BlankAnswer => "a poll's answers must not be blank",
+        DraftFault::NoSelections | DraftFault::TooManySelections => {
+            "a poll lets a user select from 1 to as many answers as it has"
         }
     }
 }
@@ -646,6 +677,10 @@ async fn create(
     kind: NewPollKind,
     max_selections: u64,
 ) -> Result<(), PollError> {
+    // Whether the draft can be sent at all is the core's (PL-17), asked
+    // before anything is built: every way to start a poll comes through
+    // here.
+    check_poll_draft(&question, &answers, max_selections).map_err(PollError::Draft)?;
     let (timeline, _) = timeline.ok_or(PollError::NotOpen)?;
     let kind = match kind {
         NewPollKind::Disclosed => PollKind::Disclosed,

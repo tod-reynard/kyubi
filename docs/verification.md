@@ -119,7 +119,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-4 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)) |
 | 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
 | 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-8 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)) |
-| 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-12 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters |
+| 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-17 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters; the ballot a toggle sends names answers of the poll alone, each once and at most `max_selections`, so it is counted as sent; a poll is sent only with a question, 1 to 20 answers and a number of selections it can honour |
 | 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-13 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-7 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts ([D11](architecture.md#decision-records)) |
 | 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-10 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key ([D10](architecture.md#decision-records)) |
@@ -6169,7 +6169,12 @@ decisions over plain data, so they are core decisions under D15, in
 (ledger entry "Poll tally"). Called since 2026-12-03 by
 `kyubi-feature-polls` (`convert.rs`: `tally`, `may_end`,
 `results_visible`) and by the account actor before it sends an end
-(`kyubi_matrix::account::polls`: `may_end`).
+(`kyubi_matrix::account::polls`: `may_end`). Two decisions about what an
+account sends were added on 2026-12-05 (ledger entry "Poll ballots and
+drafts"): `next_ballot`, the ballot a toggle of one answer sends, which
+no shell code calls yet, and `check_poll_draft`, whether a drafted poll
+can be sent, which the account actor asks before it builds a poll start
+(`kyubi_matrix::account::polls`).
 
 The rules are MSC3381's, read on 2026-12-03 from
 [the proposal's text](https://github.com/matrix-org/matrix-spec-proposals/blob/main/proposals/3381-polls.md)
@@ -6207,6 +6212,14 @@ pub struct PollTally { pub closed_at: Option<u64>, pub votes: Vec<Vec<u64>>, pub
 pub fn tally(poll: &Poll, ends: &[PollEnd], responses: &[PollResponse]) -> (t: PollTally);
 pub fn may_end(creator: u64, user: u64, can_redact: bool) -> (may: bool);
 pub fn results_visible(kind: PollKind, closed: bool) -> (visible: bool);
+
+pub enum BallotRefusal { Closed, UnknownAnswer, Full }
+pub fn next_ballot(poll: &Poll, closed: bool, counted: &[u64], answer: u64)
+    -> (r: Result<Vec<u64>, BallotRefusal>);
+pub enum DraftFault { NoQuestion, NoAnswers, TooManyAnswers, BlankAnswer,
+                      NoSelections, TooManySelections }
+pub fn check_poll_draft(question: &str, answers: &[String], max_selections: u64)
+    -> (r: Result<(), DraftFault>);
 ```
 
 The polls module keeps a poll's related events, converts each end event
@@ -6218,6 +6231,19 @@ other users' events in the room. `votes` has one list for each answer
 the poll has, in the poll's order, holding the users whose vote counts
 for it, so an answer's count is the length of its list. `voters` holds
 the users whose vote counts for at least one answer.
+
+For `next_ballot`, `closed` says whether the poll has closed, `counted`
+holds the answers the tally counts the account for (the answers whose
+list holds the account, in the poll's order), and `answer` is the one
+the user toggles. The answer is the selections of the response to send.
+For `check_poll_draft`, `question` and `answers` are the texts the user
+typed and `max_selections` the number chosen. Its bounds are MSC3381's,
+read on 2026-12-05 from the proposal's text on the `main` branch:
+`max_selections` "must be greater than or equal to `1`", `question` is
+required, and the answers are "truncated to 20 maximum options".
+ruma-events 0.36.0 refuses a poll start with no answer or more than 20
+(`PollAnswers::try_from`, `src/poll/start.rs`, read in the cargo
+registry the same day) and checks nothing else.
 
 **Properties.**
 
@@ -6262,9 +6288,46 @@ the users whose vote counts for at least one answer.
 - PL-11. Undisclosed results wait for the end. `results_visible` holds
   for a closed poll whatever its kind, and for an open one only when it
   is disclosed. A kind kyubi does not know counts as undisclosed.
-- PL-12. Determinism and totality. The three functions have no
+- PL-12. Determinism and totality. The five functions have no
   precondition, never panic, and their answers depend only on their
   arguments.
+- PL-13. The ballot an account holds (added 2026-12-05, with PL-14 to
+  PL-17). `next_ballot` reads it from `counted`: the entries that name
+  an answer of the poll, each once, in their order, up to
+  `max_selections`. It holds answers of the poll alone, and while it is
+  not full it holds every counted entry that names one. A list that is a
+  ballot already, as the tally gives it, is held as it is.
+- PL-14. Toggling takes an answer out or puts it in. An answer the
+  account holds is taken out, and every other answer stays. An answer it
+  does not hold is put in: in a poll of one selection it replaces the
+  ballot, and in any other it is added to the answers held.
+- PL-15. When no ballot is sent. `next_ballot` refuses with `Closed` for
+  a closed poll, with `UnknownAnswer` for an answer the poll does not
+  have, and with `Full` for an answer the account does not hold when its
+  ballot already holds `max_selections` answers and the poll allows more
+  than one. A poll that allows none takes no answer.
+- PL-16. The tally counts a ballot as it is sent. The ballot names
+  answers of the poll alone, each once, and at most `max_selections` of
+  them, so it is not spoiled (PL-5) and nothing is cut from it (PL-6).
+  It may be empty, which takes the account's vote back.
+- PL-17. A poll that can be sent. `check_poll_draft` answers `Ok`
+  exactly when the question is not blank, there are 1 to 20 answers,
+  none of them blank, and `max_selections` is from 1 to the number of
+  answers; otherwise it gives the first failing condition, in the order
+  of `DraftFault`'s variants. Such a poll has every answer it lists
+  (PL-10). A text is blank when it is empty or holds nothing but spaces,
+  tabs, line feeds and carriage returns.
+
+Where MSC3381 leaves a choice, these readings were made on 2026-12-05,
+for the owner to confirm. A toggle at a full ballot is refused, and the
+ballot stays as it is; in a poll of one selection the new answer
+replaces the old one, as a radio button does, since there a second
+answer can only mean a change of mind. The MSC bounds `max_selections`
+from below alone; the draft check also refuses a number above the number
+of answers, which no ballot could use. It refuses a blank question and a
+blank answer, which the MSC's "required" does not spell out. Blank is
+decided over the UTF-8 bytes, so a text of other Unicode spaces alone is
+not blank.
 
 **Not proved.** That the module feeds every end event and response that
 relates to the poll, each once, and none that was redacted (MSC3381: a
@@ -6282,6 +6345,17 @@ closed poll. Two answers the start event lists under one ID have one key
 and so the same list. matrix-sdk tallies the unstable polls it
 aggregates with ruma's function, not this one; PL-4's and PL-5's
 readings are chosen so that the two agree, except on a timestamp of 0.
+For `next_ballot` (no shell code calls it yet): that `counted` is the
+account's ballot as the tally of the events known now counts it, and
+`closed` that tally's answer; that the response sent carries exactly the
+ballot, with each key turned back into its answer's ID; that another
+response of the account, sent from another device before this one
+arrives, is not overwritten unseen. For `check_poll_draft`: that the
+account actor asks it before every poll start it builds, which is the
+one place that builds one (`kyubi_matrix::account::polls::create`; the
+mock-server tests `a_poll_needs_an_answer` and
+`a_draft_the_core_refuses_is_not_sent` exercise it), and passes the
+question, the answers and the number as they are sent.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -7232,7 +7306,7 @@ island lands.
 | Account state | `kyubi-matrix` | An actor test that `UnknownToken`, soft and hard, from every state stops sync and sending and publishes the core's answer |
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |
 | Verification actions | `kyubi-matrix`, `kyubi-ui` (the panel) | Every pair of a request state and a SAS state against the table; an actor test that a command its step does not take reaches no SDK call, `Cancel` after a finished SAS included; the SDK's own flow driven to each state, checking that every action the table allows there is one the SDK call acts on |
-| Poll tally | `kyubi-feature-polls` | Random end events and responses against ruma's `compile_poll_results`, the function matrix-sdk tallies unstable polls with, leaving out timestamps of 0; the cases MSC3381 names: a changed vote, a vote withdrawn with an empty selection, a spoiled vote, a vote after the end, an end by a user who may not end the poll, a second end |
+| Poll tally | `kyubi-feature-polls` | Random end events and responses against ruma's `compile_poll_results`, the function matrix-sdk tallies unstable polls with, leaving out timestamps of 0; the cases MSC3381 names: a changed vote, a vote withdrawn with an empty selection, a spoiled vote, a vote after the end, an end by a user who may not end the poll, a second end; for the ballot a toggle sends, random polls, counted selections and answers against a model written with sets, and against the core's own tally: every answer of the ballot, and no other, counts the voter; toggling twice gives the ballot back; the draft check on each of its bounds, and in `kyubi-matrix` an actor test that a draft the core refuses is not sent |
 | Thread rules | `kyubi-feature-threads` | Tables of subscription state, participation, mention, counts and `threads.notify` written from features-and-mscs.md's prose; random thread sets against a naive sum; a module test that no thread reply notifies when the push rules say none |
 | Space hierarchy paging | `kyubi-feature-spaces` | A module test that no page of a hierarchy is requested without a permit, and that a space two accounts have joined is paged through the panel's account alone, before and after "browse as" |
 | Registry duplicates | `kyubi-feature-api` | Random lists of keys against a naive first-seen map; the registry test of features-and-mscs.md's "Adding a module" over the linked modules; a renderer key held twice refused under both values of `debug_build` |

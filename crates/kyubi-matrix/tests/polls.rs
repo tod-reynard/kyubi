@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kyubi_core::attachment::{Generated, generated_text};
+use kyubi_core::poll::DraftFault;
 use kyubi_matrix::account::filter::{self, TimelineClaims};
 use kyubi_matrix::account::polls::{
     NewPollKind, PollCommand, PollError, PollNames, PollRelations, Polls,
@@ -603,7 +604,7 @@ fn the_fixed_texts_are_the_tables() {
     assert_eq!(generated_text(Generated::PollEnd), "The poll has ended.");
 }
 
-/// ruma refuses a poll without answers, and nothing is sent.
+/// The core refuses a poll without answers (PL-17), and nothing is sent.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_poll_needs_an_answer() {
     let mut a = account().await;
@@ -619,7 +620,56 @@ async fn a_poll_needs_an_answer() {
             done,
         })
         .await;
-    assert!(matches!(refused, Err(PollError::Answers)));
+    assert!(matches!(
+        refused,
+        Err(PollError::Draft(DraftFault::NoAnswers))
+    ));
+    assert_eq!(a.sent().await, Vec::new());
+}
+
+/// Every draft the core's `check_poll_draft` refuses (PL-17) is refused by
+/// the actor with the core's fault, under both sets of names, and nothing
+/// is sent: a blank question, too many answers, a blank answer, and a
+/// number of selections outside 1 to the number of answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_draft_the_core_refuses_is_not_sent() {
+    let mut a = account().await;
+    let room = a.room;
+    let two = || vec!["Yes".to_owned(), "No".to_owned()];
+    let many: Vec<String> = (1..=21).map(|n| format!("Answer {n}")).collect();
+    let drafts: Vec<(&str, Vec<String>, u64, DraftFault)> = vec![
+        ("", two(), 1, DraftFault::NoQuestion),
+        (" \t\n", two(), 1, DraftFault::NoQuestion),
+        ("Tea?", many, 1, DraftFault::TooManyAnswers),
+        (
+            "Tea?",
+            vec!["Yes".to_owned(), "  ".to_owned()],
+            1,
+            DraftFault::BlankAnswer,
+        ),
+        ("Tea?", two(), 0, DraftFault::NoSelections),
+        ("Tea?", two(), 3, DraftFault::TooManySelections),
+    ];
+    for (question, answers, max_selections, fault) in drafts {
+        for names in [PollNames::Unstable, PollNames::Stable] {
+            let answers = answers.clone();
+            let refused = a
+                .command(|done| PollCommand::Create {
+                    room,
+                    names,
+                    question: question.to_owned(),
+                    answers,
+                    kind: NewPollKind::Disclosed,
+                    max_selections,
+                    done,
+                })
+                .await;
+            assert!(
+                matches!(refused, Err(PollError::Draft(f)) if f == fault),
+                "expected {fault:?}"
+            );
+        }
+    }
     assert_eq!(a.sent().await, Vec::new());
 }
 

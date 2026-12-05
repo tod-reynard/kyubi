@@ -1107,10 +1107,16 @@ What is left:
       answers) behind a `HostRequest` the module's handler sends when
       the action has no question; then the `/poll` slash command, once
       the composer's slash split is in the core (the item above).
-      Whether the dialog may send at all (a question, 1 to 20 answers,
-      `max_selections` in range) is a decision over plain data for
-      `kyubi-core`, not the dialog. Done when the palette's "Create
-      poll" opens the dialog and a test sends a poll from it.
+      Whether a poll may be sent at all is the core's since 2026-12-05:
+      `kyubi_core::poll::check_poll_draft` (PL-17: a question, 1 to 20
+      answers none of them blank, `max_selections` from 1 to the number
+      of answers), which the account actor asks before it builds a poll
+      start, so `kyubi-ctl do`, the palette and the dialog all pass
+      through it. The palette's dispatch with no question is refused
+      there as `no_question`, before ruma sees it. The dialog should ask
+      the same function before it offers to send. Done when the
+      palette's "Create poll" opens the dialog and a test sends a poll
+      from it.
 - [ ] Key bindings for `polls::Vote` and `polls::End` (D25). Both act on
       a row named in their arguments; their buttons and `kyubi-ctl do`
       reach them, no binding does. A poll row can be selected since
@@ -1120,14 +1126,23 @@ What is left:
       `Timeline` context.
 - [ ] Voting for more than one answer. `polls::Vote` sends exactly one
       answer, which is a valid ballot for any poll; a poll with
-      `max_selections` above 1 cannot be given several from the UI.
-      Toggling an answer in or out of the account's current ballot, and
-      capping it at `max_selections`, is a decision over plain data for
-      `kyubi-core::poll` (inputs: the account's counted selections from
-      `tally`, the answer toggled, `max_selections`; property: the
-      result is the old ballot with the answer added or removed, no
-      longer than `max_selections`, with no answer the poll lacks). Done
-      when the core has it and the renderer offers toggles.
+      `max_selections` above 1 cannot be given several from the UI. The
+      core's decision is built and verified (2026-12-05):
+      `kyubi_core::poll::next_ballot` takes the poll, whether it has
+      closed, the answers the tally counts the account for and the
+      answer toggled, and gives the ballot to send or why none is sent
+      (PL-13 to PL-16: the answer taken out or put in, in a poll of one
+      selection in place of the old one; refused when the ballot is
+      full; never an answer the poll lacks, a repeat or more than
+      `max_selections`). Left, for a shell task: the actor's `Respond`
+      path reads the account's counted answers from the poll's tally,
+      asks `next_ballot` and sends its answer, where it now sends the
+      one answer it is given; `polls::Vote` then toggles; the renderer
+      marks the answers the account holds; and the owner's word on the
+      readings in
+      [verification.md §26](docs/verification.md#26-poll-tally) (a
+      toggle at a full ballot is refused; one selection replaces). Done
+      when the renderer offers toggles and a test votes for two answers.
 - [ ] A poll row's accessible label. `kyubi-ui` labels a renderer's row
       "sender, event type"; the polls module has a better one
       (`PollView::label`: the question, open or closed, how many voted,
@@ -2219,3 +2234,16 @@ What is left:
       `kyubi-ctl`'s `settle::until_idle` feeds it, and its own rule is
       gone. Evidence: the same ledger entry, and the tests
       `settle::tests::` in `kyubi-ctl`.
+- [x] The ballot a toggle sends and whether a drafted poll can be sent,
+      in the core (component 26, M6 F5b, 2026-12-05):
+      `kyubi_core::poll::next_ballot` and `check_poll_draft`. PL-13 to
+      PL-17 verified under `just verify`. The account actor asks
+      `check_poll_draft` before it builds a poll start
+      (`kyubi_matrix::account::polls::create`). Evidence: the ledger
+      entry "Poll ballots and drafts" in
+      [verification-ledger.md](docs/verification-ledger.md), the tests
+      `ballot::` in `kyubi-feature-polls` (a property test against a
+      model and against the tally) and `polls::a_poll_needs_an_answer`
+      and `polls::a_draft_the_core_refuses_is_not_sent` in
+      `kyubi-matrix`. The toggle's caller is an open item under Feature
+      modules ("Voting for more than one answer").
