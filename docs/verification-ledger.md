@@ -8869,3 +8869,327 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   is argued in section 32 and not proved.
 - **Notes**: `Maturity` and the transport and class enums repeat
   `kyubi-feature-api`'s by name; the shell converts name for name.
+
+### 2026-12-05, The reveal permit and the idle settle rule, verified
+
+- **Component and properties**:
+  [19. Data root and the automation gate](verification.md#19-data-root-and-the-automation-gate),
+  an addition to `kyubi-core::dirs`, and
+  [33. The idle settle rule](verification.md#33-the-idle-settle-rule), a
+  new module `kyubi-core::settle`. Attempted and proved: AG-5 to AG-8
+  and IS-1 to IS-6, all new. Not proved: none.
+  - `may_reveal` (AG-5 to AG-8) is the start gate asked again:
+    `spec_fixture_session` is `gate_open` with its flag given, over the
+    accounts held now, so the two cannot drift apart. The exec code
+    calls `automation_may_start` and builds the permit from its answer.
+    `RevealPermit` carries what was asked as an exec field, which
+    `reveals` compares, and the whole question as ghost state under a
+    type invariant.
+    `lemma_ag5_a_fixture_session_is_the_start_gate_asked_again`,
+    `lemma_ag6_nothing_is_shown_beside_real_accounts` and
+    `lemma_ag7_a_refusal_never_names_the_flag` state the properties over
+    the specification.
+  - `Settle` (IS-1 to IS-6) keeps the whole history of observations as
+    ghost state, and `observe` answers `spec_settled` of it. The
+    specification is over the history's *still run*, `spec_run_start`, a
+    recursive function. The exec state is the run's two revisions and
+    the time of its first observation, tied to the history by the type
+    invariant. `lemma_run` says what the run is (it starts in the
+    history, everything from its start on is still, the observation
+    before it is not), and the property lemmas follow from it:
+    `lemma_is1_never_while_busy`,
+    `lemma_is2_settled_only_after_a_quiet_period`,
+    `lemma_is2_no_quiet_period`, `lemma_is3_a_quiet_period_settles`,
+    `lemma_is4_a_run_needs_two_observations` and
+    `lemma_is5_a_clock_set_back_is_no_time`.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F5b of milestone M6, in Claude Code under T3 Code). No switch of
+  model. The harness's advisor tool, a reviewer model whose ID the
+  session does not show, reviewed the plan for this run's components
+  once, before any code was written. For these two it asked that the
+  reveal specification be written over `gate_open`, that what is asked
+  be an exec field the converters can match on, that the converters take
+  the permit, that the OS-tree subcommands be listed as not proved, and
+  that the settle rule be total for a clock that goes back and for a
+  quiet period of zero.
+- **Size**: `settle.rs` has 50 exec lines and 192 proof lines, and
+  `dirs.rs` gains 54 exec and 115 proof lines; ratio 2.9. Counted by a
+  script written for this run, which is not in the repository: the lines
+  of `spec fn` and `proof fn` items, of `requires`, `ensures`,
+  `invariant` and `decreases` clauses, of `proof` blocks, and of
+  `assert` and `let ghost` statements are proof lines; every other code
+  line is an exec line; comments and blank lines are not counted. For a
+  changed file only the lines a line diff adds are counted. `fmt.rs` is
+  not counted.
+- **Effort**: part of one agent session on 2026-12-05. Both were written
+  and iterated outside the crate, with the release's `verus` binary on
+  one file (8 s a run), and declared in the crate once they verified.
+  The reveal decision verified on its first run. The settle rule took
+  three: a helper lemma lacked a call, and then the step itself failed
+  its postcondition. That second failure was a defect in the exec code,
+  not in the proof: the first version answered "not settled" when the
+  clock had gone back, where the specification (and `kyubi-ctl`'s
+  earlier rule, which saturates) settle a wait whose quiet period is
+  zero. The code was changed to saturate. A script then deleted each
+  one-line `assert` and lemma call in turn and kept the deletion when
+  the module still verified: 15 of the settle rule's proof lines went,
+  and one helper lemma with them. Clippy asked for `saturating_sub` in
+  the step, which `vstd` specifies. Verification time of the final
+  version: see the commit's `just verify` run.
+- **Human help**: none.
+- **Unsupported features met**: none. `reveals` compares two values of
+  an enum with `matches!`, since the core does not use exec `==` on
+  enums.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. Readings for the owner:
+  - The same conditions hold for all four things a request may ask to
+    see. `Reveal` is an input so that a permit is for one of them, and
+    so that a later rule can tell them apart.
+  - A refusal reuses `GateRefusal`, and is never `NoFlag`.
+  - A session with no account is a fixture session, as the start gate
+    has it.
+  - Settle: a quiet period of zero still takes two observations that
+    agree; a clock that went back counts as no time passed; the busy
+    counter is taken as a `u64`.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. `kyubi-automation` asks
+  `may_reveal` on each request that shows something in clear, and its
+  converters take the permit (`shown`, `convert`, `convert_model`,
+  `convert_node`, `outline_fields`, `rasterize`); `kyubi-ctl`'s
+  `until_idle` feeds `Settle`. Both are tested, not verified (EX-4). The
+  OS-channel `a11y` subcommands read the operating system's tree in
+  `kyubi-ctl`, where no permit reaches: they act on a flag the endpoint
+  derives from a permit for `OsTree` (section 19, **Not proved**).
+- **Notes**: `kyubi-ctl` now depends on `kyubi-core`, a new edge in the
+  crate map. The step returns the next state and the answer as a pair
+  rather than taking `&mut self`, as the core's other steps do.
+
+### 2026-12-05, Matrix identifier and URI parsers (Matrix links), verified
+
+- **Component and properties**:
+  [4. Matrix identifier and URI parsers](verification.md#4-matrix-identifier-and-uri-parsers),
+  in two new files of `kyubi-core::ids`, `ids/uri.rs` and
+  `ids/percent.rs`. This entry continues
+  [the one that proved ID-1 to ID-8 and ID-10](#2026-11-30-matrix-identifier-parsers-partly-verified).
+  Attempted and proved: ID-9, ID-11 and ID-12. ID-12 is new: it covers
+  `matrix.to` links, which the section had listed as a later addition
+  and HS-3 needs. Not proved: none. With this entry every property of
+  the section, ID-1 to ID-12, is proved.
+  - ID-9 is `MatrixUri::parse`. Its `ensures` says that its answer, the
+    value or the reason, is `spec_parse_matrix` of the bytes of the
+    text, and that an accepted value is well formed (`uri_model_ok`).
+    Over the specification: `lemma_id9_accepted_uri_is_well_formed` (the
+    type sequence, each identifier UTF-8 that its grammar accepts, an
+    action only where it fits, `via` values that are server names) and
+    `lemma_id9_unknown_query_items_are_ignored`. The flag of the
+    deprecated form is `deprecated_form`, which `MatrixUri::deprecated`
+    returns.
+  - "The decoded bytes are valid UTF-8" is `utf8_ok`, proved equal to
+    `vstd::utf8::valid_utf8`. It is a loop over the scalars with vstd's
+    `partial_valid_utf8` as its invariant, and one lemma,
+    `lemma_first_scalar`, that relates the byte ranges the code reads to
+    vstd's bit-level definitions through six `bit_vector` assertions.
+  - ID-11 is `MatrixUri::format`, whose text has the bytes `spec_format`
+    of the value, and `lemma_id11_uri_round_trip`:
+    `spec_parse_matrix(spec_format(m)) == Ok(m)` for every well-formed
+    `m`. It rests on `lemma_pct_round_trip` (decoding what was encoded
+    gives the bytes back), `lemma_pct_encode_bytes` (what is written
+    holds no byte that ends a piece) and `lemma_piece` (a piece without
+    such a byte, followed by one or by the end, ends there).
+  - ID-12 is `MatrixUri::parse_matrix_to` against
+    `spec_parse_matrix_to`, with
+    `lemma_id12_accepted_link_is_well_formed` and
+    `lemma_id12_the_two_forms_are_apart`. `MatrixUri::parse_link`
+    answers as `spec_parse_link`.
+  - ID-3 (totality) has no clause of its own: no public function has a
+    `requires`, and no function recurses over the text.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F5a of milestone M6, in Claude Code under T3 Code). No switch of
+  model. The harness's advisor tool, a reviewer model whose ID the
+  session does not show, reviewed the plan once, before any code. It
+  said to probe three things before fixing the design (a UTF-8 check
+  proved against vstd, the `u8 as char` cast, a type invariant over
+  bytes); to state the path by explicit positions and write no general
+  split; that a `matrix.to` link lies in a fragment and is no `matrix:`
+  URI behind a prefix; and to run the specification's examples through
+  the code.
+
+- **Size**: `ids/uri.rs` has 656 exec lines and 1,113 proof lines (422
+  spec, 691 proof), and `ids/percent.rs` 140 and 342 (104 spec, 238
+  proof): together 796 exec and 1,455 proof, ratio 1.8. Counted by a
+  script written again to the definition the first entry of 2026-11-29
+  gives. It reproduces that entry's figures for `appearance.rs` (30, 10,
+  25) and was not checked against any other. Arrays of byte literals,
+  which verusfmt writes one byte a line, count as exec lines. The 50
+  new lines of `fmt.rs` are not counted.
+
+- **Effort**: about two and a half hours of one agent session on
+  2026-12-05, after about forty minutes of reading shared with the
+  session's other components.
+  - A probe file with the UTF-8 check verified on its third run. The
+    first two failed on the same mistake in the `bit_vector` assertions
+    (below) and on three missing bounds.
+  - `percent.rs` (25 obligations) verified on its first run.
+  - `uri.rs` stopped five times before it reached the solver: three
+    times on the keyword `via`, once on an `int` where a `nat` was
+    inferred, and once on a moved value in a `proof` block together with
+    a private name in a public lemma. The first run that reached the
+    solver proved 58 of 60 obligations. The other two, `format` and the
+    round-trip lemma, were over the resource limit.
+  - Both were split into smaller functions. A profile then showed the
+    round-trip lemma at the limit again (30 million units), and it was
+    split a second time, into `lemma_type_word`,
+    `lemma_formatted_entities` and the lemma itself.
+  - The final two modules are 97 obligations and 27.9 million rlimit
+    units. The costliest is `lemma_read_formatted_query` at 5.4 million.
+    No function has a raised rlimit.
+  - The gate on the whole crate: 2692 verified, 0 errors, in 264 s on a
+    machine that two other builds shared.
+
+- **Human help**: none.
+
+- **Unsupported features met**:
+  - **`via` is a keyword.** A variable of that name is a syntax error at
+    the start of a `decreases` or an `ensures` clause, where Verus reads
+    `decreases .. via ..`. The variables are `routes` and `servers`; the
+    field and the accessor keep the name.
+  - **No verified way from bytes to a `String`.** vstd specifies no safe
+    `from_utf8` and no `char::from_u32`, `from_utf8_unchecked` is
+    `unsafe`, and `u8 as char` covers ASCII only. So a link's
+    identifiers stay bytes ([Q144](open-questions.md#for-the-user)), and
+    `format` builds its text from ASCII bytes, one `u8 as char` at a
+    time.
+  - **A byte-string literal has no value in a specification.** For
+    `let w: [u8; 4] = *b"via=";` the assertion
+    `w@ =~= seq![b'v', b'i', b'a', b'=']` fails, while an array of byte
+    literals has its value. The module expects clippy's
+    `byte_char_slices`, which asks for the byte string.
+  - **`use_type_invariant` on a value bound out of a `Result`** in a
+    `proof` block is refused ("cannot move from exec place at this
+    binding in non-executable context"). The invariant is read where the
+    value is made and passed up in `ensures`.
+  - **`==>` binds tighter than `<==>`**: `a ==> b <==> c` is
+    `(a ==> b) <==> c`. Five `bit_vector` assertions were false as first
+    written.
+  - **A proof near its limit**, as earlier entries found: `format`
+    passed one run and failed the next after an edit elsewhere in the
+    module.
+  - **Clippy in the erased build** asked for `is_ok()` where `matches!`
+    stood, which vstd specifies, and for `is_empty()` on a slice, which
+    it does not; the length is bound and compared with 0.
+
+- **Trusted assumptions added**: none. `trusted.rs` is untouched. The
+  proofs lean on vstd's UTF-8 lemmas (`partial_valid_utf8_extend`,
+  `partial_valid_partial_invalid_utf8`, `is_ascii_chars_encode_utf8`),
+  all proved in vstd, and on its specifications of `String::new`,
+  `String::push`, `Vec::push`, `Result::is_ok`, `Result::ok`,
+  `Option::is_some` and `Option::is_none`.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - read the appendix of the specification at v1.19 (*URIs*) on
+    2026-12-05 and wrote the two specification functions from it;
+  - planted `false` as an extra postcondition in each of the 71 exec and
+    proof functions of the two modules that have an `ensures`, one
+    function a run: Verus rejected all 71;
+  - wrote tests in `kyubi-matrix` (`tests/matrix_uri.rs`) with
+    expectations written apart from the specification: the appendix's
+    four `matrix:` and eight `matrix.to` examples, 38 texts that are
+    refused with the reason each gets, `format` read back for values
+    that need encoding, and 20,020 byte strings, percent-encoded into an
+    alias, accepted exactly when `std::str::from_utf8` accepts them. All
+    passed on their first run.
+
+  The readings the specification leaves open are listed in section 4 of
+  verification.md for the owner: the authority and the fragment are
+  dropped, `join` is kept for a room with an event, the strict path, raw
+  bytes that stand for themselves, group links, query keys as written,
+  and the first known action.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: turning a link's bytes into text and typed
+  identifiers, in the shell (Q144). Nothing calls the parsers but the
+  sanitizer ([TODO.md](../TODO.md)). The agreement with ruma's
+  `MatrixUri` and `MatrixToUri` is not tested. There is no writer of
+  `matrix.to` links and no way to make a value but by parsing.
+
+- **Notes**: the specification is one function from the bytes to a value
+  or a reason, where the identifier grammars are predicates with
+  existential split points. So the reasons are exact, where an `IdError`
+  only names a defect the text has, and the round trip is one equation.
+  The pieces of a text are found by `stop_at`, the first byte from a
+  position that ends a piece, and the round trip uses it through
+  `lemma_piece` without arithmetic on positions.
+
+### 2026-12-05, Rich-text sanitizer (Matrix links), verified
+
+- **Component and properties**:
+  [16. Rich-text sanitizer](verification.md#16-rich-text-sanitizer), in
+  `kyubi-core::rich_text`. This entry continues
+  [the one that proved HS-1, HS-2 and HS-4 to HS-8](#2026-12-04-rich-text-sanitizer-partly-verified)
+  and closes the half of HS-3 it left open. Attempted and proved: HS-3.
+  Not proved: none. With this entry every property of the section, HS-1
+  to HS-8, is proved.
+  - `spec_link` has a branch ahead of the one HS-2 had: an `a` whose
+    `href` satisfies `spec_matrix_link`, which is
+    `spec_parse_link(..) is Some` of component 4, becomes the new kind
+    `MatrixLink` with that `href`. `spec_link_ok` is unchanged.
+  - `lemma_hs3_matrix_links_come_from_the_parser` says that only such an
+    `a` becomes a `MatrixLink`, that its target is the `href`, and what
+    an `a` becomes in each of the three cases.
+    `lemma_hs2_what_survives_of_the_attributes` gained the clause that a
+    `Link` is no Matrix link. `lemma_hs3_a_matrix_uri_is_no_link` holds
+    as it was.
+  - A `MatrixLink` is an inline (`spec_is_inline`), so it counts as a
+    span under HS-5.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as the entry above.
+
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover, in
+  the same session as the entry above. No switch of model. The advisor's
+  review of the plan asked for the parser's branch to stand ahead of
+  `spec_link_ok` and leave it untouched, and for a variant that holds
+  only the `href`.
+
+- **Size**: `rich_text.rs` gained 26 exec lines and 21 proof lines (10
+  spec, 11 proof), by the script of the entry above.
+
+- **Effort**: about fifteen minutes of the session. The module verified
+  on its first run with the change, in the gate run of the entry above.
+  No existing proof needed a change: the classification is opaque to the
+  inductive step.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. The tests of `kyubi-ui`
+  (`rich_text_tests`) gained `matrix_links_come_from_the_parser`: eight
+  targets of both forms that become Matrix links, each also put to
+  `MatrixUri::parse_link`. The table of
+  `links_keep_only_allowed_schemes` now holds refused Matrix links:
+  three `matrix.to` targets that stay ordinary links and three `matrix:`
+  targets that are no link.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing in the core. The shell asks
+  `MatrixUri::parse_link` again for what a `MatrixLink` names; that it
+  asks with the node's own `href` is the shell's.
+
+- **Notes**: the node carries the target and not the parsed value, so
+  the model stays a list of plain tokens and the property is one
+  equivalence with the parser's specification.

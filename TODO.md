@@ -674,32 +674,13 @@ What M6 built is under Done. What is left of the rules in
       scan and first CI run (`just release-check` and
       `.github/workflows/release-check.yml`, built 2026-12-03: the
       graph checks and their controls pass; the release build did not
-      fit the disk beside other builds); and two `kyubi-core`
-      decisions (D15) that the shell holds or borrows today, below.
+      fit the disk beside other builds). The two `kyubi-core`
+      decisions the shell held or borrowed, the reveal decision and the
+      settle rule, are in the core since 2026-12-05 (under Done).
       Done when an agent can launch a dev build against the harness,
       open a room, send a message and read it back with `kyubi-ctl`
       alone, and the release-artifact check proves the endpoint is
       absent from release builds.
-
-  - [ ] The reveal decision. `--unredacted`, `logs --show`, `screenshot`
-        and the OS-channel `a11y` subcommands ask
-        `kyubi_core::dirs::automation_may_start` again with the
-        session's accounts, which is the predicate but not a decision of
-        its own. Inputs: the build kind, the root's source, the harness
-        file's allowlist, the homeservers of every account the session
-        holds now, and what is asked (snapshot text, a named log field,
-        pixels, the OS tree). Property: it reveals only in a development
-        build, under an override root with a harness file, with a
-        non-empty allowlist that holds every account's homeserver; it
-        returns a permit the converters require, so no path reveals
-        without asking. A section in
-        [verification.md](docs/verification.md) first, then the proof.
-  - [ ] The settle rule (`kyubi-ctl`'s `settle::Settle`): from the
-        previous state, an observation (busy count, revision, data
-        revision) and its time, whether the app has settled. Property:
-        settled only when busy is 0 and both revisions were equal at two
-        observations at least the quiet period apart, with busy 0
-        throughout. A candidate for `kyubi-core`, or a verified island.
 
 ## Feature modules
 
@@ -2176,3 +2157,30 @@ What is left:
       tests `rich_text_tests::` in `kyubi-ui`. Left open: HS-3's other
       half, listed with the identifier parsers under Verified core, and
       the parser and renderer, listed with the callers there.
+- [x] The reveal decision of the automation endpoint, in the core
+      (component 19, M6 F5b, 2026-12-05): `kyubi_core::dirs::may_reveal`
+      answers each request that would show a snapshot's text, a named
+      log value, the window's pixels or the OS accessibility tree in
+      clear with a `RevealPermit` for that one thing, only in a fixture
+      session (a development build, an override root, a harness file
+      with a non-empty allowlist that holds the homeserver of every
+      account the session holds now). AG-5 to AG-8 verified under
+      `just verify`. `kyubi-automation`'s converters take the permit
+      where they took a flag (`shown`, `convert`, `convert_model`,
+      `convert_node`, `outline_fields`, `rasterize`). Evidence: the
+      ledger entry "The reveal permit and the idle settle rule" in
+      [verification-ledger.md](docs/verification-ledger.md), and the
+      tests `reveal::` in `kyubi-automation`. Not covered: the
+      OS-channel `a11y` subcommands read the tree in `kyubi-ctl`, which
+      a permit cannot reach, so they act on a flag the endpoint derives
+      from one
+      ([verification.md §19](docs/verification.md#19-data-root-and-the-automation-gate),
+      **Not proved**).
+- [x] The settle rule, in the core (component 33, M6 F5b, 2026-12-05):
+      `kyubi_core::settle::Settle` takes each answer to an `idle` poll
+      with its time and says whether the app has settled: nothing busy,
+      and both revisions equal at two observations at least the quiet
+      period apart. IS-1 to IS-6 verified under `just verify`.
+      `kyubi-ctl`'s `settle::until_idle` feeds it, and its own rule is
+      gone. Evidence: the same ledger entry, and the tests
+      `settle::tests::` in `kyubi-ctl`.

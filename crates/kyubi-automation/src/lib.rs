@@ -33,7 +33,7 @@ use kyubi_automation_proto::{
     SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, TabSnapshot,
     ThreadEntrySnapshot,
 };
-use kyubi_core::dirs::{AutomationPermit, BuildKind, RootSource};
+use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_ui::Workspace;
 use kyubi_ui::snapshot::{ModelSnap, NodeSnap, WorkspaceSnap};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -44,12 +44,12 @@ use kyubi_feature_api as _;
 use kyubi_matrix as _;
 use schemars as _;
 
-/// What the fixture-session check is asked on every request that would
-/// reveal text: the gate's inputs from startup. The check asks the core's
-/// `automation_may_start` again with the homeservers of the accounts the
-/// session holds now, which is the fixture-session predicate AG-1 states
-/// (testing-and-automation.md, Redaction and the D16 review). A dedicated
-/// reveal decision in the core is planned (TODO.md, automation endpoint).
+/// What the core's reveal decision is asked on every request that would
+/// show something in clear: the gate's inputs from startup. Each such
+/// request asks `kyubi_core::dirs::may_reveal` with them and with the
+/// homeservers of the accounts the session holds at that moment, and shows
+/// nothing in clear without the `RevealPermit` it answers with (AG-5 to
+/// AG-8; testing-and-automation.md, Redaction and the D16 review).
 #[derive(Clone, Debug)]
 pub struct RevealInputs {
     /// Where the data root came from.
@@ -492,13 +492,19 @@ async fn handle(
         }
         Request::Snapshot { unredacted } => cx.update(|cx| {
             let ws = workspace.read(cx);
-            if unredacted && !fixture_session(reveal, &ws.account_homeservers()) {
-                return error(
-                    ErrorCode::NotFixtureSession,
-                    "text is revealed only in a fixture automation session",
-                );
-            }
-            Response::Snapshot(Box::new(convert(&ws.snapshot(cx), unredacted)))
+            let clear = if unredacted {
+                let asked = permit(reveal, &ws.account_homeservers(), Reveal::SnapshotText);
+                if asked.is_none() {
+                    return error(
+                        ErrorCode::NotFixtureSession,
+                        "text is revealed only in a fixture automation session",
+                    );
+                }
+                asked
+            } else {
+                None
+            };
+            Response::Snapshot(Box::new(convert(&ws.snapshot(cx), clear.as_ref())))
         }),
         Request::Type { text } => {
             let before = cx.update(|cx| workspace.read(cx).busy_and_data_revision().1);
@@ -521,12 +527,18 @@ async fn handle(
         }
         Request::Logs { since, show } => cx.update(|cx| {
             let ws = workspace.read(cx);
-            if !show.is_empty() && !fixture_session(reveal, &ws.account_homeservers()) {
-                return error(
-                    ErrorCode::NotFixtureSession,
-                    "values are shown only in a fixture automation session",
-                );
-            }
+            let clear = if show.is_empty() {
+                None
+            } else {
+                let asked = permit(reveal, &ws.account_homeservers(), Reveal::LogField);
+                if asked.is_none() {
+                    return error(
+                        ErrorCode::NotFixtureSession,
+                        "values are shown only in a fixture automation session",
+                    );
+                }
+                asked
+            };
             let Some(ring) = cx.try_global::<kyubi_ui::logs::LogRingGlobal>() else {
                 return Response::Logs {
                     records: Vec::new(),
@@ -542,8 +554,8 @@ async fn handle(
                     level: r.level.to_owned(),
                     target: r.target.clone(),
                     name: r.name.clone(),
-                    spans: outline_fields(&r.spans, &show),
-                    fields: outline_fields(&r.fields, &show),
+                    spans: outline_fields(&r.spans, &show, clear.as_ref()),
+                    fields: outline_fields(&r.fields, &show, clear.as_ref()),
                 })
                 .collect();
             Response::Logs { records }
@@ -562,14 +574,19 @@ async fn handle(
         }),
         Request::Screenshot { path } => {
             // Pixels cannot be redacted: fixture automation sessions only.
-            let fixture =
-                cx.update(|cx| fixture_session(reveal, &workspace.read(cx).account_homeservers()));
-            if !fixture {
+            let pixels = cx.update(|cx| {
+                permit(
+                    reveal,
+                    &workspace.read(cx).account_homeservers(),
+                    Reveal::Pixels,
+                )
+            });
+            let Some(pixels) = pixels.filter(|permit| permit.reveals(Reveal::Pixels)) else {
                 return error(
                     ErrorCode::NotFixtureSession,
                     "screenshots are taken only in a fixture automation session",
                 );
-            }
+            };
             let path = PathBuf::from(path);
             // The app writes only inside its own root.
             if !path.starts_with(screenshots) {
@@ -587,12 +604,7 @@ async fn handle(
             // `render_to_image` rasterizes the last frame drawn. A window in
             // the background may not have drawn since the last edit, so draw
             // one now; otherwise the PNG can lag the snapshot by an edit.
-            let image = cx.update(|cx| {
-                window.update(cx, |_, window, cx| {
-                    window.draw(cx).clear(cx);
-                    window.render_to_image()
-                })
-            });
+            let image = cx.update(|cx| rasterize(pixels, window, cx));
             match image {
                 Ok(Ok(image)) => match image.save_with_format(&path, image::ImageFormat::Png) {
                     Ok(()) => Response::Done,
@@ -612,17 +624,35 @@ async fn handle(
             // not draw by itself (Q88): draw one frame so the tree is
             // current.
             let _gone = window.update(cx, |_, window, cx| window.draw(cx).clear(cx));
+            // `kyubi-ctl` reads the OS tree itself, so the permit cannot
+            // reach the reader: the answer crosses the socket as a flag.
             Response::Session {
-                fixture: fixture_session(reveal, &workspace.read(cx).account_homeservers()),
+                fixture: permit(
+                    reveal,
+                    &workspace.read(cx).account_homeservers(),
+                    Reveal::OsTree,
+                )
+                .is_some_and(|permit| permit.reveals(Reveal::OsTree)),
             }
         }),
         Request::A11yDump { unredacted } => cx.update(|cx| {
-            if unredacted && !fixture_session(reveal, &workspace.read(cx).account_homeservers()) {
-                return error(
-                    ErrorCode::NotFixtureSession,
-                    "text is revealed only in a fixture automation session",
+            let clear = if unredacted {
+                let asked = permit(
+                    reveal,
+                    &workspace.read(cx).account_homeservers(),
+                    Reveal::SnapshotText,
                 );
-            }
+                if asked.is_none() {
+                    return error(
+                        ErrorCode::NotFixtureSession,
+                        "text is revealed only in a fixture automation session",
+                    );
+                }
+                asked
+            } else {
+                None
+            };
+            let unredacted = text_in_clear(clear.as_ref());
             // The dump is of the last frame GPUI built a tree for, so draw
             // one now: a background window may not have drawn since the
             // last edit.
@@ -672,7 +702,7 @@ fn redact_a11y(tree: &mut serde_json::Value) {
     if let Some(title) = tree.pointer_mut("/frame/window_title")
         && let Some(text) = title.as_str()
     {
-        *title = serde_json::Value::String(shown(text, false));
+        *title = serde_json::Value::String(shown(text, None));
     }
     let Some(nodes) = tree
         .get_mut("nodes")
@@ -691,7 +721,7 @@ fn redact_a11y(tree: &mut serde_json::Value) {
             if let Some(value) = aria.get_mut(field)
                 && let Some(text) = value.as_str()
             {
-                *value = serde_json::Value::String(shown(text, false));
+                *value = serde_json::Value::String(shown(text, None));
             }
         }
     }
@@ -712,12 +742,19 @@ async fn settle(window: AnyWindowHandle, cx: &mut AsyncApp) {
 }
 
 /// A record's fields as the outline gives them: names and JSON types, and
-/// the stored (already redacted) value only of a field named in `show`.
+/// the stored (already redacted) value only of a field named in `show`,
+/// and only under the core's permit to show a log field (AG-8).
 fn outline_fields(
     fields: &[(String, kyubi_ui::logs::FieldValue)],
     show: &[String],
+    clear: Option<&RevealPermit>,
 ) -> Vec<FieldOutline> {
     use kyubi_ui::logs::FieldValue;
+    let show: &[String] = if clear.is_some_and(|permit| permit.reveals(Reveal::LogField)) {
+        show
+    } else {
+        &[]
+    };
     fields
         .iter()
         .map(|(name, value)| FieldOutline {
@@ -734,17 +771,48 @@ fn outline_fields(
         .collect()
 }
 
-/// Whether this automation session is a fixture one: the core's gate, asked
-/// again with the accounts the session holds now.
-fn fixture_session(reveal: &RevealInputs, homeservers: &[String]) -> bool {
-    kyubi_core::dirs::automation_may_start(
+/// Asks the core whether this session may show `what` in clear, with the
+/// homeservers of the accounts it holds now. Only a fixture automation
+/// session is answered with a permit (`kyubi_core::dirs::may_reveal`, AG-5
+/// to AG-8), and nothing here shows anything in clear without one. The
+/// build is a development build: this crate does not compile into another.
+fn permit(reveal: &RevealInputs, homeservers: &[String], what: Reveal) -> Option<RevealPermit> {
+    kyubi_core::dirs::may_reveal(
         BuildKind::Development,
-        true,
         reveal.root,
         Some(&reveal.harness),
         homeservers,
+        what,
     )
-    .is_ok()
+    .ok()
+}
+
+/// Whether `clear` is the core's permit to show a snapshot's text.
+fn text_in_clear(clear: Option<&RevealPermit>) -> bool {
+    clear.is_some_and(|permit| permit.reveals(Reveal::SnapshotText))
+}
+
+/// The window's pixels, which no redaction reaches: taken only with the
+/// core's permit for them, which this consumes. `render_to_image`
+/// rasterizes the last frame drawn, so a frame is drawn first.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "taking the permit by value is the design: one permit, one image (docs/verification.md, component 19)"
+)]
+fn rasterize(
+    pixels: RevealPermit,
+    window: AnyWindowHandle,
+    cx: &mut App,
+) -> anyhow::Result<anyhow::Result<image::RgbaImage>> {
+    if !pixels.reveals(Reveal::Pixels) {
+        return Ok(Err(anyhow::anyhow!(
+            "the permit is not for the window's pixels"
+        )));
+    }
+    window.update(cx, |_, window, cx| {
+        window.draw(cx).clear(cx);
+        window.render_to_image()
+    })
 }
 
 /// One keystroke that types `c`: its key and its character, so the focused
@@ -766,17 +834,17 @@ fn keystroke_for(c: char) -> Keystroke {
     }
 }
 
-/// Display text as the snapshot shows it: in clear only when revealed,
-/// otherwise a length marker.
-fn shown(text: &str, unredacted: bool) -> String {
-    if unredacted {
+/// Display text as the snapshot shows it: in clear only under the core's
+/// permit to show a snapshot's text, otherwise a length marker.
+fn shown(text: &str, clear: Option<&RevealPermit>) -> String {
+    if text_in_clear(clear) {
         text.to_owned()
     } else {
         format!("(redacted, {} chars)", text.chars().count())
     }
 }
 
-fn convert(snap: &WorkspaceSnap, unredacted: bool) -> Snapshot {
+fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
     Snapshot {
         appearance: snap.appearance.to_owned(),
         regions: snap
@@ -786,7 +854,7 @@ fn convert(snap: &WorkspaceSnap, unredacted: bool) -> Snapshot {
                 region: r.region.to_owned(),
                 visibility: r.visibility.to_owned(),
                 size: r.size,
-                tree: r.tree.as_ref().map(|n| convert_node(n, unredacted)),
+                tree: r.tree.as_ref().map(|n| convert_node(n, clear)),
             })
             .collect(),
         focus_group: snap.focus_group.clone(),
@@ -795,13 +863,13 @@ fn convert(snap: &WorkspaceSnap, unredacted: bool) -> Snapshot {
         revision: snap.revision,
         data_revision: snap.data_revision,
         busy: snap.busy,
-        unredacted,
+        unredacted: text_in_clear(clear),
         accounts: snap
             .accounts
             .iter()
             .map(|a| AccountSnapshot {
                 reference: format!("acct:{}", a.index),
-                label: shown(&a.label, unredacted),
+                label: shown(&a.label, clear),
                 state: a.state.to_owned(),
                 rooms: a.rooms,
             })
@@ -809,7 +877,7 @@ fn convert(snap: &WorkspaceSnap, unredacted: bool) -> Snapshot {
     }
 }
 
-fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
+fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel {
     match model {
         ModelSnap::Navigator {
             account,
@@ -822,9 +890,9 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                 .iter()
                 .map(|r| RailSnapshot {
                     reference: format!("acct:{}", r.account),
-                    label: shown(&r.label, unredacted),
+                    label: shown(&r.label, clear),
                     colour: r.colour,
-                    tag: r.tag.as_deref().map(|tag| shown(tag, unredacted)),
+                    tag: r.tag.as_deref().map(|tag| shown(tag, clear)),
                     selected: r.selected,
                 })
                 .collect(),
@@ -835,7 +903,7 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                         .space
                         .map_or_else(|| "tab:outside".to_owned(), |k| format!("space:{k}")),
                     name: if t.space.is_some() {
-                        shown(&t.name, unredacted)
+                        shown(&t.name, clear)
                     } else {
                         t.name.clone()
                     },
@@ -847,7 +915,7 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                 .map(|e| EntrySnapshot {
                     reference: format!("room:{}", e.room),
                     account: format!("acct:{}", e.account),
-                    name: shown(&e.name, unredacted),
+                    name: shown(&e.name, clear),
                     selected: e.selected,
                 })
                 .collect(),
@@ -867,9 +935,9 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
             send_as,
         } => PanelModel::Timeline {
             account: format!("acct:{account}"),
-            account_label: shown(account_label, unredacted),
+            account_label: shown(account_label, clear),
             room: format!("room:{room}"),
-            room_name: shown(room_name, unredacted),
+            room_name: shown(room_name, clear),
             rows: rows
                 .iter()
                 .map(|r| RowSnapshot {
@@ -877,20 +945,20 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                     from: r.sender.map(|s| format!("user:{s}")),
                     own: r.own,
                     state: r.state.to_owned(),
-                    text: r.text.as_deref().map(|t| shown(t, unredacted)),
+                    text: r.text.as_deref().map(|t| shown(t, clear)),
                     undecryptable: r.undecryptable,
                     pool: r.pool.as_ref().map(|p| PoolRowSnapshot {
                         state: p.state.to_owned(),
                         by: p.by.map(|n| format!("acct:{n}")),
-                        by_label: shown(&p.by_label, unredacted),
-                        text: shown(&p.text, unredacted),
+                        by_label: shown(&p.by_label, clear),
+                        text: shown(&p.text, clear),
                     }),
                     thread: r.thread.as_ref().map(|t| RowThreadSnapshot {
                         thread: format!("thread:{}", t.thread),
                         role: t.role.to_owned(),
                         replies: t.replies,
-                        latest_sender: t.latest.as_ref().map(|(s, _)| shown(s, unredacted)),
-                        latest_text: t.latest.as_ref().map(|(_, b)| shown(b, unredacted)),
+                        latest_sender: t.latest.as_ref().map(|(s, _)| shown(s, clear)),
+                        latest_text: t.latest.as_ref().map(|(_, b)| shown(b, clear)),
                         mark: t.mark.map(str::to_owned),
                         count: t.count,
                         mentions: t.mentions,
@@ -904,12 +972,12 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                 action: c.action.to_owned(),
                 row: format!("msg:{}", c.row),
                 by: c.by.map(|n| format!("acct:{n}")),
-                text: shown(&c.text, unredacted),
+                text: shown(&c.text, clear),
             }),
             send_as: send_as.as_ref().map(|s| SendAsSnapshot {
                 send: s.send.to_owned(),
                 account: format!("acct:{account}"),
-                text: shown(&s.text, unredacted),
+                text: shown(&s.text, clear),
             }),
             pinned: pinned.as_ref().map(|p| PinnedSnapshot {
                 entries: p
@@ -918,7 +986,7 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                     .map(|e| PinnedEntrySnapshot {
                         reference: format!("pin:{}", e.key),
                         from: e.sender.map(|s| format!("user:{s}")),
-                        text: shown(&e.text, unredacted),
+                        text: shown(&e.text, clear),
                     })
                     .collect(),
                 selected: p.selected.map(|k| format!("pin:{k}")),
@@ -957,9 +1025,9 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                 .iter()
                 .map(|r| SettingRowSnapshot {
                     key: r.key.to_owned(),
-                    value: shown(&r.value, unredacted),
+                    value: shown(&r.value, clear),
                     origin: r.origin.clone(),
-                    here: r.here.as_deref().map(|v| shown(v, unredacted)),
+                    here: r.here.as_deref().map(|v| shown(v, clear)),
                     refusal: r.refusal.map(str::to_owned),
                     overridden_by: r.overridden_by.clone(),
                     limited_by: r.limited_by.clone(),
@@ -981,17 +1049,17 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
             leave,
         } => PanelModel::SpaceBrowser {
             account: format!("acct:{account}"),
-            account_label: shown(account_label, unredacted),
+            account_label: shown(account_label, clear),
             space: format!("space:{space}"),
-            space_name: shown(space_name, unredacted),
+            space_name: shown(space_name, clear),
             paging: (*paging).to_owned(),
             entries: entries
                 .iter()
                 .map(|e| SpaceEntrySnapshot {
                     reference: format!("room:{}", e.room),
                     entry: e.entry,
-                    name: shown(&e.name, unredacted),
-                    topic: e.topic.as_deref().map(|t| shown(t, unredacted)),
+                    name: shown(&e.name, clear),
+                    topic: e.topic.as_deref().map(|t| shown(t, clear)),
                     kind: if e.is_space { "space" } else { "room" }.to_owned(),
                     members: e.members,
                     join_rule: e.join_rule.to_owned(),
@@ -1006,8 +1074,8 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                 .map(|p| kyubi_automation_proto::SpacePreviewSnapshot {
                     reference: format!("room:{}", p.room),
                     state: p.state.to_owned(),
-                    name: p.name.as_deref().map(|n| shown(n, unredacted)),
-                    topic: p.topic.as_deref().map(|t| shown(t, unredacted)),
+                    name: p.name.as_deref().map(|n| shown(n, clear)),
+                    topic: p.topic.as_deref().map(|t| shown(t, clear)),
                     kind: if p.is_space { "space" } else { "room" }.to_owned(),
                     members: p.members,
                     join_rule: p.join_rule.to_owned(),
@@ -1024,7 +1092,7 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                         .map(|r| kyubi_automation_proto::LeaveRoomSnapshot {
                             reference: format!("room:{}", r.room),
                             entry: r.entry,
-                            name: shown(&r.name, unredacted),
+                            name: shown(&r.name, clear),
                             kind: if r.is_space { "space" } else { "room" }.to_owned(),
                             target: r.target,
                             last_owner: r.last_owner,
@@ -1051,12 +1119,12 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
             mentions,
         } => PanelModel::Thread {
             account: format!("acct:{account}"),
-            account_label: shown(account_label, unredacted),
+            account_label: shown(account_label, clear),
             room: format!("room:{room}"),
-            room_name: shown(room_name, unredacted),
+            room_name: shown(room_name, clear),
             thread: format!("thread:{thread}"),
-            root_sender: root.as_ref().map(|(s, _)| shown(s, unredacted)),
-            root_text: root.as_ref().map(|(_, t)| shown(t, unredacted)),
+            root_sender: root.as_ref().map(|(s, _)| shown(s, clear)),
+            root_text: root.as_ref().map(|(_, t)| shown(t, clear)),
             rows: rows
                 .iter()
                 .map(|r| RowSnapshot {
@@ -1064,7 +1132,7 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
                     from: r.sender.map(|s| format!("user:{s}")),
                     own: r.own,
                     state: r.state.to_owned(),
-                    text: r.text.as_deref().map(|t| shown(t, unredacted)),
+                    text: r.text.as_deref().map(|t| shown(t, clear)),
                     undecryptable: r.undecryptable,
                     pool: None,
                     thread: None,
@@ -1092,17 +1160,17 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
             room_mentions,
         } => PanelModel::ThreadList {
             account: format!("acct:{account}"),
-            account_label: shown(account_label, unredacted),
+            account_label: shown(account_label, clear),
             room: format!("room:{room}"),
-            room_name: shown(room_name, unredacted),
+            room_name: shown(room_name, clear),
             filter: (*filter).to_owned(),
             paging: (*paging).to_owned(),
             entries: entries
                 .iter()
                 .map(|e| ThreadEntrySnapshot {
                     reference: format!("thread:{}", e.thread),
-                    root_sender: shown(&e.root_sender, unredacted),
-                    root_text: shown(&e.root_text, unredacted),
+                    root_sender: shown(&e.root_sender, clear),
+                    root_text: shown(&e.root_text, clear),
                     replies: e.replies,
                     mark: e.mark.to_owned(),
                     count: e.count,
@@ -1121,7 +1189,7 @@ fn convert_model(model: &ModelSnap, unredacted: bool) -> PanelModel {
     }
 }
 
-fn convert_node(node: &NodeSnap, unredacted: bool) -> NodeSnapshot {
+fn convert_node(node: &NodeSnap, clear: Option<&RevealPermit>) -> NodeSnapshot {
     match node {
         NodeSnap::Split {
             id,
@@ -1132,10 +1200,7 @@ fn convert_node(node: &NodeSnap, unredacted: bool) -> NodeSnapshot {
             id: id.clone(),
             axis: (*axis).to_owned(),
             weights: weights.clone(),
-            children: children
-                .iter()
-                .map(|c| convert_node(c, unredacted))
-                .collect(),
+            children: children.iter().map(|c| convert_node(c, clear)).collect(),
         },
         NodeSnap::TabGroup {
             id,
@@ -1152,11 +1217,11 @@ fn convert_node(node: &NodeSnap, unredacted: bool) -> NodeSnapshot {
                     // A timeline's and an account editor's titles name an
                     // account or a room.
                     label: if p.view == "timeline" || p.view == "settings" {
-                        shown(&p.label, unredacted)
+                        shown(&p.label, clear)
                     } else {
                         p.label.clone()
                     },
-                    model: p.model.as_ref().map(|m| convert_model(m, unredacted)),
+                    model: p.model.as_ref().map(|m| convert_model(m, clear)),
                 })
                 .collect(),
             active: *active,
@@ -1328,5 +1393,74 @@ mod endpoint_tests {
         }
         drop(runtime);
         let _gone = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// The shell's tests of the reveal decision and its wiring (AG-5 to AG-8):
+/// tested here, verified in `kyubi-core`. The homeserver names are made up.
+#[cfg(test)]
+mod reveal {
+    use kyubi_core::dirs::{Reveal, RootSource};
+    use kyubi_ui::logs::FieldValue;
+
+    use super::{RevealInputs, outline_fields, permit, shown, text_in_clear};
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    fn fixture() -> RevealInputs {
+        RevealInputs {
+            root: RootSource::Flag,
+            harness: names(&["harness.test"]),
+        }
+    }
+
+    #[test]
+    fn only_a_fixture_session_is_given_a_permit() {
+        let held = names(&["harness.test"]);
+        assert!(permit(&fixture(), &held, Reveal::SnapshotText).is_some());
+        assert!(permit(&fixture(), &[], Reveal::Pixels).is_some());
+        // AG-6: one account outside the allowlist ends it.
+        let mixed = names(&["harness.test", "elsewhere.test"]);
+        assert!(permit(&fixture(), &mixed, Reveal::SnapshotText).is_none());
+        let no_allowlist = RevealInputs {
+            root: RootSource::Flag,
+            harness: Vec::new(),
+        };
+        assert!(permit(&no_allowlist, &[], Reveal::LogField).is_none());
+        let own_directories = RevealInputs {
+            root: RootSource::PlatformDefaults,
+            harness: names(&["harness.test"]),
+        };
+        assert!(permit(&own_directories, &[], Reveal::OsTree).is_none());
+    }
+
+    #[test]
+    fn text_is_shown_only_under_a_permit_for_text() {
+        let text = permit(&fixture(), &[], Reveal::SnapshotText);
+        let pixels = permit(&fixture(), &[], Reveal::Pixels);
+        assert_eq!(shown("hello", text.as_ref()), "hello");
+        assert_eq!(shown("hello", None), "(redacted, 5 chars)");
+        // AG-8: a permit for one thing shows no other.
+        assert_eq!(shown("hello", pixels.as_ref()), "(redacted, 5 chars)");
+        assert!(text_in_clear(text.as_ref()));
+        assert!(!text_in_clear(pixels.as_ref()));
+    }
+
+    #[test]
+    fn a_log_value_is_shown_only_under_a_permit_for_log_fields() {
+        let fields = vec![("count".to_owned(), FieldValue::Uint(3))];
+        let show = names(&["count"]);
+        let log = permit(&fixture(), &[], Reveal::LogField);
+        let text = permit(&fixture(), &[], Reveal::SnapshotText);
+        let value = |clear| {
+            outline_fields(&fields, &show, clear)
+                .first()
+                .and_then(|field| field.value.clone())
+        };
+        assert_eq!(value(log.as_ref()).as_deref(), Some("3"));
+        assert_eq!(value(text.as_ref()), None);
+        assert_eq!(value(None), None);
     }
 }

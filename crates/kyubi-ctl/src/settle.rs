@@ -5,17 +5,18 @@
 //! `type` ([testing-and-automation.md](../../../docs/testing-and-automation.md#waiting-for-idle)).
 //!
 //! The app answers each `idle` poll after drawing a frame, with its busy
-//! counter and both revisions. The rule is a synchronous step (D18): an
-//! observation goes in with the time it was made, and the answer is
-//! whether the app has settled. It has settled when the busy counter is
-//! zero and neither revision has moved for the quiet period, measured
-//! between two observations, each made after a frame. A decision over
-//! plain data, so a candidate for `kyubi-core` (D15); it lives here until
-//! the core has one (TODO.md, the automation endpoint).
+//! counter and both revisions. Whether those answers show a settled app is
+//! the core's decision (D15): `kyubi_core::settle::Settle` is a synchronous
+//! step (D18) that takes each observation with the time it was made and
+//! says whether the app has settled, which is when nothing is busy and
+//! neither revision has moved between two observations at least the quiet
+//! period apart (verification.md, component 33, IS-1 to IS-6). This module
+//! polls, reads the clock and carries the answer out.
 
 use std::time::{Duration, Instant};
 
 use kyubi_automation_proto::{Request, Response};
+use kyubi_core::settle::{Observation, Settle};
 
 /// How long the revisions must stay still, by default.
 pub(crate) const DEFAULT_QUIET: Duration = Duration::from_millis(50);
@@ -23,45 +24,9 @@ pub(crate) const DEFAULT_QUIET: Duration = Duration::from_millis(50);
 /// How long to sleep between polls.
 const POLL: Duration = Duration::from_millis(25);
 
-/// The settle rule's state: the revisions last seen with the busy counter at
-/// zero, and since when, in milliseconds on the caller's clock.
-#[derive(Debug, Default)]
-pub(crate) struct Settle {
-    quiet_ms: u64,
-    still_since: Option<(u64, u64, u64)>,
-}
-
-impl Settle {
-    pub(crate) fn new(quiet: Duration) -> Self {
-        Self {
-            quiet_ms: u64::try_from(quiet.as_millis()).unwrap_or(u64::MAX),
-            still_since: None,
-        }
-    }
-
-    /// Takes one observation, made at `now_ms` after a frame, and says
-    /// whether the app has settled.
-    pub(crate) fn observe(
-        &mut self,
-        now_ms: u64,
-        busy: usize,
-        revision: u64,
-        data_revision: u64,
-    ) -> bool {
-        if busy != 0 {
-            self.still_since = None;
-            return false;
-        }
-        match self.still_since {
-            Some((r, d, since)) if r == revision && d == data_revision => {
-                now_ms.saturating_sub(since) >= self.quiet_ms
-            }
-            _ => {
-                self.still_since = Some((revision, data_revision, now_ms));
-                false
-            }
-        }
-    }
+/// A duration in whole milliseconds, as the core's rule counts time.
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// What a settled app looked like, and how long settling took.
@@ -79,21 +44,30 @@ pub(crate) fn until_idle(
     timeout: Duration,
 ) -> Result<Option<Settled>, crate::Failure> {
     let started = Instant::now();
-    let elapsed = || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let mut rule = Settle::new(quiet);
+    let elapsed = || millis(started.elapsed());
+    let mut rule = Settle::start(millis(quiet));
     loop {
         if let Response::Idle {
             busy,
             revision,
             data_revision,
         } = crate::call(root, &Request::Idle)?
-            && rule.observe(elapsed(), busy, revision, data_revision)
         {
-            return Ok(Some(Settled {
+            // The core says whether this observation settles the wait.
+            let (next, settled) = rule.observe(Observation {
+                at_ms: elapsed(),
+                busy: u64::try_from(busy).unwrap_or(u64::MAX),
                 revision,
                 data_revision,
-                waited_ms: elapsed(),
-            }));
+            });
+            rule = next;
+            if settled {
+                return Ok(Some(Settled {
+                    revision,
+                    data_revision,
+                    waited_ms: elapsed(),
+                }));
+            }
         }
         if started.elapsed() > timeout {
             return Ok(None);
@@ -102,39 +76,107 @@ pub(crate) fn until_idle(
     }
 }
 
+/// The shell's tests of the core's settle rule (IS-1 to IS-5): tested
+/// here, verified in `kyubi-core`.
 #[cfg(test)]
 mod tests {
-    use super::Settle;
-    use std::time::Duration;
+    use kyubi_core::settle::{Observation, Settle};
+
+    /// Feeds `seen` as (time, busy, revision, data revision) to a wait with
+    /// the quiet period `quiet_ms` and returns each answer.
+    fn answers(quiet_ms: u64, seen: &[(u64, u64, u64, u64)]) -> Vec<bool> {
+        let mut rule = Settle::start(quiet_ms);
+        let mut out = Vec::new();
+        for &(at_ms, busy, revision, data_revision) in seen {
+            let (next, settled) = rule.observe(Observation {
+                at_ms,
+                busy,
+                revision,
+                data_revision,
+            });
+            rule = next;
+            out.push(settled);
+        }
+        out
+    }
 
     #[test]
     fn settles_only_after_the_quiet_period_with_nothing_busy() {
-        let mut rule = Settle::new(Duration::from_millis(50));
-        assert!(!rule.observe(0, 0, 1, 1), "one observation is never enough");
-        assert!(!rule.observe(30, 0, 1, 1), "not yet quiet for 50 ms");
-        assert!(rule.observe(50, 0, 1, 1));
+        // IS-2, IS-4: one observation is never enough, and 30 ms is not 50.
+        assert_eq!(
+            answers(50, &[(0, 0, 1, 1), (30, 0, 1, 1), (50, 0, 1, 1)]),
+            [false, false, true]
+        );
     }
 
     #[test]
     fn a_revision_bump_restarts_the_quiet_period() {
-        let mut rule = Settle::new(Duration::from_millis(50));
-        assert!(!rule.observe(0, 0, 1, 1));
-        assert!(!rule.observe(40, 0, 2, 1));
-        assert!(!rule.observe(80, 0, 2, 1));
-        assert!(!rule.observe(85, 0, 2, 2), "the data revision counts too");
-        assert!(rule.observe(135, 0, 2, 2));
+        // IS-2: the data revision counts too.
+        assert_eq!(
+            answers(
+                50,
+                &[
+                    (0, 0, 1, 1),
+                    (40, 0, 2, 1),
+                    (80, 0, 2, 1),
+                    (85, 0, 2, 2),
+                    (135, 0, 2, 2)
+                ]
+            ),
+            [false, false, false, false, true]
+        );
     }
 
     #[test]
     fn busy_work_holds_it_off_however_long_it_is_still() {
-        let mut rule = Settle::new(Duration::from_millis(50));
-        assert!(!rule.observe(0, 1, 1, 1));
-        assert!(!rule.observe(500, 1, 1, 1));
-        assert!(
-            !rule.observe(510, 0, 1, 1),
-            "the quiet period starts when busy drops"
+        // IS-1: the quiet period starts when busy drops.
+        assert_eq!(
+            answers(
+                50,
+                &[(0, 1, 1, 1), (500, 1, 1, 1), (510, 0, 1, 1), (560, 0, 1, 1)]
+            ),
+            [false, false, false, true]
         );
-        assert!(rule.observe(560, 0, 1, 1));
+        // A busy observation in the middle of a still run ends it.
+        assert_eq!(
+            answers(
+                50,
+                &[
+                    (0, 0, 1, 1),
+                    (40, 3, 1, 1),
+                    (60, 0, 1, 1),
+                    (100, 0, 1, 1),
+                    (110, 0, 1, 1)
+                ]
+            ),
+            [false, false, false, false, true]
+        );
+    }
+
+    #[test]
+    fn no_quiet_period_still_takes_two_observations_that_agree() {
+        // IS-4.
+        assert_eq!(
+            answers(0, &[(0, 0, 1, 1), (0, 0, 1, 1), (1, 0, 2, 1), (1, 0, 2, 1)]),
+            [false, true, false, true]
+        );
+    }
+
+    #[test]
+    fn a_clock_set_back_counts_as_no_time_passed() {
+        // IS-5: the run began at 100, so 90 and 120 are not 50 ms later.
+        assert_eq!(
+            answers(
+                50,
+                &[
+                    (100, 0, 1, 1),
+                    (90, 0, 1, 1),
+                    (120, 0, 1, 1),
+                    (150, 0, 1, 1)
+                ]
+            ),
+            [false, false, false, true]
+        );
     }
 }
 
