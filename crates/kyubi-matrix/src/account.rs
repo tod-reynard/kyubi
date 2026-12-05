@@ -22,6 +22,7 @@ pub mod filter;
 pub mod manager;
 pub mod pins;
 pub mod polls;
+pub mod receipts;
 pub mod reporting;
 pub mod room_settings;
 pub mod rows;

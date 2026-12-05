@@ -66,6 +66,7 @@ use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::filter::{self, TimelineClaims};
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
+use super::receipts::{ReceiptCommand, Receipts};
 use super::reporting::{self, ReportCommand};
 use super::room_settings::{RoomSettingValues, RoomSettingsLookups};
 use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
@@ -438,6 +439,9 @@ pub enum Command {
     /// Send a report to the account's homeserver (features-and-mscs.md,
     /// Reporting).
     Report(ReportCommand),
+    /// An automatic read receipt or typing notice under the core's permit,
+    /// or the end of a typing notice (`super::receipts`, D11, D61).
+    Receipts(ReceiptCommand),
     /// Stop syncing and end every task.
     Shutdown,
 }
@@ -951,6 +955,7 @@ pub async fn start_with(
         Arc::clone(&thread_key),
     );
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
+    let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
     let handle = ActorHandle {
         acct,
         commands,
@@ -982,6 +987,7 @@ pub async fn start_with(
             pins,
             threads,
             polls,
+            receipts,
         })
         .instrument(span),
     );
@@ -1040,6 +1046,8 @@ struct Actor {
     threads: Threads,
     /// The relations of the polls shown, and poll sends.
     polls: Polls,
+    /// Automatic read receipts and typing notices.
+    receipts: Receipts,
 }
 
 /// Streams the browsed tab's rooms. The tab's SDK filter is rebuilt when
@@ -1455,6 +1463,20 @@ async fn serve(mut actor: Actor) {
                 if unsupported {
                     actor.refresh_server_facts().await;
                 }
+            }
+            Command::Receipts(command) => {
+                let timelines = &actor.timelines;
+                let threads = &actor.threads;
+                // The outcome is logged by its kind and reason; the UI asks
+                // again on its next focus change.
+                let _done = actor
+                    .receipts
+                    .command(
+                        command,
+                        |room| timelines.get(&room).map(|open| Arc::clone(&open.timeline)),
+                        |room, thread| threads.open_timeline(room, thread),
+                    )
+                    .await;
             }
             Command::Shutdown => break,
         }

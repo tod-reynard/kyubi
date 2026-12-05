@@ -49,6 +49,7 @@ use crate::which_key::WhichKey;
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
 mod pins;
+mod receipts;
 mod reporting;
 pub(crate) mod row_actions;
 mod space_browser;
@@ -167,6 +168,8 @@ pub struct Workspace {
     pins: pins::PinsUi,
     /// The report dialogs of timeline panels (`reporting.rs`).
     reports: reporting::ReportsUi,
+    /// Automatic read receipts and typing notices (`receipts.rs`).
+    receipts: receipts::ReceiptsUi,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -215,6 +218,7 @@ impl Workspace {
             browsers: HashMap::new(),
             pins: pins::PinsUi::default(),
             reports: reporting::ReportsUi::default(),
+            receipts: receipts::ReceiptsUi::default(),
             _subscriptions: vec![appearance],
         };
         threads::register_host(window, cx.entity().downgrade(), cx);
@@ -2200,6 +2204,7 @@ impl Render for Workspace {
         self.reconcile_composers(window, cx);
         self.reconcile_threads(window, cx);
         self.reconcile_browsers();
+        self.update_receipts(window, cx);
         let win = window_units(window);
         let t = self.tokens.clone();
         let left = self.render_dock(Region::Left, win, cx);

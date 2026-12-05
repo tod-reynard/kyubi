@@ -107,6 +107,14 @@ pub const ACCOUNT_POLL_SENT: &str = "account.poll_sent";
 /// A poll's related events were back-filled from `/relations`; `ok` says
 /// whether every page loaded and `pages` counts them.
 pub const ACCOUNT_POLL_BACKFILLED: &str = "account.poll_backfilled";
+/// An automatic read receipt or typing notice was carried out under the
+/// core's permit (D11, D61); `kind` is `read`, `typing` or `typing_stop`,
+/// `thread` whether a read receipt was for a thread's timeline, `public`
+/// whether it was public, and `sent` whether a request went out.
+pub const ACCOUNT_RECEIPT_SENT: &str = "account.receipt_sent";
+/// An automatic read receipt or typing notice failed; `kind` as for
+/// `account.receipt_sent`, `reason` a written-out word.
+pub const ACCOUNT_RECEIPT_FAILED: &str = "account.receipt_failed";
 
 /// `key_pool.enabled` changed for a profile.
 pub const KEY_POOL_ENABLED: &str = "key_pool.enabled";
@@ -309,6 +317,21 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_POLL_BACKFILLED,
         level: "info",
         fields: &[("ok", "boolean"), ("pages", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_RECEIPT_SENT,
+        level: "info",
+        fields: &[
+            ("kind", "string"),
+            ("thread", "boolean"),
+            ("public", "boolean"),
+            ("sent", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_RECEIPT_FAILED,
+        level: "warn",
+        fields: &[("kind", "string"), ("reason", "string")],
     },
     EventDecl {
         name: KEY_POOL_ENABLED,

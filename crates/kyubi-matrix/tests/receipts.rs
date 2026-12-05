@@ -1,0 +1,417 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! T0 tests of the automatic read receipts and typing notices
+//! (`kyubi_matrix::account::receipts`) against matrix-sdk's
+//! `MatrixMockServer`. A receipt or notice reaches the SDK only under a
+//! `ReceiptPermit` from the core's `receipt_permit` (SA-1, SA-2, SA-7): the
+//! permits here are asked with the focus facts `kyubi-ui` reports. A room
+//! timeline's receipt is unthreaded, or `main` where the timeline hides
+//! thread replies, and a thread timeline's carries its root (D61). Every
+//! identifier is synthetic.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use kyubi_core::layout::AcctRef;
+use kyubi_core::send::{FocusFacts, PanelContext, ReceiptKind, ReceiptPermit, receipt_permit};
+use kyubi_matrix::account::receipts::{Done, ReceiptCommand, ReceiptError, Receipts};
+use kyubi_matrix::account::room_settings::RoomSettingsLookups;
+use kyubi_matrix::account::rows::{Keys, RoomKey};
+use kyubi_matrix::account::threads::ThreadKey;
+use kyubi_matrix::storage::AcctId;
+use matrix_sdk::Client;
+use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
+use matrix_sdk::ruma::events::AnySyncTimelineEvent;
+use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::ruma::{owned_event_id, room_id};
+use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomRelationsResponseTemplate};
+use matrix_sdk_test::JoinedRoomBuilder;
+use matrix_sdk_ui::timeline::{
+    Timeline, TimelineBuilder, TimelineFocus, TimelineReadReceiptTracking,
+};
+use serde_json::{Value, json};
+
+/// The panel's account, as the layout interns it.
+const PANEL_ACCOUNT: u32 = 1;
+
+/// A message from another user, as sync delivers it.
+fn message(id: &str, body: &str, thread: Option<&str>) -> Raw<AnySyncTimelineEvent> {
+    let mut content = json!({ "msgtype": "m.text", "body": body });
+    if let Some(root) = thread {
+        content["m.relates_to"] = json!({ "rel_type": "m.thread", "event_id": root });
+    }
+    serde_json::from_value(json!({
+        "type": "m.room.message",
+        "event_id": id,
+        "sender": "@other:hs.test",
+        "origin_server_ts": 1_700_000_000_000_u64,
+        "content": content,
+    }))
+    .expect("raw")
+}
+
+/// A settings route that answers each key from `values`, and nothing for
+/// any other key.
+fn lookups(values: &[(&str, Value)]) -> RoomSettingsLookups {
+    let values: HashMap<String, Value> = values
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), v.clone()))
+        .collect();
+    let (route, mut asked) = RoomSettingsLookups::channel();
+    tokio::spawn(async move {
+        while let Some(lookup) = asked.recv().await {
+            let answer = lookup.keys.iter().map(|k| values.get(k).cloned()).collect();
+            let _answered = lookup.reply.send(answer);
+        }
+    });
+    route
+}
+
+/// The focus facts of a window whose focused panel is `panel`.
+fn focus(panel: Option<PanelContext>) -> FocusFacts {
+    FocusFacts {
+        panel,
+        composer_focused: true,
+        draft_nonempty: true,
+        at_tail: true,
+        window_active: true,
+    }
+}
+
+/// The context of the panel of `account` that shows `room`'s main
+/// timeline, or `thread`'s.
+fn context(account: u32, room: RoomKey, thread: Option<ThreadKey>) -> PanelContext {
+    PanelContext {
+        account: AcctRef::new(account),
+        room: room.0,
+        thread: thread.map(|t| t.0),
+    }
+}
+
+struct Room {
+    server: MatrixMockServer,
+    client: Client,
+    room: RoomKey,
+}
+
+/// A client with one joined room holding a thread root, a reply in its
+/// thread and a later message, all from another user.
+async fn room() -> Room {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:hs.test");
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .add_timeline_event(message("$root:hs.test", "a question", None))
+                .add_timeline_event(message(
+                    "$reply:hs.test",
+                    "an answer",
+                    Some("$root:hs.test"),
+                ))
+                .add_timeline_event(message("$later:hs.test", "later", None)),
+        )
+        .await;
+    server
+        .mock_send_receipt(ReceiptType::ReadPrivate)
+        .ok()
+        .mount()
+        .await;
+    server
+        .mock_send_receipt(ReceiptType::Read)
+        .ok()
+        .mount()
+        .await;
+    server.mock_update_typing().ok().mount().await;
+    server
+        .mock_room_relations()
+        .ok(RoomRelationsResponseTemplate::default())
+        .mount()
+        .await;
+    let keys = Keys::default();
+    let room = keys.room(room_id);
+    Room {
+        server,
+        client,
+        room,
+    }
+}
+
+impl Room {
+    /// A timeline of the room with this focus, once it shows an event.
+    async fn timeline(&self, focus: TimelineFocus) -> Arc<Timeline> {
+        let sdk_room = self
+            .client
+            .get_room(room_id!("!room:hs.test"))
+            .expect("joined");
+        let timeline = TimelineBuilder::new(&sdk_room)
+            .with_focus(focus)
+            .track_read_marker_and_receipts(TimelineReadReceiptTracking::Disabled)
+            .build()
+            .await
+            .expect("a timeline");
+        for _ in 0..200 {
+            if timeline
+                .items()
+                .await
+                .iter()
+                .any(|i| i.as_event().is_some())
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        Arc::new(timeline)
+    }
+
+    /// The bodies of the requests whose path holds `part`.
+    async fn requests(&self, part: &str) -> Vec<(String, Value)> {
+        self.server
+            .server()
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r.url.path().contains(part))
+            .map(|r| {
+                (
+                    r.url.path().to_owned(),
+                    serde_json::from_slice(&r.body).unwrap_or(Value::Null),
+                )
+            })
+            .collect()
+    }
+}
+
+/// Sends `permit` with `main` as the room's only open timeline.
+async fn send(
+    receipts: &mut Receipts,
+    permit: ReceiptPermit,
+    main: Option<&Arc<Timeline>>,
+    thread: Option<&Arc<Timeline>>,
+) -> Result<Done, ReceiptError> {
+    receipts
+        .command(
+            ReceiptCommand::Permitted(permit),
+            |_| main.cloned(),
+            |_, _| thread.cloned(),
+        )
+        .await
+}
+
+/// No permit is issued for an unfocused panel, another account's panel of
+/// the same room, a timeline scrolled up or an inactive window (SA-1,
+/// SA-2), so none of them can send. The focused panel's permit sends one
+/// private receipt, unthreaded on a timeline that shows thread replies.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_receipt_goes_only_under_the_focused_panels_permit() {
+    let r = room().await;
+    let ours = context(PANEL_ACCOUNT, r.room, None);
+    let theirs = context(PANEL_ACCOUNT + 1, r.room, None);
+    let scrolled = FocusFacts {
+        at_tail: false,
+        ..focus(Some(ours))
+    };
+    let inactive = FocusFacts {
+        window_active: false,
+        ..focus(Some(ours))
+    };
+    assert!(receipt_permit(focus(None), ours, ReceiptKind::Read).is_none());
+    assert!(receipt_permit(focus(Some(ours)), theirs, ReceiptKind::Read).is_none());
+    assert!(receipt_permit(scrolled, ours, ReceiptKind::Read).is_none());
+    assert!(receipt_permit(inactive, ours, ReceiptKind::Read).is_none());
+    assert_eq!(r.requests("/receipt/").await.len(), 0);
+
+    let timeline = r
+        .timeline(TimelineFocus::Live {
+            hide_threaded_events: false,
+        })
+        .await;
+    let mut receipts = Receipts::new(r.client.clone(), AcctId::new_random(), None);
+    let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Read).expect("a permit");
+    let done = send(&mut receipts, permit, Some(&timeline), None).await;
+    assert!(matches!(
+        done,
+        Ok(Done::Read {
+            sent: true,
+            public: false
+        })
+    ));
+    let sent = r.requests("/receipt/").await;
+    assert_eq!(sent.len(), 1, "one receipt");
+    let (path, body) = &sent[0];
+    assert!(
+        path.contains("/receipt/m.read.private/"),
+        "private by default"
+    );
+    assert!(body.get("thread_id").is_none(), "unthreaded: {body}");
+}
+
+/// A room timeline that hides thread replies (the threads module is on)
+/// marks the main thread read; `privacy.receipts.public` makes it public.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_timeline_without_thread_replies_marks_the_main_thread() {
+    let r = room().await;
+    let ours = context(PANEL_ACCOUNT, r.room, None);
+    let timeline = r
+        .timeline(TimelineFocus::Live {
+            hide_threaded_events: true,
+        })
+        .await;
+    let route = lookups(&[("privacy.receipts.public", json!(true))]);
+    let mut receipts = Receipts::new(r.client.clone(), AcctId::new_random(), Some(route));
+    let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Read).expect("a permit");
+    let done = send(&mut receipts, permit, Some(&timeline), None).await;
+    assert!(matches!(done, Ok(Done::Read { public: true, .. })));
+    let sent = r.requests("/receipt/").await;
+    assert_eq!(sent.len(), 1, "one receipt");
+    assert!(sent[0].0.contains("/receipt/m.read/"), "public");
+    assert_eq!(sent[0].1.get("thread_id"), Some(&json!("main")));
+}
+
+/// A thread panel's permit names its thread, and the receipt goes to that
+/// thread's timeline, carrying its root (D61); the main timeline gets none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_panels_receipt_carries_its_root() {
+    let r = room().await;
+    let thread = ThreadKey(7);
+    let panel = context(PANEL_ACCOUNT, r.room, Some(thread));
+    let main = r
+        .timeline(TimelineFocus::Live {
+            hide_threaded_events: true,
+        })
+        .await;
+    let in_thread = r
+        .timeline(TimelineFocus::Thread {
+            thread_id: owned_event_id!("$root:hs.test"),
+        })
+        .await;
+    // The main timeline's context gets no permit while the thread panel
+    // has focus.
+    let room_context = context(PANEL_ACCOUNT, r.room, None);
+    assert!(receipt_permit(focus(Some(panel)), room_context, ReceiptKind::Read).is_none());
+    let mut receipts = Receipts::new(r.client.clone(), AcctId::new_random(), None);
+    let permit = receipt_permit(focus(Some(panel)), panel, ReceiptKind::Read).expect("a permit");
+    let done = send(&mut receipts, permit, Some(&main), Some(&in_thread)).await;
+    assert!(
+        matches!(done, Ok(Done::Read { sent: true, .. })),
+        "{done:?}"
+    );
+    let sent = r.requests("/receipt/").await;
+    assert_eq!(sent.len(), 1, "one receipt");
+    assert_eq!(sent[0].1.get("thread_id"), Some(&json!("$root:hs.test")));
+}
+
+/// A permit whose timeline is not open in the account sends nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permit_without_an_open_timeline_sends_nothing() {
+    let r = room().await;
+    let ours = context(PANEL_ACCOUNT, r.room, None);
+    let mut receipts = Receipts::new(r.client.clone(), AcctId::new_random(), None);
+    let read = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Read).expect("a permit");
+    assert!(matches!(
+        send(&mut receipts, read, None, None).await,
+        Err(ReceiptError::NotOpen)
+    ));
+    let typing = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
+    assert!(matches!(
+        send(&mut receipts, typing, None, None).await,
+        Err(ReceiptError::NotOpen)
+    ));
+    assert_eq!(r.requests("/receipt/").await.len(), 0);
+    assert_eq!(r.requests("/typing/").await.len(), 0);
+}
+
+/// Typing goes only while `privacy.typing.send` is on for the room: with
+/// no settings route it takes its safe end and sends nothing. With it on, a
+/// permit turns the notice on, and `StopTyping`, which carries no permit,
+/// only ends the notice this account started.
+#[tokio::test(flavor = "multi_thread")]
+async fn typing_follows_the_setting_and_stops_only_what_it_started() {
+    let r = room().await;
+    let ours = context(PANEL_ACCOUNT, r.room, None);
+    let timeline = r
+        .timeline(TimelineFocus::Live {
+            hide_threaded_events: false,
+        })
+        .await;
+    let empty = FocusFacts {
+        draft_nonempty: false,
+        ..focus(Some(ours))
+    };
+    assert!(receipt_permit(empty, ours, ReceiptKind::Typing).is_none());
+
+    let mut off = Receipts::new(r.client.clone(), AcctId::new_random(), None);
+    let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
+    assert!(matches!(
+        send(&mut off, permit, Some(&timeline), None).await,
+        Ok(Done::TypingOff)
+    ));
+    let stopped = off
+        .command(ReceiptCommand::StopTyping, |_| None, |_, _| None)
+        .await;
+    assert!(matches!(stopped, Ok(Done::Stopped)));
+    assert_eq!(r.requests("/typing/").await.len(), 0, "nothing while off");
+
+    let route = lookups(&[("privacy.typing.send", json!(true))]);
+    let mut on = Receipts::new(r.client.clone(), AcctId::new_random(), Some(route));
+    let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
+    assert!(matches!(
+        send(&mut on, permit, Some(&timeline), None).await,
+        Ok(Done::Typing)
+    ));
+    for _ in 0..2 {
+        let stopped = on
+            .command(ReceiptCommand::StopTyping, |_| None, |_, _| None)
+            .await;
+        assert!(matches!(stopped, Ok(Done::Stopped)));
+    }
+    let sent: Vec<Value> = r
+        .requests("/typing/")
+        .await
+        .into_iter()
+        .map(|(_, body)| body)
+        .collect();
+    assert_eq!(sent.len(), 2, "on once, then off once: {sent:?}");
+    assert_eq!(sent[0].get("typing"), Some(&json!(true)));
+    assert_eq!(sent[1].get("typing"), Some(&json!(false)));
+}
+
+/// Two accounts that share a room: for one focus state only the focused
+/// panel's account gets a permit (SA-3), so of the two accounts' receipts
+/// exactly one request goes out.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_accounts_in_one_room_never_both_send() {
+    let r = room().await;
+    let timeline = r
+        .timeline(TimelineFocus::Live {
+            hide_threaded_events: false,
+        })
+        .await;
+    let first = context(PANEL_ACCOUNT, r.room, None);
+    let second = context(PANEL_ACCOUNT + 1, r.room, None);
+    let state = focus(Some(second));
+    let mut accounts = [
+        (
+            first,
+            Receipts::new(r.client.clone(), AcctId::new_random(), None),
+        ),
+        (
+            second,
+            Receipts::new(r.client.clone(), AcctId::new_random(), None),
+        ),
+    ];
+    let mut permitted = 0;
+    for (asked, receipts) in &mut accounts {
+        if let Some(permit) = receipt_permit(state, *asked, ReceiptKind::Read) {
+            permitted += 1;
+            let done = send(receipts, permit, Some(&timeline), None).await;
+            assert!(done.is_ok(), "{done:?}");
+        }
+    }
+    assert_eq!(permitted, 1, "one account's permit");
+    assert_eq!(r.requests("/receipt/").await.len(), 1);
+}
