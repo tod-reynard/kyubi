@@ -489,6 +489,12 @@ written in shell crates); each is in its ledger entry.
   `assert!(v.is_empty())` in a test. Compare with a typed empty array
   (`let none: [usize; 0] = [];`): `assert_eq!(v, [])` does not infer a
   type.
+- **Verus refuses a `let` chain** (`if a && let Some(x) = y`): "Verus
+  does not currently support `let` expressions in conditions". Clippy's
+  `collapsible_if` asks for one where an `if let` is the whole body of
+  an `if`. Bind the option first, with `Option::as_ref` under the
+  condition and `None` otherwise, and match it with one `if let`
+  (`notify::report::posted_text`).
 
 ## Limits and attributes
 
