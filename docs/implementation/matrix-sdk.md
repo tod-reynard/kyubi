@@ -178,7 +178,7 @@ function. For Matrix code, the decisions are:
 |---|---|---|
 | Which local accounts may decrypt for another, whether a pooled result is shown, whether acting on it needs confirmation, the backup download | candidates and a `KeyPoolPermit`; a bool; a bool; a `DownloadPlan` | [The local key pool](../accounts-and-crypto.md#the-local-key-pool) |
 | The send-as check, including confirm-before-send | `SendPermit` bound to (account, room) | [Never sending from the wrong account](../accounts-and-crypto.md#never-sending-from-the-wrong-account) |
-| Which account may send a receipt or typing notice (focus) | `ReceiptPermit`, one `acct-id` or none | [No side effects across accounts](../accounts-and-crypto.md#no-side-effects-across-accounts) |
+| Which account may send a receipt or typing notice (focus) | `ReceiptPermit` for the focused panel's account, room and thread or main timeline ([D61][dr]), or none | [No side effects across accounts](../accounts-and-crypto.md#no-side-effects-across-accounts) |
 | Gate evaluation, and which identifier the resolved tier sends | a resolution and a type string | [The gate](../features-and-mscs.md#the-gate), [How the tier selects identifiers](../features-and-mscs.md#how-the-tier-selects-identifiers) |
 | Whether a notification is shown, its content, deduplication | plain values | [Notifications and unread counts](../accounts-and-crypto.md#notifications-and-unread-counts) |
 | The navigator's lists (D38; the merged order and folding are superseded) | an order over entry keys | [verification.md, 14](../verification.md#14-room-list) |

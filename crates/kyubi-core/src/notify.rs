@@ -157,6 +157,13 @@ pub closed spec fn spec_named(already: Seq<Shown>, event: u64, n: nat) -> Seq<Na
     }
 }
 
+/// Whether a name is that of one of the first `n` records that name the
+/// event: it carries that record's account, room and label (NT-4).
+spec fn spec_from_a_record(already: Seq<Shown>, event: u64, n: nat, name: Named) -> bool {
+    exists|i: int|
+        0 <= i < n && (#[trigger] already[i]).event == event && name == spec_named_of(already[i])
+}
+
 /// NT-4. The content level every account allows: `level` met with the
 /// level of each of the first `n` records that names the event.
 pub closed spec fn spec_merged_level(
@@ -827,13 +834,6 @@ proof fn lemma_merged_images_need_all(already: Seq<Shown>, event: u64, n: nat, i
     }
 }
 
-/// Whether a name is that of one of the first `n` records that name the
-/// event: it carries that record's account, room and label (NT-4).
-spec fn spec_from_a_record(already: Seq<Shown>, event: u64, n: nat, name: Named) -> bool {
-    exists|i: int|
-        0 <= i < n && (#[trigger] already[i]).event == event && name == spec_named_of(already[i])
-}
-
 /// Every account named for an event comes from a record that names the
 /// event (NT-4).
 proof fn lemma_named_come_from_records(already: Seq<Shown>, event: u64, n: nat)
@@ -853,27 +853,13 @@ proof fn lemma_named_come_from_records(already: Seq<Shown>, event: u64, n: nat)
     if n > 0 {
         let m = (n - 1) as nat;
         lemma_named_come_from_records(already, event, m);
-        let before = spec_named(already, event, m);
         let now = spec_named(already, event, n);
         assert forall|j: int| 0 <= j < now.len() implies spec_from_a_record(
             already,
             event,
             n,
             #[trigger] now[j],
-        ) by {
-            if j < before.len() {
-                assert(now[j] == before[j]);
-                assert(spec_from_a_record(already, event, m, before[j]));
-                let i = choose|i: int|
-                    0 <= i < m && (#[trigger] already[i]).event == event && before[j]
-                        == spec_named_of(already[i]);
-                assert(already[i].event == event && now[j] == spec_named_of(already[i]));
-            } else {
-                assert(already[m as int].event == event && now[j] == spec_named_of(
-                    already[m as int],
-                ));
-            }
-        }
+        ) by {}
     }
 }
 
@@ -1039,14 +1025,6 @@ pub proof fn lemma_nt3_own_accounts(
         spec_notify(ev, s, own, already) == AnswerModel::Silent(Silence::OwnAccount)
             ==> own.contains(ev.sender) && !s.from_own_accounts,
 {
-    if spec_own_sender(ev.sender, own) {
-        let i = choose|i: int| 0 <= i < own.len() && #[trigger] own[i] == ev.sender;
-        assert(own.contains(ev.sender));
-    }
-    if own.contains(ev.sender) {
-        let i = choose|i: int| 0 <= i < own.len() && own[i] == ev.sender;
-        assert(own[i] == ev.sender);
-    }
 }
 
 /// NT-4. Deduplication, the answer: a new notification is shown only while
@@ -1111,7 +1089,6 @@ pub proof fn lemma_nt4_names_every_account(ev: EventModel, s: NotifySettings, al
     lemma_records_are_named(already, ev.event, already.len());
     let named = spec_named(already, ev.event, already.len());
     let n = spec_notification(ev, s, already);
-    assert(n.accounts == named.push(spec_named_of(spec_record(ev, s))));
     assert forall|i: int|
         0 <= i < already.len() && (#[trigger] already[i]).event == ev.event implies exists|j: int|
         0 <= j < n.accounts.len() - 1 && #[trigger] n.accounts[j] == (Named {
@@ -1147,7 +1124,6 @@ pub proof fn lemma_nt4_names_only_those_accounts(
     lemma_named_come_from_records(already, ev.event, already.len());
     let named = spec_named(already, ev.event, already.len());
     let n = spec_notification(ev, s, already);
-    assert(n.accounts == named.push(spec_named_of(spec_record(ev, s))));
     assert forall|j: int| #![trigger n.accounts[j]] 0 <= j < n.accounts.len() - 1 implies exists|
         i: int,
     |
@@ -1157,12 +1133,7 @@ pub proof fn lemma_nt4_names_only_those_accounts(
             room: already[i].room,
             label: already[i].show_account,
         }) by {
-        assert(n.accounts[j] == named[j]);
         assert(spec_from_a_record(already, ev.event, already.len(), named[j]));
-        let i = choose|i: int|
-            0 <= i < already.len() && (#[trigger] already[i]).event == ev.event && named[j]
-                == spec_named_of(already[i]);
-        assert(already[i].event == ev.event);
     }
 }
 
@@ -1181,7 +1152,6 @@ pub proof fn lemma_nt4_names_keep_their_order(already: Seq<Shown>, record: Shown
 {
     let kept = already.push(record);
     lemma_named_of_prefix(kept, already, event, already.len());
-    assert(kept[already.len() as int] == record);
 }
 
 /// NT-4. Deduplication, over time: once a record that names an event is
@@ -1206,13 +1176,6 @@ pub proof fn lemma_nt4_a_kept_record_ends_the_event(
             already.push(record),
         ) is Silent,
 {
-    hide(spec_notification);
-    let kept = already.push(record);
-    assert(kept[already.len() as int] == record);
-    assert(spec_event_named(kept, later.event));
-    if record.account == later.account {
-        assert(spec_account_named(kept, later.event, later.account));
-    }
 }
 
 /// NT-7. Account label and images: each account's label appears exactly
@@ -1256,30 +1219,16 @@ pub proof fn lemma_nt8_activation(
 {
     lemma_named_come_from_records(already, ev.event, already.len());
     let named = spec_named(already, ev.event, already.len());
-    let n = spec_notification(ev, s, already);
-    assert(n.accounts == named.push(spec_named_of(spec_record(ev, s))));
-    assert(n.accounts[0] == n.opens);
     if spec_notify(ev, s, own, already) is Show {
         if named.len() > 0 {
             // A name would come from a record that names the event.
             assert(spec_from_a_record(already, ev.event, already.len(), named[0]));
-            let i = choose|i: int|
-                0 <= i < already.len() && (#[trigger] already[i]).event == ev.event && named[0]
-                    == spec_named_of(already[i]);
-            assert(already[i].event == ev.event);
         }
-        assert(named.len() == 0);
     }
     if spec_notify(ev, s, own, already) is Merge {
         let k = choose|k: int| 0 <= k < already.len() && (#[trigger] already[k]).event == ev.event;
         lemma_named_nonempty(already, ev.event, already.len(), k);
-        assert(named.len() > 0);
-        assert(n.accounts[0] == named[0]);
         assert(spec_from_a_record(already, ev.event, already.len(), named[0]));
-        let i = choose|i: int|
-            0 <= i < already.len() && (#[trigger] already[i]).event == ev.event && named[0]
-                == spec_named_of(already[i]);
-        assert(already[i].event == ev.event);
     }
 }
 

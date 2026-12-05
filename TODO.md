@@ -301,7 +301,12 @@ What M6 built is under Done. What is left of the rules in
   screen-capture fallback (component 23, SC-1 to SC-4, 2026-12-01) and
   the key-pool policy (component 3, KS-17 to KS-29, 2026-12-02; KS-0 to
   KS-16 were D12's copy, superseded by D46, and KS-20's move clause was
-  corrected to what holds).
+  corrected to what holds). Also verified, each with its ledger entry of
+  2026-12-04: the sending-account checks (component 9, SA-1 to SA-8),
+  the notification decision (component 10, NT-1 to NT-9) and the
+  navigator's lists and space edits (component 14: RL-7, RL-8 and RL-10
+  to RL-15; RL-2, RL-4, RL-5 and RL-9 are withdrawn, and RL-1, RL-3 and
+  RL-6 wait for the all-accounts view).
 
 - [ ] Wire the send-as check into the account actor, for an Opus shell task.
   `kyubi_core::send::send_check`
