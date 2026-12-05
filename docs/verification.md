@@ -4233,8 +4233,11 @@ notice `typing_step` names, in that order; that the confirmation dialog
 names the account; that `kyubi-ui` runs `ReceiptWatch::step` after every
 change of focus, rows, activation or draft, with one watch a window, and
 carries its answer out in order, telling the watch when an actor did not
-take a permit. Whether a receipt the user asks for by a command
-(`threads::MarkRead`, the room list's mark-read) also needs a permit is
+take a permit. The read receipt that `threads::MarkRead` sends is public
+or private as `kyubi-ui` reads `privacy.receipts.public` for itself; it
+does not ask `receipt_public` yet ([TODO.md](../TODO.md)). Whether a
+receipt the user asks for by a command (`threads::MarkRead`, the room
+list's mark-read) also needs a permit is
 [Q135](open-questions.md#for-the-user): SA-2's conditions are those of
 automatic sending, and such a command is sent today without one.
 

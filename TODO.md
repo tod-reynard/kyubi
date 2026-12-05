@@ -533,7 +533,13 @@ What M6 built is under Done. What is left of the rules in
   - `kyubi_matrix::account::spaces` reads a room the account is banned
     from as one it knows, beside a joined one, when it previews a child
     of a space (`RoomState::Joined | RoomState::Banned`). That is a
-    choice of the same kind as RL-17 and is still the shell's.
+    choice of the same kind as RL-17 and is still the shell's;
+  - `kyubi-ui`'s `threads::MarkRead` reads `privacy.receipts.public` for
+    itself, at the account's place, and sends the private receipt when
+    it cannot (`workspace/threads.rs`, `mark_read`). That is SA-9's rule
+    written a second time in the shell: it should report a `PrivacyRead`
+    and ask `receipt_public`. Whether that receipt also needs a permit
+    is [Q135](docs/open-questions.md#for-the-user).
 
   Both things this item also asked of the core are written since
   2026-12-05: the actor's state is the core's (the item "The account
