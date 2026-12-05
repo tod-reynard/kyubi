@@ -19,6 +19,8 @@ mod facts;
 mod filter;
 #[path = "../log_events.rs"]
 mod log_events;
+#[path = "../matrix_to.rs"]
+mod matrix_to;
 #[path = "../matrix_uri.rs"]
 mod matrix_uri;
 #[path = "../notify.rs"]

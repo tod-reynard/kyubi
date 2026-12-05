@@ -939,6 +939,19 @@ impl ServerName {
         self.raw.as_str()
     }
 
+    /// The bytes of the name: a server name.
+    pub fn as_bytes(&self) -> (b: &[u8])
+        ensures
+            b@ == self@,
+            server_name_ok(b@),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        let text = self.raw.as_str();
+        text.as_bytes()
+    }
+
     /// The length of the hostname in bytes. A port, if there is one, follows
     /// the `:` at that offset.
     pub fn host_len(&self) -> (h: usize)
@@ -1082,6 +1095,19 @@ impl UserId {
         self.raw.as_str()
     }
 
+    /// The bytes of the user ID, sigil included: an acceptable user ID.
+    pub fn as_bytes(&self) -> (b: &[u8])
+        ensures
+            b@ == self@,
+            user_id_acceptable(b@),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        let text = self.raw.as_str();
+        text.as_bytes()
+    }
+
     /// ID-6. Whether the user ID meets the strict grammar.
     pub fn compliant(&self) -> (c: bool)
         ensures
@@ -1163,6 +1189,19 @@ impl RoomAlias {
         self.raw.as_str()
     }
 
+    /// The bytes of the alias, sigil included: a room alias.
+    pub fn as_bytes(&self) -> (b: &[u8])
+        ensures
+            b@ == self@,
+            room_alias_ok(b@),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        let text = self.raw.as_str();
+        text.as_bytes()
+    }
+
     /// ID-5. The offset of the `:` that ends the localpart.
     pub fn colon(&self) -> (c: usize)
         ensures
@@ -1239,6 +1278,19 @@ impl RoomId {
         self.raw.as_str()
     }
 
+    /// The bytes of the room ID, sigil included: a room ID.
+    pub fn as_bytes(&self) -> (b: &[u8])
+        ensures
+            b@ == self@,
+            room_id_ok(b@),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        let text = self.raw.as_str();
+        text.as_bytes()
+    }
+
     /// ID-5. The offset of the `:` that ends the localpart, when the room ID
     /// has a domain: when its first `:` is followed by a server name and no
     /// NUL comes before it.
@@ -1304,6 +1356,19 @@ impl EventId {
             r@ == self.text(),
     {
         self.raw.as_str()
+    }
+
+    /// The bytes of the event ID, sigil included: an event ID.
+    pub fn as_bytes(&self) -> (b: &[u8])
+        ensures
+            b@ == self@,
+            event_id_ok(b@),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        let text = self.raw.as_str();
+        text.as_bytes()
     }
 }
 
