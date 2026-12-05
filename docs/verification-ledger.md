@@ -10330,9 +10330,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   reading for the run's six items, these four took about 10 minutes to
   write, with the release's `verus` binary on a harness of the new
   blocks and stubs for what they import (6 s a run). All four verified
-  on the first run, 42 obligations, with no hint beyond the two `vstd`
-  lemmas RL-19's wrap names and the witness asserts copied from
-  `space_editors`. The gate in the crate gave 2,942 verified, 0 errors.
+  on the first run, with no hint beyond the two `vstd` lemmas RL-19's
+  wrap names and the witness asserts copied from `space_editors`. The
+  harness held 42 obligations then, the functions that already stood in
+  `registry/declaration.rs` among them; the new code is 8 in
+  `announce::rows`, 8 for SH-8 and RL-19 together and 5 for RG-12. The
+  gate in the crate gave 2,942 verified, 0 errors.
 
 - **Human help**: none.
 
@@ -10421,25 +10424,35 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   not to pick the timestamp rule; and to check whether the existing
   mock-server tests deliver their event in the first sync.
 
-- **Size**: the module is 177 exec lines and 334 proof lines (116 spec,
+- **Size**: the module is 180 exec lines and 334 proof lines (116 spec,
   218 proof), ratio 1.9. `notify.rs` gained the 8 lines that declare and
   re-export it. Counted by the script of the entry above.
 
 - **Effort**: about 10 minutes to write, in the same session, with the
   release's `verus` binary on a copy of `notify.rs` and
   `thread_rules.rs` with a stub for `AcctRef` (10 s a run). The module
-  verified on its first run, 30 obligations beside the 72 of the modules
-  it stands on. `posted_text`'s loop needed the two facts about `push`
-  and `drop_last` that its invariant names, written with the code. One
-  change after the first run: the test of a state became a private
-  function, for the formatter (the entry above).
+  verified on its first run: 25 obligations as committed, of the 103 the
+  harness holds. `posted_text`'s loop needed the two facts about `push`
+  and `drop_last` that its invariant names, written with the code. Two
+  changes after the first run, neither to a specification: the test of a
+  state became a private function, for the formatter (the entry above);
+  and the loop's `if let` inside an `if`, which clippy refused in the
+  gate's lint stage, became an option bound first and one `if let`. The
+  gate in the crate gave 2,977 verified, 0 errors, with this module and
+  the one of the entry below.
 
 - **Human help**: none.
 
-- **Unsupported features met**: none. A generic enum (`Read<T>`) with a
-  generic specification function and a generic private exec function
-  verified and passed the API-safety check without a derive; the type
-  takes none, since `NotifyReads` is passed by value once.
+- **Unsupported features met**: a `let` chain. Clippy's `collapsible_if`
+  asks for `if a && let Some(x) = y` where an `if let` is the whole body
+  of an `if`, and Verus answers "Verus does not currently support `let`
+  expressions in conditions". The option is bound first
+  (`labels[at].as_ref()` under the condition, else `None`) and matched
+  by one `if let`; `Option::as_ref` has a specification in vstd and
+  passes the API-safety check. A generic enum (`Read<T>`) with a generic
+  specification function and a generic private exec function verified
+  and passed the API-safety check; the type has no derive, since
+  `NotifyReads` is passed by value once.
 
 - **Trusted assumptions added**: none.
 
