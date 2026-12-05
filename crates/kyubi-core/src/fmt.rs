@@ -3385,6 +3385,40 @@ debug_variants!(crate::registry::EntryQuery {
     FlaggedThirdPartyUdp,
 });
 
+// A module's flag as the shell found it (RG-12): kinds and flags.
+debug_variants!(crate::registry::FlagDefault { On, Off, Unread });
+debug_variants!(crate::registry::RegisteredMerge {
+    Replace,
+    DeepMerge,
+    Union,
+    TightenOnly,
+});
+
+impl fmt::Debug for crate::registry::FlagRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missing => f.write_str("Missing"),
+            Self::Registered { default, merge } => f
+                .debug_struct("Registered")
+                .field("default", default)
+                .field("merge", merge)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::registry::FlagFields {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FlagFields")
+            .field("default_on", &self.default_on)
+            .field("merge", &self.merge)
+            .finish()
+    }
+}
+
+// Where a space child's preview comes from (SH-8).
+debug_variants!(crate::space::PreviewSource { Store, Summary });
+
 // Announcements (AN-1 to AN-8): interned keys, counts and times.
 impl fmt::Debug for crate::announce::Focus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -3460,6 +3494,37 @@ impl fmt::Debug for crate::announce::Announcement {
 }
 
 debug_variants!(crate::announce::Politeness { Polite, Assertive });
+
+// The rows a batch of timeline changes carries (AN-9): kinds, flags and
+// interned keys.
+debug_variants!(crate::announce::RowShows {
+    Message,
+    Undecryptable,
+    Other,
+    Virtual,
+    Typed,
+    OtherMessageLike,
+    OtherState,
+    UnknownMsgType,
+});
+debug_variants!(crate::announce::RowOrigin {
+    Remote,
+    Sending,
+    Sent,
+    Failed,
+});
+
+impl fmt::Debug for crate::announce::CarriedRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CarriedRow")
+            .field("diff", &self.diff)
+            .field("shows", &self.shows)
+            .field("own", &self.own)
+            .field("origin", &self.origin)
+            .field("sender", &self.sender)
+            .finish()
+    }
+}
 
 impl fmt::Debug for crate::announce::Announcer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

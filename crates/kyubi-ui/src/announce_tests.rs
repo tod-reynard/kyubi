@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Tests of `kyubi_core::announce` (component 34 of verification.md, AN-1
-//! to AN-8), kept in the shell that will consume it because the verified
+//! to AN-9), kept in the shell that will consume it because the verified
 //! core holds no tests
 //! ([verification.md, Property tests in the shell](../../../docs/verification.md#property-tests-in-the-shell)).
 //! Random runs of steps, on a clock that never goes back, against a model
@@ -10,8 +10,10 @@
 //! here, verified in `kyubi-core`.
 
 use kyubi_core::announce::{
-    Announcement, Announcer, Focus, Heard, POLITE_GAP_MS, Politeness, politeness,
+    Announcement, Announcer, CarriedRow, Focus, Heard, POLITE_GAP_MS, Politeness, RowOrigin,
+    RowShows, new_messages, politeness,
 };
+use kyubi_core::timeline::DiffKind;
 use proptest::prelude::*;
 
 /// One step of a run: how much later it is, where the focus is, and what
@@ -187,6 +189,166 @@ proptest! {
             prop_assert!(matches!(said, Some(Announcement::Messages { .. })), "{said:?}");
         }
     }
+}
+
+fn diff_kinds() -> impl Strategy<Value = DiffKind> {
+    prop::sample::select(vec![
+        DiffKind::Append,
+        DiffKind::Clear,
+        DiffKind::PushFront,
+        DiffKind::PushBack,
+        DiffKind::PopFront,
+        DiffKind::PopBack,
+        DiffKind::Insert,
+        DiffKind::Set,
+        DiffKind::Remove,
+        DiffKind::Truncate,
+        DiffKind::Reset,
+    ])
+}
+
+fn carried_rows() -> impl Strategy<Value = CarriedRow> {
+    let shows = prop::sample::select(vec![
+        RowShows::Message,
+        RowShows::Message,
+        RowShows::Message,
+        RowShows::Undecryptable,
+        RowShows::Other,
+        RowShows::Virtual,
+        RowShows::Typed,
+        RowShows::OtherMessageLike,
+        RowShows::OtherState,
+        RowShows::UnknownMsgType,
+    ]);
+    let origin = prop::sample::select(vec![
+        RowOrigin::Remote,
+        RowOrigin::Remote,
+        RowOrigin::Remote,
+        RowOrigin::Sending,
+        RowOrigin::Sent,
+        RowOrigin::Failed,
+    ]);
+    (
+        0_usize..5,
+        shows,
+        prop::bool::weighted(0.2),
+        origin,
+        prop::option::weighted(0.9, 1_u64..4),
+    )
+        .prop_map(|(diff, shows, own, origin, sender)| CarriedRow {
+            diff,
+            shows,
+            own,
+            origin,
+            sender,
+        })
+}
+
+proptest! {
+    /// AN-9: the rows heard are exactly the messages of other users, as
+    /// the server gave them, that a push at the back or an append adds to
+    /// a timeline of which a row was held, in a batch without a clear or
+    /// a reset; each once, in order. The rule is written here apart from
+    /// the specification.
+    #[test]
+    fn an9_history_is_never_announced(
+        held in prop::option::weighted(0.8, 0_usize..3),
+        batch in prop::collection::vec(diff_kinds(), 0..4),
+        rows in prop::collection::vec(carried_rows(), 0..8),
+    ) {
+        let loaded = held.is_some_and(|rows| rows > 0);
+        let replaced = batch
+            .iter()
+            .any(|kind| matches!(kind, DiffKind::Clear | DiffKind::Reset));
+        let expected: Vec<usize> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| {
+                let at_end = batch
+                    .get(row.diff)
+                    .is_some_and(|kind| matches!(kind, DiffKind::PushBack | DiffKind::Append));
+                loaded
+                    && !replaced
+                    && at_end
+                    && row.shows == RowShows::Message
+                    && !row.own
+                    && row.origin == RowOrigin::Remote
+                    && row.sender.is_some()
+            })
+            .map(|(at, _)| at)
+            .collect();
+        prop_assert_eq!(new_messages(held, &batch, &rows), expected);
+    }
+}
+
+/// AN-9 by example: a first load, a refill, back-pagination, the account's
+/// own message and a local echo are not heard; a message someone else sent
+/// that arrives at the end of a loaded timeline is.
+#[test]
+fn an9_a_new_message_is_heard_and_history_is_not() {
+    let message = |diff| CarriedRow {
+        diff,
+        shows: RowShows::Message,
+        own: false,
+        origin: RowOrigin::Remote,
+        sender: Some(7),
+    };
+    let two = [message(0), message(0)];
+    // A first load: the shell held no row of the timeline.
+    let none: [usize; 0] = [];
+    assert_eq!(new_messages(None, &[DiffKind::Append], &two), none);
+    assert_eq!(new_messages(Some(0), &[DiffKind::Append], &two), none);
+    // New messages at the end of a loaded timeline.
+    assert_eq!(new_messages(Some(3), &[DiffKind::Append], &two), [0, 1]);
+    assert_eq!(
+        new_messages(Some(3), &[DiffKind::PushBack], &[message(0)]),
+        [0]
+    );
+    // A refill: the list is cleared or reset, and what follows is history.
+    assert_eq!(
+        new_messages(Some(3), &[DiffKind::Clear, DiffKind::Append], &[message(1)]),
+        none
+    );
+    assert_eq!(new_messages(Some(3), &[DiffKind::Reset], &two), none);
+    // Back-pagination and edits in place.
+    for kind in [DiffKind::PushFront, DiffKind::Insert, DiffKind::Set] {
+        assert_eq!(
+            new_messages(Some(3), &[kind], &[message(0)]),
+            none,
+            "{kind:?}"
+        );
+    }
+    // The account's own message, a local echo, a row without a sender,
+    // and a row that is no message.
+    let own = CarriedRow {
+        own: true,
+        ..message(0)
+    };
+    let echo = CarriedRow {
+        origin: RowOrigin::Sending,
+        ..message(0)
+    };
+    let anonymous = CarriedRow {
+        sender: None,
+        ..message(0)
+    };
+    let state = CarriedRow {
+        shows: RowShows::Other,
+        ..message(0)
+    };
+    assert_eq!(
+        new_messages(
+            Some(3),
+            &[DiffKind::Append],
+            &[own, echo, anonymous, state, message(0)]
+        ),
+        [4]
+    );
+    // A row whose diff the batch does not hold.
+    assert_eq!(
+        new_messages(Some(3), &[DiffKind::Append], &[message(1)]),
+        none
+    );
 }
 
 #[test]

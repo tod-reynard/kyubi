@@ -1160,7 +1160,7 @@ fn tab_filter(tab: Tab, filters: &eyeball_im::Vector<SpaceFilter>, keys: &Keys) 
 
 /// The SDK's membership of a room as the core names it: the variant of the
 /// same name.
-fn membership(state: RoomState) -> kyubi_core::room_list::Membership {
+pub(super) fn membership(state: RoomState) -> kyubi_core::room_list::Membership {
     use kyubi_core::room_list::Membership;
     match state {
         RoomState::Joined => Membership::Joined,

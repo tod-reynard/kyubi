@@ -27,8 +27,9 @@ use vstd::prelude::*;
 mod declaration;
 
 pub use declaration::{
-    DeclarationFaults, DeclaredClass, DeclaredEgress, DeclaredSwitch, EntryQuery, FlagMerge,
-    Maturity, ModuleDeclaration, check_declaration, sound,
+    DeclarationFaults, DeclaredClass, DeclaredEgress, DeclaredSwitch, EntryQuery, FlagDefault,
+    FlagFields, FlagMerge, FlagRead, Maturity, ModuleDeclaration, RegisteredMerge,
+    check_declaration, flag_as_read, sound,
 };
 
 verus! {

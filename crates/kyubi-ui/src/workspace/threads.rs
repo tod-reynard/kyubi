@@ -32,6 +32,7 @@ use kyubi_core::layout::{
     AcctRef, ContextKey, FilterPair, Link, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
 };
 use kyubi_core::navigator::Step;
+use kyubi_core::send::{PrivacyRead, receipt_public};
 use kyubi_core::thread_rules::{
     self, RoomBadge, Subscription, ThreadBadge, ThreadFilter, ThreadMark, UnreadCounts, UnreadMove,
 };
@@ -1023,17 +1024,21 @@ impl Workspace {
             return;
         };
         let acct = model.acct.to_string();
-        // A setting that cannot be read sends a private receipt.
-        let public = cx.try_global::<SettingsGlobal>().is_some_and(|settings| {
-            settings
-                .0
-                .stack(&kyubi_settings::store::Context::Account {
-                    account: &acct,
-                    place: kyubi_settings::store::Place::Account,
-                })
-                .and_then(|stack| stack.group::<kyubi_settings::groups::Receipts>())
-                .is_ok_and(|r| r.public)
-        });
+        // What reading `privacy.receipts.public` gave, as it is: whether
+        // the receipt is public is the core's answer (SA-9).
+        let read = cx
+            .try_global::<SettingsGlobal>()
+            .map_or(PrivacyRead::Absent, |settings| {
+                settings
+                    .0
+                    .stack(&kyubi_settings::store::Context::Account {
+                        account: &acct,
+                        place: kyubi_settings::store::Place::Account,
+                    })
+                    .and_then(|stack| stack.group::<kyubi_settings::groups::Receipts>())
+                    .map_or(PrivacyRead::Failed, |r| PrivacyRead::Value(r.public))
+            });
+        let public = receipt_public(read);
         let (done, answer) = kyubi_matrix::account::threads::reply();
         let _sent = model
             .handle

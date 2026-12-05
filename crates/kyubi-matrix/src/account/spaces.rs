@@ -39,7 +39,7 @@ use std::sync::{Arc, Mutex};
 
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
-use kyubi_core::space::{BrowserContext, HierarchyPermit};
+use kyubi_core::space::{BrowserContext, HierarchyPermit, PreviewSource, preview_source};
 use matrix_sdk::room_preview::RoomPreview;
 use matrix_sdk::ruma::room::{JoinRuleSummary, RoomType};
 use matrix_sdk::ruma::{OwnedRoomId, OwnedServerName, RoomId, RoomOrAliasId};
@@ -707,15 +707,18 @@ impl Hierarchies {
             .ok_or(HierarchyError::UnknownChild)?;
         let room_id = keys.room_id(room).ok_or(HierarchyError::UnknownChild)?;
         let id = <&RoomOrAliasId>::from(&*room_id);
-        let known = client
+        // Where the preview comes from is the core's answer, over the
+        // account's membership as the SDK holds it (SH-8).
+        let held = client
             .get_room(&room_id)
-            .is_some_and(|r| matches!(r.state(), RoomState::Joined | RoomState::Banned));
-        let found = if known {
-            // The SDK answers from the store for a joined or banned room,
-            // with no request.
-            client.get_room_preview(id, via).await
-        } else {
-            RoomPreview::from_room_summary(client, room_id.clone(), id, via).await
+            .map(|r| super::actor::membership(r.state()));
+        let found = match preview_source(held) {
+            // matrix-sdk 0.20.0 answers from its store for a joined or a
+            // banned room, with no request (`Client::get_room_preview`).
+            PreviewSource::Store => client.get_room_preview(id, via).await,
+            PreviewSource::Summary => {
+                RoomPreview::from_room_summary(client, room_id.clone(), id, via).await
+            }
         };
         found
             .map(|p| preview(&p))

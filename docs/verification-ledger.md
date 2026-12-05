@@ -10265,3 +10265,114 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the two that TODO.md still names: the cost of a settings lookup for
   each typing permit, which is no decision, and the membership a space's
   child preview reads, which this run did not touch.
+
+### 2026-12-05, The flag as read, the preview's source, the editor shown and new messages (the shell's decisions), verified
+
+- **Component and properties**:
+  [29. Registry duplicates](verification.md#29-registry-duplicates), in
+  `kyubi-core::registry` (RG-12);
+  [28. Space hierarchy paging](verification.md#28-space-hierarchy-paging),
+  in `kyubi-core::space` (SH-8);
+  [14. Room list](verification.md#14-room-list), in
+  `kyubi-core::room_list` (RL-19); and
+  [34. Announcements](verification.md#34-announcements), in
+  `kyubi-core::announce` (AN-9). The M6 shell tasks listed decisions
+  they had written in shell crates ([TODO.md](../TODO.md), "Shell-side
+  decisions of the M6 wiring", the item on the live-region announcer and
+  the finished item on the startup check of declarations). Run F7 moves
+  them into the core. Attempted and proved, all new: RG-12, SH-8, RL-19
+  and AN-9.
+  - RG-12 is `flag_as_read` over a `FlagRead`.
+    `lemma_rg12_a_flag_as_read_only_adds_faults` says that a declaration
+    read with no flag has every fault it has with any flag the shell
+    could have found, and `lemma_rg12_what_each_reading_gives` says what
+    each reading is.
+  - SH-8 is `preview_source` over an optional `Membership`;
+    `lemma_sh8_the_store_answers_for_a_joined_or_banned_room`.
+  - RL-19 is `first_editor` and `next_editor`;
+    `lemma_rl19_every_offered_account_has_its_turn`.
+  - AN-9 is `new_messages`, in the new submodule `announce::rows`. It
+    calls EF-10's `refills_first_screen` for the refill rule and does
+    not state that rule a second time;
+    `lemma_an9_history_is_never_announced`.
+
+  Wired without a new proof: `kyubi-ui`'s `threads::MarkRead` reports a
+  `PrivacyRead` and asks SA-9's `receipt_public`, where it read
+  `privacy.receipts.public` and decided for itself.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F7 of milestone M6, in Claude Code under T3 Code). No switch of
+  model. The harness's advisor tool, a reviewer model whose ID the
+  session does not show, reviewed the run's plan once, before any code.
+  It said to add to the core's API and change none of it, since a shell
+  task was compiling against it; to pass what the shell does not know,
+  could not read or does not have as a fact, and let the core pick what
+  it counts as; to call EF-10 for the refill rule; and that
+  `declaration_of` made three choices (no flag, an unreadable default,
+  the merge kinds), not one.
+
+- **Size**: 179 exec lines and 204 proof lines added (63 spec, 141
+  proof), ratio 1.1: `registry/declaration.rs` 49 and 59, `space.rs` 18
+  and 18, `room_list.rs` 18 and 58, and the new `announce/rows.rs` 94
+  and 69. Counted by a script written again to the definition the first
+  entry of 2026-11-29 gives. Before it was used it gave 467 proof lines
+  for `room_list.rs` as it stood, the figure the entry "Sending-account
+  checks and the room list (the shell's decisions)" gives, and 225 exec
+  lines against that entry's 228; for `announce.rs` it gave 231 and 381
+  against the 229 and 377 of the entry "Announcements".
+
+- **Effort**: one session for the whole run. After about 25 minutes of
+  reading for the run's six items, these four took about 10 minutes to
+  write, with the release's `verus` binary on a harness of the new
+  blocks and stubs for what they import (6 s a run). All four verified
+  on the first run, 42 obligations, with no hint beyond the two `vstd`
+  lemmas RL-19's wrap names and the witness asserts copied from
+  `space_editors`. The gate in the crate gave 2,942 verified, 0 errors.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none in Verus. verusfmt 0.7.4 lays out a
+  `matches!` that follows `&&` in a `let` with its arguments at the
+  statement's indent, so that test became a private function
+  (`adds_at_end`).
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - planted `false` as an extra postcondition in each of the 13
+    functions the change added, and in the 7 that stand beside them in
+    `registry/declaration.rs`, one a run: Verus rejected all 20;
+  - wrote tests against rules written apart from the specifications:
+    `declaration::rg12_` in `kyubi-feature-api` (every reading, and
+    every test module's faults under it against its faults with no flag;
+    a module that registers no flag), `room_list::rl19_` and
+    `room_list::sh8_` in `kyubi-matrix`, and `announce_tests::an9_` in
+    `kyubi-ui` (a property test over random batches, and examples of a
+    first load, a refill, back-pagination, an own message and a local
+    echo).
+
+  The readings are in sections 14, 28, 29 and 34 for the owner, and
+  TODO.md lists them ("Review what the M6 F7 run wrote").
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: finding a module's flag among the settings it
+  registers and reading its default's JSON (EX-5); the conversions of
+  the SDK's `RoomState`, eyeball-im's `VectorDiff` and the actor's
+  `RowContent` and `SendState` into the core's enums, variant by
+  variant, which decide nothing; the awaits between a decision and its
+  effect (EX-4). That matrix-sdk previews a joined and a banned room
+  from its store, and that its timeline adds new events at the end and
+  history elsewhere, are facts about the library that SH-8 and AN-9 rest
+  on and do not prove.
+
+- **Notes**: `new_messages` takes each row with the place of its diff,
+  so the core reads one flat list and the proof is the one
+  `space_editors` has. A first design took the diffs with their rows
+  nested, which would have needed a loop in a loop for the same
+  property.

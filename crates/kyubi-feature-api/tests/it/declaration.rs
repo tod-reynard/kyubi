@@ -4,10 +4,14 @@
 //! The startup check of module declarations (RG-9, RG-10): the conversion
 //! of a module's gate and flag into the core's `ModuleDeclaration`, and
 //! `Modules::check_declarations` on test modules that, between them, break
-//! every rule, beside one that breaks none.
+//! every rule, beside one that breaks none. How a flag is read (RG-12) is
+//! checked over every reading, and on a module that registers no flag.
 
 use kyubi_core::egress::Transport;
-use kyubi_core::registry::{DeclaredClass, DeclaredSwitch, FlagMerge, Maturity, check_declaration};
+use kyubi_core::registry::{
+    DeclaredClass, DeclaredSwitch, FlagDefault, FlagFields, FlagMerge, FlagRead, Maturity,
+    ModuleDeclaration, RegisteredMerge, check_declaration, flag_as_read,
+};
 use kyubi_feature_api::declaration::{Faulty, broken_rules, declaration_of};
 use kyubi_feature_api::gate::{
     DestinationClass, EgressNeed, Gate, Maturity as GateMaturity, ServerRequirement, TransportNeeds,
@@ -151,6 +155,14 @@ static WEBBY: Declared = Declared {
     settings: &WEBBY_SETTINGS,
 };
 
+// Bare: an experimental module that registers no flag at all.
+static BARE_GATE: Gate = gate(GateMaturity::Experimental, TransportNeeds::HttpOnly, &[]);
+static BARE: Declared = Declared {
+    id: "decl_bare",
+    gate: &BARE_GATE,
+    settings: &[],
+};
+
 #[test]
 fn the_conversion_copies_every_field() {
     let declared = declaration_of(&LEAKY);
@@ -212,6 +224,68 @@ fn every_rule_is_reported_for_the_module_that_breaks_it() {
             "an experimental module's flag is on by default",
         ]
     );
+}
+
+/// RG-12: only a default of `false` is off and only `tighten-only` is
+/// tighten-only; no flag reads as on by default and `replace`, and under
+/// that reading every test module has each fault it has under any flag
+/// it could register.
+#[test]
+fn rg12_a_flag_as_read_only_adds_faults() {
+    let missing = flag_as_read(FlagRead::Missing);
+    assert!(missing.default_on);
+    assert!(matches!(missing.merge, FlagMerge::Replace));
+    let with = |module: &Declared, flag: FlagFields| {
+        let declared = declaration_of(module);
+        broken_rules(check_declaration(&ModuleDeclaration {
+            flag_default_on: flag.default_on,
+            flag_merge: flag.merge,
+            ..declared
+        }))
+    };
+    for default in [FlagDefault::On, FlagDefault::Off, FlagDefault::Unread] {
+        for merge in [
+            RegisteredMerge::Replace,
+            RegisteredMerge::DeepMerge,
+            RegisteredMerge::Union,
+            RegisteredMerge::TightenOnly,
+        ] {
+            let read = flag_as_read(FlagRead::Registered { default, merge });
+            assert_eq!(
+                read.default_on,
+                !matches!(default, FlagDefault::Off),
+                "{default:?}"
+            );
+            assert_eq!(
+                matches!(read.merge, FlagMerge::TightenOnly),
+                matches!(merge, RegisteredMerge::TightenOnly),
+                "{merge:?}"
+            );
+            for module in [&SOUND, &LEAKY, &WEBBY, &BARE] {
+                let without = with(module, missing);
+                for rule in with(module, read) {
+                    assert!(without.contains(&rule), "{default:?} {merge:?}: {rule}");
+                }
+            }
+        }
+    }
+}
+
+/// RG-12: a module that registers no flag is read as on by default and
+/// `replace`, so an experimental one does not start.
+#[test]
+fn rg12_a_module_without_a_flag_is_read_as_on_by_default() {
+    let bare = declaration_of(&BARE);
+    assert!(bare.flag_default_on);
+    assert!(matches!(bare.flag_merge, FlagMerge::Replace));
+    assert_eq!(
+        broken_rules(check_declaration(&bare)),
+        ["an experimental module's flag is on by default"]
+    );
+    let refused = Modules::freeze([&BARE as &dyn FeatureModule])
+        .check_declarations()
+        .expect_err("an experimental module without a flag");
+    assert_eq!(refused.0.len(), 1);
 }
 
 #[test]

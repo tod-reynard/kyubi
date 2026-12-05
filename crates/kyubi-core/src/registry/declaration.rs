@@ -4,7 +4,7 @@
 //! needs against its transport, and its flag against its gate.
 //!
 //! Component 29 of [verification.md](../../../../docs/verification.md),
-//! properties RG-9 and RG-10. Beside the duplicate check, the startup
+//! properties RG-9, RG-10 and RG-12. Beside the duplicate check, the startup
 //! registry check reads what each module declares about itself
 //! ([features-and-mscs.md, Egress needs](../../../../docs/features-and-mscs.md#egress-needs);
 //! [Flag tier](../../../../docs/features-and-mscs.md#flag-tier)) and asks
@@ -20,6 +20,11 @@
 //! - a module that reaches a third party, or whose transport is not
 //!   `HttpOnly`, has its flag off by default and tighten-only;
 //! - an `Experimental` module has its flag off by default.
+//!
+//! How a module's flag is read on the way in is decided here too:
+//! [`flag_as_read`] takes what the shell found of the flag, and reads a
+//! module with no flag, a default that cannot be read and every merge kind
+//! but tighten-only the way that can only add faults (RG-12).
 //!
 //! The declaration holds classes, kinds and flags: no setting key, host or
 //! identifier reaches the core.
@@ -79,6 +84,36 @@ pub closed spec fn spec_sound(faults: DeclarationFaults) -> bool {
     !faults.switch_missing && !faults.switch_misplaced && !faults.udp_over_http_only
         && !faults.webview_undeclared && !faults.sensitive_flag_on && !faults.sensitive_flag_loose
         && !faults.experimental_flag_on
+}
+
+/// RG-12. A module's flag as the startup check reads it: on by default
+/// unless the flag's registered default reads as `false`, and `replace`
+/// unless the flag is registered tighten-only. A module that registers no
+/// flag is read as on by default and `replace`.
+pub closed spec fn spec_flag_as_read(flag: FlagRead) -> FlagFields {
+    match flag {
+        FlagRead::Missing => FlagFields { default_on: true, merge: FlagMerge::Replace },
+        FlagRead::Registered { default, merge } => FlagFields {
+            default_on: !(default is Off),
+            merge: if merge is TightenOnly {
+                FlagMerge::TightenOnly
+            } else {
+                FlagMerge::Replace
+            },
+        },
+    }
+}
+
+/// RG-12. A declaration with the two fields of its flag as given.
+pub closed spec fn spec_with_flag(
+    declaration: ModuleDeclaration,
+    fields: FlagFields,
+) -> ModuleDeclaration {
+    ModuleDeclaration {
+        flag_default_on: fields.default_on,
+        flag_merge: fields.merge,
+        ..declaration
+    }
 }
 
 /// Where a module's requests go, as its `Gate::egress` declares it.
@@ -189,6 +224,57 @@ pub enum EntryQuery {
     FlaggedThirdPartyTcp,
     /// A (`ThirdParty`, `Udp`) entry switched by the module's flag.
     FlaggedThirdPartyUdp,
+}
+
+/// What reading the registered default of a module's `features.<id>` flag
+/// gave.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FlagDefault {
+    /// The default is `true`.
+    On,
+    /// The default is `false`.
+    Off,
+    /// The default could not be read, or is no boolean.
+    Unread,
+}
+
+/// The merge kind a setting is registered with, by the names of
+/// `kyubi_settings::MergeKind`'s variants.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RegisteredMerge {
+    /// `MergeKind::Replace`.
+    Replace,
+    /// `MergeKind::DeepMerge`.
+    DeepMerge,
+    /// `MergeKind::Union`.
+    Union,
+    /// `MergeKind::TightenOnly`.
+    TightenOnly,
+}
+
+/// What the shell found of a module's `features.<id>` flag among the
+/// settings the module registers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FlagRead {
+    /// The module registers no setting under its flag's key.
+    Missing,
+    /// The module registers its flag.
+    Registered {
+        /// What reading the flag's default gave.
+        default: FlagDefault,
+        /// The merge kind the flag is registered with.
+        merge: RegisteredMerge,
+    },
+}
+
+/// The two fields of a [`ModuleDeclaration`] that describe the module's
+/// flag.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FlagFields {
+    /// Whether the flag is on by default.
+    pub default_on: bool,
+    /// The merge kind of the flag.
+    pub merge: FlagMerge,
 }
 
 /// Whether an entry is one a query asks about.
@@ -311,6 +397,37 @@ pub fn check_declaration(declaration: &ModuleDeclaration) -> (faults: Declaratio
     faults
 }
 
+/// Decides how a module's flag is read for the startup check, from what the
+/// shell found of it.
+///
+/// RG-12: the flag is off by default only when it is registered with a
+/// default that reads as `false`, and tighten-only only when it is
+/// registered with that merge kind. A module with no flag, a default that
+/// cannot be read and every other merge kind are read as on by default and
+/// `replace`, the reading under which [`check_declaration`] finds every
+/// fault a flag can have. The function has no precondition and never
+/// panics.
+pub fn flag_as_read(flag: FlagRead) -> (fields: FlagFields)
+    ensures
+        fields == spec_flag_as_read(flag),
+        !fields.default_on <==> (flag matches FlagRead::Registered { default, .. }
+            && default is Off),
+        fields.merge is TightenOnly <==> (flag matches FlagRead::Registered { merge, .. }
+            && merge is TightenOnly),
+{
+    match flag {
+        FlagRead::Missing => FlagFields { default_on: true, merge: FlagMerge::Replace },
+        FlagRead::Registered { default, merge } => FlagFields {
+            default_on: !matches!(default, FlagDefault::Off),
+            merge: if matches!(merge, RegisteredMerge::TightenOnly) {
+                FlagMerge::TightenOnly
+            } else {
+                FlagMerge::Replace
+            },
+        },
+    }
+}
+
 /// What each query finds: an entry of its kind, at some position.
 proof fn lemma_any_entry(entries: Seq<DeclaredEgress>, query: EntryQuery)
     ensures
@@ -397,6 +514,56 @@ pub proof fn lemma_rg10_a_sensitive_modules_flag_starts_off_and_only_tightens(
         let entry = declaration.egress@[i];
         assert(spec_entry_is(entry, EntryQuery::ThirdParty) <==> entry.class is ThirdParty);
     }
+}
+
+/// RG-12. A flag as read can only add faults: whatever the shell found of
+/// a module's flag, the declaration read with no flag has every fault the
+/// declaration read with that flag has, so a module that is sound without a
+/// flag is sound with any. Read with no flag, a module that reaches a third
+/// party or needs more than HTTP has both faults of a sensitive module's
+/// flag, and an experimental module has its fault: neither starts.
+pub proof fn lemma_rg12_a_flag_as_read_only_adds_faults(
+    declaration: ModuleDeclaration,
+    flag: FlagRead,
+)
+    ensures
+        ({
+            let none = spec_faults(
+                spec_with_flag(declaration, spec_flag_as_read(FlagRead::Missing)),
+            );
+            let read = spec_faults(spec_with_flag(declaration, spec_flag_as_read(flag)));
+            &&& read.switch_missing == none.switch_missing
+            &&& read.switch_misplaced == none.switch_misplaced
+            &&& read.udp_over_http_only == none.udp_over_http_only
+            &&& read.webview_undeclared == none.webview_undeclared
+            &&& read.sensitive_flag_on ==> none.sensitive_flag_on
+            &&& read.sensitive_flag_loose ==> none.sensitive_flag_loose
+            &&& read.experimental_flag_on ==> none.experimental_flag_on
+            &&& spec_sound(none) ==> spec_sound(read)
+            &&& none.sensitive_flag_on == spec_sensitive(declaration)
+            &&& none.sensitive_flag_loose == spec_sensitive(declaration)
+            &&& none.experimental_flag_on == (declaration.maturity is Experimental)
+            &&& spec_sensitive(declaration) || declaration.maturity is Experimental ==> !spec_sound(
+                none,
+            )
+        }),
+{
+}
+
+/// RG-12. What each reading gives: no flag, an unread default and a default
+/// of `true` are on by default, and only `false` is off; only a flag
+/// registered tighten-only is tighten-only.
+pub proof fn lemma_rg12_what_each_reading_gives(default: FlagDefault, merge: RegisteredMerge)
+    ensures
+        spec_flag_as_read(FlagRead::Missing) == (FlagFields {
+            default_on: true,
+            merge: FlagMerge::Replace,
+        }),
+        spec_flag_as_read(FlagRead::Registered { default, merge }).default_on <==> default is On
+            || default is Unread,
+        spec_flag_as_read(FlagRead::Registered { default, merge }).merge is TightenOnly
+            <==> merge is TightenOnly,
+{
 }
 
 } // verus!

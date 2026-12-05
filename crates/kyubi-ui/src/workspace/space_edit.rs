@@ -10,7 +10,8 @@
 //! actor what it knows of the browser's space, from its local state alone
 //! (`Command::SpaceEditor`, D11), and ask the core's `space_editors`
 //! (RL-7) which accounts to offer, in registry order. The browser shows the
-//! offered account; `spaces::NextEditor` offers the next. `spaces::ConfirmEdit`
+//! offered account the core's `first_editor` names; `spaces::NextEditor`
+//! shows the one its `next_editor` names (RL-19). `spaces::ConfirmEdit`
 //! asks `space_edit_permit` (RL-15) for that account and sends the permit,
 //! taken by value, to its actor with the space's and the child's handles.
 //! An add first opens the room picker over that account's joined rooms
@@ -27,7 +28,9 @@ use std::collections::HashMap;
 
 use gpui::{AppContext as _, Context, Window};
 use kyubi_core::layout::AcctRef;
-use kyubi_core::room_list::{EditorFacts, space_edit_permit, space_editors};
+use kyubi_core::room_list::{
+    EditorFacts, first_editor, next_editor, space_edit_permit, space_editors,
+};
 use kyubi_core::space::{JoinedRooms, joined_by};
 use kyubi_feature_api::host::HostError;
 use kyubi_matrix::account::actor::Command;
@@ -287,7 +290,9 @@ impl Workspace {
         else {
             return;
         };
-        if offered.is_empty() {
+        // Which offered account is shown first is the core's answer; it
+        // names none exactly when none is offered (RL-19).
+        let Some(first) = first_editor(offered.len()) else {
             if let Some(ui) = self.browsers.get_mut(&context) {
                 ui.edit = None;
             }
@@ -296,10 +301,10 @@ impl Workspace {
                 cx,
             );
             return;
-        }
+        };
         edit.candidates = Some(candidates);
         edit.offered = offered;
-        edit.cursor = 0;
+        edit.cursor = first;
         self.data_revision += 1;
         cx.notify();
     }
@@ -319,7 +324,11 @@ impl Workspace {
             self.refuse("Refused: no change to the space is waiting", cx);
             return Err(HostError::NotHere);
         };
-        edit.cursor = (edit.cursor + 1) % edit.offered.len();
+        // The next offered account, round the list, is the core's answer
+        // (RL-19).
+        if let Some(next) = next_editor(edit.offered.len(), edit.cursor) {
+            edit.cursor = next;
+        }
         Ok(())
     }
 
