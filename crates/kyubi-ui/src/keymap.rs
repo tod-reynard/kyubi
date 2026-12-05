@@ -24,6 +24,7 @@ pub fn bind_defaults(cx: &mut App) {
     const SET_INPUT: Option<&str> = Some("SettingsEditor > Input");
     const TL: Option<&str> = Some("Timeline && !Input");
     const CONFIRM: Option<&str> = Some("Timeline && confirming && !Input");
+    const SEND_AS: Option<&str> = Some("Timeline && send_confirming && !Input");
     cx.bind_keys([
         KeyBinding::new("ctrl-shift-p", actions::palette::Open, Some("Workspace")),
         KeyBinding::new("f1", actions::palette::Open, Some("Workspace")),
@@ -216,6 +217,8 @@ pub fn bind_defaults(cx: &mut App) {
         KeyBinding::new("enter", accounts::pooled_row::Continue, CONFIRM),
         KeyBinding::new("o", accounts::pooled_row::OpenInDecrypter, CONFIRM),
         KeyBinding::new("escape", accounts::pooled_row::Cancel, CONFIRM),
+        KeyBinding::new("enter", accounts::send_as::Confirm, SEND_AS),
+        KeyBinding::new("escape", accounts::send_as::Cancel, SEND_AS),
     ]);
     // The pinned-events list of a timeline panel, offered where the pins
     // module is active for the account, and the report dialog, whose field

@@ -38,6 +38,7 @@ use kyubi_matrix::account::reporting::{ReportCommand, ReportError, ReportOutcome
 use kyubi_matrix::account::rows::{
     RoomEntry, RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow,
 };
+use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, login_password, url_parts,
 };
@@ -324,6 +325,7 @@ impl Account {
         let (done, sent) = oneshot::channel();
         self.handle
             .command(Command::SendText {
+                send_as: SendAs::new(self.acct),
                 room,
                 body: body.to_owned(),
                 done,
@@ -1286,10 +1288,16 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
     let row = second.row_of(at_b, &secret).expect("the row").key;
 
     // Acting on a pooled row asks first: unconfirmed, the actor refuses.
+    let as_b = second.acct;
     let refused: SendOutcome = second
         .ask(|done| Command::SendReply {
+            send_as: SendAs::new(as_b),
             room: at_b,
             row,
+            target: Target {
+                acct: as_b,
+                room: at_b,
+            },
             body: "unconfirmed".to_owned(),
             confirmed: false,
             done,
@@ -1301,8 +1309,13 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
     );
     let refused: SendOutcome = second
         .ask(|done| Command::React {
+            send_as: SendAs::new(as_b),
             room: at_b,
             row,
+            target: Target {
+                acct: as_b,
+                room: at_b,
+            },
             key: "\u{1f44d}".to_owned(),
             confirmed: false,
             done,
@@ -1361,8 +1374,13 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
     let reply = format!("reply {}", random_tag());
     let sent: SendOutcome = second
         .ask(|done| Command::SendReply {
+            send_as: SendAs::new(as_b),
             room: at_b,
             row,
+            target: Target {
+                acct: as_b,
+                room: at_b,
+            },
             body: reply.clone(),
             confirmed: true,
             done,

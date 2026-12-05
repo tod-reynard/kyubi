@@ -1,0 +1,217 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Sends from a timeline panel under the send-as check, and the
+//! confirmation `composer.confirm_send` asks for
+//! ([accounts-and-crypto.md, Never sending from the wrong account](../../../docs/accounts-and-crypto.md#never-sending-from-the-wrong-account);
+//! D25).
+//!
+//! A message, reply or reaction goes to the actor of the panel's account
+//! and carries that account's `acct-id`; a reply or reaction carries the
+//! (`acct-id`, room) of the panel its row was selected in, kept with the
+//! reply target from the moment it is set. The actor asks the core's
+//! `send_check`. When it answers that the user has to confirm, the panel
+//! keeps the send and shows a dialog naming the account:
+//! `send_as::Confirm` (`enter`) sends it again with the confirmation for
+//! that account, `send_as::Cancel` (`escape`) drops it. The draft stays in
+//! the composer until the message is queued.
+
+use gpui::{Context, Window};
+use kyubi_matrix::account::actor::{Command, SendError};
+use kyubi_matrix::account::rows::{RoomKey, RowKey};
+use kyubi_matrix::account::send_as::{SendAs, Target};
+
+use super::{PanelKind, Workspace};
+
+/// A send from a timeline panel, kept while it waits for the user.
+#[derive(Clone, Debug)]
+pub(super) enum PendingSend {
+    /// A message from the composer; a reply to the row, with the pooled-row
+    /// confirmation and the row's context, when `reply` is set.
+    Text {
+        /// The draft.
+        body: String,
+        /// The reply target.
+        reply: Option<(RowKey, bool, Target)>,
+    },
+    /// A reaction on a row.
+    React {
+        /// The row.
+        row: RowKey,
+        /// The reaction key.
+        key: String,
+        /// Whether the user confirmed acting on a pooled row.
+        pooled: bool,
+        /// The row's context.
+        target: Target,
+    },
+}
+
+impl PendingSend {
+    /// The send's name, as snapshots give it.
+    pub(super) fn name(&self) -> &'static str {
+        match self {
+            Self::Text { reply: None, .. } => "message",
+            Self::Text { reply: Some(_), .. } => "reply",
+            Self::React { .. } => "react",
+        }
+    }
+}
+
+/// The confirmation's text: it names the account the send goes out as.
+pub(super) fn confirm_text(label: &str) -> String {
+    format!("Send as {label}? composer.confirm_send asks before this account sends.")
+}
+
+impl Workspace {
+    /// Sends `pending` from the timeline `panel` of (`account`, `room`) as
+    /// that account; with `confirmed`, carrying the user's confirmation
+    /// for that account.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the panel, its context, the send and the confirmation, each needed once"
+    )]
+    pub(super) fn dispatch_send(
+        &mut self,
+        panel: u64,
+        account: usize,
+        room: RoomKey,
+        pending: PendingSend,
+        confirmed: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        let send_as = SendAs {
+            acct: model.acct,
+            confirmed_for: confirmed.then_some(model.acct),
+        };
+        let (done, answer) = kyubi_matrix::account::actor::send_reply();
+        let command = match pending.clone() {
+            PendingSend::Text { body, reply: None } => Command::SendText {
+                send_as,
+                room,
+                body,
+                done,
+            },
+            PendingSend::Text {
+                body,
+                reply: Some((row, pooled, target)),
+            } => Command::SendReply {
+                send_as,
+                room,
+                row,
+                target,
+                body,
+                confirmed: pooled,
+                done,
+            },
+            PendingSend::React {
+                row,
+                key,
+                pooled,
+                target,
+            } => Command::React {
+                send_as,
+                room,
+                row,
+                target,
+                key,
+                confirmed: pooled,
+                done,
+            },
+        };
+        if model.handle.command(command).is_err() {
+            self.status = Some("Refused: the account has stopped".into());
+            cx.notify();
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            let outcome = answer.await;
+            let _updated = this.update_in(cx, |this, window, cx| {
+                let outcome = outcome.unwrap_or(Err(SendError::Gone));
+                this.sent(panel, pending, outcome, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Carries out the actor's answer to a send: clears the draft once the
+    /// message is queued, keeps the send for a confirmation, and otherwise
+    /// says why it failed, with the reply target set again.
+    fn sent(
+        &mut self,
+        panel: u64,
+        pending: PendingSend,
+        outcome: Result<(), SendError>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match outcome {
+            Ok(()) => {
+                if let PendingSend::Text { body, .. } = &pending
+                    && let Some(composer) = self.composers.get(&panel).cloned()
+                    && composer.read(cx).value() == body.as_str()
+                {
+                    composer.update(cx, |state, cx| state.set_value("", window, cx));
+                }
+            }
+            Err(SendError::ConfirmSend) => {
+                self.timeline_ui.entry(panel).or_default().send_confirm = Some(pending);
+                // The dialog takes the keys: focus leaves the composer for
+                // the panel.
+                self.sync_focus(window, cx);
+            }
+            Err(e) => {
+                if let PendingSend::Text {
+                    reply: Some(reply), ..
+                } = pending
+                {
+                    let ui = self.timeline_ui.entry(panel).or_default();
+                    if ui.reply_to.is_none() {
+                        ui.reply_to = Some(reply);
+                    }
+                }
+                self.status = Some(format!("Send failed: {e}").into());
+            }
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `send_as::Confirm`: sends the focused panel's waiting send again,
+    /// with the user's confirmation for the panel's account.
+    pub(super) fn send_confirm_continue(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let panel = self.layout.focused_panel();
+        let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
+            return;
+        };
+        let Some(pending) = self
+            .timeline_ui
+            .get_mut(&panel.raw())
+            .and_then(|u| u.send_confirm.take())
+        else {
+            return;
+        };
+        self.dispatch_send(panel.raw(), account, room, pending, true, window, cx);
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `send_as::Cancel`: drops the focused panel's waiting send; its draft
+    /// stays in the composer.
+    pub(super) fn send_confirm_cancel(&mut self, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        if let Some(ui) = self.timeline_ui.get_mut(&panel.raw()) {
+            ui.send_confirm = None;
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+}

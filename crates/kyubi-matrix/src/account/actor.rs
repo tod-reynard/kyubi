@@ -29,6 +29,7 @@ use futures_util::StreamExt as _;
 use kyubi_core::gate::{SyncPhase, refresh_due};
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction};
+use kyubi_core::send::SendPermit;
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
 use matrix_sdk::encryption::identities::RequestVerificationError;
 use matrix_sdk::encryption::verification::{SasVerification, VerificationRequest};
@@ -70,6 +71,7 @@ use super::receipts::{ReceiptCommand, Receipts};
 use super::reporting::{self, ReportCommand};
 use super::room_settings::{RoomSettingValues, RoomSettingsLookups};
 use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
+use super::send_as::{SendAs, SendChecks, SendRefusal, Target};
 use super::services::ServiceStart;
 use super::spaces::{
     ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, LeaveRoom, SpaceTarget,
@@ -147,9 +149,11 @@ pub enum Command {
         claims: TimelineClaims,
     },
     /// Send a plain-text message through the room's timeline and send
-    /// queue. The reply comes once the message is queued, with its local
-    /// echo in the timeline.
+    /// queue, under the send-as check (`super::send_as`). The reply comes
+    /// once the message is queued, with its local echo in the timeline.
     SendText {
+        /// The composer's account, and the user's confirmation.
+        send_as: SendAs,
         /// The room; its timeline must be open.
         room: RoomKey,
         /// The text.
@@ -283,13 +287,18 @@ pub enum Command {
         done: oneshot::Sender<CryptoOutcome>,
     },
     /// Reply to a row with a plain-text message, through the room's
-    /// timeline (`Timeline::send_reply`). A row shown from the key pool is
-    /// refused unless `confirmed`: the core's `needs_confirmation` (KS-24).
+    /// timeline (`Timeline::send_reply`), under the send-as check. A row
+    /// shown from the key pool is refused unless `confirmed`: the core's
+    /// `needs_confirmation` (KS-24).
     SendReply {
+        /// The composer's account, and the user's confirmation.
+        send_as: SendAs,
         /// The room; its timeline must be open.
         room: RoomKey,
         /// The row replied to.
         row: RowKey,
+        /// The context of the panel the row was selected in.
+        target: Target,
         /// The text.
         body: String,
         /// Whether the user confirmed acting on a pooled row.
@@ -300,10 +309,14 @@ pub enum Command {
     /// Toggle a reaction on a row (`Timeline::toggle_reaction`), asking the
     /// core as [`Command::SendReply`] does.
     React {
+        /// The panel's account, and the user's confirmation.
+        send_as: SendAs,
         /// The room; its timeline must be open.
         room: RoomKey,
         /// The row reacted to.
         row: RowKey,
+        /// The context of the panel the row was selected in.
+        target: Target,
         /// The reaction key, such as an emoji.
         key: String,
         /// Whether the user confirmed acting on a pooled row.
@@ -577,6 +590,18 @@ pub enum SendError {
     /// The row is not in the open timeline, or is not an event.
     #[error("the row is not in the timeline")]
     NoSuchRow,
+    /// `composer.confirm_send` asks the user to confirm the send, in a
+    /// dialog that names the account, and the command carried no
+    /// confirmation for its own account.
+    #[error("the send needs a confirmation that names the account")]
+    ConfirmSend,
+    /// The send-as check refused the command.
+    #[error("the send-as check refused the send: {0}")]
+    Refused(SendRefusal),
+    /// `composer.confirm_send` could not be read for the room; nothing
+    /// was sent.
+    #[error("composer.confirm_send could not be read")]
+    SettingUnread,
     /// The actor has stopped.
     #[error("the account actor has stopped")]
     Gone,
@@ -956,6 +981,7 @@ pub async fn start_with(
     );
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
+    let send_checks = SendChecks::new(acct, options.room_settings.clone());
     let handle = ActorHandle {
         acct,
         commands,
@@ -988,6 +1014,7 @@ pub async fn start_with(
             threads,
             polls,
             receipts,
+            send_checks,
         })
         .instrument(span),
     );
@@ -1048,6 +1075,8 @@ struct Actor {
     polls: Polls,
     /// Automatic read receipts and typing notices.
     receipts: Receipts,
+    /// The send-as check's state.
+    send_checks: SendChecks,
 }
 
 /// Streams the browsed tab's rooms. The tab's SDK filter is rebuilt when
@@ -1154,9 +1183,21 @@ async fn serve(mut actor: Actor) {
                 let _busy = actor.busy.raise();
                 actor.open_timeline(room, claims).await;
             }
-            Command::SendText { room, body, done } => {
+            Command::SendText {
+                send_as,
+                room,
+                body,
+                done,
+            } => {
                 let _busy = actor.busy.raise();
-                let result = actor.send_text(room, body).await;
+                let result = match actor
+                    .send_checks
+                    .check(&actor.client, &actor.keys, send_as, room, None)
+                    .await
+                {
+                    Ok(permit) => actor.send_text(permit, body).await,
+                    Err(e) => Err(e),
+                };
                 let _answered = done.send(sent_logged(result));
             }
             Command::BrowseTab { tab } => {
@@ -1291,29 +1332,51 @@ async fn serve(mut actor: Actor) {
                 let _answered = done.send(logged("recover", result));
             }
             Command::SendReply {
+                send_as,
                 room,
                 row,
+                target,
                 body,
                 confirmed,
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let result = actor
-                    .act_on_row(room, row, RowAction::Reply(body), confirmed)
-                    .await;
+                let result = match actor
+                    .send_checks
+                    .check(&actor.client, &actor.keys, send_as, room, Some(target))
+                    .await
+                {
+                    Ok(permit) => {
+                        actor
+                            .act_on_row(permit, row, RowAction::Reply(body), confirmed)
+                            .await
+                    }
+                    Err(e) => Err(e),
+                };
                 let _answered = done.send(sent_logged(result));
             }
             Command::React {
+                send_as,
                 room,
                 row,
+                target,
                 key,
                 confirmed,
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let result = actor
-                    .act_on_row(room, row, RowAction::React(key), confirmed)
-                    .await;
+                let result = match actor
+                    .send_checks
+                    .check(&actor.client, &actor.keys, send_as, room, Some(target))
+                    .await
+                {
+                    Ok(permit) => {
+                        actor
+                            .act_on_row(permit, row, RowAction::React(key), confirmed)
+                            .await
+                    }
+                    Err(e) => Err(e),
+                };
                 let _answered = done.send(sent_logged(result));
             }
             Command::RefreshServerFacts {
@@ -1521,6 +1584,11 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::Queue(_) => "queue",
             SendError::NeedsConfirmation => "needs_confirmation",
             SendError::NoSuchRow => "no_such_row",
+            SendError::ConfirmSend => "confirm_send",
+            SendError::Refused(SendRefusal::NotOwnAccount) => "not_own_account",
+            SendError::Refused(SendRefusal::NotJoined) => "not_joined",
+            SendError::Refused(SendRefusal::CrossContext) => "cross_context",
+            SendError::SettingUnread => "setting_unread",
             SendError::Gone => "gone",
         };
         tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, reason);
@@ -1731,6 +1799,17 @@ impl Actor {
         }
     }
 
+    /// The room a send permit names, once it is checked to name this
+    /// actor's own account: the core binds both (SA-4), and the send
+    /// functions read them from the permit alone.
+    fn permitted_room(&self, permit: &SendPermit) -> Result<RoomKey, SendError> {
+        if self.send_checks.own(permit) {
+            Ok(RoomKey(permit.room()))
+        } else {
+            Err(SendError::Refused(SendRefusal::NotOwnAccount))
+        }
+    }
+
     /// The room `room` names, if the keys name one and the client knows it.
     fn known_room(&self, room: RoomKey) -> Option<Room> {
         self.keys
@@ -1845,7 +1924,11 @@ impl Actor {
         }
     }
 
-    async fn send_text(&self, room: RoomKey, body: String) -> Result<(), SendError> {
+    /// Sends a message under `permit`, which names the room: one of the
+    /// send functions that are the only callers of the timeline's sends,
+    /// and take the send-as check's permit by value (SA-7).
+    async fn send_text(&self, permit: SendPermit, body: String) -> Result<(), SendError> {
+        let room = self.permitted_room(&permit)?;
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
         open.timeline
             .send(RoomMessageEventContent::text_plain(body).into())
@@ -1854,17 +1937,19 @@ impl Actor {
             .map_err(|e| SendError::Queue(Box::new(e)))
     }
 
-    /// Replies to or reacts to a row. Whether that needs the user's
-    /// confirmation is the core's `needs_confirmation` (KS-24), with the
-    /// row's provenance from the core's `row_provenance` (KS-33); an
-    /// unconfirmed action that needs it is refused.
+    /// Replies to or reacts to a row of the room `permit` names, under the
+    /// send-as check's permit, taken by value (SA-7). Whether that needs
+    /// the user's confirmation is the core's `needs_confirmation` (KS-24),
+    /// with the row's provenance from the core's `row_provenance` (KS-33);
+    /// an unconfirmed action that needs it is refused.
     async fn act_on_row(
         &self,
-        room: RoomKey,
+        permit: SendPermit,
         row: RowKey,
         action: RowAction,
         confirmed: bool,
     ) -> Result<(), SendError> {
+        let room = self.permitted_room(&permit)?;
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
         let item = open
             .timeline

@@ -354,6 +354,7 @@ async fn kyubi_actor_logs_in_sends_and_a_peer_reads_it() {
     kyubi
         .handle
         .command(Command::SendText {
+            send_as: kyubi_matrix::account::send_as::SendAs::new(kyubi.handle.acct()),
             room,
             body: body.clone(),
             done,

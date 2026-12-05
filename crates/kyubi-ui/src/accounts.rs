@@ -121,6 +121,20 @@ pub mod pooled_row {
     );
 }
 
+/// The confirmation `composer.confirm_send` asks for before a send
+/// (accounts-and-crypto.md, Never sending from the wrong account).
+pub mod send_as {
+    gpui::actions!(
+        send_as,
+        [
+            /// Send as the panel's account, which the dialog names.
+            Confirm,
+            /// Do not send; the draft stays in the composer.
+            Cancel,
+        ]
+    );
+}
+
 /// The composer's actions. A module of their own, beside `timeline`.
 pub mod composer {
     gpui::actions!(

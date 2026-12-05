@@ -296,37 +296,40 @@ What M6 built is under Done. What is left of the rules in
   to RL-15; RL-2, RL-4, RL-5 and RL-9 are withdrawn, and RL-1, RL-3 and
   RL-6 wait for the all-accounts view).
 
-- [ ] Wire the send-as check into the account actor, for an Opus shell task.
-  `kyubi_core::send::send_check`
+- [ ] Wire the send-as check into every send path. The timeline panel's
+  sends are checked since 2026-12-05: `kyubi_core::send::send_check`
   ([verification.md §9](docs/verification.md#9-sending-account-checks),
-  SA-4 to SA-8) is verified since 2026-12-04 and tested from
-  `kyubi-matrix/tests/send.rs`, and no shell code calls it: the actor's
-  `send_text`, `act_on_row` (reply, reaction) and the thread and poll
-  sends reach the SDK without a `SendPermit`, and `Command::SendText`,
-  `SendReply` and `React` carry no `acct-id`, so rule 1 of
-  [Never sending from the wrong account](docs/accounts-and-crypto.md#never-sending-from-the-wrong-account)
-  rests on the UI choosing the right `AccountHandle`. Left:
-  - every send command carries the composer's `acct-id`, and a reply,
-    edit or reaction the (`acct-id`, room) of the panel its target row
-    was selected in;
-  - the actor builds `SendFacts` from the command, passes its own
-    `acct-id` (as `key_pool::AcctId`, the way `kyubi_matrix::key_pool`
-    converts it), whether the SDK says the room is joined, the resolved
-    `composer.confirm_send` for the (account, room) and whether this
-    actor has confirmed a send this session, and asks `send_check`;
-  - one private send function per kind takes the `SendPermit` by value
-    and is the only caller of `Timeline::send`, `send_reply`, `edit` and
-    `toggle_reaction`; `Refused` and `NeedsConfirmation` become
-    `SendError` variants that name no identifier, and the UI shows the
-    confirmation dialog, naming the account, and resends with
-    `confirmed_for`;
-  - `composer.confirm_send` is listed in configuration.md and is neither
-    registered in `kyubi-settings` nor read by any code yet.
+  SA-4 to SA-8) is asked by the actor's `kyubi_matrix::account::send_as`
+  for `Command::SendText`, `SendReply` and `React`, which carry the
+  composer's or panel's `acct-id` (`SendAs`) and, for a reply or
+  reaction, the (`acct-id`, room) of the panel its row was selected in
+  (`Target`, kept with the reply target from when it is set). The actor
+  passes its own `acct-id`, whether the SDK says the room is joined, the
+  room-scope `composer.confirm_send` (registered in `kyubi-settings`,
+  default `never`; an unreadable value refuses with
+  `SendError::SettingUnread`, and an actor without a settings route uses
+  the default) and whether it has let a confirmed send through this
+  session. `send_text` and `act_on_row` take the `SendPermit` by value
+  and are the only callers of `Timeline::send`, `send_reply` and
+  `toggle_reaction`. `ConfirmSend` keeps the send in the panel behind a
+  dialog naming the account (`send_as::Confirm`, `send_as::Cancel`,
+  [ui-and-keyboard.md](docs/ui-and-keyboard.md#timeline)), and the draft
+  stays until the message is queued. Tests: `kyubi-matrix`'s `send_as::`
+  (mock server: another account, an unjoined room and both kinds of
+  cross-context relation refused; `always` and `first-in-session` as
+  SA-6 says; an unreadable setting refuses) and the T1a test
+  `send_as::a_send_goes_only_as_its_own_account_and_after_the_confirmation`.
+  Left:
+  - the thread panel's send (`ThreadCommand::Send`) and the poll sends
+    (`PollCommand`) reach the SDK without a `SendPermit` and carry no
+    `acct-id`;
+  - edits are not built; when they are, they take a permit too;
+  - a `kyubi-ui` view test of the confirmation dialog (the draft kept,
+    `send_as::Confirm` resending with the confirmation, `Cancel`
+    dropping it).
 
-  Done when a mock-server actor test shows that a command naming another
-  account, a room not joined, or a relation to another context sends
-  nothing, that `always` and `first-in-session` ask as SA-6 says, and
-  that no send reaches the SDK without a permit.
+  Done when no send reaches the SDK without a permit, with the thread
+  and poll sends covered by a test like the timeline's.
 
 - [ ] Callers for the components verified without one (M6 F4c, 2026-12-04).
   Each is verified in `kyubi-core` and tested against tables, and no
@@ -1102,8 +1105,9 @@ What is left:
     documents, becomes `soft_logged_out` or `signed_out`. Done when the
     actor publishes the core's answer for every `UnknownToken` and an
     actor test shows it, soft and hard, from every state it can be in;
-  - the send-as check and its `SendPermit`, which the composer's send
-    must take (SA-4 to SA-7);
+  - the send-as check and its `SendPermit`: the timeline panel's sends
+    take it since 2026-12-05; the rest is the item "Wire the send-as
+    check into every send path" (SA-4 to SA-7);
   - the timeline's `VectorDiff`-to-`ListState` mapping, selection and
     back-pagination trigger; the timeline panel draws its last 50 rows
     in a plain column and paginates once, 30 events, on open;

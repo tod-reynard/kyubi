@@ -28,13 +28,14 @@ use kyubi_core::renderer::{UnsupportedEvents, fallback_kind};
 use kyubi_feature_api::ModuleId;
 use kyubi_feature_api::dispatch::Choice;
 use kyubi_feature_api::registry::Modules;
-use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::reporting::Subject;
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, RowPool, RowSource, Shield, TimelineRow,
 };
+use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::storage::AcctId;
 
+use super::send_as::PendingSend;
 use super::{PanelKind, Workspace, move_in};
 
 /// A timeline panel's own state beside its composer.
@@ -42,9 +43,13 @@ use super::{PanelKind, Workspace, move_in};
 pub(super) struct TimelineUi {
     /// The selected row.
     pub(super) selected: Option<RowKey>,
-    /// The row the composer's next message replies to, and whether the user
-    /// confirmed acting on it.
-    pub(super) reply_to: Option<(RowKey, bool)>,
+    /// The row the composer's next message replies to, whether the user
+    /// confirmed acting on it, and the context of the panel it was selected
+    /// in (the send-as check's relation, SA-5).
+    pub(super) reply_to: Option<(RowKey, bool, Target)>,
+    /// A send that waits for the confirmation `composer.confirm_send` asks
+    /// for (`send_as.rs`).
+    pub(super) send_confirm: Option<PendingSend>,
     /// An action on a pooled row that waits for the user's confirmation.
     pub(super) confirm: Option<Pending>,
     /// The row whose source the panel shows (`timeline::ViewSource`).
@@ -379,7 +384,15 @@ impl Workspace {
     ) {
         match act {
             Act::Reply => {
-                self.timeline_ui.entry(panel).or_default().reply_to = Some((row.key, confirmed));
+                let Some(model) = self.accounts.get(account) else {
+                    return;
+                };
+                let target = Target {
+                    acct: model.acct,
+                    room,
+                };
+                self.timeline_ui.entry(panel).or_default().reply_to =
+                    Some((row.key, confirmed, target));
                 self.focus_composer(window, cx);
             }
             Act::Quote => {
@@ -405,29 +418,16 @@ impl Workspace {
                 let Some(model) = self.accounts.get(account) else {
                     return;
                 };
-                let (done, answer) = kyubi_matrix::account::actor::send_reply();
-                let command = Command::React {
-                    room,
+                let pending = PendingSend::React {
                     row: row.key,
                     key,
-                    confirmed,
-                    done,
+                    pooled: confirmed,
+                    target: Target {
+                        acct: model.acct,
+                        room,
+                    },
                 };
-                if model.handle.command(command).is_err() {
-                    self.status = Some("Refused: the account has stopped".into());
-                } else {
-                    cx.spawn(async move |this, cx| {
-                        let outcome = answer.await;
-                        let _updated = this.update(cx, |this, cx| {
-                            if !matches!(outcome, Ok(Ok(()))) {
-                                this.status = Some("Reaction failed".into());
-                            }
-                            this.data_revision += 1;
-                            cx.notify();
-                        });
-                    })
-                    .detach();
-                }
+                self.dispatch_send(panel, account, room, pending, false, window, cx);
             }
             Act::Pin | Act::Unpin => {
                 let pin = act == Act::Pin;
