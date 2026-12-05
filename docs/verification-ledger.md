@@ -8226,3 +8226,141 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   states it (`retry_all`): places in the input, each admitted place
   held, each held place admitted, strictly ascending. The two loops were
   copied from there and needed no other hint.
+
+### 2026-12-04, Notification decision, verified
+
+- **Component and properties**:
+  [10. Notification decision](verification.md#10-notification-decision),
+  first attempt, a new module `kyubi-core::notify`. Attempted and
+  proved: NT-1 to NT-8 and a new NT-9. Not proved: none.
+  - `decide_notification` equals the spec function `spec_notify`, and
+    its `ensures` states NT-1, NT-3 and NT-4's answer directly; the rest
+    is in lemmas over the spec model:
+    `lemma_nt1_shown_only_when_allowed`, `lemma_nt2_content`,
+    `lemma_nt2_merge_respects_every_account`, `lemma_nt3_own_accounts`,
+    `lemma_nt4_one_notification_an_event`,
+    `lemma_nt4_names_every_account`,
+    `lemma_nt4_names_only_those_accounts`,
+    `lemma_nt4_names_keep_their_order`,
+    `lemma_nt4_a_kept_record_ends_the_event`,
+    `lemma_nt7_label_and_images`, `lemma_nt8_activation` and
+    `lemma_nt9_thread_replies`. NT-5 is `badge_total` with
+    `lemma_nt5_totals`. NT-6 is the absence of a `requires`.
+  - NT-9 is new: an event the shell reports as a thread reply is put to
+    the thread rules' `reply_notifies` (TH-8, TH-9) over the same
+    push-rule result NT-1 reads. It closes, on the core's side, the line
+    of section 27's **Not proved** that the threads module asks
+    `reply_notifies` before the notification decision.
+  - NT-5 is amended: the total is held at the largest `u64` when the sum
+    is larger, as TH-6 holds a room's count, since no `ensures` without
+    a `requires` can promise an exact sum of any number of `u64`s.
+  - The spec and the proof landed in one commit. The exec functions and
+    every function of the spec model verified on the first run that
+    compiled; what failed afterwards was one property lemma and its
+    helper, and no `spec fn` of the decision and no `ensures` of an exec
+    function changed while they were repaired.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as the verus-prover
+  in a T3 Code child task (Claude Code harness), run F4b of milestone
+  M6. No switch of model. The advisor's review of the plan is recorded
+  in the entry "Sending-account checks" of this date.
+
+- **Size**: 271 exec lines and 719 proof lines (219 spec, 500 proof),
+  ratio 2.7, in `notify.rs`. Counted as the entry "Sending-account
+  checks" of this date says.
+
+- **Effort**: part of the same agent task. The module was written in one
+  edit at about 20:40 UTC and first ran at 22:02, after the first
+  component was committed. Seven runs, each a few minutes of waiting for
+  the build lock other agents shared:
+  1. a compile error: a name bound by `matches` is not in scope on the
+     right of `==>` when `&&` follows the pattern;
+  2. Verus could not infer a trigger for a `forall` whose body is one
+     nested `exists`; the two got explicit triggers;
+  3. 30 of 31 verified, the two exec functions with their loops among
+     them, with no hint in either loop.
+     `lemma_nt4_one_notification_an_event`, which then stated all of
+     NT-4, exceeded the resource limit;
+  4. split into three lemmas, 32 of 33: the lemma for the names still
+     exceeded the limit. The cause was a matching loop: its helper gave
+     the solver "every record that names the event is named" and "every
+     name comes from such a record" together, and each instance of one
+     makes a term that the other fires on;
+  5. the helper split by direction, 37 of 38: the "comes from a record"
+     direction now failed its own postcondition, in the case where the
+     last record does not name the event, where no record in view makes
+     the conclusion's inner term relevant to the solver;
+  6. the same with the case split on the last record restored: no
+     change;
+  7. the inner `exists` named as a predicate, `spec_from_a_record`, so
+     that the conclusion holds the indexed name as a plain term: 38
+     verified, 0 errors.
+
+  No hint was trimmed afterwards: each run cost minutes of queueing.
+  Clippy then asked for two edits of exec code, one arm for each answer
+  in `meet` and `is_empty` for a length test, and the module verified
+  again unchanged otherwise: 38 verified, 0 errors, 2.9 s in the solver
+  (`--time` on a focused run). The unfocused gate over the whole crate,
+  with this module, the room list and the other runs' modules in the
+  tree: 2,554 verified, 0 errors, in 208 s through `cargo verus` and
+  again, on the final text, in 272 s with the `verus` binary run on the
+  crate root (`--cfg verus_only`, `--no-cheating`,
+  `-V check-api-safety`), which waits for no cargo lock.
+
+- **Human help**: none.
+
+- **Unsupported features met**: the two syntax limits of runs 1 and 2.
+  `'_` is accepted for an elided lifetime in an `impl View for T<'_>`,
+  which clippy asks for.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. Readings that are the
+  agent's, each isolated in one spec function and stated in section 10
+  for the owner:
+  - `content_allowed` is named by NT-2 and defined nowhere, so the
+    module takes the literal reading of "no content for encrypted
+    rooms": the message text is shown only at `full` and never for an
+    encrypted room (`spec_shows_body`), and the sender from `sender` up
+    (`spec_shows_sender`). [Q136](open-questions.md#for-the-user) asks
+    the owner;
+  - a notification that names several accounts is cut to the lowest of
+    their content levels and carries an image only if all of them allow
+    one (`spec_merged_level`, `spec_merged_images`), since any other
+    rule shows something one of the named accounts' settings forbid;
+  - an image is the sender's, so it is carried only where the sender is
+    named;
+  - a merged notification opens the context of the first account named,
+    so that its target does not change under the user;
+  - an account already named for an event gets nothing more
+    (`AlreadyNamed`), and the checks of NT-1 and NT-3 come before the
+    merge, so a muted account is never merged in.
+
+  The inputs differ from the sketch: the event and its sender are
+  identities interned for the whole profile, not Matrix identifiers,
+  because NT-3 and NT-4 compare them across accounts and the actors'
+  keys are per account; `already` holds what each named account's
+  context allowed, which the merge needs. Text goes in and comes out as
+  borrowed `&str` and is never compared. The tests in
+  `kyubi-matrix/tests/notify.rs` are scenario tables written from the
+  two design documents' prose.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing in the core. No shell code calls the
+  functions: kyubi posts no notification (TODO.md, "Desktop
+  notifications"). The profile-wide interner, the truth of the push
+  rules' result and what the OS does with a notification are in section
+  10's **Not proved**.
+
+- **Notes**: the decision's exec code needed no proof text at all; the
+  whole cost was in lemmas that say what the list of named accounts
+  holds. A `forall` whose conclusion is an `exists` over another index
+  is where it went wrong twice: as a pair of facts it loops, and alone
+  it cannot be instantiated when its hypothesis has no indexed term. A
+  named predicate for the inner `exists` settled both.

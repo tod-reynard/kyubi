@@ -355,6 +355,56 @@ What M6 built is under Done. What is left of the rules in
     `kyubi_core::attachment::generated_text` (`VoiceMessage`,
     `Location`, `LocationAttachment`) wait for their features.
 
+- [ ] Desktop notifications, for an Opus shell task. The decision is built
+  and verified (2026-12-04): `kyubi_core::notify::decide_notification`
+  and `badge_total`
+  ([verification.md §10](docs/verification.md#10-notification-decision),
+  NT-1 to NT-9), tested from `kyubi-matrix/tests/notify.rs`. No shell
+  code calls them, because kyubi posts no notification at all. Left:
+  - the egress check first
+    ([D16](docs/architecture.md#decision-records)): an OS notification
+    hands content to the operating system (row 25 of the
+    [egress inventory](docs/privacy-and-security.md#the-inventory)).
+    Choosing the crate that posts it is a dependency change
+    ([dependencies.md](docs/dependencies.md)); on Windows the toasts are
+    marked to expire on reboot and the history is cleared on exit
+    ([privacy-and-security.md](docs/privacy-and-security.md#matrix-leak-controls),
+    proposed);
+  - the account actor reports each event its sync delivers with push
+    actions as plain facts: the room's key, whether the room is
+    encrypted, whether the push rules notify and whether they highlight,
+    the sender's display name and the message text, and for a reply in a
+    thread, where the threads module is active for the room, the room's
+    resolved `threads.notify` and the thread's `Subscription`. Read the
+    SDK's notification handler at the pinned version before relying on
+    recall;
+  - a profile-wide interner gives an event ID and a user ID one number
+    for every account of the profile, and never across profiles (NT-3
+    and NT-4 compare them across accounts, and the actors' own keys are
+    per account). Its contents are never logged, and it supplies `own`,
+    the users of the profile's local accounts;
+  - one notifier per window's profile resolves `NotifySettings` for the
+    event's (account, room) (`notifications.enabled`, `content`,
+    `images`, `show_account`, `from_own_accounts`, and the account's
+    mute and do-not-disturb, which have no setting or state yet), keeps
+    the `Shown` records, asks `decide_notification`, posts a `Show`,
+    replaces the earlier notification on a `Merge`, keeps the returned
+    record, and drops an event's records when its notification is
+    dismissed or expires. It builds nothing of the text itself: `text`,
+    `sender` and each `Named::label` are shown as returned;
+  - activating a notification opens `opens`' (account, room) as a named
+    action, the only way a notification moves focus;
+  - the window title and taskbar badge show `badge_total` over each
+    account's highlight count and mute.
+
+  Done when a test with a recording notifier shows that nothing is
+  posted without a `Show` or `Merge` answer, that a muted account, an
+  own-account sender and a thread reply `threads.notify` does not follow
+  post nothing, that an event two accounts receive posts once and names
+  both, and that an encrypted room's notification carries no message
+  text at any level, and the T1b tier sees a notification through
+  `kyubi-ctl`.
+
 - [ ] Network decisions not yet made
   ([verification.md](docs/verification.md#account-policy-and-accepted-urls);
   the fail-open readings were closed on 2026-11-30, ledger entry
@@ -862,8 +912,13 @@ What is left:
     thread list's header, over the threads it has loaded, because the
     SDK offers no way to list a room's threads' counts without the
     thread list.
-  - Desktop notifications for thread replies (`reply_notifies`, TH-8,
-    TH-9, and `threads.notify`): no notification path exists.
+  - Desktop notifications for thread replies. The decision is built
+    (2026-12-04): `kyubi_core::notify::decide_notification` puts an
+    event the shell reports as a thread reply to `reply_notifies`, with
+    the room's `threads.notify` and the thread's subscription (NT-9,
+    over TH-8 and TH-9). No notification path exists: it is the item
+    "Desktop notifications" under Verified core, which says what the
+    threads module has to report for a reply.
   - The "in thread" link selects its root only when the root is among
     the loaded rows; otherwise `timeline::SelectThreadRoot` refuses with
     "the thread's root is not loaded". Jumping to an event that is not

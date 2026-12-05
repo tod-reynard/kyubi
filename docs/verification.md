@@ -101,7 +101,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-11 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-7 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)) |
 | 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-8 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records)) |
-| 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-8 | A notification is shown only when the resolved settings allow it, and reveals no more than they allow |
+| 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-9 | A notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive; a thread reply is put to the thread rules first |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-20, LA-1 to LA-7, NP-1 to NP-8, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
@@ -3829,27 +3829,65 @@ event facts
 ([accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts)).
 What a notification may reveal follows the privacy defaults, which
 [privacy-and-security.md](privacy-and-security.md) owns. The shell posts
-what the core returns.
+what the core returns. Specified and verified 2026-12-04 for milestone
+M6, in `kyubi-core::notify` (ledger entry "Notification decision"); no
+shell code calls it yet, because no notification path exists (TODO.md,
+"Desktop notifications").
 
-**Exec data structure.** *Unchecked sketch:*
+*Sketch (as verified):*
 
 ```rust
-pub fn decide_notification(ev: &EventFacts, s: &NotifySettings, own: &[UserIdRef],
-                           already: &[(EventIdRef, AcctId)]) -> (r: NotifyAnswer)
-    ensures r@ == spec_notify(ev@, s@, own@, already@);
-pub fn badge_total(accounts: &[AccountCounts]) -> (t: u64)
-    ensures t as int == spec_unmuted_highlights(accounts@);
+pub enum ContentLevel { Generic, Sender, Full }
+pub struct ThreadReply { pub mode: ThreadNotify, pub subscription: Subscription }
+pub struct EventFacts<'a> { pub account: AcctRef, pub room: u64, pub event: u64, pub sender: u64,
+                            pub encrypted: bool, pub push_notify: bool, pub push_highlight: bool,
+                            pub thread: Option<ThreadReply>,
+                            pub sender_name: &'a str, pub body: &'a str }
+pub struct NotifySettings { pub enabled: bool, pub content: ContentLevel, pub images: bool,
+                            pub show_account: bool, pub from_own_accounts: bool,
+                            pub muted: bool, pub do_not_disturb: bool }
+pub struct Shown { pub event: u64, pub account: AcctRef, pub room: u64,
+                   pub content: ContentLevel, pub images: bool, pub show_account: bool }
+pub struct Named { pub account: AcctRef, pub room: u64, pub label: bool }
+pub struct Notification<'a> { pub accounts: Vec<Named>, pub sender: Option<&'a str>,
+                              pub text: &'a str, pub image: bool, pub opens: Named,
+                              pub record: Shown }
+pub enum Silence { PushRules, Thread, Disabled, Muted, DoNotDisturb, OwnAccount, AlreadyNamed }
+pub enum NotifyAnswer<'a> { Silent(Silence), Show(Notification<'a>), Merge(Notification<'a>) }
+
+pub fn decide_notification<'a>(ev: &EventFacts<'a>, s: NotifySettings, own: &[u64],
+                               already: &[Shown]) -> (answer: NotifyAnswer<'a>)
+    ensures answer@ == spec_notify(ev@, s, own@, already@);
+
+pub struct AccountCounts { pub highlights: u64, pub muted: bool }
+pub fn badge_total(accounts: &[AccountCounts]) -> (total: u64)
+    ensures total == spec_capped(spec_unmuted_highlights(accounts@, accounts@.len()));
 ```
 
-`EventFacts` holds the account, room, event ID, sender, whether the room
-is encrypted, whether the SDK's push-rule evaluation says notify or
-highlight, and the text fields a notification could carry.
-`NotifySettings` holds the values component 2 resolved for that context:
-whether notifications are enabled, the content level,
+`EventFacts` holds the event as one account received it: the account, as
+the layout interns it, and its room, as that account's interned key; the
+event and its sender, as identities the shell interns for the whole
+profile, so that two accounts name one event, or one user, by one
+number; whether the room is encrypted; whether the SDK's push-rule
+evaluation says notify and whether it highlights the event; for a reply
+in a thread, the room's resolved `threads.notify` and what is known of
+the account's subscription to the thread; and the two text fields a
+notification could carry, the sender's name and the message text, which
+pass through and are never compared. `NotifySettings` holds the values
+component 2 resolved for that (account, room): whether notifications are
+enabled, the content level, `notifications.images`,
 `notifications.show_account`, `notifications.from_own_accounts`, and the
-account's mute and do-not-disturb state.
+account's mute and do-not-disturb state. `own` holds the users of the
+profile's local accounts.
 
-**Properties to prove.**
+`already` holds one `Shown` record for each account a notification that
+was shown names: the event, the account's context, and what that context
+allowed. A `Show` or `Merge` answer returns the record of the event's
+own account, and the shell keeps it with the records it passes from then
+on. `Show` asks for a new notification; `Merge` replaces the one already
+shown for the event.
+
+**Properties.**
 
 - NT-1. Shown only when allowed. A notification is shown only when the
   push-rule result says notify, notifications are enabled for the
@@ -3861,31 +3899,67 @@ account's mute and do-not-disturb state.
   At `generic`, the default, it carries the fixed text "New message" and
   the local account label only, with no sender and no body. At `sender`
   it may add the sender but no body. Only `full` may carry message text,
-  and then only as `content_allowed` permits for an encrypted room. What
-  else each level may show is `content_allowed`'s to define.
+  and then only as `content_allowed` permits for an encrypted room. The
+  owning document does not define `content_allowed`; it is specified
+  here as two functions, flagged for the owner
+  ([Q136](open-questions.md#for-the-user)): `spec_shows_sender`, from
+  the `sender` level up, and `spec_shows_body`, at `full` and never for
+  an encrypted room, which is the literal reading of "no content for
+  encrypted rooms". The answer's `text` is the event's message text
+  where the body is shown and the fixed text otherwise, and its `sender`
+  is the event's sender name where the sender is shown. A notification
+  that names several accounts (NT-4) is cut to the lowest of their
+  levels, so it reveals no more than any of them allows.
 - NT-3. Own accounts. An event whose sender is one of the user's local
   accounts' user IDs produces no notification unless `from_own_accounts`
   is true for that context.
 - NT-4. Deduplication. For one event ID, at most one notification is
-  shown, and it names every local account that would have shown one.
+  shown, and it names every local account that would have shown one. A
+  new notification (`Show`) is answered only while no record names the
+  event. An account that receives an event some record names is merged
+  into that notification (`Merge`), which then names the account of
+  every record that names the event, in the records' order, and the
+  event's own account last; an account a record already names for the
+  event gets nothing more (`AlreadyNamed`). Once the returned record is
+  kept, no later answer for the event is `Show`.
 - NT-5. Totals. `badge_total` is the sum of highlight counts over the
-  accounts that are not muted, and does not overflow.
-- NT-6. Totality and determinism. Both functions never panic, and their
-  answers depend only on their inputs.
+  accounts that are not muted, and does not overflow: a sum too large
+  for a `u64` is held as the largest one, never wrapped, as TH-6 holds a
+  room's count.
+- NT-6. Totality and determinism. Both functions have no precondition,
+  never panic, and their answers depend only on their inputs.
 - NT-7. Account label and images. The account label appears exactly when
-  `notifications.show_account` is true for the context. An image is
-  included only when `notifications.images` is true, and the answer
-  never contains a URL for the OS to fetch.
+  `notifications.show_account` is true for the context: each account a
+  notification names carries its own flag. An image is included only
+  when `notifications.images` is true, for every account the
+  notification names, and only where the sender is named, since the
+  image is the sender's. The answer never contains a URL for the OS to
+  fetch: it holds the event's two text fields, the fixed text and flags,
+  and no field for an address.
 - NT-8. Activation. The context a notification opens on activation is
   the notifying event's (account, room), and for a deduplicated
-  notification one of the accounts it names.
+  notification one of the accounts it names: the first one named, so
+  that the notification the user has seen keeps its target when another
+  account joins it.
+- NT-9. Thread replies. An event the shell reports as a reply in a
+  thread shows nothing unless `reply_notifies` (component 27, TH-8 and
+  TH-9) lets it through, for the room's `threads.notify`, the thread's
+  subscription and the same push-rule result NT-1 reads. An event that
+  is no thread reply is not put to the thread rules.
 
 **Not proved.** The SDK's push-rule evaluation and unread counts; that
 the OS shows what kyubi posts; what the OS notification centre stores or
-syncs; writing a decrypted avatar file for the OS when images are on.
+syncs; writing a decrypted avatar file for the OS when images are on;
+that the shell interns an event ID and a user ID to one number for every
+account of the profile, and never across profiles; that it reports every
+thread reply as one, with its room's `threads.notify` and its thread's
+subscription, and no other event; that it keeps each returned record and
+drops the records of a notification the user dismissed or that expired;
+that two accounts report the same encryption state for one room; that
+the shell shows a `Merge` in place of the earlier notification and not
+beside it.
 
-**Effort.** 150 to 300 exec lines; 400 to 1,000 proof lines; 1 to 2
-weeks.
+**Effort.** Measured, not estimated: the ledger entry gives it.
 
 ### 11. Timing schedule
 
@@ -6045,10 +6119,11 @@ server's answer are reported truthfully and refreshed, and in particular
 that `mentioned` is set for a thread that holds an unread mention and
 stays set once the mention is read (the SDK keeps a count of unread
 mentions only, so the threads module has to remember the rest); that the
-module asks `reply_notifies` for every thread reply before the
-notification decision (component 10) and for no other event; that the
-SDK's automatic subscriptions follow MSC4306, which says a subscription
-on sending is a manual one where the SDK sends an automatic one; the
+shell reports every thread reply to the notification decision as one,
+and no other event (the decision itself asks `reply_notifies` for an
+event so reported: component 10, NT-9, since 2026-12-04); that the SDK's
+automatic subscriptions follow MSC4306, which says a subscription on
+sending is a manual one where the SDK sends an automatic one; the
 server's ordering of an automatic subscription against an
 unsubscription. Under `all` an account that uses thread subscriptions
 still gets no notification for a reply in an unsubscribed thread,
@@ -6571,7 +6646,7 @@ island lands.
 | kyubi-socks | `kyubi-tor` | Handshake bytes recorded from reqwest's SOCKS5 client as fixtures; random and truncated inputs; a fuzz target on `feed` |
 | Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md |
 | Sending-account checks | `kyubi-matrix`, `kyubi-ui` | Focus scenarios from ui-and-keyboard.md's focus rules; an actor test that a mismatched or relation-crossing send is refused |
-| Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level |
+| Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count |
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
 | Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed` |

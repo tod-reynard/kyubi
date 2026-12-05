@@ -600,6 +600,28 @@ document in brackets at the end of an entry is the one that raised it.
   tracking the background each text is drawn on, and should the
   adjustment keep more of the hue? [verification.md, ui-and-keyboard.md]
 
+- **Q136. What may a notification show for an encrypted room at
+  `notifications.content = full`?** NT-2 leaves it to `content_allowed`,
+  which
+  [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)
+  is said to own and does not define, and
+  [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts)
+  says "no content for encrypted rooms". The core's notification
+  decision
+  ([verification.md §10](verification.md#10-notification-decision),
+  verified 2026-12-04) takes the literal reading: the message text is
+  shown only at `full` and never for an encrypted room, where a
+  notification at `full` names the sender and says "New message". Should
+  `full` show the decrypted text of an encrypted room, as a choice the
+  user made for that room? If yes, `spec_shows_body` loses its
+  encryption clause, a spec change for the verus-prover. The same answer
+  should say whether `sender` and `full` may show anything beyond the
+  sender and the text, such as the room's name, which no answer carries
+  today, and confirm two readings made with it: a sender's image is
+  carried only where the sender is named, and a notification that names
+  two accounts is cut to the lower of their levels. [verification.md,
+  privacy-and-security.md]
+
 - **Q137. Do the navigator's tabs list rooms the account is invited
   to?** [ui-and-keyboard.md](ui-and-keyboard.md#navigator) says a tab
   lists the browsed account's *joined* rooms. The filter the account
