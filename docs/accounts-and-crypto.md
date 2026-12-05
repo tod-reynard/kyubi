@@ -831,14 +831,18 @@ of every event its push rules flag, with the event and the sender
 interned once for the whole profile so two accounts name one event
 alike, and each window's notifier asks
 `kyubi_core::notify::decide_notification` and posts the answer through
-GPUI's system notifications. Mute, do-not-disturb, the totals and which
-events of a session's first sync may notify are not built yet
-([TODO.md](../TODO.md), desktop notifications). *Built (2026-12-05):*
-"do not disturb" as the session toggle of `notifications.enabled`
-(`notifications::DoNotDisturb`, untimed), and the window title showing
-the core's `badge_total` over each account's unread highlights. GPUI has
-no taskbar badge, and mute has no setting yet
-([Q148](open-questions.md#for-the-user)).
+GPUI's system notifications. Mute, do-not-disturb and the totals are not
+built yet ([TODO.md](../TODO.md), desktop notifications).
+*Built (2026-12-05):* "do not disturb" as the session toggle of
+`notifications.enabled` (`notifications::DoNotDisturb`, untimed), and
+the window title showing the core's `badge_total` over each account's
+unread highlights. GPUI has no taskbar badge, and mute has no setting
+yet ([Q148](open-questions.md#for-the-user)). *Built (2026-12-05):*
+nothing that an account's first sync of a session delivers is reported,
+so the backlog of that sync does not notify (NT-10 of
+[verification.md](verification.md#10-notification-decision)). Later
+responses can still bring old events of rooms the session had not seen;
+which of those may notify is [Q147](open-questions.md#for-the-user).
 
 ### No side effects across accounts
 
