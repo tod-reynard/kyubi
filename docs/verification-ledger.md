@@ -9347,3 +9347,78 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   equal lists, so comparing against the gates the open timeline was
   built with, and keeping those when no rebuild is due, is the same as
   comparing step by step.
+
+### 2026-12-05, Announcements, verified
+
+- **Component and properties**:
+  [34. Announcements](verification.md#34-announcements), a new module
+  `kyubi-core::announce`. Attempted and proved: AN-1 to AN-8, all new.
+  Not proved: none.
+  - The announcer is one step, `Announcer::step`, whose three answers
+    (what it keeps, what it says, when to step again) are those of
+    `spec_step`. `spec_step` is built from small specification
+    functions, one for each rule: `spec_heard` and `spec_hold` (a
+    message for the focused room joins what waits), `spec_kept` (what
+    waited for another room is dropped), `spec_assertive`,
+    `spec_polite_due` and `spec_wait`.
+  - The rate limit is a property of a run of steps, not of one.
+    `spec_run` folds `spec_step` over a sequence of what each step was
+    asked, from an announcer that has said nothing.
+    `lemma_run_records_the_last_polite` shows by induction that the time
+    the announcer keeps is that of the latest step that spoke politely,
+    and `lemma_an2_at_most_once_every_two_seconds` concludes that two
+    polite announcements with none between them are at least
+    `POLITE_GAP_MS` apart. The exec side joins the run through `start`,
+    whose result is `spec_run(steps, 0)` for every `steps`, and `step`.
+  - The other lemmas state one property each over `spec_step`:
+    `lemma_an1_only_the_focused_room`,
+    `lemma_an1_a_room_left_is_forgotten`,
+    `lemma_an2_polite_only_when_due`,
+    `lemma_an3_messages_are_counted_once`,
+    `lemma_an4_failures_are_assertive_and_immediate`,
+    `lemma_an5_typing_is_never_announced` and
+    `lemma_an6_what_waits_is_said_when_due`.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F5b of milestone M6, in Claude Code under T3 Code). No switch of
+  model. The harness's advisor tool reviewed the plan once before any
+  code was written. It asked that the two-second limit be proved over a
+  run of steps, as for the settle rule, that a step return a wake time,
+  that counts be kept and not lists, and that the entry say what a move
+  of the focus does to waiting messages and whether assertive
+  announcements bypass the limit.
+- **Size**: `announce.rs` has 229 exec lines and 377 proof lines; ratio
+  1.6. Counted by the script that the entry "The reveal permit and the
+  idle settle rule" of this date describes. The exec count is high
+  because the module's types are plain data with many fields.
+- **Effort**: part of one agent session on 2026-12-05, written and
+  iterated outside the crate (7 s a run). Three runs stopped on syntax:
+  `matches` beside `&&` and `==>` does not parse without parentheses, so
+  the lemmas were restated with `is` and `->`; a trigger on a struct
+  literal is refused. The fourth run verified all 25 functions, the run
+  lemma included. The trimming script then removed six lines; tidying
+  after it took one of them out together with a `let` that had been the
+  trigger for the rest, and the proof failed until the step's own lemma
+  call was put back. A trimmed proof can lean on a term nobody wrote as
+  a hint. Verification time of the final version: see the commit's
+  `just verify` run.
+- **Human help**: none.
+- **Unsupported features met**: none. Exec code matches on `Option` and
+  enum values and does not compare them with `==`.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. Readings for the owner are in
+  section 34: a message is judged against the focus of the step that
+  hears it; messages that wait when the focus leaves their room are
+  dropped; assertive announcements are not limited in rate; typing is
+  never announced, where the design says "by default"; no sender is
+  named when several users sent the waiting messages.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. No shell code calls the
+  module: the announcer element, its timer and the text it writes are
+  not built (TODO.md, the live-region announcer), and section 34 lists
+  what they must do under **Not proved**.
+- **Notes**: a step that says an assertive announcement leaves the
+  waiting messages for a later step, and names a wake time that may be
+  zero, so that a step says one thing.

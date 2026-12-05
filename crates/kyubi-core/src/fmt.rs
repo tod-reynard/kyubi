@@ -3206,3 +3206,94 @@ debug_variants!(crate::registry::EntryQuery {
     FlaggedThirdPartyTcp,
     FlaggedThirdPartyUdp,
 });
+
+// Announcements (AN-1 to AN-8): interned keys, counts and times.
+impl fmt::Debug for crate::announce::Focus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Focus")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::announce::Heard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Message {
+                account,
+                room,
+                sender,
+            } => f
+                .debug_struct("Message")
+                .field("account", account)
+                .field("room", room)
+                .field("sender", sender)
+                .finish(),
+            Self::SendFailed { account } => f
+                .debug_struct("SendFailed")
+                .field("account", account)
+                .finish(),
+            Self::TorLost { account } => {
+                f.debug_struct("TorLost").field("account", account).finish()
+            }
+            Self::Typing { account, room } => f
+                .debug_struct("Typing")
+                .field("account", account)
+                .field("room", room)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::announce::Held {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Held")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .field("count", &self.count)
+            .field("sender", &self.sender)
+            .field("one_sender", &self.one_sender)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::announce::Waiting {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Waiting")
+            .field("last_polite_ms", &self.last_polite_ms)
+            .field("held", &self.held)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::announce::Announcement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Messages { count, sender } => f
+                .debug_struct("Messages")
+                .field("count", count)
+                .field("sender", sender)
+                .finish(),
+            Self::SendFailed => f.write_str("SendFailed"),
+            Self::TorLost => f.write_str("TorLost"),
+        }
+    }
+}
+
+debug_variants!(crate::announce::Politeness { Polite, Assertive });
+
+impl fmt::Debug for crate::announce::Announcer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Announcer").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::announce::Stepped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stepped")
+            .field("say", &self.say)
+            .field("wake_in_ms", &self.wake_in_ms)
+            .finish_non_exhaustive()
+    }
+}

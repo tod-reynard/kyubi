@@ -200,16 +200,24 @@ What M6 built is under Done. What is left of the rules in
       (false)` and the contract test checks that it has no value.
 - [ ] The live-region announcer: a `Status` element with `live` written
       from `write_a11y_info`. Which events are announced, how they are
-      coalesced and rate-limited, and at which politeness is a
-      `kyubi-core` decision that does not exist yet (D15). Its inputs
-      are the focused panel's account and room, the events since the
-      last announcement (new messages with sender, send failures, Tor
-      connection loss), the last announcement's time, and the clock. Its
-      property: only the focused panel's room and account are announced,
-      polite announcements come at most once every 2 s and coalesce,
-      failures and Tor loss are assertive, and typing is never
-      announced. A section in [verification.md](docs/verification.md)
-      first, then the proof.
+      coalesced and rate-limited, and at which politeness is the core's
+      decision, built and verified on 2026-12-05:
+      `kyubi_core::announce::Announcer::step` takes the focused panel's
+      context, an event (a new message with its sender, a failed send, a
+      lost Tor connection, a typing notice) and the time, and answers
+      what to say and in how many milliseconds to step again
+      ([verification.md §34](docs/verification.md#34-announcements),
+      AN-1 to AN-8). Left, for a shell task: the element in `kyubi-ui`;
+      stepping the announcer from the workspace's account events with
+      the focused panel's context and a monotonic clock, and again when
+      the wake time passes or the focus moves; the fixed-language text
+      of each `Announcement`, with the sender's display name; its
+      `accessibility_id` and its place in the snapshot (D25); and the
+      owner's word on the readings section 34 lists (messages that
+      waited for a room the focus left are dropped; assertive
+      announcements are not rate-limited; typing is never announced).
+      Done when the `a11y` tier reads an announcement of a peer's
+      message from the live window.
 - [ ] The in-process contract layer over gpui-base's `test_support`
       ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype)):
       the live-window test covers roles, labels and IDs, but runs only
@@ -2267,3 +2275,11 @@ What is left:
       `a_command_or_binding_registered_twice_is_reported_like_an_action`
       and `one_keystroke_in_two_contexts_is_no_clash`. The core's own
       commands and bindings are an open item under Feature modules.
+- [x] The announcement decision, in the core (component 34, M6 F5b,
+      2026-12-05): `kyubi_core::announce`, a step over the focused
+      panel's context, the events and the clock. AN-1 to AN-8 verified
+      under `just verify`, the two-second limit over any run of steps.
+      Evidence: the ledger entry "Announcements" in
+      [verification-ledger.md](docs/verification-ledger.md), and the
+      tests `announce::` in `kyubi-ui`. The element that calls it is an
+      open item under Accessibility.
