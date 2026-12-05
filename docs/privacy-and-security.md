@@ -1544,8 +1544,11 @@ Windows the toast payloads are kept in a per-user database,
 `ToastNotification.ExpiresOnReboot` and `ToastNotificationHistory`'s
 `Clear()` and `Remove()` exist (checked in
 [research/privacy-third-party-egress.md](research/privacy-third-party-egress.md#12-os-side-channels)).
-kyubi marks its toasts to expire on reboot and clears its history on
-exit (**proposed**).
+kyubi clears its toast history on exit and when notifications are turned
+off (decided, [D62](architecture.md#decision-records)). Marking toasts
+to expire on reboot is an open gap: kyubi posts through GPUI's
+`SystemNotification`, whose Windows code does not set `ExpiresOnReboot`
+(checked in `gpui-pre-windows` 0.3.14, 2026-12-05).
 
 - `notifications.content` (room scope, values `generic`, `sender`,
   `full`, default `generic`). `generic` shows "New message" and the
