@@ -440,6 +440,29 @@ release; each is in that ledger entry.
   solver's context differs. Name the terms a nonlinear step is about
   instead of leaving two products to be recognised as equal.
 
+Found by run F6 of the same day (account state, the kept tab, the
+actor's decisions, the `matrix.to` writer); each is in its ledger entry.
+
+- **`as_str().as_bytes()` in one expression is refused by clippy**
+  (`redundant_as_str`), and `String::as_bytes` alone has no
+  specification. Bind the `&str` in one statement and call `as_bytes` on
+  it in the next (`ids::UserId::as_bytes`).
+- **`Option::unwrap_or` is specified and passes the API-safety check.**
+  Clippy's `manual_unwrap_or` asks for it in place of a `match` with two
+  arms (`room_list::required_level`).
+- **An `if let` over a tuple of two options verifies**, where
+  `single_match_else` refuses the `match` (`send::ReceiptWatch::step`).
+- **`--verify-function` takes a method with its type's name** when
+  another function's name holds the method's: `SendSession::check`, not
+  `check`.
+- **A fact about another module's type comes from an accessor.** Each
+  typed identifier's `as_bytes` states in its `ensures` that the bytes
+  are what its grammar accepts, so `ids::uri` needs no
+  `use_type_invariant` on a type of `ids`, which was not tried.
+- **A session's flag is core state with a private field**, changed only
+  by the step that reads it (`send::SendSession`, `send::ReceiptWatch`):
+  the shell holds the value and cannot set it.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)
