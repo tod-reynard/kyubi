@@ -1872,12 +1872,14 @@ context `SpaceBrowser`, hosted in `kyubi-ui` and enabled by the spaces
 module's gate. It shows the space's hierarchy as a tree from
 `SpaceRoomList`, which pages `/v1/rooms/{roomId}/hierarchy`. Children
 load on expand, and the next page loads when the cursor reaches the end.
-As built, the browser is flat: `SpaceRoomList` pages one space's direct
-children (`max_depth` 1), and `hierarchy_permit` grants a permit for the
-panel's own space only, so opening a subspace opens a browser of its own
-for (account, subspace) rather than expanding it in place. Rows show
-name, topic, member count, join rule, room type (space or room), and
-whether each local account has joined. Actions:
+As built, each `SpaceRoomList` pages one space's direct children
+(`max_depth` 1). Opening a subspace opens a browser of its own for
+(account, subspace); expanding it (`spaces::Expand`, built 2026-12-05)
+shows its children in place, under it, each subspace paged under a
+number of its own on the panel's account's actor and under the core's
+`descendant_permit` for the chain of children the browser's pages listed
+(SH-5, SH-6). Rows show name, topic, member count, join rule, room type
+(space or room), and whether each local account has joined. Actions:
 
 - `spaces::Join` joins with a chosen account. The default is the panel's
   account, and the account is always shown before confirming.

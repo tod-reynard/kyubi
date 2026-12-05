@@ -1082,6 +1082,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     suggested: e.suggested,
                     selected: e.selected,
                     joined_by: e.joined_by.iter().map(|n| format!("acct:{n}")).collect(),
+                    depth: e.depth,
+                    expanded: e.expanded,
                 })
                 .collect(),
             confirm: confirm.map(|r| format!("room:{r}")),

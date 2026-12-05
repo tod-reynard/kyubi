@@ -1047,19 +1047,31 @@ What is left:
   through `kyubi-ctl` (open from the navigator's `team` tab, snapshot,
   preview and join the seeded `lobby`, leave `team` with it), in
   `kyubi-e2e`'s `gui` tier. Left:
-  - In-place expansion of subspaces. `hierarchy_permit` grants a permit
-    for the panel's own space only, so a subspace opens a browser of its
-    own. The core's decision for a tree is built and verified
-    (2026-12-04): `kyubi_core::space::descendant_permit` issues a permit
-    for a subspace exactly when the asking account is the panel's and
-    the chain of `ChildLink`s leads from the panel's space to it through
-    that account's own pages (SH-5, SH-6). Left, for a shell task: the
-    browser keeping, for each expanded subspace, the chain of children
-    its own pages listed with the account that listed each; asking
-    `descendant_permit` before each page of a subspace; drawing the
-    tree; dropping the chains on "browse as". Done when a subspace
-    expands in place under the panel's account, with a mock-server test
-    that another account's listing grants no page.
+  - In-place expansion of subspaces. Built 2026-12-05 (M6 S-wire4):
+    `spaces::Expand` (`right`) and `spaces::Collapse` (`left`, also from
+    a child shown in place) in the module, carried out through
+    `HostRequest::ExpandSpaceChild` and `CollapseSpaceChild`. The
+    browser keeps an `Expansion` for each subspace shown in place, with
+    the chain of `ChildLink`s from the panel's space down to it, each
+    listed by the account whose page listed the row
+    (`workspace/space_browser.rs`, `chain_below`), and asks
+    `kyubi_core::space::descendant_permit` before each of its pages. A
+    subspace pages under a number of its own on the panel's account's
+    actor, whose context is (account, subspace), so the actor's own
+    permit check applies unchanged. Join, preview and `LoadMore` go
+    through the list that holds the child; `RemoveChild` refuses a child
+    shown in place; "browse as" and closing the panel close every
+    expansion. Rows carry `depth` and `expanded` in the snapshot and
+    `aria_level` and `aria_expanded` in the tree. Tests:
+    `kyubi-matrix`'s
+    `spaces::a_subspace_pages_in_place_only_through_the_panels_listing`
+    (mock server: a chain another account listed gets no permit, the
+    panel's own permit pages nothing there, the one page requested is
+    the subspace's) and `kyubi-ui`'s
+    `workspace::space_browser::tests::a_subspace_pages_only_through_the_panels_own_listing`
+    and `collapsing_drops_what_is_under_it`. Left: a view test that
+    draws a nested row, and a T1b check through `kyubi-ctl` (the seeded
+    `team` space has no subspace yet).
   - Each row's "whether each local account has joined". Built
     2026-12-05: each local account's actor reports its joined rooms from
     its local room list (`Command::JoinedRooms`, no request, D11), asked

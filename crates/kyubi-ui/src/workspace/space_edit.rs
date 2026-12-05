@@ -203,10 +203,20 @@ impl Workspace {
         let kind = if add {
             EditKind::Add
         } else {
-            let Some(child) = ui.rows.get(ui.selection) else {
+            let Some(selected) = ui.selected() else {
                 self.refuse("Refused: no room is selected", cx);
                 return Err(HostError::NothingSelected);
             };
+            // A child shown in place belongs to its subspace, whose own
+            // browser edits it.
+            if selected.list.is_some() {
+                self.refuse(
+                    "Refused: remove it from its own space's browser (space o b)",
+                    cx,
+                );
+                return Err(HostError::NotHere);
+            }
+            let child = selected.child;
             EditKind::Remove {
                 child: child.handle.clone(),
                 name: child.name.clone(),

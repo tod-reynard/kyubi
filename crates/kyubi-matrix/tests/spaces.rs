@@ -15,7 +15,9 @@
 use std::time::Duration;
 
 use kyubi_core::layout::AcctRef;
-use kyubi_core::space::{BrowserContext, browse_as, hierarchy_permit};
+use kyubi_core::space::{
+    BrowserContext, ChildLink, browse_as, descendant_permit, hierarchy_permit,
+};
 use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::account::spaces::{
@@ -35,6 +37,7 @@ const SPACE: &str = "!space:a.example";
 const ROOM: &str = "!room:b.example";
 const SUBSPACE: &str = "!sub:c.example";
 const LATER: &str = "!later:d.example";
+const DEEP: &str = "!deep:e.example";
 
 /// One summary of a `/hierarchy` response.
 fn summary(id: &str, name: &str, extra: &Value) -> Value {
@@ -91,6 +94,19 @@ fn second_page() -> Value {
         "rooms": [
             summary(SPACE, "Space", &json!({ "room_type": "m.space" })),
             summary(LATER, "Later", &json!({ "join_rule": "knock" })),
+        ],
+    })
+}
+
+/// The subspace's only page: itself and a room under it.
+fn subspace_page() -> Value {
+    json!({
+        "rooms": [
+            summary(SUBSPACE, "Sub", &json!({
+                "room_type": "m.space",
+                "children_state": [child_state(DEEP, &["e.example"])],
+            })),
+            summary(DEEP, "Deep", &json!({})),
         ],
     })
 }
@@ -299,6 +315,109 @@ async fn pages_only_under_the_browsers_permit() {
     hierarchies.page(&tx, 5, permit).await.expect("no-op");
     assert_eq!(hierarchy_requests(&server_a).await.len(), 2);
     assert_eq!(hierarchy_requests(&server_b).await, Vec::<String>::new());
+}
+
+/// SH-5 and SH-6 carried out for a subspace the browser shows in place: it
+/// opens on the panel's account's actor under a number of its own, with
+/// the context (account, subspace), and pages only under the core's
+/// permit for the chain its parent's page listed. A chain whose link
+/// another account's page listed gets no permit, the permit for the
+/// panel's own space pages nothing there, and the one page requested is
+/// the subspace's.
+#[tokio::test]
+async fn a_subspace_pages_in_place_only_through_the_panels_listing() {
+    let (server, client) = account().await;
+    server
+        .mock_get_hierarchy()
+        .ok_json(first_page())
+        .mock_once()
+        .mount()
+        .await;
+    server
+        .mock_get_hierarchy()
+        .ok_json(subspace_page())
+        .mock_once()
+        .mount()
+        .await;
+    let keys = Keys::default();
+    let space_key = keys.room(<&RoomId>::try_from(SPACE).expect("room ID"));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut hierarchies = Hierarchies::default();
+    let one = AcctRef::new(1);
+    let two = AcctRef::new(2);
+    let panel = BrowserContext {
+        account: one,
+        space: 7,
+    };
+    hierarchies
+        .open(&client, &keys, &tx, 5, SpaceTarget::Room(space_key), panel)
+        .await
+        .expect("opened");
+    let permit = hierarchy_permit(Some(panel), one, 7).expect("the panel's own account");
+    hierarchies.page(&tx, 5, permit).await.expect("first page");
+    let mut seen = Seen::default();
+    seen.until(&mut rx, |s| s.rooms.len() == 2).await;
+    let sub = seen
+        .rooms
+        .iter()
+        .find(|c| c.is_space)
+        .expect("the subspace")
+        .room;
+
+    // The subspace, interned as 9, under a number of its own.
+    hierarchies
+        .open(
+            &client,
+            &keys,
+            &tx,
+            6,
+            SpaceTarget::Room(sub),
+            BrowserContext {
+                account: one,
+                space: 9,
+            },
+        )
+        .await
+        .expect("opened in place");
+    let theirs = [ChildLink {
+        parent: 7,
+        child: 9,
+        listed_by: two,
+    }];
+    assert!(
+        descendant_permit(Some(panel), one, 9, &theirs).is_none(),
+        "another account's listing grants no page (SH-6)"
+    );
+    let own_space = hierarchy_permit(Some(panel), one, 7).expect("the panel's space");
+    assert_eq!(
+        hierarchies.page(&tx, 6, own_space).await,
+        Err(HierarchyError::WrongPermit),
+        "the panel's own permit is not the subspace's"
+    );
+    let ours = [ChildLink {
+        parent: 7,
+        child: 9,
+        listed_by: one,
+    }];
+    let permit = descendant_permit(Some(panel), one, 9, &ours).expect("the panel's own listing");
+    hierarchies
+        .page(&tx, 6, permit)
+        .await
+        .expect("the subspace's page");
+    seen.until(&mut rx, |s| s.rooms.iter().any(|c| c.name == "Deep"))
+        .await;
+    let paths: Vec<String> = server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| r.url.path().ends_with("/hierarchy"))
+        .map(|r| r.url.path().to_owned())
+        .collect();
+    assert_eq!(paths.len(), 2, "one page of each space: {paths:?}");
+    assert!(paths[0].contains("space"), "{paths:?}");
+    assert!(paths[1].contains("sub"), "the subspace's own: {paths:?}");
 }
 
 /// SH-3 carried out: after "browse as" account 2, the panel's space opens

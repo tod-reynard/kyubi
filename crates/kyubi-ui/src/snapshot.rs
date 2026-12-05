@@ -325,6 +325,11 @@ pub struct SpaceEntrySnap {
     pub suggested: bool,
     /// Whether it is selected.
     pub selected: bool,
+    /// 0 for a child of the browser's space, one more for each subspace
+    /// above it that is shown in place.
+    pub depth: usize,
+    /// Whether it is a subspace shown in place.
+    pub expanded: bool,
     /// The local accounts that have joined it, by position from 1: the
     /// core's `joined_by` (SH-7).
     pub joined_by: Vec<usize>,

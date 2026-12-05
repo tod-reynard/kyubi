@@ -140,6 +140,8 @@ fn every_action_and_binding_is_in_the_spaces_namespace() {
             "spaces::NextEditor",
             "spaces::ConfirmEdit",
             "spaces::CancelEdit",
+            "spaces::Expand",
+            "spaces::Collapse",
         ]
     );
     let mut seen = Vec::new();

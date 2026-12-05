@@ -550,6 +550,13 @@ pub struct SpaceEntrySnapshot {
     /// room lists.
     #[serde(default)]
     pub joined_by: Vec<String>,
+    /// 0 for a child of the browser's space, one more for each subspace
+    /// above it that is shown in place (`spaces::Expand`).
+    #[serde(default)]
+    pub depth: usize,
+    /// Whether it is a subspace shown in place.
+    #[serde(default)]
+    pub expanded: bool,
 }
 
 /// A child's summary in a space browser, through the panel's account.
