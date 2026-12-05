@@ -2161,11 +2161,11 @@ document places in `kyubi-core`.
   for every key `resolve(with derived) ⊑ resolve(without)`. It returns
   `network.require_tor = true` exactly when the environment facts
   classify as Tails or Whonix and `detect_environment` is true, and
-  `features.calls = false` exactly when `account` is `tor` or
-  `tor-external`. D48 (2026-12-03) adds `proxy` to that list; the
-  amended property is not proved yet and is an open item in
-  [TODO.md](../TODO.md). Its result depends on those three inputs alone.
-  Which marker findings classify as Tails or Whonix is NP-6.
+  `features.calls = false` exactly when `account` is `tor`,
+  `tor-external` or `proxy` ([D48](architecture.md#decision-records);
+  `proxy` was added and proved 2026-12-05), so that only a `direct`
+  account is offered calls. Its result depends on those three inputs
+  alone. Which marker findings classify as Tails or Whonix is NP-6.
 - SR-16. Profile chain and pick (configuration.md's 13).
   `profile_chain(profiles, active)` terminates, ends at the active
   profile, repeats no profile, has at most 8 entries, and stops just
@@ -4361,14 +4361,17 @@ the client, not each connection the client then opens.
   onboarding requests, made before the account exists, use
   `Tor(Throwaway)`, so a failed attempt is not linked to the account
   (inventory row 2).
-- EG-6. Proxy accounts. For `proxy`, every allowed `Tcp` request goes
-  through `UserProxy`, never `Direct`. A `Udp` request is allowed only
-  for a `ThirdParty` destination whose setting is on, and its permit
-  carries `bypasses_proxy`, so the UI can warn. D48 (from
-  [Q19](open-questions.md#for-the-user), 2026-12-03) tightens this: a
-  `proxy` account gets no UDP permit at all, since calls are its only
-  UDP use. The amended rule is not proved yet; it is an open item in
-  [TODO.md](../TODO.md).
+- EG-6. Proxy accounts. For `proxy`, every allowed request goes through
+  `UserProxy`, never `Direct`, and no `Udp` request is allowed, whatever
+  its destination, the settings and the user's action: calls were a
+  `proxy` account's only use of UDP, and
+  [D48](architecture.md#decision-records) (from
+  [Q19](open-questions.md#for-the-user), 2026-12-03) never offers them
+  to it. `bypasses_proxy` is set exactly for a request the operating
+  system carries out, which under `proxy` is the browser alone (EG-9).
+  (Amended for D48 and proved 2026-12-05. Before, a `Udp` request was
+  allowed for a `ThirdParty` destination whose setting was on, with
+  `bypasses_proxy` set so that the UI could warn.)
 - EG-7. Require Tor. When `require_tor` is true, every request of a
   `direct` or `proxy` account is denied, which matches NP-4.
 - EG-8. No policy, no request (restated 2026-11-29; proposed,
@@ -4689,12 +4692,13 @@ readings:
   scheme is read. (Since NP-8, 2026-12-01, whether a `tor-external` URL
   names a port is read too. "May start" is still "no refusal flag set",
   now over eight flags.)
-- Every `proxy` permit has route `UserProxy`, its UDP one included.
-  `bypasses_proxy` is set for a `proxy` account's UDP request and for
-  one the operating system carries out. A third party gets
-  `Tor(PerDestination)`; anything else gets `Tor(Throwaway)` during
-  onboarding and `Tor(Account)` afterwards, so `OtherHomeserver` shares
-  the account's slot (row 29).
+- Every `proxy` permit has route `UserProxy`. (Until D48 a `proxy`
+  account could get a UDP permit, which had that route too and
+  `bypasses_proxy` set; since 2026-12-05 it gets none.) `bypasses_proxy`
+  is set for a `proxy` account's request that the operating system
+  carries out. A third party gets `Tor(PerDestination)`; anything else
+  gets `Tor(Throwaway)` during onboarding and `Tor(Account)` afterwards,
+  so `OtherHomeserver` shares the account's slot (row 29).
 - `Destination::ThirdParty` carries no feature ID, and one `UrlParts`
   type serves homeservers, proxies and harness entries.
 

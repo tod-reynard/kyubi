@@ -395,6 +395,24 @@ fn example_5_derived_policy_keeps_calls_off_over_tor() {
     );
 }
 
+/// D48: a proxied account never gets calls either. The derived policy
+/// value pins `features.calls` off for a `proxy` account as for a Tor one.
+#[test]
+fn derived_policy_keeps_calls_off_behind_a_proxy() {
+    let dir = config("calls-proxy");
+    write(&dir, "settings.yaml", "features:\n  calls: true\n");
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-p", "default", NetworkPolicy::Proxy);
+    let p = settings.stack(&in_account("acct-p")).expect("stack");
+    let calls = p.inspect("features.calls").expect("inspects");
+    assert_eq!(calls.value, json!(false));
+    assert!(calls.locked);
+    assert_eq!(
+        calls.layers.last().map(|l| l.origin.clone()),
+        Some(Origin::Derived)
+    );
+}
+
 /// Worked example 6: a non-empty grant counts only in a space or room
 /// table, the account file's is ignored with `nonempty-scope`, and an
 /// unpinned space's grant is met with the empty default.
