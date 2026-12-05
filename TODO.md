@@ -569,7 +569,13 @@ What M6 built is under Done. What is left of the rules in
   - a `kyubi-ui` view test of the confirmation dialogs (the draft kept,
     `send_as::Confirm` resending with the confirmation, `Cancel`
     dropping it and keeping a reply's target), for the timeline and the
-    thread panel.
+    thread panel. The timeline's is built (2026-12-05, M6 S-wire4):
+    `workspace::view_tests::the_send_as_dialog_holds_a_message_until_it_is_answered`
+    runs a whole workspace on GPUI's test platform with a fake account
+    whose actor asks before every send, and checks the dialog in the
+    snapshot, `Confirm` sending again confirmed for the panel's account
+    and `Cancel` sending nothing. Left: the draft kept in the composer,
+    a reply's target, and the thread panel's dialog.
 
   Done when no send reaches the SDK without a permit, with the thread
   and poll sends covered by a test like the timeline's, and a confirmed
@@ -633,7 +639,8 @@ What M6 built is under Done. What is left of the rules in
     MXID's localpart, the server name, the host name, the OS user name),
     both after the spec's warning that device names are public. Done
     when the view exists with its actions (D25) and a test shows that a
-    flagged name is not sent without the user's say;
+    flagged name is not sent without the user's say. Not started in M6
+    S-wire4 (2026-12-05);
   - attachment names and the permit
     ([verification.md §17](docs/verification.md#17-attachment-decisions)):
     `kyubi-media` is empty. The upload path in `kyubi-matrix` has to
@@ -641,7 +648,9 @@ What M6 built is under Done. What is left of the rules in
     `filename` it carries, and the review panel has to show the values
     of `outbound_name` and `body_and_filename`. Done when no upload path
     lacks the permit, which a shell test checks, and the corpus test of
-    section 17 runs through the real parsers;
+    section 17 runs through the real parsers. Not started in M6 S-wire4
+    (2026-12-05): it needs `kyubi-media`'s sniffing and stripping first,
+    and the third-party egress review (D16) of the upload path;
   - the rich-text sanitizer
     ([verification.md §16](docs/verification.md#16-rich-text-sanitizer)):
     built on 2026-12-05: html5ever 0.39.0 parses a row's HTML
@@ -1132,7 +1141,13 @@ What is left:
     equality across accounts (`kyubi-ui/src/workspace/space_edit.rs`),
     and each row's marks are the core's `joined_by`, drawn and in the
     snapshot's `joined_by`. Left: a test that draws the marks for two
-    accounts (none exists; `joined_by` itself is verified, SH-7).
+    accounts (none exists; `joined_by` itself is verified, SH-7). Read
+    on 2026-12-05 (M6 S-wire4): a `kyubi-ui` view test cannot build a
+    browser row, because `SpaceRef` has no constructor outside
+    `kyubi-matrix` and `kyubi-ui` has no matrix-sdk to make a room ID
+    with; it needs a test-support constructor in `kyubi-matrix` (behind
+    a feature `kyubi-ui`'s dev-dependency enables) first. The harness in
+    `kyubi-ui/src/workspace/view_tests.rs` is there to use.
   - `AddChild` and `RemoveChild`. Built 2026-12-05
     ([D63](docs/architecture.md#decision-records)): `spaces::AddChild`
     (`c`) and `spaces::RemoveChild` (`shift-d`, the selected child) ask
@@ -1166,7 +1181,8 @@ What is left:
       without a token and the rows are replaced). The UI half has no
       view test yet (below);
     - a `kyubi-ui` view test of the offer and the picker, and a T1b
-      check through `kyubi-ctl`.
+      check through `kyubi-ctl`. The view test waits on the same
+      `SpaceRef` constructor as the `joined_by` marks above.
   - The browser's context menu into the settings editor at the (account,
     space) scope: not in the M6 brief; the editor's space scope is not
     built either.
@@ -1444,6 +1460,16 @@ What is left:
       [verification.md §26](docs/verification.md#26-poll-tally) (a
       toggle at a full ballot is refused; one selection replaces). Done
       when the renderer offers toggles and a test votes for two answers.
+      Read on 2026-12-05 (M6 S-wire4), not started: the actor holds the
+      poll's relations but not the parsing of its start event (answer
+      IDs, `max_selections`), which is the module's
+      (`kyubi_feature_polls::convert::parse_start`, `core_inputs`), and
+      the module's handler has no row. Either `parse_start` and
+      `core_inputs` move to `kyubi-matrix` so the actor can ask
+      `next_ballot` with `Respond` carrying the toggled answer, or the
+      host hands the handler the selected row's poll (a `HostRequest` or
+      an `ActionCx` field). The first keeps the decision next to the
+      send, where the relations are current.
 - [ ] A poll row's accessible label. `kyubi-ui` labels a renderer's row
       "sender, event type"; the polls module has a better one
       (`PollView::label`: the question, open or closed, how many voted,

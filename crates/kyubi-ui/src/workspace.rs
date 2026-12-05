@@ -64,6 +64,8 @@ mod space_browser;
 mod space_edit;
 mod thread_rows;
 mod threads;
+#[cfg(test)]
+mod view_tests;
 
 pub use hints::actions as hint_actions;
 pub use pins::actions as pins_actions;
