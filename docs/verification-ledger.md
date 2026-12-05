@@ -8364,3 +8364,87 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   is where it went wrong twice: as a pair of facts it loops, and alone
   it cannot be instantiated when its hypothesis has no indexed term. A
   named predicate for the inner `exists` settled both.
+
+### 2026-12-04, Key-pool policy (D55 and D56) and the fallback row's kind, verified
+
+- **Component and properties**:
+  [3. Key-pool policy](verification.md#3-key-pool-policy), a change to
+  `kyubi-core::key_pool`, and
+  [31. Renderer choice and fallback row](verification.md#31-renderer-choice-and-fallback-row),
+  an addition to `kyubi-core::renderer`. Attempted and proved: KS-24 and
+  KS-35 as changed, and RN-10, which is new. Not proved: none.
+  - Both changes of specification are the owner's decisions of
+    2026-12-03, not made to get a proof through. D55: the selection
+    reaches the rows a feature module's renderer or the generic fallback
+    draws. `RowKind` gains `Module`, `Fallback` and `Undrawn`;
+    `spec_selectable` and `selectable` admit the first two and refuse
+    the third, a row that nothing draws. D56: pinning or reporting a
+    pooled row asks first. `RowAction` gains `Pin`, `Unpin` and
+    `Report`. `spec_needs_confirmation` is unchanged ("the row is pooled
+    and the action is not a read receipt"), so the new actions ask by
+    it; the enumerated clauses of `needs_confirmation` and of
+    `lemma_ks24_confirmation_only_for_acting_on_a_pooled_row` now name
+    them.
+  - RN-10 is `fallback_kind`: the row kind of a row of the fallback's
+    table is `Undrawn` for the hidden row and `Fallback` for every
+    other. It is in the core so that the shell does not decide which
+    fallback rows are there to select.
+    `lemma_rn10_the_selection_rests_on_what_the_fallback_draws` joins it
+    to RN-4, RN-5 and RN-7: a row the table hides is never selected, and
+    an unknown state event's stub always may be.
+  - `lemma_ks35_the_selection_rests_on_messages_and_undecryptable_rows`
+    became `lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn`.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F4a of milestone M6, in Claude Code under T3 Code). No switch of
+  model. The harness's advisor tool, a reviewer model whose ID the
+  session does not show, reviewed the plan for this run's components
+  once, before any code was written. It asked that the fallback's kind
+  be derived from the core's own answer rather than chosen in the shell,
+  which became RN-10, and that a hidden fallback row not be selectable.
+- **Size**: 15 exec lines and 16 proof lines added to `key_pool.rs`, and
+  12 exec and 35 proof lines to `renderer.rs`; ratio 1.9. Counted by a
+  script written for this run, which is not in the repository, over the
+  lines `git diff` adds: the lines of `spec fn` and `proof fn` items,
+  `requires`, `ensures`, `invariant` and `decreases` clauses, `proof`
+  blocks and `assert` statements are proof lines; every other code line
+  is an exec line; comments and blank lines are not counted. `fmt.rs` is
+  not counted.
+- **Effort**: part of one agent session on 2026-12-04. Both modules
+  verified on the first focused run (`key_pool` 139 verified, `renderer`
+  20 verified, no errors). The gate run on the whole crate, with this
+  run's other three changes in the tree, took a few minutes, most of it
+  waiting on the build directory's lock; its result is in the commit
+  message.
+- **Human help**: none. The two decisions are the owner's.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the owner decided D55 and D56; nobody has reviewed
+  the changed `spec fn`s and `ensures` against them. Three readings go
+  beyond the decisions' text and are the owner's to confirm (the first
+  two are [Q138](open-questions.md#for-the-user)):
+  - D56 names pinning and reporting. `Unpin` asks first too, as
+    TODO.md's pins item has it and as the actor refused it before. An
+    unpin does not put the event's ID into room state, so it shows less
+    than a pin; asking is the careful side.
+  - `Report` covers a report of the row's event and a report of its
+    sender made from the row. The second sends the sender's ID, not the
+    event's, so it shows nothing about the row to the homeserver; the
+    actor refused both before, and both ask now.
+  - "A row nothing draws" (`Undrawn`) is not in D55. It covers the
+    fallback's hidden row and a module's or the fallback's row in a view
+    that draws none (the thread panel today), so that the selection
+    never rests on an empty place.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. The shell's side is tested,
+  not verified: `kyubi-ui`'s `row_kind` converts a row and the
+  dispatch's choice to a `RowKind` (a renderer's row to `Module`, the
+  fallback's through `fallback_kind`), and the actor passes `confirmed`
+  to `needs_confirmation` for a pin, an unpin and a report (EX-4).
+- **Notes**: a module's renderer can still answer `Hidden` when it draws
+  its row (an edit it applies itself). The core is told `Module` for
+  such a row, since the renderer needs the window to answer, so the
+  selection can rest on a row that draws as nothing (section 3,
+  **Not proved**).

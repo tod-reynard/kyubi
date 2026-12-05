@@ -515,10 +515,13 @@ impl Workspace {
                     self.threads
                         .rows(account, room, thread)
                         .map_or_else(Vec::new, |rows| {
-                            super::row_actions::listed(rows)
-                                .iter()
-                                .map(|r| r.key)
-                                .collect()
+                            super::row_actions::listed(
+                                rows,
+                                super::row_actions::Dispatched::NotDrawn,
+                            )
+                            .iter()
+                            .map(|r| r.key)
+                            .collect()
                         });
                 let ui = self.threads.panels.entry(panel.raw()).or_default();
                 // The root is the thread timeline's first event.
@@ -962,7 +965,8 @@ impl Workspace {
             self.threads
                 .rows(account, room, thread)
                 .map_or_else(Vec::new, |rows| {
-                    let listed = super::row_actions::listed(rows);
+                    let listed =
+                        super::row_actions::listed(rows, super::row_actions::Dispatched::NotDrawn);
                     let loaded = listed.len();
                     listed
                         .into_iter()
@@ -1225,7 +1229,7 @@ impl Workspace {
                     .threads
                     .rows(account, room, thread)
                     .map_or_else(Vec::new, |rows| {
-                        super::row_actions::listed(rows)
+                        super::row_actions::listed(rows, super::row_actions::Dispatched::NotDrawn)
                             .into_iter()
                             .map(|r| RowSnap {
                                 key: r.key.0,

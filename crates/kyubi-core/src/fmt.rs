@@ -1612,6 +1612,9 @@ debug_variants!(crate::key_pool::RowAction {
     React,
     Forward,
     ReadReceipt,
+    Pin,
+    Unpin,
+    Report,
 });
 debug_variants!(crate::key_pool::Provenance { Own, Pooled });
 debug_variants!(crate::key_pool::BackupDownload {
@@ -1842,6 +1845,9 @@ debug_variants!(crate::key_pool::RowKind {
     Undecryptable,
     Other,
     Virtual,
+    Module,
+    Fallback,
+    Undrawn,
 });
 debug_variants!(crate::key_pool::ActorState {
     Running,
@@ -2847,7 +2853,7 @@ impl fmt::Debug for crate::timeline::ClaimSet {
     }
 }
 
-// The renderer choice (RN-1 to RN-9): shapes, flags and names of states. A
+// The renderer choice (RN-1 to RN-10): shapes, flags and names of states. A
 // key's name may be a type or a `msgtype` from the wire, so its length is
 // written.
 debug_variants!(crate::renderer::RowShape {

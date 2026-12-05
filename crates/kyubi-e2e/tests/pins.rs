@@ -111,7 +111,12 @@ async fn kyubi_pins_lists_and_unpins_against_tuwunel() {
     let (done, answer) = pin_reply();
     kyubi
         .handle
-        .command(Command::Pins(PinCommand::Pin { room, row, done }))
+        .command(Command::Pins(PinCommand::Pin {
+            room,
+            row,
+            confirmed: false,
+            done,
+        }))
         .expect("the actor takes commands");
     assert!(matches!(
         answer.await.expect("the actor answers"),
@@ -169,6 +174,7 @@ async fn kyubi_pins_lists_and_unpins_against_tuwunel() {
         .command(Command::Pins(PinCommand::Unpin {
             room,
             row: entry,
+            confirmed: false,
             done,
         }))
         .expect("the actor takes commands");

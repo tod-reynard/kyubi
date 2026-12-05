@@ -32,6 +32,7 @@ use kyubi_matrix::account::reporting::{ReportCommand, ReportError, Subject, repo
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::Workspace;
+use super::row_actions::Act;
 use crate::snapshot::ReportSnap;
 
 /// The dialog's actions, bound in `ReportDialog > Input`.
@@ -52,6 +53,9 @@ pub(super) struct ReportDialog {
     account: usize,
     room: RoomKey,
     subject: Subject,
+    /// Whether the user confirmed reporting by a row the key pool decrypted
+    /// (D56).
+    confirmed: bool,
     input: Entity<InputState>,
 }
 
@@ -96,16 +100,58 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> Result<(), HostError> {
         let selected = self.timeline_ui.get(&panel).and_then(|u| u.selected);
-        let subject = match request {
-            HostRequest::ReportRoom => Subject::Room,
-            HostRequest::ReportSelectedEvent => {
-                Subject::Event(selected.ok_or(HostError::NothingSelected)?)
-            }
-            HostRequest::ReportSelectedSender => {
-                Subject::Sender(selected.ok_or(HostError::NothingSelected)?)
-            }
+        let (subject, sender) = match request {
+            HostRequest::ReportRoom => (Subject::Room, false),
+            HostRequest::ReportSelectedEvent => (
+                Subject::Event(selected.ok_or(HostError::NothingSelected)?),
+                false,
+            ),
+            HostRequest::ReportSelectedSender => (
+                Subject::Sender(selected.ok_or(HostError::NothingSelected)?),
+                true,
+            ),
             _ => return Err(HostError::NotHere),
         };
+        // A report by a row the key pool decrypted asks first (D56): the
+        // core decides, and the panel's confirmation carries the report as
+        // it carries a reply. The dialog opens once the user goes on.
+        let row = selected.filter(|_| subject != Subject::Room).and_then(|s| {
+            self.accounts
+                .get(account)?
+                .timelines
+                .get(&room)?
+                .iter()
+                .find(|r| r.key == s)
+                .cloned()
+        });
+        if let Some(row) = row
+            && self.asks_first(panel, &Act::Report { sender }, &row)
+        {
+            self.data_revision += 1;
+            cx.notify();
+            return Ok(());
+        }
+        self.open_report_dialog(subject, panel, account, room, false, window, cx);
+        Ok(())
+    }
+
+    /// Opens the report dialog in `panel` for `subject` and focuses its
+    /// reason field. `confirmed` says the user confirmed reporting by a row
+    /// the key pool decrypted.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the panel, its context and the report, each needed once"
+    )]
+    pub(super) fn open_report_dialog(
+        &mut self,
+        subject: Subject,
+        panel: u64,
+        account: usize,
+        room: RoomKey,
+        confirmed: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let id = format!("kyubi.panel.timeline.{panel}.report.reason");
         let input = cx.new(|cx| {
             let mut state = InputState::new(window, cx);
@@ -123,11 +169,11 @@ impl Workspace {
                 account,
                 room,
                 subject,
+                confirmed,
                 input,
             },
         );
         window.focus(&handle, cx);
-        Ok(())
     }
 
     /// Sends the focused panel's report and closes its dialog.
@@ -145,6 +191,7 @@ impl Workspace {
                     room: dialog.room,
                     subject: dialog.subject,
                     reason,
+                    confirmed: dialog.confirmed,
                     done,
                 }))
                 .is_ok()

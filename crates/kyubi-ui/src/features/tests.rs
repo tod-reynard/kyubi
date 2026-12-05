@@ -691,6 +691,55 @@ fn the_renderer_is_chosen_through_the_core() {
     ));
 }
 
+/// D55: a timeline panel's selection rests on the rows a module's renderer
+/// or the generic fallback draws, and on none that nothing draws: a row
+/// the fallback hides, or a dispatched row in a view that draws none (the
+/// core's `selectable` and `fallback_kind`, KS-35 and RN-10).
+#[test]
+fn the_selection_reaches_module_and_fallback_rows() {
+    use crate::workspace::row_actions::{Dispatched, is_listed};
+    let modules = Modules::collect();
+    let row = note_row(&serde_json::json!({ "text": "hi", "body": "hi (fallback)" }));
+    let on = resolutions(&modules, true);
+    let off = resolutions(&modules, false);
+    let chosen = |resolutions, setting| Dispatched::Chosen {
+        modules: &modules,
+        resolutions,
+        setting,
+    };
+    // The module's renderer draws the row, whatever the fallback's setting.
+    assert!(is_listed(&row, chosen(&on, UnsupportedEvents::Show)));
+    assert!(is_listed(&row, chosen(&on, UnsupportedEvents::Hide)));
+    // The fallback draws it: its body under `show`, its stub under `stub`.
+    assert!(is_listed(&row, chosen(&off, UnsupportedEvents::Show)));
+    assert!(is_listed(&row, chosen(&off, UnsupportedEvents::Stub)));
+    // The fallback hides it, so nothing is there to select.
+    assert!(!is_listed(&row, chosen(&off, UnsupportedEvents::Hide)));
+    // The thread panel draws no dispatched row.
+    assert!(!is_listed(&row, Dispatched::NotDrawn));
+    // An unknown state event is a stub whatever the setting says (RN-4).
+    let mut state = row.clone();
+    state.content = RowContent::OtherState {
+        event_type: "org.example.unknown".to_owned(),
+    };
+    assert!(is_listed(&state, chosen(&off, UnsupportedEvents::Hide)));
+    // The rows the core timeline draws are as before.
+    let mut message = row.clone();
+    message.content = RowContent::Message {
+        body: "hi".to_owned(),
+    };
+    assert!(is_listed(&message, Dispatched::NotDrawn));
+    let mut undecryptable = row.clone();
+    undecryptable.content = RowContent::Undecryptable;
+    assert!(is_listed(&undecryptable, Dispatched::NotDrawn));
+    let mut other = row.clone();
+    other.content = RowContent::Other;
+    assert!(!is_listed(&other, chosen(&on, UnsupportedEvents::Show)));
+    let mut divider = row;
+    divider.content = RowContent::Virtual;
+    assert!(!is_listed(&divider, chosen(&on, UnsupportedEvents::Show)));
+}
+
 /// What the fallback's rows say.
 #[test]
 fn fallback_rows_say_what_the_table_says() {

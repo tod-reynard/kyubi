@@ -224,18 +224,36 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
-- [ ] The owner's 2026-12-03 answers that change verified components,
-      for the verus-prover once Fable's usage resets (2026-12-04):
+- [ ] The owner's 2026-12-03 answers that change verified components:
       KS-35's `selectable` admits rows a module or the generic fallback
       draws ([D55](docs/architecture.md#decision-records), Q129), and
-      KS-24's `needs_confirmation` gains pin and report `RowAction`s
-      that ask first on a pooled row
-      ([D56](docs/architecture.md#decision-records), Q130). Until then
-      module and fallback rows are not selectable (so view source, vote
-      and end have no row binding), and pin and report stay refused on a
-      pooled row by a check in the actor. Done when both are specified
-      and proved with ledger entries, the actor's own check is gone, and
-      the shell's tests cover the new rows and actions.
+      KS-24's `needs_confirmation` has pin, unpin and report
+      `RowAction`s that ask first on a pooled row
+      ([D56](docs/architecture.md#decision-records), Q130). Built
+      2026-12-04: `RowKind::{Module, Fallback, Undrawn}` and
+      `RowAction::{Pin, Unpin, Report}` in `kyubi-core::key_pool`, and
+      `kyubi-core::renderer::fallback_kind` (RN-10), which says that the
+      fallback's hidden row is a row nothing draws; all verified (ledger
+      entry "Key-pool policy (D55 and D56) and the fallback row's
+      kind"). The timeline panel's selection and drawing go through
+      `row_actions::row_kind` and the core's `selectable`, so `j`/`k`
+      and view source reach poll rows and fallback rows (`kyubi-ui` test
+      `the_selection_reaches_module_and_fallback_rows`). The actor's own
+      refusals are gone: `PinCommand::{Pin, Unpin}` and `ReportCommand`
+      carry `confirmed`, which the actor passes to the core's
+      `needs_confirmation` (`kyubi_matrix::account::{pins, reporting}`),
+      and the timeline panel's pooled-row confirmation carries pin,
+      unpin and report as it carries reply (`row_actions::Act`). Left:
+      the actor's refusal of an unconfirmed pin, unpin or report of a
+      pooled row is tested only by cases added to the T1a test
+      `e2ee::key_pool_decrypts_for_another_account_of_the_profile`,
+      which compile and have not been run (`just e2e --tier real`);
+      nothing drives the panel's confirmation for a pin or a report (the
+      pins and reporting items under Feature modules); `polls::Vote` and
+      `polls::End` do not act on the selection yet; and the owner's
+      answer to [Q138](docs/open-questions.md#for-the-user) on the unpin
+      and the report of a sender. Done when the T1a case has passed and
+      a test drives the confirmation.
 
 - [ ] Tighten EG-6 and SR-15 for D48 (no calls on `proxy` accounts, from
       [Q19](docs/open-questions.md#for-the-user), 2026-12-03).
@@ -727,11 +745,10 @@ What is left:
       ([Feature-module bindings](docs/ui-and-keyboard.md#feature-module-bindings));
       module action handlers on the space browser (the thread panel and
       thread list install them, 2026-12-03). View source as a panel of
-      its own, as designed, and on module and fallback rows, which the
-      selection does not reach
-      ([Q129](docs/open-questions.md#for-the-user)). Renderers and the
-      fallback read the event's JSON from `original_json()`, so in an
-      encrypted room what they see is
+      its own, as designed (it reaches module and fallback rows since
+      2026-12-04, [D55](docs/architecture.md#decision-records)).
+      Renderers and the fallback read the event's JSON from
+      `original_json()`, so in an encrypted room what they see is
       [Q48](docs/open-questions.md#settled-by-a-test-or-prototype). A
       formatted-message sanitizer for the fallback's non-plain `m.text`
       representations (drawn as text with markup removed now). A module
@@ -980,11 +997,14 @@ What is left:
   when each item below is built with its test, or recorded as not
   planned. Left:
   - Pin and unpin on a row the key pool decrypted ask first
-    ([D56](docs/architecture.md#decision-records)). Until the core's
-    `RowAction` has pin and report (the verus-prover item under Verified
-    core), the actor refuses such a row. Then: the actor asks
-    `needs_confirmation`, and the timeline panel's pooled-row
-    confirmation carries pin and report as it carries reply.
+    ([D56](docs/architecture.md#decision-records)). Built 2026-12-04:
+    the actor asks the core's `needs_confirmation` (KS-24) and the
+    timeline panel's pooled-row confirmation carries the pin and the
+    unpin as it carries a reply. Left: a test that drives the panel's
+    confirmation (a pooled row, `pins::Pin`, `pooled_row::Continue`);
+    the actor's refusal of an unconfirmed one is in the T1a key-pool
+    test. An entry of the pinned-events list is unpinned without the
+    question, since the list's rows carry no key-pool mark.
   - A pinned mark on the timeline's rows, and jumping from a list entry
     to its event, which needs an event-focused timeline
     (`TimelineFocus::Event`).
@@ -1012,8 +1032,10 @@ What is left:
   with mock-server tests and a T1a test. Done when each item below is
   built with its test, or recorded as not planned. Left:
   - Reporting a pooled row asks first
-    ([D56](docs/architecture.md#decision-records)); refused by the actor
-    until then, as for pins.
+    ([D56](docs/architecture.md#decision-records)). Built 2026-12-04:
+    the panel asks before it opens the report dialog, and the actor asks
+    the core's `needs_confirmation` (KS-24) again. Left: a test that
+    drives the panel's confirmation, as for pins.
   - Reporting from the navigator, the room list or a member list, and
     reporting a room the account has not joined (a room directory entry,
     an invite): the actions are installed on timeline panels only.
@@ -1037,12 +1059,12 @@ What is left:
       `kyubi-core`, not the dialog. Done when the palette's "Create
       poll" opens the dialog and a test sends a poll from it.
 - [ ] Key bindings for `polls::Vote` and `polls::End` (D25). Both act on
-      a row named in their arguments, because module rows are not
-      selectable under the core's `selectable` (KS-35,
-      [Q129](docs/open-questions.md#for-the-user)); their buttons and
-      `kyubi-ctl do` reach them, no binding does. Done when a poll row
-      can be selected and the two actions, given no row, act on the
-      selection, with bindings in the `Timeline` context.
+      a row named in their arguments; their buttons and `kyubi-ctl do`
+      reach them, no binding does. A poll row can be selected since
+      2026-12-04 (KS-35 under
+      [D55](docs/architecture.md#decision-records)). Done when the two
+      actions, given no row, act on the selection, with bindings in the
+      `Timeline` context.
 - [ ] Voting for more than one answer. `polls::Vote` sends exactly one
       answer, which is a valid ballot for any poll; a poll with
       `max_selections` above 1 cannot be given several from the UI.

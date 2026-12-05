@@ -588,6 +588,21 @@ document in brackets at the end of an entry is the one that raised it.
   properties say "joined", a spec change for the verus-prover.
   [verification.md, ui-and-keyboard.md]
 
+- **Q138. Do unpinning a pooled row, and reporting its sender, ask
+  first?** [D56](architecture.md#decision-records) has pinning and
+  reporting a row the key pool decrypted ask first, because each shows
+  the room or the homeserver that this account read a message it held no
+  key for. The core's `needs_confirmation`
+  ([verification.md §3](verification.md#3-key-pool-policy), KS-24,
+  verified 2026-12-04) also asks before `Unpin`, and its `Report` covers
+  a report of the row's sender made from the row. Neither is in D56's
+  text: an unpin sends the pinned list without the event's ID, and a
+  report of the sender sends the sender's ID, which the event shows in
+  the clear. The actor refused both before, and TODO.md's pins item
+  listed the unpin, so both ask now. If they should not, `RowAction`
+  loses `Unpin` and a sender is reported without a row, a spec change
+  for the verus-prover. [verification.md]
+
 - **Q140. Should a poll end's text be what Element X sends?** An end
   event's required text is kyubi's own constant, `The poll has ended.`,
   from the core's table of generated text

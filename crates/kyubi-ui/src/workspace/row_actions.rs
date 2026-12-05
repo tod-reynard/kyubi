@@ -18,12 +18,18 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div,
 };
+use kyubi_core::gate::Resolution;
 use kyubi_core::key_pool::{
     PoolResult, RowAction, RowKind, needs_confirmation, row_provenance, selectable,
 };
 use kyubi_core::layout::{AcctRef, OpenKind, PanelAccounts, PanelFacts, PanelRole};
 use kyubi_core::navigator::Step;
+use kyubi_core::renderer::{UnsupportedEvents, fallback_kind};
+use kyubi_feature_api::ModuleId;
+use kyubi_feature_api::dispatch::Choice;
+use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::reporting::Subject;
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, RowPool, RowSource, Shield, TimelineRow,
 };
@@ -51,6 +57,16 @@ pub(super) enum Act {
     Reply,
     Quote,
     React(String),
+    /// `pins::Pin` (D56).
+    Pin,
+    /// `pins::Unpin`.
+    Unpin,
+    /// `reporting::ReportEvent`, or `ReportUser` for the row's sender: opens
+    /// the report dialog (D56).
+    Report {
+        /// Whether the report is of the row's sender.
+        sender: bool,
+    },
 }
 
 impl Act {
@@ -59,6 +75,9 @@ impl Act {
             Self::Reply => RowAction::Reply,
             Self::Quote => RowAction::Quote,
             Self::React(_) => RowAction::React,
+            Self::Pin => RowAction::Pin,
+            Self::Unpin => RowAction::Unpin,
+            Self::Report { .. } => RowAction::Report,
         }
     }
 
@@ -68,6 +87,9 @@ impl Act {
             Self::Reply => "reply",
             Self::Quote => "quote",
             Self::React(_) => "react",
+            Self::Pin => "pin",
+            Self::Unpin => "unpin",
+            Self::Report { .. } => "report",
         }
     }
 }
@@ -83,30 +105,76 @@ pub(super) struct Pending {
     pub(super) by_room: RoomKey,
 }
 
-/// The core's form of what a row shows. A row a module's renderer or the
-/// generic fallback draws is `Other` to the core's selection (KS-35).
-fn row_kind(content: &RowContent) -> RowKind {
-    match content {
+/// How a view draws the rows the core timeline does not draw itself.
+#[derive(Clone, Copy)]
+pub(crate) enum Dispatched<'a> {
+    /// A timeline panel: a module's renderer or the generic fallback, as
+    /// the core chooses for the room's resolutions and the resolved
+    /// `timeline.unsupported_events`.
+    Chosen {
+        /// The frozen modules.
+        modules: &'a Modules,
+        /// The room's resolutions.
+        resolutions: &'a [(ModuleId, Resolution)],
+        /// The resolved `timeline.unsupported_events`.
+        setting: UnsupportedEvents,
+    },
+    /// A view that draws none of them: the thread panel (TODO.md, poll
+    /// rows in thread timelines).
+    NotDrawn,
+}
+
+/// The core's form of what a row shows (KS-35). A row the core timeline
+/// does not draw itself is a module's row when the core chose a renderer
+/// for it, and otherwise what the core's `fallback_kind` makes of the
+/// fallback's row (RN-10): a row nothing draws when the fallback hides it.
+fn row_kind(row: &TimelineRow, dispatched: Dispatched<'_>) -> RowKind {
+    match &row.content {
         RowContent::Message { .. } => RowKind::Message,
         RowContent::Undecryptable => RowKind::Undecryptable,
-        RowContent::Other
-        | RowContent::Typed { .. }
+        RowContent::Other => RowKind::Other,
+        RowContent::Virtual => RowKind::Virtual,
+        RowContent::Typed { .. }
         | RowContent::OtherMessageLike { .. }
         | RowContent::OtherState { .. }
-        | RowContent::UnknownMsgType { .. } => RowKind::Other,
-        RowContent::Virtual => RowKind::Virtual,
+        | RowContent::UnknownMsgType { .. } => match dispatched {
+            Dispatched::NotDrawn => RowKind::Undrawn,
+            Dispatched::Chosen {
+                modules,
+                resolutions,
+                setting,
+            } => match modules.choose(row, resolutions, setting) {
+                Some(Choice::Renderer { .. }) => RowKind::Module,
+                Some(Choice::Fallback(fallback)) => fallback_kind(fallback.row),
+                // `choose` answers for every row of these shapes.
+                None => RowKind::Undrawn,
+            },
+        },
     }
 }
 
-/// Whether the selection rests on a row: the core's `selectable` (KS-35).
-pub(super) fn is_listed(row: &TimelineRow) -> bool {
-    selectable(row_kind(&row.content))
+/// The frozen modules, or none where no module set is installed (a view
+/// test): the generic fallback then draws every dispatched row.
+pub(super) fn modules_or_none(cx: &gpui::App) -> std::rc::Rc<Modules> {
+    cx.try_global::<crate::features::ModulesGlobal>()
+        .map_or_else(
+            || std::rc::Rc::new(Modules::freeze(std::iter::empty())),
+            |global| std::rc::Rc::clone(&global.0),
+        )
 }
 
-/// The rows a timeline panel selects, oldest first: those the core's
-/// `selectable` takes (KS-35).
-pub(super) fn listed(rows: &eyeball_im::Vector<TimelineRow>) -> Vec<&TimelineRow> {
-    rows.iter().filter(|r| is_listed(r)).collect()
+/// Whether the selection rests on a row: the core's `selectable` (KS-35).
+pub(crate) fn is_listed(row: &TimelineRow, dispatched: Dispatched<'_>) -> bool {
+    selectable(row_kind(row, dispatched))
+}
+
+/// The rows a view selects, oldest first: those the core's `selectable`
+/// takes (KS-35).
+pub(super) fn listed<'r>(
+    rows: &'r eyeball_im::Vector<TimelineRow>,
+    dispatched: Dispatched<'_>,
+) -> Vec<&'r TimelineRow> {
+    rows.iter().filter(|r| is_listed(r, dispatched)).collect()
 }
 
 impl Workspace {
@@ -125,13 +193,24 @@ impl Workspace {
         let Some((panel, account, room)) = self.focused_timeline() else {
             return;
         };
-        let keys: Vec<RowKey> = self
-            .accounts
-            .get(account)
-            .and_then(|m| m.timelines.get(&room))
-            .map_or_else(Vec::new, |rows| {
-                listed(rows).iter().map(|r| r.key).collect()
-            });
+        // The rows the panel draws, a module's and the fallback's included
+        // (D55): the same choice the panel's rows are drawn by.
+        let modules = modules_or_none(cx);
+        let keys: Vec<RowKey> = self.accounts.get(account).map_or_else(Vec::new, |model| {
+            let dispatched = Dispatched::Chosen {
+                modules: &modules,
+                resolutions: self.features.resolutions(account, Some(room)),
+                setting: self.features.unsupported_events(
+                    account,
+                    room,
+                    &model.acct.to_string(),
+                    cx,
+                ),
+            };
+            model.timelines.get(&room).map_or_else(Vec::new, |rows| {
+                listed(rows, dispatched).iter().map(|r| r.key).collect()
+            })
+        });
         let ui = self.timeline_ui.entry(panel).or_default();
         let at = ui.selected.and_then(|s| keys.iter().position(|k| *k == s));
         ui.selected = move_in(at, keys.len(), step).and_then(|i| keys.get(i).copied());
@@ -160,6 +239,19 @@ impl Workspace {
             cx.notify();
             return;
         };
+        if self.asks_first(panel, &act, &row) {
+            self.data_revision += 1;
+            cx.notify();
+            return;
+        }
+        self.carry_out(panel, account, room, act, &row, false, window, cx);
+    }
+
+    /// Whether `act` on `row` waits for the user's confirmation, which the
+    /// core decides (`needs_confirmation`, KS-24; D46, D56). When it does,
+    /// the panel's confirmation is set, and `confirm_continue` carries the
+    /// action out.
+    pub(super) fn asks_first(&mut self, panel: u64, act: &Act, row: &TimelineRow) -> bool {
         // What the row carries, as the core's facts: a mark from the pool
         // means the account's own client still holds the row as
         // undecryptable.
@@ -173,20 +265,18 @@ impl Workspace {
             ),
         };
         let provenance = row_provenance(own_undecryptable, result);
-        if needs_confirmation(act.core(), provenance) {
-            if let Some((by, by_room)) = by {
-                self.timeline_ui.entry(panel).or_default().confirm = Some(Pending {
-                    act,
-                    row: row.key,
-                    by,
-                    by_room,
-                });
-            }
-            self.data_revision += 1;
-            cx.notify();
-            return;
+        if !needs_confirmation(act.core(), provenance) {
+            return false;
         }
-        self.carry_out(panel, account, room, act, &row, false, window, cx);
+        if let Some((by, by_room)) = by {
+            self.timeline_ui.entry(panel).or_default().confirm = Some(Pending {
+                act: act.clone(),
+                row: row.key,
+                by,
+                by_room,
+            });
+        }
+        true
     }
 
     /// Goes on with the action that waits for the user, as this account.
@@ -339,6 +429,20 @@ impl Workspace {
                     .detach();
                 }
             }
+            Act::Pin | Act::Unpin => {
+                let pin = act == Act::Pin;
+                if let Err(e) = self.send_pin(pin, account, room, row.key, confirmed, cx) {
+                    self.status = Some(format!("Refused: {e}").into());
+                }
+            }
+            Act::Report { sender } => {
+                let subject = if sender {
+                    Subject::Sender(row.key)
+                } else {
+                    Subject::Event(row.key)
+                };
+                self.open_report_dialog(subject, panel, account, room, confirmed, window, cx);
+            }
         }
         self.data_revision += 1;
         cx.notify();
@@ -360,16 +464,37 @@ pub(super) fn hidden_text(label: &str) -> String {
 /// What an undecryptable row says.
 pub(super) const UNDECRYPTABLE_TEXT: &str = "Unable to decrypt this message";
 
-/// The confirmation's text: the risk D46 names.
+/// The confirmation's text: the risk D46 names, and for a pin or a report
+/// the one D56 names.
 pub(super) fn confirm_text(act: &Act, this: &str, by: &str) -> String {
-    let what = match act {
-        Act::Reply => "Reply to",
-        Act::Quote => "Quote",
-        Act::React(_) => "React to",
+    let (what, seen) = match act {
+        Act::Reply => ("Reply to", None),
+        Act::Quote => ("Quote", None),
+        Act::React(_) => ("React to", None),
+        Act::Pin => (
+            "Pin",
+            Some("The room's members and servers will see {this} pin"),
+        ),
+        Act::Unpin => (
+            "Unpin",
+            Some("The room's members and servers will see {this} unpin"),
+        ),
+        Act::Report { sender: false } => (
+            "Report",
+            Some("Your homeserver's administrators will see {this} report"),
+        ),
+        Act::Report { sender: true } => (
+            "Report the sender of",
+            Some("Your homeserver's administrators will see {this} report someone by"),
+        ),
     };
+    let seen = seen.map_or_else(
+        || format!("The room's members and servers will see {this} respond to"),
+        |text| text.replace("{this}", this),
+    );
     format!(
-        "{what} a message decrypted with keys from {by}? The room's members and servers will see \
-         {this} respond to a message it had no key for, which can link the two accounts."
+        "{what} a message decrypted with keys from {by}? {seen} a message it had no key for, \
+         which can link the two accounts."
     )
 }
 

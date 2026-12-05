@@ -122,7 +122,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-4 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts ([D11](architecture.md#decision-records)) |
 | 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-8 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key ([D10](architecture.md#decision-records)) |
 | 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-9 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing ([D10](architecture.md#decision-records)) |
-| 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-9 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)) |
+| 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-10 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)) |
 
 Components 8 to 31 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -2389,7 +2389,7 @@ pub fn show_pooled(requester: ReceiveFrom, decrypter: ReceiveFrom, level: Report
     ensures r == (at_least_as_strict(decrypter, requester) || meets_without_legacy(requester, level)),
             r ==> forall|legacy: bool| sdk_accepts(decrypter, level, legacy) ==> sdk_accepts(requester, level, legacy);
 
-pub enum RowAction { Reply, Quote, React, Forward, ReadReceipt }
+pub enum RowAction { Reply, Quote, React, Forward, ReadReceipt, Pin, Unpin, Report }
 pub enum Provenance { Own, Pooled }
 pub fn needs_confirmation(action: RowAction, row: Provenance) -> (r: bool)
     ensures r == (row is Pooled && !(action is ReadReceipt));
@@ -2449,9 +2449,9 @@ pub enum EnabledRead { Value(bool), Failed, Unresolved }               // what r
 pub fn pool_enabled(read: EnabledRead) -> (on: bool)
     ensures on == (read == EnabledRead::Value(true));
 
-pub enum RowKind { Message, Undecryptable, Other, Virtual }             // what a timeline row shows
+pub enum RowKind { Message, Undecryptable, Other, Virtual, Module, Fallback, Undrawn }   // what a timeline row shows
 pub fn selectable(kind: RowKind) -> (r: bool)
-    ensures r == (kind is Message || kind is Undecryptable);
+    ensures r == (kind is Message || kind is Undecryptable || kind is Module || kind is Fallback);
 
 pub enum ActorState { Running, TokenRejected, Stopped }                // what the pool knows of an account's actor
 pub struct Availability { pub signed_in: bool, pub unlocked: bool }
@@ -2558,7 +2558,13 @@ which rows those are is `turned_on_targets`'s answer, KS-38, and the
 order of one ask is `RowAsk`'s, KS-37). Whenever the facts change it
 asks `keeps_result` for every row that has a result and drops the result
 on `false`. `kyubi-ui` converts what a row shows to a `RowKind` and asks
-`selectable` before the selection rests on it.
+`selectable` before the selection rests on it. A row that a feature
+module's renderer draws is a `Module` row, a row the generic fallback
+draws is what `fallback_kind` (RN-10) makes of the fallback's row, and a
+row of either in a view that draws none of them is `Undrawn`. The
+account actor asks `needs_confirmation` before a pin, an unpin and a
+report, as before a reply and a reaction, and refuses one that needs the
+confirmation and does not have it.
 
 For KS-37 to KS-40 the coordinator keeps two values of the core's and
 feeds each what happened (wired 2026-12-03). For each registered account
@@ -2688,9 +2694,11 @@ KS-37 to KS-40 on 2026-12-03).
   loosening the decrypter's, never turns a hidden result into a shown
   one.
 - KS-24. Confirmation. `needs_confirmation(a, row)` is true exactly when
-  `row` is `Pooled` and `a` is a reply, quote, reaction or forward
-  (forward is proposed beyond D46's list). A read receipt never needs
-  it, and no action on an `Own` row does.
+  `row` is `Pooled` and `a` is a reply, quote, reaction, forward, pin,
+  unpin or report (forward is proposed beyond D46's list; pin and report
+  are [D56](architecture.md#decision-records), 2026-12-03, and unpin is
+  a reading added with them, 2026-12-04). A read receipt never needs it,
+  and no action on an `Own` row does.
 - KS-25. Backup download, under the proposed mapping of
   `once-and-per-message` (`OneShot` plus kyubi's own per-row fetch; the
   alternative, `AfterDecryptionFailure`, would let a pooled attempt
@@ -2775,9 +2783,11 @@ so.
   What is off is a setting that has not been read, whose value may be
   `false`.
 - KS-35. Selectable rows. `selectable(kind)` is true exactly for a
-  message and for a row that shows as undecryptable. Any other event,
-  and a day divider, the read marker or the start of the timeline, is
-  never selected.
+  message, for a row that shows as undecryptable, and for a row that a
+  feature module's renderer or the generic fallback draws
+  ([D55](architecture.md#decision-records), 2026-12-03). Any other
+  event, a day divider, the read marker or the start of the timeline,
+  and a row that nothing draws, is never selected.
 - KS-36. Signed in. `availability(state)` is signed in exactly for
   `Running` and unlocked exactly for a state other than `Stopped`, and
   `PoolMember::new` builds an entry with those two flags. So, in facts
@@ -2917,6 +2927,19 @@ Readings fixed by the proof of KS-30 to KS-36 (2026-12-02, ledger entry
   client still runs with its store open. One flag is enough to keep it
   out of the candidates. It is still a requester, as a stopped account
   is in the model.
+- A pin, an unpin and a report ask first on a pooled row (KS-24, D56).
+  D56 names the pin and the report. The unpin is added because the actor
+  refused it before and TODO.md's pins item lists it, though an unpin
+  puts no event ID into room state. `Report` covers a report of the
+  row's event and a report of its sender made from the row; the second
+  sends the sender's ID and not the event's. Both readings ask more
+  often than D56 requires and are the owner's to confirm
+  ([Q138](open-questions.md#for-the-user)).
+- A row that nothing draws is `Undrawn` and is not selectable (KS-35):
+  the fallback's hidden row (RN-10), and a module's or the fallback's
+  row in a view that draws none of them, which is the thread panel
+  today. D55 does not name the case; it keeps the selection off an empty
+  place.
 - `Other` rows are not selectable because the timeline does not draw
   them yet.
   [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-selection-and-focusable-rows)
@@ -3019,7 +3042,16 @@ that a profile's rows are asked again when its read changes to
 `Value(true)`. That the pool hears of a rejected token and of a stopped
 actor, and builds every entry with `PoolMember::new`. That `kyubi-ui`
 converts what a row shows to the `RowKind` of the same name and never
-lets the selection rest on a row `selectable` refuses.
+lets the selection rest on a row `selectable` refuses; that it gives
+`Module` exactly for a row the core chose a renderer for (RN-2), the
+answer of `fallback_kind` for a row the fallback draws, and `Undrawn`
+for a row of either in a view that draws none; and that a module's
+renderer which answers `Hidden` when it draws its row (an edit it
+applies itself) leaves nothing visible on a `Module` row, since the
+renderer needs the window to answer and the core is not told. That the
+account actor asks `needs_confirmation` with the row's provenance before
+a pin, an unpin and a report, and sends none that needs the confirmation
+without it (tested in `kyubi-matrix`, not verified).
 
 For KS-37 to KS-40 (wired 2026-12-03; the T1a and T1b key-pool tests and
 `kyubi-matrix`'s unit tests of the pool exercise the paths, which is
@@ -6434,6 +6466,8 @@ pub fn renderer_key<'a>(shape: RowShape, content_kind: &'a str, event_type: &'a 
                         msgtype: &'a str) -> (key: RendererKey<'a>);
 pub fn render_with(holder: Holder, parse_failed: bool) -> (r: Rendering);
 pub fn fallback_row(facts: &FallbackFacts, setting: UnsupportedEvents) -> (row: FallbackRow);
+pub fn fallback_kind(row: FallbackRow) -> (kind: RowKind)        // RowKind is the key pool's (KS-35)
+    ensures (row is Hidden) == (kind is Undrawn), !(row is Hidden) == (kind is Fallback);
 ```
 
 `RowShape` is the shape of the row's content as the account actor
@@ -6480,9 +6514,16 @@ as one such representation. `UnsupportedEvents` is the resolved
 - RN-7. `stub` and `hide`. Under `stub` every row RN-6 governs is the
   stub, and under `hide` it is hidden. The setting governs nothing else.
 - RN-8. One row. The table gives every event exactly one row.
-- RN-9. Determinism and totality. The three functions have no
+- RN-9. Determinism and totality. The four functions have no
   precondition, never panic, and their answers depend only on their
   arguments.
+- RN-10. The selection and the fallback (added 2026-12-04 for
+  [D55](architecture.md#decision-records)). `fallback_kind(row)` is
+  `Undrawn` exactly for the hidden row and `Fallback` for every other
+  row of the table. So the timeline's selection (KS-35) rests on a row
+  the fallback draws and never on one it hides: under `hide` no
+  unsupported message-like event is selected, an event that replaces
+  another never is, and an unknown state event's stub always may be.
 
 Where the design did not speak, these choices were made on 2026-12-03.
 The fallback's table lists its rows without an order between them: RN-4
