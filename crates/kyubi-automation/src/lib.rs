@@ -27,11 +27,11 @@ use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, ConfirmSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot,
-    ErrorCode, FieldOutline, HintSnapshot, LogOutline, NodeSnapshot, PROTOCOL_VERSION, PanelModel,
-    PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PoolRowSnapshot, RailSnapshot,
-    RegionSnapshot, ReportSnapshot, Request, Response, RowSnapshot, RowThreadSnapshot, SENTINEL,
-    SendAsSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot,
-    TabSnapshot, ThreadEntrySnapshot,
+    ErrorCode, FieldOutline, HintSnapshot, LogOutline, NodeSnapshot, NotificationsSnapshot,
+    PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
+    PoolRowSnapshot, RailSnapshot, RegionSnapshot, ReportSnapshot, Request, Response, RowSnapshot,
+    RowThreadSnapshot, SENTINEL, SendAsSnapshot, SettingRowSnapshot, SettingsTargetSnapshot,
+    Snapshot, SpaceEntrySnapshot, TabSnapshot, ThreadEntrySnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_ui::Workspace;
@@ -883,6 +883,11 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             })
             .collect(),
         announcement: snap.announcement.as_deref().map(|a| shown(a, clear)),
+        notifications: NotificationsSnapshot {
+            delivery: snap.notifications.delivery.to_owned(),
+            posted: snap.notifications.posted,
+            withheld: snap.notifications.withheld,
+        },
     }
 }
 

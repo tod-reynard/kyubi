@@ -812,6 +812,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     assert_eq!(row(b, &text_a).expect("a in b")["own"], false);
     assert_eq!(row(a, &reply).expect("reply in a")["own"], false);
     assert_eq!(row(b, &reply).expect("reply in b")["own"], false);
+    notifications_withheld(&ctl);
 
     thread_panel(&ctl, &reply);
     edit_settings(&ctl);
@@ -829,6 +830,19 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
             "a full-size screenshot"
         );
     }
+}
+
+/// An automation session posts no desktop notification (`kyubi_ui::notify`,
+/// `Delivery::Withheld`): the peer's reply is one the core says to show,
+/// and the snapshot counts it as withheld, with nothing posted to the
+/// operating system.
+fn notifications_withheld(ctl: &Ctl) {
+    let notifications = ctl.until("a withheld notification", Duration::from_secs(60), |s| {
+        let n = &s["notifications"];
+        (n["withheld"].as_u64()? > 0).then(|| n.clone())
+    });
+    assert_eq!(notifications["delivery"], "withheld");
+    assert_eq!(notifications["posted"], 0, "nothing reached the OS");
 }
 
 /// The focused panel's model, if the focused panel is `account`'s timeline

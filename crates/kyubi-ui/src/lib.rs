@@ -45,11 +45,13 @@ use thiserror as _;
 use tracing as _;
 
 /// Initializes the components, then binds kyubi's keymap after theirs, so
-/// kyubi's bindings win at equal depth.
-pub fn init(cx: &mut App) {
+/// kyubi's bindings win at equal depth. `delivery` says whether desktop
+/// notifications reach the operating system: [`notify::Delivery::Withheld`]
+/// for an automation session, [`notify::Delivery::System`] otherwise.
+pub fn init(cx: &mut App, delivery: notify::Delivery) {
     gpui_component::init(cx);
     keymap::bind_defaults(cx);
-    notify::init(cx);
+    notify::init(cx, delivery);
 }
 
 /// The theme mode the core resolves for this window: the setting is

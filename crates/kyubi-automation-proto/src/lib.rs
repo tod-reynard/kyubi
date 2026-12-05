@@ -248,6 +248,23 @@ pub struct Snapshot {
     /// text, redacted like the rest.
     #[serde(default)]
     pub announcement: Option<String>,
+    /// How the process delivers desktop notifications, and how many went
+    /// each way.
+    #[serde(default)]
+    pub notifications: NotificationsSnapshot,
+}
+
+/// How the process delivers desktop notifications. An automation session
+/// withholds every one from the operating system.
+#[derive(Serialize, Deserialize, schemars::JsonSchema, Default)]
+pub struct NotificationsSnapshot {
+    /// `system` (posted to the operating system) or `withheld` (decided
+    /// and recorded, never posted).
+    pub delivery: String,
+    /// How many were posted to the operating system.
+    pub posted: u64,
+    /// How many the core said to show and were withheld.
+    pub withheld: u64,
 }
 
 /// One label of hint mode.

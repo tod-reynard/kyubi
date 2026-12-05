@@ -1869,3 +1869,26 @@ and the navigator's selection is not used.
 
 Reason: it works for rooms without an alias, keeps Matrix identifiers
 out of a text field, and avoids adding whatever happens to be selected.
+
+### D64. Automation sessions withhold desktop notifications (proposed)
+
+Proposed on 2026-12-05 by the M6 S-wire4 shell work; the owner has not
+reviewed it. A session whose automation endpoint started (a development
+build with the `automation` feature, given `--automation` and admitted
+by the core's `automation_may_start`, D25 and AG-1 to AG-4) delivers no
+desktop notification to the operating system. It does not set the
+process's identity, so nothing is written under
+`HKCU\Software\Classes\AppUserModelId` on Windows; it posts nothing
+through `show_system_notification`; and it clears no toast history,
+since it made none. The window's notifier still asks
+`decide_notification` and keeps its records, so `notifications::Open`
+works, and the semantic snapshot counts what each session posted and
+withheld. Every other session delivers as D62 says.
+
+Reason: `just e2e` and agents' `kyubi-ctl` sessions run on the
+developer's own desktop, where a toast would show test messages and a
+killed session would leave its toasts in Windows' database. A count in
+the snapshot is enough for the harness to see that the decision ran.
+Rejected: posting in automation sessions and clearing afterwards (a
+killed session never clears), and an environment variable to choose (D20
+and D26 keep behaviour off the environment).

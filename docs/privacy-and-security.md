@@ -1560,7 +1560,10 @@ the process's AppUserModelID to `Kyubi` and writes
 `HKCU\Software\Classes\AppUserModelId\Kyubi` with the display name, a
 local entry that names kyubi
 (`system_notifications.rs::register_app_user_model_id` in
-`gpui-pre-windows` 0.3.14).
+`gpui-pre-windows` 0.3.14). An automation session sets no identity,
+posts nothing and clears nothing
+([D64](architecture.md#decision-records), proposed): its notifications
+are decided and counted in the snapshot only.
 
 The notification path against the
 [third-party egress review](#third-party-egress-review) (2026-12-05, row

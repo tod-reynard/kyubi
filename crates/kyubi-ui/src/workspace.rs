@@ -1182,6 +1182,14 @@ impl Workspace {
                 .collect(),
             hints: self.hints.snap(),
             announcement: self.announcer.said(),
+            notifications: {
+                let (delivery, posted, withheld) = crate::notify::counts(cx);
+                crate::snapshot::NotificationsSnap {
+                    delivery: delivery.name(),
+                    posted,
+                    withheld,
+                }
+            },
         }
     }
 

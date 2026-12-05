@@ -30,6 +30,20 @@ pub struct WorkspaceSnap {
     pub hints: Vec<HintSnap>,
     /// What the live-region announcer says now, if anything.
     pub announcement: Option<String>,
+    /// The process's desktop notifications.
+    pub notifications: NotificationsSnap,
+}
+
+/// How the process delivers desktop notifications, and how many went
+/// each way (`crate::notify`).
+#[derive(Debug)]
+pub struct NotificationsSnap {
+    /// `system` or `withheld` (an automation session).
+    pub delivery: &'static str,
+    /// How many were posted to the operating system.
+    pub posted: u64,
+    /// How many the core said to show and were withheld.
+    pub withheld: u64,
 }
 
 /// One label of hint mode, and what it names.
