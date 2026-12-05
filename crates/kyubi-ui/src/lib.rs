@@ -15,6 +15,7 @@ pub mod capture;
 pub mod features;
 #[cfg(test)]
 mod hint_tests;
+pub mod html;
 pub mod keymap;
 pub mod logs;
 mod module_rows;
