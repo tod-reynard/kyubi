@@ -4208,15 +4208,17 @@ is ready again
 ([privacy-and-security.md](privacy-and-security.md#restart), step 4).
 The shell only waits for the durations the core returns.
 
-**Status (2026-12-02).** The part the Tor helper's supervisor needs is
-written and verified: `delay_in` and `gate_open_delay`, with TM-1, TM-5,
-TM-9 and TM-10, and TM-4 as far as it speaks of one delay (ledger entry
-"Timing schedule (one delay) and Network decisions (failed spawns, lease
-admission, helper needed)"). `startup_schedule`, `fan_out_schedule` and
-`phase_in` are not written, so TM-2, TM-3, TM-6 and TM-7 are open, and
-so is what TM-4 says of a schedule. TM-8 is withdrawn: the key-share
-delays it bounded went with D12's copy
-([D46](architecture.md#decision-records), 2026-12-02).
+**Status (2026-12-05).** Written and verified: `delay_in` and
+`gate_open_delay` (2026-12-02, ledger entry "Timing schedule (one delay)
+and Network decisions (failed spawns, lease admission, helper needed)"),
+and `phase_in`, `startup_schedule` and `fan_out_schedule` (2026-12-05,
+ledger entry "Timing schedule (the schedules and the phase)"), with TM-1
+to TM-5, TM-7, TM-9 and TM-10. Of TM-6 the core proves what a schedule
+gives for any number of accounts; that the shell puts every account of
+one kind of action into one call is the shell's. TM-8 is withdrawn: the
+key-share delays it bounded went with D12's copy
+([D46](architecture.md#decision-records), 2026-12-02). Nothing in the
+shell calls the schedules or the phase yet ([TODO.md](../TODO.md)).
 
 **Exec data structure.** *Unchecked sketch:*
 
@@ -4264,6 +4266,42 @@ startup delay"): none to the resolved
 `max_secs`. The core fixes no upper bound of its own, so the setting
 governs both delays, and a setting of 0 turns both off. The shell draws
 one seed for each account and each opening.
+
+*As verified (2026-12-05):*
+
+```rust
+pub struct Draw { pub account: AcctId, pub seed: u64 }       // one seed for one account
+pub struct Step { pub account: AcctId, pub wait: u32 }
+pub struct GapBounds { pub min: u32, pub max: u32 }
+pub const FAN_OUT_MIN_GAP: u32 = 1;
+
+pub fn phase_in(seed: u64, period: u32) -> (phase: u32)
+    ensures phase == spec_phase_in(seed, period),
+        period > 0 ==> phase < period, period == 0 ==> phase == 0,
+        period > 0 ==> phase as int == seed as int % period as int;
+pub fn startup_schedule(draws: &[Draw], max_secs: u32) -> (steps: Vec<Step>)
+    ensures startup_ok(steps@, draws@, max_secs);
+pub fn fan_out_schedule(draws: &[Draw], bounds: GapBounds) -> (steps: Vec<Step>)
+    ensures fan_out_ok(steps@, draws@, bounds);
+```
+
+The schedules depart from the sketch in one way: they take a seed for
+each account, a `Draw`, where the sketch took one seed for the whole
+list. With one seed the core would have to derive each account's delay
+by mixing the seed with the account, and whether the derived delays are
+independent of each other is nothing a proof here states: a linear mix
+passes TM-1, TM-2 and TM-4 while the differences between the accounts'
+delays are the same at every launch. With a seed for each account, each
+delay is `delay_in` of that account's own seed, TM-9 holds for it, and
+the independence of the seeds stays where this section already left it,
+with the shell. `startup_ok` and `fan_out_ok` are closed predicates; the
+lemmas named in the readings below say what they give.
+
+A step of a start waits from the start of the schedule, in seconds, and
+the steps stand in the order the accounts start in. A step of a fan-out
+waits from the step before it, and the first from the start of the
+schedule, in the unit of its bounds: the shell runs the steps one at a
+time, waits each step's gap and then lets its account act.
 
 The bounds (`privacy.timing.startup_delay_max_secs`, default 30; the
 per-account rotation offset; the minimum gap between accounts in a
@@ -4328,12 +4366,57 @@ Readings fixed by proof (2026-12-02):
 - The core names no default for `max_secs`: 30 is the registered default
   of the setting, which `kyubi-settings` owns.
 
+Readings fixed by proof (2026-12-05, ledger entry "Timing schedule (the
+schedules and the phase)"), each for the owner to confirm:
+
+- TM-2. A schedule lists exactly the accounts its draws name, each once
+  (`lemma_tm2_a_start_lists_each_account_once`,
+  `lemma_tm2_a_fan_out_lists_each_account_once`). A list that names an
+  account twice is taken as it stands, and the account still gets one
+  step: in a start with the least delay its seeds give, in a fan-out
+  with its least seed. The shell draws one seed an account, so this only
+  keeps the functions total and their answers independent of the order.
+- TM-3. The gap before each account of a fan-out is
+  `delay_in(seed, lo, bounds.max)`, where `lo` is `bounds.min` and never
+  less than `FAN_OUT_MIN_GAP`, one unit. So of any two steps, the later
+  acts at least `lo` later for every step from the earlier to it,
+  whatever the bounds are (`lemma_tm3_fan_out_steps_are_apart`, for any
+  two steps and not only consecutive ones). The first account waits its
+  own gap too: an action the user asks of all accounts starts one gap
+  after it is asked. `MIN_GAP` is `bounds.min`, which
+  accounts-and-crypto.md has yet to name.
+- TM-4. A schedule is a function of the draws it is given and of its
+  bounds: two lists that hold the same draws, in any order and however
+  often, give the same schedule
+  (`lemma_tm4_a_start_depends_on_the_draws_alone`,
+  `lemma_tm4_a_fan_out_depends_on_the_draws_alone`). A start stands in
+  the order of its delays and a fan-out in the order of its accounts'
+  seeds, and accounts that tie stand by their `acct-id`.
+- TM-6. The core proves TM-2 for every schedule and TM-3 for every
+  fan-out, of any number of accounts. That every account with the same
+  kind of action pending is in the one list the shell passes is not
+  something the core can see.
+- TM-7. `phase_in(seed, period)` is `seed mod period`, which is
+  `delay_in(seed, 0, period - 1)`, and 0 for a period of 0. It takes one
+  seed and one period, so no other account's timer enters it
+  (`lemma_tm7_phase_is_within_its_period`,
+  `lemma_tm7_every_phase_is_reached`).
+- TM-9 holds for each account of a schedule: its delay or its gap is
+  `delay_in` of a seed drawn for that account
+  (`lemma_tm9_a_start_delay_comes_from_the_accounts_own_seed`,
+  `lemma_tm9_a_gap_comes_from_the_accounts_own_seed`).
+- The gates of the Tor accounts still reopen by one `gate_open_delay`
+  draw each and not by a schedule;
+  [Q120](open-questions.md#for-the-user) is open.
+
 **Not proved.** The seed's quality, and how evenly the delays fall
 beyond what TM-9 says of the seeds; that the shell draws an independent
-seed per account and per draw; that the shell passes the resolved
-setting as `max_secs`; that the shell waits as told; that random delays
-defeat a correlating observer, which they do not fully do
-(accounts-and-crypto.md says what they cannot fix).
+seed per account and per draw; that the order of a fan-out and its gaps,
+which come from the same seeds, are independent of each other; that the
+shell puts every account of one kind of action into one schedule (TM-6);
+that the shell passes the resolved setting as `max_secs`; that the shell
+waits as told; that random delays defeat a correlating observer, which
+they do not fully do (accounts-and-crypto.md says what they cannot fix).
 
 **Effort.** 80 to 150 exec lines; 250 to 600 proof lines; 1 week.
 
@@ -7487,7 +7570,7 @@ island lands.
 | Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md |
 | Sending-account checks | `kyubi-matrix`; `kyubi-ui` and the actor once the wiring exists | Built: every focus state and every send command of a small universe against references written from the prose of ui-and-keyboard.md's focus rules and accounts-and-crypto.md's send rules, with the thread of D61. With the wiring ([TODO.md](../TODO.md)): the focus scenarios as a `kyubi-ui` view test, and an actor test that a mismatched or relation-crossing send is refused |
 | Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count |
-| Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached |
+| Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
 | Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed` |
 | Room list | `kyubi-matrix` | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account |

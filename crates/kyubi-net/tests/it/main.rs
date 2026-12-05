@@ -15,3 +15,5 @@ mod family;
 mod log_events;
 #[path = "../route.rs"]
 mod route;
+#[path = "../timing.rs"]
+mod timing;

@@ -5,19 +5,29 @@
 //! the same moment (D11).
 //!
 //! Component 11 of [verification.md](../../../docs/verification.md), "Timing
-//! schedule". This module holds the part of it that the Tor helper's
-//! supervisor needs: one bounded delay ([`delay_in`], properties TM-1, TM-4,
-//! TM-5 and TM-9) and the delay before an account's connect gate opens once
-//! the helper is ready ([`gate_open_delay`], TM-10). The schedules over
-//! several accounts and the timer phases (TM-2, TM-3, TM-6 and TM-7) are not
-//! here yet. TM-8, which bounded the batching window of D12's key shares, is
-//! withdrawn: the key pool that replaced them (D46) sends nothing.
+//! schedule", properties TM-1 to TM-7, TM-9 and TM-10. TM-8, which bounded
+//! the batching window of D12's key shares, is withdrawn: the key pool that
+//! replaced them (D46) sends nothing.
+//!
+//! - [`delay_in`] is one bounded delay, and [`gate_open_delay`] the delay
+//!   before an account's connect gate opens once the Tor helper is ready.
+//! - [`phase_in`] is the offset of a timer one account keeps.
+//! - [`startup_schedule`] says when each of several accounts starts.
+//! - [`fan_out_schedule`] puts several accounts one after another, with a gap
+//!   before each, for an action the user asked of all of them.
 //!
 //! The core draws nothing and reads no clock. The shell draws a seed from the
-//! operating system's random source, a fresh one for every delay, passes it
-//! with the bounds, and waits as long as it is told. That the seeds are random
-//! and independent is the shell's to get right. What the core fixes is how a
-//! seed becomes a delay: `lo + seed mod (hi - lo + 1)`.
+//! operating system's random source, a fresh one for every delay and every
+//! account, passes it with the bounds, and waits as long as it is told. That
+//! the seeds are random and independent is the shell's to get right. What the
+//! core fixes is how a seed becomes a delay, `lo + seed mod (hi - lo + 1)`,
+//! and which account of a schedule acts when. A schedule takes one seed for
+//! each account, so that each account's delay is a function of its own seed
+//! and of no other account's, and its answer depends on which accounts and
+//! seeds it is given and not on the order they are listed in.
+use crate::key_pool::AcctId;
+#[cfg(verus_only)]
+use crate::key_pool::lemma_acct_id_is_its_number;
 #[cfg(verus_only)]
 use vstd::arithmetic::div_mod::{lemma_mod_equivalence, lemma_small_mod};
 use vstd::prelude::*;
@@ -27,6 +37,10 @@ verus! {
 /// TM-10. The shortest wait before an account's connect gate opens once the
 /// helper is ready, in seconds: none, as for the startup delay.
 pub const GATE_OPEN_DELAY_MIN_SECS: u32 = 0;
+
+/// TM-3. The least gap before an account of a fan-out, whatever the bounds
+/// say: one unit, so that no two accounts act in the same instant.
+pub const FAN_OUT_MIN_GAP: u32 = 1;
 
 /// TM-9. How many delays lie within the bounds `lo` to `hi`, both included.
 pub closed spec fn spec_span(lo: u32, hi: u32) -> int {
@@ -48,6 +62,238 @@ pub closed spec fn spec_delay_in(seed: u64, lo: u32, hi: u32) -> u32 {
 /// ready, in seconds: a delay between none and `max_secs`.
 pub closed spec fn spec_gate_open_delay(seed: u64, max_secs: u32) -> u32 {
     spec_delay_in(seed, GATE_OPEN_DELAY_MIN_SECS, max_secs)
+}
+
+/// TM-7. The phase of a timer: the seed's remainder modulo the period, so
+/// from 0 up to the period and never the period itself. A period of 0 has
+/// the fixed answer 0.
+pub closed spec fn spec_phase_in(seed: u64, period: u32) -> u32 {
+    if period == 0 {
+        0
+    } else {
+        (seed as int % period as int) as u32
+    }
+}
+
+/// How many numbers an `acct-id` can be: two to the 128.
+spec fn raw_span() -> int {
+    u128::MAX as int + 1
+}
+
+/// A place in an order by a rank first and then by an account's number.
+spec fn order_key(rank: int, account: AcctId) -> int {
+    rank * raw_span() + account.spec_raw() as int
+}
+
+/// Where an entry stands in the order: by its rank first, then by its
+/// account's number.
+spec fn ranked_key(entry: Ranked) -> int {
+    order_key(entry.rank as int, entry.account)
+}
+
+/// The least rank among the entries of `account`, if it has an entry.
+spec fn least(entries: Seq<Ranked>, account: AcctId) -> Option<u64>
+    decreases entries.len(),
+{
+    if entries.len() == 0 {
+        None
+    } else {
+        let before = least(entries.drop_last(), account);
+        let last = entries.last();
+        if last.account == account {
+            match before {
+                Some(rank) => Some(
+                    if last.rank < rank {
+                        last.rank
+                    } else {
+                        rank
+                    },
+                ),
+                None => Some(last.rank),
+            }
+        } else {
+            before
+        }
+    }
+}
+
+/// Whether an entry of `entries` has `account`.
+spec fn entered(entries: Seq<Ranked>, account: AcctId) -> bool {
+    exists|j: int| 0 <= j < entries.len() && (#[trigger] entries[j]).account == account
+}
+
+/// Whether `chosen` is `entries` put in order: each account once, with its
+/// least rank, by rank and then by the account's number.
+spec fn selected(chosen: Seq<Ranked>, entries: Seq<Ranked>) -> bool {
+    &&& forall|i: int|
+        0 <= i < chosen.len() ==> least(entries, (#[trigger] chosen[i]).account) == Some(
+            chosen[i].rank,
+        )
+    &&& forall|j: int| 0 <= j < entries.len() ==> entered(chosen, (#[trigger] entries[j]).account)
+    &&& forall|i: int, k: int|
+        0 <= i < k < chosen.len() ==> ranked_key(#[trigger] chosen[i]) < ranked_key(
+            #[trigger] chosen[k],
+        )
+}
+
+/// The entries of a start: each draw's account, ranked by its delay.
+spec fn startup_ranks(draws: Seq<Draw>, max_secs: u32) -> Seq<Ranked> {
+    Seq::new(
+        draws.len(),
+        |j: int|
+            Ranked {
+                rank: spec_delay_in(draws[j].seed, 0, max_secs) as u64,
+                account: draws[j].account,
+            },
+    )
+}
+
+/// The entries of a fan-out: each draw's account, ranked by its seed.
+spec fn fan_out_ranks(draws: Seq<Draw>) -> Seq<Ranked> {
+    Seq::new(draws.len(), |j: int| Ranked { rank: draws[j].seed, account: draws[j].account })
+}
+
+/// Where a step of a start stands: by its delay, then by its account's
+/// number.
+spec fn start_key(step: Step) -> int {
+    order_key(step.wait as int, step.account)
+}
+
+/// Where an account of a fan-out stands: by the seed that counts for it,
+/// then by its number.
+spec fn fan_out_key(draws: Seq<Draw>, account: AcctId) -> int {
+    order_key(spec_fan_out_seed(draws, account)->0 as int, account)
+}
+
+/// TM-2. Whether `account` is one of the accounts `draws` names.
+pub closed spec fn drawn(draws: Seq<Draw>, account: AcctId) -> bool {
+    exists|j: int| 0 <= j < draws.len() && (#[trigger] draws[j]).account == account
+}
+
+/// TM-2. Whether a schedule has a step for `account`.
+pub closed spec fn scheduled(steps: Seq<Step>, account: AcctId) -> bool {
+    exists|i: int| 0 <= i < steps.len() && (#[trigger] steps[i]).account == account
+}
+
+/// TM-4. Whether two lists hold the same draws, in whatever order and
+/// however often.
+pub open spec fn same_draws(a: Seq<Draw>, b: Seq<Draw>) -> bool {
+    forall|draw: Draw| a.contains(draw) <==> b.contains(draw)
+}
+
+/// TM-1, TM-2. The start delay of `account`, if `draws` names it: the least
+/// of `delay_in(seed, 0, max_secs)` over the seeds drawn for it. An account
+/// has one draw as the shell uses this; the least is what keeps the answer
+/// independent of the order when a list names an account twice.
+pub closed spec fn spec_start_delay(draws: Seq<Draw>, account: AcctId, max_secs: u32) -> Option<
+    u32,
+> {
+    match least(startup_ranks(draws, max_secs), account) {
+        Some(rank) => Some(rank as u32),
+        None => None,
+    }
+}
+
+/// TM-2, TM-4. The seed that counts for `account` in a fan-out, if `draws`
+/// names it: the least seed drawn for it.
+pub closed spec fn spec_fan_out_seed(draws: Seq<Draw>, account: AcctId) -> Option<u64> {
+    least(fan_out_ranks(draws), account)
+}
+
+/// TM-3. The least gap a fan-out leaves under `bounds`: `bounds.min`, and
+/// one unit when that is none.
+pub closed spec fn spec_gap_floor(bounds: GapBounds) -> u32 {
+    if bounds.min < FAN_OUT_MIN_GAP {
+        FAN_OUT_MIN_GAP
+    } else {
+        bounds.min
+    }
+}
+
+/// TM-1, TM-3. The gap before an account of a fan-out whose seed is `seed`:
+/// one delay between the least gap and `bounds.max`.
+pub closed spec fn spec_gap(seed: u64, bounds: GapBounds) -> u32 {
+    spec_delay_in(seed, spec_gap_floor(bounds), bounds.max)
+}
+
+/// TM-1, TM-2, TM-4. Whether `steps` is the start of the accounts of `draws`:
+/// every step is an account with its start delay, every account `draws`
+/// names has a step, and the steps stand in the order of their delays,
+/// accounts with one delay by their numbers. The order makes each account
+/// stand once.
+pub closed spec fn startup_ok(steps: Seq<Step>, draws: Seq<Draw>, max_secs: u32) -> bool {
+    &&& forall|i: int|
+        0 <= i < steps.len() ==> spec_start_delay(draws, (#[trigger] steps[i]).account, max_secs)
+            == Some(steps[i].wait)
+    &&& forall|j: int| 0 <= j < draws.len() ==> scheduled(steps, (#[trigger] draws[j]).account)
+    &&& forall|i: int, k: int|
+        0 <= i < k < steps.len() ==> start_key(#[trigger] steps[i]) < start_key(#[trigger] steps[k])
+}
+
+/// TM-1 to TM-4. Whether `steps` is the fan-out of the accounts of `draws`:
+/// every step is an account with the gap its seed gives, every account
+/// `draws` names has a step, and the steps stand in the order of the
+/// accounts' seeds, accounts with one seed by their numbers.
+pub closed spec fn fan_out_ok(steps: Seq<Step>, draws: Seq<Draw>, bounds: GapBounds) -> bool {
+    &&& forall|i: int|
+        0 <= i < steps.len() ==> (match spec_fan_out_seed(draws, (#[trigger] steps[i]).account) {
+            Some(seed) => steps[i].wait == spec_gap(seed, bounds),
+            None => false,
+        })
+    &&& forall|j: int| 0 <= j < draws.len() ==> scheduled(steps, (#[trigger] draws[j]).account)
+    &&& forall|i: int, k: int|
+        0 <= i < k < steps.len() ==> fan_out_key(draws, (#[trigger] steps[i]).account)
+            < fan_out_key(draws, (#[trigger] steps[k]).account)
+}
+
+/// TM-3. When step `i` of a fan-out acts, counted from the start of the
+/// schedule in the unit of its bounds: after its own wait and every wait
+/// before it.
+pub open spec fn spec_time(steps: Seq<Step>, i: int) -> int
+    decreases i + 1,
+{
+    if i < 0 {
+        0
+    } else {
+        spec_time(steps, i - 1) + steps[i].wait
+    }
+}
+
+/// A seed the shell drew for one account's delay.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Draw {
+    /// The account.
+    pub account: AcctId,
+    /// The seed, fresh from the operating system's random source.
+    pub seed: u64,
+}
+
+/// One step of a schedule: an account and how long it waits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Step {
+    /// The account.
+    pub account: AcctId,
+    /// The wait. In a start it is counted from the start of the schedule; in
+    /// a fan-out it is counted from the step before, and from the start of
+    /// the schedule for the first step.
+    pub wait: u32,
+}
+
+/// The bounds of the gap before each account of a fan-out, in the unit the
+/// shell waits in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct GapBounds {
+    /// The least gap. A gap is at least one unit even when this is none.
+    pub min: u32,
+    /// The greatest gap.
+    pub max: u32,
+}
+
+/// An account and the number it is ranked by.
+#[derive(Clone, Copy)]
+struct Ranked {
+    rank: u64,
+    account: AcctId,
 }
 
 /// Decides one bounded delay from a seed the shell drew, in the unit of the
@@ -101,6 +347,581 @@ pub fn gate_open_delay(seed: u64, max_secs: u32) -> (secs: u32)
         secs as int == seed as int % (max_secs + 1),
 {
     delay_in(seed, GATE_OPEN_DELAY_MIN_SECS, max_secs)
+}
+
+/// Decides the phase of a timer one account keeps, such as its weekly
+/// rotation of a dehydrated device or its refresh of the server's facts,
+/// from a seed the shell drew for that account and that timer, in the unit
+/// of the period.
+///
+/// - TM-7: the phase is `seed mod period`, so at least 0 and less than the
+///   period, and it depends on this seed and this period alone: no other
+///   account's timer enters it. A period of 0 has the fixed answer 0.
+/// - TM-5: the function has no precondition and never panics.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the remainder is less than the period, which the proof shows"
+)]
+pub fn phase_in(seed: u64, period: u32) -> (phase: u32)
+    ensures
+        phase == spec_phase_in(seed, period),
+        // TM-7. Within the period.
+        period > 0 ==> phase < period,
+        period == 0 ==> phase == 0,
+        // TM-7. The seed picks the phase.
+        period > 0 ==> phase as int == seed as int % period as int,
+{
+    if period == 0 {
+        return 0;
+    }
+    (seed % u64::from(period)) as u32
+}
+
+/// Whether `a` stands before `b` in the order.
+fn precedes(a: Ranked, b: Ranked) -> (r: bool)
+    ensures
+        r == (ranked_key(a) < ranked_key(b)),
+{
+    proof {
+        lemma_order_key(a.rank as int, a.account, b.rank as int, b.account);
+    }
+    a.rank < b.rank || (a.rank == b.rank && a.account.raw() < b.account.raw())
+}
+
+/// Whether an entry of `entries` has `account`.
+fn is_entered(entries: &[Ranked], account: AcctId) -> (r: bool)
+    ensures
+        r == entered(entries@, account),
+{
+    let mut i: usize = 0;
+    while i < entries.len()
+        invariant
+            i <= entries@.len(),
+            forall|t: int| 0 <= t < i ==> (#[trigger] entries@[t]).account != account,
+        decreases entries@.len() - i,
+    {
+        proof {
+            lemma_acct_id_is_its_number(entries@[i as int].account, account);
+        }
+        if entries[i].account.raw() == account.raw() {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// The entry that stands first among those of `entries` whose account
+/// `chosen` does not hold yet, if there is one.
+fn next_entry(entries: &[Ranked], chosen: &[Ranked]) -> (best: Option<Ranked>)
+    ensures
+        match best {
+            Some(best) => {
+                &&& entries@.contains(best)
+                &&& !entered(chosen@, best.account)
+                &&& forall|t: int|
+                    0 <= t < entries@.len() && !entered(chosen@, (#[trigger] entries@[t]).account)
+                        ==> ranked_key(best) <= ranked_key(entries@[t])
+            },
+            None => forall|t: int|
+                0 <= t < entries@.len() ==> entered(chosen@, (#[trigger] entries@[t]).account),
+        },
+{
+    let mut best: Option<Ranked> = None;
+    let mut j: usize = 0;
+    while j < entries.len()
+        invariant
+            j <= entries@.len(),
+            match best {
+                Some(best) => {
+                    &&& entries@.contains(best)
+                    &&& !entered(chosen@, best.account)
+                    &&& forall|t: int|
+                        0 <= t < j && !entered(chosen@, (#[trigger] entries@[t]).account)
+                            ==> ranked_key(best) <= ranked_key(entries@[t])
+                },
+                None => forall|t: int|
+                    0 <= t < j ==> entered(chosen@, (#[trigger] entries@[t]).account),
+            },
+        decreases entries@.len() - j,
+    {
+        let entry = entries[j];
+        if !is_entered(chosen, entry.account) {
+            let better = match best {
+                Some(held) => precedes(entry, held),
+                None => true,
+            };
+            if better {
+                best = Some(entry);
+            }
+        }
+        j += 1;
+    }
+    best
+}
+
+/// Puts `entries` in order: each account once, with its least rank, by rank
+/// and then by the account's number.
+fn select(entries: &[Ranked]) -> (chosen: Vec<Ranked>)
+    ensures
+        selected(chosen@, entries@),
+{
+    let mut chosen: Vec<Ranked> = Vec::new();
+    loop
+        invariant
+            forall|i: int|
+                0 <= i < chosen@.len() ==> entries@.contains(#[trigger] chosen@[i]) && forall|
+                    t: int,
+                |
+                    0 <= t < entries@.len() && (#[trigger] entries@[t]).account
+                        == chosen@[i].account ==> chosen@[i].rank <= entries@[t].rank,
+            forall|i: int, k: int|
+                0 <= i < k < chosen@.len() ==> ranked_key(#[trigger] chosen@[i]) < ranked_key(
+                    #[trigger] chosen@[k],
+                ),
+            forall|t: int|
+                0 <= t < entries@.len() && !entered(chosen@, (#[trigger] entries@[t]).account)
+                    ==> chosen@.len() == 0 || ranked_key(chosen@.last()) < ranked_key(entries@[t]),
+        decreases
+                (u64::MAX as int + 2) * raw_span() - (if chosen@.len() == 0 {
+                    -1
+                } else {
+                    ranked_key(chosen@.last())
+                }),
+    {
+        let ghost before = chosen@;
+        let next = next_entry(entries, chosen.as_slice());
+        if let Some(best) = next {
+            proof {
+                let after = before.push(best);
+                let at = entries@.index_of(best);
+                assert(entries@[at] == best);
+                assert forall|t: int|
+                    0 <= t < entries@.len() && (#[trigger] entries@[t]).account
+                        == best.account implies best.rank <= entries@[t].rank by {
+                    assert(ranked_key(best) <= ranked_key(entries@[t]));
+                    lemma_order_key(
+                        best.rank as int,
+                        best.account,
+                        entries@[t].rank as int,
+                        entries@[t].account,
+                    );
+                }
+                assert forall|i: int, k: int| 0 <= i < k < after.len() implies ranked_key(
+                    #[trigger] after[i],
+                ) < ranked_key(#[trigger] after[k]) by {
+                    if k == before.len() && before.len() > 0 {
+                        assert(ranked_key(before.last()) < ranked_key(entries@[at]));
+                    }
+                }
+                assert forall|t: int|
+                    0 <= t < entries@.len() && !entered(
+                        after,
+                        (#[trigger] entries@[t]).account,
+                    ) implies ranked_key(after.last()) < ranked_key(entries@[t]) by {
+                    let other = entries@[t];
+                    assert(after[before.len() as int].account == best.account);
+                    assert(other.account != best.account);
+                    assert(!entered(before, other.account)) by {
+                        if entered(before, other.account) {
+                            let i = choose|i: int|
+                                0 <= i < before.len() && (#[trigger] before[i]).account
+                                    == other.account;
+                            assert(after[i].account == other.account);
+                        }
+                    }
+                    lemma_order_key(
+                        best.rank as int,
+                        best.account,
+                        other.rank as int,
+                        other.account,
+                    );
+                    assert(ranked_key(best) <= ranked_key(other));
+                }
+                lemma_order_key(best.rank as int, best.account, u64::MAX as int + 1, best.account);
+                assert(ranked_key(best) < order_key(u64::MAX as int + 1, best.account));
+                assert(order_key(u64::MAX as int + 1, best.account) < (u64::MAX as int + 2)
+                    * raw_span()) by (nonlinear_arith)
+                    requires
+                        order_key(u64::MAX as int + 1, best.account) == (u64::MAX as int + 1)
+                            * raw_span() + best.account.spec_raw() as int,
+                        (best.account.spec_raw() as int) < raw_span(),
+                ;
+                assert(after.last() == best);
+            }
+            chosen.push(best);
+        } else {
+            proof {
+                assert forall|i: int| 0 <= i < chosen@.len() implies least(
+                    entries@,
+                    (#[trigger] chosen@[i]).account,
+                ) == Some(chosen@[i].rank) by {
+                    let entry = chosen@[i];
+                    let at = entries@.index_of(entry);
+                    assert(entries@[at] == entry);
+                    lemma_least(entries@, entry.account);
+                }
+            }
+            return chosen;
+        }
+    }
+}
+
+/// Decides when each of several accounts starts, from one seed for each: at
+/// application start, and when several paused accounts are resumed at once.
+/// `max_secs` is the resolved `privacy.timing.startup_delay_max_secs`.
+///
+/// Every step is an account and its delay in seconds from now, and the steps
+/// stand in the order the accounts start in. The delays are independent: two
+/// accounts may get the same second.
+///
+/// - TM-1: every delay is `delay_in(seed, 0, max_secs)` for a seed drawn for
+///   its account, so at most `max_secs`.
+/// - TM-2: every account `draws` names has exactly one step, and no other
+///   account has one.
+/// - TM-4: the answer depends on which draws it is given, and not on the
+///   order they are listed in.
+/// - TM-5: the function has no precondition and never panics.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a rank is a delay of at most `max_secs`, which the proof shows"
+)]
+pub fn startup_schedule(draws: &[Draw], max_secs: u32) -> (steps: Vec<Step>)
+    ensures
+        startup_ok(steps@, draws@, max_secs),
+{
+    let mut ranked: Vec<Ranked> = Vec::new();
+    let mut j: usize = 0;
+    while j < draws.len()
+        invariant
+            j <= draws@.len(),
+            ranked@ == startup_ranks(draws@, max_secs).subrange(0, j as int),
+        decreases draws@.len() - j,
+    {
+        let draw = draws[j];
+        ranked.push(
+            Ranked { rank: u64::from(delay_in(draw.seed, 0, max_secs)), account: draw.account },
+        );
+        proof {
+            let all = startup_ranks(draws@, max_secs);
+            assert(ranked@ =~= all.subrange(0, j + 1));
+        }
+        j += 1;
+    }
+    let ghost entries = startup_ranks(draws@, max_secs);
+    proof {
+        assert(ranked@ =~= entries);
+    }
+    let chosen = select(ranked.as_slice());
+    let mut steps: Vec<Step> = Vec::new();
+    let mut i: usize = 0;
+    while i < chosen.len()
+        invariant
+            i <= chosen@.len(),
+            entries == startup_ranks(draws@, max_secs),
+            selected(chosen@, entries),
+            steps@.len() == i,
+            forall|t: int|
+                0 <= t < i ==> (#[trigger] steps@[t]).account == chosen@[t].account
+                    && steps@[t].wait as int == chosen@[t].rank,
+        decreases chosen@.len() - i,
+    {
+        let entry = chosen.as_slice()[i];
+        proof {
+            lemma_least(entries, entry.account);
+        }
+        steps.push(Step { account: entry.account, wait: entry.rank as u32 });
+        i += 1;
+    }
+    proof {
+        assert forall|t: int| 0 <= t < draws@.len() implies scheduled(
+            steps@,
+            (#[trigger] draws@[t]).account,
+        ) by {
+            assert(entries[t].account == draws@[t].account);
+            let at = choose|at: int|
+                0 <= at < chosen@.len() && (#[trigger] chosen@[at]).account == entries[t].account;
+            assert(steps@[at].account == draws@[t].account);
+        }
+        assert forall|a: int, b: int| 0 <= a < b < steps@.len() implies start_key(
+            #[trigger] steps@[a],
+        ) < start_key(#[trigger] steps@[b]) by {
+            assert(ranked_key(chosen@[a]) < ranked_key(chosen@[b]));
+        }
+    }
+    steps
+}
+
+/// Decides the order and the gaps of an action several accounts take one
+/// after another, from one seed for each: an action the user asked of all of
+/// them, the halves of a mutual cross-verification, or their pending
+/// settings-sync uploads.
+///
+/// The steps are run one at a time. Before each step, the first included,
+/// the shell waits that step's `wait`, in the unit of the bounds, and then
+/// lets its account act.
+///
+/// - TM-1: every gap is `delay_in(seed, lo, bounds.max)` for the least seed
+///   drawn for its account, where `lo` is `bounds.min`, or one unit when
+///   that is none. So a gap is at least `lo`, and at most `bounds.max` when
+///   the bounds are the right way round.
+/// - TM-2: every account `draws` names has exactly one step, and no other
+///   account has one.
+/// - TM-3: every gap is at least one unit, so each account acts later than
+///   the one before it and no two act in the same instant.
+/// - TM-4: the answer depends on which draws it is given, and not on the
+///   order they are listed in. The accounts stand in the order of their
+///   seeds.
+/// - TM-5: the function has no precondition and never panics.
+pub fn fan_out_schedule(draws: &[Draw], bounds: GapBounds) -> (steps: Vec<Step>)
+    ensures
+        fan_out_ok(steps@, draws@, bounds),
+{
+    let mut ranked: Vec<Ranked> = Vec::new();
+    let mut j: usize = 0;
+    while j < draws.len()
+        invariant
+            j <= draws@.len(),
+            ranked@ == fan_out_ranks(draws@).subrange(0, j as int),
+        decreases draws@.len() - j,
+    {
+        let draw = draws[j];
+        ranked.push(Ranked { rank: draw.seed, account: draw.account });
+        proof {
+            let all = fan_out_ranks(draws@);
+            assert(ranked@ =~= all.subrange(0, j + 1));
+        }
+        j += 1;
+    }
+    let ghost entries = fan_out_ranks(draws@);
+    proof {
+        assert(ranked@ =~= entries);
+    }
+    let chosen = select(ranked.as_slice());
+    let floor = if bounds.min < FAN_OUT_MIN_GAP {
+        FAN_OUT_MIN_GAP
+    } else {
+        bounds.min
+    };
+    let mut steps: Vec<Step> = Vec::new();
+    let mut i: usize = 0;
+    while i < chosen.len()
+        invariant
+            i <= chosen@.len(),
+            floor == spec_gap_floor(bounds),
+            steps@.len() == i,
+            forall|t: int|
+                0 <= t < i ==> (#[trigger] steps@[t]).account == chosen@[t].account
+                    && steps@[t].wait == spec_gap(chosen@[t].rank, bounds),
+        decreases chosen@.len() - i,
+    {
+        let entry = chosen.as_slice()[i];
+        steps.push(Step { account: entry.account, wait: delay_in(entry.rank, floor, bounds.max) });
+        i += 1;
+    }
+    proof {
+        assert forall|t: int| 0 <= t < draws@.len() implies scheduled(
+            steps@,
+            (#[trigger] draws@[t]).account,
+        ) by {
+            assert(entries[t].account == draws@[t].account);
+            let at = choose|at: int|
+                0 <= at < chosen@.len() && (#[trigger] chosen@[at]).account == entries[t].account;
+            assert(steps@[at].account == draws@[t].account);
+        }
+        assert forall|a: int, b: int| 0 <= a < b < steps@.len() implies fan_out_key(
+            draws@,
+            (#[trigger] steps@[a]).account,
+        ) < fan_out_key(draws@, (#[trigger] steps@[b]).account) by {
+            assert(ranked_key(chosen@[a]) < ranked_key(chosen@[b]));
+        }
+    }
+    steps
+}
+
+/// What the least rank of an account is: none when no entry has the account,
+/// and otherwise the rank of one of its entries that none of them is below.
+proof fn lemma_least(entries: Seq<Ranked>, account: AcctId)
+    ensures
+        match least(entries, account) {
+            Some(rank) => {
+                &&& exists|j: int|
+                    0 <= j < entries.len() && (#[trigger] entries[j]).account == account
+                        && entries[j].rank == rank
+                &&& forall|j: int|
+                    0 <= j < entries.len() && (#[trigger] entries[j]).account == account ==> rank
+                        <= entries[j].rank
+            },
+            None => forall|j: int|
+                0 <= j < entries.len() ==> (#[trigger] entries[j]).account != account,
+        },
+    decreases entries.len(),
+{
+    if entries.len() > 0 {
+        let front = entries.drop_last();
+        let last = entries.last();
+        lemma_least(front, account);
+        assert forall|j: int| 0 <= j < front.len() implies front[j] == entries[j] by {}
+        match least(front, account) {
+            Some(rank) => {
+                let j = choose|j: int|
+                    0 <= j < front.len() && (#[trigger] front[j]).account == account
+                        && front[j].rank == rank;
+                assert(entries[j].account == account && entries[j].rank == rank);
+                if last.account == account && last.rank < rank {
+                    assert(entries[entries.len() - 1] == last);
+                }
+                assert forall|t: int|
+                    0 <= t < entries.len() && (#[trigger] entries[t]).account
+                        == account implies least(entries, account)->0 <= entries[t].rank by {
+                    if t < front.len() {
+                        assert(front[t].account == account);
+                    }
+                }
+            },
+            None => {
+                if last.account == account {
+                    assert(entries[entries.len() - 1] == last);
+                    assert forall|t: int|
+                        0 <= t < entries.len() && (#[trigger] entries[t]).account
+                            == account implies last.rank <= entries[t].rank by {
+                        if t < front.len() {
+                            assert(front[t].account != account);
+                        }
+                    }
+                } else {
+                    assert forall|t: int| 0 <= t < entries.len() implies (
+                    #[trigger] entries[t]).account != account by {
+                        if t < front.len() {
+                            assert(front[t].account != account);
+                        }
+                    }
+                }
+            },
+        }
+    }
+}
+
+/// The least rank of an account depends on which entries a list holds, and
+/// not on their order.
+proof fn lemma_least_of_the_same_entries(a: Seq<Ranked>, b: Seq<Ranked>, account: AcctId)
+    requires
+        forall|entry: Ranked| a.contains(entry) <==> b.contains(entry),
+    ensures
+        least(a, account) == least(b, account),
+{
+    lemma_least(a, account);
+    lemma_least(b, account);
+    match least(a, account) {
+        Some(rank) => {
+            let j = choose|j: int|
+                0 <= j < a.len() && (#[trigger] a[j]).account == account && a[j].rank == rank;
+            assert(a.contains(a[j]));
+            let k = b.index_of(a[j]);
+            assert(b[k].account == account);
+            let other = least(b, account)->0;
+            let k2 = choose|k2: int|
+                0 <= k2 < b.len() && (#[trigger] b[k2]).account == account && b[k2].rank == other;
+            assert(b.contains(b[k2]));
+            let j2 = a.index_of(b[k2]);
+            assert(a[j2].account == account);
+        },
+        None => {
+            if least(b, account) is Some {
+                let other = least(b, account)->0;
+                let k = choose|k: int|
+                    0 <= k < b.len() && (#[trigger] b[k]).account == account && b[k].rank == other;
+                assert(b.contains(b[k]));
+                let j = a.index_of(b[k]);
+                assert(a[j].account == account);
+            }
+        },
+    }
+}
+
+/// How two places in the order compare: by the ranks, and by the accounts'
+/// numbers when the ranks are the same. Two places are the same only when
+/// the rank and the account are.
+proof fn lemma_order_key(rank: int, account: AcctId, other_rank: int, other: AcctId)
+    ensures
+        order_key(rank, account) < order_key(other_rank, other) <==> rank < other_rank || (rank
+            == other_rank && account.spec_raw() < other.spec_raw()),
+        order_key(rank, account) == order_key(other_rank, other) <==> rank == other_rank && account
+            == other,
+{
+    let span = raw_span();
+    let low = account.spec_raw() as int;
+    let other_low = other.spec_raw() as int;
+    lemma_acct_id_is_its_number(account, other);
+    assert(rank < other_rank ==> rank * span + low < other_rank * span + other_low)
+        by (nonlinear_arith)
+        requires
+            0 <= low < span,
+            0 <= other_low < span,
+    ;
+    assert(other_rank < rank ==> other_rank * span + other_low < rank * span + low)
+        by (nonlinear_arith)
+        requires
+            0 <= low < span,
+            0 <= other_low < span,
+    ;
+}
+
+/// Two lists that stand in one strict order and hold the same things agree
+/// on their first `n` places.
+proof fn lemma_ordered_lists_agree_so_far<A>(a: Seq<A>, b: Seq<A>, key: spec_fn(A) -> int, n: int)
+    requires
+        forall|i: int, k: int| 0 <= i < k < a.len() ==> key(#[trigger] a[i]) < key(#[trigger] a[k]),
+        forall|i: int, k: int| 0 <= i < k < b.len() ==> key(#[trigger] b[i]) < key(#[trigger] b[k]),
+        forall|i: int| 0 <= i < a.len() ==> b.contains(#[trigger] a[i]),
+        forall|k: int| 0 <= k < b.len() ==> a.contains(#[trigger] b[k]),
+        0 <= n <= a.len(),
+    ensures
+        n <= b.len(),
+        forall|i: int| 0 <= i < n ==> #[trigger] a[i] == b[i],
+    decreases n,
+{
+    if n > 0 {
+        let at = n - 1;
+        lemma_ordered_lists_agree_so_far(a, b, key, at);
+        // Where `a[at]` stands in `b`: not before `at`, where `b` is `a`.
+        assert(b.contains(a[at]));
+        let k = b.index_of(a[at]);
+        if k < at {
+            assert(a[k] == b[k]);
+            assert(key(a[k]) < key(a[at]));
+        }
+        // Where `b[at]` stands in `a`: not before `at` either.
+
+        assert(a.contains(b[at]));
+        let m = a.index_of(b[at]);
+        if m < at {
+            assert(a[m] == b[m]);
+            assert(key(b[m]) < key(b[at]));
+        }
+        if k > at {
+            assert(key(b[at]) < key(b[k]));
+            if m > at {
+                assert(key(a[at]) < key(a[m]));
+            }
+        }
+    }
+}
+
+/// Two lists that stand in one strict order and hold the same things are the
+/// same list.
+proof fn lemma_ordered_lists_agree<A>(a: Seq<A>, b: Seq<A>, key: spec_fn(A) -> int)
+    requires
+        forall|i: int, k: int| 0 <= i < k < a.len() ==> key(#[trigger] a[i]) < key(#[trigger] a[k]),
+        forall|i: int, k: int| 0 <= i < k < b.len() ==> key(#[trigger] b[i]) < key(#[trigger] b[k]),
+        forall|i: int| 0 <= i < a.len() ==> b.contains(#[trigger] a[i]),
+        forall|k: int| 0 <= k < b.len() ==> a.contains(#[trigger] b[k]),
+    ensures
+        a == b,
+{
+    lemma_ordered_lists_agree_so_far(a, b, key, a.len() as int);
+    lemma_ordered_lists_agree_so_far(b, a, key, b.len() as int);
+    assert(a =~= b);
 }
 
 /// TM-1. Bounds: a delay lies within its bounds, both included. Bounds given
@@ -195,6 +1016,462 @@ pub proof fn lemma_tm10_gate_opens_within_the_startup_bounds(seed: u64, max_secs
             secs,
         );
     }
+}
+
+/// TM-7. Phases: a phase is the seed's remainder modulo the period, so it
+/// lies from 0 up to the period and is never the period, it is a function of
+/// its own seed and period alone, and with a period above 0 it is the delay
+/// `delay_in(seed, 0, period - 1)`. A period of 0 has the phase 0.
+pub proof fn lemma_tm7_phase_is_within_its_period(seed: u64, period: u32)
+    ensures
+        period > 0 ==> spec_phase_in(seed, period) < period,
+        period > 0 ==> spec_phase_in(seed, period) as int == seed as int % period as int,
+        period > 0 ==> spec_phase_in(seed, period) == spec_delay_in(seed, 0, (period - 1) as u32),
+        period == 0 ==> spec_phase_in(seed, period) == 0,
+{
+}
+
+/// TM-7. Every phase of a period is some seed's: the seed `phase` gets
+/// `phase`. So a timer's phases are not bunched at the start of the period.
+pub proof fn lemma_tm7_every_phase_is_reached(period: u32, phase: u32)
+    requires
+        phase < period,
+    ensures
+        spec_phase_in(phase as u64, period) == phase,
+{
+    lemma_small_mod(phase as nat, period as nat);
+}
+
+/// TM-1. Bounds of a start: every delay of a start is at most `max_secs`.
+pub proof fn lemma_tm1_start_delays_are_within_bounds(
+    steps: Seq<Step>,
+    draws: Seq<Draw>,
+    max_secs: u32,
+)
+    requires
+        startup_ok(steps, draws, max_secs),
+    ensures
+        forall|i: int| 0 <= i < steps.len() ==> (#[trigger] steps[i]).wait <= max_secs,
+{
+    assert forall|i: int| 0 <= i < steps.len() implies (#[trigger] steps[i]).wait <= max_secs by {
+        lemma_start_delay(draws, steps[i].account, max_secs);
+    }
+}
+
+/// What the start delay of an account is: none when `draws` does not name it,
+/// and otherwise the delay of one of its seeds that none of them is below.
+proof fn lemma_start_delay(draws: Seq<Draw>, account: AcctId, max_secs: u32)
+    ensures
+        match spec_start_delay(draws, account, max_secs) {
+            Some(delay) => {
+                &&& exists|j: int|
+                    0 <= j < draws.len() && (#[trigger] draws[j]).account == account && delay
+                        == spec_delay_in(draws[j].seed, 0, max_secs)
+                &&& forall|j: int|
+                    0 <= j < draws.len() && (#[trigger] draws[j]).account == account ==> delay
+                        <= spec_delay_in(draws[j].seed, 0, max_secs)
+                &&& delay <= max_secs
+            },
+            None => !drawn(draws, account),
+        },
+{
+    let entries = startup_ranks(draws, max_secs);
+    lemma_least(entries, account);
+    match least(entries, account) {
+        Some(rank) => {
+            let j = choose|j: int|
+                0 <= j < entries.len() && (#[trigger] entries[j]).account == account
+                    && entries[j].rank == rank;
+            assert(draws[j].account == account);
+            assert forall|t: int|
+                0 <= t < draws.len() && (#[trigger] draws[t]).account == account implies rank
+                <= spec_delay_in(draws[t].seed, 0, max_secs) by {
+                assert(entries[t].account == account);
+            }
+        },
+        None => {
+            assert forall|t: int| 0 <= t < draws.len() implies (#[trigger] draws[t]).account
+                != account by {
+                assert(entries[t].account != account);
+            }
+        },
+    }
+}
+
+/// TM-2. Permutation, for a start: every step's account is one `draws`
+/// names, every account `draws` names has a step, and no account has two.
+pub proof fn lemma_tm2_a_start_lists_each_account_once(
+    steps: Seq<Step>,
+    draws: Seq<Draw>,
+    max_secs: u32,
+)
+    requires
+        startup_ok(steps, draws, max_secs),
+    ensures
+        forall|i: int| 0 <= i < steps.len() ==> drawn(draws, (#[trigger] steps[i]).account),
+        forall|j: int| 0 <= j < draws.len() ==> scheduled(steps, (#[trigger] draws[j]).account),
+        forall|i: int, k: int|
+            0 <= i < k < steps.len() ==> (#[trigger] steps[i]).account != (
+            #[trigger] steps[k]).account,
+{
+    assert forall|i: int| 0 <= i < steps.len() implies drawn(
+        draws,
+        (#[trigger] steps[i]).account,
+    ) by {
+        lemma_start_delay(draws, steps[i].account, max_secs);
+    }
+    assert forall|i: int, k: int| 0 <= i < k < steps.len() implies (#[trigger] steps[i]).account
+        != (#[trigger] steps[k]).account by {
+        assert(start_key(steps[i]) < start_key(steps[k]));
+        lemma_start_delay(draws, steps[i].account, max_secs);
+        lemma_start_delay(draws, steps[k].account, max_secs);
+    }
+}
+
+/// TM-9, for a start: the delay of an account is
+/// `delay_in(seed, 0, max_secs)` for a seed drawn for that account, the least
+/// such delay when it has several draws. So an account's delay is a function
+/// of its own seeds, and of no other account's.
+pub proof fn lemma_tm9_a_start_delay_comes_from_the_accounts_own_seed(
+    steps: Seq<Step>,
+    draws: Seq<Draw>,
+    max_secs: u32,
+    i: int,
+)
+    requires
+        startup_ok(steps, draws, max_secs),
+        0 <= i < steps.len(),
+    ensures
+        exists|j: int|
+            0 <= j < draws.len() && (#[trigger] draws[j]).account == steps[i].account
+                && steps[i].wait == spec_delay_in(draws[j].seed, 0, max_secs),
+        forall|j: int|
+            0 <= j < draws.len() && (#[trigger] draws[j]).account == steps[i].account
+                ==> steps[i].wait <= spec_delay_in(draws[j].seed, 0, max_secs),
+{
+    lemma_start_delay(draws, steps[i].account, max_secs);
+}
+
+/// The start delay of an account depends on which draws a list holds.
+proof fn lemma_start_delay_of_the_same_draws(
+    a: Seq<Draw>,
+    b: Seq<Draw>,
+    account: AcctId,
+    max_secs: u32,
+)
+    requires
+        same_draws(a, b),
+    ensures
+        spec_start_delay(a, account, max_secs) == spec_start_delay(b, account, max_secs),
+        drawn(a, account) == drawn(b, account),
+{
+    let ea = startup_ranks(a, max_secs);
+    let eb = startup_ranks(b, max_secs);
+    assert forall|entry: Ranked| ea.contains(entry) <==> eb.contains(entry) by {
+        if ea.contains(entry) {
+            let j = ea.index_of(entry);
+            assert(a.contains(a[j]));
+            let k = b.index_of(a[j]);
+            assert(eb[k] == entry);
+        }
+        if eb.contains(entry) {
+            let k = eb.index_of(entry);
+            assert(b.contains(b[k]));
+            let j = a.index_of(b[k]);
+            assert(ea[j] == entry);
+        }
+    }
+    lemma_least_of_the_same_entries(ea, eb, account);
+    lemma_start_delay(a, account, max_secs);
+    lemma_start_delay(b, account, max_secs);
+}
+
+/// TM-4. Determinism, for a start: the schedule is a function of the draws
+/// it is given and of the bound, whatever order the draws are listed in.
+/// Two starts of lists that hold the same draws are the same schedule.
+pub proof fn lemma_tm4_a_start_depends_on_the_draws_alone(
+    first: Seq<Step>,
+    second: Seq<Step>,
+    a: Seq<Draw>,
+    b: Seq<Draw>,
+    max_secs: u32,
+)
+    requires
+        startup_ok(first, a, max_secs),
+        startup_ok(second, b, max_secs),
+        same_draws(a, b),
+    ensures
+        first == second,
+{
+    assert forall|i: int| 0 <= i < first.len() implies second.contains(#[trigger] first[i]) by {
+        let step = first[i];
+        lemma_start_delay_of_the_same_draws(a, b, step.account, max_secs);
+        lemma_start_delay(a, step.account, max_secs);
+        let j = choose|j: int| 0 <= j < b.len() && (#[trigger] b[j]).account == step.account;
+        let k = choose|k: int|
+            0 <= k < second.len() && (#[trigger] second[k]).account == b[j].account;
+        assert(second[k] == step);
+    }
+    assert forall|k: int| 0 <= k < second.len() implies first.contains(#[trigger] second[k]) by {
+        let step = second[k];
+        lemma_start_delay_of_the_same_draws(a, b, step.account, max_secs);
+        lemma_start_delay(b, step.account, max_secs);
+        let j = choose|j: int| 0 <= j < a.len() && (#[trigger] a[j]).account == step.account;
+        let i = choose|i: int|
+            0 <= i < first.len() && (#[trigger] first[i]).account == a[j].account;
+        assert(first[i] == step);
+    }
+    lemma_ordered_lists_agree(first, second, |step: Step| start_key(step));
+}
+
+/// What the seed that counts for an account in a fan-out is: none when
+/// `draws` does not name the account, and otherwise the least seed drawn for
+/// it.
+proof fn lemma_fan_out_seed(draws: Seq<Draw>, account: AcctId)
+    ensures
+        match spec_fan_out_seed(draws, account) {
+            Some(seed) => {
+                &&& exists|j: int|
+                    0 <= j < draws.len() && (#[trigger] draws[j]).account == account
+                        && draws[j].seed == seed
+                &&& forall|j: int|
+                    0 <= j < draws.len() && (#[trigger] draws[j]).account == account ==> seed
+                        <= draws[j].seed
+            },
+            None => !drawn(draws, account),
+        },
+{
+    let entries = fan_out_ranks(draws);
+    lemma_least(entries, account);
+    match least(entries, account) {
+        Some(rank) => {
+            let j = choose|j: int|
+                0 <= j < entries.len() && (#[trigger] entries[j]).account == account
+                    && entries[j].rank == rank;
+            assert(draws[j].account == account);
+            assert forall|t: int|
+                0 <= t < draws.len() && (#[trigger] draws[t]).account == account implies rank
+                <= draws[t].seed by {
+                assert(entries[t].account == account);
+            }
+        },
+        None => {
+            assert forall|t: int| 0 <= t < draws.len() implies (#[trigger] draws[t]).account
+                != account by {
+                assert(entries[t].account != account);
+            }
+        },
+    }
+}
+
+/// TM-1. Bounds of a fan-out: every gap is at least the least gap, which is
+/// `bounds.min` or one unit when that is none, and at most `bounds.max` when
+/// the least gap is. Bounds the wrong way round give the least gap.
+pub proof fn lemma_tm1_gaps_are_within_bounds(steps: Seq<Step>, draws: Seq<Draw>, bounds: GapBounds)
+    requires
+        fan_out_ok(steps, draws, bounds),
+    ensures
+        spec_gap_floor(bounds) >= FAN_OUT_MIN_GAP,
+        spec_gap_floor(bounds) >= bounds.min,
+        forall|i: int|
+            0 <= i < steps.len() ==> spec_gap_floor(bounds) <= (#[trigger] steps[i]).wait,
+        forall|i: int|
+            0 <= i < steps.len() && spec_gap_floor(bounds) <= bounds.max ==> (
+            #[trigger] steps[i]).wait <= bounds.max,
+        forall|i: int|
+            0 <= i < steps.len() && spec_gap_floor(bounds) > bounds.max ==> (
+            #[trigger] steps[i]).wait == spec_gap_floor(bounds),
+{
+}
+
+/// TM-2. Permutation, for a fan-out: every step's account is one `draws`
+/// names, every account `draws` names has a step, and no account has two.
+pub proof fn lemma_tm2_a_fan_out_lists_each_account_once(
+    steps: Seq<Step>,
+    draws: Seq<Draw>,
+    bounds: GapBounds,
+)
+    requires
+        fan_out_ok(steps, draws, bounds),
+    ensures
+        forall|i: int| 0 <= i < steps.len() ==> drawn(draws, (#[trigger] steps[i]).account),
+        forall|j: int| 0 <= j < draws.len() ==> scheduled(steps, (#[trigger] draws[j]).account),
+        forall|i: int, k: int|
+            0 <= i < k < steps.len() ==> (#[trigger] steps[i]).account != (
+            #[trigger] steps[k]).account,
+{
+    assert forall|i: int| 0 <= i < steps.len() implies drawn(
+        draws,
+        (#[trigger] steps[i]).account,
+    ) by {
+        lemma_fan_out_seed(draws, steps[i].account);
+    }
+    assert forall|i: int, k: int| 0 <= i < k < steps.len() implies (#[trigger] steps[i]).account
+        != (#[trigger] steps[k]).account by {
+        assert(fan_out_key(draws, steps[i].account) < fan_out_key(draws, steps[k].account));
+    }
+}
+
+/// TM-3. Separation: in a fan-out, a later step acts later than an earlier
+/// one by at least the least gap for every step between them, the later one
+/// included. The least gap is at least one unit, so no two accounts act in
+/// the same instant, consecutive or not.
+pub proof fn lemma_tm3_fan_out_steps_are_apart(
+    steps: Seq<Step>,
+    draws: Seq<Draw>,
+    bounds: GapBounds,
+    i: int,
+    k: int,
+)
+    requires
+        fan_out_ok(steps, draws, bounds),
+        0 <= i < k < steps.len(),
+    ensures
+        spec_time(steps, k) - spec_time(steps, i) >= (k - i) * spec_gap_floor(bounds),
+        spec_time(steps, k) > spec_time(steps, i),
+    decreases k - i,
+{
+    let floor = spec_gap_floor(bounds) as int;
+    lemma_tm1_gaps_are_within_bounds(steps, draws, bounds);
+    assert(steps[k].wait >= floor);
+    assert(spec_time(steps, k) == spec_time(steps, k - 1) + steps[k].wait);
+    let count = k - i;
+    let before = spec_time(steps, k - 1) - spec_time(steps, i);
+    if k - 1 > i {
+        lemma_tm3_fan_out_steps_are_apart(steps, draws, bounds, i, k - 1);
+        assert(k - 1 - i == count - 1);
+        assert(before >= (count - 1) * floor);
+    } else {
+        assert(before == 0);
+        assert((count - 1) * floor == 0) by (nonlinear_arith)
+            requires
+                count - 1 == 0,
+        ;
+    }
+    lemma_one_more_gap(before, steps[k].wait as int, count, floor);
+}
+
+/// One more gap of at least `floor` after `count - 1` of them.
+proof fn lemma_one_more_gap(before: int, gap: int, count: int, floor: int)
+    requires
+        count >= 1,
+        floor >= 1,
+        gap >= floor,
+        before >= (count - 1) * floor,
+    ensures
+        before + gap >= count * floor,
+        count * floor >= 1,
+{
+    assert(count * floor == (count - 1) * floor + floor) by (nonlinear_arith);
+    assert((count - 1) * floor >= 0) by (nonlinear_arith)
+        requires
+            count >= 1,
+            floor >= 1,
+    ;
+}
+
+/// TM-9, for a fan-out: the gap before an account is
+/// `delay_in(seed, lo, bounds.max)` for the least seed drawn for that
+/// account, where `lo` is the least gap. So the gap before an account is a
+/// function of its own seeds, and of no other account's.
+pub proof fn lemma_tm9_a_gap_comes_from_the_accounts_own_seed(
+    steps: Seq<Step>,
+    draws: Seq<Draw>,
+    bounds: GapBounds,
+    i: int,
+)
+    requires
+        fan_out_ok(steps, draws, bounds),
+        0 <= i < steps.len(),
+    ensures
+        exists|j: int|
+            0 <= j < draws.len() && (#[trigger] draws[j]).account == steps[i].account
+                && steps[i].wait == spec_delay_in(draws[j].seed, spec_gap_floor(bounds), bounds.max)
+                && forall|t: int|
+                0 <= t < draws.len() && (#[trigger] draws[t]).account == steps[i].account
+                    ==> draws[j].seed <= draws[t].seed,
+{
+    lemma_fan_out_seed(draws, steps[i].account);
+    let seed = spec_fan_out_seed(draws, steps[i].account)->0;
+    let j = choose|j: int|
+        0 <= j < draws.len() && (#[trigger] draws[j]).account == steps[i].account && draws[j].seed
+            == seed;
+    assert(draws[j].account == steps[i].account && steps[i].wait == spec_delay_in(
+        draws[j].seed,
+        spec_gap_floor(bounds),
+        bounds.max,
+    ));
+}
+
+/// The seed that counts for an account depends on which draws a list holds.
+proof fn lemma_fan_out_seed_of_the_same_draws(a: Seq<Draw>, b: Seq<Draw>, account: AcctId)
+    requires
+        same_draws(a, b),
+    ensures
+        spec_fan_out_seed(a, account) == spec_fan_out_seed(b, account),
+        drawn(a, account) == drawn(b, account),
+{
+    let ea = fan_out_ranks(a);
+    let eb = fan_out_ranks(b);
+    assert forall|entry: Ranked| ea.contains(entry) <==> eb.contains(entry) by {
+        if ea.contains(entry) {
+            let j = ea.index_of(entry);
+            assert(a.contains(a[j]));
+            let k = b.index_of(a[j]);
+            assert(eb[k] == entry);
+        }
+        if eb.contains(entry) {
+            let k = eb.index_of(entry);
+            assert(b.contains(b[k]));
+            let j = a.index_of(b[k]);
+            assert(ea[j] == entry);
+        }
+    }
+    lemma_least_of_the_same_entries(ea, eb, account);
+    lemma_fan_out_seed(a, account);
+    lemma_fan_out_seed(b, account);
+}
+
+/// TM-4. Determinism, for a fan-out: the schedule is a function of the draws
+/// it is given and of the bounds, whatever order the draws are listed in.
+/// Two fan-outs of lists that hold the same draws are the same schedule.
+pub proof fn lemma_tm4_a_fan_out_depends_on_the_draws_alone(
+    first: Seq<Step>,
+    second: Seq<Step>,
+    a: Seq<Draw>,
+    b: Seq<Draw>,
+    bounds: GapBounds,
+)
+    requires
+        fan_out_ok(first, a, bounds),
+        fan_out_ok(second, b, bounds),
+        same_draws(a, b),
+    ensures
+        first == second,
+{
+    assert forall|account: AcctId|
+        spec_fan_out_seed(a, account) == spec_fan_out_seed(b, account) by {
+        lemma_fan_out_seed_of_the_same_draws(a, b, account);
+    }
+    assert forall|i: int| 0 <= i < first.len() implies second.contains(#[trigger] first[i]) by {
+        let step = first[i];
+        lemma_fan_out_seed_of_the_same_draws(a, b, step.account);
+        lemma_fan_out_seed(a, step.account);
+        let j = choose|j: int| 0 <= j < b.len() && (#[trigger] b[j]).account == step.account;
+        let k = choose|k: int|
+            0 <= k < second.len() && (#[trigger] second[k]).account == b[j].account;
+        assert(second[k] == step);
+    }
+    assert forall|k: int| 0 <= k < second.len() implies first.contains(#[trigger] second[k]) by {
+        let step = second[k];
+        lemma_fan_out_seed_of_the_same_draws(a, b, step.account);
+        lemma_fan_out_seed(b, step.account);
+        let j = choose|j: int| 0 <= j < a.len() && (#[trigger] a[j]).account == step.account;
+        let i = choose|i: int|
+            0 <= i < first.len() && (#[trigger] first[i]).account == a[j].account;
+        assert(first[i] == step);
+    }
+    lemma_ordered_lists_agree(first, second, |step: Step| fan_out_key(a, step.account));
 }
 
 } // verus!
