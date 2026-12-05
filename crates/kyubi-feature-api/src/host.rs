@@ -164,6 +164,32 @@ pub enum HostError {
     NotBuilt,
 }
 
+/// A module's send that `composer.confirm_send` asks the user about
+/// (the actor answered `SendError::ConfirmSend`). The host keeps it in
+/// the panel the action ran in, behind the confirmation dialog that names
+/// the panel's account (`send_as::Confirm`, `send_as::Cancel`), as it keeps
+/// a timeline's own sends. On the confirmation it calls `resend`, which
+/// sends the command again carrying the user's confirmation for that
+/// account; on a cancel it drops it.
+pub struct HeldSend {
+    /// What is held, as the dialog and the snapshot name it: `poll`,
+    /// `poll_response` or `poll_end`.
+    pub kind: &'static str,
+    /// Sends it again with the confirmation.
+    pub resend: Resend,
+}
+
+/// What sends a held send again, with the user's confirmation.
+pub type Resend = Box<dyn FnOnce(&mut Window, &mut App)>;
+
+impl std::fmt::Debug for HeldSend {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HeldSend")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The views `kyubi-ui` hosts for modules.
 pub trait ViewHost {
     /// Carries out `request` for the panel `cx` names.
@@ -178,6 +204,24 @@ pub trait ViewHost {
         window: &mut Window,
         app: &mut App,
     ) -> Result<(), HostError>;
+
+    /// Keeps `held` in the panel `cx` names, behind the confirmation of a
+    /// send.
+    ///
+    /// # Errors
+    ///
+    /// [`HostError::NotHere`] when the panel shows no such confirmation,
+    /// which is what a host without one answers.
+    fn hold_send(
+        &self,
+        held: HeldSend,
+        cx: &ActionCx,
+        window: &mut Window,
+        app: &mut App,
+    ) -> Result<(), HostError> {
+        let _unused = (held, cx, window, app);
+        Err(HostError::NotHere)
+    }
 }
 
 /// The installed view host, as a GPUI global.
@@ -201,4 +245,23 @@ pub fn request(
         .map(|g| Rc::clone(&g.0))
         .ok_or(HostError::NoHost)?;
     host.request(request, cx, window, app)
+}
+
+/// Passes `held` to the installed view host, to wait for the user's
+/// confirmation in the panel `cx` names.
+///
+/// # Errors
+///
+/// [`HostError::NoHost`] without one, else the host's answer.
+pub fn hold_send(
+    held: HeldSend,
+    cx: &ActionCx,
+    window: &mut Window,
+    app: &mut App,
+) -> Result<(), HostError> {
+    let host = app
+        .try_global::<ViewHostGlobal>()
+        .map(|g| Rc::clone(&g.0))
+        .ok_or(HostError::NoHost)?;
+    host.hold_send(held, cx, window, app)
 }

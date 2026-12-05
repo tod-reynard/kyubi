@@ -530,11 +530,20 @@ What M6 built is under Done. What is left of the rules in
   without a permit refused, one with a permit for a thread not open
   refused as `NotOpen`), with the e2e `polls` and `threads` tests
   carrying the new fields. Left:
-  - a poll send that `composer.confirm_send` asks about is refused: the
-    polls module drops the actor's answer, so no dialog offers the
-    confirmation (logged as `account.poll_sent` with reason `send_as`).
-    It needs a way for a module's send to wait in its panel, a
-    `ViewHost` request or a composer path;
+  - a poll send that `composer.confirm_send` asks about: built
+    2026-12-05 (M6 S-wire4). The polls module keeps the actor's answer;
+    on `ConfirmSend` it hands the view host a `HeldSend`
+    (`kyubi_feature_api::host::hold_send`, a new `ViewHost` method), and
+    the timeline panel holds it behind the same dialog as its own sends
+    (`PendingSend::Module`, snapshot `send_as` naming `poll`,
+    `poll_response` or `poll_end`). `send_as::Confirm` has the module
+    send it again carrying the confirmation for the panel's account;
+    `send_as::Cancel` drops it. Test: `kyubi-feature-polls`'s
+    `confirm::a_poll_send_waits_for_the_confirmation_and_goes_out_confirmed`
+    (each poll action held in its panel, then sent once more with the
+    confirmation and not held again). Left: a send that fails after the
+    confirmation is only logged (`account.poll_sent`), with nothing in
+    the status line;
   - edits are not built; when they are, they take a permit too;
   - a `kyubi-ui` view test of the confirmation dialogs (the draft kept,
     `send_as::Confirm` resending with the confirmation, `Cancel`

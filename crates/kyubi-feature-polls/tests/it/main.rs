@@ -6,6 +6,8 @@
 
 #[path = "../ballot.rs"]
 mod ballot;
+#[path = "../confirm.rs"]
+mod confirm;
 #[path = "../convert.rs"]
 mod convert;
 #[path = "../module.rs"]

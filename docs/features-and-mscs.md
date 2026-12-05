@@ -527,7 +527,11 @@ installs carries it out for the panel the handler ran on, with that
 panel's selection and account. Built (2026-12-03) for the threads
 module, and (2026-12-04) for the spaces module's browser; a module that
 needs another request adds its variant. The bridge is
-[D57](architecture.md#decision-records) (proposed).
+[D57](architecture.md#decision-records) (proposed). A send the account's
+actor asks the user to confirm (`composer.confirm_send`) goes to the
+host as a typed `HeldSend` through `host::hold_send` (2026-12-05, the
+polls module): the panel holds it behind its send confirmation, and the
+confirmation calls back into the module to send it again confirmed.
 
 ### Key binding fragments
 

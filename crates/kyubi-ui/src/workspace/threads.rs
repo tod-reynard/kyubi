@@ -36,7 +36,7 @@ use kyubi_core::thread_rules::{
     self, RoomBadge, Subscription, ThreadBadge, ThreadFilter, ThreadMark, UnreadCounts, UnreadMove,
 };
 use kyubi_feature_api::actions::ActionCx;
-use kyubi_feature_api::host::{HostError, HostRequest, ViewHost, ViewHostGlobal};
+use kyubi_feature_api::host::{HeldSend, HostError, HostRequest, ViewHost, ViewHostGlobal};
 use kyubi_matrix::account::actor::{Command, SendError};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
@@ -320,6 +320,23 @@ impl ViewHost for Host {
             .ok_or(HostError::NoHost)?;
         let panel = cx.panel;
         workspace.update(app, |ws, wcx| ws.host_request(request, panel, window, wcx))
+    }
+
+    fn hold_send(
+        &self,
+        held: HeldSend,
+        cx: &ActionCx,
+        window: &mut Window,
+        app: &mut App,
+    ) -> Result<(), HostError> {
+        let id = window.window_handle().window_id();
+        let workspace = app
+            .try_global::<Hosts>()
+            .and_then(|h| h.0.get(&id).cloned())
+            .and_then(|w| w.upgrade())
+            .ok_or(HostError::NoHost)?;
+        let panel = cx.panel;
+        workspace.update(app, |ws, wcx| ws.hold_module_send(panel, held, window, wcx))
     }
 }
 
