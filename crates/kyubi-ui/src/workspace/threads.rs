@@ -37,16 +37,17 @@ use kyubi_core::thread_rules::{
 };
 use kyubi_feature_api::actions::ActionCx;
 use kyubi_feature_api::host::{HostError, HostRequest, ViewHost, ViewHostGlobal};
-use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::actor::{Command, SendError};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow};
+use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{
-    ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadEvent, ThreadInfo, ThreadKey,
-    subscription_name,
+    ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadInfo,
+    ThreadKey, subscription_name,
 };
 
 use super::{PanelKind, Workspace, move_in};
 use crate::settings::SettingsGlobal;
-use crate::snapshot::{ModelSnap, RowSnap, ThreadEntrySnap};
+use crate::snapshot::{ModelSnap, RowSnap, SendAsSnap, ThreadEntrySnap};
 
 /// The key-context and view names of the two views.
 pub(super) const THREAD_VIEW: &str = "thread";
@@ -94,6 +95,12 @@ impl Default for ListData {
 struct PanelUi {
     /// A thread panel's selected row.
     row: Option<RowKey>,
+    /// A thread panel's draft, sent and waiting for the actor's answer;
+    /// the draft stays in the composer until it is queued.
+    sending: bool,
+    /// A thread panel's reply that `composer.confirm_send` asks about,
+    /// waiting for `send_as::Confirm` or `send_as::Cancel`.
+    send_confirm: Option<String>,
     /// A thread list's selected thread.
     thread: Option<ThreadKey>,
     /// A thread list's filter.
@@ -104,6 +111,8 @@ impl Default for PanelUi {
     fn default() -> Self {
         Self {
             row: None,
+            sending: false,
+            send_confirm: None,
             thread: None,
             filter: ThreadFilter::All,
         }
@@ -1031,54 +1040,157 @@ impl Workspace {
     }
 
     /// Sends the draft of a thread panel's composer in its thread; true when
-    /// `panel` is a thread panel.
+    /// `panel` is a thread panel. The draft stays until the reply is queued,
+    /// and a second send of it waits for that answer.
     pub(super) fn send_in_thread(
         &mut self,
         panel: PanelId,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        let PanelKind::Thread(account, room, thread) = self.panel_kind(panel) else {
+        let PanelKind::Thread(..) = self.panel_kind(panel) else {
             return false;
         };
         let Some(composer) = self.thread_composer(panel) else {
             return true;
         };
+        if self
+            .threads
+            .panels
+            .get(&panel.raw())
+            .is_some_and(|u| u.sending)
+        {
+            return true;
+        }
         let body = composer.read(cx).value().to_string();
         if body.trim().is_empty() {
             return true;
         }
-        let Some(model) = self.accounts.get(account) else {
-            return true;
+        self.dispatch_thread_send(panel, body, false, window, cx);
+        true
+    }
+
+    /// Sends `body` in the thread of the thread panel `panel`, as the
+    /// panel's account and with the panel's context as the reply's
+    /// (`send_as.rs`); with `confirmed`, carrying the user's confirmation
+    /// for that account.
+    fn dispatch_thread_send(
+        &mut self,
+        panel: PanelId,
+        body: String,
+        confirmed: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let PanelKind::Thread(account, room, thread) = self.panel_kind(panel) else {
+            return;
         };
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        let acct = model.acct;
         let (done, answer) = kyubi_matrix::account::threads::reply();
         if model
             .handle
             .command(Command::Threads(ThreadCommand::Send {
+                send_as: SendAs {
+                    acct,
+                    confirmed_for: confirmed.then_some(acct),
+                },
+                target: Target { acct, room },
                 room,
                 thread,
-                body,
+                body: body.clone(),
                 done,
             }))
             .is_err()
         {
             self.status = Some("Refused: the account has stopped".into());
             cx.notify();
-            return true;
+            return;
         }
-        composer.update(cx, |state, cx| state.set_value("", window, cx));
-        cx.spawn(async move |this, cx| {
-            let outcome = answer.await;
-            let _updated = this.update(cx, |this, cx| {
-                if !matches!(outcome, Ok(Ok(()))) {
-                    this.status = Some("Send failed".into());
-                }
-                this.data_revision += 1;
-                cx.notify();
+        self.threads.panels.entry(panel.raw()).or_default().sending = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let outcome = answer.await.unwrap_or(Err(ThreadError::Gone));
+            let _updated = this.update_in(cx, |this, window, cx| {
+                this.thread_sent(panel, body, outcome, window, cx);
             });
         })
         .detach();
-        true
+    }
+
+    /// Carries out the actor's answer to a thread reply: clears the draft
+    /// once it is queued, keeps the reply for the confirmation
+    /// `composer.confirm_send` asks for, and otherwise says it failed.
+    fn thread_sent(
+        &mut self,
+        panel: PanelId,
+        body: String,
+        outcome: Result<(), ThreadError>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.threads.panels.entry(panel.raw()).or_default().sending = false;
+        match outcome {
+            Ok(()) => {
+                if let Some(composer) = self.thread_composer(panel)
+                    && composer.read(cx).value() == body.as_str()
+                {
+                    composer.update(cx, |state, cx| state.set_value("", window, cx));
+                }
+            }
+            Err(ThreadError::SendAs(SendError::ConfirmSend)) => {
+                self.threads
+                    .panels
+                    .entry(panel.raw())
+                    .or_default()
+                    .send_confirm = Some(body);
+                // The dialog takes the keys: focus leaves the composer for
+                // the panel.
+                self.sync_focus(window, cx);
+            }
+            Err(e) => self.status = Some(format!("Send failed: {e}").into()),
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Whether the thread panel `panel` waits for the user to confirm a
+    /// reply (`send_as::Confirm`, `send_as::Cancel`).
+    pub(super) fn thread_send_confirming(&self, panel: u64) -> bool {
+        self.threads
+            .panels
+            .get(&panel)
+            .is_some_and(|u| u.send_confirm.is_some())
+    }
+
+    /// `send_as::Confirm` in a thread panel: sends its waiting reply again
+    /// with the user's confirmation for the panel's account.
+    pub(super) fn thread_send_confirm_continue(
+        &mut self,
+        panel: PanelId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(body) = self
+            .threads
+            .panels
+            .get_mut(&panel.raw())
+            .and_then(|u| u.send_confirm.take())
+        else {
+            return;
+        };
+        self.dispatch_thread_send(panel, body, true, window, cx);
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `send_as::Cancel` in a thread panel: drops its waiting reply; the
+    /// draft stays in the composer.
+    pub(super) fn thread_send_confirm_cancel(&mut self, panel: PanelId) {
+        if let Some(ui) = self.threads.panels.get_mut(&panel.raw()) {
+            ui.send_confirm = None;
+        }
     }
 
     /// A thread panel's title.
@@ -1177,6 +1289,32 @@ impl Workspace {
             }
             parts.join(", ")
         };
+        // The confirmation `composer.confirm_send` asks for, naming the
+        // account the reply goes out as.
+        let send_confirm = self.thread_send_confirming(p).then(|| {
+            let text = super::send_as::confirm_text(&model.label);
+            div()
+                .id(SharedString::from(format!("thread-send-confirm-{p}")))
+                .role(Role::AlertDialog)
+                .aria_label(text.clone())
+                .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.send_confirm"))
+                .border_1()
+                .border_color(t.border)
+                .p_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(text)
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap_2()
+                        .text_color(t.muted)
+                        .child(format!("enter: send as {}", model.label))
+                        .child("escape: cancel"),
+                )
+        });
         let composer = self.threads.composers.get(&p).map(|state| {
             div()
                 .id(SharedString::from(format!("thread-composer-{p}")))
@@ -1242,6 +1380,7 @@ impl Workspace {
                     .overflow_hidden()
                     .children(rows),
             )
+            .children(send_confirm)
             .children(composer)
             .into_any_element()
     }
@@ -1435,6 +1574,12 @@ impl Workspace {
                     mark: badge.map_or("none", |b| mark_name(b.mark)),
                     count: badge.map_or(0, |b| b.count),
                     mentions: badge.map_or(0, |b| b.mentions),
+                    send_as: self
+                        .thread_send_confirming(panel.raw())
+                        .then(|| SendAsSnap {
+                            send: "thread_reply",
+                            text: super::send_as::confirm_text(&model.label),
+                        }),
                 })
             }
             PanelKind::ThreadList(account, room) => {

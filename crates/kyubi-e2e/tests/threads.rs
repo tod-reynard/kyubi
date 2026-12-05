@@ -23,6 +23,7 @@ use kyubi_e2e_peer::Peer;
 use kyubi_matrix::account::Threading;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command};
 use kyubi_matrix::account::rows::{RowContent, RowKey, RowThread};
+use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::account::threads::{
     ListUpdate, ThreadCommand, ThreadEntry, ThreadEvent, ThreadKey,
 };
@@ -328,6 +329,11 @@ async fn a_thread_is_listed_read_replied_to_and_marked_read() {
     kyubi
         .handle
         .command(Command::Threads(ThreadCommand::Send {
+            send_as: SendAs::new(kyubi.handle.acct()),
+            target: Target {
+                acct: kyubi.handle.acct(),
+                room,
+            },
             room,
             thread,
             body: own_body.clone(),

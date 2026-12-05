@@ -17,11 +17,14 @@ use std::time::Duration;
 
 use kyubi_core::attachment::{Generated, generated_text};
 use kyubi_core::poll::DraftFault;
+use kyubi_matrix::account::actor::SendError;
 use kyubi_matrix::account::filter::{self, TimelineClaims};
 use kyubi_matrix::account::polls::{
     NewPollKind, PollCommand, PollError, PollNames, PollRelations, Polls,
 };
 use kyubi_matrix::account::rows::{self, ContentKind, Keys, RoomKey, RowContent, TimelineRow};
+use kyubi_matrix::account::send_as::{SendAs, SendChecks, SendRefusal, Target};
+use kyubi_matrix::storage::AcctId;
 use matrix_sdk::Client;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent};
 use matrix_sdk::ruma::serde::Raw;
@@ -139,6 +142,8 @@ struct Account {
     polls: Polls,
     room: RoomKey,
     timeline: Arc<Timeline>,
+    /// The account's `acct-id`, which its sends carry.
+    acct: AcctId,
 }
 
 async fn account() -> Account {
@@ -184,6 +189,7 @@ async fn account_with(own_level: i64, start: &Value) -> Account {
         polls,
         room,
         timeline,
+        acct: AcctId::new_random(),
     }
 }
 
@@ -231,7 +237,7 @@ impl Account {
     async fn activate(&mut self) {
         let room = self.room;
         self.polls
-            .command(PollCommand::Room { room, active: true }, None)
+            .command(PollCommand::Room { room, active: true }, None, None)
             .await;
     }
 
@@ -278,13 +284,44 @@ impl Account {
         self.sent().await
     }
 
+    /// The room, and what a send from the account's panel on it carries:
+    /// the account, and the panel's context for a relation.
+    fn sends(&self) -> (RoomKey, SendAs, Target) {
+        (
+            self.room,
+            SendAs::new(self.acct),
+            Target {
+                acct: self.acct,
+                room: self.room,
+            },
+        )
+    }
+
+    /// Carries out a command as the actor does: a send with the send-as
+    /// check's permit for the account's own sends.
     async fn command(
         &mut self,
         make: impl FnOnce(oneshot::Sender<Result<(), PollError>>) -> PollCommand,
     ) -> Result<(), PollError> {
         let (done, answer) = oneshot::channel();
         let timeline = Some((Arc::clone(&self.timeline), 0));
-        self.polls.command(make(done), timeline).await;
+        let command = make(done);
+        let permit = match command.send_check() {
+            Some((send_as, room, target)) => {
+                match SendChecks::new(self.acct, None)
+                    .check(&self.client, &self.keys, send_as, room, target)
+                    .await
+                {
+                    Ok(permit) => Some(permit),
+                    Err(refusal) => {
+                        command.refuse(refusal);
+                        return answer.await.expect("answered");
+                    }
+                }
+            }
+            None => None,
+        };
+        self.polls.command(command, timeline, permit).await;
         answer.await.expect("answered")
     }
 }
@@ -424,6 +461,7 @@ async fn turning_the_room_off_forgets_its_polls() {
                 active: false,
             },
             None,
+            None,
         )
         .await;
     assert!(a.row().await.poll.is_none());
@@ -442,9 +480,10 @@ async fn sends_use_the_names_given() {
         .ok(event_id!("$sent:hs.test"))
         .mount()
         .await;
-    let room = a.room;
+    let (room, send_as, target) = a.sends();
     let created = a
         .command(|done| PollCommand::Create {
+            send_as,
             room,
             names: PollNames::Unstable,
             question: "Tea?".to_owned(),
@@ -458,6 +497,8 @@ async fn sends_use_the_names_given() {
     let row = a.row().await.key;
     let answered = a
         .command(|done| PollCommand::Respond {
+            send_as,
+            target,
             room,
             row,
             names: PollNames::Unstable,
@@ -468,6 +509,8 @@ async fn sends_use_the_names_given() {
     answered.expect("the response is queued");
     let ended = a
         .command(|done| PollCommand::End {
+            send_as,
+            target,
             room,
             row,
             names: PollNames::Stable,
@@ -528,9 +571,10 @@ async fn a_stable_start_carries_the_fallback() {
         .ok(event_id!("$sent:hs.test"))
         .mount()
         .await;
-    let room = a.room;
+    let (room, send_as, _target) = a.sends();
     let created = a
         .command(|done| PollCommand::Create {
+            send_as,
             room,
             names: PollNames::Stable,
             question: "Tea?".to_owned(),
@@ -608,9 +652,10 @@ fn the_fixed_texts_are_the_tables() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_poll_needs_an_answer() {
     let mut a = account().await;
-    let room = a.room;
+    let (room, send_as, _target) = a.sends();
     let refused = a
         .command(|done| PollCommand::Create {
+            send_as,
             room,
             names: PollNames::Unstable,
             question: "Tea?".to_owned(),
@@ -634,7 +679,7 @@ async fn a_poll_needs_an_answer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_draft_the_core_refuses_is_not_sent() {
     let mut a = account().await;
-    let room = a.room;
+    let (room, send_as, _target) = a.sends();
     let two = || vec!["Yes".to_owned(), "No".to_owned()];
     let many: Vec<String> = (1..=21).map(|n| format!("Answer {n}")).collect();
     let drafts: Vec<(&str, Vec<String>, u64, DraftFault)> = vec![
@@ -655,6 +700,7 @@ async fn a_draft_the_core_refuses_is_not_sent() {
             let answers = answers.clone();
             let refused = a
                 .command(|done| PollCommand::Create {
+                    send_as,
                     room,
                     names,
                     question: question.to_owned(),
@@ -677,9 +723,11 @@ async fn a_draft_the_core_refuses_is_not_sent() {
 #[tokio::test(flavor = "multi_thread")]
 async fn only_poll_rows_take_responses() {
     let mut a = account().await;
-    let room = a.room;
+    let (room, send_as, target) = a.sends();
     let refused = a
         .command(|done| PollCommand::Respond {
+            send_as,
+            target,
             room,
             row: rows::RowKey(u64::MAX),
             names: PollNames::Unstable,
@@ -700,10 +748,12 @@ async fn only_the_creator_or_a_moderator_ends() {
         .ok(event_id!("$sent:hs.test"))
         .mount()
         .await;
-    let room = a.room;
+    let (room, send_as, target) = a.sends();
     let row = a.row().await.key;
     let refused = a
         .command(|done| PollCommand::End {
+            send_as,
+            target,
             room,
             row,
             names: PollNames::Unstable,
@@ -788,10 +838,12 @@ async fn a_stable_poll_is_read_and_answered() {
         .ok(event_id!("$sent:hs.test"))
         .mount()
         .await;
-    let room = a.room;
+    let (room, send_as, target) = a.sends();
     let key = row.key;
     let answered = a
         .command(|done| PollCommand::Respond {
+            send_as,
+            target,
             room,
             row: key,
             names: PollNames::Unstable,
@@ -800,4 +852,83 @@ async fn a_stable_poll_is_read_and_answered() {
         })
         .await;
     answered.expect("a stable poll takes a response");
+}
+
+/// A poll's start, response and end go through the send-as check like a
+/// message (SA-4, SA-5, SA-7): one that names another account, or whose
+/// row was selected in another context, is refused and sends nothing, and
+/// a send that reaches the poll path without the check's permit is
+/// refused too.
+#[tokio::test(flavor = "multi_thread")]
+async fn poll_sends_take_the_send_as_permit() {
+    let mut a = account_with(50, &poll_start()).await;
+    a.server.mock_room_state_encryption().plain().mount().await;
+    a.server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    let (room, _own, target) = a.sends();
+    let other = SendAs::new(AcctId::new_random());
+    let created = a
+        .command(|done| PollCommand::Create {
+            send_as: other,
+            room,
+            names: PollNames::Unstable,
+            question: "Tea?".to_owned(),
+            answers: vec!["Yes".to_owned(), "No".to_owned()],
+            kind: NewPollKind::Disclosed,
+            max_selections: 1,
+            done,
+        })
+        .await;
+    assert!(matches!(
+        created,
+        Err(PollError::SendAs(SendError::Refused(
+            SendRefusal::NotOwnAccount
+        )))
+    ));
+    let row = a.row().await.key;
+    let elsewhere = Target {
+        acct: AcctId::new_random(),
+        room,
+    };
+    let answered = a
+        .command(|done| PollCommand::Respond {
+            send_as: SendAs::new(target.acct),
+            target: elsewhere,
+            room,
+            row,
+            names: PollNames::Unstable,
+            answers: vec!["a".to_owned()],
+            done,
+        })
+        .await;
+    assert!(matches!(
+        answered,
+        Err(PollError::SendAs(SendError::Refused(
+            SendRefusal::CrossContext
+        )))
+    ));
+    let (done, answer) = oneshot::channel();
+    let timeline = Some((Arc::clone(&a.timeline), 0));
+    a.polls
+        .command(
+            PollCommand::End {
+                send_as: SendAs::new(target.acct),
+                target,
+                room,
+                row,
+                names: PollNames::Unstable,
+                done,
+            },
+            timeline,
+            None,
+        )
+        .await;
+    assert!(matches!(
+        answer.await.expect("answered"),
+        Err(PollError::NoPermit)
+    ));
+    assert!(a.sent().await.is_empty(), "nothing was sent");
 }

@@ -22,6 +22,7 @@ use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::facts::ServerFactsData;
 use kyubi_matrix::account::polls::{NewPollKind, PollCommand, PollNames};
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
+use kyubi_matrix::account::send_as::{SendAs, Target};
 use kyubi_matrix::storage::AcctId;
 
 const POLICIES: [NetworkPolicy; 4] = [
@@ -188,12 +189,15 @@ fn inactive() -> Resolution {
 #[test]
 fn actions_become_commands() {
     let room = Some(RoomKey(5));
+    let acct = AcctId::new_random();
     let vote = Vote {
         row: 7,
         answer: "a".to_owned(),
     };
-    match vote_command(&vote, room, active()) {
+    match vote_command(&vote, acct, room, active()) {
         Some(PollCommand::Respond {
+            send_as,
+            target,
             room,
             row,
             names,
@@ -204,14 +208,17 @@ fn actions_become_commands() {
                 (room, row, names),
                 (RoomKey(5), RowKey(7), PollNames::Unstable)
             );
+            // Sent as the panel's account, the row selected in its panel.
+            assert_eq!(send_as, SendAs::new(acct));
+            assert_eq!(target, Target { acct, room });
             assert_eq!(answers, ["a"]);
         }
         other => panic!("not a response: {other:?}"),
     }
-    assert!(vote_command(&vote, None, active()).is_none());
-    assert!(vote_command(&vote, room, inactive()).is_none());
+    assert!(vote_command(&vote, acct, None, active()).is_none());
+    assert!(vote_command(&vote, acct, room, inactive()).is_none());
     assert!(matches!(
-        end_command(&End { row: 7 }, room, active()),
+        end_command(&End { row: 7 }, acct, room, active()),
         Some(PollCommand::End {
             row: RowKey(7),
             names: PollNames::Unstable,
@@ -222,7 +229,7 @@ fn actions_become_commands() {
         "question": "Tea?", "answers": ["Yes", "No"], "undisclosed": true,
     }))
     .expect("arguments");
-    match create_command(&create, room, active()) {
+    match create_command(&create, acct, room, active()) {
         Some(PollCommand::Create {
             question,
             answers,

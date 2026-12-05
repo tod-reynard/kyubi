@@ -414,19 +414,38 @@ What M6 built is under Done. What is left of the rules in
   cross-context relation refused; `always` and `first-in-session` as
   SA-6 says; an unreadable setting refuses) and the T1a test
   `send_as::a_send_goes_only_as_its_own_account_and_after_the_confirmation`.
-  Left:
-  - the thread panel's send (`ThreadCommand::Send`) and the poll sends
-    (`PollCommand`) reach the SDK without a `SendPermit` and carry no
-    `acct-id`;
+  Built 2026-12-05 as well: the thread panel's reply
+  (`ThreadCommand::Send`) and the poll sends (`PollCommand::Create`,
+  `Respond`, `End`) carry the panel's `acct-id` and, for a thread reply,
+  a response or an end, the panel's context as the relation's; the actor
+  asks the same check before handing them to the thread or poll path,
+  whose senders take the `SendPermit` by value, and a send that reaches
+  either path without one is refused (`ThreadError::NoPermit`,
+  `PollError::NoPermit`). A thread panel keeps its draft until the reply
+  is queued and asks for the confirmation as the timeline does
+  (`ThreadPanel && send_confirming && !Input`,
+  `kyubi.panel.thread.<p>.send_confirm`, the snapshot's `send_as` with
+  `thread_reply`). `send_as::Cancel` keeps a waiting reply's target.
+  Tests: `kyubi-matrix`'s `polls::poll_sends_take_the_send_as_permit`
+  (another account and another context refused, no permit refused,
+  nothing sent) and `threads::an_unknown_thread_is_refused` (a reply
+  without a permit refused, one with a permit for a thread not open
+  refused as `NotOpen`), with the e2e `polls` and `threads` tests
+  carrying the new fields. Left:
+  - a poll send that `composer.confirm_send` asks about is refused: the
+    polls module drops the actor's answer, so no dialog offers the
+    confirmation (logged as `account.poll_sent` with reason `send_as`).
+    It needs a way for a module's send to wait in its panel, a
+    `ViewHost` request or a composer path;
   - edits are not built; when they are, they take a permit too;
-  - a `kyubi-ui` view test of the confirmation dialog (the draft kept,
+  - a `kyubi-ui` view test of the confirmation dialogs (the draft kept,
     `send_as::Confirm` resending with the confirmation, `Cancel`
-    dropping it);
-  - `send_as::Cancel` drops a waiting reply's target with the send; the
-    draft stays, the target does not.
+    dropping it and keeping a reply's target), for the timeline and the
+    thread panel.
 
   Done when no send reaches the SDK without a permit, with the thread
-  and poll sends covered by a test like the timeline's.
+  and poll sends covered by a test like the timeline's, and a confirmed
+  poll send possible.
 
 - [ ] Shell-side decisions of the M6 wiring (2026-12-05). The verus-prover
   moves each into `kyubi-core` or confirms it as conversion (D15, D18).

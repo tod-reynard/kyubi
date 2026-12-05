@@ -1117,6 +1117,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             mark,
             count,
             mentions,
+            send_as,
         } => PanelModel::Thread {
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),
@@ -1145,6 +1146,11 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             mark: (*mark).to_owned(),
             count: *count,
             mentions: *mentions,
+            send_as: send_as.as_ref().map(|s| SendAsSnapshot {
+                send: s.send.to_owned(),
+                account: format!("acct:{account}"),
+                text: shown(&s.text, clear),
+            }),
         },
         ModelSnap::ThreadList {
             account,

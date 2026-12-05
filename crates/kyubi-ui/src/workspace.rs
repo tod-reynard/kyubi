@@ -1521,6 +1521,9 @@ impl Workspace {
                     .browsers
                     .get(&context)
                     .map_or("Navigation SpaceBrowser", BrowserUi::key_context),
+                PanelKind::Thread(..) if self.thread_send_confirming(panel.raw()) => {
+                    "ThreadPanel send_confirming"
+                }
                 PanelKind::Thread(..) => "ThreadPanel",
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
             };

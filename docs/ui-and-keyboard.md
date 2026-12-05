@@ -1716,6 +1716,11 @@ takes focus from the composer; the `AlertDialog`
 `Timeline && send_confirming && !Input`. The draft stays in the composer
 until the message is queued. Snapshots show the dialog as the timeline's
 `send_as` (`message`, `reply` or `react`, the account and the text).
+`send_as::Cancel` keeps a reply's target set. A thread panel's reply
+asks the same way (2026-12-05): its `AlertDialog` is
+`kyubi.panel.thread.<p>.send_confirm`, the keys are bound in
+`ThreadPanel && send_confirming && !Input`, its draft stays until the
+reply is queued, and its snapshot's `send_as` names `thread_reply`.
 *Built (2026-12-03):* `g s` (`timeline::ViewSource`) shows the selected
 row's source below the rows, in a `Group` labelled with how the event
 was encrypted (`kyubi.panel.timeline.<p>.source`), and `g c`

@@ -1509,23 +1509,37 @@ async fn serve(mut actor: Actor) {
             }
             Command::Polls(command) => {
                 let _busy = actor.busy.raise();
-                let timeline = actor
-                    .timelines
-                    .get(&command.room())
-                    .map(|open| (Arc::clone(&open.timeline), open.generation));
-                actor.polls.command(command, timeline).await;
+                match actor.module_send_permit(command.send_check()).await {
+                    Ok(permit) => {
+                        let timeline = actor
+                            .timelines
+                            .get(&command.room())
+                            .map(|open| (Arc::clone(&open.timeline), open.generation));
+                        actor.polls.command(command, timeline, permit).await;
+                    }
+                    Err(refusal) => command.refuse(refusal),
+                }
             }
             Command::Threads(command) => {
                 let _busy = actor.busy.raise();
-                let timelines = &actor.timelines;
-                actor
-                    .threads
-                    .command(command, |room| {
-                        timelines
-                            .get(&room)
-                            .map(|open| (Arc::clone(&open.timeline), open.generation))
-                    })
-                    .await;
+                match actor.module_send_permit(command.send_check()).await {
+                    Ok(permit) => {
+                        let timelines = &actor.timelines;
+                        actor
+                            .threads
+                            .command(
+                                command,
+                                |room| {
+                                    timelines
+                                        .get(&room)
+                                        .map(|open| (Arc::clone(&open.timeline), open.generation))
+                                },
+                                permit,
+                            )
+                            .await;
+                    }
+                    Err(refusal) => command.refuse(refusal),
+                }
             }
             Command::Pins(command) => {
                 let _busy = actor.busy.raise();
@@ -1846,6 +1860,26 @@ impl Actor {
         } else {
             Err(SendError::Refused(SendRefusal::NotOwnAccount))
         }
+    }
+
+    /// The send-as check for a module's command that sends (a thread
+    /// reply, a poll's start, response or end): `check` is what the command
+    /// carries, `None` for a command that sends nothing. The permit, for
+    /// this actor's own account, goes with the command to the module path,
+    /// whose send takes it by value (SA-7).
+    async fn module_send_permit(
+        &mut self,
+        check: Option<(SendAs, RoomKey, Option<Target>)>,
+    ) -> Result<Option<SendPermit>, SendError> {
+        let Some((send_as, room, target)) = check else {
+            return Ok(None);
+        };
+        let permit = self
+            .send_checks
+            .check(&self.client, &self.keys, send_as, room, target)
+            .await?;
+        let _room = self.permitted_room(&permit)?;
+        Ok(Some(permit))
     }
 
     /// The room `room` names, if the keys name one and the client knows it.

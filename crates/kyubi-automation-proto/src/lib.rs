@@ -419,6 +419,10 @@ pub enum PanelModel {
         count: u64,
         /// Its unread mentions.
         mentions: u64,
+        /// The confirmation `composer.confirm_send` asks for, while a reply
+        /// waits for it.
+        #[serde(default)]
+        send_as: Option<SendAsSnapshot>,
     },
     /// A room's thread list, seen through one account.
     ThreadList {

@@ -399,6 +399,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             mark,
             count,
             mentions,
+            send_as,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
@@ -420,6 +421,13 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     .attr("state", row.state.clone());
                 article.text.clone_from(&row.text);
                 panel = panel.child(article);
+            }
+            if let Some(send_as) = send_as {
+                panel = panel.child(
+                    Node::new("alertdialog", send_as.text.clone())
+                        .attr("send", send_as.send.clone())
+                        .attr("account", send_as.account.clone()),
+                );
             }
             panel
         }
