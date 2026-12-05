@@ -381,20 +381,29 @@ What M6 built is under Done. What is left of the rules in
   built and verified (2026-12-05): `kyubi_core::keys::hint_labels` and
   `hint_narrow`
   ([verification.md §15](docs/verification.md#15-keyboard-tools), KT-4
-  to KT-8). `kyubi-ui` has no hint mode
-  ([ui-and-keyboard.md](docs/ui-and-keyboard.md#hint-mode)). Left:
-  - the `hint_target(id, action)` wrapper, which records the bounds of
-    each visible target during prepaint, rounded to whole pixels;
-  - the overlay with the key context `HintMode`, which draws each label
-    and hands every key-down event to `hint_narrow` with the letters
-    typed so far;
-  - `hint::Start`, `hint::StartSplit`, `link::SetTarget` and
-    `link::ToggleFilter` as named actions (D25);
-  - `keyboard.hint_alphabet`, read as code points.
+  to KT-8). Built in `kyubi-ui` on 2026-12-05
+  ([ui-and-keyboard.md](docs/ui-and-keyboard.md#hint-mode)):
+  `workspace/hints.rs` records each drawn tab group and timeline row
+  during prepaint (`Workspace::hint_target`), `hint::Start` (`f`),
+  `hint::StartSplit`, `link::SetTarget` (`space l t`) and
+  `link::ToggleFilter` (`space l f`) label the last frame's targets
+  through `hint_labels`, and the overlay with the key context `HintMode`
+  hands every key-down event to `hint_narrow`. `keyboard.hint_alphabet`
+  is a registered setting, read as code points. The snapshot lists the
+  labels (`hints`), and the T1b test `hint_mode` in
+  `kyubi-e2e/tests/gui.rs` selects a row by its label. Left:
+  - targets beyond tab groups and rows: links and mentions inside a
+    message (their bounds are inside one text element), navigator
+    entries, reactions, link chips, buttons and the composer;
+  - an "open in a split" variant for `hint::StartSplit`, which now runs
+    the plain action, since no target has one yet;
+  - which view pairs support a filter link: `link::ToggleFilter` asks
+    the core with `FilterPair::Unsupported`, so it only removes a link;
+  - hint mode reads the window's profile, not the focused panel's, for
+    `keyboard.hint_alphabet`.
 
-  Done when `f` labels the visible targets and a typed label runs its
-  target's action in a T1b test, and no shell code assigns or narrows a
-  label.
+  Done when the T1b test has run green and the targets above are
+  labelled.
 
 - [ ] Review what the M6 F5a run wrote where the design was silent
       (2026-12-05). Each is in the code and proposed in its document:
