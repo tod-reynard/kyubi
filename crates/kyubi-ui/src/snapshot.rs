@@ -28,6 +28,8 @@ pub struct WorkspaceSnap {
     pub accounts: Vec<AccountSnap>,
     /// The labels hint mode shows, while it runs.
     pub hints: Vec<HintSnap>,
+    /// What the live-region announcer says now, if anything.
+    pub announcement: Option<String>,
 }
 
 /// One label of hint mode, and what it names.

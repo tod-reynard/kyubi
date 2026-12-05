@@ -5406,6 +5406,7 @@ dependencies = [
 name = "kyubi-ui"
 version = "0.0.0"
 dependencies = [
+ "accesskit",
  "anyhow",
  "eyeball-im",
  "gpui-base",

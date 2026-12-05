@@ -244,6 +244,10 @@ pub struct Snapshot {
     /// The labels hint mode shows, while it runs.
     #[serde(default)]
     pub hints: Vec<HintSnapshot>,
+    /// What the live-region announcer says now, if anything: display
+    /// text, redacted like the rest.
+    #[serde(default)]
+    pub announcement: Option<String>,
 }
 
 /// One label of hint mode.

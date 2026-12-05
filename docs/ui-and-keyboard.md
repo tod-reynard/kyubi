@@ -2921,8 +2921,9 @@ Not built yet (TODO.md, Accessibility):
   entry's, neither of which is in the row or room model yet;
 - masked inputs, because no password, passphrase or recovery-key field
   exists yet (login takes its password as action arguments);
-- the live-region announcer: its core decision is built
-  (`kyubi_core::announce`, 2026-12-05), the element is not;
+- the live-region announcer's send-failure and Tor-loss events: the
+  element and its message announcements are built (2026-12-05), those
+  two events are not fed to it yet;
 - `Status` nodes for sync and send state: an account's state is in its
   rail marker's and account entry's labels, and a row's send state in
   the row's label;
@@ -2956,7 +2957,11 @@ returns. The decision is built and verified (2026-12-05):
 `kyubi_core::announce::Announcer` is a step the element feeds each event
 and the time, which answers what to say and when to ask again
 ([verification.md §34](verification.md#34-announcements), AN-1 to AN-8).
-The element itself is not built.
+The element is built (2026-12-05, `kyubi-ui`'s
+`workspace/announcer.rs`): a `Status` node with `accessibility_id`
+`kyubi.announcer` in the status line, stepped on each new message from
+someone else in a loaded timeline, on every focus move and at the wake
+time the core names.
 
 ## Testing
 

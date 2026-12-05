@@ -170,6 +170,7 @@ fn snapshot(unredacted: bool) -> Snapshot {
             rooms: 2,
         }],
         hints: Vec::new(),
+        announcement: None,
     }
 }
 
