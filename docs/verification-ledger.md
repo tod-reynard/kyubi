@@ -8676,3 +8676,69 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   LT-16 says for one edit to get a simpler plan. Reading LT-16's text
   again, and the sentence in ui-and-keyboard.md that a docked timeline's
   threads open in the centre, settled it before any proof was run.
+
+### 2026-12-04, Space hierarchy paging (descendants and the joined accounts), verified
+
+- **Component and properties**:
+  [28. Space hierarchy paging](verification.md#28-space-hierarchy-paging),
+  additions to `kyubi-core::space`, which the entry "Space hierarchy
+  paging" of 2026-12-03 verified. Attempted and proved: SH-5, SH-6 and
+  SH-7, all new; SH-1 to SH-4 again, with SH-4's text changed to name
+  the second constructor of the permit. Not proved: none.
+  - `descendant_permit` (SH-5, SH-6) takes the panel's context, the
+    asking account, the space to page and the chain of `ChildLink`s the
+    browser holds down to it. `spec_chain_leads` is written without
+    recursion: the first link starts at the panel's space, the last ends
+    at the space asked about, each link's child is the next link's
+    parent, and every link was listed by the asking account's page. The
+    exec code walks the chain once.
+  - `joined_by` (SH-7) is a filter over the accounts' joined sets.
+    `spec_joined_by` is recursive over the list, and
+    `lemma_sh7_exactly_the_accounts_that_joined` proves by induction
+    that the answer holds every entry that joined, nothing else, and
+    that the answer for a prefix of the list is a prefix of the answer,
+    which is the order.
+  - `lemma_sh5_a_descendant_is_paged_over_the_panels_chain` and
+    `lemma_sh6_one_account_for_the_whole_tree` restate SH-1 and SH-2
+    across both permit functions: the one-account clause holds for the
+    tree as it held for the panel's own space.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F4a of milestone M6, in Claude Code under T3 Code). No switch of
+  model. The harness's advisor tool reviewed the plan once before any
+  code was written. It asked that each link carry the account whose page
+  listed it, without which "another account's chain never grants a
+  permit" would say nothing, and that "computed from local data alone"
+  be listed as not proved.
+- **Size**: `space.rs` gains 74 exec lines and 218 proof lines; ratio
+  2.9. Counted by the script that the entry "Key-pool policy (D55 and
+  D56) and the fallback row's kind" of this date describes.
+- **Effort**: part of one agent session on 2026-12-04.
+  `descendant_permit` failed its first gate run at the early return
+  inside its loop: the loop's invariant did not restate that the panel's
+  context is the asking account's, which loop isolation hides from the
+  body. Two invariant lines fixed it. Clippy then asked for
+  `let ... else` in place of the `match` that returned early, and of a
+  `let ... else` it asks for `?`, which the API-safety check refuses. So
+  the walk over the chain moved into a private `chain_leads`, whose loop
+  needs no fact about the panel, and the permit function became one
+  `match`; that version verified on its first run. `joined_by` and the
+  induction lemma verified on the first run.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. Readings for the owner: "registry
+  order" is the order of the list the shell passes, and the answer is a
+  subsequence of it; an account listed twice is named once for each
+  entry that joined; a chain link names its parent, so a browser cannot
+  pass off a child of one space as a child of another.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. No shell code calls either
+  function yet (TODO.md, the spaces module): building the chain from the
+  browser's own pages, and gathering the joined sets without a request,
+  are the shell's, and section 28 lists them under **Not proved**.
+- **Notes**: `HierarchyPermit` now has two constructors. Both name the
+  panel's own account, which is all the paging call reads of it besides
+  the space.

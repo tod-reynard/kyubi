@@ -546,6 +546,11 @@ skill's own gotchas cover Verus in general.
     the owner; never add an exclusion or reinstall without their
     go-ahead, and check the restored file against the release before
     using it.
+13. **`HierarchyPermit` has two decision functions.** `hierarchy_permit`
+    issues it for a space browser's own space and `descendant_permit`
+    for a subspace the browser shows in place (SH-5). Both issue it only
+    to the panel's own account, so the token still means "this panel's
+    account may load this page", and the paging call needs no change.
 
 ## Worked example: a change to `split`
 
