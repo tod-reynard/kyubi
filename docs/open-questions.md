@@ -678,6 +678,25 @@ document in brackets at the end of an entry is the one that raised it.
   `kyubi_matrix::account::space_edits`); the browser's side waits on
   this answer. [features-and-mscs.md, ui-and-keyboard.md]
 
+- **Q144. Should the core trust `from_utf8`, to hand out typed
+  identifiers from a Matrix link?** `MatrixUri`
+  ([verification.md §4](verification.md#4-matrix-identifier-and-uri-parsers),
+  ID-9 and ID-12, 2026-12-05) holds the identifiers of a link as UTF-8
+  bytes, proved to be what the identifier parser of their kind accepts.
+  It cannot hold a `UserId` or its siblings, which keep a `String`: the
+  bytes come from percent-decoding, and the core has no verified way to
+  make a `String` of them, since vstd specifies neither a safe
+  `from_utf8` nor `char::from_u32`. So the shell turns the bytes into
+  text and calls `UserId::parse` itself, a conversion that no proof
+  covers, though it cannot fail on bytes the core proved to be UTF-8.
+  One trusted item in `kyubi-core`'s `trusted.rs`, whose expected
+  content is nothing, would let the core return the typed identifiers:
+  an `assume_specification` for `core::str::from_utf8` saying that it
+  answers `Ok` exactly when `vstd::utf8::valid_utf8` holds of the bytes,
+  and then with a `&str` of those bytes, and an
+  `external_type_specification` for `Utf8Error`. Should it be added?
+  [verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

@@ -24,13 +24,14 @@
 //!
 //! [`sanitize`] is proved equal to one specification function,
 //! `spec_sanitize`, and the properties are lemmas over that function.
-//! Matrix links are the part of HS-3 that is not here: a `matrix:` target
-//! is refused as a link, an `https://matrix.to/#/` target is an ordinary
-//! link, and neither becomes a mention or in-app navigation, because
-//! component 4's parser for them (ID-9, ID-11) is not written yet.
-use crate::ids::MxcUri;
+//! A link whose target component 4's parser reads as a `matrix:` URI or an
+//! `https://matrix.to/#/` link (ID-9, ID-12) becomes a Matrix link, which
+//! the shell shows as a mention or opens in the app, and no other link does
+//! (HS-3): a `matrix:` target the parser refuses is no link at all, and a
+//! `matrix.to` target it refuses is an ordinary `https` link.
+use crate::ids::{MatrixUri, MxcUri};
 #[cfg(verus_only)]
-use crate::ids::mxc_uri_ok;
+use crate::ids::{mxc_uri_ok, spec_parse_link};
 use crate::registry::same_text;
 use vstd::prelude::*;
 
@@ -783,6 +784,12 @@ pub closed spec fn spec_link_ok(href: Seq<char>) -> bool {
     ||| spec_starts_with(bytes, vstd::utf8::encode_utf8("magnet:"@))
 }
 
+/// HS-3. Whether a link's target is a Matrix link: a `matrix:` URI or an
+/// `https://matrix.to/#/` link that component 4's parser accepts.
+pub closed spec fn spec_matrix_link(href: Seq<char>) -> bool {
+    spec_parse_link(vstd::utf8::encode_utf8(href)) is Some
+}
+
 /// The value of a hexadecimal digit, in either case.
 pub closed spec fn spec_hex(byte: u8) -> Option<int> {
     if 0x30 <= byte <= 0x39 {
@@ -964,6 +971,11 @@ pub ghost enum KindModel {
         /// The target.
         href: Seq<char>,
     },
+    /// A Matrix link (`a`): its target names a user, a room or an event.
+    MatrixLink {
+        /// The target, which component 4's parser accepts.
+        href: Seq<char>,
+    },
     /// Coloured text (`span` with `data-mx-color`).
     Colour {
         /// The text's colour, adjusted to be readable on the theme's
@@ -1010,6 +1022,7 @@ pub closed spec fn spec_is_inline(kind: KindModel) -> bool {
         | KindModel::Superscript
         | KindModel::Subscript
         | KindModel::Link { .. }
+        | KindModel::MatrixLink { .. }
         | KindModel::Colour { .. }
         | KindModel::Spoiler { .. } => true,
         _ => false,
@@ -1030,11 +1043,14 @@ pub closed spec fn spec_image(attrs: Seq<HtmlAttr>) -> ClassModel {
     }
 }
 
-/// HS-2, HS-3. What an `a` element becomes: a link when its `href` has an
+/// HS-2, HS-3. What an `a` element becomes: a Matrix link when component
+/// 4's parser accepts its `href` as one, else a link when its `href` has an
 /// allowed scheme, and otherwise its content alone.
 pub closed spec fn spec_link(attrs: Seq<HtmlAttr>) -> ClassModel {
     match spec_attr(attrs, "href"@) {
-        Some(href) => if spec_link_ok(href) {
+        Some(href) => if spec_matrix_link(href) {
+            ClassModel::Element(KindModel::MatrixLink { href })
+        } else if spec_link_ok(href) {
             ClassModel::Element(KindModel::Link { href })
         } else {
             ClassModel::Transparent
@@ -1824,6 +1840,14 @@ pub enum Kind {
         /// The target.
         href: String,
     },
+    /// A Matrix link (`a`): a mention of a user or a room, or a link to an
+    /// event, that is opened in the app. Its target is one
+    /// [`MatrixUri::parse_link`] accepts, and that function says what it
+    /// names.
+    MatrixLink {
+        /// The target.
+        href: String,
+    },
     /// Coloured text (`span` with `data-mx-color`).
     Colour {
         /// The text's colour, adjusted to be readable on the theme's
@@ -1863,6 +1887,7 @@ impl View for Kind {
             Kind::Superscript => KindModel::Superscript,
             Kind::Subscript => KindModel::Subscript,
             Kind::Link { href } => KindModel::Link { href: href@ },
+            Kind::MatrixLink { href } => KindModel::MatrixLink { href: href@ },
             Kind::Colour { colour } => KindModel::Colour { colour },
             Kind::Spoiler { reason } => KindModel::Spoiler { reason: spec_text_of(reason) },
         }
@@ -2909,6 +2934,7 @@ fn is_inline(kind: &Kind) -> (inline: bool)
             | Kind::Superscript
             | Kind::Subscript
             | Kind::Link { .. }
+            | Kind::MatrixLink { .. }
             | Kind::Colour { .. }
             | Kind::Spoiler { .. }
     )
@@ -2969,16 +2995,29 @@ fn classify_link(attrs: &[HtmlAttr]) -> (class: Class)
     }
 }
 
+/// Whether a link's target is a Matrix link (HS-3): whether component 4's
+/// parser accepts it.
+fn matrix_link(href: &str) -> (ok: bool)
+    ensures
+        ok == spec_matrix_link(href@),
+{
+    MatrixUri::parse_link(href).is_some()
+}
+
 /// What an `a` element with a target becomes (HS-2, HS-3).
 fn link_to(href: &str) -> (class: Class)
     ensures
-        class@ == (if spec_link_ok(href@) {
+        class@ == (if spec_matrix_link(href@) {
+            ClassModel::Element(KindModel::MatrixLink { href: href@ })
+        } else if spec_link_ok(href@) {
             ClassModel::Element(KindModel::Link { href: href@ })
         } else {
             ClassModel::Transparent
         }),
 {
-    if link_ok(href) {
+    if matrix_link(href) {
+        Class::Element(Kind::MatrixLink { href: href.to_owned() })
+    } else if link_ok(href) {
         Class::Element(Kind::Link { href: href.to_owned() })
     } else {
         Class::Transparent
@@ -3187,8 +3226,10 @@ fn cut(bytes: &[u8], at: usize) -> (keep: usize)
 /// - HS-1: every node comes from an element whose tag is on the allowlist;
 ///   `mx-reply`, `script` and `style` are dropped with their content, and
 ///   any other tag is dropped and its content kept.
-/// - HS-2, HS-3: a link keeps its target only with an allowed scheme, an
-///   image only an `mxc://` source, a colour only as `#RRGGBB`.
+/// - HS-2: a link keeps its target only with an allowed scheme, an image
+///   only an `mxc://` source, a colour only as `#RRGGBB`.
+/// - HS-3: a link is a Matrix link exactly when component 4's parser accepts
+///   its target.
 /// - HS-4: no node is deeper than `limits.max_depth`, and every node is
 ///   closed.
 /// - HS-5: at most `limits.max_spans` spans and `limits.max_text` bytes of
@@ -3813,8 +3854,9 @@ pub proof fn lemma_hs1_only_the_allowlist_makes_nodes(
     reveal(spec_classify);
 }
 
-/// HS-2. Attributes: a link's target is its element's `href` and has an
-/// allowed scheme; an image's source is its element's `src` and is an
+/// HS-2. Attributes: a link's target is its element's `href`, has an
+/// allowed scheme and is no Matrix link; an image's source is its element's
+/// `src` and is an
 /// `mxc://` URI component 4's parser accepts; an ordered list's start and a
 /// code's language are what their attributes name under the rules.
 pub proof fn lemma_hs2_what_survives_of_the_attributes(
@@ -3824,7 +3866,9 @@ pub proof fn lemma_hs2_what_survives_of_the_attributes(
 )
     ensures
         spec_classify(tag, attrs, theme) matches ClassModel::Element(KindModel::Link { href })
-            ==> spec_attr(attrs, "href"@) == Some(href) && spec_link_ok(href),
+            ==> spec_attr(attrs, "href"@) == Some(href) && spec_link_ok(href) && !spec_matrix_link(
+            href,
+        ),
         spec_classify(tag, attrs, theme) matches ClassModel::Image { src, alt } ==> spec_attr(
             attrs,
             "src"@,
@@ -3859,9 +3903,38 @@ proof fn lemma_ascii_bytes(text: Seq<char>)
     vstd::utf8::is_ascii_chars_encode_utf8(text);
 }
 
+/// HS-3. Matrix links: an element becomes a Matrix link only when it is an
+/// `a` whose `href` component 4's parser accepts as a `matrix:` URI or an
+/// `https://matrix.to/#/` link, and its target is then that `href`,
+/// unchanged. An `a` whose `href` the parser accepts is a Matrix link, and
+/// one whose `href` it refuses is an ordinary link under HS-2 or its content
+/// alone.
+pub proof fn lemma_hs3_matrix_links_come_from_the_parser(
+    tag: Seq<char>,
+    attrs: Seq<HtmlAttr>,
+    theme: Theme,
+)
+    ensures
+        spec_classify(tag, attrs, theme) matches ClassModel::Element(KindModel::MatrixLink { href })
+            ==> tag == "a"@ && spec_attr(attrs, "href"@) == Some(href) && spec_matrix_link(href),
+        tag == "a"@ ==> (match spec_attr(attrs, "href"@) {
+            Some(href) => spec_classify(tag, attrs, theme) == (if spec_matrix_link(href) {
+                ClassModel::Element(KindModel::MatrixLink { href })
+            } else if spec_link_ok(href) {
+                ClassModel::Element(KindModel::Link { href })
+            } else {
+                ClassModel::Transparent
+            }),
+            None => spec_classify(tag, attrs, theme) is Transparent,
+        }),
+{
+    reveal(spec_classify);
+}
+
 /// HS-3. Matrix links: a `matrix:` target has none of the schemes a link
-/// may keep, so the element is not a link. A `https://matrix.to/#/` target
-/// is an ordinary `https` link.
+/// may keep, so an element whose `matrix:` target the parser refuses is not
+/// a link. A `https://matrix.to/#/` target the parser refuses is an ordinary
+/// `https` link.
 pub proof fn lemma_hs3_a_matrix_uri_is_no_link(href: Seq<char>)
     requires
         spec_starts_with(vstd::utf8::encode_utf8(href), vstd::utf8::encode_utf8("matrix:"@)),

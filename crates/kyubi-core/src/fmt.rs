@@ -1072,6 +1072,56 @@ debug_length!(crate::ids::RoomId, "RoomId");
 debug_length!(crate::ids::EventId, "EventId");
 debug_length!(crate::ids::MxcUri, "MxcUri");
 
+// A Matrix link names a user, a room or an event. Its `Debug` writes what
+// kind of thing it names and lengths, never an identifier or a server name.
+debug_variants!(crate::ids::UriKind {
+    User,
+    RoomAlias,
+    RoomId
+});
+debug_variants!(crate::ids::UriAction { Join, Chat });
+debug_variants!(crate::ids::UriError {
+    Scheme,
+    Path,
+    Identifier,
+    Via
+});
+
+impl fmt::Display for crate::ids::UriError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Scheme => "the text does not start as a Matrix link does",
+            Self::Path => "the link does not name a user, a room or an event in a room",
+            Self::Identifier => "an identifier in the link is not valid",
+            Self::Via => "a routing server in the link is not a server name",
+        })
+    }
+}
+
+impl fmt::Debug for crate::ids::MatrixUri {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MatrixUri")
+            .field("kind", &self.kind())
+            .field("id_len", &self.id().len())
+            .field("event_len", &self.event().map(<[u8]>::len))
+            .field("action", &self.action())
+            .field("via", &self.via().len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::ids::UriModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UriModel").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::ids::QueryModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("QueryModel").finish_non_exhaustive()
+    }
+}
+
 debug_variants!(crate::redact::Kind {
     User,
     Room,
@@ -2465,6 +2515,10 @@ impl fmt::Debug for crate::rich_text::Kind {
             Self::Subscript => f.write_str("Subscript"),
             Self::Link { href } => f
                 .debug_struct("Link")
+                .field("href_len", &href.len())
+                .finish(),
+            Self::MatrixLink { href } => f
+                .debug_struct("MatrixLink")
                 .field("href_len", &href.len())
                 .finish(),
             Self::Colour { colour } => f.debug_struct("Colour").field("colour", colour).finish(),

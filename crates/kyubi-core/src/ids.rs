@@ -1,14 +1,15 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Matrix identifier parsers: server names, user IDs, room IDs, room aliases,
-//! event IDs and `mxc://` URIs.
+//! event IDs and `mxc://` URIs, and the Matrix links that carry them,
+//! `matrix:` URIs and `https://matrix.to/#/` links ([`MatrixUri`]).
 //!
 //! Component 4 of [verification.md](../../../docs/verification.md),
-//! properties ID-1 to ID-8 and ID-10. Each grammar is a spec function over the
+//! properties ID-1 to ID-12. Each grammar is a spec function over the
 //! bytes of the text, transcribed from the Matrix specification v1.19
 //! (appendices, *Identifier Grammar*, read 2026-11-30), and each type's
-//! `parse` returns `Ok` exactly when its grammar holds. The `matrix:` URI
-//! parser (ID-9, ID-11) is not written yet.
+//! `parse` returns `Ok` exactly when its grammar holds. The link parsers
+//! (ID-9, ID-11 and ID-12) are in the `uri` module.
 //!
 //! The shell hands over a `&str` and gets a typed identifier or an
 //! [`IdError`]. An identifier keeps the text it was parsed from, and its
@@ -27,6 +28,18 @@
 use vstd::prelude::*;
 #[cfg(verus_only)]
 use vstd::utf8::encode_utf8;
+
+mod percent;
+mod uri;
+
+#[cfg(verus_only)]
+pub use percent::{pct_decode, pct_encode};
+pub use uri::{MatrixUri, QueryModel, UriAction, UriError, UriKind, UriModel};
+#[cfg(verus_only)]
+pub use uri::{
+    action_fits, deprecated_form, event_ok, spec_format, spec_parse_link, spec_parse_matrix,
+    spec_parse_matrix_to, target_ok, uri_model_ok,
+};
 
 verus! {
 
