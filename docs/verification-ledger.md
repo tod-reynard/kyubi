@@ -8421,7 +8421,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     saturates; the thread rule got a number of its own, NT-9, and reads
     the push-rule result NT-1 reads; and `content_allowed` got one spec
     function and a question for the owner.
-  - `kyubi-core` as committed before the trim (`f15551c`) was verified
+  - `kyubi-core` as committed before the trim (`0dabe10`) was verified
     apart from the shared working tree: exported from the commit and run
     through the `verus` binary with `--no-cheating` and
     `-V check-api-safety`, 2,498 verified, 0 errors.
