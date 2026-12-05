@@ -326,10 +326,48 @@ What M6 built is under Done. What is left of the rules in
   - edits are not built; when they are, they take a permit too;
   - a `kyubi-ui` view test of the confirmation dialog (the draft kept,
     `send_as::Confirm` resending with the confirmation, `Cancel`
-    dropping it).
+    dropping it);
+  - a second `composer::Send` before the actor answers sends the draft
+    again, because the composer is now cleared only once the message is
+    queued; the second copy goes as plain text, since the first took the
+    reply target. Keep a per-panel in-flight mark set in `dispatch_send`
+    and cleared in `sent`, and have `send_from` return while it is set.
+    Not fixed on 2026-12-05 because `kyubi-core` did not build in the
+    shared tree then;
+  - `send_as::Cancel` drops a waiting reply's target with the send; the
+    draft stays, the target does not.
 
   Done when no send reaches the SDK without a permit, with the thread
   and poll sends covered by a test like the timeline's.
+
+- [ ] Shell-side decisions of the M6 wiring (2026-12-05). The verus-prover
+  moves each into `kyubi-core` or confirms it as conversion (D15, D18).
+  None is a property of the verified functions; each sits between a core
+  answer and its effect:
+  - when `kyubi-ui` asks `receipt_permit` (`workspace/receipts.rs`): a
+    read permit once per (account, context, newest row), a typing permit
+    on each draft change only, and a typing notice on elsewhere ended
+    before a new one starts. Inputs: the focus facts and the last asked
+    context; property: no two receipts for one unchanged context, and no
+    typing notice outlives its permit;
+  - settings that cannot be read: `privacy.receipts.public` and
+    `privacy.typing.send` take their safe end (private, no typing) and
+    `composer.confirm_send` refuses the send, while an actor without a
+    settings route takes `never`; a missing `m.space.child` level reads
+    as `i64::MAX`;
+  - the actor's "confirmed this session" is set when a confirmed command
+    gets its permit, before the send succeeds;
+  - `tab_filter` counts `Banned` as left, as matrix-sdk-ui's non-left
+    filter does;
+  - every typing permit costs a room-settings lookup even while
+    `privacy.typing.send` is off.
+
+  Also needed from the core, not written yet: the mapping of the actor's
+  `AccountState` (`Starting`, `Syncing`, `Offline`, `Error`,
+  `TokenRejected`, `Stopped`) onto `account_state::AccountState`, which
+  `after_unknown_token` takes (the item "The account actor's next
+  steps"), and `kept_tab` over a change that arrives as a `clear` and an
+  `append` (the item "The navigator's lists from the core").
 
 - [ ] Callers for the components verified without one (M6 F4c, 2026-12-04).
   Each is verified in `kyubi-core` and tested against tables, and no
