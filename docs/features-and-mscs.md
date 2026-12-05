@@ -619,12 +619,15 @@ The composer splits `/name rest`, calls the command's `parse` and
 dispatches the returned action. It never sends the text as a message.
 Text starting with `//` is sent literally, with one slash removed. The
 split and the `//` rule are a `kyubi-core` function over the composer's
-text. A command's `parse` returns a GPUI action, so it is conversion at
-the boundary; any rule it applies to the arguments beyond splitting them
-is a core function it calls. A command name already taken by the core or
-another module is a startup error. Commands of inactive modules complete
-with a "not available in this room" hint instead of disappearing, so the
-user learns why. Status: **proposed**.
+text: `kyubi_core::composer::split_draft`
+([verification.md §32](verification.md#32-the-composers-draft),
+verified 2026-12-05), which the composer does not call yet
+([TODO.md](../TODO.md)). A command's `parse` returns a GPUI action, so
+it is conversion at the boundary; any rule it applies to the arguments
+beyond splitting them is a core function it calls. A command name
+already taken by the core or another module is a startup error. Commands
+of inactive modules complete with a "not available in this room" hint
+instead of disappearing, so the user learns why. Status: **proposed**.
 
 ### Account lifecycle hooks
 
@@ -839,7 +842,9 @@ kyubi_feature_api::feature_flag! {
 
 That the written default and merge kind agree with the module's gate
 (its maturity, its transport and any third-party egress) is a check over
-plain data, so it belongs to `kyubi-core` and is not written yet
+plain data, so it is `kyubi-core`'s: `registry::check_declaration`
+(RG-10 in [verification.md](verification.md#29-registry-duplicates),
+verified 2026-12-05). The startup check does not call it yet
 ([TODO.md](../TODO.md), the flag consistency check). The default comes
 from the module's `Maturity`, except for the modules below the table,
 whose flags default to off:
@@ -1112,7 +1117,11 @@ Row 14 is a third party, not another homeserver, for the reason given
 [below](#modules-that-reach-third-parties).
 
 Rules for the declaration, checked at startup by the same `kyubi-core`
-registry check that finds duplicates:
+registry check that finds duplicates (the first three are
+`registry::check_declaration`, RG-9 in
+[verification.md](verification.md#29-registry-duplicates), verified
+2026-12-05; the startup check does not call it yet,
+[TODO.md](../TODO.md)):
 
 - Every `ThirdParty` entry names a switch, and no other entry does.
 - A module with a `Udp` entry declares a `transport` other than
