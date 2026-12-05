@@ -121,6 +121,20 @@ pub enum HostRequest {
     ConfirmLeaveSpace,
     /// Do not leave (`spaces::CancelLeave`).
     CancelLeaveSpace,
+    /// Ask to add a room to the browser's space, through a local account
+    /// the core lets edit it (`spaces::AddChild`, D63).
+    AddSpaceChild,
+    /// Ask to remove the browser's selected child from its space, through
+    /// a local account the core lets edit it (`spaces::RemoveChild`).
+    RemoveSpaceChild,
+    /// Offer the next account the core lets edit the space
+    /// (`spaces::NextEditor`).
+    NextSpaceEditor,
+    /// Go on with the edit: choose the room to add, or remove the child
+    /// (`spaces::ConfirmEdit`).
+    ConfirmSpaceEdit,
+    /// Do not edit the space (`spaces::CancelEdit`).
+    CancelSpaceEdit,
 }
 
 /// Why a request was not carried out. The messages name no identifier.

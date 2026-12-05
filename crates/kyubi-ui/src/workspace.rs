@@ -55,10 +55,12 @@ mod pins;
 mod receipts;
 mod reporting;
 mod rich_rows;
+mod room_picker;
 pub(crate) mod row_actions;
 mod send_as;
 mod slash;
 mod space_browser;
+mod space_edit;
 mod thread_rows;
 mod threads;
 
@@ -172,6 +174,12 @@ pub struct Workspace {
     features: FeatureState,
     /// Each space browser's state, by its context key (`space_browser.rs`).
     browsers: HashMap<u64, BrowserUi>,
+    /// The room picker of `spaces::AddChild`, while it is open
+    /// (`room_picker.rs`).
+    room_picker: Option<Entity<room_picker::RoomPicker>>,
+    /// Each account's joined rooms, for the space browser's marks
+    /// (`space_edit.rs`).
+    joined: space_edit::JoinedSets,
     /// The pinned-events lists of timeline panels (`pins.rs`).
     pins: pins::PinsUi,
     /// Hint mode (`hints.rs`).
@@ -230,6 +238,8 @@ impl Workspace {
             data_revision: 0,
             features: FeatureState::default(),
             browsers: HashMap::new(),
+            room_picker: None,
+            joined: space_edit::JoinedSets::default(),
             pins: pins::PinsUi::default(),
             hints: hints::HintUi::default(),
             reports: reporting::ReportsUi::default(),
@@ -2659,6 +2669,7 @@ impl Render for Workspace {
             .children(self.render_hints(cx))
             .child(self.which_key.clone())
             .children(self.palette.clone())
+            .children(self.room_picker.clone())
     }
 }
 

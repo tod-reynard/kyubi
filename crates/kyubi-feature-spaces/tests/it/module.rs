@@ -135,6 +135,11 @@ fn every_action_and_binding_is_in_the_spaces_namespace() {
             "spaces::ToggleLeaveRoom",
             "spaces::ConfirmLeave",
             "spaces::CancelLeave",
+            "spaces::AddChild",
+            "spaces::RemoveChild",
+            "spaces::NextEditor",
+            "spaces::ConfirmEdit",
+            "spaces::CancelEdit",
         ]
     );
     let mut seen = Vec::new();

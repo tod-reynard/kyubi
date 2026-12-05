@@ -1801,9 +1801,9 @@ the second page carries the server's token, browse-as pages through the
 chosen account alone, joins use `via`), the module's gate table across
 tiers, flags and the four network policies, and the T1a test
 `spaces::kyubi_pages_a_space_joins_a_child_and_browses_as_another_account`
-against tuwunel. Not built: the space list, filtering by space,
-`AddChild` and `RemoveChild`, and in-place expansion of subspaces
-([TODO.md](../TODO.md), Spaces).
+against tuwunel. Not built: the space list, filtering by space and
+in-place expansion of subspaces ([TODO.md](../TODO.md), Spaces).
+`AddChild` and `RemoveChild` are built since 2026-12-05 (below).
 
 **Built (2026-12-04, M6): the actions are the module's.** The module
 registers the browser's actions in its own namespace, `spaces::`
@@ -1891,8 +1891,18 @@ whether each local account has joined. Actions:
   2026-12-04). Built 2026-12-05: the actor's side
   (`kyubi_matrix::account::space_edits`), which reports an account's
   facts for a space from local state and makes the edit only under the
-  permit; the browser's offer and the two actions wait, and how
-  `AddChild` names its room is [Q143](open-questions.md#for-the-user).
+  permit. Built 2026-12-05 too
+  ([D63](architecture.md#decision-records)): the browser's side. Both
+  actions offer the accounts the core names, one at a time
+  (`spaces::NextEditor`), and `spaces::ConfirmEdit` sends the edit with
+  the permit of the account shown; `AddChild` first opens a room picker
+  over that account's joined rooms, ranked like the palette, and
+  `RemoveChild` acts on the selected child. Whether the child's
+  `m.space.parent`, which the SDK also writes, needs its own check is
+  [Q146](open-questions.md#for-the-user).
+- Each row's marks of the local accounts that have joined it are the
+  core's `joined_by` (SH-7, built 2026-12-05), over each account's
+  joined rooms from its own room list.
 - `spaces::Leave`, which offers the `LeaveSpaceHandle` choice of which
   children to leave too.
 

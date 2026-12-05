@@ -1000,45 +1000,40 @@ What is left:
     tree; dropping the chains on "browse as". Done when a subspace
     expands in place under the panel's account, with a mock-server test
     that another account's listing grants no page.
-  - Each row's "whether each local account has joined". Other accounts'
-    membership must come from their local room lists, with no request
-    (D11). The core's function is built and verified (2026-12-04):
-    `kyubi_core::space::joined_by` names exactly the accounts whose
-    joined set holds the row's room, in the order given (SH-7). Left,
-    for a shell task: room keys are per actor, so the shell needs a
-    cross-account room identity (the opaque `SpaceRef` compares rooms)
-    that gives one `u64` for one room across the profile's accounts,
-    each account's joined set read from its local room list, and the
-    row's marks drawn from the answer. Until then a row shows the panel
-    account's membership only.
-  - `AddChild` and `RemoveChild` where `editable_spaces` lists the
-    space. Which accounts may edit is built and verified (2026-12-04,
-    RL-7 and RL-15): `kyubi_core::room_list::space_editors` answers the
-    accounts to offer and `space_edit_permit` the `SpaceEditPermit` the
-    edit takes. Built 2026-12-05, the actor's side
-    (`kyubi_matrix::account::space_edits`): `Command::SpaceEditor`
-    reports an account's `EditorLocal` for a space from local state
-    alone (joined, power level, the level `m.space.child` requires,
-    whether creators have unlimited power and whether its user is one;
-    no request, D11), and `Command::EditSpaceChild` takes the permit by
-    value and is the only caller of `add_child_to_space` and
-    `remove_child_from_space`. Tests: `kyubi-matrix`'s `space_edits::`
-    (mock server: the report sends nothing; an account at the level gets
-    a permit and its edit sends one `m.space.child`; one below it is
-    offered nothing and gets no permit). Left:
-    - the browser's side: ask every local account's actor for its
-      report, offer the accounts `space_editors` names in registry
-      order, ask `space_edit_permit` for the one chosen and send the
-      permit to its actor with the space's and the child's handles;
-      `spaces::AddChild` and `spaces::RemoveChild` in the module's
-      namespace with bindings, the offer's a11y ids, its snapshot and a
-      T1a test (D25);
-    - how `AddChild` names the room it adds is the owner's
-      ([Q143](docs/open-questions.md#for-the-user));
+  - Each row's "whether each local account has joined". Built
+    2026-12-05: each local account's actor reports its joined rooms from
+    its local room list (`Command::JoinedRooms`, no request, D11), asked
+    again with each page; the window numbers rooms by `SpaceRef`'s
+    equality across accounts (`kyubi-ui/src/workspace/space_edit.rs`),
+    and each row's marks are the core's `joined_by`, drawn and in the
+    snapshot's `joined_by`. Left: a test that draws the marks for two
+    accounts (none exists; `joined_by` itself is verified, SH-7).
+  - `AddChild` and `RemoveChild`. Built 2026-12-05
+    ([D63](docs/architecture.md#decision-records)): `spaces::AddChild`
+    (`c`) and `spaces::RemoveChild` (`shift-d`, the selected child) ask
+    every local account's actor for its `EditorLocal` of the browser's
+    space, offer the accounts `space_editors` names in registry order
+    (`spaces::NextEditor`, `tab`), and on `spaces::ConfirmEdit` ask
+    `space_edit_permit` for the one offered and send the permit to its
+    actor; an add first opens a room picker over that account's joined
+    rooms, ranked by `kyubi_core::keys::rank` like the palette, whose
+    keys it shares. `spaces::CancelEdit` drops it. The browser's context
+    is `SpaceBrowser editing` meanwhile, its `AlertDialog` is
+    `kyubi.panel.space_browser.<p>.edit`, the picker is
+    `kyubi.room_picker`, and snapshots carry `edit`. Tests: the module's
+    action and binding tests, and the T1a test
+    `spaces::a_space_child_is_added_and_removed_through_the_permitted_account`
+    (an account at the level adds a room and removes it, under the
+    core's permit; an account that has joined neither is offered
+    nothing). Left:
     - the SDK also writes or clears the child's `m.space.parent` where
-      the account's power in the child allows it (matrix-sdk-ui 0.20.0
-      `spaces/mod.rs`), a second state event the core's permit does not
-      name; decide whether that needs its own check.
+      the account's power in the child allows it, a second state event
+      the core's permit does not name
+      ([Q146](docs/open-questions.md#for-the-user));
+    - the browser does not page again after an edit, so an added child
+      shows only once the browser is opened again;
+    - a `kyubi-ui` view test of the offer and the picker, and a T1b
+      check through `kyubi-ctl`.
   - The browser's context menu into the settings editor at the (account,
     space) scope: not in the M6 brief; the editor's space scope is not
     built either.

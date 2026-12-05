@@ -1,0 +1,495 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Adding and removing a space's children from its browser, and which local
+//! accounts have joined each child
+//! ([features-and-mscs.md, Spaces](../../../../docs/features-and-mscs.md#spaces);
+//! [D63](../../../../docs/architecture.md#decision-records)).
+//!
+//! `spaces::AddChild` and `spaces::RemoveChild` ask every local account's
+//! actor what it knows of the browser's space, from its local state alone
+//! (`Command::SpaceEditor`, D11), and ask the core's `space_editors`
+//! (RL-7) which accounts to offer, in registry order. The browser shows the
+//! offered account; `spaces::NextEditor` offers the next. `spaces::ConfirmEdit`
+//! asks `space_edit_permit` (RL-15) for that account and sends the permit,
+//! taken by value, to its actor with the space's and the child's handles.
+//! An add first opens the room picker over that account's joined rooms
+//! (`room_picker.rs`), chosen by keyboard like the palette; no room ID or
+//! alias is typed, and the browser's selection is not used (D63). A remove
+//! acts on the browser's selected child.
+//!
+//! Each row's marks of the local accounts that have joined the child are
+//! the core's `joined_by` (SH-7), over each account's joined set as its own
+//! actor reports it (`Command::JoinedRooms`, no request) and the window's
+//! numbers for rooms, which `SpaceRef`'s equality gives across accounts.
+
+use std::collections::HashMap;
+
+use gpui::{AppContext as _, Context, Window};
+use kyubi_core::layout::AcctRef;
+use kyubi_core::room_list::{EditorFacts, space_edit_permit, space_editors};
+use kyubi_core::space::{JoinedRooms, joined_by};
+use kyubi_feature_api::host::HostError;
+use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::space_edits::{EditorLocal, SpaceEdit, SpaceEditError};
+use kyubi_matrix::account::spaces::{JoinedRoom, SpaceRef, space_reply};
+
+use super::Workspace;
+use super::room_picker::RoomPicker;
+use crate::snapshot::SpaceEditSnap;
+
+/// What an edit of a space's children does.
+#[derive(Clone, Debug)]
+pub(super) enum EditKind {
+    /// Add a room, chosen in the room picker.
+    Add,
+    /// Remove this child.
+    Remove {
+        /// The child.
+        child: SpaceRef,
+        /// Its name, as the browser lists it.
+        name: String,
+    },
+}
+
+/// An edit of the browser's space, waiting for the user.
+pub(super) struct EditUi {
+    /// What it does.
+    pub(super) kind: EditKind,
+    /// What each local account's actor reported, in account order, as the
+    /// core reads it; `None` while they are asked.
+    candidates: Option<Vec<EditorFacts>>,
+    /// The accounts the core offers, as places in `candidates`: account
+    /// indices.
+    offered: Vec<usize>,
+    /// The offered account shown, as a place in `offered`.
+    cursor: usize,
+    /// Whether the room picker is open for it.
+    pub(super) picking: bool,
+}
+
+impl EditUi {
+    /// The account the edit would go through, by its index.
+    fn editor(&self) -> Option<usize> {
+        self.offered.get(self.cursor).copied()
+    }
+
+    /// What snapshots show of it.
+    pub(super) fn snap(&self) -> SpaceEditSnap {
+        SpaceEditSnap {
+            kind: match self.kind {
+                EditKind::Add => "add",
+                EditKind::Remove { .. } => "remove",
+            },
+            loading: self.candidates.is_none(),
+            account: self.editor().map(|i| i + 1),
+            offered: self.offered.iter().map(|i| i + 1).collect(),
+            picking: self.picking,
+        }
+    }
+
+    /// The question the browser shows, naming the space, the child and the
+    /// account.
+    pub(super) fn prompt(&self, space: &str, label: Option<&str>) -> String {
+        let Some(label) = label.filter(|_| self.candidates.is_some()) else {
+            return format!("Changing {space}: asking your accounts");
+        };
+        match &self.kind {
+            EditKind::Add => format!(
+                "Add a room to {space} as {label}?  enter choose the room  tab other account  escape cancel"
+            ),
+            EditKind::Remove { name, .. } => format!(
+                "Remove {name} from {space} as {label}?  y remove  tab other account  escape cancel"
+            ),
+        }
+    }
+}
+
+/// The window's numbers for rooms, equal for one room across accounts.
+#[derive(Default)]
+pub(super) struct RoomIds {
+    ids: HashMap<SpaceRef, u64>,
+}
+
+impl RoomIds {
+    /// The window's number for a room.
+    pub(super) fn id(&mut self, room: &SpaceRef) -> u64 {
+        let next = u64::try_from(self.ids.len())
+            .unwrap_or(u64::MAX)
+            .saturating_add(1);
+        *self.ids.entry(room.clone()).or_insert(next)
+    }
+}
+
+/// What the window knows of each account's joined rooms, for the rows'
+/// marks.
+#[derive(Default)]
+pub(super) struct JoinedSets {
+    /// Each account's joined rooms in the window's numbers, by its index.
+    by_account: HashMap<usize, Vec<u64>>,
+    /// The numbers.
+    pub(super) rooms: RoomIds,
+}
+
+impl JoinedSets {
+    /// The accounts, by their indices, that have joined `room`: the core's
+    /// `joined_by` over the sets known, in account order.
+    pub(super) fn joined(&self, room: &SpaceRef) -> Vec<usize> {
+        // A room no account has reported has no number yet; 0 is no room's
+        // number, so the core finds it in no set.
+        let id = self.rooms.ids.get(room).copied().unwrap_or(0);
+        let mut accounts: Vec<&usize> = self.by_account.keys().collect();
+        accounts.sort_unstable();
+        let sets: Vec<JoinedRooms> = accounts
+            .iter()
+            .filter_map(|&&index| {
+                let raw = u32::try_from(index.checked_add(1)?).ok()?;
+                Some(JoinedRooms {
+                    account: AcctRef::new(raw),
+                    rooms: self.by_account.get(&index)?.clone(),
+                })
+            })
+            .collect();
+        joined_by(&sets, id)
+            .into_iter()
+            .filter_map(|account| usize::try_from(account.raw()).ok()?.checked_sub(1))
+            .collect()
+    }
+}
+
+impl Workspace {
+    /// Asks every local account's actor for its joined rooms, for the
+    /// rows' marks. Local state only: nothing is requested (D11).
+    pub(super) fn refresh_joined(&mut self, cx: &mut Context<'_, Self>) {
+        for (index, model) in self.accounts.iter().enumerate() {
+            let (done, answer) = space_reply();
+            if model.handle.command(Command::JoinedRooms { done }).is_err() {
+                continue;
+            }
+            cx.spawn(async move |this, cx| {
+                let Ok(rooms) = answer.await else {
+                    return;
+                };
+                let _updated = this.update(cx, |this, cx| {
+                    let ids: Vec<u64> = rooms
+                        .iter()
+                        .map(|r| this.joined.rooms.id(&r.handle))
+                        .collect();
+                    this.joined.by_account.insert(index, ids);
+                    this.data_revision += 1;
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
+    /// `spaces::AddChild` and `spaces::RemoveChild`: asks every local
+    /// account what it knows of the browser's space, and offers the
+    /// accounts the core names.
+    pub(super) fn browser_edit(
+        &mut self,
+        context: u64,
+        add: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let Some(ui) = self.browsers.get(&context) else {
+            return Err(HostError::NotHere);
+        };
+        let Some(space) = ui.handle.clone() else {
+            self.refuse("Refused: the space has not loaded yet", cx);
+            return Err(HostError::NotHere);
+        };
+        let kind = if add {
+            EditKind::Add
+        } else {
+            let Some(child) = ui.rows.get(ui.selection) else {
+                self.refuse("Refused: no room is selected", cx);
+                return Err(HostError::NothingSelected);
+            };
+            EditKind::Remove {
+                child: child.handle.clone(),
+                name: child.name.clone(),
+            }
+        };
+        let answers: Vec<_> = self
+            .accounts
+            .iter()
+            .map(|model| {
+                let (done, answer) = space_reply::<EditorLocal>();
+                let sent = model.handle.command(Command::SpaceEditor {
+                    space: space.clone(),
+                    done,
+                });
+                sent.ok().map(|()| answer)
+            })
+            .collect();
+        if let Some(ui) = self.browsers.get_mut(&context) {
+            ui.confirm = None;
+            ui.preview = None;
+            ui.edit = Some(EditUi {
+                kind,
+                candidates: None,
+                offered: Vec::new(),
+                cursor: 0,
+                picking: false,
+            });
+        }
+        cx.spawn(async move |this, cx| {
+            let mut reports = Vec::with_capacity(answers.len());
+            for answer in answers {
+                // An account whose actor has stopped reports nothing: it has
+                // joined nothing the core could offer.
+                let report = match answer {
+                    Some(answer) => answer.await.unwrap_or_default(),
+                    None => EditorLocal::default(),
+                };
+                reports.push(report);
+            }
+            let _updated = this.update(cx, |this, cx| {
+                this.editors_reported(context, &reports, cx);
+            });
+        })
+        .detach();
+        Ok(())
+    }
+
+    /// Carries out the reports: the core's candidates and offer.
+    fn editors_reported(
+        &mut self,
+        context: u64,
+        reports: &[EditorLocal],
+        cx: &mut Context<'_, Self>,
+    ) {
+        let candidates: Vec<EditorFacts> = reports
+            .iter()
+            .enumerate()
+            .filter_map(|(index, report)| {
+                let raw = u32::try_from(index.checked_add(1)?).ok()?;
+                Some(report.facts(AcctRef::new(raw)))
+            })
+            .collect();
+        let offered = space_editors(&candidates);
+        let Some(edit) = self
+            .browsers
+            .get_mut(&context)
+            .and_then(|ui| ui.edit.as_mut())
+        else {
+            return;
+        };
+        if offered.is_empty() {
+            if let Some(ui) = self.browsers.get_mut(&context) {
+                ui.edit = None;
+            }
+            self.refuse(
+                "Refused: none of your accounts here may change this space's rooms",
+                cx,
+            );
+            return;
+        }
+        edit.candidates = Some(candidates);
+        edit.offered = offered;
+        edit.cursor = 0;
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `spaces::NextEditor`: offers the next account the core names.
+    pub(super) fn browser_next_editor(
+        &mut self,
+        context: u64,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let Some(edit) = self
+            .browsers
+            .get_mut(&context)
+            .and_then(|ui| ui.edit.as_mut())
+            .filter(|e| !e.offered.is_empty())
+        else {
+            self.refuse("Refused: no change to the space is waiting", cx);
+            return Err(HostError::NotHere);
+        };
+        edit.cursor = (edit.cursor + 1) % edit.offered.len();
+        Ok(())
+    }
+
+    /// `spaces::CancelEdit`.
+    pub(super) fn browser_cancel_edit(&mut self, context: u64) {
+        if let Some(ui) = self.browsers.get_mut(&context) {
+            ui.edit = None;
+        }
+        self.room_picker = None;
+    }
+
+    /// `spaces::ConfirmEdit`: removes the child, or opens the room picker
+    /// over the offered account's joined rooms.
+    pub(super) fn browser_confirm_edit(
+        &mut self,
+        context: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let Some(edit) = self.browsers.get(&context).and_then(|ui| ui.edit.as_ref()) else {
+            self.refuse("Refused: no change to the space is waiting", cx);
+            return Err(HostError::NotHere);
+        };
+        let Some(editor) = edit.editor().filter(|_| edit.candidates.is_some()) else {
+            self.refuse("Refused: your accounts are still being asked", cx);
+            return Err(HostError::NotHere);
+        };
+        match edit.kind.clone() {
+            EditKind::Remove { child, .. } => {
+                self.send_space_edit(context, SpaceEdit::Remove, child, cx);
+                Ok(())
+            }
+            EditKind::Add => self.open_room_picker(context, editor, window, cx),
+        }
+    }
+
+    /// Asks the account `editor`'s actor for its joined rooms and opens the
+    /// room picker over them.
+    fn open_room_picker(
+        &mut self,
+        context: u64,
+        editor: usize,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let Some(model) = self.accounts.get(editor) else {
+            return Err(HostError::NotHere);
+        };
+        let label = model.label.clone();
+        let (done, answer) = space_reply::<Vec<JoinedRoom>>();
+        if model.handle.command(Command::JoinedRooms { done }).is_err() {
+            self.refuse("Refused: the account has stopped", cx);
+            return Err(HostError::NotHere);
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(rooms) = answer.await else {
+                return;
+            };
+            let _updated = this.update_in(cx, |this, window, cx| {
+                let still = this
+                    .browsers
+                    .get(&context)
+                    .and_then(|ui| ui.edit.as_ref())
+                    .is_some_and(|e| e.editor() == Some(editor));
+                if !still {
+                    return;
+                }
+                let workspace = cx.entity().downgrade();
+                let mode = this.mode;
+                let picker = cx
+                    .new(|cx| RoomPicker::new(workspace, context, rooms, &label, mode, window, cx));
+                picker.update(cx, |p, cx| p.focus(window, cx));
+                this.room_picker = Some(picker);
+                if let Some(edit) = this
+                    .browsers
+                    .get_mut(&context)
+                    .and_then(|ui| ui.edit.as_mut())
+                {
+                    edit.picking = true;
+                }
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+        Ok(())
+    }
+
+    /// The room picker's choice: adds `room` to the browser's space.
+    pub(crate) fn space_child_picked(
+        &mut self,
+        context: u64,
+        room: SpaceRef,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.close_room_picker(window, cx);
+        self.send_space_edit(context, SpaceEdit::Add, room, cx);
+    }
+
+    /// Closes the room picker; an add it was open for waits again for the
+    /// user.
+    pub(crate) fn close_room_picker(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.room_picker = None;
+        for ui in self.browsers.values_mut() {
+            if let Some(edit) = ui.edit.as_mut() {
+                edit.picking = false;
+            }
+        }
+        self.sync_focus(window, cx);
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Asks the core for the permit of the offered account and sends the
+    /// edit with it to that account's actor.
+    fn send_space_edit(
+        &mut self,
+        context: u64,
+        what: SpaceEdit,
+        child: SpaceRef,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(ui) = self.browsers.get_mut(&context) else {
+            return;
+        };
+        let space = ui.space;
+        let handle = ui.handle.clone();
+        let Some(edit) = ui.edit.take() else {
+            return;
+        };
+        let (Some(editor), Some(candidates), Some(handle)) =
+            (edit.editor(), edit.candidates.as_ref(), handle)
+        else {
+            return;
+        };
+        let Some(raw) = editor.checked_add(1).and_then(|n| u32::try_from(n).ok()) else {
+            return;
+        };
+        let Some(permit) = space_edit_permit(space, candidates, AcctRef::new(raw)) else {
+            self.refuse(
+                "Refused: that account may not change this space's rooms",
+                cx,
+            );
+            return;
+        };
+        let Some(model) = self.accounts.get(editor) else {
+            return;
+        };
+        let (done, answer) = space_reply::<Result<(), SpaceEditError>>();
+        if model
+            .handle
+            .command(Command::EditSpaceChild {
+                permit,
+                space: handle,
+                child,
+                edit: what,
+                done,
+            })
+            .is_err()
+        {
+            self.refuse("Refused: the account has stopped", cx);
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let outcome = answer.await;
+            let _updated = this.update(cx, |this, cx| {
+                this.status = Some(
+                    match (outcome, what) {
+                        (Ok(Ok(())), SpaceEdit::Add) => "Added the room to the space",
+                        (Ok(Ok(())), SpaceEdit::Remove) => "Removed the room from the space",
+                        _ => "The space's rooms could not be changed",
+                    }
+                    .into(),
+                );
+                this.refresh_joined(cx);
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}

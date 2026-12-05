@@ -712,6 +712,20 @@ document in brackets at the end of an entry is the one that raised it.
   a reader sees them. Should the order put targets into rows first, or
   read the centre of the bounds? [ui-and-keyboard.md, verification.md]
 
+- **Q146. Does the child's `m.space.parent` need a check of its own?**
+  `spaces::AddChild` and `spaces::RemoveChild` send their edit under the
+  core's `SpaceEditPermit`, which names the account and the space
+  (RL-15, built 2026-12-05). matrix-sdk-ui 0.20.0's `add_child_to_space`
+  and `remove_child_from_space` (`spaces/mod.rs`) also write or clear
+  the child room's `m.space.parent` where the account's power in the
+  child allows it: a second state event, in another room, that the
+  permit does not name and the user is not shown. Should the core decide
+  it too (the account's level in the child against the level
+  `m.space.parent` needs), should the edit send only `m.space.child`
+  (the SDK offers no such call; the actor would send the state event
+  itself), or is the SDK's behaviour acceptable as it is?
+  [features-and-mscs.md, verification.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

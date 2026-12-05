@@ -157,6 +157,16 @@ actions!(
         ConfirmLeave,
         /// Do not leave.
         CancelLeave,
+        /// Add one of your rooms to this space, through an account of yours that may change its rooms: pick the account, then the room.
+        AddChild,
+        /// Remove the selected room from this space, through an account of yours that may change its rooms.
+        RemoveChild,
+        /// Offer the next account of yours that may change this space's rooms.
+        NextEditor,
+        /// Go on with the change: choose the room to add, or remove the selected room.
+        ConfirmEdit,
+        /// Do not change the space's rooms.
+        CancelEdit,
     ]
 );
 
@@ -168,7 +178,7 @@ const IN_BROWSER: &str = "SpaceBrowser";
 const IN_NAVIGATOR: &str = "Navigator || SpaceBrowser";
 
 /// Every action with its palette entry and the request it hands the host.
-const ACTIONS: [(PaletteEntry, HostRequest); 16] = [
+const ACTIONS: [(PaletteEntry, HostRequest); 21] = [
     (
         palette(
             "Open space browser",
@@ -285,6 +295,46 @@ const ACTIONS: [(PaletteEntry, HostRequest); 16] = [
         palette("Cancel leave", "Do not leave the space", IN_BROWSER),
         HostRequest::CancelLeaveSpace,
     ),
+    (
+        palette(
+            "Add room to space",
+            "Add one of your rooms to this space, through an account that may change its rooms",
+            IN_BROWSER,
+        ),
+        HostRequest::AddSpaceChild,
+    ),
+    (
+        palette(
+            "Remove room from space",
+            "Remove the selected room from this space, through an account that may change its rooms",
+            IN_BROWSER,
+        ),
+        HostRequest::RemoveSpaceChild,
+    ),
+    (
+        palette(
+            "Next editing account",
+            "Offer the next account that may change this space's rooms",
+            IN_BROWSER,
+        ),
+        HostRequest::NextSpaceEditor,
+    ),
+    (
+        palette(
+            "Confirm space change",
+            "Choose the room to add, or remove the selected room",
+            IN_BROWSER,
+        ),
+        HostRequest::ConfirmSpaceEdit,
+    ),
+    (
+        palette(
+            "Cancel space change",
+            "Do not change the space's rooms",
+            IN_BROWSER,
+        ),
+        HostRequest::CancelSpaceEdit,
+    ),
 ];
 
 const fn palette(
@@ -321,6 +371,7 @@ const BROWSER: &str = "SpaceBrowser && !Input";
 const CONFIRMING: &str = "SpaceBrowser && confirming && !Input";
 const PREVIEWING: &str = "SpaceBrowser && previewing && !Input";
 const LEAVING: &str = "SpaceBrowser && leaving && !Input";
+const EDITING: &str = "SpaceBrowser && editing && !Input";
 
 /// The default bindings (ui-and-keyboard.md, `SpaceBrowser`). They load
 /// after the core's, so in a browser, whose panel is also `Navigation`,
@@ -330,7 +381,7 @@ const LEAVING: &str = "SpaceBrowser && leaving && !Input";
 /// `j` and `k` move through the rooms it lists. `space o b` is bound for
 /// the whole workspace, but acts only on a navigator or a browser, where
 /// the handler is.
-static BINDINGS: [KeyBindingSpec; 24] = [
+static BINDINGS: [KeyBindingSpec; 31] = [
     bind(WORKSPACE, "space o b", "spaces::OpenBrowser"),
     bind(BROWSER, "j", "spaces::SelectNext"),
     bind(BROWSER, "down", "spaces::SelectNext"),
@@ -355,6 +406,13 @@ static BINDINGS: [KeyBindingSpec; 24] = [
     bind(LEAVING, "enter", "spaces::ConfirmLeave"),
     bind(LEAVING, "n", "spaces::CancelLeave"),
     bind(LEAVING, "escape", "spaces::CancelLeave"),
+    bind(BROWSER, "c", "spaces::AddChild"),
+    bind(BROWSER, "shift-d", "spaces::RemoveChild"),
+    bind(EDITING, "tab", "spaces::NextEditor"),
+    bind(EDITING, "y", "spaces::ConfirmEdit"),
+    bind(EDITING, "enter", "spaces::ConfirmEdit"),
+    bind(EDITING, "n", "spaces::CancelEdit"),
+    bind(EDITING, "escape", "spaces::CancelEdit"),
 ];
 
 const fn bind(
@@ -404,6 +462,11 @@ impl FeatureModule for Spaces {
         register::<ToggleLeaveRoom>(reg, 13);
         register::<ConfirmLeave>(reg, 14);
         register::<CancelLeave>(reg, 15);
+        register::<AddChild>(reg, 16);
+        register::<RemoveChild>(reg, 17);
+        register::<NextEditor>(reg, 18);
+        register::<ConfirmEdit>(reg, 19);
+        register::<CancelEdit>(reg, 20);
     }
 
     fn keybindings(&self) -> &'static [KeyBindingSpec] {

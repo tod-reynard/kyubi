@@ -73,7 +73,8 @@ use super::send_as::{SendAs, SendChecks, SendRefusal, Target};
 use super::services::ServiceStart;
 use super::space_edits::{self, EditorLocal, SpaceEdit, SpaceEditError};
 use super::spaces::{
-    ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, LeaveRoom, SpaceRef, SpaceTarget,
+    self, ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, JoinedRoom, LeaveRoom,
+    SpaceRef, SpaceTarget,
 };
 use super::threads::{Roots, ThreadCommand, ThreadEvent, Threads, next_generic};
 use crate::key_pool::{self, Ask, KeyPool, Seat};
@@ -394,6 +395,12 @@ pub enum Command {
     CloseHierarchy {
         /// The browser.
         browser: u64,
+    },
+    /// The rooms this account has joined, from local state alone
+    /// (`super::spaces::joined_rooms`; D11).
+    JoinedRooms {
+        /// Answered with them, in the SDK's order.
+        done: oneshot::Sender<Vec<JoinedRoom>>,
     },
     /// What this account knows of a space for an edit of its children,
     /// from local state alone (`super::space_edits`).
@@ -1475,6 +1482,9 @@ async fn serve(mut actor: Actor) {
             }
             Command::CancelLeave { browser } => actor.hierarchies.cancel_leave(browser),
             Command::CloseHierarchy { browser } => actor.hierarchies.close(browser),
+            Command::JoinedRooms { done } => {
+                let _answered = done.send(spaces::joined_rooms(&actor.client, &actor.keys));
+            }
             Command::SpaceEditor { space, done } => {
                 let _answered = done.send(space_edits::editor(&actor.client, &space).await);
             }

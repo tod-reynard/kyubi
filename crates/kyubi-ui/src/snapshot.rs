@@ -191,6 +191,8 @@ pub enum ModelSnap {
         preview: Option<SpacePreviewSnap>,
         /// The leave question, while it waits.
         leave: Option<SpaceLeaveSnap>,
+        /// An edit of the space's children, while it waits.
+        edit: Option<SpaceEditSnap>,
     },
     /// A thread panel (features-and-mscs.md, Threads): one thread's rows and
     /// composer, seen through one account.
@@ -307,6 +309,9 @@ pub struct SpaceEntrySnap {
     pub suggested: bool,
     /// Whether it is selected.
     pub selected: bool,
+    /// The local accounts that have joined it, by position from 1: the
+    /// core's `joined_by` (SH-7).
+    pub joined_by: Vec<usize>,
 }
 
 /// A child's summary in a space browser (`spaces::Preview`).
@@ -330,6 +335,22 @@ pub struct SpacePreviewSnap {
     pub world_readable: Option<bool>,
     /// The account's membership, as [`SpaceEntrySnap::membership`] names it.
     pub membership: &'static str,
+}
+
+/// An edit of a space's children (`spaces::AddChild`,
+/// `spaces::RemoveChild`).
+#[derive(Debug)]
+pub struct SpaceEditSnap {
+    /// `add` or `remove`.
+    pub kind: &'static str,
+    /// Whether the accounts are still being asked.
+    pub loading: bool,
+    /// The account offered, by its position from 1.
+    pub account: Option<usize>,
+    /// Every account the core offers, by position from 1.
+    pub offered: Vec<usize>,
+    /// Whether the room picker is open for it.
+    pub picking: bool,
 }
 
 /// A space browser's leave question (`spaces::Leave`).

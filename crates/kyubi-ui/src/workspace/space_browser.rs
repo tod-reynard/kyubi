@@ -45,6 +45,7 @@ use kyubi_matrix::account::spaces::{
     SpaceRef, SpaceTarget, join_reply, space_reply,
 };
 
+use super::space_edit::EditUi;
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Marker;
 use crate::features::ModulesGlobal;
@@ -81,6 +82,9 @@ pub(super) struct BrowserUi {
     pub(super) preview: Option<PreviewUi>,
     /// The leave question, while it waits for the user.
     pub(super) leave: Option<LeaveUi>,
+    /// An edit of the space's children, while it waits for the user
+    /// (`space_edit.rs`).
+    pub(super) edit: Option<EditUi>,
 }
 
 /// A child's summary in a browser (`spaces::Preview`).
@@ -163,6 +167,8 @@ impl BrowserUi {
     pub(super) fn key_context(&self) -> &'static str {
         if self.leave.is_some() {
             "Navigation SpaceBrowser leaving"
+        } else if self.edit.is_some() {
+            "Navigation SpaceBrowser editing"
         } else if self.confirm.is_some() {
             "Navigation SpaceBrowser confirming"
         } else if self.preview.is_some() {
@@ -300,6 +306,11 @@ impl Workspace {
                 | HostRequest::ToggleLeaveRoom
                 | HostRequest::ConfirmLeaveSpace
                 | HostRequest::CancelLeaveSpace
+                | HostRequest::AddSpaceChild
+                | HostRequest::RemoveSpaceChild
+                | HostRequest::NextSpaceEditor
+                | HostRequest::ConfirmSpaceEdit
+                | HostRequest::CancelSpaceEdit
         )
     }
 
@@ -410,6 +421,16 @@ impl Workspace {
                 self.browser_cancel_leave(context);
                 Ok(())
             }
+            (HostRequest::AddSpaceChild, Some(context)) => self.browser_edit(context, true, cx),
+            (HostRequest::RemoveSpaceChild, Some(context)) => self.browser_edit(context, false, cx),
+            (HostRequest::NextSpaceEditor, Some(context)) => self.browser_next_editor(context, cx),
+            (HostRequest::ConfirmSpaceEdit, Some(context)) => {
+                self.browser_confirm_edit(context, window, cx)
+            }
+            (HostRequest::CancelSpaceEdit, Some(context)) => {
+                self.browser_cancel_edit(context);
+                Ok(())
+            }
             _ => Err(HostError::NotHere),
         }
     }
@@ -442,7 +463,7 @@ impl Workspace {
         self.browsers.contains_key(&context).then_some(context)
     }
 
-    fn refuse(&mut self, why: &'static str, cx: &mut Context<'_, Self>) {
+    pub(super) fn refuse(&mut self, why: &'static str, cx: &mut Context<'_, Self>) {
         self.status = Some(why.into());
         cx.notify();
     }
@@ -520,6 +541,7 @@ impl Workspace {
                     confirm: None,
                     preview: None,
                     leave: None,
+                    edit: None,
                 },
             );
             (context, true)
@@ -562,6 +584,9 @@ impl Workspace {
     /// asking account is the one whose actor holds the browser, and the
     /// permit goes to the actor of the account it names.
     pub(super) fn page(&mut self, context: u64, cx: &mut Context<'_, Self>) {
+        // Which local accounts have joined each child: their local room
+        // lists, asked again with each page (no request, D11).
+        self.refresh_joined(cx);
         let Some(ui) = self.browsers.get(&context) else {
             return;
         };
@@ -1099,6 +1124,7 @@ impl Workspace {
                 confirm: None,
                 preview: None,
                 leave: None,
+                edit: None,
             },
         );
         self.edit(window, cx, |l| l.replace_context(panel, facts));
@@ -1162,6 +1188,13 @@ impl Workspace {
 
     /// The browser's view model for the snapshot.
     pub(super) fn browser_model(&self, context: u64) -> Option<ModelSnap> {
+        let marks: Vec<Vec<usize>> = match self.browsers.get(&context) {
+            Some(ui) => {
+                let handles: Vec<_> = ui.rows.iter().map(|c| c.handle.clone()).collect();
+                handles.iter().map(|h| self.joined.joined(h)).collect()
+            }
+            None => Vec::new(),
+        };
         let ui = self.browsers.get(&context)?;
         let account = ui.account;
         let label = self.accounts.get(account)?.label.clone();
@@ -1205,8 +1238,12 @@ impl Workspace {
                 membership: c.membership.name(),
                 suggested: c.suggested,
                 selected: i == selection,
+                joined_by: marks
+                    .get(i)
+                    .map_or_else(Vec::new, |m| m.iter().map(|a| a + 1).collect()),
             })
             .collect();
+        let edit = ui.edit.as_ref().map(EditUi::snap);
         Some(ModelSnap::SpaceBrowser {
             account: account + 1,
             account_label: label,
@@ -1217,6 +1254,7 @@ impl Workspace {
             confirm: confirm.map(|r| r.0),
             preview,
             leave,
+            edit,
         })
     }
 
@@ -1226,6 +1264,13 @@ impl Workspace {
     pub(super) fn render_space_browser(&mut self, panel: PanelId, context: u64) -> AnyElement {
         let t = self.tokens.clone();
         let p = panel.raw();
+        let marks: Vec<Vec<usize>> = match self.browsers.get(&context) {
+            Some(ui) => {
+                let handles: Vec<_> = ui.rows.iter().map(|c| c.handle.clone()).collect();
+                handles.iter().map(|h| self.joined.joined(h)).collect()
+            }
+            None => Vec::new(),
+        };
         let Some(ui) = self.browsers.get(&context) else {
             return div().into_any_element();
         };
@@ -1261,11 +1306,23 @@ impl Workspace {
                     Membership::Invited => "invited",
                     _ => c.join_rule.name(),
                 };
+                // The local accounts that have joined it, as the core's
+                // `joined_by` names them (SH-7).
+                let joined: Vec<String> = marks.get(i).map_or_else(Vec::new, |m| {
+                    m.iter()
+                        .filter_map(|a| self.accounts.get(*a).map(Self::marker_text))
+                        .collect()
+                });
+                let joined_text = if joined.is_empty() {
+                    String::new()
+                } else {
+                    format!(", joined by {}", joined.join(" "))
+                };
                 div()
                     .id(SharedString::from(format!("sbentry-{p}-{k}")))
                     .role(Role::ListBoxOption)
                     .aria_label(format!(
-                        "{}, {kind}, {} members, {state}, as {label}",
+                        "{}, {kind}, {} members, {state}{joined_text}, as {label}",
                         c.name, c.members
                     ))
                     .aria_selected(selected)
@@ -1283,7 +1340,7 @@ impl Workspace {
                     .child(
                         div()
                             .text_color(t.muted)
-                            .child(format!("{} members, {state}", c.members)),
+                            .child(format!("{} members, {state}{joined_text}", c.members)),
                     )
                     .into_any_element()
             })
@@ -1395,6 +1452,26 @@ impl Workspace {
                 )
                 .children(items)
         });
+        let editing = self
+            .browsers
+            .get(&context)
+            .and_then(|ui| ui.edit.as_ref())
+            .map(|e| {
+                let label = e
+                    .snap()
+                    .account
+                    .and_then(|n| self.accounts.get(n - 1))
+                    .map(|a| a.label.clone());
+                let prompt = e.prompt(&space_name, label.as_deref());
+                div()
+                    .id(SharedString::from(format!("sbedit-{p}")))
+                    .role(Role::AlertDialog)
+                    .aria_label(prompt.clone())
+                    .accessibility_id(format!("kyubi.panel.space_browser.{p}.edit"))
+                    .border_t_1()
+                    .border_color(t.border)
+                    .child(prompt)
+            });
         let footer = match paging {
             "more" => "m  load more",
             "loading" => "Loading",
@@ -1434,6 +1511,7 @@ impl Workspace {
             .children(question)
             .children(summary)
             .children(leaving)
+            .children(editing)
             .child(
                 div()
                     .id(SharedString::from(format!("sbpaging-{p}")))
@@ -1501,6 +1579,7 @@ mod tests {
             confirm: None,
             preview: None,
             leave: None,
+            edit: None,
         };
         assert_eq!(ui.key_context(), "Navigation SpaceBrowser");
         ui.confirm = Some(RoomKey(3));
