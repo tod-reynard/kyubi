@@ -6,20 +6,31 @@
 //! kyubi's account pages the seeded space `team` (MSC2946) through its own
 //! actor under the core's permit, joins a child over its `via` servers,
 //! and "browse as" a second account pages the same space through that
-//! account's actor.
+//! account's actor; and an account the core's permit names adds a room to
+//! a space and removes it again (D63, RL-7, RL-15).
 //!
 //! Like `real.rs`, every test is `#[ignore]`d and runs through `just e2e`.
 
 use eyeball_im::Vector;
 use kyubi_core::layout::AcctRef;
+use kyubi_core::room_list::{EditorFacts, space_edit_permit, space_editors};
 use kyubi_core::space::{BrowserContext, browse_as, hierarchy_permit};
 use kyubi_e2e_peer::Peer;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command};
+use kyubi_matrix::account::space_edits::{EditorLocal, SpaceEdit};
 use kyubi_matrix::account::spaces::{
-    HierarchyUpdate, Membership, Paging, SpaceChild, SpaceRef, SpaceTarget, join_reply,
+    HierarchyUpdate, JoinedRoom, Membership, Paging, SpaceChild, SpaceRef, SpaceTarget, join_reply,
+    space_reply,
 };
-use matrix_sdk::ruma::api::client::room::create_room::v3::{Request as CreateRoom, RoomPreset};
+use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedState;
+use matrix_sdk::ruma::api::client::room::create_room::v3::{
+    CreationContent, Request as CreateRoom, RoomPreset,
+};
+use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
+use matrix_sdk::ruma::room::RoomType;
+use matrix_sdk::ruma::serde::Raw;
+use matrix_sdk::ruma::{Int, OwnedRoomId};
 
 use super::real::{Kyubi, fixture};
 
@@ -201,4 +212,218 @@ async fn kyubi_pages_a_space_joins_a_child_and_browses_as_another_account() {
         children(k, 12).iter().any(|c| c.name == "planning")
     })
     .await;
+}
+
+/// The handle of the joined room named `name`, from the account's own
+/// report of its joined rooms (`Command::JoinedRooms`, no request).
+async fn joined_handle(kyubi: &Kyubi, name: &str) -> Option<SpaceRef> {
+    let (done, answer) = space_reply::<Vec<JoinedRoom>>();
+    kyubi
+        .handle
+        .command(Command::JoinedRooms { done })
+        .expect("the actor takes commands");
+    answer
+        .await
+        .expect("the actor answers")
+        .into_iter()
+        .find(|r| r.name == name)
+        .map(|r| r.handle)
+}
+
+/// What the account's actor reports of `space` for an edit, as the core's
+/// candidate for account `account`.
+async fn editor(kyubi: &Kyubi, space: &SpaceRef, account: u32) -> EditorFacts {
+    let (done, answer) = space_reply::<EditorLocal>();
+    kyubi
+        .handle
+        .command(Command::SpaceEditor {
+            space: space.clone(),
+            done,
+        })
+        .expect("the actor takes commands");
+    answer
+        .await
+        .expect("the actor answers")
+        .facts(AcctRef::new(account))
+}
+
+/// Sends an edit of `space`'s children under `permit` through kyubi's
+/// actor.
+async fn edit_child(
+    kyubi: &Kyubi,
+    permit: kyubi_core::room_list::SpaceEditPermit,
+    space: &SpaceRef,
+    child: &SpaceRef,
+    edit: SpaceEdit,
+) {
+    let (done, answer) = space_reply();
+    kyubi
+        .handle
+        .command(Command::EditSpaceChild {
+            permit,
+            space: space.clone(),
+            child: child.clone(),
+            edit,
+            done,
+        })
+        .expect("the actor takes commands");
+    answer
+        .await
+        .expect("the actor answers")
+        .expect("the edit is made");
+}
+
+/// The `via` list of `space`'s `m.space.child` event for `child`, as
+/// `peer` reads it after a sync; `None` without one.
+async fn via(peer: &Peer, space: &OwnedRoomId, child: &OwnedRoomId) -> Option<Vec<String>> {
+    peer.sync_once().await.expect("the peer syncs");
+    let raw = peer
+        .client()
+        .get_room(space)
+        .expect("the peer is in the space")
+        .get_state_event(StateEventType::SpaceChild, child.as_str())
+        .await
+        .expect("the peer's store answers")?;
+    let value: serde_json::Value = match raw {
+        RawAnySyncOrStrippedState::Sync(raw) => raw.deserialize_as().ok()?,
+        RawAnySyncOrStrippedState::Stripped(raw) => raw.deserialize_as().ok()?,
+    };
+    Some(
+        value
+            .pointer("/content/via")
+            .and_then(serde_json::Value::as_array)
+            .map_or_else(Vec::new, |v| {
+                v.iter()
+                    .filter_map(|s| s.as_str().map(str::to_owned))
+                    .collect()
+            }),
+    )
+}
+
+/// T1a, `spaces::AddChild` and `spaces::RemoveChild` without the view
+/// (D63, RL-7, RL-15): peer-a makes a space and a room, invites kyubi-a to
+/// both and gives it the level `m.space.child` needs in the space. kyubi-a
+/// joins them; its actor reports, from local state, an editor the core
+/// offers; the core's permit for it adds the room to the space and then
+/// removes it, and peer-a reads each change. kyubi-b, which has joined
+/// neither, is offered nothing and gets no permit.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_space_child_is_added_and_removed_through_the_permitted_account() {
+    let fixture = fixture();
+    let owner = fixture.user("peer-a").expect("peer-a");
+    let kyubi_id = fixture.user("kyubi-a").expect("kyubi-a").user_id.clone();
+    let peer = Peer::login(&fixture.homeserver, &owner.localpart, &owner.password, None)
+        .await
+        .expect("peer-a logs in");
+    peer.sync_once().await.expect("peer-a syncs");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let space_name = format!("edits-{}-{stamp}", fixture.run_id);
+    let child_name = format!("edits-child-{}-{stamp}", fixture.run_id);
+    let mut create = CreateRoom::new();
+    create.name = Some(space_name.clone());
+    create.invite = vec![kyubi_id.clone()];
+    let mut content = CreationContent::new();
+    content.room_type = Some(RoomType::Space);
+    create.creation_content = Some(Raw::new(&content).expect("creation content"));
+    let space_id = peer
+        .client()
+        .create_room(create)
+        .await
+        .expect("peer-a creates the space")
+        .room_id()
+        .to_owned();
+    let child_id = peer
+        .create_room(&child_name, std::slice::from_ref(&kyubi_id))
+        .await
+        .expect("peer-a creates the room");
+    peer.sync_once().await.expect("peer-a syncs");
+    peer.client()
+        .get_room(&space_id)
+        .expect("peer-a is in the space")
+        .update_power_levels(vec![(&kyubi_id, Int::from(50))])
+        .await
+        .expect("peer-a lets kyubi-a send m.space.child");
+
+    let mut a = Kyubi::login_as(&fixture, "kyubi-a", "space-edits-a").await;
+    for name in [&space_name, &child_name] {
+        a.until("the invite in the room list", |k| {
+            k.rooms.iter().any(|e| &e.name == name)
+        })
+        .await;
+        let room = a
+            .rooms
+            .iter()
+            .find(|e| &e.name == name)
+            .map(|e| e.room)
+            .expect("listed");
+        let (done, joined) = tokio::sync::oneshot::channel();
+        a.handle
+            .command(Command::Join { room, done })
+            .expect("the actor takes commands");
+        joined
+            .await
+            .expect("the actor answers")
+            .expect("kyubi-a joins");
+    }
+    let mut space = None;
+    let mut child = None;
+    for _ in 0..100 {
+        space = joined_handle(&a, &space_name).await;
+        child = joined_handle(&a, &child_name).await;
+        if space.is_some() && child.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let (space, child) = (space.expect("the space"), child.expect("the room"));
+
+    // kyubi-a's report: joined, and at the level the space requires. The
+    // power level may arrive a sync after the join.
+    let mut facts = editor(&a, &space, 1).await;
+    for _ in 0..100 {
+        if space_editors(std::slice::from_ref(&facts)) == [0] {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        facts = editor(&a, &space, 1).await;
+    }
+    let candidates = [facts];
+    assert_eq!(space_editors(&candidates), [0], "kyubi-a is offered");
+    let permit = space_edit_permit(1, &candidates, AcctRef::new(1)).expect("kyubi-a's permit");
+    edit_child(&a, permit, &space, &child, SpaceEdit::Add).await;
+    let mut seen = None;
+    for _ in 0..50 {
+        seen = via(&peer, &space_id, &child_id).await;
+        if seen.as_ref().is_some_and(|v| !v.is_empty()) {
+            break;
+        }
+    }
+    assert!(
+        seen.is_some_and(|v| !v.is_empty()),
+        "peer-a reads the room as a child of the space"
+    );
+
+    let permit = space_edit_permit(1, &candidates, AcctRef::new(1)).expect("kyubi-a's permit");
+    edit_child(&a, permit, &space, &child, SpaceEdit::Remove).await;
+    let mut seen = Some(vec!["not yet".to_owned()]);
+    for _ in 0..50 {
+        seen = via(&peer, &space_id, &child_id).await;
+        if seen.as_ref().is_none_or(Vec::is_empty) {
+            break;
+        }
+    }
+    assert!(
+        seen.is_none_or(|v| v.is_empty()),
+        "the child event is emptied: the room is no child any more"
+    );
+
+    // kyubi-b has joined neither: offered nothing, and no permit.
+    let b = Kyubi::login_as(&fixture, "kyubi-b", "space-edits-b").await;
+    let report = editor(&b, &space, 2).await;
+    let candidates = [candidates[0], report];
+    assert_eq!(space_editors(&candidates), [0], "only kyubi-a is offered");
+    assert!(space_edit_permit(1, &candidates, AcctRef::new(2)).is_none());
 }

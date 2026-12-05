@@ -1561,7 +1561,8 @@ label where no tag is set
 
 Context `SpaceBrowser`, inside `Navigation`, with
 `SpaceBrowser confirming` while a join waits for the user,
-`SpaceBrowser previewing` while a child's summary shows and
+`SpaceBrowser previewing` while a child's summary shows,
+`SpaceBrowser editing` while a change to the space's rooms waits and
 `SpaceBrowser leaving` while the leave question waits
 ([features-and-mscs.md, Spaces](features-and-mscs.md#spaces)).
 *Built, 2026-12-03 (M6):* a panel of context (account, space) that lists
@@ -1588,6 +1589,9 @@ gone.
 | `escape` | while the summary shows: close it (`spaces::ClosePreview`); moving the selection closes it too | yes |
 | `shift-l` | ask to leave the space through the panel's account (`spaces::Leave`): the question lists the space and the rooms and subspaces under it the account has joined, the space last and alone chosen, each marked where the account is its last owner | yes |
 | `j` / `k`, `x`, `y` / `enter`, `n` / `escape` | while the leave question waits: move through its rooms, choose the selected room to leave with the space or not (`spaces::ToggleLeaveRoom`; the space itself stays chosen), leave (`spaces::ConfirmLeave`), or not (`spaces::CancelLeave`); other browser actions refuse until it is answered | yes |
+| `c` | add a room to the space (`spaces::AddChild`, built 2026-12-05, D63): the browser offers the first local account the core lets change the space's rooms (RL-7) in an `AlertDialog` (`kyubi.panel.space_browser.<p>.edit`), and `enter` opens a room picker over that account's joined rooms, filtered like the palette and answered with the palette's keys (`kyubi.room_picker`, `kyubi.room_picker.item.<k>`) | yes |
+| `shift-d` | remove the selected child from the space (`spaces::RemoveChild`), through an account offered the same way | yes |
+| `tab`, `y` / `enter`, `n` / `escape` | while a change waits: offer the next account (`spaces::NextEditor`), go on (`spaces::ConfirmEdit`: open the picker, or remove), or not (`spaces::CancelEdit`) | yes |
 
 #### SettingsEditor
 

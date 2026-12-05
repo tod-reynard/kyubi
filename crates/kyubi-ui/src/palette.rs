@@ -42,7 +42,7 @@ pub struct Palette {
 }
 
 /// Case-folds text into code points (EX-3: Unicode tables are the shell's).
-fn fold(text: &str) -> Vec<u32> {
+pub(crate) fn fold(text: &str) -> Vec<u32> {
     text.chars()
         .flat_map(char::to_lowercase)
         .map(u32::from)

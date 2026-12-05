@@ -1055,6 +1055,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             confirm,
             preview,
             leave,
+            edit,
         } => PanelModel::SpaceBrowser {
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),
@@ -1074,9 +1075,19 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     membership: e.membership.to_owned(),
                     suggested: e.suggested,
                     selected: e.selected,
+                    joined_by: e.joined_by.iter().map(|n| format!("acct:{n}")).collect(),
                 })
                 .collect(),
             confirm: confirm.map(|r| format!("room:{r}")),
+            edit: edit
+                .as_ref()
+                .map(|e| kyubi_automation_proto::SpaceEditSnapshot {
+                    kind: e.kind.to_owned(),
+                    loading: e.loading,
+                    account: e.account.map(|n| format!("acct:{n}")),
+                    offered: e.offered.iter().map(|n| format!("acct:{n}")).collect(),
+                    picking: e.picking,
+                }),
             preview: preview
                 .as_ref()
                 .map(|p| kyubi_automation_proto::SpacePreviewSnapshot {

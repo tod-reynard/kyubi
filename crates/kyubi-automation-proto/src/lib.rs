@@ -399,6 +399,10 @@ pub enum PanelModel {
         preview: Option<SpacePreviewSnapshot>,
         /// The leave question, while it waits (`spaces::Leave`).
         leave: Option<SpaceLeaveSnapshot>,
+        /// An edit of the space's children, while it waits
+        /// (`spaces::AddChild`, `spaces::RemoveChild`).
+        #[serde(default)]
+        edit: Option<SpaceEditSnapshot>,
     },
     /// A thread panel: one thread's rows, seen through one account
     /// (features-and-mscs.md, Threads).
@@ -521,6 +525,10 @@ pub struct SpaceEntrySnapshot {
     pub suggested: bool,
     /// Whether it is selected.
     pub selected: bool,
+    /// `acct:<n>`: the local accounts that have joined it, from their own
+    /// room lists.
+    #[serde(default)]
+    pub joined_by: Vec<String>,
 }
 
 /// A child's summary in a space browser, through the panel's account.
@@ -545,6 +553,21 @@ pub struct SpacePreviewSnapshot {
     pub membership: String,
     /// Whether anyone may read its history, when the server says.
     pub world_readable: Option<bool>,
+}
+
+/// An edit of a space's children.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SpaceEditSnapshot {
+    /// `add` or `remove`.
+    pub kind: String,
+    /// Whether the accounts are still being asked.
+    pub loading: bool,
+    /// `acct:<n>`: the account offered.
+    pub account: Option<String>,
+    /// `acct:<n>`: every account the core offers.
+    pub offered: Vec<String>,
+    /// Whether the room picker is open for it.
+    pub picking: bool,
 }
 
 /// A space browser's leave question.

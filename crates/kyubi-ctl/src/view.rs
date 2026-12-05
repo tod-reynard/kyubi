@@ -331,6 +331,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             confirm,
             preview,
             leave,
+            edit,
         } => {
             let mut rooms = Node::new("listbox", space_name.clone());
             for entry in entries {
@@ -341,7 +342,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr("kind", entry.kind.clone())
                         .attr("membership", entry.membership.clone())
                         .attr("join-rule", entry.join_rule.clone())
-                        .attr("members", entry.members.to_string()),
+                        .attr("members", entry.members.to_string())
+                        .attr("joined-by", entry.joined_by.join(" ")),
                 );
             }
             let mut panel = panel
@@ -351,6 +353,15 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .child(rooms);
             if let Some(room) = confirm {
                 panel = panel.child(Node::new("alertdialog", "join").attr("room", room.clone()));
+            }
+            if let Some(change) = edit {
+                panel = panel.child(
+                    Node::new("alertdialog", change.kind.clone())
+                        .flag("loading", change.loading)
+                        .flag("picking", change.picking)
+                        .attr_opt("account", change.account.clone())
+                        .attr("offered", change.offered.join(" ")),
+                );
             }
             if let Some(summary) = preview {
                 let mut node = Node::new(

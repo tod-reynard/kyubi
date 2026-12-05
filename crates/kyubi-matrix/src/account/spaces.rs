@@ -85,6 +85,48 @@ impl SpaceRef {
     }
 }
 
+/// One room an account has joined, as the UI may hold it: for the room
+/// picker of `spaces::AddChild` (D63) and for the joined set
+/// `kyubi_core::space::joined_by` reads. `Debug` prints no name.
+#[derive(Clone)]
+pub struct JoinedRoom {
+    /// The room's handle, equal across the accounts that know the room.
+    pub handle: SpaceRef,
+    /// The room's key in this account's interner.
+    pub room: RoomKey,
+    /// Its display name, as the room list shows it.
+    pub name: String,
+    /// Whether it is a space.
+    pub is_space: bool,
+}
+
+impl std::fmt::Debug for JoinedRoom {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JoinedRoom")
+            .field("room", &self.room)
+            .field("is_space", &self.is_space)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The rooms this account has joined, from its local state alone: nothing
+/// is requested (D11).
+#[must_use]
+pub fn joined_rooms(client: &Client, keys: &Keys) -> Vec<JoinedRoom> {
+    client
+        .joined_rooms()
+        .into_iter()
+        .map(|room| JoinedRoom {
+            handle: SpaceRef(room.room_id().to_owned()),
+            room: keys.room(room.room_id()),
+            name: room
+                .cached_display_name()
+                .map_or_else(String::new, |name| name.to_string()),
+            is_space: room.is_space(),
+        })
+        .collect()
+}
+
 /// Which space a browser opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpaceTarget {
