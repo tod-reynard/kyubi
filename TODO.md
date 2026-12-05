@@ -559,7 +559,20 @@ What M6 built is under Done. What is left of the rules in
     it cannot (`workspace/threads.rs`, `mark_read`). That is SA-9's rule
     written a second time in the shell: it should report a `PrivacyRead`
     and ask `receipt_public`. Whether that receipt also needs a permit
-    is [Q135](docs/open-questions.md#for-the-user).
+    is [Q135](docs/open-questions.md#for-the-user);
+  - the desktop notification path (S-wire2, 2026-12-05) takes these in
+    the shell: `kyubi_matrix::account::notify` reads a room whose
+    encryption state is unknown as encrypted, reports nothing for an
+    event when a `notifications.*` setting cannot be read, reads a
+    missing `threads.notify` (the threads module not linked) as
+    `subscribed`, takes the account-level `threads::HideThreaded`
+    resolution for "the threads module is active for the room", and
+    drops an invite's stripped event; and the window's notifier
+    (`kyubi-ui/src/workspace/notifier.rs`) composes the posted title
+    from the labels the core names and the body as `sender: text`;
+  - the space browser's edit (`kyubi-ui/src/workspace/space_edit.rs`)
+    shows the first account `space_editors` offers, in registry order,
+    before any choice of the user's.
 
   Both things this item also asked of the core are written since
   2026-12-05: the actor's state is the core's (the item "The account
@@ -661,7 +674,13 @@ What M6 built is under Done. What is left of the rules in
     has no image field;
   - an invite (stripped state) is not reported;
   - the T1b tier seeing a notification through `kyubi-ctl`, which has no
-    view of posted notifications.
+    view of posted notifications;
+  - `kyubi_ui::init` sets the process's identity in every session,
+    automation sessions included, so the `gui` and `a11y` tiers may post
+    real notifications on the development machine and write
+    `HKCU\Software\Classes\AppUserModelId\Kyubi`; a session that is
+    killed never clears its toast history. Decide whether automation
+    sessions set the identity (or post at all).
 
   Done when the first-sync rule is the core's and called, the badge and
   title show `badge_total`, and the T1b tier sees a notification.
