@@ -49,6 +49,7 @@ use crate::which_key::WhichKey;
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
 mod nav_tab;
+mod notifier;
 mod pins;
 mod receipts;
 mod reporting;
@@ -174,6 +175,10 @@ pub struct Workspace {
     reports: reporting::ReportsUi,
     /// Automatic read receipts and typing notices (`receipts.rs`).
     receipts: receipts::ReceiptsUi,
+    /// The desktop notifications this window posted (`notifier.rs`).
+    notifier: notifier::Notifier,
+    /// The window, which a notification's tag names.
+    window: gpui::WindowId,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -223,6 +228,8 @@ impl Workspace {
             pins: pins::PinsUi::default(),
             reports: reporting::ReportsUi::default(),
             receipts: receipts::ReceiptsUi::default(),
+            notifier: notifier::Notifier::default(),
+            window: window.window_handle().window_id(),
             _subscriptions: vec![appearance],
         };
         threads::register_host(window, cx.entity().downgrade(), cx);
@@ -429,6 +436,10 @@ impl Workspace {
                         }
                         kyubi_matrix::account::actor::AccountEvent::Pins(event) => {
                             this.pins.apply(index, event);
+                            None
+                        }
+                        kyubi_matrix::account::actor::AccountEvent::Notification(facts) => {
+                            this.notified(index, &facts, cx);
                             None
                         }
                         event => Some(event),
@@ -947,6 +958,7 @@ impl Workspace {
         let editing = state.editing;
         if wrote {
             self.refresh_markers(cx);
+            self.notifications_settings_changed(cx);
             self.refresh_features(cx);
             self.apply_capture(window, cx);
         }
@@ -2533,6 +2545,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &pooled_row::OpenInDecrypter, w, cx| {
                 this.confirm_open_in_decrypter(w, cx);
             }))
+            .on_action(
+                cx.listener(|this, a: &crate::notify::actions::Open, w, cx| {
+                    this.open_notified(a.id, w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &accounts::send_as::Confirm, w, cx| {
                 this.send_confirm_continue(w, cx);
             }))

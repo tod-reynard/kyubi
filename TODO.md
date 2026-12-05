@@ -570,65 +570,66 @@ What M6 built is under Done. What is left of the rules in
     `kyubi_core::attachment::generated_text` (`VoiceMessage`,
     `Location`, `LocationAttachment`) wait for their features.
 
-- [ ] Desktop notifications, for an Opus shell task. The decision is built
-  and verified (2026-12-04): `kyubi_core::notify::decide_notification`
-  and `badge_total`
-  ([verification.md §10](docs/verification.md#10-notification-decision),
-  NT-1 to NT-9), tested from `kyubi-matrix/tests/notify.rs`. No shell
-  code calls them, because kyubi posts no notification at all. Left:
-  - the egress check first
-    ([D16](docs/architecture.md#decision-records)): an OS notification
-    hands content to the operating system (row 25 of the
-    [egress inventory](docs/privacy-and-security.md#the-inventory)).
-    Choosing the crate that posts it is a dependency change
-    ([dependencies.md](docs/dependencies.md)); on Windows the toasts are
-    marked to expire on reboot and the history is cleared on exit
-    ([privacy-and-security.md](docs/privacy-and-security.md#matrix-leak-controls),
-    proposed). The M6 shell task of 2026-12-05 stopped here: the design
-    names an OS API only for Windows (WinRT's `ToastNotification`, with
-    `ExpiresOnReboot` and `ToastNotificationHistory`, proposed) and none
-    for Linux or macOS, and posting a toast through the `windows` crate
-    means enabling its notification features, itself a dependency
-    change. Decided 2026-12-05
-    ([D62](docs/architecture.md#decision-records)): GPUI's
-    `SystemNotification` on every platform, plus clearing kyubi's own
-    toast history on Windows through a direct `windows` dependency (a
-    dependency change with its dependencies.md row); `ExpiresOnReboot`
-    stays a recorded gap;
-  - the account actor reports each event its sync delivers with push
-    actions as plain facts: the room's key, whether the room is
-    encrypted, whether the push rules notify and whether they highlight,
-    the sender's display name and the message text, and for a reply in a
-    thread, where the threads module is active for the room, the room's
-    resolved `threads.notify` and the thread's `Subscription`. Read the
-    SDK's notification handler at the pinned version before relying on
-    recall;
-  - a profile-wide interner gives an event ID and a user ID one number
-    for every account of the profile, and never across profiles (NT-3
-    and NT-4 compare them across accounts, and the actors' own keys are
-    per account). Its contents are never logged, and it supplies `own`,
-    the users of the profile's local accounts;
-  - one notifier per window's profile resolves `NotifySettings` for the
-    event's (account, room) (`notifications.enabled`, `content`,
-    `images`, `show_account`, `from_own_accounts`, and the account's
-    mute and do-not-disturb, which have no setting or state yet), keeps
-    the `Shown` records, asks `decide_notification`, posts a `Show`,
-    replaces the earlier notification on a `Merge`, keeps the returned
-    record, and drops an event's records when its notification is
-    dismissed or expires. It builds nothing of the text itself: `text`,
-    `sender` and each `Named::label` are shown as returned;
-  - activating a notification opens `opens`' (account, room) as a named
-    action, the only way a notification moves focus;
-  - the window title and taskbar badge show `badge_total` over each
-    account's highlight count and mute.
+- [ ] Desktop notifications: what is left. Built 2026-12-05
+  ([D62](docs/architecture.md#decision-records)): each account's actor
+  registers matrix-sdk's notification handler before its sync starts
+  (`kyubi_matrix::account::notify`) and reports every event the push
+  rules flag as plain facts (`AccountEvent::Notification`): the room's
+  key, whether the room is encrypted (an unknown state counts as
+  encrypted), whether the actions notify and highlight, the sender's
+  name and the text, the event and the sender in a profile-wide interner
+  (`ProfileIds`, one per profile from the account manager, never
+  logged), the users of the profile's local accounts, the settings
+  resolved for the (account, room) through the room-scope lookups (D54;
+  a setting that cannot be read reports nothing,
+  `account.notification_skipped`), and for a reply in a thread, while
+  the threads module is active for the account, the room's
+  `threads.notify` and the thread's subscription from the local store.
+  `notifications.content`, `images`, `show_account` and
+  `from_own_accounts` are registered in `kyubi-settings`. Each window's
+  notifier (`kyubi-ui/src/workspace/notifier.rs`) asks
+  `kyubi_core::notify::decide_notification`, posts a `Show`, replaces
+  the event's notification on a `Merge` (one tag an event, named by
+  interned numbers) and keeps the record, through GPUI's
+  `show_system_notification`. `kyubi_ui::notify::init` sets the
+  process's identity, routes an activated notification to its window as
+  `notifications::Open` (also `space o n`, the latest), and clears
+  kyubi's toast history on Windows on exit and after a settings write
+  leaves `notifications.enabled` off. Tests: `kyubi-matrix`'s
+  `notify::facts::` (mock server: a flagged message's facts, the
+  settings from the route and none reported when one is unreadable, one
+  profile numbering an event once for two accounts) and `kyubi-ui`'s
+  `workspace::notifier::tests` against GPUI's recording platform
+  (nothing posted for a muted account, an own-account sender, a thread
+  reply `threads.notify` does not let through, notifications off or a
+  quiet push rule; an event two accounts receive posted once and then
+  merged naming both; no message text for an encrypted room at any
+  level). Left:
+  - the first sync's backlog: the handler is registered before sync
+    starts, so every event the account's first sync of a session
+    delivers that the push rules flag can notify, including old ones.
+    Whether such an event notifies is a decision the core does not make
+    yet (inputs: whether the event came in the account's first sync of
+    the session, or its timestamp against the session's start; property:
+    nothing received before the account's first completed sync
+    notifies). Needs a verus-prover task and probably the owner's choice
+    of rule;
+  - dropping a record when its notification is dismissed or expires:
+    GPUI 0.3.14 reports neither, so records are kept for the window's
+    life;
+  - the account's mute and do-not-disturb have no setting or state, so
+    `NotifySettings::muted` and `do_not_disturb` are always `false`;
+  - the window title and taskbar badge from `badge_total`: the room list
+    carries no highlight counts yet, and nothing sets the title;
+  - `ToastNotification.ExpiresOnReboot` stays unset (D62's recorded
+    gap), and `notifications.images` has no path: `SystemNotification`
+    has no image field;
+  - an invite (stripped state) is not reported;
+  - the T1b tier seeing a notification through `kyubi-ctl`, which has no
+    view of posted notifications.
 
-  Done when a test with a recording notifier shows that nothing is
-  posted without a `Show` or `Merge` answer, that a muted account, an
-  own-account sender and a thread reply `threads.notify` does not follow
-  post nothing, that an event two accounts receive posts once and names
-  both, and that an encrypted room's notification carries no message
-  text at any level, and the T1b tier sees a notification through
-  `kyubi-ctl`.
+  Done when the first-sync rule is the core's and called, the badge and
+  title show `badge_total`, and the T1b tier sees a notification.
 
 - [ ] Network decisions not yet made
   ([verification.md](docs/verification.md#account-policy-and-accepted-urls);
@@ -1158,9 +1159,10 @@ What is left:
     (2026-12-04): `kyubi_core::notify::decide_notification` puts an
     event the shell reports as a thread reply to `reply_notifies`, with
     the room's `threads.notify` and the thread's subscription (NT-9,
-    over TH-8 and TH-9). No notification path exists: it is the item
-    "Desktop notifications" under Verified core, which says what the
-    threads module has to report for a reply.
+    over TH-8 and TH-9). Built 2026-12-05: the account's notification
+    facts carry the thread's mode and subscription for a reply while the
+    module is active, and the window's notifier asks the core (the item
+    "Desktop notifications: what is left").
   - The "in thread" link selects its root only when the root is among
     the loaded rows; otherwise `timeline::SelectThreadRoot` refuses with
     "the thread's root is not loaded". Jumping to an event that is not

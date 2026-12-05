@@ -21,6 +21,7 @@ pub mod facts;
 pub mod filter;
 pub mod links;
 pub mod manager;
+pub mod notify;
 pub mod pins;
 pub mod polls;
 pub mod receipts;

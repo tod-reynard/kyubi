@@ -49,6 +49,10 @@ fn inventory_collects_every_first_setting() {
         "network.direct.ipv4_only",
         "network.tor.detect_environment",
         "notifications.enabled",
+        "notifications.content",
+        "notifications.images",
+        "notifications.show_account",
+        "notifications.from_own_accounts",
     ] {
         assert!(keys.contains(&key), "{key} is not registered");
     }
@@ -85,6 +89,10 @@ fn defaults_are_the_documented_ones() {
         ("network.direct.ipv4_only", json!(false)),
         ("network.tor.detect_environment", json!(true)),
         ("notifications.enabled", json!(true)),
+        ("notifications.content", json!("generic")),
+        ("notifications.images", json!(false)),
+        ("notifications.show_account", json!(true)),
+        ("notifications.from_own_accounts", json!(false)),
     ];
     for (key, value) in expect {
         assert_eq!(defaults.get(key), Some(&value), "default of {key}");
@@ -114,6 +122,14 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(meta("timeline.unsupported_events").max_scope, Scope::Room);
     assert_eq!(meta("privacy.typing.send").max_scope, Scope::Room);
     assert_eq!(meta("composer.confirm_send").max_scope, Scope::Room);
+    // configuration.md's notification rows: room scope but for the label.
+    assert_eq!(meta("notifications.content").max_scope, Scope::Room);
+    assert_eq!(meta("notifications.images").max_scope, Scope::Room);
+    assert_eq!(
+        meta("notifications.from_own_accounts").max_scope,
+        Scope::Room
+    );
+    assert_eq!(meta("notifications.show_account").max_scope, Scope::Account);
     assert_eq!(meta("composer.confirm_send").merge, MergeKind::Replace);
     assert_eq!(meta("privacy.typing.send").merge, MergeKind::Replace);
     assert_eq!(

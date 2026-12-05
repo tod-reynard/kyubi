@@ -298,6 +298,7 @@ impl Kyubi {
                 | AccountEvent::InviteFailed { .. }
                 | AccountEvent::ServerFacts(_)
                 | AccountEvent::RoomFacts { .. }
+                | AccountEvent::Notification(_)
                 | AccountEvent::ServiceStatus { .. } => {}
                 AccountEvent::RoomSettings { room, values } => {
                     self.room_settings.push((room, values));

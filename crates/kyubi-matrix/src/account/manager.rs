@@ -18,6 +18,7 @@ use kyubi_core::network::{Environment, UrlParts};
 use tokio::sync::{mpsc, oneshot};
 
 use super::actor::{self, AccountEvent, ActorHandle, SessionWriter, StartError};
+use super::notify::ProfileInterners;
 use super::room_settings::RoomSettingsLookups;
 use super::{
     AccountDirs, BackupDownload, ClientSpec, LoginError, ReceiveFrom, Threading, login_password,
@@ -115,6 +116,7 @@ struct Shared {
     threading: Threading,
     key_pool: KeyPool,
     room_settings: Option<RoomSettingsLookups>,
+    notify: ProfileInterners,
 }
 
 impl std::fmt::Debug for Manager {
@@ -153,6 +155,7 @@ impl Manager {
                 threading: Threading::Off,
                 key_pool: KeyPool::new(),
                 room_settings: None,
+                notify: ProfileInterners::default(),
             },
         }
     }
@@ -254,6 +257,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         threading,
         key_pool,
         room_settings,
+        notify,
     } = shared;
     let harness: &[UrlParts] = &harness;
     let acct = AcctId::new_random();
@@ -328,6 +332,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         pool: Some(key_pool),
         receive_from,
         room_settings,
+        notify: Some(notify.profile(&login.profile)),
     };
     let (handle, events) = actor::start_with(acct, client, writer, options)
         .await

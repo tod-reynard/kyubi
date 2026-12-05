@@ -19,6 +19,7 @@ pub mod html;
 pub mod keymap;
 pub mod logs;
 mod module_rows;
+pub mod notify;
 pub mod palette;
 #[cfg(test)]
 mod rich_text_tests;
@@ -48,6 +49,7 @@ use tracing as _;
 pub fn init(cx: &mut App) {
     gpui_component::init(cx);
     keymap::bind_defaults(cx);
+    notify::init(cx);
 }
 
 /// The theme mode the core resolves for this window: the setting is

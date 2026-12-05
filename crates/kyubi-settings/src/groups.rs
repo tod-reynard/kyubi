@@ -444,6 +444,22 @@ impl Default for Tor {
     }
 }
 
+/// What a desktop notification shows. Variants are listed from the least
+/// revealing to the most.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum NotifyContent {
+    /// "New message" and the account's label.
+    #[default]
+    Generic,
+    /// The sender's name as well.
+    Sender,
+    /// The message text as well, outside encrypted rooms.
+    Full,
+}
+
 /// # Notifications
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "notifications", order = 450)]
@@ -452,10 +468,32 @@ pub struct Notifications {
     /// kyubi exits or the time you chose.
     #[setting(session, effect = "account", keywords = ["do not disturb", "dnd"])]
     pub enabled: bool,
+    /// What a notification shows: `generic` ("New message" and the account's
+    /// label), `sender` (the sender's name as well) or `full` (the message
+    /// text as well, never for an encrypted room). The operating system
+    /// keeps what a notification shows.
+    #[setting(effect = "account", safe = "variants", tags = ["privacy"], keywords = ["preview", "sender", "message", "text"])]
+    pub content: NotifyContent,
+    /// Show the sender's picture in a notification. It would mean writing a
+    /// decrypted image file for the operating system to read.
+    #[setting(safe = false, tags = ["privacy"], keywords = ["avatar", "picture", "image"])]
+    pub images: bool,
+    /// Name the account a notification is for.
+    #[setting(max_scope = "account", keywords = ["account", "label"])]
+    pub show_account: bool,
+    /// Notify for messages that another of your accounts here sent.
+    #[setting(keywords = ["own", "accounts", "self"])]
+    pub from_own_accounts: bool,
 }
 
 impl Default for Notifications {
     fn default() -> Self {
-        Self { enabled: true }
+        Self {
+            enabled: true,
+            content: NotifyContent::Generic,
+            images: false,
+            show_account: true,
+            from_own_accounts: false,
+        }
     }
 }

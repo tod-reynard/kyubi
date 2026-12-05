@@ -826,6 +826,15 @@ core returns.
   not notify by default (`notifications.from_own_accounts: false`).
   Mentions of one local account by another follow the same setting.
 
+*Built (2026-12-05, [D62][dr]):* each account's actor reports the facts
+of every event its push rules flag, with the event and the sender
+interned once for the whole profile so two accounts name one event
+alike, and each window's notifier asks
+`kyubi_core::notify::decide_notification` and posts the answer through
+GPUI's system notifications. Mute, do-not-disturb, the totals and which
+events of a session's first sync may notify are not built yet
+([TODO.md](../TODO.md), desktop notifications).
+
 ### No side effects across accounts
 
 **Status: proposed ([D11][dr]).** An action in one context has no
