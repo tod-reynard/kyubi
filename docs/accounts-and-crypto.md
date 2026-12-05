@@ -431,10 +431,14 @@ present
 
 **Status: proposed.** For each enabled registry entry, in random order
 and after an independent random delay ([D11][dr]). `kyubi-core` computes
-the order and every delay from two inputs: a random seed that `kyubi`
-draws from the OS, and `privacy.timing.startup_delay_max_secs` (default
-30). The shell only waits ([D15][dr],
-[Timing linkage](#timing-linkage-d11)). Then:
+the order and every delay from two inputs: a random seed for each
+account, which `kyubi` draws from the OS, and
+`privacy.timing.startup_delay_max_secs` (default 30). This paragraph
+said one seed for all accounts until 2026-12-05; a seed for each account
+is how `startup_schedule` was verified
+([verification.md](verification.md#11-timing-schedule), readings of
+2026-12-05), and it is proposed with the rest. The shell only waits
+([D15][dr], [Timing linkage](#timing-linkage-d11)). Then:
 
 1. Read the store key and the serialized session from the keyring, or
    the session from `session.enc`. If either is missing or the keyring
@@ -1796,8 +1800,11 @@ mitigations in this document:
 | Reconnecting after a network outage | Open: `SyncService`'s offline mode brings every account back within about a second, so kyubi may restart each actor after its own random delay instead ([Q72](open-questions.md#settled-by-a-test-or-prototype)). |
 
 Every delay, order and window in this table is computed by `kyubi-core`
-from a random seed that the shell draws from the OS and passes in
-([D15][dr]). The shell holds no timing logic beyond waiting for the
+from random seeds that the shell draws from the OS and passes in, one
+for each delay and, where several accounts are scheduled together, one
+for each account ([D15][dr];
+[verification.md](verification.md#11-timing-schedule), readings of
+2026-12-05). The shell holds no timing logic beyond waiting for the
 duration the core returns, so the bounds on each delay are stated and
 proved in one place. The quality of the seed is the shell's, and is
 tested, not verified.

@@ -4203,9 +4203,10 @@ beside it.
 homeservers ([D11](architecture.md#decision-records)). Every delay,
 order and window in
 [accounts-and-crypto.md's timing table](accounts-and-crypto.md#timing-linkage-d11)
-is computed by `kyubi-core::timing` from a random seed that the shell
-draws from the OS and passes in. So are the delays other documents place
-in the core: the settings-sync upload delays
+is computed by `kyubi-core::timing` from random seeds that the shell
+draws from the OS and passes in, one for each delay and one for each
+account of a schedule. So are the delays other documents place in the
+core: the settings-sync upload delays
 ([configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob)),
 the per-account refresh phase of server facts
 ([features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated)),
