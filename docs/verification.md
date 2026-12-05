@@ -103,7 +103,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-11 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-13 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)) |
-| 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-12 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due; a privacy setting that cannot be read gives the private receipt and no typing notice, and an unread `composer.confirm_send` sends nothing ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records)) |
+| 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-14 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due; a privacy setting that cannot be read gives the private receipt and no typing notice, and an unread `composer.confirm_send` sends nothing ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records)) |
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-9 | A notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive; a thread reply is put to the thread rules first |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
@@ -367,7 +367,7 @@ existing one:
 | The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes` | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-21 | [configuration.md](configuration.md#properties-verificationmd-proves) |
 | Which rows the key pool takes, which accounts it asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again; the coordinator's choices: which sight of a row takes it up, which rows are asked again when an account starts, a key stream lags or the pool turns on, whether a result stays, how a row stands between the account's own decryption and the pool's, what an unread setting counts as, which rows the selection rests on, and which actor counts as signed in and unlocked; the coordinator's bookkeeping: which candidate one ask names next and when it ends, which rows are asked again when the pool turns on, what a seat taken, a rejected token and a stop do to what the pool knows of an actor, and which rows a stopped requester loses | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-40 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
 | Whether a feature module's gate is open for a context, at which server tier, for which reason, and which identifiers the module then uses | [8. Gate evaluation](#8-gate-evaluation) | [features-and-mscs.md](features-and-mscs.md#the-gate) |
-| Which account may send a receipt or typing notice; whether a read receipt is public and which typing notice is ended and turned on, from what reading their settings gave | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
+| Which account may send a receipt or typing notice, and when the window asks for one; whether a read receipt is public and which typing notice is ended and turned on, from what reading their settings gave | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
 | The send-as check and its send permit; what an unread `composer.confirm_send` does to a send, and when a session counts as having confirmed one | [9. Sending-account checks](#9-sending-account-checks) | [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account) |
 | Whether a notification is shown, and with what content | [10. Notification decision](#10-notification-decision) | [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts), [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls) |
 | Start, rotation, batching, leave and upload delays and orders, and the wait before a Tor account's connect gate reopens, from a seed the shell supplies | [11. Timing schedule](#11-timing-schedule) | [accounts-and-crypto.md](accounts-and-crypto.md#timing-linkage-d11), [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob), [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated) |
@@ -4002,7 +4002,10 @@ were added on 2026-12-05 (ledger entry "Sending-account checks and the
 room list (the shell's decisions)") for what the actor decided around
 the two checks, and the actor asks them: `send_as` goes through
 `SendSession::check`, and `receipts` asks `receipt_public` and
-`typing_step`.
+`typing_step`. SA-13 and SA-14 followed the same day (ledger entry
+"Sending-account checks (when a permit is asked)") for when `kyubi-ui`
+asks: `workspace/receipts.rs` reports the focus to `ReceiptWatch::step`
+and does what it answers.
 
 *Sketch (as verified):*
 
@@ -4049,6 +4052,22 @@ impl SendSession {
 
 `Refusal` gained `SettingUnread` with them, which only
 `SendSession::check` answers with.
+
+```rust
+pub struct ReadMark { pub context: PanelContext, pub newest: Option<u64> }
+pub struct TypingOn { pub account: AcctRef, pub room: u64 }
+pub struct ReceiptAsks { pub read: Option<ReceiptPermit>, pub stop_typing: Option<AcctRef>,
+                         pub typing: Option<ReceiptPermit> }
+pub struct ReceiptWatch { read: Option<ReadMark>, typing: Option<TypingOn> }   // private fields
+impl ReceiptWatch {
+    pub fn idle() -> (watch: ReceiptWatch);
+    pub fn step(&mut self, focus: FocusFacts, newest: Option<u64>, draft_changed: bool)
+        -> (asks: ReceiptAsks)
+        ensures final(self)@ == spec_watch_step(old(self)@, focus, newest, draft_changed).watch;
+    pub fn read_not_taken(&mut self);
+    pub fn typing_not_taken(&mut self);
+}
+```
 
 Each function takes the names its caller holds. `kyubi-ui` asks
 `receipt_permit`, so a `PanelContext` names its account as the layout
@@ -4151,6 +4170,27 @@ carries one. `ConfirmSend` is the resolved `composer.confirm_send`.
   nothing, and nothing takes a confirmation back. So under
   `first-in-session` the user is asked until a confirmed send is
   permitted, and not again in that session.
+- SA-13. A read receipt is asked once (added 2026-12-05). A window keeps
+  one `ReceiptWatch`, which notes what the last read receipt was handed
+  out for: a panel's context and its newest row. `step` takes the focus
+  state, the focused panel's newest row and whether its draft changed
+  since the last step. It hands out a read permit exactly when one is
+  issued for the focused panel (SA-1, SA-2) and that panel's context
+  with that newest row is not what the watch notes. While none is issued
+  the watch notes nothing. So a step that repeats the last one's focus
+  and newest row asks for no second receipt, and a new row, a refocus
+  and a reactivation each ask again.
+- SA-14. No typing notice outlives its permit (added 2026-12-05). The
+  watch also notes the account and room whose typing notice is on.
+  `step` hands out a typing permit exactly when one is issued (SA-2) and
+  the focused draft changed. It names the account whose notice is on, to
+  end it, exactly when no typing permit is issued for that account and
+  room under the step's focus: the draft is empty, the composer lost
+  focus, or another panel has it. The notice is ended before the new
+  permit is handed over. So after every step the notice the watch notes
+  as on, if any, is one a typing permit is issued for, and at most one
+  is on in a window. `read_not_taken` and `typing_not_taken` drop what a
+  step noted when the account's actor did not take the permit.
 
 Readings fixed by proof (2026-12-05, ledger entry "Sending-account
 checks and the room list (the shell's decisions)"), each for the owner
@@ -4173,6 +4213,12 @@ to confirm. The first three were the M6 shell task's, written in
   read the setting first and report the unread setting.
 - A notice in the same room is turned on again without being ended
   first, as the shell did.
+- A read permit the account's actor did not take leaves nothing noted,
+  where the shell kept what it had noted before. Both ask again at the
+  next step.
+- Whether the focused panel's draft changed is one flag that `kyubi-ui`
+  reports, from the panel whose composer changed and the panel that has
+  focus.
 
 **Not proved.** That `kyubi-ui` reports the focus, draft and tail state
 truthfully, and hands a receipt permit to the actor of the account it
@@ -4184,10 +4230,11 @@ reports; forwarding's re-upload through the target account's client;
 that the actor keeps one `SendSession` for its lifetime and passes what
 reading the settings gave as it is; that it ends and turns on the typing
 notice `typing_step` names, in that order; that the confirmation dialog
-names the account; when `kyubi-ui` asks for a receipt permit, which is
-still decided in `workspace/receipts.rs` ([TODO.md](../TODO.md)).
-Whether a receipt the user asks for by a command (`threads::MarkRead`,
-the room list's mark-read) also needs a permit is
+names the account; that `kyubi-ui` runs `ReceiptWatch::step` after every
+change of focus, rows, activation or draft, with one watch a window, and
+carries its answer out in order, telling the watch when an actor did not
+take a permit. Whether a receipt the user asks for by a command
+(`threads::MarkRead`, the room list's mark-read) also needs a permit is
 [Q135](open-questions.md#for-the-user): SA-2's conditions are those of
 automatic sending, and such a command is sent today without one.
 
@@ -7902,7 +7949,7 @@ island lands.
 | Log redactor | `kyubi` (the binary's log setup) | A corpus of realistic log values with seeded identifiers and tokens; a recording sink showing that every value of every JSON Lines record (fields, span fields, message) passed through the redactor and every name came out unchanged; nothing seeded survives in any value; placeholders stay readable; no event or field name in the registry matches component 4's grammars |
 | kyubi-socks | `kyubi-tor` | Handshake bytes recorded from reqwest's SOCKS5 client as fixtures; random and truncated inputs; a fuzz target on `feed` |
 | Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md |
-| Sending-account checks | `kyubi-matrix`; `kyubi-ui` and the actor once the wiring exists | Built: every focus state and every send command of a small universe against references written from the prose of ui-and-keyboard.md's focus rules and accounts-and-crypto.md's send rules, with the thread of D61; for SA-9 to SA-12 (2026-12-05), every command under every outcome of reading `composer.confirm_send` in a session that has and has not confirmed a send, the run of a `first-in-session` session, and every outcome of reading a privacy setting under both kinds of permit with a notice on nowhere, in the room and in another. With the wiring ([TODO.md](../TODO.md)): the focus scenarios as a `kyubi-ui` view test, and an actor test that a mismatched or relation-crossing send is refused |
+| Sending-account checks | `kyubi-matrix`; `kyubi-ui` and the actor once the wiring exists | Built: every focus state and every send command of a small universe against references written from the prose of ui-and-keyboard.md's focus rules and accounts-and-crypto.md's send rules, with the thread of D61; for SA-9 to SA-12 (2026-12-05), every command under every outcome of reading `composer.confirm_send` in a session that has and has not confirmed a send, the run of a `first-in-session` session, and every outcome of reading a privacy setting under both kinds of permit with a notice on nowhere, in the room and in another; for SA-13 and SA-14, in `kyubi-ui` (`receipts::tests`), a watch stepped through new rows, a refocus, a reactivation, a draft typed, emptied and left for another account's room, and permits not taken. With the wiring ([TODO.md](../TODO.md)): the focus scenarios as a `kyubi-ui` view test, and an actor test that a mismatched or relation-crossing send is refused |
 | Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count |
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
