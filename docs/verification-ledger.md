@@ -9972,3 +9972,102 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   read from the batch alone, so nothing has to remember that a
   replacement is under way, and a batch for an account the navigator
   does not browse is not asked about.
+
+### 2026-12-05, Sending-account checks and the room list (the shell's decisions), verified
+
+- **Component and properties**:
+  [9. Sending-account checks](verification.md#9-sending-account-checks),
+  in `kyubi-core::send`, and
+  [14. Room list](verification.md#14-room-list), in
+  `kyubi-core::room_list`. This entry continues
+  [the one on the sending-account checks](#2026-12-04-sending-account-checks-verified)
+  and the entry "Room list (the kept tab over batches)" of this date.
+  The M6 shell task that wired both components listed the decisions it
+  had written in `kyubi-matrix` between a core answer and its effect
+  ([TODO.md](../TODO.md), "Shell-side decisions of the M6 wiring").
+  Attempted and proved, all new: SA-9 to SA-12, RL-17 and RL-18. Not
+  attempted: when `kyubi-ui` asks for a receipt permit, the first
+  decision of that list, which stays in `workspace/receipts.rs` and open
+  in TODO.md.
+  - SA-9 is `receipt_public` over a `PrivacyRead`;
+    `lemma_sa9_only_a_read_true_is_on`.
+  - SA-10 is `typing_step`, which takes the `ReceiptPermit` by reference
+    so that a notice is turned on only under a typing permit; its
+    `ensures` is `spec_typing_step` with each flag spelled out, and
+    `lemma_sa10_typing_follows_the_permit` says what is on afterwards.
+  - SA-11 and SA-12 are `SendSession::check`, whose `ensures` gives the
+    answer as `spec_session_send` and the session's confirmation as
+    `spec_confirmed_after`;
+    `lemma_sa11_an_unread_setting_permits_nothing` and
+    `lemma_sa12_confirmed_by_a_permitted_confirmation`. It calls the
+    unchanged `send_check` for a permit, so a permit's invariant (SA-7)
+    is the old one.
+  - RL-17 is `room_facts` over a `Membership`;
+    `lemma_rl17_a_left_or_banned_room_is_on_no_tab`.
+  - RL-18 is `required_level`;
+    `lemma_rl18_a_missing_level_is_the_highest`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F6 of milestone M6). No switch of model. The advisor's review of
+  the run's plan asked that the core's API only grow here, since two
+  shell tasks were compiling against `send_check`, `RoomFacts` and
+  `EditorFacts`: the session wraps `send_check`, and the two room-list
+  functions compute a field of the existing facts.
+
+- **Size**: `send.rs` gained 104 exec lines and 212 proof lines (ratio
+  2.0, now 296 and 518); `room_list.rs` gained 19 and 50 (ratio 2.6, now
+  228 and 467). Counted by the script of the entry "Matrix identifier
+  and URI parsers (Matrix links)" of this date, as corrected there.
+
+- **Effort**: about 40 minutes of the session, with the release's
+  `verus` binary on copies of the two modules and stubs for `AcctRef`,
+  `AcctId` and `DiffKind`. Both went through on the first run (42
+  obligations in `send`, 40 in `room_list`) with no hint beyond the
+  calls of `lemma_acct_id_is_its_number` that `send_check` already
+  makes. A first `editor_facts`, which built the whole `EditorFacts`,
+  was replaced by `required_level` before any commit: the shell's
+  conversion needs only the one field decided.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - planted `false` as an extra postcondition in the 14 functions the
+    change added, one a run: Verus rejected each;
+  - wrote tests in `kyubi-matrix`: `send::sa11_sa12_` (every command of
+    the existing universe, for both actors, joined or not, under each of
+    the five outcomes of reading the setting, in a session that has and
+    has not confirmed a send, against the rules written apart),
+    `send::sa12_first_in_session_`, `send::sa9_sa10_`,
+    `room_list::rl17_` and `room_list::rl18_`.
+
+  The readings are in sections 9 and 14 for the owner. Two deserve a
+  look: an actor without settings sends without a confirmation, the
+  permissive end of `composer.confirm_send`, while a failed read
+  refuses; and a command that is refused anyway now reports that reason,
+  where the shell reported the unread setting first.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: reading the settings through the room-scope
+  lookups and turning the outcome into a `ConfirmRead` or a
+  `PrivacyRead`; the SDK's membership into a `Membership`, variant by
+  variant; the awaits between a decision and its effect (EX-4). When
+  `kyubi-ui` asks for a receipt permit is still decided in the shell and
+  is open, not an exception. That every typing permit costs a settings
+  lookup is a cost, not a decision.
+
+- **Notes**: `Refusal` gained `SettingUnread`, which `send_check` never
+  answers with. The actor's typing notice is now keyed by the room's
+  interned key beside the SDK's room, so the core compares keys.
+  `kyubi_matrix::account::spaces` still reads a banned room as one the
+  account knows when it previews a space's child, a choice of RL-17's
+  kind that this run left where it was.

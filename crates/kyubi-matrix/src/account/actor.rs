@@ -1097,10 +1097,10 @@ async fn browse_tabs(
 /// converted from the SDK's `SpaceFilter`s when the tab or the space graph
 /// changes. A level-0 filter is a top-level space's list, its direct
 /// children; a level-1 filter lists all of a subspace's descendants
-/// (matrix-sdk-ui 0.20.0 `SpaceFilter`). A room counts as left when the SDK
-/// says it is `Left` or `Banned`, as its non-left filter reads the state.
-/// Every room is interned on sight, so a room the keys have not seen is
-/// converted like any other.
+/// (matrix-sdk-ui 0.20.0 `SpaceFilter`). Which of the SDK's memberships
+/// count as having left a room is the core's `room_facts` (RL-17). Every
+/// room is interned on sight, so a room the keys have not seen is converted
+/// like any other.
 fn tab_filter(tab: Tab, filters: &eyeball_im::Vector<SpaceFilter>, keys: &Keys) -> BoxedFilterFn {
     let lists: Vec<kyubi_core::room_list::SpaceList> = filters
         .iter()
@@ -1116,13 +1116,26 @@ fn tab_filter(tab: Tab, filters: &eyeball_im::Vector<SpaceFilter>, keys: &Keys) 
     };
     let keys = keys.clone();
     Box::new(move |item: &RoomListItem| {
-        let room = kyubi_core::room_list::RoomFacts {
-            room: keys.room(item.room_id()).0,
-            left: matches!(item.state(), RoomState::Left | RoomState::Banned),
-            is_space: item.is_space(),
-        };
+        let room = kyubi_core::room_list::room_facts(
+            keys.room(item.room_id()).0,
+            membership(item.state()),
+            item.is_space(),
+        );
         kyubi_core::room_list::tab_lists(tab, room, &lists)
     })
+}
+
+/// The SDK's membership of a room as the core names it: the variant of the
+/// same name.
+fn membership(state: RoomState) -> kyubi_core::room_list::Membership {
+    use kyubi_core::room_list::Membership;
+    match state {
+        RoomState::Joined => Membership::Joined,
+        RoomState::Left => Membership::Left,
+        RoomState::Invited => Membership::Invited,
+        RoomState::Knocked => Membership::Knocked,
+        RoomState::Banned => Membership::Banned,
+    }
 }
 
 /// The command loop. What the SDK's event handlers hand over is taken

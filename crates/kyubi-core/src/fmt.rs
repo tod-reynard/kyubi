@@ -2836,7 +2836,45 @@ debug_variants!(crate::send::Refusal {
     NotOwnAccount,
     NotJoined,
     CrossContext,
+    SettingUnread,
 });
+
+impl fmt::Debug for crate::send::ConfirmRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Value(confirm) => f.debug_tuple("Value").field(confirm).finish(),
+            Self::Failed => f.write_str("Failed"),
+            Self::Absent => f.write_str("Absent"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::send::PrivacyRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Value(value) => f.debug_tuple("Value").field(value).finish(),
+            Self::Failed => f.write_str("Failed"),
+            Self::Absent => f.write_str("Absent"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::send::TypingStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TypingStep")
+            .field("stop", &self.stop)
+            .field("start", &self.start)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::send::SendSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SendSession")
+            .field("confirmed", &self.confirmed())
+            .finish()
+    }
+}
 
 impl fmt::Debug for crate::send::SendPermit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -2970,7 +3008,7 @@ impl fmt::Debug for crate::notify::AccountCounts {
     }
 }
 
-// The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-16):
+// The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-18):
 // interned accounts, rooms and spaces, power levels and flags.
 impl fmt::Debug for crate::room_list::Tab {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -2990,6 +3028,14 @@ impl fmt::Debug for crate::room_list::TabStep {
         }
     }
 }
+
+debug_variants!(crate::room_list::Membership {
+    Joined,
+    Left,
+    Invited,
+    Knocked,
+    Banned,
+});
 
 impl fmt::Debug for crate::room_list::RoomFacts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

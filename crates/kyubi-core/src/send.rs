@@ -4,7 +4,7 @@
 //! a typing notice, and whether an account's actor may send a message.
 //!
 //! Component 9 of [verification.md](../../../docs/verification.md),
-//! properties SA-1 to SA-8. Two decisions keep an account from acting in
+//! properties SA-1 to SA-12. Two decisions keep an account from acting in
 //! another account's name (D11), and both answers are capability tokens
 //! (D15):
 //!
@@ -22,6 +22,18 @@
 //!   (account, room), and no confirmation is due under
 //!   `composer.confirm_send`. The actor's send path takes the [`SendPermit`]
 //!   by value.
+//!
+//! What surrounds the two checks in an account's actor is decided here
+//! too:
+//!
+//! - [`SendSession`] keeps whether the session has confirmed a send, asks
+//!   [`send_check`] with what reading `composer.confirm_send` gave
+//!   ([`ConfirmRead`]), and refuses a send whose setting could not be read;
+//! - [`receipt_public`] and [`typing_step`] say, from what reading
+//!   `privacy.receipts.public` and `privacy.typing.send` gave
+//!   ([`PrivacyRead`]), whether a read receipt is public and which typing
+//!   notice is ended and turned on. A setting that could not be read gives
+//!   the private receipt and no typing notice.
 //!
 //! A panel's account is the layout's interned account, and an actor's
 //! account is its `acct-id`'s number, as the key pool names it. Rooms and
@@ -131,6 +143,98 @@ pub closed spec fn spec_send_permitted(issued: SendIssue, permit: SendContext) -
         issued.confirm,
         issued.confirmed_this_session,
     ) == SendModel::Permit(permit)
+}
+
+/// SA-9. Whether a boolean privacy setting counts as on: only when it was
+/// read and its value is `true`. A read that failed and an actor without
+/// settings give `false`, the safe end of both settings this reads.
+pub closed spec fn spec_privacy_on(read: PrivacyRead) -> bool {
+    read == PrivacyRead::Value(true)
+}
+
+/// SA-10. What a typing permit does to the account's typing notice, which
+/// is on in the room `on` or nowhere. A notice is turned on only under a
+/// typing permit while `privacy.typing.send` counts as on (SA-9). The
+/// notice that is on is ended unless it is the one turned on again: it is
+/// in another room, or typing notices are not allowed.
+pub closed spec fn spec_typing_step(
+    on: Option<u64>,
+    permit: ReceiptModel,
+    read: PrivacyRead,
+) -> TypingStep {
+    let start = permit.kind is Typing && spec_privacy_on(read);
+    TypingStep { stop: on is Some && !(start && on == Some(permit.context.room)), start }
+}
+
+/// SA-10. The room the account's typing notice is on in after a step: the
+/// permit's room when the step turned one on, and none otherwise.
+pub closed spec fn spec_typing_after(permit: ReceiptModel, step: TypingStep) -> Option<u64> {
+    if step.start {
+        Some(permit.context.room)
+    } else {
+        None
+    }
+}
+
+/// SA-4, SA-5. The reason the send-as check refuses a command before it
+/// looks at any confirmation, if there is one: the wrong account, then the
+/// room not joined, then a relation that crosses contexts.
+pub closed spec fn spec_first_refusal(cmd: SendFacts, actor: AcctId, joined: bool) -> Option<
+    Refusal,
+> {
+    if cmd.account != actor {
+        Some(Refusal::NotOwnAccount)
+    } else if !joined {
+        Some(Refusal::NotJoined)
+    } else if !spec_same_context(cmd) {
+        Some(Refusal::CrossContext)
+    } else {
+        None
+    }
+}
+
+/// SA-11. The `composer.confirm_send` the check goes by, from what reading
+/// the setting gave: the value read; `never`, the default the setting is
+/// registered with, for an actor that has no settings at all; and none
+/// when the read failed.
+pub closed spec fn spec_confirm_of(read: ConfirmRead) -> Option<ConfirmSend> {
+    match read {
+        ConfirmRead::Value(confirm) => Some(confirm),
+        ConfirmRead::Absent => Some(ConfirmSend::Never),
+        ConfirmRead::Failed => None,
+    }
+}
+
+/// SA-11. The send-as check of a session, over what reading
+/// `composer.confirm_send` gave. With a value to go by it is SA-4 to SA-6.
+/// When the read failed, a command the check refuses anyway keeps that
+/// refusal, and every other command is refused because the setting is
+/// unread.
+pub closed spec fn spec_session_send(
+    cmd: SendFacts,
+    actor: AcctId,
+    joined: bool,
+    read: ConfirmRead,
+    confirmed: bool,
+) -> SendModel {
+    match spec_confirm_of(read) {
+        Some(confirm) => spec_send(cmd, actor, joined, confirm, confirmed),
+        None => match spec_first_refusal(cmd, actor, joined) {
+            Some(refusal) => SendModel::Refused(refusal),
+            None => SendModel::Refused(Refusal::SettingUnread),
+        },
+    }
+}
+
+/// SA-12. Whether the session has confirmed a send after a check: it had
+/// already, or the check permitted a command that carried the user's
+/// confirmation for its own account.
+pub closed spec fn spec_confirmed_after(
+    confirmed: bool,
+    cmd: SendFacts,
+    answer: SendModel,
+) -> bool {
+    confirmed || (answer is Permit && spec_carries_confirmation(cmd))
 }
 
 /// What a receipt permit is for.
@@ -312,6 +416,63 @@ pub enum Refusal {
     NotJoined,
     /// The relation's target event is of another context.
     CrossContext,
+    /// `composer.confirm_send` could not be read for the room, so whether
+    /// the send needs a confirmation is not known. Only [`SendSession`]
+    /// gives this reason.
+    SettingUnread,
+}
+
+/// What reading `composer.confirm_send` for a command's room gave.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ConfirmRead {
+    /// The read succeeded: the setting's resolved value.
+    Value(ConfirmSend),
+    /// There are settings and the read failed: nothing answered, or the
+    /// value is none of the setting's three.
+    Failed,
+    /// The actor has no settings to read: it was started without a
+    /// settings route.
+    Absent,
+}
+
+/// What reading a boolean privacy setting for a room gave:
+/// `privacy.receipts.public` or `privacy.typing.send`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PrivacyRead {
+    /// The read succeeded: the setting's resolved value.
+    Value(bool),
+    /// There are settings and the read failed: nothing answered, or the
+    /// value is no boolean.
+    Failed,
+    /// The actor has no settings to read: it was started without a
+    /// settings route.
+    Absent,
+}
+
+/// What a typing permit does to the account's typing notice (SA-10).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TypingStep {
+    /// End the notice that is on, before anything else.
+    pub stop: bool,
+    /// Turn the notice on in the permit's room.
+    pub start: bool,
+}
+
+/// Whether a session has confirmed a send, for `composer.confirm_send =
+/// first-in-session` (SA-6, SA-12). Its field is private: a session starts
+/// from [`SendSession::unconfirmed`], and only a check that permits a
+/// confirmed command changes it.
+pub struct SendSession {
+    /// Whether the session has confirmed a send.
+    confirmed: bool,
+}
+
+impl View for SendSession {
+    type V = bool;
+
+    closed spec fn view(&self) -> bool {
+        self.confirmed
+    }
 }
 
 /// The send-as check's answer, as the specification reads it.
@@ -572,6 +733,183 @@ pub fn send_check(
     )
 }
 
+/// The reason the send-as check refuses a command before any confirmation.
+fn first_refusal(cmd: SendFacts, actor: AcctId, joined: bool) -> (refusal: Option<Refusal>)
+    ensures
+        refusal == spec_first_refusal(cmd, actor, joined),
+{
+    proof {
+        lemma_acct_id_is_its_number(cmd.account, actor);
+    }
+    if cmd.account.raw() != actor.raw() {
+        return Some(Refusal::NotOwnAccount);
+    }
+    if !joined {
+        return Some(Refusal::NotJoined);
+    }
+    let same_context = match cmd.relation {
+        None => true,
+        Some(target) => {
+            proof {
+                lemma_acct_id_is_its_number(target.account, cmd.account);
+            }
+            target.account.raw() == cmd.account.raw() && target.room == cmd.room
+        },
+    };
+    if same_context {
+        None
+    } else {
+        Some(Refusal::CrossContext)
+    }
+}
+
+impl SendSession {
+    /// A session that has confirmed no send.
+    pub fn unconfirmed() -> (session: SendSession)
+        ensures
+            !session@,
+    {
+        SendSession { confirmed: false }
+    }
+
+    /// Decides whether the session's actor may send a command, as
+    /// [`send_check`] does, from what reading `composer.confirm_send` for
+    /// the command's room gave, and notes a confirmation.
+    ///
+    /// - SA-11: with a value read, the answer is [`send_check`]'s for that
+    ///   value and for whether the session has confirmed a send. An actor
+    ///   without settings goes by `never`, the setting's registered
+    ///   default. When the read failed nothing is permitted and no
+    ///   confirmation is asked: a command the check refuses anyway keeps
+    ///   its reason, and every other command is refused with
+    ///   `SettingUnread`.
+    /// - SA-12: the session has confirmed a send after the check exactly
+    ///   when it had before, or the answer is a permit for a command that
+    ///   carried the user's confirmation for its own account. A refused
+    ///   command, one that still needs its confirmation and one that
+    ///   carried none change nothing.
+    /// - SA-8: the function has no precondition and never panics.
+    pub fn check(
+        &mut self,
+        cmd: SendFacts,
+        actor: AcctId,
+        joined: bool,
+        read: ConfirmRead,
+    ) -> (answer: SendAnswer)
+        ensures
+            answer@ == spec_session_send(cmd, actor, joined, read, old(self)@),
+            final(self)@ == spec_confirmed_after(old(self)@, cmd, answer@),
+            // SA-11. An unread setting permits nothing and asks nothing.
+            read is Failed ==> answer is Refused,
+            read matches ConfirmRead::Value(confirm) ==> answer@ == spec_send(
+                cmd,
+                actor,
+                joined,
+                confirm,
+                old(self)@,
+            ),
+            read is Absent ==> answer@ == spec_send(
+                cmd,
+                actor,
+                joined,
+                ConfirmSend::Never,
+                old(self)@,
+            ),
+            // SA-4. A permit still binds the actor's own account and room.
+            answer matches SendAnswer::Permit(permit) ==> permit@.account == actor && permit@.room
+                == cmd.room && joined,
+            // SA-12. Confirmed only by a permit for a confirmed command.
+            final(self)@ <==> old(self)@ || (answer is Permit && cmd.confirmed_for == Some(
+                cmd.account,
+            )),
+    {
+        let confirm = match read {
+            ConfirmRead::Value(confirm) => confirm,
+            ConfirmRead::Absent => ConfirmSend::Never,
+            ConfirmRead::Failed => {
+                return match first_refusal(cmd, actor, joined) {
+                    Some(refusal) => SendAnswer::Refused(refusal),
+                    None => SendAnswer::Refused(Refusal::SettingUnread),
+                };
+            },
+        };
+        let answer = send_check(cmd, actor, joined, confirm, self.confirmed);
+        let carried = match cmd.confirmed_for {
+            None => false,
+            Some(named) => {
+                proof {
+                    lemma_acct_id_is_its_number(named, cmd.account);
+                }
+                named.raw() == cmd.account.raw()
+            },
+        };
+        if carried && matches!(answer, SendAnswer::Permit(_)) {
+            self.confirmed = true;
+        }
+        answer
+    }
+
+    /// Whether the session has confirmed a send.
+    pub fn confirmed(&self) -> (confirmed: bool)
+        ensures
+            confirmed == self@,
+    {
+        self.confirmed
+    }
+}
+
+/// Decides whether a read receipt is public, from what reading
+/// `privacy.receipts.public` for its room gave.
+///
+/// SA-9: public exactly when the setting was read and is `true`. A read
+/// that failed and an actor without settings give the private receipt, the
+/// safe end of the setting. SA-8: no precondition and no panic.
+pub fn receipt_public(read: PrivacyRead) -> (public: bool)
+    ensures
+        public == spec_privacy_on(read),
+        public <==> read == PrivacyRead::Value(true),
+{
+    match read {
+        PrivacyRead::Value(value) => value,
+        PrivacyRead::Failed | PrivacyRead::Absent => false,
+    }
+}
+
+/// Decides what a typing permit does to the account's typing notice. `on`
+/// is the room the notice is on in, as an interned key, or none; `read` is
+/// what reading `privacy.typing.send` for the permit's room gave.
+///
+/// - SA-10: a notice is turned on exactly when the permit is a typing
+///   permit and the setting was read and is `true` (SA-9), and then in the
+///   permit's room. The notice that is on is ended first, unless it is in
+///   that same room and is turned on again. So an account has at most one
+///   typing notice on, none is turned on without a typing permit, and none
+///   stays on once typing notices are off or their setting is unread.
+/// - SA-8: the function has no precondition and never panics.
+pub fn typing_step(on: Option<u64>, permit: &ReceiptPermit, read: PrivacyRead) -> (step: TypingStep)
+    ensures
+        step == spec_typing_step(on, permit@, read),
+        step.start <==> permit@.kind is Typing && read == PrivacyRead::Value(true),
+        step.stop <==> on is Some && !(step.start && on == Some(permit@.context.room)),
+        // The notice on afterwards is in the permit's room, or nowhere.
+        spec_typing_after(permit@, step) == (if step.start {
+            Some(permit@.context.room)
+        } else {
+            None::<u64>
+        }),
+{
+    let allowed = match read {
+        PrivacyRead::Value(value) => value,
+        PrivacyRead::Failed | PrivacyRead::Absent => false,
+    };
+    let start = allowed && matches!(permit.kind, ReceiptKind::Typing);
+    let stop = match on {
+        None => false,
+        Some(room) => !(start && room == permit.context.room),
+    };
+    TypingStep { stop, start }
+}
+
 /// SA-1. Focused account only: a receipt or typing notice is allowed
 /// exactly for the context of the focused panel, under the kind's
 /// condition, and a focus state without a panel of one account and room
@@ -737,6 +1075,124 @@ pub proof fn lemma_sa6_confirmation(
             joined,
             ConfirmSend::Never,
             confirmed_this_session,
+        ) is NeedsConfirmation),
+{
+}
+
+/// SA-9. Unread privacy settings: a boolean privacy setting counts as on
+/// only for the value `true`, and for no other outcome of a read.
+pub proof fn lemma_sa9_only_a_read_true_is_on(read: PrivacyRead)
+    ensures
+        spec_privacy_on(read) <==> read == PrivacyRead::Value(true),
+        !spec_privacy_on(PrivacyRead::Failed),
+        !spec_privacy_on(PrivacyRead::Absent),
+        !spec_privacy_on(PrivacyRead::Value(false)),
+{
+}
+
+/// SA-10. The typing notice follows its permit: a step turns a notice on
+/// only under a typing permit with the setting read as `true`, ends the
+/// notice that is on unless it is turned on again in the same room, and
+/// leaves at most the permit's room with a notice. A step whose setting is
+/// off or unread leaves none on.
+pub proof fn lemma_sa10_typing_follows_the_permit(
+    on: Option<u64>,
+    permit: ReceiptModel,
+    read: PrivacyRead,
+)
+    ensures
+        spec_typing_step(on, permit, read).start <==> permit.kind is Typing && spec_privacy_on(
+            read,
+        ),
+        spec_typing_step(on, permit, read).stop <==> on is Some && !(spec_typing_step(
+            on,
+            permit,
+            read,
+        ).start && on == Some(permit.context.room)),
+        on matches Some(room) && room != permit.context.room ==> spec_typing_step(
+            on,
+            permit,
+            read,
+        ).stop,
+        !spec_privacy_on(read) ==> spec_typing_after(
+            permit,
+            spec_typing_step(on, permit, read),
+        ) is None && (on is Some ==> spec_typing_step(on, permit, read).stop),
+        spec_typing_after(permit, spec_typing_step(on, permit, read)) matches Some(room) ==> room
+            == permit.context.room && permit.kind is Typing,
+{
+}
+
+/// SA-11. An unread `composer.confirm_send`: when the read failed the
+/// session's check permits nothing and asks for no confirmation, and its
+/// reason is the check's own refusal where there is one. With a value it is
+/// the send-as check, and an actor without settings goes by `never`.
+pub proof fn lemma_sa11_an_unread_setting_permits_nothing(
+    cmd: SendFacts,
+    actor: AcctId,
+    joined: bool,
+    read: ConfirmRead,
+    confirmed: bool,
+)
+    ensures
+        read is Failed ==> spec_session_send(cmd, actor, joined, read, confirmed) is Refused,
+        read is Failed ==> (spec_session_send(cmd, actor, joined, read, confirmed)
+            == SendModel::Refused(Refusal::SettingUnread) <==> cmd.account == actor && joined
+            && spec_same_context(cmd)),
+        read matches ConfirmRead::Value(confirm) ==> spec_session_send(
+            cmd,
+            actor,
+            joined,
+            read,
+            confirmed,
+        ) == spec_send(cmd, actor, joined, confirm, confirmed),
+        read is Absent ==> spec_session_send(cmd, actor, joined, read, confirmed) == spec_send(
+            cmd,
+            actor,
+            joined,
+            ConfirmSend::Never,
+            confirmed,
+        ),
+        !(read is Failed) ==> spec_session_send(cmd, actor, joined, read, confirmed)
+            != SendModel::Refused(Refusal::SettingUnread),
+        spec_send(cmd, actor, joined, ConfirmSend::Never, confirmed) != SendModel::Refused(
+            Refusal::SettingUnread,
+        ),
+        spec_first_refusal(cmd, actor, joined) matches Some(refusal) ==> spec_session_send(
+            cmd,
+            actor,
+            joined,
+            read,
+            confirmed,
+        ) == SendModel::Refused(refusal),
+{
+}
+
+/// SA-12. The session's confirmation: it is set only by a permit for a
+/// command that carried the user's confirmation for its own account, and
+/// never taken back. Under `first-in-session` such a permit is the last
+/// time the session is asked: no later command needs a confirmation.
+pub proof fn lemma_sa12_confirmed_by_a_permitted_confirmation(
+    confirmed: bool,
+    cmd: SendFacts,
+    answer: SendModel,
+    later: SendFacts,
+    actor: AcctId,
+    joined: bool,
+)
+    ensures
+        spec_confirmed_after(confirmed, cmd, answer) <==> confirmed || (answer is Permit
+            && cmd.confirmed_for == Some(cmd.account)),
+        confirmed ==> spec_confirmed_after(confirmed, cmd, answer),
+        !(answer is Permit) ==> spec_confirmed_after(confirmed, cmd, answer) == confirmed,
+        cmd.confirmed_for != Some(cmd.account) ==> spec_confirmed_after(confirmed, cmd, answer)
+            == confirmed,
+        spec_confirmed_after(confirmed, cmd, answer) ==> !(spec_session_send(
+            later,
+            actor,
+            joined,
+            ConfirmRead::Value(ConfirmSend::FirstInSession),
+            spec_confirmed_after(confirmed, cmd, answer),
         ) is NeedsConfirmation),
 {
 }

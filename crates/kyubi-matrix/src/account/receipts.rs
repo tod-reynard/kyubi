@@ -26,12 +26,16 @@
 //!
 //! A permit whose room or thread has no open timeline in this account sends
 //! nothing and answers [`ReceiptError::NotOpen`]. Both settings are read
-//! through the room-scope lookups of D54; one that cannot be read takes its
-//! safe end (private, no typing), as the settings' safety order has it.
+//! through the room-scope lookups of D54, and what the read gave goes to the
+//! core as it is: `kyubi_core::send::receipt_public` says whether the
+//! receipt is public (SA-9), and `typing_step` which typing notice is ended
+//! and whether one is turned on (SA-10). A setting that cannot be read
+//! gives the private receipt and no typing notice. This file decides
+//! nothing (D15).
 
 use std::sync::Arc;
 
-use kyubi_core::send::{ReceiptKind, ReceiptPermit};
+use kyubi_core::send::{PrivacyRead, ReceiptKind, ReceiptPermit, receipt_public, typing_step};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::timeline::Timeline;
@@ -108,8 +112,8 @@ pub struct Receipts {
     /// The account's `acct-id` and its room-scope settings route; `None`
     /// reads nothing, so both settings take their safe end.
     settings: Option<(String, RoomSettingsLookups)>,
-    /// The room whose typing notice is on.
-    typing: Option<Room>,
+    /// The room whose typing notice is on, with its key.
+    typing: Option<(RoomKey, Room)>,
     client: Client,
 }
 
@@ -180,10 +184,7 @@ impl Receipts {
         thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync),
     ) -> Result<Done, ReceiptError> {
         let timeline = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
-        let public = self
-            .flag(timeline.room(), RECEIPTS_PUBLIC)
-            .await
-            .unwrap_or(false);
+        let public = receipt_public(self.privacy(timeline.room(), RECEIPTS_PUBLIC).await);
         let receipt = if public {
             ReceiptType::Read
         } else {
@@ -207,27 +208,27 @@ impl Receipts {
     ) -> Result<Done, ReceiptError> {
         let timeline = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
         let room = timeline.room().clone();
-        if !self.flag(&room, TYPING_SEND).await.unwrap_or(false) {
+        let read = self.privacy(&room, TYPING_SEND).await;
+        // Which notice is ended, and whether one is turned on, is the
+        // core's (SA-10).
+        let on = self.typing.as_ref().map(|(key, _)| key.0);
+        let step = typing_step(on, &permit, read);
+        if step.stop {
             self.stop_typing().await?;
-            return Ok(Done::TypingOff);
         }
-        if self
-            .typing
-            .as_ref()
-            .is_some_and(|on| on.room_id() != room.room_id())
-        {
-            self.stop_typing().await?;
+        if !step.start {
+            return Ok(Done::TypingOff);
         }
         room.typing_notice(true)
             .await
             .map_err(|e| ReceiptError::Typing(Box::new(e)))?;
-        self.typing = Some(room);
+        self.typing = Some((RoomKey(permit.room()), room));
         Ok(Done::Typing)
     }
 
     /// Ends the typing notice that is on, if one is.
     async fn stop_typing(&mut self) -> Result<Done, ReceiptError> {
-        if let Some(room) = self.typing.take() {
+        if let Some((_, room)) = self.typing.take() {
             room.typing_notice(false)
                 .await
                 .map_err(|e| ReceiptError::Typing(Box::new(e)))?;
@@ -235,14 +236,20 @@ impl Receipts {
         Ok(Done::Stopped)
     }
 
-    /// A boolean room-scope setting for `room`, or `None` when it cannot be
-    /// read: there is no settings route, nothing answers, or the value is
-    /// not a boolean.
-    async fn flag(&self, room: &Room, key: &str) -> Option<bool> {
-        let (account, lookups) = self.settings.as_ref()?;
+    /// What reading a boolean room-scope setting for `room` gave: its
+    /// value; a read that failed, when nothing answers or the value is no
+    /// boolean; or no settings to read, when there is no settings route.
+    async fn privacy(&self, room: &Room, key: &str) -> PrivacyRead {
+        let Some((account, lookups)) = self.settings.as_ref() else {
+            return PrivacyRead::Absent;
+        };
         let inputs = room_settings::read_inputs(&self.client, room).await;
-        let values = lookups.ask(account, &inputs, &[key.to_owned()]).await?;
-        values.into_iter().next().flatten()?.as_bool()
+        let value = lookups
+            .ask(account, &inputs, &[key.to_owned()])
+            .await
+            .and_then(|values| values.into_iter().next().flatten())
+            .and_then(|value| value.as_bool());
+        value.map_or(PrivacyRead::Failed, PrivacyRead::Value)
     }
 }
 

@@ -6,7 +6,7 @@
 //! children.
 //!
 //! Component 14 of [verification.md](../../../docs/verification.md),
-//! properties RL-7, RL-8 and RL-10 to RL-16. The merged cross-account room
+//! properties RL-7, RL-8 and RL-10 to RL-18. The merged cross-account room
 //! list the component was first written for is superseded (D38, D59): its
 //! properties RL-2, RL-4, RL-5 and RL-9 are withdrawn, and RL-1, RL-3 and
 //! RL-6 wait for the navigator's all-accounts view. What is here is over
@@ -29,6 +29,11 @@
 //!   there, a creator of a room whose version gives creators unlimited
 //!   power being above every level (GT-6); the edit call takes the
 //!   [`SpaceEditPermit`] by value.
+//!
+//! What the account's actor converts on the way in is decided here too:
+//! [`room_facts`] says which memberships count as having left a room, and
+//! [`required_level`] what a space without a level for `m.space.child`
+//! asks of an editor.
 //!
 //! Accounts are the layout's interned accounts, and rooms and spaces are
 //! the shell's interned keys, never room IDs.
@@ -139,6 +144,24 @@ pub closed spec fn spec_tab_lists(tab: Tab, room: RoomFacts, lists: Seq<SpaceLis
     }
 }
 
+/// RL-17. Whether an account's membership of a room counts as having left
+/// it, so that no tab lists the room: it left the room, or it is banned
+/// from it. A room it has joined, been invited to or knocked on is not
+/// left.
+pub closed spec fn spec_has_left(membership: Membership) -> bool {
+    membership is Left || membership is Banned
+}
+
+/// RL-18. The level `m.space.child` requires of an editor, from what the
+/// space's power levels give for it: that level, and the highest level
+/// there is when they give none.
+pub closed spec fn spec_required_level(level: Option<i64>) -> i64 {
+    match level {
+        Some(level) => level,
+        None => i64::MAX,
+    }
+}
+
 /// RL-7. Whether an account may add or remove a child of a space: it has
 /// joined the space, and either it is a creator of a room whose version
 /// gives creators unlimited power, or its power level reaches the level
@@ -190,6 +213,22 @@ pub struct RoomFacts {
     pub left: bool,
     /// Whether the room is a space.
     pub is_space: bool,
+}
+
+/// An account's membership of a room, by the names of matrix-sdk's
+/// `RoomState` (matrix-sdk-base 0.20.0).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Membership {
+    /// The account has joined the room.
+    Joined,
+    /// The account has left the room.
+    Left,
+    /// The account is invited to the room.
+    Invited,
+    /// The account has knocked on the room.
+    Knocked,
+    /// The account is banned from the room.
+    Banned,
 }
 
 /// What the browsed account knows of one joined space's rooms.
@@ -293,6 +332,43 @@ impl SpaceEditPermit {
         }
         self.space
     }
+}
+
+/// Converts what an account's actor knows of one room of its room list
+/// into the facts a tab's rule reads.
+///
+/// RL-17: the room counts as left exactly when the account left it or is
+/// banned from it, which is how matrix-sdk-ui's own filter of rooms not
+/// left reads the membership (0.20.0). So a room the account is banned from
+/// is on no tab, and a room it has joined, been invited to or knocked on is
+/// not left. RL-8: the function has no precondition and never panics.
+pub fn room_facts(room: u64, membership: Membership, is_space: bool) -> (facts: RoomFacts)
+    ensures
+        facts.room == room,
+        facts.is_space == is_space,
+        facts.left == spec_has_left(membership),
+        facts.left <==> membership is Left || membership is Banned,
+{
+    RoomFacts { room, left: matches!(membership, Membership::Left | Membership::Banned), is_space }
+}
+
+/// Decides the level `m.space.child` requires of an editor of a space, from
+/// the level the space's power levels give for it, or none when the
+/// account's actor read no level. The answer is the `required` of the
+/// account's [`EditorFacts`].
+///
+/// RL-18: a level is passed on unchanged, and a space without one asks for
+/// the highest level there is. An account's power reaches that only when
+/// it is the highest level itself, so otherwise only a creator of a room
+/// whose version gives creators unlimited power may edit (RL-7). RL-8: the
+/// function has no precondition and never panics.
+pub fn required_level(level: Option<i64>) -> (required: i64)
+    ensures
+        required == spec_required_level(level),
+        level matches Some(given) ==> required == given,
+        level is None ==> required == i64::MAX,
+{
+    level.unwrap_or(i64::MAX)
 }
 
 /// Decides the navigator's tabs for the browsed account, whose top-level
@@ -856,6 +932,46 @@ pub proof fn lemma_rl16_a_cleared_list_would_leave_the_tab(space: u64)
     let both = seq![DiffKind::Clear, DiffKind::Append];
     assert(both.last() == DiffKind::Append);
     assert(seq![space][0] == space);
+}
+
+/// RL-17. Left rooms: a room counts as left exactly when the account left
+/// it or is banned from it, and a room that counts as left is on no tab.
+pub proof fn lemma_rl17_a_left_or_banned_room_is_on_no_tab(
+    membership: Membership,
+    tab: Tab,
+    room: u64,
+    is_space: bool,
+    lists: Seq<SpaceList>,
+)
+    ensures
+        spec_has_left(membership) <==> membership is Left || membership is Banned,
+        !spec_has_left(Membership::Joined) && !spec_has_left(Membership::Invited) && !spec_has_left(
+            Membership::Knocked,
+        ),
+        spec_has_left(membership) ==> !spec_tab_lists(
+            tab,
+            RoomFacts { room, left: spec_has_left(membership), is_space },
+            lists,
+        ),
+{
+}
+
+/// RL-18. A missing level: a space whose power levels give no level for
+/// `m.space.child` asks for the highest level there is. An account whose
+/// power is below that may edit exactly when it has joined and is a creator
+/// with unlimited power, and with a level the rule is RL-7 over that level.
+pub proof fn lemma_rl18_a_missing_level_is_the_highest(account: EditorFacts, level: Option<i64>)
+    requires
+        account.required == spec_required_level(level),
+    ensures
+        level matches Some(required) ==> account.required == required,
+        level is None ==> account.required == i64::MAX,
+        level is None && account.power < i64::MAX ==> (spec_may_edit(account) <==> account.joined
+            && account.creators_unlimited && account.is_creator),
+        level is None && !account.creators_unlimited && account.power < i64::MAX ==> !spec_may_edit(
+            account,
+        ),
+{
 }
 
 /// RL-7. Space edits: an account may edit a space's children exactly when

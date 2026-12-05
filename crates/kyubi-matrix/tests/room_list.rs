@@ -7,12 +7,12 @@
 //! and of the tab filter the account actor builds from the SDK's space
 //! filters, and the space-edit offer against the power-level rule of
 //! accounts-and-crypto.md's "Spaces across accounts", written here
-//! independently of the specs. RL-7 and RL-10 to RL-16.
+//! independently of the specs. RL-7 and RL-10 to RL-18.
 
 use kyubi_core::layout::AcctRef;
 use kyubi_core::room_list::{
-    EditorFacts, RoomFacts, SpaceList, Tab, TabStep, kept_tab, kept_tab_after, nav_tabs,
-    space_edit_permit, space_editors, tab_entries, tab_lists,
+    EditorFacts, Membership, RoomFacts, SpaceList, Tab, TabStep, kept_tab, kept_tab_after,
+    nav_tabs, required_level, room_facts, space_edit_permit, space_editors, tab_entries, tab_lists,
 };
 use kyubi_core::timeline::DiffKind;
 
@@ -243,6 +243,82 @@ fn rl16_a_replacement_in_two_batches_decides_as_one_change() {
         kept_tab_after(tab, &[DiffKind::Clear, DiffKind::Append], &[]),
         TabStep::Browse(Tab::Outside)
     );
+}
+
+/// RL-17: a room counts as left when the account left it or is banned
+/// from it, as matrix-sdk-ui's filter of rooms not left has it, and then no
+/// tab lists it; a room joined, invited to or knocked on is not left.
+#[test]
+fn rl17_a_left_or_banned_room_is_on_no_tab() {
+    let memberships = [
+        (Membership::Joined, false),
+        (Membership::Left, true),
+        (Membership::Invited, false),
+        (Membership::Knocked, false),
+        (Membership::Banned, true),
+    ];
+    let lists = lists();
+    for (membership, left) in memberships {
+        for is_space in BOOLS {
+            // Room 1 is a child of space 100, room 5 is in no space.
+            for room in [1, 5] {
+                let facts = room_facts(room, membership, is_space);
+                assert_eq!(
+                    (facts.room, facts.left, facts.is_space),
+                    (room, left, is_space),
+                    "{membership:?}"
+                );
+                if left {
+                    assert!(!tab_lists(Tab::Outside, facts, &lists));
+                    assert!(!tab_lists(Tab::Space(100), facts, &lists));
+                }
+            }
+        }
+        assert_eq!(
+            tab_lists(Tab::Space(100), room_facts(1, membership, false), &lists),
+            !left
+        );
+        assert_eq!(
+            tab_lists(Tab::Outside, room_facts(5, membership, false), &lists),
+            !left
+        );
+    }
+}
+
+/// RL-18: a space without a level for `m.space.child` asks for the highest
+/// level there is, so no power level a room can hold reaches it, and only a
+/// creator with unlimited power is offered; a level that is there is passed
+/// on unchanged.
+#[test]
+fn rl18_a_space_without_a_level_is_edited_by_its_creators_only() {
+    assert_eq!(required_level(None), i64::MAX);
+    for level in [i64::MIN, -1, 0, 50, 100, i64::MAX] {
+        assert_eq!(required_level(Some(level)), level);
+    }
+    // The largest power level canonical JSON can hold.
+    let highest = (1_i64 << 53) - 1;
+    for power in [0, 100, highest] {
+        for joined in BOOLS {
+            for creators_unlimited in BOOLS {
+                for is_creator in BOOLS {
+                    let facts = EditorFacts {
+                        account: AcctRef::new(1),
+                        joined,
+                        power,
+                        required: required_level(None),
+                        creators_unlimited,
+                        is_creator,
+                    };
+                    let offered = !space_editors(&[facts]).is_empty();
+                    assert_eq!(
+                        offered,
+                        joined && creators_unlimited && is_creator,
+                        "{facts:?}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// What account `raw` reports of a space.

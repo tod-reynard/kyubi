@@ -293,7 +293,9 @@ What M6 built is under Done. What is left of the rules in
   (component 18: AS-4 to AS-8) were verified on 2026-12-05 too, and the
   actor takes its state from them. So was the kept tab over the batches
   an account's spaces change in (component 14: RL-16), which the
-  navigator asks.
+  navigator asks. And the decisions the M6 shell task had written around
+  the sending-account checks and the room list (component 9: SA-9 to
+  SA-12; component 14: RL-17 and RL-18), which the actor asks.
 
 - [ ] Matrix links in the shell, for an Opus shell task. The decisions are
   built and verified (2026-12-05): `kyubi_core::ids::MatrixUri` reads a
@@ -418,6 +420,16 @@ What M6 built is under Done. What is left of the rules in
     other batch. It rests on the SDK following each clear of the spaces
     with an append; if a clear ever came alone, the navigator would stay
     on a tab that lists nothing until the next batch.
+  - the readings of section 9 of verification.md under "Readings fixed
+    by proof (2026-12-05)": an unread privacy setting gives the private
+    receipt and no typing notice, also for an actor without settings; an
+    actor without settings sends without a confirmation while a failed
+    read of `composer.confirm_send` refuses the send; the session counts
+    as confirmed when the permit is issued, before the send succeeds; a
+    command refused anyway keeps its reason over the unread setting.
+  - RL-17 and RL-18 of section 14: a banned room counts as left, and a
+    space without a level for `m.space.child` is edited by its creators
+    only.
 
 - [ ] Wire the send-as check into every send path. The timeline panel's
   sends are checked since 2026-12-05: `kyubi_core::send::send_check`
@@ -477,25 +489,28 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] Shell-side decisions of the M6 wiring (2026-12-05). The verus-prover
   moves each into `kyubi-core` or confirms it as conversion (D15, D18).
-  None is a property of the verified functions; each sits between a core
-  answer and its effect:
+  Moved on 2026-12-05, with the actor asking the core for each
+  ([verification.md §9](docs/verification.md#9-sending-account-checks),
+  SA-9 to SA-12, and [§14](docs/verification.md#14-room-list), RL-17 and
+  RL-18): what an unread `privacy.receipts.public`,
+  `privacy.typing.send` and `composer.confirm_send` do, and the typing
+  notice the actor ends and turns on; when the session counts as having
+  confirmed a send; that a banned room counts as left; and what a space
+  without a level for `m.space.child` asks of an editor. Left:
   - when `kyubi-ui` asks `receipt_permit` (`workspace/receipts.rs`): a
     read permit once per (account, context, newest row), a typing permit
     on each draft change only, and a typing notice on elsewhere ended
     before a new one starts. Inputs: the focus facts and the last asked
     context; property: no two receipts for one unchanged context, and no
     typing notice outlives its permit;
-  - settings that cannot be read: `privacy.receipts.public` and
-    `privacy.typing.send` take their safe end (private, no typing) and
-    `composer.confirm_send` refuses the send, while an actor without a
-    settings route takes `never`; a missing `m.space.child` level reads
-    as `i64::MAX`;
-  - the actor's "confirmed this session" is set when a confirmed command
-    gets its permit, before the send succeeds;
-  - `tab_filter` counts `Banned` as left, as matrix-sdk-ui's non-left
-    filter does;
   - every typing permit costs a room-settings lookup even while
-    `privacy.typing.send` is off.
+    `privacy.typing.send` is off. That is a cost and no decision: the
+    lookup is the input `typing_step` reads. Keeping the last answer
+    would be a decision, with its own rule for when the answer is stale;
+  - `kyubi_matrix::account::spaces` reads a room the account is banned
+    from as one it knows, beside a joined one, when it previews a child
+    of a space (`RoomState::Joined | RoomState::Banned`). That is a
+    choice of the same kind as RL-17 and is still the shell's.
 
   Both things this item also asked of the core are written since
   2026-12-05: the actor's state is the core's (the item "The account
