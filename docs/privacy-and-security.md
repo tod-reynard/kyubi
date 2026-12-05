@@ -1842,7 +1842,7 @@ it.
 | 41 | `kyubi_matrix::account::login_password` (no `initial_device_display_name`) |
 | 42 | `kyubi_matrix::account::actor::request_verification`, and `kyubi_matrix::account::actor::serve` for the verification commands on a request another user sent |
 | 43 | `kyubi_matrix::account::reporting::send_in`, on the account's own client |
-| 44 | `kyubi_matrix::account::receipts` (`Timeline::mark_as_read`, `Room::typing_notice`), on the account's own client, under `ReceiptPermit` |
+| 44 | `kyubi_matrix::account::receipts::command` (the `Receipts` of each account, the only automatic caller of the SDK's receipt and typing calls), on the account's own client, under `ReceiptPermit` |
 | 45 | `kyubi_matrix::account::space_edits::edit`, on the account's own client, under `SpaceEditPermit` |
 
 **Row 6 against the
