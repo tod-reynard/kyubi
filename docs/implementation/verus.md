@@ -552,6 +552,21 @@ skill's own gotchas cover Verus in general.
     for a subspace the browser shows in place (SH-5). Both issue it only
     to the panel's own account, so the token still means "this panel's
     account may load this page", and the paging call needs no change.
+14. **Clippy asks for forms the verified crates cannot take.** The
+    workspace's lints run on code inside `verus!{}` with warnings
+    denied, and three of them point at Rust that Verus or the API-safety
+    check refuses (met 2026-12-04, pinned release). `manual_let_else`
+    wants `let ... else` for a `match` that returns early, and of a
+    `let ... else` `question_mark` wants `?`, which fails the API-safety
+    check (gotcha 9). `manual_filter` wants `Option::filter` with a
+    closure, which exec code does not take. Write one `match` with a
+    guard and no early return, or move a loop into a private helper so
+    that the public function is a single `match`
+    (`space::descendant_permit` with `chain_leads`,
+    `thread_rules::next_unread`). `new_without_default` fires on a
+    `new()` with no arguments: name the constructor for what it makes
+    (`SettingsMemo::unasked`). And rustdoc refuses a public item whose
+    doc comment links to a private function.
 
 ## Worked example: a change to `split`
 

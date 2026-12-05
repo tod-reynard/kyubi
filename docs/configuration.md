@@ -354,7 +354,7 @@ form the third policy source (proposed). Its rules are compiled in, and
 | Rule | Fact | Value | Applies to |
 |---|---|---|---|
 | Tor is required on Tails and Whonix | Tails or Whonix found, and `network.tor.detect_environment` resolves to `true` | `network.require_tor = true` | every context |
-| No calls over Tor or a proxy | the account's network policy is `tor` or `tor-external`, and, by [D48](architecture.md#decision-records), `proxy` (not built yet: [TODO.md](../TODO.md)) | `features.calls = false` | every context of that account |
+| No calls over Tor or a proxy | the account's network policy is `tor` or `tor-external`, and, by [D48](architecture.md#decision-records), `proxy` (the core's `derived_policy`, SR-15, since 2026-12-05) | `features.calls = false` | every context of that account |
 
 - Each value is the safe end of its setting's
   [safety order](#safety-orders), so pinning it can never make a result
@@ -386,7 +386,8 @@ preselects `tor-external` for a new account instead of the value of
 unchanged. Calls are never offered to `proxy` accounts
 ([D48](architecture.md#decision-records), from
 [Q19](open-questions.md#for-the-user)); the derived policy value that
-pins `features.calls` for Tor accounts is to pin it for them too.
+pins `features.calls` for Tor accounts pins it for them too (SR-15,
+since 2026-12-05).
 
 ### Max scope
 
