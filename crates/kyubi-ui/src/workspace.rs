@@ -701,6 +701,15 @@ impl Workspace {
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
             return;
         };
+        // The draft stays until its message is queued; a second send of it
+        // waits for that answer.
+        if self
+            .timeline_ui
+            .get(&panel.raw())
+            .is_some_and(|u| u.sending)
+        {
+            return;
+        }
         let Some(composer) = self.composers.get(&panel.raw()).cloned() else {
             return;
         };

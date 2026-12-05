@@ -128,6 +128,9 @@ impl Workspace {
             cx.notify();
             return;
         }
+        if matches!(pending, PendingSend::Text { .. }) {
+            self.timeline_ui.entry(panel).or_default().sending = true;
+        }
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.update_in(cx, |this, window, cx| {
@@ -149,6 +152,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if matches!(pending, PendingSend::Text { .. }) {
+            self.timeline_ui.entry(panel).or_default().sending = false;
+        }
         match outcome {
             Ok(()) => {
                 if let PendingSend::Text { body, .. } = &pending
