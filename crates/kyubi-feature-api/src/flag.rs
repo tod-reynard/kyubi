@@ -15,8 +15,8 @@
 //! The macro takes the default and the merge kind as written. Whether they
 //! agree with the module's gate (maturity, transport, third-party egress:
 //! off and `tighten-only` for a module that reaches a third party, D16) is
-//! a check over plain data, which belongs to `kyubi-core` (D15) and is not
-//! written yet (TODO.md, the flag consistency check).
+//! the core's `check_declaration` (RG-9, RG-10), which startup asks for
+//! every module through [`crate::registry::Modules::check_declarations`].
 
 use kyubi_settings::{
     Effect, MergeKind, SafeOrderDecl, Scope, SettingMeta, Storage, SyncMode, Tag, ValueError,

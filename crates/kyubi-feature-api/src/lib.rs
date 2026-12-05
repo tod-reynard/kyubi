@@ -36,6 +36,7 @@
 
 pub mod actions;
 pub mod composer;
+pub mod declaration;
 pub mod dispatch;
 pub mod events;
 pub mod flag;
