@@ -623,8 +623,17 @@ fn main() -> ExitCode {
     let failed = std::rc::Rc::new(std::cell::Cell::new(false));
     let failed_in_app = std::rc::Rc::clone(&failed);
     let mut settings = Some(settings);
+    // An automation session leaves the machine's notification state alone:
+    // no identity, no toast, no history cleared (kyubi_ui::notify). Only a
+    // development build with the `automation` feature gets here with an
+    // endpoint, and only when the core admitted it (AG-1 to AG-4).
+    let delivery = if automation.is_some() {
+        kyubi_ui::notify::Delivery::Withheld
+    } else {
+        kyubi_ui::notify::Delivery::System
+    };
     gpui_platform::application().run(move |cx: &mut gpui::App| {
-        kyubi_ui::init(cx);
+        kyubi_ui::init(cx, delivery);
         gpui_tokio::init_from_handle(cx, handle.clone());
         cx.set_global(kyubi_ui::accounts::AccountsGlobal(Arc::clone(&manager)));
         cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));

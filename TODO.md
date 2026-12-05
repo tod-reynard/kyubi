@@ -684,14 +684,24 @@ What M6 built is under Done. What is left of the rules in
     gap), and `notifications.images` has no path: `SystemNotification`
     has no image field;
   - an invite (stripped state) is not reported;
-  - the T1b tier seeing a notification through `kyubi-ctl`, which has no
-    view of posted notifications;
-  - `kyubi_ui::init` sets the process's identity in every session,
-    automation sessions included, so the `gui` and `a11y` tiers may post
-    real notifications on the development machine and write
-    `HKCU\Software\Classes\AppUserModelId\Kyubi`; a session that is
-    killed never clears its toast history. Decide whether automation
-    sessions set the identity (or post at all).
+  - the T1b tier seeing a notification's content through `kyubi-ctl`:
+    the snapshot counts what was posted and withheld (below), not what
+    each said.
+
+  Built 2026-12-05 (M6 S-wire4,
+  [D64](docs/architecture.md#decision-records), proposed): an automation
+  session withholds every notification. `kyubi_ui::init` takes a
+  `notify::Delivery`; `kyubi` passes `Withheld` exactly when the
+  automation endpoint was admitted, so the process sets no identity
+  (nothing is written under `HKCU\Software\Classes\AppUserModelId`),
+  posts no toast and clears no history, while the notifier still asks
+  the core and keeps its records. The snapshot's `notifications` gives
+  the delivery and the counts posted and withheld. Tests: `kyubi-ui`'s
+  `workspace::notifier::tests::an_automation_session_posts_nothing`
+  (GPUI's recording platform sees nothing) and the T1b step
+  `notifications_withheld` in `kyubi-e2e/tests/gui.rs` (a peer's reply
+  counted as withheld, none posted). A registry entry an earlier
+  automation session wrote stays until someone removes it.
 
   Done when the first-sync rule is the core's and called, the badge and
   title show `badge_total`, and the T1b tier sees a notification.

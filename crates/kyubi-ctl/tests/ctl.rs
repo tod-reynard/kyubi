@@ -15,9 +15,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use interprocess::local_socket::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
-    AccountSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot, NodeSnapshot, PROTOCOL_VERSION,
-    PanelModel, PanelSnapshot, RailSnapshot, RegionSnapshot, Request, Response, RowSnapshot,
-    RowThreadSnapshot, Snapshot, TabSnapshot,
+    AccountSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot, NodeSnapshot, NotificationsSnapshot,
+    PROTOCOL_VERSION, PanelModel, PanelSnapshot, RailSnapshot, RegionSnapshot, Request, Response,
+    RowSnapshot, RowThreadSnapshot, Snapshot, TabSnapshot,
 };
 use serde_json::{Value, json};
 
@@ -171,6 +171,7 @@ fn snapshot(unredacted: bool) -> Snapshot {
         }],
         hints: Vec::new(),
         announcement: None,
+        notifications: NotificationsSnapshot::default(),
     }
 }
 

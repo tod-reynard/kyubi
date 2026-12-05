@@ -19,6 +19,15 @@
 //! A notification's tag names the window and the event by interned
 //! numbers, never by a Matrix identifier: Windows keeps the tag with the
 //! toast.
+//!
+//! An automation session (`--automation`, which only a development build
+//! with the `automation` feature accepts, and only when the core's
+//! `automation_may_start` admits it) runs with [`Delivery::Withheld`]: the
+//! notifier still asks the core and keeps its records, so
+//! `notifications::Open` works, but nothing reaches the operating system.
+//! No identity is set (on Windows, nothing is written under
+//! `Software\Classes\AppUserModelId`), no toast is posted and no toast
+//! history is cleared. The semantic snapshot counts what was withheld.
 
 use std::collections::HashMap;
 
@@ -70,17 +79,109 @@ pub(crate) fn route(tag: SharedString, window: WindowId, id: u64, cx: &mut App) 
     cx.default_global::<Routes>().0.insert(tag, (window, id));
 }
 
-/// Sets the process's identity and the handler of activated notifications,
-/// and clears kyubi's toast history when the application quits. Call it
-/// once, before a window opens.
-pub fn init(cx: &mut App) {
-    cx.set_app_identity(APP_ID, APP_NAME);
-    cx.on_system_notification_response(|response, cx| activated(&response, cx));
-    cx.on_app_quit(|_cx| {
+/// Whether this process's notifications reach the operating system.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    /// Posted through GPUI, with the process's identity set and kyubi's
+    /// toast history cleared on exit: every session a person starts.
+    System,
+    /// Decided and recorded, never posted; no identity, no history
+    /// cleared: automation sessions, so that `kyubi-ctl` and `just e2e`
+    /// leave the machine's notification state alone.
+    Withheld,
+}
+
+impl Delivery {
+    /// The snapshot's name for it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Withheld => "withheld",
+        }
+    }
+}
+
+/// The process's delivery and what went each way. A process without it
+/// posts nothing: only [`init`] with [`Delivery::System`] lets a
+/// notification out.
+pub(crate) struct Deliveries {
+    /// How notifications are delivered.
+    pub(crate) delivery: Delivery,
+    /// How many were posted to the operating system.
+    pub(crate) posted: u64,
+    /// How many the core said to show and were withheld.
+    pub(crate) withheld: u64,
+}
+
+impl Global for Deliveries {}
+
+/// Sets how notifications are delivered, with nothing counted yet.
+pub(crate) fn set_delivery(delivery: Delivery, cx: &mut App) {
+    cx.set_global(Deliveries {
+        delivery,
+        posted: 0,
+        withheld: 0,
+    });
+}
+
+/// The process's delivery: [`Delivery::Withheld`] until [`init`] says
+/// otherwise.
+pub(crate) fn delivery(cx: &App) -> Delivery {
+    cx.try_global::<Deliveries>()
+        .map_or(Delivery::Withheld, |d| d.delivery)
+}
+
+/// What the snapshot says of notifications: the delivery, and how many
+/// were posted and withheld.
+pub(crate) fn counts(cx: &App) -> (Delivery, u64, u64) {
+    cx.try_global::<Deliveries>()
+        .map_or((Delivery::Withheld, 0, 0), |d| {
+            (d.delivery, d.posted, d.withheld)
+        })
+}
+
+/// Posts `notification` when the process delivers to the operating
+/// system, and otherwise counts it as withheld. The notifier's only way
+/// out.
+pub(crate) fn post(notification: gpui::SystemNotification, cx: &mut App) {
+    if !cx.has_global::<Deliveries>() {
+        set_delivery(Delivery::Withheld, cx);
+    }
+    let system = cx.global::<Deliveries>().delivery == Delivery::System;
+    if system {
+        cx.show_system_notification(notification);
+    }
+    let deliveries = cx.global_mut::<Deliveries>();
+    if system {
+        deliveries.posted = deliveries.posted.saturating_add(1);
+    } else {
+        deliveries.withheld = deliveries.withheld.saturating_add(1);
+    }
+}
+
+/// Clears kyubi's toast history when the process delivers to the
+/// operating system; an automation session has none to clear.
+pub(crate) fn clear_history_if_delivered(cx: &App) {
+    if delivery(cx) == Delivery::System {
         clear_history();
-        std::future::ready(())
-    })
-    .detach();
+    }
+}
+
+/// Sets how notifications are delivered; with [`Delivery::System`] it also
+/// sets the process's identity and clears kyubi's toast history when the
+/// application quits. Activated notifications are routed either way. Call
+/// it once, before a window opens.
+pub fn init(cx: &mut App, delivery: Delivery) {
+    set_delivery(delivery, cx);
+    cx.on_system_notification_response(|response, cx| activated(&response, cx));
+    if delivery == Delivery::System {
+        cx.set_app_identity(APP_ID, APP_NAME);
+        cx.on_app_quit(|_cx| {
+            clear_history();
+            std::future::ready(())
+        })
+        .detach();
+    }
 }
 
 /// Carries an activated notification to the window that posted it, as
@@ -102,7 +203,7 @@ fn activated(response: &SystemNotificationResponse, cx: &mut App) {
 
 /// Clears the toasts Windows keeps for kyubi (D62). Elsewhere it does
 /// nothing: GPUI's Linux and macOS paths keep no history of their own.
-pub fn clear_history() {
+fn clear_history() {
     #[cfg(windows)]
     {
         use kyubi_matrix::log_events;

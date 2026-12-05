@@ -22,6 +22,9 @@
 //!
 //! Records are kept for the window's life: GPUI reports no dismissal or
 //! expiry, so none is dropped (TODO.md, desktop notifications).
+//!
+//! What it posts goes out through `crate::notify::post`, which an
+//! automation session withholds from the operating system and counts.
 
 use std::collections::HashMap;
 
@@ -64,7 +67,7 @@ impl Notifier {
         account: usize,
         facts: &NotifyFacts,
         label: &dyn Fn(usize) -> Option<String>,
-        cx: &App,
+        cx: &mut App,
     ) -> Option<(SharedString, u64)> {
         let raw = u32::try_from(account.checked_add(1)?).ok()?;
         let event = EventFacts {
@@ -100,12 +103,15 @@ impl Notifier {
             .insert(facts.event, (opens, RoomKey(notification.opens.room)));
         self.latest = Some(facts.event);
         let tag = notify::tag(window, facts.event);
-        cx.show_system_notification(SystemNotification {
-            tag: tag.clone(),
-            title: labels.join(", ").into(),
-            body: body.into(),
-            actions: Vec::new(),
-        });
+        notify::post(
+            SystemNotification {
+                tag: tag.clone(),
+                title: labels.join(", ").into(),
+                body: body.into(),
+                actions: Vec::new(),
+            },
+            cx,
+        );
         Some((tag, facts.event))
     }
 
@@ -170,7 +176,7 @@ impl Workspace {
                 .is_ok_and(|group| !group.enabled)
         });
         if off {
-            notify::clear_history();
+            notify::clear_history_if_delivered(cx);
         }
     }
 }
@@ -234,8 +240,34 @@ mod tests {
         });
     }
 
+    /// The delivery of a session a person starts, as `notify::init` sets
+    /// it, against GPUI's recording platform.
     fn identity(cx: &mut TestAppContext) {
-        cx.update(|cx| cx.set_app_identity(crate::notify::APP_ID, crate::notify::APP_NAME));
+        cx.update(|cx| {
+            crate::notify::set_delivery(crate::notify::Delivery::System, cx);
+            cx.set_app_identity(crate::notify::APP_ID, crate::notify::APP_NAME);
+        });
+    }
+
+    /// An automation session's notifier decides and keeps its records, but
+    /// posts nothing and sets no identity; the snapshot's counts say what
+    /// was withheld. A process that never chose a delivery posts nothing
+    /// either.
+    #[gpui::test]
+    fn an_automation_session_posts_nothing(cx: &mut TestAppContext) {
+        let mut notifier = Notifier::default();
+        post(cx, &mut notifier, 0, &facts(21, ContentLevel::Full));
+        assert_eq!(cx.shown_system_notifications().len(), 0);
+        cx.update(|cx| crate::notify::init(cx, crate::notify::Delivery::Withheld));
+        post(cx, &mut notifier, 0, &facts(22, ContentLevel::Full));
+        post(cx, &mut notifier, 1, &facts(22, ContentLevel::Full));
+        assert_eq!(cx.shown_system_notifications().len(), 0);
+        assert_eq!(cx.delivered_system_notifications().len(), 0);
+        let counts = cx.update(|cx| crate::notify::counts(cx));
+        assert_eq!(counts, (crate::notify::Delivery::Withheld, 0, 2));
+        // The records are kept: the latest still opens its room.
+        assert_eq!(notifier.opens(None), Some((0, RoomKey(10))));
+        assert_eq!(notifier.opens(Some(21)), Some((0, RoomKey(10))));
     }
 
     /// A muted account, an own-account sender, a thread reply the room's
