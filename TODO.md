@@ -207,17 +207,24 @@ What M6 built is under Done. What is left of the rules in
       lost Tor connection, a typing notice) and the time, and answers
       what to say and in how many milliseconds to step again
       ([verification.md §34](docs/verification.md#34-announcements),
-      AN-1 to AN-8). Left, for a shell task: the element in `kyubi-ui`;
-      stepping the announcer from the workspace's account events with
-      the focused panel's context and a monotonic clock, and again when
-      the wake time passes or the focus moves; the fixed-language text
-      of each `Announcement`, with the sender's display name; its
-      `accessibility_id` and its place in the snapshot (D25); and the
-      owner's word on the readings section 34 lists (messages that
-      waited for a room the focus left are dropped; assertive
-      announcements are not rate-limited; typing is never announced).
-      Done when the `a11y` tier reads an announcement of a peer's
-      message from the live window.
+      AN-1 to AN-8). Built in `kyubi-ui` on 2026-12-05
+      (`workspace/announcer.rs`): `LiveRegion`, an element on GPUI's
+      `a11y_role` and `write_a11y_info` (role `Status`, `live` polite or
+      assertive, the text as label and value, `accessibility_id`
+      `kyubi.announcer`), drawn in the status line; the workspace steps
+      the core's announcer with the focused timeline panel's (account,
+      room) and a monotonic clock on each message someone else adds at a
+      loaded timeline's end, whenever the focus moves, and when the wake
+      time passes; the fixed-language text names the sender as the row
+      does (its display name, or what the row shows without one); the
+      snapshot has `announcement`; the T1b test `announcer` in
+      `kyubi-e2e/tests/gui.rs` reads a peer's message's announcement.
+      Left: send failures and a lost Tor connection are not fed to it; a
+      thread panel's focus counts as no room; the test runs in the T1b
+      tier, which has a peer, not the `a11y` tier; and the owner's word
+      on the readings section 34 lists (messages that waited for a room
+      the focus left are dropped; assertive announcements are not
+      rate-limited; typing is never announced).
 - [ ] The in-process contract layer over gpui-base's `test_support`
       ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype)):
       the live-window test covers roles, labels and IDs, but runs only

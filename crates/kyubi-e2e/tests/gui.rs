@@ -819,6 +819,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     space_browser(&ctl);
     matrix_link(&ctl);
     hint_mode(&ctl);
+    announcer(&ctl, &fixture);
 
     if let Some(dir) = std::env::var_os("KYUBI_E2E_ARTIFACTS") {
         let file = Path::new(&dir).join(format!("gui-{}.png", fixture.run_id));
@@ -926,6 +927,46 @@ fn hint_mode(ctl: &Ctl) {
         let general = timeline_in(s, "acct:1", "general")?;
         (hints_gone && general["selected"] == reference.as_str()).then_some(())
     });
+}
+
+/// The live-region announcer (ui-and-keyboard.md, Accessibility; AN-1 to
+/// AN-8). With account 1's `general` focused, a message `peer-a` sends
+/// there is announced politely, as the snapshot and, on Windows, the OS
+/// tree's `Status` node `kyubi.announcer` say.
+fn announcer(ctl: &Ctl, fixture: &Fixture) {
+    ctl.until("general focused", Duration::from_secs(10), |s| {
+        let focus = s["focus_panel"].as_u64()?;
+        panels(s)
+            .into_iter()
+            .find(|p| {
+                p["id"].as_u64() == Some(focus)
+                    && p["model"]["account"] == "acct:1"
+                    && p["model"]["room_name"] == "general"
+            })
+            .map(|_| ())
+    });
+    let text = format!("announce me {}", fixture.run_id);
+    ctl.run(&["peer", "peer-a", "send", "general", &text]);
+    ctl.until("the announcement", Duration::from_secs(60), |s| {
+        s["announcement"]
+            .as_str()?
+            .starts_with("New message from")
+            .then_some(())
+    });
+    if cfg!(windows) {
+        assert_eq!(
+            a11y_count(ctl, "kyubi.announcer", |n| n == 1),
+            1,
+            "one live region"
+        );
+        let found = ctl.run(&["a11y", "find", "kyubi.announcer"]);
+        assert!(
+            found["elements"][0]["name"]
+                .as_str()
+                .is_some_and(|name| !name.is_empty()),
+            "the live region has its text: {found}"
+        );
+    }
 }
 
 /// The threads module through the real window (features-and-mscs.md,

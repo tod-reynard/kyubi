@@ -882,6 +882,7 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                 target: h.target.clone(),
             })
             .collect(),
+        announcement: snap.announcement.as_deref().map(|a| shown(a, clear)),
     }
 }
 

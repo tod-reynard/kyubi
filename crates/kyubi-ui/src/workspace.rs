@@ -46,6 +46,7 @@ use crate::theme::Tokens;
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 
+mod announcer;
 mod hints;
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
@@ -184,6 +185,8 @@ pub struct Workspace {
     pins: pins::PinsUi,
     /// Hint mode (`hints.rs`).
     hints: hints::HintUi,
+    /// The live-region announcer (`announcer.rs`).
+    announcer: announcer::AnnouncerUi,
     /// The report dialogs of timeline panels (`reporting.rs`).
     reports: reporting::ReportsUi,
     /// Automatic read receipts and typing notices (`receipts.rs`).
@@ -242,6 +245,7 @@ impl Workspace {
             joined: space_edit::JoinedSets::default(),
             pins: pins::PinsUi::default(),
             hints: hints::HintUi::default(),
+            announcer: announcer::AnnouncerUi::default(),
             reports: reporting::ReportsUi::default(),
             receipts: receipts::ReceiptsUi::default(),
             notifier: notifier::Notifier::default(),
@@ -474,9 +478,20 @@ impl Workspace {
                         // spaces: the core says which tab the navigator
                         // browses once the batch is applied (RL-16).
                         let spaces_batch = nav_tab::spaces_batch(&event);
+                        // New messages at a loaded timeline's end, which
+                        // the core's announcer hears (`announcer.rs`).
+                        let heard = announcer::added_rows(&event, |room| {
+                            account
+                                .timelines
+                                .get(&room)
+                                .is_some_and(|rows| !rows.is_empty())
+                        });
                         account.apply(event);
                         if let Some(batch) = spaces_batch {
                             this.spaces_changed(index, &batch);
+                        }
+                        if let Some((room, rows)) = heard {
+                            this.heard_rows(index, room, &rows, cx);
                         }
                     }
                     this.data_revision += 1;
@@ -1166,6 +1181,7 @@ impl Workspace {
                 })
                 .collect(),
             hints: self.hints.snap(),
+            announcement: self.announcer.said(),
         }
     }
 
@@ -2293,6 +2309,7 @@ impl Render for Workspace {
         self.reconcile_browsers();
         self.update_receipts(window, cx);
         self.hints.begin_frame();
+        self.update_announcer(cx);
         let win = window_units(window);
         let t = self.tokens.clone();
         let left = self.render_dock(Region::Left, win, cx);
@@ -2664,7 +2681,8 @@ impl Render for Workspace {
                     .border_t_1()
                     .border_color(focus_colour)
                     .text_color(t.muted)
-                    .child(status),
+                    .child(status)
+                    .child(div().ml_4().child(self.render_announcer())),
             )
             .children(self.render_hints(cx))
             .child(self.which_key.clone())

@@ -11,6 +11,7 @@ description = "Kyubi's GPUI views: the workspace, panels, palette, themes and ke
 workspace = true
 
 [dependencies]
+accesskit.workspace = true
 anyhow.workspace = true
 eyeball-im.workspace = true
 gpui.workspace = true
