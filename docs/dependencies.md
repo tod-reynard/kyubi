@@ -336,6 +336,7 @@ the `gpui-pre` snapshot that gpui-component pins exactly.
 | `accesskit` | `^0.24.0`, transitive | not checked | not checked | | through `gpui-pre` | none | API (requirement only) |
 | `gpui-component` | `=0.11.0` | 2026-11-23 | Apache-2.0 | not declared | `kyubi-ui` only (D2) | none by default. Do not enable `gpui-fast`: it swaps in a second GPUI. `tree-sitter-*` and `syntect` stay off until a code-highlighting need exists | API. Requires `gpui-pre =0.3.14` |
 | `gpui-base` | `=0.11.0` | 2026-11-23 | Apache-2.0 | not declared | `kyubi-ui` (the composer's `Input`, [ui-and-keyboard.md](ui-and-keyboard.md)) | none; not `gpui-fast` | API. Requires `gpui-pre =0.3.14` |
+| `html5ever` | `0.39.0` | 2026-03-13 | MIT OR Apache-2.0 | 1.71.0 | `kyubi-ui` (the parser behind the rich-text sanitizer, EX-3 and EX-5, [verification.md §16](verification.md#16-rich-text-sanitizer)), chosen 2026-12-05 | defaults | API. Already in the lockfile through `ruma-html` 0.10.0, which `ruma` 0.18.0 pulls, so the lockfile gains no package. `kyubi-ui` builds its own tree in a flat arena (`kyubi_ui::html`) rather than using `ruma-html`'s reference-counted nodes, whose drop recurses once per level of nesting |
 
 gpui-component 0.11.0 depends on `notify ^8.2.0` (API), while
 `kyubi-settings` uses notify 9.0.0. Both versions will be in the graph

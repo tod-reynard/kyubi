@@ -64,6 +64,8 @@ gpui-pre-platform = { version = "=0.3.14", features = ["font-kit", "wayland", "x
 gpui_util = { package = "gpui-pre-util", version = "=0.3.14" }
 gpui-component = "=0.11.0"
 gpui-base = "=0.11.0"
+# The HTML parser behind the rich-text sanitizer (EX-3, EX-5), in kyubi-ui only.
+html5ever = "0.39.0"
 
 # The Matrix stack (D4).
 matrix-sdk = { version = "0.20.0", features = ["bundled-sqlite", "qrcode", "sso-login"] }
