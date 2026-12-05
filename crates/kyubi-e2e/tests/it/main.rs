@@ -27,6 +27,8 @@ mod pins;
 mod polls;
 #[path = "../real.rs"]
 mod real;
+#[path = "../receipts.rs"]
+mod receipts;
 #[path = "../reporting.rs"]
 mod reporting;
 #[path = "../room_settings.rs"]

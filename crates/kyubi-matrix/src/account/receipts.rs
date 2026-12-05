@@ -1,0 +1,261 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Automatic read receipts and typing notices, under the core's
+//! `ReceiptPermit` ([D11, D61](../../../docs/architecture.md#decision-records);
+//! [ui-and-keyboard.md, Focus rules](../../../docs/ui-and-keyboard.md#focus-rules)).
+//!
+//! `kyubi-ui` asks `kyubi_core::send::receipt_permit` with the focused
+//! panel's facts and sends the permit to the actor of the account the
+//! permit names. The functions here take it by value and are the only
+//! callers of the SDK's receipt and typing calls for automatic sending:
+//!
+//! - a read receipt goes to the timeline the permit names, the room's main
+//!   timeline when `permit.thread()` is `None` and that thread's open
+//!   timeline otherwise, through `Timeline::mark_as_read`, so the receipt's
+//!   thread follows the timeline's focus (matrix-sdk-ui 0.20.0
+//!   `TimelineFocusKind::receipt_thread`: `main` for a live timeline that
+//!   hides thread replies, unthreaded for one that shows them, the thread's
+//!   root for a thread timeline). It is public or private as
+//!   `privacy.receipts.public` resolves for the room;
+//! - a typing notice goes to the permit's room, through
+//!   `Room::typing_notice`, only while `privacy.typing.send` resolves to
+//!   `true` for it;
+//! - [`ReceiptCommand::StopTyping`] carries no permit: it names no room and
+//!   only ends the notice this account started under one.
+//!
+//! A permit whose room or thread has no open timeline in this account sends
+//! nothing and answers [`ReceiptError::NotOpen`]. Both settings are read
+//! through the room-scope lookups of D54; one that cannot be read takes its
+//! safe end (private, no typing), as the settings' safety order has it.
+
+use std::sync::Arc;
+
+use kyubi_core::send::{ReceiptKind, ReceiptPermit};
+use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
+use matrix_sdk::{Client, Room};
+use matrix_sdk_ui::timeline::Timeline;
+
+use super::room_settings::{self, RoomSettingsLookups};
+use super::rows::RoomKey;
+use super::threads::ThreadKey;
+use crate::log_events;
+use crate::storage::AcctId;
+
+/// The setting that makes read receipts public.
+const RECEIPTS_PUBLIC: &str = "privacy.receipts.public";
+/// The setting that allows typing notices.
+const TYPING_SEND: &str = "privacy.typing.send";
+
+/// An automatic receipt command from the UI.
+#[derive(Debug)]
+pub enum ReceiptCommand {
+    /// Send the read receipt or typing notice the permit allows.
+    Permitted(ReceiptPermit),
+    /// End the typing notice this account started, if one is on.
+    StopTyping,
+}
+
+/// Why an automatic receipt or notice was not sent.
+#[derive(Debug, thiserror::Error)]
+pub enum ReceiptError {
+    /// The permit's room, or its thread, has no open timeline here.
+    #[error("the permit's timeline is not open in this account")]
+    NotOpen,
+    /// The read receipt's request failed.
+    #[error("the read receipt could not be sent")]
+    Receipt(#[source] Box<matrix_sdk::Error>),
+    /// The typing notice's request failed.
+    #[error("the typing notice could not be sent")]
+    Typing(#[source] Box<matrix_sdk::Error>),
+}
+
+impl ReceiptError {
+    /// The reason as a written-out word, for the log outline.
+    fn reason(&self) -> &'static str {
+        match self {
+            Self::NotOpen => "not_open",
+            Self::Receipt(_) => "receipt",
+            Self::Typing(_) => "typing",
+        }
+    }
+}
+
+/// What a command did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Done {
+    /// A read receipt was asked of the timeline; `sent` says whether the
+    /// SDK sent one (it sends none that would not move the receipt on).
+    Read {
+        /// Whether a request went out.
+        sent: bool,
+        /// Whether it was public.
+        public: bool,
+    },
+    /// A typing notice was turned on.
+    Typing,
+    /// Typing notices are off for the room: nothing was sent, and a notice
+    /// this account had on was ended.
+    TypingOff,
+    /// The typing notice that was on was ended, or none was on.
+    Stopped,
+}
+
+/// The account's automatic receipts: the route its settings are read
+/// through, and the room whose typing notice it turned on. Public so tests
+/// can drive it against a mock server without a running actor.
+pub struct Receipts {
+    /// The account's `acct-id` and its room-scope settings route; `None`
+    /// reads nothing, so both settings take their safe end.
+    settings: Option<(String, RoomSettingsLookups)>,
+    /// The room whose typing notice is on.
+    typing: Option<Room>,
+    client: Client,
+}
+
+impl Receipts {
+    /// The receipts of the account `acct`, whose client is `client`, with
+    /// its room-scope settings route.
+    #[must_use]
+    pub fn new(client: Client, acct: AcctId, lookups: Option<RoomSettingsLookups>) -> Self {
+        Self {
+            settings: lookups.map(|l| (acct.to_string(), l)),
+            typing: None,
+            client,
+        }
+    }
+
+    /// Carries out one command. `main` gives a room's open live timeline
+    /// and `thread` a thread's open timeline.
+    ///
+    /// # Errors
+    ///
+    /// [`ReceiptError::NotOpen`] for a permit whose timeline is not open,
+    /// and the request's error when one fails.
+    pub async fn command(
+        &mut self,
+        command: ReceiptCommand,
+        main: impl Fn(RoomKey) -> Option<Arc<Timeline>> + Sync,
+        thread: impl Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync,
+    ) -> Result<Done, ReceiptError> {
+        let mut on_thread = false;
+        let (kind, result) = match command {
+            ReceiptCommand::StopTyping => ("typing_stop", self.stop_typing().await),
+            ReceiptCommand::Permitted(permit) => {
+                on_thread = permit.thread().is_some();
+                match permit.kind() {
+                    ReceiptKind::Read => ("read", self.read(permit, &main, &thread).await),
+                    ReceiptKind::Typing => ("typing", self.type_in(permit, &main, &thread).await),
+                }
+            }
+        };
+        match &result {
+            Ok(done) => {
+                let (thread, public, sent) = match *done {
+                    Done::Read { sent, public } => (on_thread, public, sent),
+                    Done::Typing => (false, false, true),
+                    Done::TypingOff | Done::Stopped => (false, false, false),
+                };
+                tracing::info!(
+                    name: log_events::ACCOUNT_RECEIPT_SENT,
+                    kind,
+                    thread,
+                    public,
+                    sent
+                );
+            }
+            Err(e) => {
+                tracing::warn!(name: log_events::ACCOUNT_RECEIPT_FAILED, kind, reason = e.reason());
+            }
+        }
+        result
+    }
+
+    /// Sends the read receipt `permit` allows on the timeline it names.
+    /// The permit is taken by value: it is spent here.
+    async fn read(
+        &self,
+        permit: ReceiptPermit,
+        main: &(dyn Fn(RoomKey) -> Option<Arc<Timeline>> + Sync),
+        thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync),
+    ) -> Result<Done, ReceiptError> {
+        let timeline = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
+        let public = self
+            .flag(timeline.room(), RECEIPTS_PUBLIC)
+            .await
+            .unwrap_or(false);
+        let receipt = if public {
+            ReceiptType::Read
+        } else {
+            ReceiptType::ReadPrivate
+        };
+        let sent = timeline
+            .mark_as_read(receipt)
+            .await
+            .map_err(|e| ReceiptError::Receipt(Box::new(e)))?;
+        Ok(Done::Read { sent, public })
+    }
+
+    /// Turns on the typing notice `permit` allows in its room, ending one
+    /// that is on in another room first, when `privacy.typing.send` is
+    /// `true` there.
+    async fn type_in(
+        &mut self,
+        permit: ReceiptPermit,
+        main: &(dyn Fn(RoomKey) -> Option<Arc<Timeline>> + Sync),
+        thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync),
+    ) -> Result<Done, ReceiptError> {
+        let timeline = named(&permit, main, thread).ok_or(ReceiptError::NotOpen)?;
+        let room = timeline.room().clone();
+        if !self.flag(&room, TYPING_SEND).await.unwrap_or(false) {
+            self.stop_typing().await?;
+            return Ok(Done::TypingOff);
+        }
+        if self
+            .typing
+            .as_ref()
+            .is_some_and(|on| on.room_id() != room.room_id())
+        {
+            self.stop_typing().await?;
+        }
+        room.typing_notice(true)
+            .await
+            .map_err(|e| ReceiptError::Typing(Box::new(e)))?;
+        self.typing = Some(room);
+        Ok(Done::Typing)
+    }
+
+    /// Ends the typing notice that is on, if one is.
+    async fn stop_typing(&mut self) -> Result<Done, ReceiptError> {
+        if let Some(room) = self.typing.take() {
+            room.typing_notice(false)
+                .await
+                .map_err(|e| ReceiptError::Typing(Box::new(e)))?;
+        }
+        Ok(Done::Stopped)
+    }
+
+    /// A boolean room-scope setting for `room`, or `None` when it cannot be
+    /// read: there is no settings route, nothing answers, or the value is
+    /// not a boolean.
+    async fn flag(&self, room: &Room, key: &str) -> Option<bool> {
+        let (account, lookups) = self.settings.as_ref()?;
+        let inputs = room_settings::read_inputs(&self.client, room).await;
+        let values = lookups.ask(account, &inputs, &[key.to_owned()]).await?;
+        values.into_iter().next().flatten()?.as_bool()
+    }
+}
+
+/// The open timeline a permit names: the room's main timeline, or the
+/// thread's.
+fn named(
+    permit: &ReceiptPermit,
+    main: &(dyn Fn(RoomKey) -> Option<Arc<Timeline>> + Sync),
+    thread: &(dyn Fn(RoomKey, ThreadKey) -> Option<Arc<Timeline>> + Sync),
+) -> Option<Arc<Timeline>> {
+    let room = RoomKey(permit.room());
+    match permit.thread() {
+        None => main(room),
+        Some(t) => thread(room, ThreadKey(t)),
+    }
+}

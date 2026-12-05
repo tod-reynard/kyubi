@@ -41,6 +41,7 @@ fn inventory_collects_every_first_setting() {
         "privacy.receipts.public",
         "privacy.attachments.unstrippable",
         "privacy.screen_capture.exclude",
+        "privacy.typing.send",
         "encryption.backup_download",
         "key_pool.enabled",
         "network.require_tor",
@@ -75,6 +76,7 @@ fn defaults_are_the_documented_ones() {
         ("privacy.receipts.public", json!(false)),
         ("privacy.attachments.unstrippable", json!("ask")),
         ("privacy.screen_capture.exclude", json!(cfg!(windows))),
+        ("privacy.typing.send", json!(false)),
         ("encryption.backup_download", json!("once")),
         ("key_pool.enabled", json!(true)),
         ("network.require_tor", json!(false)),
@@ -108,6 +110,8 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(meta("key_pool.enabled").max_scope, Scope::Profile);
     assert_eq!(meta("composer.send_key").max_scope, Scope::Room);
     assert_eq!(meta("timeline.unsupported_events").max_scope, Scope::Room);
+    assert_eq!(meta("privacy.typing.send").max_scope, Scope::Room);
+    assert_eq!(meta("privacy.typing.send").merge, MergeKind::Replace);
     assert_eq!(
         meta("timeline.unsupported_events").merge,
         MergeKind::Replace

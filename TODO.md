@@ -862,51 +862,45 @@ What is left:
     the room's thread list loaded for a panel that shows one thread, and
     the timeline the panel was opened from, to open the next in its
     place. A view test of the list's move is left too.
-  - Automatic receipts and typing notices, for an Opus shell task.
-    `threads::MarkRead` sends a receipt on the user's command from the
-    focused thread panel, and nothing is sent automatically: the main
-    timeline sends no receipts and no composer sends a typing notice.
-    The core's decision is built and verified (2026-12-04):
-    `kyubi_core::send::receipt_permit(focus, asked, kind)`
+  - Automatic receipts and typing notices. Built 2026-12-05, through the
+    core's `kyubi_core::send::receipt_permit(focus, asked, kind)`
     ([verification.md §9](docs/verification.md#9-sending-account-checks),
     SA-1 to SA-3, with the thread of
-    [D61](docs/architecture.md#decision-records)), tested from
-    `kyubi-matrix/tests/send.rs`. Left, the wiring:
-    - `kyubi-ui` keeps what `FocusFacts` reads, none of which it tracks
-      today: whether the focused timeline or thread panel is at its tail
-      (the timeline is not yet a `ListState` list; "at its tail" is the
-      newest row drawn), whether the window is active (GPUI's window
-      activation), whether the focused panel's composer has GPUI focus,
-      and whether its draft is not empty. It reports them as they are
-      and combines nothing: the core holds the conjunctions (SA-2).
-    - One place in `kyubi-ui` builds `FocusFacts` after every change of
-      focus, tail, activation or draft: `panel` is
-      `PanelContext { account: AcctRef::new(raw), room, thread }` from
-      `panel_kind` of the focused panel (`thread: None` for
-      `PanelKind::Timeline`, `Some(key)` for `PanelKind::Thread`), and
-      `None` for every other kind and for a preview. It asks
-      `receipt_permit(focus, that context, ReceiptKind::Read)` and, on
-      `Some`, sends the permit to that account's actor in a new command.
-      It asks for `ReceiptKind::Typing` the same way while the draft
-      changes, and tells the actor to stop typing when the permit is no
-      longer issued.
-    - The actor's effect functions take the `ReceiptPermit` by value and
-      are the only callers of the SDK's receipt and typing calls for
-      automatic sending: a read receipt goes to the main timeline when
-      `permit.thread()` is `None` and to that thread's open timeline
-      when it is `Some` (the receipt's thread follows the timeline's
-      focus, as `mark_read` in `kyubi_matrix::account::threads` does),
-      public or private as `privacy.receipts.public` resolves; a typing
-      notice goes to `permit.room()`. A permit whose room or thread is
-      not open in this actor sends nothing and answers with an error, as
-      `Hierarchies::page` does for a wrong `HierarchyPermit`.
-    - Tests: a mock-server test that no `/receipt` or `/read_markers`
-      request and no `/typing` request leaves without a permit, that a
-      focused thread panel's receipt carries its thread root and a room
-      timeline's is unthreaded, and that two accounts in one shared room
-      never both send; a `kyubi-ui` view test of the focus scenarios in
-      ui-and-keyboard.md's focus rules (an unfocused panel, a preview, a
-      navigator, an inactive window, a timeline scrolled up).
+    [D61](docs/architecture.md#decision-records)):
+    `kyubi-ui/src/workspace/receipts.rs` reports the focused timeline or
+    thread panel's `FocusFacts` after every frame's reconcile (a change
+    of focus, rows, window activation or a composer's draft or focus
+    redraws), asks for a read permit once per (account, context, newest
+    row) and for a typing permit on each draft change, sends each permit
+    to the actor of the account it names, and ends a typing notice once
+    no permit is issued. `kyubi_matrix::account::receipts` takes the
+    permit by value and is the only caller of `Timeline::mark_as_read`
+    and `Room::typing_notice` for automatic sending: the receipt goes to
+    the timeline the permit names, public or private as
+    `privacy.receipts.public` resolves for the room, and a typing notice
+    only where `privacy.typing.send` (registered in `kyubi-settings`,
+    default `false`) resolves to `true`; a setting that cannot be read
+    takes its safe end. The main timeline's receipt is unthreaded, or
+    `main` where the timeline hides thread replies (matrix-sdk-ui 0.20.0
+    `TimelineFocusKind::receipt_thread`). Tests: `kyubi-matrix`'s
+    `receipts::` (mock server: no permit for an unfocused panel, another
+    account's panel, a timeline scrolled up or an inactive window; one
+    private unthreaded receipt under the focused panel's permit; `main`
+    and public with the setting; a thread panel's receipt carries its
+    root; no open timeline sends nothing; typing follows the setting and
+    `StopTyping` ends only what it started; two accounts in one room
+    send one receipt), `kyubi-ui`'s `workspace::receipts::tests` (the
+    focus scenarios through the reported facts) and the T1a test
+    `receipts::a_read_receipt_goes_only_from_the_focused_panel_at_its_tail`.
+    Left:
+    - `at_tail` is reported as `true` for every timeline and thread
+      panel, because a panel draws its newest rows and cannot scroll
+      until the `ListState` timeline exists (the item "The account
+      actor's next steps"). Report the real tail state with it.
+    - A GPUI view test that drives the workspace itself (focus moves, a
+      preview, the navigator, window deactivation) and counts the
+      commands a fake `AccountHandle` receives; the test above covers
+      the facts the workspace reports, not the workspace's own wiring.
     - `threads::MarkRead` stays as it is, without a permit, until
       [Q135](docs/open-questions.md#for-the-user) is answered.
   - The room list's badge with thread counts (TH-6, TH-7): `RoomEntry`

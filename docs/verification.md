@@ -3837,9 +3837,14 @@ its context, under the send-as check in
 [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account).
 Both answers authorize an effect, so both are capability tokens.
 Specified and verified 2026-12-04 for milestone M6, in
-`kyubi-core::send` (ledger entry "Sending-account checks"); no shell
-code calls either function yet (TODO.md, "Threads: the rest of the
-module" and "Wire the send-as check").
+`kyubi-core::send` (ledger entry "Sending-account checks").
+`receipt_permit` is called since 2026-12-05: `kyubi-ui`'s
+`workspace/receipts.rs` asks it after every change of focus, rows,
+window activation or draft, and the actor's
+`kyubi_matrix::account::receipts` takes the permit by value and is the
+only caller of `Timeline::mark_as_read` and `Room::typing_notice` for
+automatic sending. No shell code calls `send_check` yet (TODO.md, "Wire
+the send-as check").
 
 *Sketch (as verified):*
 

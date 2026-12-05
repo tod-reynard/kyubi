@@ -25,6 +25,8 @@ mod notify;
 mod pins;
 #[path = "../polls.rs"]
 mod polls;
+#[path = "../receipts.rs"]
+mod receipts;
 #[path = "../reporting.rs"]
 mod reporting;
 #[path = "../room_list.rs"]

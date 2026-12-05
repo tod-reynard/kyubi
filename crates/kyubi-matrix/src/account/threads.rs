@@ -530,6 +530,15 @@ impl Threads {
         self.hide
     }
 
+    /// The open timeline of a thread, for the automatic read receipt
+    /// (`super::receipts`), which sends on it so the receipt's thread
+    /// follows the timeline's focus.
+    pub fn open_timeline(&self, room: RoomKey, thread: ThreadKey) -> Option<Arc<Timeline>> {
+        self.timelines
+            .get(&(room, thread))
+            .map(|open| Arc::clone(&open.timeline))
+    }
+
     /// Carries out one command.
     /// `main` gives a room's open live timeline and its row-key generation.
     pub async fn command(

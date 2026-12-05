@@ -187,7 +187,7 @@ impl ThreadsUi {
         self.data.get(&account)?.lists.get(&room)
     }
 
-    fn rows(
+    pub(super) fn rows(
         &self,
         account: usize,
         room: RoomKey,

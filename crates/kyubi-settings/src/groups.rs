@@ -278,6 +278,17 @@ pub struct Receipts {
     pub public: bool,
 }
 
+/// # Typing notices
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "privacy.typing", order = 615)]
+pub struct Typing {
+    /// Tell the room while you type a message. Off, kyubi sends no typing
+    /// notices. On, they still go only from the account of the panel you
+    /// type in.
+    #[setting(safe = false, sync = "default", tags = ["privacy"], keywords = ["typing", "writing"])]
+    pub send: bool,
+}
+
 /// What happens to an attachment whose metadata kyubi cannot remove. Variants
 /// are listed from the safest to the least safe.
 #[derive(
