@@ -9241,8 +9241,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `&&` on the right of `==>` needs parentheses; a `choose` over
   `ballot.take(n - 1)[i]` had no trigger until the sequence had a name).
   The third verified everything. The trimming script then removed 12
-  one-line asserts from the helper lemmas. Verification time of the
-  final version: see the commit's `just verify` run.
+  one-line asserts from the helper lemmas. Clippy, run on the crate
+  afterwards, refused two forms in exec code: a `Vec::new()` followed by
+  a `push` (it asks for `vec!`, which the API-safety check rejects, so
+  `next_ballot` carries an `#[expect]`), and `as_str().as_bytes()` on a
+  `String` (it asks for `String::as_bytes`, which `vstd` does not
+  specify, so the `&str` is bound to a name first). The module verified
+  again after both. Verification time of the final version: see the
+  commit's `just verify` run.
 - **Human help**: none.
 - **Unsupported features met**: none new. The lists are `Vec<u64>` read
   through slices, as in the tally.
@@ -9402,10 +9408,17 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   after it took one of them out together with a `let` that had been the
   trigger for the rest, and the proof failed until the step's own lemma
   call was put back. A trimmed proof can lean on a term nobody wrote as
-  a hint. Verification time of the final version: see the commit's
-  `just verify` run.
+  a hint. Clippy, run on the crate afterwards, asked for
+  `saturating_sub` in the wake time's subtraction, which `vstd`
+  specifies and which replaced one branch of the exec code, and for
+  `Option::map` with a closure in `step` (below). The module verified
+  again after both. Verification time of the final version: see the
+  commit's `just verify` run.
 - **Human help**: none.
-- **Unsupported features met**: none. Exec code matches on `Option` and
+- **Unsupported features met**: clippy's `manual_map` asks for
+  `Option::map` with a closure where `step` computes the wake time; a
+  closure in exec code would need a contract of its own, so `step` keeps
+  the `match` under an `#[expect]`. Exec code matches on `Option` and
   enum values and does not compare them with `==`.
 - **Trusted assumptions added**: none.
 - **Spec review**: none by a person. Readings for the owner are in
