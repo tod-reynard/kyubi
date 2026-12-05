@@ -554,6 +554,40 @@ document in brackets at the end of an entry is the one that raised it.
   one too, the core gains a third kind whose condition is the focused
   panel alone, and `threads::MarkRead` asks for it. [verification.md]
 
+- **Q136. What may a notification show for an encrypted room at
+  `notifications.content = full`?** NT-2 leaves it to `content_allowed`,
+  which
+  [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)
+  is said to own and does not define, and
+  [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts)
+  says "no content for encrypted rooms". The core's notification
+  decision
+  ([verification.md §10](verification.md#10-notification-decision),
+  verified 2026-12-04) takes the literal reading: the message text is
+  shown only at `full` and never for an encrypted room, where a
+  notification at `full` names the sender and says "New message". Should
+  `full` show the decrypted text of an encrypted room, as a choice the
+  user made for that room? If yes, `spec_shows_body` loses its
+  encryption clause, a spec change for the verus-prover. The same answer
+  should say whether `sender` and `full` may show anything beyond the
+  sender and the text, such as the room's name, which no answer carries
+  today, and confirm two readings made with it: a sender's image is
+  carried only where the sender is named, and a notification that names
+  two accounts is cut to the lower of their levels. [verification.md,
+  privacy-and-security.md]
+
+- **Q137. Do the navigator's tabs list rooms the account is invited
+  to?** [ui-and-keyboard.md](ui-and-keyboard.md#navigator) says a tab
+  lists the browsed account's *joined* rooms. The filter the account
+  actor has built since M3 is the SDK's "not left", which also admits a
+  room the account is invited to or has knocked on. The core's rule
+  ([verification.md §14](verification.md#14-room-list), RL-11 and RL-12,
+  verified 2026-12-04) keeps what is built: a tab lists a room unless
+  the account has left it. If invites belong elsewhere (an invites
+  view), `RoomFacts` takes the membership in place of `left` and the two
+  properties say "joined", a spec change for the verus-prover.
+  [verification.md, ui-and-keyboard.md]
+
 - **Q140. Should a poll end's text be what Element X sends?** An end
   event's required text is kyubi's own constant, `The poll has ended.`,
   from the core's table of generated text
@@ -599,40 +633,6 @@ document in brackets at the end of an entry is the one that raised it.
   nesting. Should background colours be kept, with the sanitizer
   tracking the background each text is drawn on, and should the
   adjustment keep more of the hue? [verification.md, ui-and-keyboard.md]
-
-- **Q136. What may a notification show for an encrypted room at
-  `notifications.content = full`?** NT-2 leaves it to `content_allowed`,
-  which
-  [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)
-  is said to own and does not define, and
-  [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts)
-  says "no content for encrypted rooms". The core's notification
-  decision
-  ([verification.md §10](verification.md#10-notification-decision),
-  verified 2026-12-04) takes the literal reading: the message text is
-  shown only at `full` and never for an encrypted room, where a
-  notification at `full` names the sender and says "New message". Should
-  `full` show the decrypted text of an encrypted room, as a choice the
-  user made for that room? If yes, `spec_shows_body` loses its
-  encryption clause, a spec change for the verus-prover. The same answer
-  should say whether `sender` and `full` may show anything beyond the
-  sender and the text, such as the room's name, which no answer carries
-  today, and confirm two readings made with it: a sender's image is
-  carried only where the sender is named, and a notification that names
-  two accounts is cut to the lower of their levels. [verification.md,
-  privacy-and-security.md]
-
-- **Q137. Do the navigator's tabs list rooms the account is invited
-  to?** [ui-and-keyboard.md](ui-and-keyboard.md#navigator) says a tab
-  lists the browsed account's *joined* rooms. The filter the account
-  actor has built since M3 is the SDK's "not left", which also admits a
-  room the account is invited to or has knocked on. The core's rule
-  ([verification.md §14](verification.md#14-room-list), RL-11 and RL-12,
-  verified 2026-12-04) keeps what is built: a tab lists a room unless
-  the account has left it. If invites belong elsewhere (an invites
-  view), `RoomFacts` takes the membership in place of `left` and the two
-  properties say "joined", a spec change for the verus-prover.
-  [verification.md, ui-and-keyboard.md]
 
 ## Settled by a test or prototype
 

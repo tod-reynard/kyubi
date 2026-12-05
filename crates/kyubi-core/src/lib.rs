@@ -89,9 +89,9 @@ pub mod registry;
 
 pub mod renderer;
 
-pub mod room_list;
-
 pub mod rich_text;
+
+pub mod room_list;
 
 pub mod send;
 
