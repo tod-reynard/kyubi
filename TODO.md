@@ -939,14 +939,26 @@ What is left:
   `thread_panel` check (a reply sent from the thread panel, then the
   root's row in the snapshot). Done when each item below is built with
   its test, or recorded as not planned. Left:
-  - `threads::NextUnread` and `threads::PrevUnread` in a thread panel
-    refuse with "not built yet". In the thread list they select the
-    nearest unread thread, which the core's `next_unread` (TH-13,
-    verified 2026-12-04) answers from the shown threads' marks. From a
-    thread panel the move would open the thread it finds, which needs
-    the room's thread list loaded for a panel that shows one thread, and
-    the timeline the panel was opened from, to open the next in its
-    place. A view test of the list's move is left too.
+  - `threads::NextUnread` and `threads::PrevUnread`. In the thread list
+    they select the nearest unread thread, which the core's
+    `next_unread` (TH-13, verified 2026-12-04) answers from the shown
+    threads' marks. Built 2026-12-05 for a thread panel: it asks
+    `next_unread` over the room's loaded thread list
+    (`ThreadsUi::unread_from`, with the unit test
+    `the_next_unread_thread_from_a_thread_panel`) and shows the thread
+    it finds in the panel's own place with the core's `replace_context`
+    (LT-31), so it needs no opening timeline. Where no list is loaded
+    the first move asks for one through the panel's own account
+    (`keep_thread_list`) and says so; the move is then made again.
+    Carrying the move out by itself when the list arrives is left, as is
+    loading the list when a thread opens, which would be a request the
+    user did not ask for. Left too: a view test of both moves in GPUI's
+    test dispatcher and a T1b check through `kyubi-ctl` (the layout edit
+    and the actor's commands of the panel's move are not exercised by a
+    test); only the list's loaded pages count, so a thread on a later
+    page is not found until `threads::LoadMore`; and a draft in the old
+    thread's composer is dropped with its panel, as `threads::Close`
+    drops it.
   - Automatic receipts and typing notices. Built 2026-12-05, through the
     core's `kyubi_core::send::receipt_permit(focus, asked, kind)`
     ([verification.md §9](docs/verification.md#9-sending-account-checks),

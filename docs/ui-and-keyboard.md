@@ -1809,8 +1809,18 @@ and `enter`/`o`, `shift-s`, `f` (`threads::ToggleFilter`), `m`
 `.header`, `.badge`, `.composer` and `.row.<k>`;
 `kyubi.panel.thread_list.<p>`, its `.filter` and `.entry.<k>`, with
 `<k>` the thread's interned key. `threads::NextUnread` and `PrevUnread`
-refuse until the core decides which thread is next
-([TODO.md](../TODO.md), the threads module).
+go to the thread the core's `next_unread` names (TH-13): the nearest
+listed thread with something unread, wrapping, never a quiet one. In the
+thread list they select it (built 2026-12-04). In a thread panel they
+show it in the panel's place (built 2026-12-05): the core's
+`replace_context` (LT-31) puts the new thread's panel in the same group
+at the same tab index, with the old panel's links and its mark as its
+timeline's thread panel, or focuses the panel that shows the thread
+already. The move goes through the room's thread list. Where none is
+loaded, the first move asks for it through the panel's own account, says
+so, and is made again once it has arrived; opening a thread asks for no
+list. Only the threads the list has loaded count, and a draft in the old
+thread's composer goes with its panel, as on `q`.
 
 *Built (2026-12-04):* the main timeline's thread rows. Under a thread
 root's row a `Status` (`kyubi.panel.timeline.<p>.row.<k>.thread`) says

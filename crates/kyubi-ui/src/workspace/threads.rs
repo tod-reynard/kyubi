@@ -199,6 +199,49 @@ impl ThreadsUi {
     fn info(&self, account: usize, room: RoomKey, thread: ThreadKey) -> Option<&Header> {
         self.data.get(&account)?.info.get(&(room, thread))
     }
+
+    /// The thread `threads::NextUnread` or `PrevUnread` goes to from a
+    /// panel that shows `thread`: the core's `next_unread` (TH-13) over the
+    /// room's loaded thread list, in its order, with each thread's mark. A
+    /// thread panel has no filter, so every listed thread counts.
+    fn unread_from(
+        &self,
+        account: usize,
+        room: RoomKey,
+        thread: ThreadKey,
+        step: UnreadMove,
+    ) -> UnreadFrom {
+        let Some(list) = self.list(account, room) else {
+            return UnreadFrom::NotLoaded;
+        };
+        if list.entries.is_empty() && list.paging == Paging::Loading {
+            return UnreadFrom::Loading;
+        }
+        let marks: Vec<ThreadMark> = list
+            .entries
+            .iter()
+            .map(|e| thread_rules::thread_badge(e.info.facts()).mark)
+            .collect();
+        let at = list.entries.iter().position(|e| e.thread == thread);
+        thread_rules::next_unread(&marks, at, step)
+            .and_then(|i| list.entries.get(i))
+            .map_or(UnreadFrom::Nothing, |entry| {
+                UnreadFrom::Thread(entry.thread)
+            })
+    }
+}
+
+/// What a move to the next unread thread finds from a thread panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UnreadFrom {
+    /// The room's thread list is not open.
+    NotLoaded,
+    /// Its first page has not arrived.
+    Loading,
+    /// No other listed thread has something unread.
+    Nothing,
+    /// The thread to show.
+    Thread(ThreadKey),
 }
 
 /// The written-out name of a mark, for labels and snapshots.
@@ -332,6 +375,9 @@ impl Workspace {
             match self.panel_kind(panel) {
                 PanelKind::Thread(account, room, thread) => {
                     shown_threads.push((account, room, thread));
+                    // A thread panel keeps its room's thread list once
+                    // one is loaded, for `threads::NextUnread`.
+                    shown_lists.push((account, room));
                     if let std::collections::hash_map::Entry::Vacant(slot) =
                         self.threads.composers.entry(panel.raw())
                     {
@@ -564,13 +610,35 @@ impl Workspace {
                 }
                 Ok(())
             }
-            // From a thread panel the move would open the thread it finds,
-            // which needs the room's thread list and the panel's opening
-            // timeline (TODO.md, the threads module).
+            // From a thread panel the thread the core finds is shown in the
+            // panel's place, from the room's thread list.
             (
                 HostRequest::NextUnreadThread | HostRequest::PrevUnreadThread,
-                PanelKind::Thread(..),
-            ) => Err(HostError::NotBuilt),
+                PanelKind::Thread(account, room, thread),
+            ) => {
+                let step = if request == HostRequest::NextUnreadThread {
+                    UnreadMove::Next
+                } else {
+                    UnreadMove::Prev
+                };
+                match self.threads.unread_from(account, room, thread, step) {
+                    UnreadFrom::Thread(next) => {
+                        self.show_thread_in_place(panel, account, room, next, window, cx);
+                    }
+                    UnreadFrom::Nothing => self.notice = Some("No other unread thread".into()),
+                    UnreadFrom::Loading => {
+                        self.notice = Some("The room's threads are still loading".into());
+                    }
+                    // No list of the room is loaded: it is asked for now,
+                    // on the user's move and through the panel's own
+                    // account, and the user is told to ask again.
+                    UnreadFrom::NotLoaded => {
+                        self.keep_thread_list(account, room);
+                        self.notice = Some("Loading the room's threads".into());
+                    }
+                }
+                Ok(())
+            }
             // The pins and reporting modules' requests (`pins.rs`,
             // `reporting.rs`).
             (
@@ -747,6 +815,65 @@ impl Workspace {
             }
             (false, _) => self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target)),
         }
+        if let Some(model) = self.accounts.get(account) {
+            let _sent = model
+                .handle
+                .command(Command::Threads(ThreadCommand::Open { room, thread }));
+        }
+    }
+
+    /// Has the account's actor, and no other (D11), load the room's thread
+    /// list unless it is loaded or asked for. `threads::NextUnread` asks
+    /// for it the first time it is used in a thread panel of a room whose
+    /// list is not loaded; opening a thread asks for none.
+    fn keep_thread_list(&mut self, account: usize, room: RoomKey) {
+        if self.threads.list(account, room).is_some() {
+            return;
+        }
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        if model
+            .handle
+            .command(Command::Threads(ThreadCommand::OpenList { room }))
+            .is_ok()
+        {
+            self.threads
+                .data
+                .entry(account)
+                .or_default()
+                .lists
+                .entry(room)
+                .or_default();
+        }
+    }
+
+    /// Shows `thread` where `panel` is: the core's `replace_context`
+    /// (LT-31) puts a panel for it in `panel`'s group at its tab index,
+    /// with `panel`'s links and its mark as its timeline's thread panel, or
+    /// focuses the panel that shows the thread already. The account's
+    /// actor, and no other, streams it (D11); the thread the panel showed
+    /// is closed when the layout is next reconciled.
+    fn show_thread_in_place(
+        &mut self,
+        panel: PanelId,
+        account: usize,
+        room: RoomKey,
+        thread: ThreadKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let context = self.thread_context(account, room, thread);
+        let Ok(raw) = u32::try_from(account + 1) else {
+            return;
+        };
+        let facts = PanelFacts {
+            context,
+            role: PanelRole::Timeline,
+            accounts: PanelAccounts::One(AcctRef::new(raw)),
+            per_room: true,
+        };
+        self.edit(window, cx, |l| l.replace_context(panel, facts));
         if let Some(model) = self.accounts.get(account) {
             let _sent = model
                 .handle
@@ -1407,13 +1534,13 @@ fn tab_replaces(cx: &App) -> bool {
 #[cfg(test)]
 mod tests {
     use eyeball_im::VectorDiff;
-    use kyubi_core::thread_rules::{Subscription, ThreadMark, UnreadCounts};
+    use kyubi_core::thread_rules::{Subscription, ThreadMark, UnreadCounts, UnreadMove};
     use kyubi_matrix::account::rows::RoomKey;
     use kyubi_matrix::account::threads::{
         ListUpdate, Paging, ThreadEntry, ThreadEvent, ThreadInfo, ThreadKey,
     };
 
-    use super::{ThreadsUi, mark_name, paging_name};
+    use super::{ThreadsUi, UnreadFrom, mark_name, paging_name};
     use crate::workspace::PanelKind;
 
     fn counts(messages: u64, notifications: u64, mentions: u64) -> UnreadCounts {
@@ -1521,6 +1648,85 @@ mod tests {
         assert_eq!(root.as_ref().map(|r| r.1.as_str()), Some("root"));
         assert!(info.participated);
         assert_eq!(mark_name(ThreadMark::Mention), "mention");
+    }
+
+    /// From a thread panel the next unread thread is the core's answer
+    /// (TH-13) over the room's loaded list: the nearest thread with
+    /// something unread, wrapping, never the panel's own and never a quiet
+    /// one; nothing when no other thread has any; and no answer while the
+    /// list is not there.
+    #[test]
+    fn the_next_unread_thread_from_a_thread_panel() {
+        let mut ui = ThreadsUi::default();
+        let room = RoomKey(3);
+        let quiet = ThreadInfo {
+            subscription: Subscription::Unavailable,
+            participated: false,
+            mentioned: false,
+            counts: counts(2, 0, 0),
+        };
+        let unread = ThreadInfo {
+            participated: true,
+            ..quiet
+        };
+        let read = ThreadInfo {
+            participated: true,
+            counts: counts(0, 0, 0),
+            ..quiet
+        };
+        let from =
+            |ui: &ThreadsUi, thread: u64, step| ui.unread_from(0, room, ThreadKey(thread), step);
+        assert_eq!(from(&ui, 2, UnreadMove::Next), UnreadFrom::NotLoaded);
+        ui.apply(
+            0,
+            ThreadEvent::List {
+                room,
+                update: ListUpdate::Paging(Paging::Loading),
+            },
+        );
+        assert_eq!(from(&ui, 2, UnreadMove::Next), UnreadFrom::Loading);
+        ui.apply(
+            0,
+            ThreadEvent::List {
+                room,
+                update: ListUpdate::Entries(vec![VectorDiff::Reset {
+                    values: [
+                        entry(1, quiet),
+                        entry(2, unread),
+                        entry(3, read),
+                        entry(4, unread),
+                    ]
+                    .into_iter()
+                    .collect(),
+                }]),
+            },
+        );
+        let found = |thread| UnreadFrom::Thread(ThreadKey(thread));
+        assert_eq!(from(&ui, 2, UnreadMove::Next), found(4));
+        assert_eq!(from(&ui, 4, UnreadMove::Next), found(2));
+        assert_eq!(from(&ui, 3, UnreadMove::Prev), found(2));
+        assert_eq!(from(&ui, 1, UnreadMove::Prev), found(4));
+        // A thread the list has not loaded: the first or the last unread one.
+        assert_eq!(from(&ui, 9, UnreadMove::Next), found(2));
+        assert_eq!(from(&ui, 9, UnreadMove::Prev), found(4));
+        // Another account's list is not this panel's.
+        assert_eq!(
+            ui.unread_from(1, room, ThreadKey(2), UnreadMove::Next),
+            UnreadFrom::NotLoaded
+        );
+        ui.apply(
+            0,
+            ThreadEvent::List {
+                room,
+                update: ListUpdate::Entries(vec![VectorDiff::Reset {
+                    values: [entry(1, quiet), entry(2, unread), entry(3, read)]
+                        .into_iter()
+                        .collect(),
+                }]),
+            },
+        );
+        assert_eq!(from(&ui, 2, UnreadMove::Next), UnreadFrom::Nothing);
+        assert_eq!(from(&ui, 3, UnreadMove::Prev), found(2));
     }
 
     /// Interned contexts name their views; others name none.
