@@ -1864,7 +1864,11 @@ whether each local account has joined. Actions:
 - `spaces::Preview` opens a room summary.
 - `spaces::OpenRoom`.
 - `spaces::AddChild` / `spaces::RemoveChild`, where `editable_spaces`
-  lists the space.
+  lists the space. Not built. Which local accounts are offered for the
+  edit, and the `SpaceEditPermit` the edit call takes, are the core's
+  `space_editors` and `space_edit_permit` (RL-7 and RL-15,
+  [verification.md §14](verification.md#14-room-list), verified
+  2026-12-04).
 - `spaces::Leave`, which offers the `LeaveSpaceHandle` choice of which
   children to leave too.
 

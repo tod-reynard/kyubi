@@ -701,7 +701,11 @@ to it. Space edits (`add_child_to_space`, `remove_child_from_space`) are
 actions in one context, and kyubi asks which account performs them,
 offering only accounts with the needed power level. The union of
 children and the power-level check are `kyubi-core` decisions over the
-power levels and child lists each actor reports.
+power levels and child lists each actor reports. The power-level check
+is `kyubi_core::room_list::space_editors` and `space_edit_permit` (RL-7
+and RL-15, [verification.md §14](verification.md#14-room-list), verified
+2026-12-04, not yet called). The union went with the space list view
+([D59][dr]).
 
 ### Panels and composers are bound to a context
 

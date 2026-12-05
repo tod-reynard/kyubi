@@ -1,0 +1,215 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Tests of `kyubi-core::room_list` from the shell
+//! ([verification.md](../../../docs/verification.md#property-tests-in-the-shell)):
+//! the navigator's tabs and their rooms against a naive reading of D38
+//! and of the tab filter the account actor builds from the SDK's space
+//! filters, and the space-edit offer against the power-level rule of
+//! accounts-and-crypto.md's "Spaces across accounts", written here
+//! independently of the specs. RL-7 and RL-10 to RL-15.
+
+use kyubi_core::layout::AcctRef;
+use kyubi_core::room_list::{
+    EditorFacts, RoomFacts, SpaceList, Tab, kept_tab, nav_tabs, space_edit_permit, space_editors,
+    tab_entries, tab_lists,
+};
+
+const BOOLS: [bool; 2] = [false, true];
+
+/// One account's lists. Space 100 is top-level and holds room 1, room 2 and
+/// subspace 110; space 200 is top-level and holds room 3 and, again, room
+/// 2; subspace 110's list holds everything under it, room 4. Rooms 5 and 6
+/// are in no space, and the account has left room 6 and room 3.
+fn lists() -> Vec<SpaceList> {
+    vec![
+        SpaceList {
+            space: 100,
+            top_level: true,
+            rooms: vec![1, 2, 110],
+        },
+        SpaceList {
+            space: 200,
+            top_level: true,
+            rooms: vec![3, 2],
+        },
+        SpaceList {
+            space: 110,
+            top_level: false,
+            rooms: vec![4],
+        },
+    ]
+}
+
+fn rooms() -> Vec<RoomFacts> {
+    let room = |room, left, is_space| RoomFacts {
+        room,
+        left,
+        is_space,
+    };
+    vec![
+        room(5, false, false),
+        room(1, false, false),
+        room(100, false, true),
+        room(2, false, false),
+        room(110, false, true),
+        room(3, true, false),
+        room(4, false, false),
+        room(6, true, false),
+        room(200, false, true),
+    ]
+}
+
+/// The rooms a tab's entries name, in order.
+fn listed(tab: Tab) -> Vec<u64> {
+    let rooms = rooms();
+    tab_entries(tab, &rooms, &lists())
+        .into_iter()
+        .map(|place| rooms[place].room)
+        .collect()
+}
+
+#[test]
+fn rl10_the_pinned_tab_comes_first_then_the_spaces_in_order() {
+    assert_eq!(nav_tabs(&[]), [Tab::Outside]);
+    assert_eq!(
+        nav_tabs(&[200, 100]),
+        [Tab::Outside, Tab::Space(200), Tab::Space(100)]
+    );
+}
+
+#[test]
+fn rl11_the_pinned_tab_lists_rooms_outside_every_space() {
+    // Room 5 alone: 6 was left, 4 is under a subspace, and no space is
+    // listed there.
+    assert_eq!(listed(Tab::Outside), [5]);
+}
+
+#[test]
+fn rl12_a_space_tab_lists_its_direct_children() {
+    // Space 100: its rooms and its subspace, not room 4 below the subspace.
+    assert_eq!(listed(Tab::Space(100)), [1, 2, 110]);
+    // Space 200: room 2 again (a room in several spaces appears under each),
+    // and not room 3, which the account left.
+    assert_eq!(listed(Tab::Space(200)), [2]);
+    // A subspace is no tab of its own: its list is not a top-level one.
+    assert_eq!(listed(Tab::Space(110)), [0_u64; 0]);
+    // A space the actor reports nothing for lists nothing.
+    assert_eq!(listed(Tab::Space(999)), [0_u64; 0]);
+}
+
+#[test]
+fn rl11_rl12_rl13_entries_are_the_rooms_the_tab_lists() {
+    let rooms = rooms();
+    let lists = lists();
+    for tab in [
+        Tab::Outside,
+        Tab::Space(100),
+        Tab::Space(200),
+        Tab::Space(110),
+        Tab::Space(999),
+    ] {
+        // The actor's filter, read from `tab_filter`: not left, and for the
+        // pinned tab no space and in no list, for a space's tab in the
+        // space's level-0 list.
+        let naive: Vec<usize> = rooms
+            .iter()
+            .enumerate()
+            .filter(|(_, room)| {
+                !room.left
+                    && match tab {
+                        Tab::Outside => {
+                            !room.is_space && !lists.iter().any(|l| l.rooms.contains(&room.room))
+                        }
+                        Tab::Space(space) => lists.iter().any(|l| {
+                            l.space == space && l.top_level && l.rooms.contains(&room.room)
+                        }),
+                    }
+            })
+            .map(|(place, _)| place)
+            .collect();
+        assert_eq!(tab_entries(tab, &rooms, &lists), naive, "{tab:?}");
+        for (place, room) in rooms.iter().enumerate() {
+            assert_eq!(
+                tab_lists(tab, *room, &lists),
+                naive.contains(&place),
+                "{tab:?} {room:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn rl14_the_tab_of_a_space_that_is_gone_falls_back_to_the_pinned_tab() {
+    assert_eq!(kept_tab(Tab::Space(100), &[200, 100]), Tab::Space(100));
+    assert_eq!(kept_tab(Tab::Space(100), &[200]), Tab::Outside);
+    assert_eq!(kept_tab(Tab::Space(100), &[]), Tab::Outside);
+    assert_eq!(kept_tab(Tab::Outside, &[200]), Tab::Outside);
+    // The answer is always one of the account's tabs.
+    for spaces in [vec![], vec![200], vec![200, 100]] {
+        for current in [Tab::Outside, Tab::Space(100), Tab::Space(200)] {
+            assert!(nav_tabs(&spaces).contains(&kept_tab(current, &spaces)));
+        }
+    }
+}
+
+/// What account `raw` reports of a space.
+fn editor(raw: u32, joined: bool, power: i64, required: i64) -> EditorFacts {
+    EditorFacts {
+        account: AcctRef::new(raw),
+        joined,
+        power,
+        required,
+        creators_unlimited: false,
+        is_creator: false,
+    }
+}
+
+#[test]
+fn rl7_accounts_are_offered_by_power_level_and_creators_as_gt6_has_them() {
+    for joined in BOOLS {
+        for creators_unlimited in BOOLS {
+            for is_creator in BOOLS {
+                for (power, required) in [(0, 50), (50, 50), (100, 50), (-1, 0), (0, 0)] {
+                    let facts = EditorFacts {
+                        creators_unlimited,
+                        is_creator,
+                        ..editor(1, joined, power, required)
+                    };
+                    // "offering only accounts with the needed power level";
+                    // a creator of a version 12 room is above every level.
+                    let expected =
+                        joined && ((creators_unlimited && is_creator) || power >= required);
+                    let offered = space_editors(&[facts]);
+                    assert_eq!(offered == [0], expected, "{facts:?}");
+                    assert_eq!(offered.is_empty(), !expected, "{facts:?}");
+                    let permit = space_edit_permit(7, &[facts], AcctRef::new(1));
+                    assert_eq!(permit.is_some(), expected, "{facts:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn rl7_rl15_an_edit_goes_only_through_an_offered_account() {
+    let candidates = [
+        editor(1, true, 100, 50),
+        editor(2, true, 0, 50),
+        editor(3, false, 100, 50),
+        editor(4, true, 50, 50),
+    ];
+    assert_eq!(space_editors(&candidates), [0, 3]);
+    let permit = space_edit_permit(7, &candidates, AcctRef::new(1)).expect("an admin");
+    assert_eq!(permit.account(), AcctRef::new(1));
+    assert_eq!(permit.space(), 7);
+    assert!(space_edit_permit(7, &candidates, AcctRef::new(4)).is_some());
+    // Too low a level, not joined, and not a candidate at all.
+    assert!(space_edit_permit(7, &candidates, AcctRef::new(2)).is_none());
+    assert!(space_edit_permit(7, &candidates, AcctRef::new(3)).is_none());
+    assert!(space_edit_permit(7, &candidates, AcctRef::new(9)).is_none());
+    assert!(space_edit_permit(7, &[], AcctRef::new(1)).is_none());
+    // An account named twice gets a permit only if both entries may edit.
+    let twice = [editor(1, true, 100, 50), editor(1, true, 0, 50)];
+    assert!(space_edit_permit(7, &twice, AcctRef::new(1)).is_none());
+}

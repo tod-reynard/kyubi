@@ -373,28 +373,35 @@ What M6 built is under Done. What is left of the rules in
   Done when each is decided and, where it changes the core, re-proved
   with a ledger entry.
 
-- [ ] Rewrite verification.md §14 for the navigator
-      ([D38](docs/architecture.md#decision-records), 2026-12-01): the
-      room tree's contents per space, the all-accounts view (one entry
-      per account and room, each marked), counts per account, and
-      opening through the entry's own account. RL-2, RL-4, RL-5 and RL-9
-      describe the superseded merged list. Done when the section states
-      the navigator's properties and a verus-prover task has proved
-      them, with a ledger entry. The minimal navigator built in M3
-      (2026-12-01,
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#navigator)) takes
-      each tab's rooms from an SDK room-list filter set by the account's
-      actor: a space tab lists the space's level-0 `SpaceFilter`
-      descendants, and the pinned tab lists the joined rooms that are no
-      space's descendant at any level and are not spaces. The spec to
-      prove, over plain data per account (the joined rooms with their
-      is-space flag, and each joined space's descendant lists): the
-      pinned tab's entries are exactly the joined, non-space rooms in no
-      list; a space tab's entries are exactly its direct children that
-      are joined; every entry belongs to the browsed account; and the
-      tab order is the pinned tab first, then the top-level spaces in
-      the order given. Until it is proved, the shell's list is the
-      SDK's.
+- [ ] The navigator's lists from the core, for an Opus shell task.
+  [verification.md §14](docs/verification.md#14-room-list) is rewritten
+  for the navigator and `kyubi_core::room_list` is verified (2026-12-04,
+  RL-7, RL-8, RL-10 to RL-15), tested from
+  `kyubi-matrix/tests/room_list.rs`. The shell still decides the same
+  things itself. Left:
+  - `kyubi_matrix::account::actor::tab_filter` builds a tab's SDK
+    room-list filter from library filters. Replace its body with one
+    closure that converts the room to `RoomFacts` (its key from `Keys`,
+    `left` from the SDK's room state, `is_space` from the room) and asks
+    `tab_lists(tab, facts, &lists)`, where `lists` is each `SpaceFilter`
+    converted to a `SpaceList` (`top_level` is `level == 0`, `rooms` its
+    descendants' keys) when the tab or the space graph changes. The
+    actor's `Tab` converts to the core's `Tab`. The mock-server tests of
+    the tabs must still pass;
+  - `kyubi-ui`'s `Workspace::nav_tabs` builds the tab list by hand: ask
+    `nav_tabs(&spaces)` over the browsed account's space keys;
+  - when the browsed account's spaces change, ask
+    `kept_tab(current, &spaces)` and browse the answer when it differs
+    (the item "A space left other than from a space browser" under
+    "Spaces: the rest of the module" needs the SDK's `clear` and
+    `append` seen as one change first).
+
+  Not planned until decided: the all-accounts rail item of
+  [D38](docs/architecture.md#decision-records), proposed, with the
+  coverage and per-account counts of RL-1 and RL-3 and the space union
+  of RL-6, which section 14 lists as waiting; and unread counts on room
+  entries, which `RoomEntry` does not carry. Done when the three calls
+  are made and the navigator's tests pass on the core's answers.
 
 - [ ] Profiles hold accounts
       ([D37](docs/architecture.md#decision-records)): a core property
@@ -729,15 +736,21 @@ What is left:
     local data alone. Until then a row shows the panel account's
     membership only.
   - `AddChild` and `RemoveChild` where `editable_spaces` lists the
-    space. Which accounts may edit is RL-7, a `kyubi-core` decision not
-    written. Inputs: per account, its power level in the space, the
-    level the space's power levels require for `m.space.child`, and
-    whether it is a creator in a room version whose creators are
-    privileged (GT-6). Property: the accounts offered are exactly those
-    whose level reaches the required one, creators counted as GT-6 says,
-    and an edit is sent only through an offered account. The SDK's
-    `add_child_to_space` and `remove_child_from_space` then carry it
-    out.
+    space, for an Opus shell task. Which accounts may edit is built and
+    verified (2026-12-04, RL-7 and RL-15):
+    `kyubi_core::room_list::space_editors` answers the accounts to offer
+    and `space_edit_permit` the `SpaceEditPermit` the edit takes. Left:
+    each local account's actor reports an `EditorFacts` for the space
+    from local state alone (whether it has joined, its power level, the
+    level `m.space.child` requires, whether the room version gives
+    creators unlimited power and whether its user is a creator; no
+    request, D11); the browser offers the accounts `space_editors`
+    names, in registry order; and one actor function takes the permit by
+    value and is the only caller of the SDK's `add_child_to_space` and
+    `remove_child_from_space`, through the client of the account the
+    permit names. Done when a mock-server test shows that no
+    `m.space.child` event is sent without a permit, and none through an
+    account whose level is too low.
   - The browser's context menu into the settings editor at the (account,
     space) scope: not in the M6 brief; the editor's space scope is not
     built either.
@@ -745,8 +758,10 @@ What is left:
     kick) leaves the navigator on that space's tab, which then lists
     nothing. Falling back when the account's tabs change needs the SDK's
     `clear` and `append` of the joined spaces seen as one change, or a
-    later recheck; a stale tab is harmless otherwise. Done when the
-    navigator leaves a vanished tab by itself, with a test.
+    later recheck; a stale tab is harmless otherwise. Which tab to
+    browse then is the core's `kept_tab` (RL-14, verified 2026-12-04).
+    Done when the navigator leaves a vanished tab by itself, with a
+    test.
   - The space list view and `FilterBy`, `ClearFilter`, `NextSpace`,
     `PrevSpace`: not planned. The owner accepted D59 on 2026-12-04
     ([Q132](docs/open-questions.md#for-the-user)): the navigator's space
@@ -1312,6 +1327,20 @@ What is left:
 
 ## Done
 
+- [x] Rewrite verification.md §14 for the navigator
+      ([D38](docs/architecture.md#decision-records), 2026-12-01; M6,
+      2026-12-04). Section 14 states the navigator's properties over one
+      account's lists, and `kyubi-core::room_list` proves them: the tab
+      order (RL-10), the pinned tab's and a space tab's rooms (RL-11,
+      RL-12), a tab's entries (RL-13), the tab kept when the account's
+      spaces change (RL-14), and the space-edit offer with its
+      `SpaceEditPermit` (RL-7, RL-15). RL-2, RL-4, RL-5 and RL-9 are
+      withdrawn as superseded by D38, and RL-1, RL-3 and RL-6 wait for
+      the proposed all-accounts view. Evidence: the ledger entry "Room
+      list" and the tests `room_list::` in `kyubi-matrix`. The shell's
+      calls are the open item "The navigator's lists from the core"
+      under Verified core, and whether invited rooms are listed is
+      [Q137](docs/open-questions.md#for-the-user).
 - [x] Room-scope settings lookups through the account actor (M6,
       2026-12-04; [D54](docs/architecture.md#decision-records), Q128;
       also closes the feature-module item "Room-scope module settings").

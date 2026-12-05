@@ -600,6 +600,18 @@ document in brackets at the end of an entry is the one that raised it.
   tracking the background each text is drawn on, and should the
   adjustment keep more of the hue? [verification.md, ui-and-keyboard.md]
 
+- **Q137. Do the navigator's tabs list rooms the account is invited
+  to?** [ui-and-keyboard.md](ui-and-keyboard.md#navigator) says a tab
+  lists the browsed account's *joined* rooms. The filter the account
+  actor has built since M3 is the SDK's "not left", which also admits a
+  room the account is invited to or has knocked on. The core's rule
+  ([verification.md §14](verification.md#14-room-list), RL-11 and RL-12,
+  verified 2026-12-04) keeps what is built: a tab lists a room unless
+  the account has left it. If invites belong elsewhere (an invites
+  view), `RoomFacts` takes the membership in place of `left` and the two
+  properties say "joined", a spec change for the verus-prover.
+  [verification.md, ui-and-keyboard.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

@@ -242,12 +242,12 @@ The rules in
 **Capability tokens** are `KeyPoolPermit` (a pooled decryption),
 `SendPermit` (message), `ReceiptPermit` (receipt or typing notice),
 `EgressPermit` (a route off the machine), `AttachmentPermit` (an
-upload), `HierarchyPermit` (a page of a space's hierarchy) and
-`Authorized` (a SOCKS connection). Each has private fields, no public
-constructor other than its verified decision function and no `Clone`,
-and the shell's effect function takes it by value. The core cannot make
-the shell ask for a token, so a shell integration test checks each
-effect path
+upload), `HierarchyPermit` (a page of a space's hierarchy),
+`SpaceEditPermit` (an edit of a space's children) and `Authorized` (a
+SOCKS connection). Each has private fields, no public constructor other
+than its verified decision function and no `Clone`, and the shell's
+effect function takes it by value. The core cannot make the shell ask
+for a token, so a shell integration test checks each effect path
 ([Property tests in the shell](../verification.md#property-tests-in-the-shell),
 [testing-and-automation.md](../testing-and-automation.md)).
 
