@@ -295,7 +295,10 @@ What M6 built is under Done. What is left of the rules in
   an account's spaces change in (component 14: RL-16), which the
   navigator asks. And the decisions the M6 shell task had written around
   the sending-account checks and the room list (component 9: SA-9 to
-  SA-12; component 14: RL-17 and RL-18), which the actor asks.
+  SA-12; component 14: RL-17 and RL-18), which the actor asks. The
+  writer of `matrix.to` links and the constructors of a Matrix link from
+  typed identifiers (component 4: ID-13 and ID-14) were verified on
+  2026-12-05 as well; nothing calls them yet.
 
 - [ ] Matrix links in the shell, for an Opus shell task. The decisions are
   built and verified (2026-12-05): `kyubi_core::ids::MatrixUri` reads a
@@ -326,11 +329,19 @@ What M6 built is under Done. What is left of the rules in
   - a `matrix:` URI that the operating system hands over is read with
     `MatrixUri::parse`, and its `action` asks the user before a join or
     a new chat;
-  - a writer of `matrix.to` links, and a way to make a `MatrixUri` from
-    typed identifiers, for the composer's mentions and the permalinks
-    `shift-y` copies. `format` writes `matrix:` URIs only, and a value
-    comes only from a parser. Both need properties in section 4 first: a
-    round trip for `matrix.to`, as ID-11 is for `matrix:`;
+  - the composer's mentions and the permalinks `shift-y` copies are
+    written with `MatrixUri::format_matrix_to`, from a value that
+    `of_user`, `of_alias`, `of_room` or `of_event` makes of the core's
+    typed identifiers (ID-13 and ID-14, verified 2026-12-05, compared
+    with ruma's `MatrixToUri` in `kyubi-matrix`'s `matrix_to::` tests;
+    nothing calls them yet). The shell parses the text of its ruma
+    identifiers with the core's parsers first, and a refusal there is an
+    error it reports;
+  - `MatrixUri::format` encodes more bytes of an identifier than ruma's
+    `MatrixUri` does (`=`, `+`, `!` and the like). Before anything sends
+    a `matrix:` URI it should take the encoding of `format_matrix_to`,
+    with ID-11 proved again, so that the URI is the one a plain
+    matrix-rust-sdk client writes (D23);
   - the differential test against ruma's `MatrixUri` and `MatrixToUri`
     that section 4's row of the test table asks for.
 
@@ -430,6 +441,11 @@ What M6 built is under Done. What is left of the rules in
   - RL-17 and RL-18 of section 14: a banned room counts as left, and a
     space without a level for `m.space.child` is edited by its creators
     only.
+  - the readings of section 4 under "Readings fixed by proof
+    (2026-12-05, ... the `matrix.to` writer and the constructors)": a
+    `matrix.to` link is written with ruma's encoding while `format`
+    keeps its own, a `%` in an identifier is written as `%25` where ruma
+    leaves it, and an action is dropped.
 
 - [ ] Wire the send-as check into every send path. The timeline panel's
   sends are checked since 2026-12-05: `kyubi_core::send::send_check`

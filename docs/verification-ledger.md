@@ -10071,3 +10071,107 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `kyubi_matrix::account::spaces` still reads a banned room as one the
   account knows when it previews a space's child, a choice of RL-17's
   kind that this run left where it was.
+
+### 2026-12-05, Matrix identifier and URI parsers (the `matrix.to` writer and the constructors), verified
+
+- **Component and properties**:
+  [4. Matrix identifier and URI parsers](verification.md#4-matrix-identifier-and-uri-parsers),
+  in `kyubi-core::ids` (`ids.rs`, `ids/uri.rs`, `ids/percent.rs`). This
+  entry continues
+  [the one on Matrix links](#2026-12-05-matrix-identifier-and-uri-parsers-matrix-links-verified),
+  which left a value coming only from a parser and written only as a
+  `matrix:` URI. Attempted and proved: ID-13 and ID-14, both new and
+  written into section 4 before the code. Not proved: none.
+  - ID-13 is `MatrixUri::format_matrix_to`, whose `ensures` says the
+    text's bytes are `spec_format_matrix_to` of the value, and
+    `lemma_id13_matrix_to_round_trip`: for every well-formed value `m`,
+    `spec_parse_matrix_to(spec_format_matrix_to(m))` is `Ok` of `m`
+    without its action. Under it: `lemma_to_round_trip` (decoding what
+    `to_encode` wrote gives the bytes back), `lemma_to_encode_bytes`,
+    `lemma_pct_decode_plain` (a text without `%` stands for itself,
+    which a server name is), `lemma_read_via_item`,
+    `lemma_read_to_query` and `lemma_to_formatted_query`.
+  - ID-14 is `MatrixUri::of_user`, `of_alias`, `of_room` and `of_event`,
+    each with the value it makes as its `ensures` and `uri_model_ok` of
+    it, and `as_bytes` on `ServerName`, `UserId`, `RoomAlias`, `RoomId`
+    and `EventId`, which gives the bytes with the fact that the
+    identifier's grammar accepts them.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F6 of milestone M6). No switch of model. The advisor's review of
+  the run's plan changed the specification before it was written: the
+  writer was to reuse `format`'s encoding, and the advisor pointed out
+  that a mention's link goes out in a message, so an encoding ruma would
+  not write names kyubi (D23). The set is ruma's, read from its source.
+
+- **Size**: 160 exec lines and 524 proof lines added, ratio 3.3:
+  `ids/uri.rs` 117 and 369, `ids/percent.rs` 23 and 125, `ids.rs` 20 and
+  30. Counted by the script of the entry "Matrix identifier and URI
+  parsers (Matrix links)" of this date, as corrected there.
+
+- **Effort**: about an hour of the session, with the release's `verus`
+  binary on a copy of `ids.rs` and its two submodules. Four runs: a name
+  that an exec function of the file already had, a `nat` where an `int`
+  was declared, then 194 of 195 obligations with `lemma_read_to_query`
+  over its resource limit, then all 196 once the reading of one `via`
+  item was its own lemma (`lemma_read_via_item`). The largest new
+  function then takes 5.0 million rlimit units of the 30 million a
+  function has (`--time-expanded --output-json`). The writer, the
+  constructors and the round-trip lemma went through as first written,
+  on the lemmas the entry on Matrix links had left: `lemma_piece`,
+  `lemma_sigil_first` and the shape of `lemma_read_formatted_query`.
+  Verification of the three files: 35 s for 196 obligations.
+
+- **Human help**: none.
+
+- **Unsupported features met**:
+  - **A typed identifier keeps a `String`, a link bytes.** The
+    constructors go from text to bytes, which needs no trusted
+    specification: `str::as_bytes` is specified, and vstd's
+    `encode_utf8_valid_utf8` says the bytes are UTF-8. The other
+    direction is still Q144.
+  - **`use_type_invariant` of another module's type** was not tried:
+    each typed identifier got an `as_bytes` in its own module instead,
+    which states the grammar fact in its `ensures`.
+  - **A lemma over its resource limit** in the first full run, with a
+    server name's grammar, the percent-decoding and the stops of a query
+    item in one context. Split, not given a higher limit.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - read ruma's writer at the locked version (ruma-common 0.21.0,
+    `percent_encode.rs` and `identifiers/matrix_uri.rs`) and wrote
+    `is_to_plain` from its `PATH_PERCENT_ENCODE_SET`;
+  - planted `false` as an extra postcondition in 22 of the 26 functions
+    the change added, one a run (all but four of the five `as_bytes`,
+    which are alike): Verus rejected each;
+  - wrote `kyubi-matrix/tests/matrix_to.rs`: links to five users, three
+    aliases, and three rooms with three lists of routing servers and
+    three events each, every one compared with the text ruma's
+    `MatrixToUri` writes for the same identifiers and read back by
+    kyubi's parser and by ruma's; a `%` in an identifier; an action
+    dropped; a constructed value through `format` and `parse`.
+
+  The readings are in section 4 for the owner: ruma's encoding for
+  `matrix.to` and not for `format`, `%` written as `%25`, and the action
+  dropped.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell writes mentions and permalinks
+  with these functions, which nothing does yet; agreement with ruma
+  beyond the samples of the test. A ruma upgrade that changes its encode
+  set changes what D23 asks of `is_to_plain`: the test would show it.
+
+- **Notes**: `format` still writes a `matrix:` URI with the stricter
+  encoding of the earlier entry, so for an identifier that holds `=`,
+  `+` or `!` it is not the text ruma writes. Nothing sends a `matrix:`
+  URI today; TODO.md has the item. There is no constructor for an event
+  in a room named by its alias, the deprecated form, and none that sets
+  an action: a link kyubi writes names neither.

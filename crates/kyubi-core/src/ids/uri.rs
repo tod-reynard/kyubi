@@ -4,7 +4,7 @@
 //! they name.
 //!
 //! Component 4 of [verification.md](../../../../docs/verification.md),
-//! properties ID-9, ID-11 and ID-12. The forms are those of the Matrix
+//! properties ID-9 and ID-11 to ID-14. The forms are those of the Matrix
 //! specification v1.19 (appendices, *URIs*, read 2026-12-05):
 //!
 //! ```text
@@ -19,7 +19,12 @@
 //! `#` or `&` that may end them, every identifier is percent-decoded, and the
 //! decoded bytes must be UTF-8 that the identifier's own grammar accepts.
 //! [`MatrixUri::format`] writes a value as a `matrix:` URI, and reading what
-//! it wrote gives the value back (ID-11).
+//! it wrote gives the value back (ID-11). [`MatrixUri::format_matrix_to`]
+//! writes it as a `matrix.to` link, which reads back as the value without
+//! its action (ID-13). A value comes from a parser or, for a link kyubi
+//! writes itself, from typed identifiers: [`MatrixUri::of_user`],
+//! [`MatrixUri::of_alias`], [`MatrixUri::of_room`] and
+//! [`MatrixUri::of_event`] (ID-14).
 //!
 //! A [`MatrixUri`] holds its identifiers as bytes, sigil included, and not as
 //! the typed identifiers of [`super`]: those keep a `String`, and `vstd` has
@@ -31,14 +36,20 @@
     clippy::byte_char_slices,
     reason = "Verus gives a byte-string literal no value in a specification, and an array of byte literals has one"
 )]
-use super::percent::{ascii_string, pct_decode_onto, pct_encode_onto, utf8_ok};
+use super::percent::{ascii_string, pct_decode_onto, pct_encode_onto, to_encode_onto, utf8_ok};
 #[cfg(verus_only)]
-use super::percent::{lemma_pct_encode_bytes, lemma_pct_round_trip, pct_decode, pct_encode};
-use super::{delimited_split, opaque_check, server_name_split};
+use super::percent::{
+    lemma_pct_decode_plain, lemma_pct_encode_bytes, lemma_pct_round_trip, lemma_to_encode_bytes,
+    lemma_to_round_trip, pct_decode, pct_encode, to_encode,
+};
+use super::{
+    EventId, RoomAlias, RoomId, ServerName, UserId, delimited_split, opaque_check,
+    server_name_split,
+};
 #[cfg(verus_only)]
 use super::{
-    event_id_ok, lemma_delimited_is_opaque, room_alias_ok, room_id_has_domain, room_id_ok,
-    server_name_ok, user_id_acceptable,
+    event_id_ok, lemma_delimited_is_opaque, lemma_server_name_bytes, room_alias_ok,
+    room_id_has_domain, room_id_ok, server_name_ok, user_id_acceptable,
 };
 use vstd::prelude::*;
 #[cfg(verus_only)]
@@ -552,6 +563,51 @@ spec fn event_of(event: Option<Seq<u8>>) -> Seq<u8> {
         Some(event) => seq![b'/', b'e', b'/'] + pct_encode(event.skip(1)),
         None => Seq::empty(),
     }
+}
+
+/// ID-13. The query a `matrix.to` link carries: a `via` item for each
+/// routing server in order, each after its separator and written as it
+/// stands, since a server name holds no byte a query item cannot.
+spec fn format_to_query(servers: Seq<Seq<u8>>, first: bool) -> Seq<u8>
+    decreases servers.len(),
+{
+    if servers.len() == 0 {
+        Seq::empty()
+    } else {
+        seq![separator(first)] + (via_word() + (servers[0] + format_to_query(
+            servers.skip(1),
+            false,
+        )))
+    }
+}
+
+/// ID-13. What the writer of `matrix.to` links writes of the event: `/` and
+/// the event ID, sigil included, or nothing.
+spec fn to_event_part(event: Option<Seq<u8>>) -> Seq<u8> {
+    match event {
+        Some(event) => seq![b'/'] + to_encode(event),
+        None => Seq::empty(),
+    }
+}
+
+/// ID-13. A value written as a `matrix.to` link: `https://matrix.to/#/`, the
+/// identifier with its sigil, then `/` and the event ID with its sigil if
+/// the value names an event, then `?via=` and `&via=` items for the routing
+/// servers. Identifiers are encoded as `to_encode` writes them and server
+/// names stand as they are. A `matrix.to` link names no action, so none is
+/// written.
+pub closed spec fn spec_format_matrix_to(m: UriModel) -> Seq<u8> {
+    matrix_to_prefix() + (to_encode(m.id) + (to_event_part(m.event) + format_to_query(m.via, true)))
+}
+
+/// ID-13. A value without its action: what a `matrix.to` link says of it.
+pub open spec fn without_action(m: UriModel) -> UriModel {
+    UriModel { kind: m.kind, id: m.id, event: m.event, action: None, via: m.via }
+}
+
+/// ID-14. The bytes of each server name of a list.
+pub open spec fn server_bytes(servers: Seq<ServerName>) -> Seq<Seq<u8>> {
+    Seq::new(servers.len(), |i: int| servers[i]@)
 }
 
 /// The server names a list of byte strings holds.
@@ -1441,6 +1497,133 @@ fn push_event(out: &mut Vec<u8>, event: &[u8])
     assert(out@ =~= before + event_of(Some(event@)));
 }
 
+/// Appends `b[start..end]` as the writer of `matrix.to` links encodes it.
+fn push_to_encoded(out: &mut Vec<u8>, b: &[u8], start: usize, end: usize)
+    requires
+        start <= end <= b@.len(),
+        ascii(old(out)@),
+    ensures
+        final(out)@ == old(out)@ + to_encode(b@.subrange(start as int, end as int)),
+        ascii(final(out)@),
+{
+    proof {
+        lemma_to_encode_bytes(b@.subrange(start as int, end as int));
+    }
+    to_encode_onto(b, start, end, out);
+}
+
+/// Appends the query a `matrix.to` link carries: the routing servers.
+fn push_to_query(out: &mut Vec<u8>, routes: &[Vec<u8>])
+    requires
+        ascii(old(out)@),
+        forall|i: int| 0 <= i < routes@.len() ==> server_name_ok(#[trigger] routes@[i]@),
+    ensures
+        final(out)@ == old(out)@ + format_to_query(names(routes@), true),
+        ascii(final(out)@),
+{
+    let ghost head = out@;
+    let ghost servers = names(routes@);
+    let word: [u8; 4] = [b'v', b'i', b'a', b'='];
+    proof {
+        assert(word@ =~= via_word());
+        assert(servers.skip(0) =~= servers);
+    }
+    let mut i: usize = 0;
+    while i < routes.len()
+        invariant
+            i <= routes@.len(),
+            servers == names(routes@),
+            word@ == via_word(),
+            ascii(out@),
+            forall|j: int| 0 <= j < routes@.len() ==> server_name_ok(#[trigger] routes@[j]@),
+            out@ + format_to_query(servers.skip(i as int), i == 0) == head + format_to_query(
+                servers,
+                true,
+            ),
+        decreases routes@.len() - i,
+    {
+        let ghost before = out@;
+        let ghost rest = format_to_query(servers.skip(i + 1), false);
+        let name = routes[i].as_slice();
+        proof {
+            assert(servers.skip(i as int)[0] == name@);
+            assert(servers.skip(i as int).skip(1) =~= servers.skip(i + 1));
+            lemma_server_name_plain(name@);
+        }
+        push_separator(out, i == 0);
+        push_word(out, word.as_slice());
+        push_word(out, name);
+        proof {
+            assert(out@ + rest =~= before + (seq![separator(i == 0)] + (via_word() + (name@
+                + rest))));
+        }
+        i += 1;
+    }
+    proof {
+        assert(out@ + Seq::<u8>::empty() =~= out@);
+    }
+}
+
+/// The bytes `b`, copied.
+fn copied(b: &[u8]) -> (v: Vec<u8>)
+    ensures
+        v@ == b@,
+{
+    let mut v: Vec<u8> = Vec::new();
+    let mut k: usize = 0;
+    while k < b.len()
+        invariant
+            k <= b@.len(),
+            v@ == b@.subrange(0, k as int),
+        decreases b@.len() - k,
+    {
+        v.push(b[k]);
+        proof {
+            assert(b@.subrange(0, k + 1) =~= b@.subrange(0, k as int).push(b@[k as int]));
+        }
+        k += 1;
+    }
+    proof {
+        assert(b@.subrange(0, b@.len() as int) =~= b@);
+    }
+    v
+}
+
+/// The bytes of each server name of a list, in order.
+fn route_bytes(servers: &[ServerName]) -> (routes: Vec<Vec<u8>>)
+    ensures
+        names(routes@) == server_bytes(servers@),
+        forall|i: int| 0 <= i < routes@.len() ==> server_name_ok(#[trigger] routes@[i]@),
+{
+    let mut routes: Vec<Vec<u8>> = Vec::new();
+    let mut k: usize = 0;
+    proof {
+        assert(names(routes@) =~= server_bytes(servers@.subrange(0, 0)));
+    }
+    while k < servers.len()
+        invariant
+            k <= servers@.len(),
+            names(routes@) == server_bytes(servers@.subrange(0, k as int)),
+            forall|i: int| 0 <= i < routes@.len() ==> server_name_ok(#[trigger] routes@[i]@),
+        decreases servers@.len() - k,
+    {
+        let ghost before = routes@;
+        let name = copied(servers[k].as_bytes());
+        routes.push(name);
+        proof {
+            assert(names(routes@) =~= names(before).push(name@));
+            assert(server_bytes(servers@.subrange(0, k + 1)) =~= server_bytes(
+                servers@.subrange(0, k as int),
+            ).push(servers@[k as int]@));
+        }
+        k += 1;
+    }
+    proof {
+        assert(servers@.subrange(0, servers@.len() as int) =~= servers@);
+    }
+    routes
+}
+
 impl MatrixUri {
     /// What the value names.
     pub closed spec fn model(self) -> UriModel {
@@ -1696,6 +1879,199 @@ impl MatrixUri {
         }
         push_query(&mut out, self.via.as_slice(), self.action);
         ascii_string(out.as_slice())
+    }
+
+    /// Writes the value as an `https://matrix.to/#/` link, for a mention or
+    /// a permalink in a message.
+    ///
+    /// ID-13: the text's bytes are `spec_format_matrix_to` of the value, and
+    /// [`MatrixUri::parse_matrix_to`] reads them back as the value without
+    /// its action, which a `matrix.to` link cannot carry
+    /// (`lemma_id13_matrix_to_round_trip`). An identifier is written with
+    /// its sigil and with the bytes ruma's `MatrixToUri` leaves as
+    /// themselves, so the link is the one a plain matrix-rust-sdk client
+    /// writes (D23), except for a `%` in an identifier, which is encoded
+    /// here so that the link reads back.
+    pub fn format_matrix_to(&self) -> (text: String)
+        ensures
+            encode_utf8(text@) == spec_format_matrix_to(self@),
+    {
+        proof {
+            use_type_invariant(self);
+            assert forall|i: int| 0 <= i < self.via@.len() implies server_name_ok(
+                #[trigger] self.via@[i]@,
+            ) by {
+                assert(self.model().via[i] == self.via@[i]@);
+            }
+        }
+        let mut out: Vec<u8> = Vec::new();
+        let prefix: [u8; 20] = [
+            b'h',
+            b't',
+            b't',
+            b'p',
+            b's',
+            b':',
+            b'/',
+            b'/',
+            b'm',
+            b'a',
+            b't',
+            b'r',
+            b'i',
+            b'x',
+            b'.',
+            b't',
+            b'o',
+            b'/',
+            b'#',
+            b'/',
+        ];
+        proof {
+            assert(prefix@ =~= matrix_to_prefix());
+        }
+        push_word(&mut out, prefix.as_slice());
+        let id = self.id.as_slice();
+        proof {
+            assert(id@.subrange(0, id@.len() as int) =~= id@);
+        }
+        push_to_encoded(&mut out, id, 0, id.len());
+        let ghost head = out@;
+        match &self.event {
+            Some(event) => {
+                let slash: [u8; 1] = [b'/'];
+                let event = event.as_slice();
+                proof {
+                    assert(slash@ =~= seq![b'/']);
+                    assert(event@.subrange(0, event@.len() as int) =~= event@);
+                }
+                push_word(&mut out, slash.as_slice());
+                push_to_encoded(&mut out, event, 0, event.len());
+                assert(out@ =~= head + to_event_part(Some(event@)));
+            },
+            None => {
+                assert(out@ + Seq::<u8>::empty() =~= out@);
+            },
+        }
+        push_to_query(&mut out, self.via.as_slice());
+        proof {
+            let m = self.model();
+            assert(out@ =~= matrix_to_prefix() + (to_encode(m.id) + (to_event_part(m.event)
+                + format_to_query(m.via, true))));
+        }
+        ascii_string(out.as_slice())
+    }
+
+    /// The link to a user.
+    ///
+    /// ID-14: the value names the user by the bytes of the user ID, and no
+    /// event, action or routing server. It is well formed, as a parsed
+    /// value is. No precondition and no panic.
+    pub fn of_user(user: &UserId) -> (uri: MatrixUri)
+        ensures
+            uri@ == (UriModel {
+                kind: UriKind::User,
+                id: user@,
+                event: None,
+                action: None,
+                via: Seq::empty(),
+            }),
+            uri_model_ok(uri@),
+    {
+        let id = copied(user.as_bytes());
+        let via: Vec<Vec<u8>> = Vec::new();
+        proof {
+            vstd::utf8::encode_utf8_valid_utf8(user.text());
+            assert(names(via@) =~= Seq::<Seq<u8>>::empty());
+        }
+        MatrixUri { kind: UriKind::User, id, event: None, action: None, via }
+    }
+
+    /// The link to a room by an alias.
+    ///
+    /// ID-14: the value names the room by the bytes of the alias, and no
+    /// event, action or routing server: an alias is resolved through its
+    /// own server. No precondition and no panic.
+    pub fn of_alias(alias: &RoomAlias) -> (uri: MatrixUri)
+        ensures
+            uri@ == (UriModel {
+                kind: UriKind::RoomAlias,
+                id: alias@,
+                event: None,
+                action: None,
+                via: Seq::empty(),
+            }),
+            uri_model_ok(uri@),
+    {
+        let id = copied(alias.as_bytes());
+        let via: Vec<Vec<u8>> = Vec::new();
+        proof {
+            vstd::utf8::encode_utf8_valid_utf8(alias.text());
+            assert(names(via@) =~= Seq::<Seq<u8>>::empty());
+        }
+        MatrixUri { kind: UriKind::RoomAlias, id, event: None, action: None, via }
+    }
+
+    /// The link to a room by its ID, with the servers to reach it through.
+    ///
+    /// ID-14: the value names the room by the bytes of the room ID and the
+    /// routing servers by the bytes of the server names, in the order
+    /// given, and no event or action. No precondition and no panic.
+    pub fn of_room(room: &RoomId, via: &[ServerName]) -> (uri: MatrixUri)
+        ensures
+            uri@ == (UriModel {
+                kind: UriKind::RoomId,
+                id: room@,
+                event: None,
+                action: None,
+                via: server_bytes(via@),
+            }),
+            uri_model_ok(uri@),
+    {
+        let id = copied(room.as_bytes());
+        let routes = route_bytes(via);
+        proof {
+            vstd::utf8::encode_utf8_valid_utf8(room.text());
+            assert forall|i: int| 0 <= i < names(routes@).len() implies server_name_ok(
+                #[trigger] names(routes@)[i],
+            ) by {
+                assert(names(routes@)[i] == routes@[i]@);
+            }
+        }
+        MatrixUri { kind: UriKind::RoomId, id, event: None, action: None, via: routes }
+    }
+
+    /// The link to an event in a room, a permalink, with the servers to
+    /// reach the room through.
+    ///
+    /// ID-14: the value names the room by the bytes of the room ID, the
+    /// event by the bytes of the event ID and the routing servers by the
+    /// bytes of the server names, in the order given, and no action. No
+    /// precondition and no panic.
+    pub fn of_event(room: &RoomId, event: &EventId, via: &[ServerName]) -> (uri: MatrixUri)
+        ensures
+            uri@ == (UriModel {
+                kind: UriKind::RoomId,
+                id: room@,
+                event: Some(event@),
+                action: None,
+                via: server_bytes(via@),
+            }),
+            uri_model_ok(uri@),
+    {
+        let id = copied(room.as_bytes());
+        let event_id = copied(event.as_bytes());
+        let routes = route_bytes(via);
+        proof {
+            vstd::utf8::encode_utf8_valid_utf8(room.text());
+            vstd::utf8::encode_utf8_valid_utf8(event.text());
+            assert forall|i: int| 0 <= i < names(routes@).len() implies server_name_ok(
+                #[trigger] names(routes@)[i],
+            ) by {
+                assert(names(routes@)[i] == routes@[i]@);
+            }
+        }
+        MatrixUri { kind: UriKind::RoomId, id, event: Some(event_id), action: None, via: routes }
     }
 }
 
@@ -2031,6 +2407,207 @@ pub proof fn lemma_id11_uri_round_trip(m: UriModel)
     assert(path[0] == type_word(m.kind)[0]);
     assert(path_start(s) == Some(7int));
     lemma_formatted_entities(s, 7, m);
+}
+
+/// A server name holds no `%` and no `&`, and is ASCII: it stands for itself
+/// as the value of a `via` item, and ends no item.
+proof fn lemma_server_name_plain(name: Seq<u8>)
+    requires
+        server_name_ok(name),
+    ensures
+        forall|k: int| 0 <= k < name.len() ==> #[trigger] name[k] != b'%',
+        forall|k: int| 0 <= k < name.len() ==> !is_stop(Stops::ToItem, #[trigger] name[k]),
+        ascii(name),
+{
+    lemma_server_name_bytes(name);
+}
+
+/// What the writer of `matrix.to` links writes of bytes holds no byte that
+/// ends a piece of the link's path.
+proof fn lemma_to_encoded_has_no_stops(s: Seq<u8>)
+    ensures
+        forall|k: int|
+            0 <= k < to_encode(s).len() ==> !is_stop(Stops::ToPath, #[trigger] to_encode(s)[k]),
+{
+    lemma_to_encode_bytes(s);
+}
+
+/// The query a `matrix.to` link carries is empty, or starts with the
+/// separator.
+proof fn lemma_format_to_query_start(servers: Seq<Seq<u8>>, first: bool)
+    ensures
+        servers.len() == 0 ==> format_to_query(servers, first).len() == 0,
+        servers.len() > 0 ==> format_to_query(servers, first).len() > 0 && format_to_query(
+            servers,
+            first,
+        )[0] == separator(first),
+{
+}
+
+/// ID-13. A `via` item the writer of `matrix.to` links wrote holds no byte
+/// that ends an item, and reading it adds its server name to what was read
+/// before.
+proof fn lemma_read_via_item(name: Seq<u8>, acc: QueryModel)
+    requires
+        server_name_ok(name),
+    ensures
+        forall|k: int|
+            0 <= k < (via_word() + name).len() ==> !is_stop(
+                Stops::ToItem,
+                #[trigger] (via_word() + name)[k],
+            ),
+        read_item(via_word() + name, acc) == Ok::<QueryModel, UriError>(
+            QueryModel { via: acc.via.push(name), action: acc.action },
+        ),
+{
+    let item = via_word() + name;
+    lemma_server_name_plain(name);
+    assert forall|k: int| 0 <= k < item.len() implies !is_stop(
+        Stops::ToItem,
+        #[trigger] item[k],
+    ) by {
+        if k >= 4 {
+            assert(item[k] == name[k - 4]);
+        }
+    }
+    assert(is_via_item(item));
+    assert(item.subrange(4, item.len() as int) =~= name);
+    lemma_pct_decode_plain(name);
+}
+
+/// ID-13. Reading the `via` items the writer of `matrix.to` links wrote
+/// gives the routing servers back, after what was read before.
+proof fn lemma_read_to_query(
+    s: Seq<u8>,
+    from: int,
+    servers: Seq<Seq<u8>>,
+    first: bool,
+    acc: QueryModel,
+)
+    requires
+        1 <= from <= s.len(),
+        servers.len() > 0,
+        s.skip(from - 1) == format_to_query(servers, first),
+        forall|i: int| 0 <= i < servers.len() ==> server_name_ok(#[trigger] servers[i]),
+    ensures
+        read_query(s, from, Stops::ToItem, acc) == Ok::<QueryModel, UriError>(
+            QueryModel { via: acc.via + servers, action: acc.action },
+        ),
+    decreases servers.len(),
+{
+    let whole = format_to_query(servers, first);
+    let name = servers[0];
+    let rest = format_to_query(servers.skip(1), false);
+    let item = via_word() + name;
+    let next = QueryModel { via: acc.via.push(name), action: acc.action };
+    assert(s.skip(from) =~= whole.skip(1));
+    assert(whole.skip(1) =~= item + rest);
+    lemma_format_to_query_start(servers.skip(1), false);
+    lemma_read_via_item(name, acc);
+    lemma_piece(s, from, item, rest, Stops::ToItem);
+    let end = from + item.len();
+    assert(stop_at(s, from, Stops::ToItem) == end);
+    assert(s.subrange(from, end) == item);
+    if servers.len() == 1 {
+        assert(rest.len() == 0);
+        assert(end == s.len());
+        assert(acc.via.push(name) =~= acc.via + servers);
+    } else {
+        assert(rest.len() > 0 && rest[0] == b'&');
+        assert(s[end] == b'&');
+        assert(s.skip(end + 1 - 1) == rest);
+        assert forall|i: int| 0 <= i < servers.skip(1).len() implies server_name_ok(
+            #[trigger] servers.skip(1)[i],
+        ) by {
+            assert(servers.skip(1)[i] == servers[i + 1]);
+        }
+        lemma_read_to_query(s, end + 1, servers.skip(1), false, next);
+        assert(next.via + servers.skip(1) =~= acc.via + servers);
+    }
+}
+
+/// ID-13. The query the writer of `matrix.to` links wrote, read from the end
+/// of the path, gives the value's routing servers and no action.
+proof fn lemma_to_formatted_query(s: Seq<u8>, end: int, m: UriModel)
+    requires
+        uri_model_ok(m),
+        0 <= end <= s.len(),
+        s.skip(end) == format_to_query(m.via, true),
+    ensures
+        with_query(s, end, Stops::ToItem, m.kind, m.id, m.event) == Ok::<UriModel, UriError>(
+            without_action(m),
+        ),
+{
+    lemma_format_to_query_start(m.via, true);
+    if m.via.len() == 0 {
+        assert(end == s.len());
+        assert(no_query().via =~= m.via);
+    } else {
+        assert(s[end] == s.skip(end)[0]);
+        lemma_read_to_query(s, end + 1, m.via, true, no_query());
+        assert(no_query().via + m.via =~= m.via);
+    }
+}
+
+/// ID-13. Reading what `format_matrix_to` wrote gives the value back without
+/// its action: for every well-formed value `m`, the `matrix.to` link
+/// `spec_format_matrix_to(m)` is accepted and names `m` with no action, and
+/// so names `m` itself when `m` has none. The reverse is not claimed: a
+/// link written otherwise (another case of the prefix, other
+/// percent-encoding, items that are no `via`) reads as a value that
+/// `format_matrix_to` writes as another text.
+pub proof fn lemma_id13_matrix_to_round_trip(m: UriModel)
+    requires
+        uri_model_ok(m),
+    ensures
+        spec_parse_matrix_to(spec_format_matrix_to(m)) == Ok::<UriModel, UriError>(
+            without_action(m),
+        ),
+        uri_model_ok(without_action(m)),
+        m.action is None ==> without_action(m) == m,
+{
+    let s = spec_format_matrix_to(m);
+    let prefix = matrix_to_prefix();
+    let id = to_encode(m.id);
+    let query = format_to_query(m.via, true);
+    let rest = to_event_part(m.event) + query;
+    assert(prefix.len() == 20);
+    assert(s == prefix + (id + rest));
+    assert(s.skip(20) =~= id + rest);
+    assert(starts_folded(s, prefix)) by {
+        assert forall|k: int| 0 <= k < 20 implies lower(#[trigger] s[k]) == lower(prefix[k]) by {
+            assert(s[k] == prefix[k]);
+        }
+    }
+    lemma_to_encoded_has_no_stops(m.id);
+    lemma_format_to_query_start(m.via, true);
+    lemma_piece(s, 20, id, rest, Stops::ToPath);
+    let end: int = 20 + id.len() as int;
+    lemma_to_round_trip(m.id);
+    assert(Seq::<u8>::empty() + m.id =~= m.id);
+    lemma_sigil_first(m.kind, m.id);
+    assert(sigil_kind(m.id) == Some(m.kind));
+    match m.event {
+        Some(event) => {
+            let written = to_encode(event);
+            assert(rest =~= seq![b'/'] + (written + query));
+            assert(s[end] == b'/');
+            assert(s.skip(end + 1) =~= written + query) by {
+                assert(s.skip(end + 1) =~= s.skip(end).skip(1));
+            }
+            lemma_to_encoded_has_no_stops(event);
+            lemma_piece(s, end + 1, written, query, Stops::ToPath);
+            let event_end: int = end + 1 + written.len();
+            lemma_to_round_trip(event);
+            assert(Seq::<u8>::empty() + event =~= event);
+            lemma_to_formatted_query(s, event_end, m);
+        },
+        None => {
+            assert(rest =~= query);
+            lemma_to_formatted_query(s, end, m);
+            assert(!(end < s.len() && s[end] == b'/'));
+        },
+    }
 }
 
 /// ID-9. An accepted `matrix:` URI names a well-formed value: its type
