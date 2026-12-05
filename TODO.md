@@ -298,7 +298,9 @@ What M6 built is under Done. What is left of the rules in
   SA-12; component 14: RL-17 and RL-18), which the actor asks. The
   writer of `matrix.to` links and the constructors of a Matrix link from
   typed identifiers (component 4: ID-13 and ID-14) were verified on
-  2026-12-05 as well; nothing calls them yet.
+  2026-12-05 as well; nothing calls them yet. When the window asks for a
+  receipt or a typing permit (component 9: SA-13 and SA-14) is verified
+  and asked since 2026-12-05 too.
 
 - [ ] Matrix links in the shell, for an Opus shell task. The decisions are
   built and verified (2026-12-05): `kyubi_core::ids::MatrixUri` reads a
@@ -512,13 +514,9 @@ What M6 built is under Done. What is left of the rules in
   `privacy.typing.send` and `composer.confirm_send` do, and the typing
   notice the actor ends and turns on; when the session counts as having
   confirmed a send; that a banned room counts as left; and what a space
-  without a level for `m.space.child` asks of an editor. Left:
-  - when `kyubi-ui` asks `receipt_permit` (`workspace/receipts.rs`): a
-    read permit once per (account, context, newest row), a typing permit
-    on each draft change only, and a typing notice on elsewhere ended
-    before a new one starts. Inputs: the focus facts and the last asked
-    context; property: no two receipts for one unchanged context, and no
-    typing notice outlives its permit;
+  without a level for `m.space.child` asks of an editor. Moved the same
+  day (SA-13 and SA-14): when `kyubi-ui` asks for a receipt permit,
+  which is the core's `ReceiptWatch::step` now. Left:
   - every typing permit costs a room-settings lookup even while
     `privacy.typing.send` is off. That is a cost and no decision: the
     lookup is the input `typing_step` reads. Keeping the last answer

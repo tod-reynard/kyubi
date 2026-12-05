@@ -6,10 +6,14 @@
 //! [ui-and-keyboard.md, Focus rules](../../../docs/ui-and-keyboard.md#focus-rules)).
 //!
 //! After every change of focus, rows, window activation or draft the
-//! workspace reports what the core's `FocusFacts` reads, as it is, and asks
-//! `kyubi_core::send::receipt_permit`; the core holds the conjunctions
-//! (SA-2). A permit goes to the actor of the account it names, which takes
-//! it by value (`kyubi_matrix::account::receipts`). Only a timeline or a
+//! workspace reports what the core's `FocusFacts` reads, as it is, with the
+//! focused panel's newest row and whether its draft changed, and asks the
+//! core's `ReceiptWatch::step` (`kyubi_core::send`, SA-13 and SA-14). The
+//! core issues the permits (`receipt_permit`, SA-2), remembers what it
+//! handed out, and says what to do: hand a read permit or a typing permit
+//! to the actor of the account it names, which takes it by value
+//! (`kyubi_matrix::account::receipts`), or tell an account's actor to end
+//! its typing notice. This file decides nothing (D15). Only a timeline or a
 //! thread panel has a context of one account and one room; every other
 //! panel reports none, so it sends nothing. A preview never has focus
 //! (ui-and-keyboard.md, Previews and unfocused panels), so the focused
@@ -24,44 +28,52 @@
 //! - `window_active`: GPUI's window activation;
 //! - `composer_focused` and `draft_nonempty`: the focused panel's composer.
 //!
-//! A read receipt is asked once per (account, context, newest row): a new
-//! row, a refocus or a reactivation asks again, and the SDK sends nothing
-//! that would not move the receipt on. A typing notice is asked on each
-//! change of the focused composer's draft while a permit is issued, and
-//! ended as soon as none is.
+//! So a read receipt is asked once per (account, context, newest row): a
+//! new row, a refocus or a reactivation asks again, and the SDK sends
+//! nothing that would not move the receipt on. A typing notice is asked on
+//! each change of the focused composer's draft while a permit is issued,
+//! and ended as soon as none is. When an actor does not take a permit,
+//! because it is gone, the watch is told, and the next step asks again.
 
 use std::collections::HashMap;
 
 use gpui::{Context, Entity, Focusable as _, Subscription, Window};
 use gpui_base::input::{InputEvent, TextareaState};
 use kyubi_core::layout::AcctRef;
-use kyubi_core::send::{FocusFacts, PanelContext, ReceiptKind, ReceiptPermit, receipt_permit};
+use kyubi_core::send::{FocusFacts, PanelContext, ReceiptPermit, ReceiptWatch};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::receipts::ReceiptCommand;
-use kyubi_matrix::account::rows::{RoomKey, RowKey};
+use kyubi_matrix::account::rows::RowKey;
 
 use super::{PanelKind, Workspace};
 
 /// What the workspace keeps for automatic receipts.
-#[derive(Default)]
 pub(super) struct ReceiptsUi {
     /// A subscription to each composer's events, by `PanelId`.
     watched: HashMap<u64, Subscription>,
     /// The window's activation, observed once the window is drawn.
     activation: Option<Subscription>,
-    /// The read receipt last asked: the account, the context and the
-    /// newest row it was asked at.
-    read: Option<(usize, PanelContext, Option<RowKey>)>,
+    /// The core's record of the read receipt handed out last and of the
+    /// typing notice that is on.
+    watch: ReceiptWatch,
     /// The panel whose draft changed since the last evaluation.
     typed: Option<u64>,
-    /// The account and room whose typing notice is on.
-    typing: Option<(usize, RoomKey)>,
 }
 
-/// The focused panel's part of the focus facts: its account (an index in
-/// `Workspace::accounts`), its context, its composer and its newest row.
+impl Default for ReceiptsUi {
+    fn default() -> Self {
+        Self {
+            watched: HashMap::new(),
+            activation: None,
+            watch: ReceiptWatch::idle(),
+            typed: None,
+        }
+    }
+}
+
+/// The focused panel's part of the focus facts: its context, its composer
+/// and its newest row.
 pub(super) struct Focused {
-    pub(super) account: usize,
     pub(super) context: PanelContext,
     pub(super) composer: Option<Entity<TextareaState>>,
     pub(super) newest: Option<RowKey>,
@@ -85,9 +97,14 @@ pub(super) fn facts(
     }
 }
 
+/// An account of the layout as an index in `Workspace::accounts`.
+fn index_of(account: AcctRef) -> Option<usize> {
+    usize::try_from(account.raw()).ok()?.checked_sub(1)
+}
+
 /// The account a permit names, as an index in `Workspace::accounts`.
 fn account_of(permit: &ReceiptPermit) -> Option<usize> {
-    usize::try_from(permit.account().raw()).ok()?.checked_sub(1)
+    index_of(permit.account())
 }
 
 impl Workspace {
@@ -124,16 +141,16 @@ impl Workspace {
             ),
         };
         Some(Focused {
-            account,
             context,
             composer,
             newest,
         })
     }
 
-    /// Asks the core for a read receipt and a typing notice for the
-    /// focused panel, sends what it permits, and ends a typing notice it no
-    /// longer permits. Runs after every frame's reconcile.
+    /// Asks the core what to do about a read receipt and a typing notice
+    /// for the focused panel, and does it: hands over the permits it
+    /// issues, and ends a typing notice it no longer permits. Runs after
+    /// every frame's reconcile.
     pub(super) fn update_receipts(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.watch_composers(window, cx);
         let focused = self.focused_context();
@@ -153,45 +170,23 @@ impl Workspace {
             draft_nonempty,
             window.is_window_active(),
         );
-        self.update_read(focused.as_ref(), facts);
-        self.update_typing(focused.as_ref(), facts);
-    }
-
-    fn update_read(&mut self, focused: Option<&Focused>, facts: FocusFacts) {
-        let permitted = focused
-            .and_then(|f| receipt_permit(facts, f.context, ReceiptKind::Read).map(|p| (f, p)));
-        let Some((focused, permit)) = permitted else {
-            self.receipts.read = None;
-            return;
-        };
-        let asked = (focused.account, focused.context, focused.newest);
-        if self.receipts.read == Some(asked) {
-            return;
-        }
-        if self.send_permit(permit) {
-            self.receipts.read = Some(asked);
-        }
-    }
-
-    fn update_typing(&mut self, focused: Option<&Focused>, facts: FocusFacts) {
-        let typed = self.receipts.typed.take();
-        let permitted = focused
-            .and_then(|f| receipt_permit(facts, f.context, ReceiptKind::Typing).map(|p| (f, p)));
-        let here = permitted
-            .as_ref()
-            .map(|(f, _)| (f.account, RoomKey(f.context.room)));
-        // A notice on elsewhere ends first: focus moved, or the permit is
-        // no longer issued.
-        if let Some(on) = self.receipts.typing
-            && Some(on) != here
+        let draft_changed = self.receipts.typed.take() == Some(self.layout.focused_panel().raw());
+        let newest = focused.as_ref().and_then(|f| f.newest).map(|key| key.0);
+        // Which permits go out, and which typing notice ends first, is the
+        // core's (SA-13, SA-14).
+        let asks = self.receipts.watch.step(facts, newest, draft_changed);
+        if let Some(permit) = asks.read
+            && !self.send_permit(permit)
         {
-            self.stop_typing(on.0);
+            self.receipts.watch.read_not_taken();
         }
-        let Some((focused, permit)) = permitted else {
-            return;
-        };
-        if typed == Some(self.layout.focused_panel().raw()) && self.send_permit(permit) {
-            self.receipts.typing = Some((focused.account, RoomKey(focused.context.room)));
+        if let Some(account) = asks.stop_typing {
+            self.stop_typing(account);
+        }
+        if let Some(permit) = asks.typing
+            && !self.send_permit(permit)
+        {
+            self.receipts.watch.typing_not_taken();
         }
     }
 
@@ -208,9 +203,8 @@ impl Workspace {
     }
 
     /// Tells `account`'s actor to end the typing notice it started.
-    fn stop_typing(&mut self, account: usize) {
-        self.receipts.typing = None;
-        if let Some(model) = self.accounts.get(account) {
+    fn stop_typing(&self, account: AcctRef) {
+        if let Some(model) = index_of(account).and_then(|a| self.accounts.get(a)) {
             let _sent = model
                 .handle
                 .command(Command::Receipts(ReceiptCommand::StopTyping));
@@ -260,6 +254,8 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
+    use kyubi_core::send::{ReceiptKind, receipt_permit};
+
     use super::*;
 
     fn context(account: u32, room: u64, thread: Option<u64>) -> PanelContext {
@@ -272,11 +268,103 @@ mod tests {
 
     fn focused(context: PanelContext) -> Focused {
         Focused {
-            account: 0,
             context,
             composer: None,
             newest: None,
         }
+    }
+
+    fn typing(context: PanelContext, draft: bool, active: bool) -> FocusFacts {
+        facts(Some(&focused(context)), draft, draft, active)
+    }
+
+    /// The watch through the facts the workspace reports: a read permit
+    /// once for a context and its newest row, again after a new row, a
+    /// refocus or a reactivation, and again when the actor did not take it.
+    #[test]
+    fn a_read_receipt_is_asked_once_for_a_row() {
+        let timeline = context(1, 10, None);
+        let other = context(2, 10, None);
+        let active = typing(timeline, false, true);
+        let mut watch = ReceiptWatch::idle();
+        let first = watch.step(active, Some(7), false);
+        assert_eq!(first.read.as_ref().map(account_of), Some(Some(0)));
+        assert!(watch.step(active, Some(7), false).read.is_none());
+        assert!(watch.step(active, Some(8), false).read.is_some());
+        assert!(watch.step(active, Some(8), false).read.is_none());
+        // The window loses and regains activation.
+        assert!(
+            watch
+                .step(typing(timeline, false, false), Some(8), false)
+                .read
+                .is_none()
+        );
+        assert!(watch.step(active, Some(8), false).read.is_some());
+        // Focus moves to the same room through another account, and back.
+        let moved = watch.step(typing(other, false, true), Some(8), false);
+        assert_eq!(moved.read.as_ref().map(account_of), Some(Some(1)));
+        assert!(watch.step(active, Some(8), false).read.is_some());
+        // A panel without a context, and an actor that did not take it.
+        assert!(
+            watch
+                .step(facts(None, false, false, true), None, false)
+                .read
+                .is_none()
+        );
+        assert!(watch.step(active, Some(8), false).read.is_some());
+        watch.read_not_taken();
+        assert!(watch.step(active, Some(8), false).read.is_some());
+    }
+
+    /// A typing permit goes out on a change of the focused draft only, and
+    /// the notice that is on is ended as soon as no typing permit is issued
+    /// for its account and room: the draft is emptied, focus moves, or the
+    /// panel changes to another room.
+    #[test]
+    fn a_typing_notice_ends_when_its_permit_does() {
+        let timeline = context(1, 10, None);
+        let elsewhere = context(2, 11, None);
+        let mut watch = ReceiptWatch::idle();
+        let unchanged = watch.step(typing(timeline, true, true), Some(1), false);
+        assert!(unchanged.typing.is_none() && unchanged.stop_typing.is_none());
+        let typed = watch.step(typing(timeline, true, true), Some(1), true);
+        assert_eq!(typed.typing.as_ref().map(account_of), Some(Some(0)));
+        assert!(typed.stop_typing.is_none());
+        // Typing on: the notice stays, and another change asks again.
+        let more = watch.step(typing(timeline, true, true), Some(1), true);
+        assert!(more.typing.is_some() && more.stop_typing.is_none());
+        // The draft is emptied: no permit, so the notice ends, once.
+        let emptied = watch.step(typing(timeline, false, true), Some(1), true);
+        assert!(emptied.typing.is_none());
+        assert_eq!(emptied.stop_typing.and_then(index_of), Some(0));
+        assert!(
+            watch
+                .step(typing(timeline, false, true), Some(1), false)
+                .stop_typing
+                .is_none()
+        );
+        // Typing again, then focus moves to another account's room, where
+        // a draft waits: the first notice ends, and none starts unchanged.
+        assert!(
+            watch
+                .step(typing(timeline, true, true), Some(1), true)
+                .typing
+                .is_some()
+        );
+        let moved = watch.step(typing(elsewhere, true, true), Some(1), false);
+        assert_eq!(moved.stop_typing.and_then(index_of), Some(0));
+        assert!(moved.typing.is_none());
+        let there = watch.step(typing(elsewhere, true, true), Some(1), true);
+        assert_eq!(there.typing.as_ref().map(account_of), Some(Some(1)));
+        assert!(there.stop_typing.is_none());
+        // An actor that did not take the permit has no notice to end.
+        watch.typing_not_taken();
+        assert!(
+            watch
+                .step(typing(timeline, true, true), Some(1), false)
+                .stop_typing
+                .is_none()
+        );
     }
 
     /// The focus scenarios of ui-and-keyboard.md's focus rules, through the

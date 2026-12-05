@@ -10175,3 +10175,93 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   URI today; TODO.md has the item. There is no constructor for an event
   in a room named by its alias, the deprecated form, and none that sets
   an action: a link kyubi writes names neither.
+
+### 2026-12-05, Sending-account checks (when a permit is asked), verified
+
+- **Component and properties**:
+  [9. Sending-account checks](verification.md#9-sending-account-checks),
+  in `kyubi-core::send`. This entry continues the entry "Sending-account
+  checks and the room list (the shell's decisions)" of this date, which
+  left one decision of the M6 shell task's list in `kyubi-ui`: when the
+  window asks for a receipt permit. Attempted and proved, both new:
+  SA-13 and SA-14. Not proved: none.
+  - Both are `ReceiptWatch::step`, over what the watch notes, the focus
+    state, the focused panel's newest row and whether its draft changed.
+    Its `ensures` gives the watch afterwards and each of the three
+    things it hands out as `spec_watch_step` says, that a read permit is
+    the focused panel's and is not the one noted, that a typing permit
+    is the focused panel's after a change of its draft, and that the
+    notice noted as on afterwards is one a typing permit is issued for.
+  - `lemma_sa13_a_read_receipt_is_asked_once`: when a read permit goes
+    out, that a second step with the same focus and newest row hands out
+    none, and that a step under which none is issued leaves nothing
+    noted.
+  - `lemma_sa14_no_typing_notice_outlives_its_permit`: when a typing
+    permit goes out, exactly when the notice that is on is ended, and
+    what is noted afterwards.
+  - The permits are still issued by `receipt_permit`, which the step
+    calls, so SA-1, SA-2 and a permit's invariant (SA-7) are untouched.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F6 of milestone M6). No switch of model. The advisor's review of
+  the run's plan asked for the result of the hand-over to be fed back to
+  the watch, since the shell had noted a receipt only once the actor
+  took its permit; `read_not_taken` and `typing_not_taken` are that.
+
+- **Size**: 108 exec lines and 140 proof lines added, ratio 1.3;
+  `send.rs` is 404 and 658 with it. Counted by the script of the entry
+  "Matrix identifier and URI parsers (Matrix links)" of this date, as
+  corrected there.
+
+- **Effort**: about 30 minutes of the session, with the release's
+  `verus` binary on a copy of the module. The proofs went through on the
+  first run, 51 obligations in the module, with no hint: the step is
+  matches and comparisons, and both lemmas follow from unfolding the
+  specification. Clippy then asked for an `if let` in place of a `match`
+  with one pattern, which verified unchanged. Verification of the
+  module: 1.4 s, 0.5 s of it in the solver.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. Two contexts are compared field by
+  field, as `receipt_permit` does, since `==` on a derived type has no
+  specification in exec code.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - planted `false` as an extra postcondition in the seven functions the
+    change added, one a run: Verus rejected each;
+  - wrote two tests in `kyubi-ui` (`workspace::receipts::tests`) that
+    step a watch through the facts the workspace reports: new rows, a
+    window that loses and regains activation, focus moving to the same
+    room through another account and back, a panel without a context, a
+    draft typed, emptied and left for another account's room, and
+    permits that were not taken.
+
+  The specification was written from the code it replaces (`update_read`
+  and `update_typing` of `workspace/receipts.rs`), and differs from it
+  in one place, which section 9 lists as a reading: a permit the actor
+  did not take leaves nothing noted, where the shell kept its earlier
+  note.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `kyubi-ui`'s `workspace/receipts.rs`, which
+  builds the focus facts, says whether the focused panel's draft
+  changed, runs the step and carries its answer out in order. Whether
+  the panel whose composer changed is the panel that has focus is one
+  comparison of two panel numbers there, reported to the core as a flag.
+  That the step runs after every change, and the order of the hand-overs
+  against the actors' own awaits, is the UI's and the actors' (EX-4).
+
+- **Notes**: with this entry every decision the M6 shell task listed
+  under "Shell-side decisions of the M6 wiring" is the core's, except
+  the two that TODO.md still names: the cost of a settings lookup for
+  each typing permit, which is no decision, and the membership a space's
+  child preview reads, which this run did not touch.

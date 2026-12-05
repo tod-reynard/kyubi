@@ -2807,6 +2807,40 @@ impl fmt::Debug for crate::send::ReceiptPermit {
     }
 }
 
+impl fmt::Debug for crate::send::ReadMark {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReadMark")
+            .field("context", &self.context)
+            .field("newest", &self.newest)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::send::TypingOn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TypingOn")
+            .field("account", &self.account)
+            .field("room", &self.room)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::send::ReceiptAsks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReceiptAsks")
+            .field("read", &self.read)
+            .field("stop_typing", &self.stop_typing)
+            .field("typing", &self.typing)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::send::ReceiptWatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReceiptWatch").finish_non_exhaustive()
+    }
+}
+
 impl fmt::Debug for crate::send::SendContext {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SendContext")

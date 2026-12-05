@@ -4,7 +4,7 @@
 //! a typing notice, and whether an account's actor may send a message.
 //!
 //! Component 9 of [verification.md](../../../docs/verification.md),
-//! properties SA-1 to SA-12. Two decisions keep an account from acting in
+//! properties SA-1 to SA-14. Two decisions keep an account from acting in
 //! another account's name (D11), and both answers are capability tokens
 //! (D15):
 //!
@@ -34,6 +34,12 @@
 //!   ([`PrivacyRead`]), whether a read receipt is public and which typing
 //!   notice is ended and turned on. A setting that could not be read gives
 //!   the private receipt and no typing notice.
+//!
+//! When `kyubi-ui` asks for a permit is decided here as well:
+//! [`ReceiptWatch::step`] reads the focus after every change and hands out
+//! a read permit once for a context and its newest row, a typing permit
+//! when the focused draft changed, and the account whose typing notice has
+//! lost its permit and is to be ended.
 //!
 //! A panel's account is the layout's interned account, and an actor's
 //! account is its `acct-id`'s number, as the key pool names it. Rooms and
@@ -173,6 +179,69 @@ pub closed spec fn spec_typing_after(permit: ReceiptModel, step: TypingStep) -> 
         Some(permit.context.room)
     } else {
         None
+    }
+}
+
+/// SA-13. What a read receipt was handed out for, if the watch notes one
+/// after a step: nothing while no read permit is issued for the focused
+/// panel, and otherwise that panel's context and its newest row.
+pub closed spec fn spec_read_after(focus: FocusFacts, newest: Option<u64>) -> Option<ReadMark> {
+    match focus.panel {
+        Some(panel) => if spec_receipt_allowed(focus, panel, ReceiptKind::Read) {
+            Some(ReadMark { context: panel, newest })
+        } else {
+            None
+        },
+        None => None,
+    }
+}
+
+/// SA-14. The account and room a typing permit is issued for under a focus
+/// state, if one is: the focused panel's.
+pub closed spec fn spec_typing_here(focus: FocusFacts) -> Option<TypingOn> {
+    match focus.panel {
+        Some(panel) => if spec_receipt_allowed(focus, panel, ReceiptKind::Typing) {
+            Some(TypingOn { account: panel.account, room: panel.room })
+        } else {
+            None
+        },
+        None => None,
+    }
+}
+
+/// SA-13, SA-14. One step of the watch: what it notes afterwards and what it
+/// hands out. A read permit goes out when one is issued for a context and
+/// newest row other than the one noted. The typing notice that is on is
+/// ended when no typing permit is issued for its account and room. A typing
+/// permit goes out when one is issued and the focused draft changed.
+pub closed spec fn spec_watch_step(
+    watch: WatchModel,
+    focus: FocusFacts,
+    newest: Option<u64>,
+    draft_changed: bool,
+) -> WatchStep {
+    let read = spec_read_after(focus, newest);
+    let here = spec_typing_here(focus);
+    let stop = watch.typing is Some && watch.typing != here;
+    let start = here is Some && draft_changed;
+    WatchStep {
+        watch: WatchModel {
+            read,
+            typing: if start {
+                here
+            } else if stop {
+                None
+            } else {
+                watch.typing
+            },
+        },
+        read: read is Some && read != watch.read,
+        stop_typing: if stop {
+            Some(watch.typing->0.account)
+        } else {
+            None
+        },
+        typing: start,
     }
 }
 
@@ -447,6 +516,75 @@ pub enum PrivacyRead {
     /// The actor has no settings to read: it was started without a
     /// settings route.
     Absent,
+}
+
+/// The context and newest row a read receipt was handed out for (SA-13).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ReadMark {
+    /// The focused panel's context.
+    pub context: PanelContext,
+    /// The panel's newest row, as an interned key, or none for a panel
+    /// without rows.
+    pub newest: Option<u64>,
+}
+
+/// The account and room a typing notice is on for (SA-14).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TypingOn {
+    /// The account whose actor turned the notice on.
+    pub account: AcctRef,
+    /// The room, as an interned key.
+    pub room: u64,
+}
+
+/// What a [`ReceiptWatch`] notes, as the specification reads it.
+pub ghost struct WatchModel {
+    /// What the last read receipt was handed out for.
+    pub read: Option<ReadMark>,
+    /// The account and room whose typing notice is on.
+    pub typing: Option<TypingOn>,
+}
+
+/// One step of a [`ReceiptWatch`], as the specification reads it.
+pub ghost struct WatchStep {
+    /// What the watch notes afterwards.
+    pub watch: WatchModel,
+    /// Whether a read permit is handed out.
+    pub read: bool,
+    /// The account whose typing notice is ended first.
+    pub stop_typing: Option<AcctRef>,
+    /// Whether a typing permit is handed out.
+    pub typing: bool,
+}
+
+/// What `kyubi-ui` does after a step of its [`ReceiptWatch`], in this
+/// order.
+pub struct ReceiptAsks {
+    /// A read permit to hand to the actor of the account it names.
+    pub read: Option<ReceiptPermit>,
+    /// The account whose actor is told to end its typing notice.
+    pub stop_typing: Option<AcctRef>,
+    /// A typing permit to hand to the actor of the account it names.
+    pub typing: Option<ReceiptPermit>,
+}
+
+/// What a window remembers of the receipts and typing notices it asked for:
+/// the read receipt it handed out last, and the typing notice that is on
+/// (SA-13, SA-14). Its fields are private: a watch starts from
+/// [`ReceiptWatch::idle`] and changes only by its own steps.
+pub struct ReceiptWatch {
+    /// What the last read receipt was handed out for.
+    read: Option<ReadMark>,
+    /// The account and room whose typing notice is on.
+    typing: Option<TypingOn>,
+}
+
+impl View for ReceiptWatch {
+    type V = WatchModel;
+
+    closed spec fn view(&self) -> WatchModel {
+        WatchModel { read: self.read, typing: self.typing }
+    }
 }
 
 /// What a typing permit does to the account's typing notice (SA-10).
@@ -858,6 +996,146 @@ impl SendSession {
     }
 }
 
+/// Whether two contexts are the same.
+fn same_context(left: PanelContext, right: PanelContext) -> (same: bool)
+    ensures
+        same == (left == right),
+{
+    left.account.same(right.account) && left.room == right.room && same_thread(
+        left.thread,
+        right.thread,
+    )
+}
+
+impl ReceiptWatch {
+    /// A watch that has handed out nothing.
+    pub fn idle() -> (watch: ReceiptWatch)
+        ensures
+            watch@ == (WatchModel { read: None, typing: None }),
+    {
+        ReceiptWatch { read: None, typing: None }
+    }
+
+    /// Decides what `kyubi-ui` asks of the account actors after a change of
+    /// focus, rows, window activation or draft. `focus` is what it reports
+    /// of the window's focus, `newest` the focused panel's newest row, and
+    /// `draft_changed` whether the focused panel's draft changed since the
+    /// last step.
+    ///
+    /// - SA-13: a read permit is handed out exactly when one is issued for
+    ///   the focused panel (SA-1, SA-2) and the watch does not note that
+    ///   panel's context with that newest row as handed out already. While
+    ///   none is issued the watch notes nothing, so a refocus, a
+    ///   reactivation and a new row each ask again, and a step that repeats
+    ///   the last one's focus and newest row asks for no second receipt.
+    /// - SA-14: a typing permit is handed out exactly when one is issued
+    ///   and the focused draft changed. The account whose typing notice is
+    ///   on is named to end it exactly when no typing permit is issued for
+    ///   that account and room. So after every step the notice the watch
+    ///   notes as on, if any, is one a typing permit is issued for in that
+    ///   step's focus: no notice outlives its permit, and at most one is
+    ///   on.
+    /// - SA-8: the function has no precondition and never panics.
+    pub fn step(&mut self, focus: FocusFacts, newest: Option<u64>, draft_changed: bool) -> (asks:
+        ReceiptAsks)
+        ensures
+            final(self)@ == spec_watch_step(old(self)@, focus, newest, draft_changed).watch,
+            asks.read is Some == spec_watch_step(old(self)@, focus, newest, draft_changed).read,
+            asks.stop_typing == spec_watch_step(
+                old(self)@,
+                focus,
+                newest,
+                draft_changed,
+            ).stop_typing,
+            asks.typing is Some == spec_watch_step(old(self)@, focus, newest, draft_changed).typing,
+            // SA-13. A read permit is the focused panel's, and is new.
+            asks.read matches Some(permit) ==> focus.panel == Some(permit@.context)
+                && permit@.kind is Read && old(self)@.read != Some(
+                ReadMark { context: permit@.context, newest },
+            ),
+            // SA-14. A typing permit is the focused panel's, after a change
+            // of its draft.
+            asks.typing matches Some(permit) ==> focus.panel == Some(permit@.context)
+                && permit@.kind is Typing && draft_changed,
+            // SA-14. The notice noted as on has its permit.
+            final(self)@.typing is Some ==> final(self)@.typing == spec_typing_here(focus),
+    {
+        let read_permit = match focus.panel {
+            Some(panel) => receipt_permit(focus, panel, ReceiptKind::Read),
+            None => None,
+        };
+        let typing_permit = match focus.panel {
+            Some(panel) => receipt_permit(focus, panel, ReceiptKind::Typing),
+            None => None,
+        };
+        // The read receipt: once for a context and its newest row.
+        let read = if let (Some(permit), Some(panel)) = (read_permit, focus.panel) {
+            let noted = match self.read {
+                Some(mark) => same_context(mark.context, panel) && same_thread(mark.newest, newest),
+                None => false,
+            };
+            self.read = Some(ReadMark { context: panel, newest });
+            if noted {
+                None
+            } else {
+                Some(permit)
+            }
+        } else {
+            self.read = None;
+            None
+        };
+        // The typing notice: ended where its permit is gone, and turned on
+        // by a change of the focused draft.
+        let here = match (&typing_permit, focus.panel) {
+            (Some(_), Some(panel)) => Some(TypingOn { account: panel.account, room: panel.room }),
+            _ => None,
+        };
+        let stop_typing = match self.typing {
+            Some(on) => {
+                let kept = match here {
+                    Some(now) => on.account.same(now.account) && on.room == now.room,
+                    None => false,
+                };
+                if kept {
+                    None
+                } else {
+                    self.typing = None;
+                    Some(on.account)
+                }
+            },
+            None => None,
+        };
+        let typing = if draft_changed {
+            if typing_permit.is_some() {
+                self.typing = here;
+            }
+            typing_permit
+        } else {
+            None
+        };
+        ReceiptAsks { read, stop_typing, typing }
+    }
+
+    /// Notes that the read permit of the last step was not taken: the
+    /// account's actor is gone. The next step that issues one hands it out
+    /// again.
+    pub fn read_not_taken(&mut self)
+        ensures
+            final(self)@ == (WatchModel { read: None, typing: old(self)@.typing }),
+    {
+        self.read = None;
+    }
+
+    /// Notes that the typing permit of the last step was not taken, so no
+    /// notice was turned on.
+    pub fn typing_not_taken(&mut self)
+        ensures
+            final(self)@ == (WatchModel { read: old(self)@.read, typing: None }),
+    {
+        self.typing = None;
+    }
+}
+
 /// Decides whether a read receipt is public, from what reading
 /// `privacy.receipts.public` for its room gave.
 ///
@@ -1194,6 +1472,80 @@ pub proof fn lemma_sa12_confirmed_by_a_permitted_confirmation(
             ConfirmRead::Value(ConfirmSend::FirstInSession),
             spec_confirmed_after(confirmed, cmd, answer),
         ) is NeedsConfirmation),
+{
+}
+
+/// SA-13. Read receipts are asked once: a step hands out a read permit
+/// exactly when one is issued for the focused panel and its context and
+/// newest row are not the ones noted; a second step with the same focus
+/// and newest row hands out none; and a step under which none is issued
+/// leaves nothing noted, so the next one that issues hands out again.
+pub proof fn lemma_sa13_a_read_receipt_is_asked_once(
+    watch: WatchModel,
+    focus: FocusFacts,
+    newest: Option<u64>,
+    changed: bool,
+    again: bool,
+)
+    ensures
+        spec_watch_step(watch, focus, newest, changed).read <==> (focus.panel matches Some(panel)
+            && spec_receipt_allowed(focus, panel, ReceiptKind::Read) && watch.read != Some(
+            ReadMark { context: panel, newest },
+        )),
+        !spec_watch_step(
+            spec_watch_step(watch, focus, newest, changed).watch,
+            focus,
+            newest,
+            again,
+        ).read,
+        spec_read_after(focus, newest) is None ==> spec_watch_step(
+            watch,
+            focus,
+            newest,
+            changed,
+        ).watch.read is None,
+        watch.read is None && spec_read_after(focus, newest) is Some ==> spec_watch_step(
+            watch,
+            focus,
+            newest,
+            changed,
+        ).read,
+{
+}
+
+/// SA-14. No typing notice outlives its permit: a typing permit is handed
+/// out exactly when one is issued and the focused draft changed; the
+/// notice that is on is ended exactly when no typing permit is issued for
+/// its account and room; and the notice noted after a step, if any, is the
+/// one a typing permit is issued for under that step's focus.
+pub proof fn lemma_sa14_no_typing_notice_outlives_its_permit(
+    watch: WatchModel,
+    focus: FocusFacts,
+    newest: Option<u64>,
+    changed: bool,
+)
+    ensures
+        spec_watch_step(watch, focus, newest, changed).typing <==> (focus.panel matches Some(panel)
+            && spec_receipt_allowed(focus, panel, ReceiptKind::Typing) && changed),
+        spec_watch_step(watch, focus, newest, changed).stop_typing is Some <==> watch.typing is Some
+            && watch.typing != spec_typing_here(focus),
+        spec_watch_step(watch, focus, newest, changed).stop_typing matches Some(account)
+            ==> watch.typing matches Some(on) && on.account == account,
+        spec_watch_step(watch, focus, newest, changed).watch.typing is Some ==> spec_watch_step(
+            watch,
+            focus,
+            newest,
+            changed,
+        ).watch.typing == spec_typing_here(focus),
+        spec_typing_here(focus) is None ==> spec_watch_step(
+            watch,
+            focus,
+            newest,
+            changed,
+        ).watch.typing is None,
+        spec_typing_here(focus) matches Some(here) ==> focus.panel matches Some(panel)
+            && here.account == panel.account && here.room == panel.room && focus.composer_focused
+            && focus.draft_nonempty,
 {
 }
 
