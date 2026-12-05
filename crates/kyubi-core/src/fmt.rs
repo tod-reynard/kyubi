@@ -875,6 +875,48 @@ impl fmt::Debug for crate::egress::LinkAction {
     }
 }
 
+// What a Matrix link opens (LA-8 to LA-11): interned rooms and flags.
+impl fmt::Debug for crate::egress::HeldRoom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HeldRoom")
+            .field("room", &self.room)
+            .field("joined", &self.joined)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::egress::LinkOpens {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Room { room, event } => f
+                .debug_struct("Room")
+                .field("room", room)
+                .field("event", event)
+                .finish(),
+            Self::AskJoin => f.write_str("AskJoin"),
+            Self::AskChat => f.write_str("AskChat"),
+            Self::Join => f.write_str("Join"),
+            Self::Chat => f.write_str("Chat"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::egress::PanelPolicy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Known {
+                policy,
+                require_tor,
+            } => f
+                .debug_struct("Known")
+                .field("policy", policy)
+                .field("require_tor", require_tor)
+                .finish(),
+            Self::Unknown => f.write_str("Unknown"),
+        }
+    }
+}
+
 // A URL's scheme and host are a homeserver's or a proxy's, so neither is
 // written: these two impls name the type and nothing else (D30).
 impl fmt::Debug for crate::network::UrlParts {

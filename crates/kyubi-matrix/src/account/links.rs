@@ -8,8 +8,13 @@
 //! parser, `kyubi_core::ids::MatrixUri::parse_link`, accepts it (ID-9,
 //! ID-12, HS-3). The UI sends the link's target here, to the actor of the
 //! panel's account, which reads what the link names with the same parser
-//! and finds it among what the account's client already holds. Nothing is
-//! fetched: a room alias is looked up among the joined rooms' aliases, never
+//! and collects the rooms its client already holds that the link's
+//! identifier names: the room with that ID, the rooms that carry that
+//! alias, or the direct rooms with that user, each with whether the
+//! account has joined it. What then opens is the core's answer,
+//! `kyubi_core::egress::link_opens` (LA-8 to LA-10): a joined room, or a
+//! question before a join or a new chat. Nothing is fetched: a room alias
+//! is looked up among the aliases of the rooms the client holds, never
 //! resolved on the server.
 //!
 //! The identifier bytes the parser gives were proved to be UTF-8 (Q144), so
@@ -17,11 +22,12 @@
 //! refuse an identifier the core's grammar allows, which is an error here,
 //! never a panic.
 //!
-//! Left (TODO.md, "Matrix links in the shell"): a link to a room the
-//! account has not joined asks before joining, a link to a user with no
-//! direct room asks before a new chat, and a link to an event selects the
-//! event once its room is open.
+//! Left (TODO.md, "Matrix links in the shell"): the questions themselves.
+//! The core answers `AskJoin` and `AskChat`, and no dialog asks yet, so
+//! both are refused with a status and nothing is ever confirmed. A link to
+//! an event opens its room without selecting the event.
 
+use kyubi_core::egress::{HeldRoom, LinkOpens, link_opens};
 use kyubi_core::ids::{MatrixUri, UriKind};
 use matrix_sdk::Client;
 use matrix_sdk::ruma::{OwnedRoomAliasId, OwnedRoomId, OwnedUserId};
@@ -108,38 +114,42 @@ pub(super) fn command(client: &Client, keys: &Keys, command: LinkCommand) {
 fn resolve(client: &Client, keys: &Keys, href: &str) -> Result<LinkTarget, LinkError> {
     let uri = MatrixUri::parse_link(href).ok_or(LinkError::NotMatrix)?;
     let id = std::str::from_utf8(uri.id()).map_err(|_not_utf8| LinkError::Identifier)?;
-    let room = match uri.kind() {
+    // The rooms the client holds that the identifier names, in the
+    // client's order.
+    let rooms: Vec<Room> = match uri.kind() {
         UriKind::RoomId => {
             let id = OwnedRoomId::try_from(id).map_err(|_refused| LinkError::Identifier)?;
-            client.get_room(&id).ok_or(LinkError::NotJoined)?
+            client.get_room(&id).into_iter().collect()
         }
         UriKind::RoomAlias => {
             let alias = OwnedRoomAliasId::try_from(id).map_err(|_refused| LinkError::Identifier)?;
             client
-                .joined_rooms()
+                .rooms()
                 .into_iter()
-                .find(|room| {
+                .filter(|room| {
                     room.canonical_alias().as_ref() == Some(&alias)
                         || room.alt_aliases().contains(&alias)
                 })
-                .ok_or(LinkError::NotJoined)?
+                .collect()
         }
         UriKind::User => {
             let user = OwnedUserId::try_from(id).map_err(|_refused| LinkError::Identifier)?;
-            client
-                .get_dm_rooms(&user)
-                .find(|room| room.state() == RoomState::Joined)
-                .ok_or(LinkError::NoChat)?
+            client.get_dm_rooms(&user).collect()
         }
     };
-    joined(keys, &room)
-}
-
-/// The room's key, when the account has joined it.
-fn joined(keys: &Keys, room: &Room) -> Result<LinkTarget, LinkError> {
-    if room.state() == RoomState::Joined {
-        Ok(LinkTarget::Room(keys.room(room.room_id())))
-    } else {
-        Err(LinkError::NotJoined)
+    let held: Vec<HeldRoom> = rooms
+        .iter()
+        .map(|room| HeldRoom {
+            room: keys.room(room.room_id()).0,
+            joined: room.state() == RoomState::Joined,
+        })
+        .collect();
+    // What opens is the core's answer (LA-8, LA-9). No dialog asks about a
+    // join or a new chat yet, so nothing is confirmed, and the core answers
+    // `Join` and `Chat` only after a confirmation.
+    match link_opens(&uri, &held, false) {
+        LinkOpens::Room { room, .. } => Ok(LinkTarget::Room(RoomKey(room))),
+        LinkOpens::AskJoin | LinkOpens::Join => Err(LinkError::NotJoined),
+        LinkOpens::AskChat | LinkOpens::Chat => Err(LinkError::NoChat),
     }
 }

@@ -21,13 +21,18 @@
 //! under the permit it was built with.
 //!
 //! The submodule `link` holds the section's "Link actions", properties LA-1
-//! to LA-7: [`link_action`] says what a click on a link does.
+//! to LA-7: [`link_action`] says what a click on a link does. The submodule
+//! `open` holds LA-8 to LA-11: [`link_opens`] says what a Matrix link
+//! opens, and [`link_action_for`] what a click does in a panel whose
+//! network policy the shell may not know.
 use vstd::prelude::*;
 
 mod link;
+mod open;
 mod redirect;
 
 pub use link::{LinkAction, LinkFacts, LinkModel, link_action};
+pub use open::{HeldRoom, LinkOpens, PanelPolicy, link_action_for, link_opens};
 pub use redirect::{HopAnswer, HopRefusals, MAX_REDIRECT_HOPS, redirect_hop};
 
 verus! {

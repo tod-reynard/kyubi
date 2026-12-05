@@ -28,7 +28,7 @@ use gpui::{
     ParentElement, Rgba, SharedString, StrikethroughStyle, StyledText, UnderlineStyle, Window, div,
     prelude::*, px,
 };
-use kyubi_core::egress::{LinkAction, LinkFacts, NetworkPolicy, link_action};
+use kyubi_core::egress::{LinkAction, LinkFacts, PanelPolicy, link_action_for};
 use kyubi_core::ids::MatrixUri;
 use kyubi_core::layout::OpenKind;
 use kyubi_core::rich_text::{HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sanitize};
@@ -552,19 +552,21 @@ impl Workspace {
             .links
             .get(action.link)
             .ok_or("Refused: the message has no such link")?;
-        // The scheme as the facts carry it: what stands before the first
-        // colon. Only a link the core's parser accepts is drawn clickable,
-        // and the decision for it reads `matrix` alone (LA-1).
+        // EX-5: the scheme as the facts carry it is split off here, as what
+        // stands before the first colon. Only a link the core's parser
+        // accepts is drawn clickable, and the decision for it reads `matrix`
+        // alone (LA-1).
         let scheme = href.split_once(':').map_or("", |(scheme, _)| scheme);
         let facts = LinkFacts {
             scheme: scheme.to_owned(),
             matrix: MatrixUri::parse_link(href).is_some(),
             unc_path: false,
         };
-        // The panel's network policy does not reach the workspace yet; the
-        // strictest one is asked, which still opens a Matrix link in the app
-        // (LA-1) and never sends another link to a browser.
-        match link_action(&facts, NetworkPolicy::Tor, true) {
+        // The panel's network policy does not reach the workspace yet. What
+        // a click does in a panel whose policy is not known is the core's
+        // answer (LA-11): a Matrix link opens in the app, and no link is
+        // handed to a browser.
+        match link_action_for(&facts, PanelPolicy::Unknown) {
             LinkAction::OpenInApp => Ok((account, href.clone())),
             LinkAction::Confirm { .. } | LinkAction::CopyOnly | LinkAction::Refuse => {
                 Err("Refused: only Matrix links open from a message yet")
