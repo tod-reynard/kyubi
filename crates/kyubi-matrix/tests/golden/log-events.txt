@@ -32,6 +32,8 @@ account.report_failed warn subject:string,error:string
 account.rooms_subscribed info rooms:number
 account.poll_sent info command:string,ok:boolean,reason:string
 account.poll_backfilled info ok:boolean,pages:number
+account.notification_skipped warn reason:string
+notifications.history_cleared info ok:boolean
 account.receipt_sent info kind:string,thread:boolean,public:boolean,sent:boolean
 account.receipt_failed warn kind:string,reason:string
 account.space_edited info add:boolean,ok:boolean

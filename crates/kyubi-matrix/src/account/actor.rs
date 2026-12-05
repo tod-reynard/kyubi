@@ -62,6 +62,7 @@ use super::crypto::{
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::filter::{self, TimelineClaims};
 use super::links::{self, LinkCommand};
+use super::notify::{self, NotifyFacts, ProfileIds, ThreadsActive};
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::receipts::{ReceiptCommand, Receipts};
@@ -445,6 +446,10 @@ pub struct Options {
     /// Where room-scope settings lookups go (D54); none, and watched rooms
     /// get no [`AccountEvent::RoomSettings`].
     pub room_settings: Option<RoomSettingsLookups>,
+    /// The interner of the account's profile, for the desktop notification
+    /// facts (D62, `super::notify`); none, and the account reports no
+    /// [`AccountEvent::Notification`].
+    pub notify: Option<ProfileIds>,
 }
 
 /// A space tab of the navigator (D38).
@@ -534,6 +539,9 @@ pub enum AccountEvent {
     },
     /// Something about threads changed (features-and-mscs.md, Threads).
     Threads(ThreadEvent),
+    /// The account's push rules flagged an event, with the facts the
+    /// desktop notification is decided on (D62, `super::notify`).
+    Notification(Box<NotifyFacts>),
     /// A room's pinned-events list changed (features-and-mscs.md, Pinned
     /// events).
     Pins(PinEvent),
@@ -921,6 +929,23 @@ pub async fn start_with(
         }),
     ];
 
+    // Desktop notifications: the handler is registered before sync starts,
+    // so which events are reported does not depend on timing.
+    let threads_active = ThreadsActive::default();
+    if let Some(ids) = options.notify.clone() {
+        let reported = notify::watch(notify::Watch {
+            acct,
+            client: client.clone(),
+            keys: keys.clone(),
+            ids,
+            lookups: options.room_settings.clone(),
+            threads: threads_active.clone(),
+            events: events.clone(),
+        })
+        .await;
+        tasks.push(tokio::spawn(reported.instrument(span.clone())));
+    }
+
     sync.start().await;
     span.in_scope(|| tracing::info!(name: log_events::ACCOUNT_STARTED, presence_offline));
     // The key pool: the seat is taken once sync runs, so a candidate that
@@ -940,7 +965,8 @@ pub async fn start_with(
         keys.clone(),
         events.clone(),
         Arc::clone(&thread_key),
-    );
+    )
+    .with_active(threads_active);
     let pins = Pins::new(client.clone(), keys.clone(), events.clone());
     let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
     let send_checks = SendChecks::new(acct, options.room_settings.clone());

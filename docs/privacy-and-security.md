@@ -1549,6 +1549,37 @@ off (decided, [D62](architecture.md#decision-records)). Marking toasts
 to expire on reboot is an open gap: kyubi posts through GPUI's
 `SystemNotification`, whose Windows code does not set `ExpiresOnReboot`
 (checked in `gpui-pre-windows` 0.3.14, 2026-12-05).
+*Built (2026-12-05):* each window's notifier posts what
+`kyubi_core::notify::decide_notification` returns
+([TODO.md](../TODO.md), desktop notifications), and kyubi clears its
+toast history with `ToastNotificationHistory::ClearWithId` on exit and
+after a settings write leaves `notifications.enabled` off. A
+notification's tag names the window and the event by interned numbers.
+To post at all, GPUI needs the process's identity: on Windows it sets
+the process's AppUserModelID to `Kyubi` and writes
+`HKCU\Software\Classes\AppUserModelId\Kyubi` with the display name, a
+local entry that names kyubi
+(`system_notifications.rs::register_app_user_model_id` in
+`gpui-pre-windows` 0.3.14).
+
+The notification path against the
+[third-party egress review](#third-party-egress-review) (2026-12-05, row
+25). No socket is opened by kyubi and nothing is fetched, so items 1 to
+3, 6, 7, 9 to 12, 14 and 17 have nothing to check; item 2's "no other
+socket" holds for kyubi's code, while on Linux GPUI's `notify-rust`
+talks to the notification daemon over the D-Bus session bus, a local
+socket. Item 4: the operating system, and whatever it forwards
+notifications to (a phone through KDE Connect or Phone Link, inferred),
+learns what the notification shows: by default "New message" and the
+account's label, more only where `notifications.content` allows it, and
+never an encrypted room's text. Item 5: row 25. Item 8: nothing is
+handed to the OS to fetch; there is no image path. Item 13: the text is
+the core's answer; no local time or file name is added. Item 15:
+Windows' toast database (cleared as above), the registry entry above, a
+notification daemon's own history on Linux (GNOME keeps one; inferred)
+and Notification Center's database on macOS (inferred). Item 16: the
+settings editor names the operating system as the receiver in
+`notifications.content`'s description.
 
 - `notifications.content` (room scope, values `generic`, `sender`,
   `full`, default `generic`). `generic` shows "New message" and the
@@ -1717,7 +1748,7 @@ is open.
 | 22 | Update checks | none | none | Nothing: kyubi has none. Updates come from OS package managers, outside kyubi | none | none | none | none | fixed | P |
 | 23 | Crash reports and analytics | none from kyubi; the OS's crash reporter may upload | none from kyubi; the OS's reporter is outside kyubi | kyubi's own reports stay local ([Crash dumps](#crash-dumps)). The OS's reporter may send a report, with redacted panic text, to its vendor: Windows Error Reporting is excluded for the current user ([Q38](open-questions.md#settled-by-a-test-or-prototype) for administrator dumps); macOS crash sharing and Linux reporters such as apport or ABRT upload when the user's OS settings allow (inferred) | none; OS reporter outside kyubi | same | same | same | fixed | P |
 | 24 | IME and on-screen keyboard cloud suggestions | the operating system, possibly its vendor's servers | outside kyubi | Possibly the text typed in the composer | outside kyubi | outside kyubi | outside kyubi | outside kyubi | unknown | [Q78](open-questions.md#settled-by-a-test-or-prototype) |
-| 25 | OS side channels: notification history, notifications forwarded to a phone (KDE Connect, GSConnect and similar; inferred), Recall snapshots, recent-documents lists, search indexing and thumbnails of saved files, Mark-of-the-Web data, clipboard history and cloud clipboard (Windows) or Universal Clipboard (macOS; inferred) | the operating system (local; cloud features may sync it) | local, or the OS vendor's sync | Message content, file names, media URLs. Copied message text is eligible for clipboard history and cloud sync unless marked, and `privacy.clipboard.mark_messages` defaults to `false` ([Clipboard](#clipboard)) | same for every policy | same | same | same | `generic` notifications; saved files get no recent-documents entry (`FOS_DONTADDTORECENT`) and a Mark-of-the-Web without `HostUrl` ([Saved files](#saved-files)); secrets always marked on the clipboard; Recall below | P |
+| 25 | OS side channels: notification history (desktop notifications through GPUI's `SystemNotification`, D62: Windows' toast database, a Linux notification daemon over the D-Bus session bus, macOS' Notification Center), notifications forwarded to a phone (KDE Connect, GSConnect and similar; inferred), Recall snapshots, recent-documents lists, search indexing and thumbnails of saved files, Mark-of-the-Web data, clipboard history and cloud clipboard (Windows) or Universal Clipboard (macOS; inferred) | the operating system (local; cloud features may sync it) | local, or the OS vendor's sync | Message content, file names, media URLs. Copied message text is eligible for clipboard history and cloud sync unless marked, and `privacy.clipboard.mark_messages` defaults to `false` ([Clipboard](#clipboard)) | same for every policy | same | same | same | `generic` notifications; saved files get no recent-documents entry (`FOS_DONTADDTORECENT`) and a Mark-of-the-Web without `HostUrl` ([Saved files](#saved-files)); secrets always marked on the clipboard; Recall below | P |
 | 26 | OS network traffic: connectivity checks, time sync, OS updates, and launch-time reputation checks (macOS Gatekeeper's Developer ID and notarization lookups, Windows SmartScreen) | the operating system | outside kyubi | The real address, and that the machine is online. Launch-time checks can tell the OS vendor, from the real address, that kyubi and `kyubi-tor` are run, even when every account uses Tor (inferred) | not prevented | not prevented | not prevented | not prevented | n/a | out of scope |
 | 27 | A saved file processed by the OS or opened by another program: Explorer parsing a file's contents or icon, antivirus cloud lookups and sample submission (Microsoft Defender; inferred), a document that fetches remote content when opened (inferred) | the operating system, or another program contacting a third party | outside kyubi | The real address and the file, to whoever the file or the scanner contacts. On Windows, files such as `.library-ms` or `.url` with a UNC path can make Explorer authenticate to an attacker's SMB host over NTLM without being opened (CVE-2025-24054, patched; search snippets only) | outside kyubi; names sanitized, and opening warns that the program runs outside Tor | same | same | outside kyubi; names sanitized | names sanitized on save ([Saved files](#saved-files)) | P |
 | 28 | Data directories copied off the machine (inferred): Windows roaming profiles, backups (File History, Time Machine), folders synced to a cloud | the operating system or another program | outside kyubi | Whatever the copied files show at rest ([What value-level encryption leaves visible](#what-value-level-encryption-leaves-visible)): room IDs in settings files and the sizes of the sealed `accounts.enc` and `session/windows.enc` (D32), arti state, encrypted stores. With `directories` 6.0.0, `ProjectDirs::data_dir` and `config_dir` are under the roaming AppData folder on Windows | same for every policy | same | same | same | `<data>` on Windows uses `data_local_dir`, which does not roam; `<config>` roams ([Saved files](#saved-files)). Keyring entries use `Local` persistence, so Credential Manager does not roam them ([Store encryption and the keyring](#store-encryption-and-the-keyring)) | P |
@@ -1847,6 +1878,7 @@ it.
 | 43 | `kyubi_matrix::account::reporting::send_in`, on the account's own client |
 | 44 | `kyubi_matrix::account::receipts::command` (the `Receipts` of each account, the only automatic caller of the SDK's receipt and typing calls), on the account's own client, under `ReceiptPermit` |
 | 45 | `kyubi_matrix::account::space_edits::edit`, on the account's own client, under `SpaceEditPermit` |
+| 25 | `kyubi_matrix::account::notify::watch` (the facts of a flagged event, read from local state), `kyubi_ui::notify::init` (the process's identity, activation, and the history cleared on exit) and `kyubi_ui::notify::clear_history` (the Windows toast history); the notifier posts through GPUI's `show_system_notification` |
 
 **Row 6 against the
 [third-party egress review](#third-party-egress-review)** (M4,

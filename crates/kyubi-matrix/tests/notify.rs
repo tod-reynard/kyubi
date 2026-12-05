@@ -365,3 +365,229 @@ fn nt5_the_badge_counts_unmuted_accounts_and_never_wraps() {
         u64::MAX
     );
 }
+
+// ---- The account actor's facts (`kyubi_matrix::account::notify`), T0 ----
+
+/// Mock-server tests of the facts the actor reports for an event the push
+/// rules flag (D62). Every identifier is synthetic.
+mod facts {
+    use std::collections::HashMap;
+    use std::time::Duration;
+
+    use kyubi_core::notify::ContentLevel;
+    use kyubi_matrix::account::actor::AccountEvent;
+    use kyubi_matrix::account::notify::{NotifyFacts, ProfileIds, ThreadsActive, Watch, watch};
+    use kyubi_matrix::account::room_settings::RoomSettingsLookups;
+    use kyubi_matrix::account::rows::Keys;
+    use kyubi_matrix::storage::AcctId;
+    use matrix_sdk::Client;
+    use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent};
+    use matrix_sdk::ruma::serde::Raw;
+    use matrix_sdk::ruma::{RoomId, room_id, user_id};
+    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+    use matrix_sdk_test::JoinedRoomBuilder;
+    use serde_json::{Value, json};
+    use tokio::sync::mpsc;
+
+    const SENDER: &str = "@carol:hs.test";
+    /// The mock client's own user, `MockClientBuilder`'s default.
+    const OWN: &str = "@example:localhost";
+
+    fn room() -> &'static RoomId {
+        room_id!("!notify:hs.test")
+    }
+
+    fn message(id: &str, sender: &str, body: &str) -> Raw<AnySyncTimelineEvent> {
+        serde_json::from_value(json!({
+            "type": "m.room.message",
+            "event_id": id,
+            "sender": sender,
+            "origin_server_ts": 1_000,
+            "content": { "msgtype": "m.text", "body": body },
+        }))
+        .expect("a raw event")
+    }
+
+    fn state(value: Value) -> Raw<AnySyncStateEvent> {
+        serde_json::from_value(value).expect("a raw state event")
+    }
+
+    fn member(user: &str, name: &str) -> Raw<AnySyncStateEvent> {
+        state(json!({
+            "type": "m.room.member",
+            "state_key": user,
+            "event_id": format!("$member-{name}:hs.test"),
+            "sender": user,
+            "origin_server_ts": 0,
+            "content": { "membership": "join", "displayname": name },
+        }))
+    }
+
+    fn encryption() -> Raw<AnySyncStateEvent> {
+        state(json!({
+            "type": "m.room.encryption",
+            "state_key": "",
+            "event_id": "$encryption:hs.test",
+            "sender": SENDER,
+            "origin_server_ts": 0,
+            "content": { "algorithm": "m.megolm.v1.aes-sha2" },
+        }))
+    }
+
+    /// A settings route that answers each key from `values`, and nothing
+    /// for a key it does not hold.
+    fn lookups(values: HashMap<&'static str, Value>) -> RoomSettingsLookups {
+        let (route, mut asked) = RoomSettingsLookups::channel();
+        tokio::spawn(async move {
+            while let Some(lookup) = asked.recv().await {
+                let answer = lookup
+                    .keys
+                    .iter()
+                    .map(|k| values.get(k.as_str()).cloned())
+                    .collect();
+                let _answered = lookup.reply.send(answer);
+            }
+        });
+        route
+    }
+
+    /// An account on `server` whose notification task runs with `ids` and
+    /// `route`, and the events it reports.
+    async fn account(
+        server: &MatrixMockServer,
+        ids: &ProfileIds,
+        route: Option<RoomSettingsLookups>,
+    ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
+        let client = server.client_builder().build().await;
+        let (events, rx) = mpsc::unbounded_channel();
+        let task = watch(Watch {
+            acct: AcctId::new_random(),
+            client: client.clone(),
+            keys: Keys::default(),
+            ids: ids.clone(),
+            lookups: route,
+            threads: ThreadsActive::default(),
+            events,
+        })
+        .await;
+        tokio::spawn(task);
+        (client, rx)
+    }
+
+    /// The next facts reported, or `None` after a quiet while.
+    async fn next(rx: &mut mpsc::UnboundedReceiver<AccountEvent>) -> Option<NotifyFacts> {
+        loop {
+            match tokio::time::timeout(Duration::from_secs(3), rx.recv()).await {
+                Ok(Some(AccountEvent::Notification(facts))) => return Some(*facts),
+                Ok(Some(_)) => {}
+                Ok(None) | Err(_) => return None,
+            }
+        }
+    }
+
+    /// A message the default push rules flag is reported, with the
+    /// sender's display name, the text, the room's encryption and the
+    /// registered defaults where no settings route exists.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_flagged_message_is_reported_as_plain_facts() {
+        let server = MatrixMockServer::new().await;
+        let ids = ProfileIds::default();
+        let (client, mut rx) = account(&server, &ids, None).await;
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room())
+                    .add_state_event(member(OWN, "Me"))
+                    .add_state_event(member(SENDER, "Carol"))
+                    .add_state_event(encryption())
+                    .add_timeline_event(message("$m1:hs.test", SENDER, "hello there")),
+            )
+            .await;
+        let facts = next(&mut rx).await.expect("the message is reported");
+        assert!(facts.push_notify);
+        assert!(facts.encrypted);
+        assert_eq!(facts.sender_name, "Carol");
+        assert_eq!(facts.body, "hello there");
+        assert_eq!(facts.thread, None);
+        assert_eq!(facts.settings.content, ContentLevel::Generic);
+        assert!(facts.settings.enabled && facts.settings.show_account);
+        assert!(!facts.settings.images && !facts.settings.from_own_accounts);
+        let own = client.user_id().expect("logged in");
+        assert_eq!(facts.own, [ids.user(own)]);
+        assert_eq!(facts.sender, ids.user(user_id!("@carol:hs.test")));
+    }
+
+    /// The settings come from the room-scope route; a setting the route
+    /// cannot read reports nothing, so no notification shows more than
+    /// the settings allow.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn settings_come_from_the_route_and_an_unread_one_reports_nothing() {
+        let server = MatrixMockServer::new().await;
+        let ids = ProfileIds::default();
+        let full = HashMap::from([
+            ("notifications.enabled", json!(true)),
+            ("notifications.content", json!("full")),
+            ("notifications.images", json!(false)),
+            ("notifications.show_account", json!(false)),
+            ("notifications.from_own_accounts", json!(true)),
+        ]);
+        let (client, mut rx) = account(&server, &ids, Some(lookups(full))).await;
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room())
+                    .add_state_event(member(OWN, "Me"))
+                    .add_timeline_event(message("$m1:hs.test", SENDER, "one")),
+            )
+            .await;
+        let facts = next(&mut rx).await.expect("reported");
+        assert_eq!(facts.settings.content, ContentLevel::Full);
+        assert!(!facts.settings.show_account && facts.settings.from_own_accounts);
+
+        let server = MatrixMockServer::new().await;
+        let unread = HashMap::from([("notifications.enabled", json!(true))]);
+        let (client, mut rx) = account(&server, &ids, Some(lookups(unread))).await;
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room())
+                    .add_state_event(member(OWN, "Me"))
+                    .add_timeline_event(message("$m2:hs.test", SENDER, "two")),
+            )
+            .await;
+        assert!(
+            next(&mut rx).await.is_none(),
+            "nothing without the settings"
+        );
+    }
+
+    /// Two accounts of one profile name one event and one sender by the
+    /// same numbers (NT-3 and NT-4 compare them); another profile numbers
+    /// its own.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn one_profile_names_an_event_once_for_every_account() {
+        let first = MatrixMockServer::new().await;
+        let second = MatrixMockServer::new().await;
+        let ids = ProfileIds::default();
+        let (a, mut a_rx) = account(&first, &ids, None).await;
+        let (b, mut b_rx) = account(&second, &ids, None).await;
+        for (server, client) in [(&first, &a), (&second, &b)] {
+            server
+                .sync_room(
+                    client,
+                    JoinedRoomBuilder::new(room())
+                        .add_state_event(member(OWN, "Me"))
+                        .add_timeline_event(message("$shared:hs.test", SENDER, "both")),
+                )
+                .await;
+        }
+        let seen_a = next(&mut a_rx).await.expect("a reports it");
+        let seen_b = next(&mut b_rx).await.expect("b reports it");
+        assert_eq!(seen_a.event, seen_b.event);
+        assert_eq!(seen_a.sender, seen_b.sender);
+        // Another profile's interner holds none of this profile's users.
+        let other = ProfileIds::default();
+        assert_eq!(other.own(), Vec::<u64>::new());
+        assert_eq!(seen_a.own, ids.own());
+    }
+}

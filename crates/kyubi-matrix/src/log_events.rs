@@ -107,6 +107,12 @@ pub const ACCOUNT_POLL_SENT: &str = "account.poll_sent";
 /// A poll's related events were back-filled from `/relations`; `ok` says
 /// whether every page loaded and `pages` counts them.
 pub const ACCOUNT_POLL_BACKFILLED: &str = "account.poll_backfilled";
+/// An event the push rules flagged was not reported for a desktop
+/// notification; `reason` is `settings_gone` or `setting_unread`.
+pub const ACCOUNT_NOTIFICATION_SKIPPED: &str = "account.notification_skipped";
+/// Kyubi's toast history was cleared on Windows (D62), on exit or because
+/// notifications were turned off; `ok` says whether Windows took it.
+pub const NOTIFICATIONS_HISTORY_CLEARED: &str = "notifications.history_cleared";
 /// An automatic read receipt or typing notice was carried out under the
 /// core's permit (D11, D61); `kind` is `read`, `typing` or `typing_stop`,
 /// `thread` whether a read receipt was for a thread's timeline, `public`
@@ -325,6 +331,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_POLL_BACKFILLED,
         level: "info",
         fields: &[("ok", "boolean"), ("pages", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_NOTIFICATION_SKIPPED,
+        level: "warn",
+        fields: &[("reason", "string")],
+    },
+    EventDecl {
+        name: NOTIFICATIONS_HISTORY_CLEARED,
+        level: "info",
+        fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_RECEIPT_SENT,

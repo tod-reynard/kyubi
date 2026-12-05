@@ -32,7 +32,7 @@ use kyubi_core::send::SendPermit;
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
-use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, RoomId, UserId};
+use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, RoomId, UserId};
 use matrix_sdk::{Client, Room};
 use matrix_sdk_base::store::ThreadSubscriptionStatus;
 use matrix_sdk_ui::timeline::thread_list_service::{
@@ -541,6 +541,8 @@ pub struct Threads {
     memory: ThreadMemory,
     events: mpsc::UnboundedSender<AccountEvent>,
     hide: bool,
+    /// `hide`, shared with the notification task (`super::notify`).
+    active: super::notify::ThreadsActive,
     timelines: HashMap<(RoomKey, ThreadKey), OpenThread>,
     lists: HashMap<RoomKey, OpenList>,
 }
@@ -562,9 +564,20 @@ impl Threads {
             ids: ThreadKeys::default(),
             events,
             hide: false,
+            active: super::notify::ThreadsActive::default(),
             timelines: HashMap::new(),
             lists: HashMap::new(),
         }
+    }
+
+    /// Shares `active` with the account's notification task, which reads a
+    /// reply in a thread as one only while the module is active
+    /// (`super::notify`).
+    #[must_use]
+    pub fn with_active(mut self, active: super::notify::ThreadsActive) -> Self {
+        active.set(self.hide);
+        self.active = active;
+        self
     }
 
     /// Whether room timelines opened now hide thread replies.
@@ -592,7 +605,10 @@ impl Threads {
         permit: Option<SendPermit>,
     ) {
         match command {
-            ThreadCommand::HideThreaded { hide } => self.hide = hide,
+            ThreadCommand::HideThreaded { hide } => {
+                self.hide = hide;
+                self.active.set(hide);
+            }
             ThreadCommand::Open { room, thread } => self.open(room, thread).await,
             ThreadCommand::Close { room, thread } => {
                 if let Some(open) = self.timelines.remove(&(room, thread)) {
@@ -999,6 +1015,30 @@ async fn uses_subscriptions(client: &Client) -> bool {
     client.enabled_thread_subscriptions().await.unwrap_or(false)
 }
 
+/// What the local store says of the account's subscription to the thread
+/// `root` of `room_id`, with no request: `Unavailable` where the account
+/// does not use thread subscriptions.
+pub(crate) async fn subscription_of(
+    client: &Client,
+    room_id: &RoomId,
+    root: &EventId,
+) -> Subscription {
+    if !uses_subscriptions(client).await {
+        return Subscription::Unavailable;
+    }
+    match client
+        .state_store()
+        .load_thread_subscription(room_id, root)
+        .await
+    {
+        Ok(Some(stored)) => match stored.status {
+            ThreadSubscriptionStatus::Subscribed { .. } => Subscription::Subscribed,
+            ThreadSubscriptionStatus::Unsubscribed => Subscription::Unsubscribed,
+        },
+        Ok(None) | Err(_) => Subscription::Unknown,
+    }
+}
+
 /// Reads a thread's facts: its subscription from the local store, its
 /// unread counts from the event cache's store, and the memory, noting
 /// what was seen now (an unread mention, the user's own root or reply).
@@ -1011,21 +1051,7 @@ async fn read_info(
     own_reply: bool,
 ) -> ThreadInfo {
     let room_id = room.room_id().to_owned();
-    let subscription = if uses_subscriptions(client).await {
-        match client
-            .state_store()
-            .load_thread_subscription(&room_id, root)
-            .await
-        {
-            Ok(Some(stored)) => match stored.status {
-                ThreadSubscriptionStatus::Subscribed { .. } => Subscription::Subscribed,
-                ThreadSubscriptionStatus::Unsubscribed => Subscription::Unsubscribed,
-            },
-            Ok(None) | Err(_) => Subscription::Unknown,
-        }
-    } else {
-        Subscription::Unavailable
-    };
+    let subscription = subscription_of(client, &room_id, root).await;
     let counts = match client.event_cache() {
         Some(cache) => match cache.thread_info(&room_id, root).await {
             Ok(Some(info)) => UnreadCounts {
