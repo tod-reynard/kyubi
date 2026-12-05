@@ -33,7 +33,7 @@ use kyubi_core::layout::{
 };
 use kyubi_core::navigator::Step;
 use kyubi_core::thread_rules::{
-    self, RoomBadge, Subscription, ThreadBadge, ThreadFilter, ThreadMark, UnreadCounts,
+    self, RoomBadge, Subscription, ThreadBadge, ThreadFilter, ThreadMark, UnreadCounts, UnreadMove,
 };
 use kyubi_feature_api::actions::ActionCx;
 use kyubi_feature_api::host::{HostError, HostRequest, ViewHost, ViewHostGlobal};
@@ -538,13 +538,38 @@ impl Workspace {
                 };
                 Ok(())
             }
-            // Which thread is the next with something unread is a decision
-            // over the list's order and the threads' badges, which belongs to
-            // `kyubi-core` (D15) and is not written yet (TODO.md, the threads
-            // module).
+            // Which thread is the next with something unread is the core's
+            // answer over the list's order and each thread's mark (TH-13).
             (
                 HostRequest::NextUnreadThread | HostRequest::PrevUnreadThread,
-                PanelKind::Thread(..) | PanelKind::ThreadList(..),
+                PanelKind::ThreadList(account, room),
+            ) => {
+                let step = if request == HostRequest::NextUnreadThread {
+                    UnreadMove::Next
+                } else {
+                    UnreadMove::Prev
+                };
+                let entries = self.shown_entries(panel.raw(), account, room);
+                let marks: Vec<ThreadMark> = entries
+                    .iter()
+                    .map(|e| thread_rules::thread_badge(e.info.facts()).mark)
+                    .collect();
+                let ui = self.threads.panels.entry(panel.raw()).or_default();
+                let at = ui
+                    .thread
+                    .and_then(|t| entries.iter().position(|e| e.thread == t));
+                match thread_rules::next_unread(&marks, at, step).and_then(|i| entries.get(i)) {
+                    Some(entry) => ui.thread = Some(entry.thread),
+                    None => self.notice = Some("No other unread thread".into()),
+                }
+                Ok(())
+            }
+            // From a thread panel the move would open the thread it finds,
+            // which needs the room's thread list and the panel's opening
+            // timeline (TODO.md, the threads module).
+            (
+                HostRequest::NextUnreadThread | HostRequest::PrevUnreadThread,
+                PanelKind::Thread(..),
             ) => Err(HostError::NotBuilt),
             // The pins and reporting modules' requests (`pins.rs`,
             // `reporting.rs`).
@@ -690,7 +715,14 @@ impl Workspace {
             .iter()
             .any(|l| matches!(l, Link::Target { from: f, .. } if *f == from));
         match (from_timeline, in_tab) {
-            // `tab`: a tab in the timeline's own group, and no thread place.
+            // `tab` with `threads.tab_replaces` (D60): the core's thread-tab
+            // open, which puts the thread in the timeline's own group in
+            // place of its earlier thread tab (LT-43).
+            (true, true) if tab_replaces(cx) => {
+                self.edit(window, cx, |l| l.open_thread_tab(from, facts));
+            }
+            // `tab` without it: another tab in the timeline's own group, and
+            // no thread place.
             (true, true) => match self.layout.group_of(from) {
                 Some(group) => {
                     let index = match self.layout.node(group) {
@@ -1353,6 +1385,22 @@ fn open_in_tab(cx: &App) -> bool {
             })
             .and_then(|stack| stack.get("threads.open_in"))
             .is_ok_and(|r| r.value.as_str() == Some("tab"))
+    })
+}
+
+/// `threads.tab_replaces` for the window's profile (D60): whether a thread
+/// opened as a tab takes the place of its timeline's earlier thread tab.
+/// The setting's default is `true`; a value that cannot be read keeps the
+/// earlier behaviour, another tab, which closes nothing.
+fn tab_replaces(cx: &App) -> bool {
+    cx.try_global::<SettingsGlobal>().is_some_and(|settings| {
+        settings
+            .0
+            .stack(&kyubi_settings::store::Context::Window {
+                profile: kyubi_core::settings::DEFAULT_PROFILE,
+            })
+            .and_then(|stack| stack.get("threads.tab_replaces"))
+            .is_ok_and(|r| r.value.as_bool() == Some(true))
     })
 }
 

@@ -2480,7 +2480,7 @@ impl fmt::Debug for crate::rich_text::RichText {
     }
 }
 
-// The thread rules (TH-1 to TH-12): counts, flags and names of states.
+// The thread rules (TH-1 to TH-13): counts, flags and names of states.
 impl fmt::Debug for crate::thread_rules::UnreadCounts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("UnreadCounts")
@@ -2542,6 +2542,7 @@ impl fmt::Debug for crate::thread_rules::RoomBadge {
 }
 
 debug_variants!(crate::thread_rules::ThreadFilter { All, Mine });
+debug_variants!(crate::thread_rules::UnreadMove { Next, Prev });
 
 // Space hierarchy paging (SH-1 to SH-4): an interned account and an interned
 // space key.

@@ -1678,10 +1678,10 @@ max scope profile, as
 [configuration.md](configuration.md#initial-registry-outline) registers
 it), `threads.tab_replaces` (default `true`, max scope profile: whether
 a thread opened as a tab replaces the timeline's earlier thread tab,
-[D60](architecture.md#decision-records); not built),
-`threads.subscriptions` (default on, D49; max scope account, read at
-account start), `threads.notify` (`subscribed` / `all` / `mentions`, max
-scope room).
+[D60](architecture.md#decision-records); built 2026-12-04 on the core's
+`open_thread_tab`, LT-43), `threads.subscriptions` (default on, D49; max
+scope account, read at account start), `threads.notify` (`subscribed` /
+`all` / `mentions`, max scope room).
 
 **As built (2026-12-03).** The crate `kyubi-feature-threads` declares
 the gate (spec v1.4, or the stable flag `org.matrix.msc3440.stable`;
