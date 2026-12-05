@@ -29,6 +29,8 @@ use super::reshape::*;
 #[cfg(verus_only)]
 use super::trace::*;
 #[cfg(verus_only)]
+use super::tree::{beside_err, placed_beside};
+#[cfg(verus_only)]
 use super::util::keep;
 #[cfg(verus_only)]
 use super::*;
@@ -142,7 +144,10 @@ pub open spec fn one_if(start: Option<PanelId>) -> nat {
 impl Layout {
     /// Puts a new tab group holding a new panel with `facts` before or
     /// after `group` along `axis`, in `group`'s region, and focuses it
-    /// (LT-3). Returns the new panel.
+    /// (LT-3). Returns the new panel. The new group stands beside `group`
+    /// on the side asked for, every tab group that was there keeps its
+    /// panels, and every split but `group`'s parent is as it was
+    /// (`split_frame`).
     ///
     /// # Errors
     ///
@@ -165,14 +170,17 @@ impl Layout {
                     p,
                     facts,
                     old(self)@.next_panel,
-                ) && final(self)@ == pushed(old(self)@, final(self)@.now, 1, Seq::empty()),
+                ) && split_frame(old(self)@.now, final(self)@.now, group, p, axis, side)
+                    && final(self)@ == pushed(old(self)@, final(self)@.now, 1, Seq::empty()),
                 Err(e) => final(self)@ == old(self)@ && split_err(
                     old(self)@.now,
                     group,
                     facts,
                     old(self)@.next_panel,
                     e,
-                ),
+                ) && (old(self)@.now.is_group(group) && facts.role !is Start && old(
+                    self,
+                )@.next_panel < u64::MAX ==> beside_err(old(self)@.now, group, axis, e)),
             },
     {
         proof {
@@ -191,7 +199,9 @@ impl Layout {
     }
 
     /// Moves panel `p` out of its group into a new group beside it, and
-    /// focuses that group (LT-26). Returns the new group.
+    /// focuses that group (LT-26). Returns the new group, which stands
+    /// beside `p`'s old group along `axis` on the side asked for
+    /// (`placed_beside`).
     ///
     /// # Errors
     ///
@@ -210,7 +220,8 @@ impl Layout {
                     final(self)@.now,
                     p,
                     h,
-                ) && final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty()),
+                ) && placed_beside(final(self)@.now, old(self)@.now.info[p].group, h, axis, side)
+                    && final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty()),
                 Err(e) => final(self)@ == old(self)@ && split_out_err(old(self)@.now, p, e),
             },
     {
@@ -230,7 +241,9 @@ impl Layout {
 
     /// Opens a new panel with `facts` as tab `index` of `group` and makes
     /// it the active tab (LT-3). When `group` holds the start panel, the
-    /// new panel takes its place (WF-10). Returns the new panel.
+    /// new panel takes its place (WF-10). Returns the new panel. Only
+    /// `group` changes among the nodes, and every other panel keeps its
+    /// record (`insert_frame`).
     ///
     /// # Errors
     ///
@@ -252,7 +265,8 @@ impl Layout {
                     p,
                     facts,
                     old(self)@.next_panel,
-                ) && final(self)@ == pushed(old(self)@, final(self)@.now, 1, Seq::empty()),
+                ) && insert_frame(old(self)@.now, final(self)@.now, group, p) && final(self)@
+                    == pushed(old(self)@, final(self)@.now, 1, Seq::empty()),
                 Err(e) => final(self)@ == old(self)@ && insert_err(
                     old(self)@.now,
                     group,

@@ -9689,3 +9689,82 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the labels, those letters and the key. The labels it is given need not
   come from `hint_labels`, since the function is public and total, so
   its contract says what happens when two labels are the same.
+
+### 2026-12-05, Workspace and layout tree (the side of a new group), verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  in `kyubi-core::layout` (`layout/edit.rs`, `layout/moves.rs`). This
+  entry continues
+  [the one on rects and transfer](#2026-11-30-workspace-and-layout-tree-rects-and-transfer-verified).
+  The ledger lists no property of the section as open: LT-0 to LT-42
+  were proved by 2026-11-30 and LT-43 on 2026-12-04. What its entries
+  left for a later task is one strengthening, named in the notes of the
+  entry "remaining gaps": the public `split` and `split_out` did not say
+  on which side the new group stands, though the arena's edits did.
+  Attempted and proved:
+  - `Layout::split` (LT-3) now ensures `split_frame`: the new group
+    stands beside the named one along the axis and on the side asked
+    for, every tab group that was there keeps its panels, and every
+    split but that group's parent is as it was. A refusal for a live
+    group, a panel that is no start panel and a counter that is not
+    spent now ensures `beside_err`, which says which of `TooSmall`,
+    `DepthLimit` and `Full` it is.
+  - `Layout::split_out` (LT-26) now ensures `placed_beside` for the new
+    group and the panel's old group. `Arena::split_out_op` gained the
+    same clause.
+  - `Layout::insert` (LT-3) now ensures `insert_frame`.
+
+  Not proved: none. No `ensures` was weakened, no `requires` grew, and
+  no exec code changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F5a of milestone M6). No switch of model. The advisor agreed
+  before any code that the ledger shows nothing open for this component
+  and that the strengthening should come last.
+
+- **Size**: the two files gained 11 proof lines, all of them clauses but
+  two asserted lines, and 4 lines that the script counts as exec: one
+  `use` of two specification functions with its attribute, and two lines
+  of re-wrapped signatures. No executable statement changed. Counted by
+  the script of the entry "Matrix identifier and URI parsers (Matrix
+  links)" of this date.
+
+- **Effort**: about twenty minutes of the session, with the release's
+  `verus` binary on a copy of the 35 layout files. One run stopped on
+  two missing imports. The next verified the two changed modules, 38
+  obligations, with no error and no new hint beyond the two asserted
+  lines in `split_out_op`: that the nodes after the last step are the
+  nodes after the group was added, and so the placement holds. The gate
+  on the whole crate passed with it (2843 verified, 0 errors). Rustdoc
+  then refused three links from the edits' documentation to
+  specification functions, which the companion warns of; the names are
+  in code font now.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. The agent checked with `rg`
+  that the callers of the three edits, in `kyubi-ui` and in the layout
+  itself, need nothing of the old contracts that the new ones lack: each
+  new contract is the old one and more.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the section. What a new group beside
+  another leaves open is unchanged from the entry on rects and transfer:
+  the frame fixes every split but the named group's parent and does not
+  give that parent's new children and weights.
+
+- **Notes**: the facts were already proved one level down, in
+  `split_op`, `insert_op` and `add_group_beside`. The public edits only
+  had to pass them on through `commit`, which keeps the arrangement it
+  is given.

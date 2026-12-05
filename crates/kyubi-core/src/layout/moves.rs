@@ -538,7 +538,13 @@ impl Arena {
             match r {
                 Ok(h) => final(self).repr_ok() && final(self)@.wf() && old(self)@.info.contains_key(
                     p,
-                ) && split_out_post(old(self)@, final(self)@, p, h),
+                ) && split_out_post(old(self)@, final(self)@, p, h) && placed_beside(
+                    final(self)@,
+                    old(self)@.info[p].group,
+                    h,
+                    axis,
+                    side,
+                ),
                 Err(e) => split_out_err(old(self)@, p, e),
             },
     {
@@ -587,6 +593,8 @@ impl Arena {
                 m.lemma_roots();
             }
             lemma_outside_trans(m, m1, m2, m.nodes[g].region);
+            assert(m3.nodes == m2.nodes);
+            assert(placed_beside(m3, g, h, axis, side));
         }
         Ok(h)
     }

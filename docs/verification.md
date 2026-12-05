@@ -1895,6 +1895,14 @@ them so:
   every split but the named group's parent is fixed.
 - LT-4: `close` returns `Exhausted` only for the centre's last panel
   that is not a start panel.
+- LT-3 and LT-26 (2026-12-05): the public `split` and `split_out` say on
+  which side the new group stands (`placed_beside`: beside the named
+  group, or beside the panel's old group, along the axis and on the side
+  asked for). `split` also says what it leaves alone (`split_frame`) and
+  which of `TooSmall`, `DepthLimit` and `Full` a refused new group gets
+  (`beside_err`), and `insert` says that only its group changes among
+  the nodes (`insert_frame`). Until then only the arena's edits stated
+  these, so a caller of the public edits could not rely on them.
 
 *Unchecked sketch* of one edit's contract:
 
