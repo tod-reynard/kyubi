@@ -145,6 +145,7 @@ impl Render for RoomPicker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let t = &self.tokens;
         let shown = self.order.len().min(SHOWN);
+        let picker = cx.entity().downgrade();
         let rows: Vec<_> = self
             .order
             .iter()
@@ -172,6 +173,18 @@ impl Render for RoomPicker {
                             this.selected = row;
                             this.confirm(window, cx);
                         }))
+                        // The accessibility Click chooses it as enter does,
+                        // without hit-testing the last frame (as the
+                        // palette's entries do).
+                        .on_a11y_action(gpui::AccessibleAction::Click, {
+                            let picker = picker.clone();
+                            move |_, window, cx| {
+                                let _gone = picker.update(cx, |this, cx| {
+                                    this.selected = row;
+                                    this.confirm(window, cx);
+                                });
+                            }
+                        })
                         .flex()
                         .flex_row()
                         .gap_2()
