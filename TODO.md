@@ -875,24 +875,6 @@ registries, flag macro, widget-kit trait), the freeze in
 ([features-and-mscs.md](docs/features-and-mscs.md#the-featuremodule-trait)).
 What is left:
 
-- [ ] The flag consistency check and the egress declaration check at
-      startup ([Flag tier](docs/features-and-mscs.md#flag-tier),
-      [Egress needs](docs/features-and-mscs.md#egress-needs)). The
-      core's decision is built and verified (2026-12-05):
-      `kyubi_core::registry::check_declaration` takes a module's
-      maturity, transport, `Gate::egress` entries and its flag's default
-      and merge kind, and reports a fault for each rule broken (RG-9: a
-      third-party entry without a switch, a switch on another entry, a
-      `Udp` entry with `HttpOnly`, a webview without its two entries;
-      RG-10: the flag of a module that reaches a third party or needs
-      more than HTTP is on by default or not `tighten-only`, an
-      experimental module's flag is on by default); `sound` says whether
-      there is none. Left, for a shell task: `Modules::check` converts
-      each module's `Gate` and `feature_flag!` metadata (the switch is
-      `ModuleFlag` when it is the module's own `features.<id>` key),
-      asks `check_declaration`, and refuses to start on a fault, with a
-      test module that breaks each rule. The flag's restricted bit has
-      no rule in the design and is not an input.
 - [ ] The composer's slash commands
       ([Composer slash commands](docs/features-and-mscs.md#composer-slash-commands)).
       The `/name rest` split and the `//` escape are built and verified
@@ -2460,3 +2442,17 @@ What is left:
       [verification-ledger.md](docs/verification-ledger.md), and the
       tests `announce_tests::` in `kyubi-ui`. The element that calls it
       is an open item under Accessibility.
+- [x] The flag consistency check and the egress declaration check at
+      startup ([Flag tier](docs/features-and-mscs.md#flag-tier),
+      [Egress needs](docs/features-and-mscs.md#egress-needs); M6
+      S-wire3, 2026-12-05). `kyubi_core::registry::check_declaration`
+      (RG-9, RG-10) is asked for every linked module at startup:
+      `kyubi_feature_api::declaration::declaration_of` converts a
+      module's `Gate` and its `features.<id>` flag's metadata (the
+      switch is `ModuleFlag` when it names the module's own flag key; a
+      module with no flag reads as on by default and `replace`), and
+      `Modules::check_declarations`, which `kyubi`'s `features::modules`
+      calls before the duplicate check, refuses to start naming each
+      faulty module and its broken rules. The five modules on master are
+      sound. Evidence: the tests `declaration::` in `kyubi-feature-api`,
+      whose test modules break every rule between them.

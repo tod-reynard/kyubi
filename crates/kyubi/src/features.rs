@@ -23,7 +23,13 @@ use kyubi_matrix::log_events;
 /// for each one dropped; or a refusal to start, whose reason names every
 /// clash. `debug_build` is whether debug assertions are on.
 pub(crate) fn modules(debug_build: bool) -> Result<Modules, String> {
-    let checked = Modules::collect()
+    let modules = Modules::collect();
+    // Each module's gate and flag agree with the rules (RG-9, RG-10), or
+    // kyubi does not start.
+    modules
+        .check_declarations()
+        .map_err(|undeclared| undeclared.to_string())?;
+    let checked = modules
         .check(debug_build)
         .map_err(|refused| refused.to_string())?;
     for duplicate in &checked.duplicates {
