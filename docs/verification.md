@@ -7492,17 +7492,18 @@ check does not try (keymap conflict findings are to fold into
 [15. Keyboard tools](#15-keyboard-tools)); and the core's own commands
 and default bindings, which `kyubi-feature-api` does not see and so does
 not pass, so a module's clash with one of them is not reported. For RG-9
-and RG-10 (no shell code calls `check_declaration` yet): that the
-startup check gives each module's `Gate::egress`, transport, maturity
-and flag metadata as the module declares them, with `ModuleFlag` exactly
-for a switch that is the module's own `features.<id>` key, and refuses
-to start on a declaration that is not `sound`; that a module asks for
-permits only for entries it declared, which no startup check can see.
-For RG-12: that the shell reports `Registered` exactly for a setting the
-module registers under its own `features.<id>` key, with the default its
-metadata gives and its merge kind by name. `DeepMerge` and `Union` have
-no meaning for a boolean flag and are read as `replace`, a reading for
-the owner to confirm.
+and RG-10 (asked at startup by `kyubi-feature-api`'s `declaration`
+module since 2026-12-05): that the startup check gives each module's
+`Gate::egress`, transport, maturity and flag metadata as the module
+declares them, with `ModuleFlag` exactly for a switch that is the
+module's own `features.<id>` key, and refuses to start on a declaration
+that is not `sound`; that a module asks for permits only for entries it
+declared, which no startup check can see. For RG-12: that the shell
+reports `Registered` exactly for a setting the module registers under
+its own `features.<id>` key, with the default its metadata gives and its
+merge kind by name. `DeepMerge` and `Union` have no meaning for a
+boolean flag and are read as `replace`, a reading for the owner to
+confirm.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -7955,8 +7956,9 @@ are announced, how they are coalesced and rate-limited, and at which
 politeness, is a `kyubi-core` decision over the focused panel's events
 and the clock (D15). The element only writes what the core returns."
 That decision is `kyubi-core::announce`, specified and verified
-2026-12-05 for milestone M6 (ledger entry "Announcements"). No shell
-code calls it yet: the element does not exist.
+2026-12-05 for milestone M6 (ledger entry "Announcements"). Called since
+2026-12-05 by `kyubi-ui`'s `workspace/announcer.rs`, whose live region
+writes what a step says.
 
 The policy is the design's:
 
@@ -8079,17 +8081,17 @@ draws are not announced; and a timeline of which the shell holds no row
 counts as loading, so the first message ever to arrive in an empty room
 is not announced.
 
-**Not proved.** Everything about the element, which does not exist yet:
-that it steps the announcer with every new message, failed send and lost
-Tor connection, once each, in order, with the focused panel's context
-and the time at that moment; that it steps again with no event when the
-wake time has passed and when the focus moves; that it writes what a
-step says, at the politeness `politeness` gives, and nothing else; the
-text it writes from an `Announcement`, a fixed-language sentence with a
-display name; that an interned key names the account, room or sender it
-stands for; that the clock is monotonic; and what a screen reader does
-with the node, which is
-[Q131](open-questions.md#settled-by-a-test-or-prototype)'s and
+**Not proved.** Everything about the element (`kyubi-ui`'s
+`workspace/announcer.rs`, built 2026-12-05): that it steps the announcer
+with every new message, failed send and lost Tor connection, once each,
+in order, with the focused panel's context and the time at that moment;
+that it steps again with no event when the wake time has passed and when
+the focus moves; that it writes what a step says, at the politeness
+`politeness` gives, and nothing else; the text it writes from an
+`Announcement`, a fixed-language sentence with a display name; that an
+interned key names the account, room or sender it stands for; that the
+clock is monotonic; and what a screen reader does with the node, which
+is [Q131](open-questions.md#settled-by-a-test-or-prototype)'s and
 [Q127](open-questions.md#settled-by-a-test-or-prototype)'s matter. For
 AN-9: that the shell passes the kinds of a batch's diffs in order, every
 row each diff carries, and the number of rows it held before it applied
