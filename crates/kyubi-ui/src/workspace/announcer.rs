@@ -186,7 +186,8 @@ impl AnnouncerUi {
 
 /// The rows a timeline event adds at the end of a room's timeline: what
 /// may be new messages. A timeline the account mirror does not hold yet, or
-/// holds empty, is loading its history, which is never new.
+/// holds empty, is loading its history, which is never new, and so is a
+/// batch that clears or resets the list.
 pub(super) fn added_rows(
     event: &AccountEvent,
     loaded: impl Fn(RoomKey) -> bool,
@@ -194,7 +195,12 @@ pub(super) fn added_rows(
     let AccountEvent::Timeline { room, diffs } = event else {
         return None;
     };
-    if !loaded(*room) {
+    // A batch that clears or resets the list refills it with history
+    // (after a limited sync, or a rebuild): nothing in it is new.
+    let refill = diffs
+        .iter()
+        .any(|diff| matches!(diff, VectorDiff::Clear | VectorDiff::Reset { .. }));
+    if !loaded(*room) || refill {
         return None;
     }
     let rows: Vec<TimelineRow> = diffs

@@ -237,10 +237,12 @@ pub fn bind_defaults(cx: &mut App) {
     }
     // The first Matrix link of the selected message, opened in the app
     // (ui-and-keyboard.md, Mouse gestures and their keyboard equivalents).
+    // Not while a pooled row's confirmation is open, where `o` opens the
+    // row in the decrypting account.
     cx.bind_keys([KeyBinding::new(
         "o",
         crate::workspace::rich_text_actions::OpenLink::default(),
-        TL,
+        Some("Timeline && !Input && !confirming"),
     )]);
     // The pinned-events list of a timeline panel, offered where the pins
     // module is active for the account, and the report dialog, whose field

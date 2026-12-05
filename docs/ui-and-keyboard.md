@@ -2844,14 +2844,18 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   one does. The accessibility pass (M6, 2026-12-03) added `kyubi.status`
   for the status line, `kyubi.palette` for the palette,
   `kyubi.palette.query` for its query field, and `kyubi.which_key` for
-  the which-key overlay. A timeline panel's pinned-events list is
-  `.pinned`, its entries `.pinned.entry.<k>`, its report dialog
-  `.report` and the dialog's reason field `.report.reason` (M6,
-  2026-12-03). The composer's and the settings value field's IDs sit on
-  the input itself, not on a group around it, so `SetValue` reaches the
-  control that holds them. The value leaves the process, so no Matrix
-  identifier, `acct-id` or message text ever appears in it. A change to
-  the scheme is a change to the tests that select on it.
+  the which-key overlay. Since 2026-12-05 the live-region announcer is
+  `kyubi.announcer`, and hint mode's overlay is `kyubi.hint_mode`, each
+  of its labels `kyubi.hint.<label>`, with `<label>` the letters the
+  label shows, which are unique among the labels on screen (KT-4). A
+  timeline panel's pinned-events list is `.pinned`, its entries
+  `.pinned.entry.<k>`, its report dialog `.report` and the dialog's
+  reason field `.report.reason` (M6, 2026-12-03). The composer's and the
+  settings value field's IDs sit on the input itself, not on a group
+  around it, so `SetValue` reaches the control that holds them. The
+  value leaves the process, so no Matrix identifier, `acct-id` or
+  message text ever appears in it. A change to the scheme is a change to
+  the tests that select on it.
 - **One accessibility action for every user-facing action.** Each
   palette entry and menu item is an option or menu item with a `Click`
   action that dispatches the same GPUI action as its key; each panel has
