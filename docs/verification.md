@@ -4913,9 +4913,13 @@ what the navigator and space edits need, over one account's lists, in
 `kyubi-core::room_list` (ledger entry "Room list"). The property numbers
 of the merged list are kept and marked: RL-2, RL-4, RL-5 and RL-9 are
 withdrawn, RL-1, RL-3 and RL-6 wait for a decision, and RL-7 and RL-8
-are proved with the new RL-10 to RL-15. `kyubi-ui` and the account actor
-do not call the functions yet (TODO.md, "The navigator's lists from the
-core" and "Spaces: the rest of the module").
+are proved with the new RL-10 to RL-15. Since 2026-12-05 the account
+actor's tab filter asks `tab_lists`, `kyubi-ui`'s navigator asks
+`nav_tabs`, and the actor's `kyubi_matrix::account::space_edits` takes
+the `SpaceEditPermit` by value for the one edit call; `kept_tab` and the
+space browser's offer of `space_editors` are not called yet (TODO.md,
+"The navigator's lists from the core" and "Spaces: the rest of the
+module").
 
 **Purpose.** The navigator browses one account at a time. Which tabs it
 shows for the browsed account, which rooms a tab lists, and which tab it

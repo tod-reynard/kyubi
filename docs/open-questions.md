@@ -664,6 +664,20 @@ document in brackets at the end of an entry is the one that raised it.
   tracking the background each text is drawn on, and should the
   adjustment keep more of the hue? [verification.md, ui-and-keyboard.md]
 
+- **Q143. How does `spaces::AddChild` choose the room it adds?**
+  [features-and-mscs.md](features-and-mscs.md#spaces) lists
+  `spaces::AddChild` and `spaces::RemoveChild` in the space browser, and
+  the core decides which accounts may make the edit (RL-7, RL-15,
+  verified 2026-12-04). `RemoveChild` acts on the browser's selected
+  child. Nothing says how the user names the room `AddChild` adds: a
+  room picker over the editing account's joined rooms, the navigator's
+  selected room, or a room ID or alias typed in a field. The SDK's
+  `add_child_to_space` needs a room the editing account's client knows,
+  and also writes the child's `m.space.parent` where that account may.
+  The actor's edit under the permit is built (2026-12-05,
+  `kyubi_matrix::account::space_edits`); the browser's side waits on
+  this answer. [features-and-mscs.md, ui-and-keyboard.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

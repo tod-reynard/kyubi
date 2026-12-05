@@ -41,11 +41,9 @@ use matrix_sdk::ruma::events::room::message::{
 };
 use matrix_sdk::ruma::presence::PresenceState;
 use matrix_sdk::ruma::{OwnedRoomId, RoomId};
-use matrix_sdk::{AuthSession, Client, Room, SessionChange};
-use matrix_sdk_ui::room_list_service::filters::{
-    BoxedFilterFn, new_filter_all, new_filter_identifiers, new_filter_non_left, new_filter_not,
-    new_filter_space,
-};
+use matrix_sdk::{AuthSession, Client, Room, RoomState, SessionChange};
+use matrix_sdk_ui::room_list_service::RoomListItem;
+use matrix_sdk_ui::room_list_service::filters::{BoxedFilterFn, new_filter_non_left};
 use matrix_sdk_ui::spaces::{SpaceFilter, SpaceService};
 use matrix_sdk_ui::sync_service::{State as SyncState, SyncService};
 use matrix_sdk_ui::timeline::{
@@ -73,8 +71,9 @@ use super::room_settings::{RoomSettingValues, RoomSettingsLookups};
 use super::rows::{self, Keys, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey};
 use super::send_as::{SendAs, SendChecks, SendRefusal, Target};
 use super::services::ServiceStart;
+use super::space_edits::{self, EditorLocal, SpaceEdit, SpaceEditError};
 use super::spaces::{
-    ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, LeaveRoom, SpaceTarget,
+    ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, LeaveRoom, SpaceRef, SpaceTarget,
 };
 use super::threads::{Roots, ThreadCommand, ThreadEvent, Threads, next_generic};
 use crate::key_pool::{self, Ask, KeyPool, Seat};
@@ -442,6 +441,28 @@ pub enum Command {
     CloseHierarchy {
         /// The browser.
         browser: u64,
+    },
+    /// What this account knows of a space for an edit of its children,
+    /// from local state alone (`super::space_edits`).
+    SpaceEditor {
+        /// The space.
+        space: SpaceRef,
+        /// Answered with the report.
+        done: oneshot::Sender<EditorLocal>,
+    },
+    /// Add a child to a space, or remove one, through this account, under
+    /// the core's permit (RL-15), taken by value.
+    EditSpaceChild {
+        /// The core's permit, for this account.
+        permit: kyubi_core::room_list::SpaceEditPermit,
+        /// The space.
+        space: SpaceRef,
+        /// The child.
+        child: SpaceRef,
+        /// Add or remove.
+        edit: SpaceEdit,
+        /// Answered when made, or with why not.
+        done: oneshot::Sender<Result<(), SpaceEditError>>,
     },
     /// A poll command (features-and-mscs.md, Limits of the module path).
     Polls(PollCommand),
@@ -1125,37 +1146,38 @@ async fn browse_tabs(
     }
 }
 
-/// The SDK room-list filter that shows a tab's rooms. A space tab is the
-/// space's direct children (the SDK's level-0 `SpaceFilter` descendants);
-/// the outside tab is every joined room that is no space's descendant at
-/// any level the SDK tracks and is not a space itself. Which rooms a tab
-/// lists is a library filter here; the navigator's lists as a verified
-/// core decision are open (TODO.md, verification.md §14).
+/// The SDK room-list filter that shows a tab's rooms: one closure that
+/// converts each room into the core's `RoomFacts` and asks
+/// `kyubi_core::room_list::tab_lists` (RL-11, RL-12), with the space lists
+/// converted from the SDK's `SpaceFilter`s when the tab or the space graph
+/// changes. A level-0 filter is a top-level space's list, its direct
+/// children; a level-1 filter lists all of a subspace's descendants
+/// (matrix-sdk-ui 0.20.0 `SpaceFilter`). A room counts as left when the SDK
+/// says it is `Left` or `Banned`, as its non-left filter reads the state.
+/// Every room is interned on sight, so a room the keys have not seen is
+/// converted like any other.
 fn tab_filter(tab: Tab, filters: &eyeball_im::Vector<SpaceFilter>, keys: &Keys) -> BoxedFilterFn {
-    match tab {
-        Tab::Space(space) => {
-            let space = keys.room_id(space);
-            let children = filters
-                .iter()
-                .find(|f| f.level == 0 && Some(&f.space_room.room_id) == space.as_ref())
-                .map_or_else(Vec::new, |f| f.descendants.clone());
-            Box::new(new_filter_all(vec![
-                Box::new(new_filter_non_left()),
-                Box::new(new_filter_identifiers(children)),
-            ]))
-        }
-        Tab::Outside => {
-            let in_spaces: Vec<_> = filters
-                .iter()
-                .flat_map(|f| f.descendants.iter().cloned())
-                .collect();
-            Box::new(new_filter_all(vec![
-                Box::new(new_filter_non_left()),
-                Box::new(new_filter_not(Box::new(new_filter_space()))),
-                Box::new(new_filter_not(Box::new(new_filter_identifiers(in_spaces)))),
-            ]))
-        }
-    }
+    let lists: Vec<kyubi_core::room_list::SpaceList> = filters
+        .iter()
+        .map(|f| kyubi_core::room_list::SpaceList {
+            space: keys.room(&f.space_room.room_id).0,
+            top_level: f.level == 0,
+            rooms: f.descendants.iter().map(|room| keys.room(room).0).collect(),
+        })
+        .collect();
+    let tab = match tab {
+        Tab::Outside => kyubi_core::room_list::Tab::Outside,
+        Tab::Space(space) => kyubi_core::room_list::Tab::Space(space.0),
+    };
+    let keys = keys.clone();
+    Box::new(move |item: &RoomListItem| {
+        let room = kyubi_core::room_list::RoomFacts {
+            room: keys.room(item.room_id()).0,
+            left: matches!(item.state(), RoomState::Left | RoomState::Banned),
+            is_space: item.is_space(),
+        };
+        kyubi_core::room_list::tab_lists(tab, room, &lists)
+    })
 }
 
 /// The command loop. What the SDK's event handlers hand over is taken
@@ -1469,6 +1491,22 @@ async fn serve(mut actor: Actor) {
             }
             Command::CancelLeave { browser } => actor.hierarchies.cancel_leave(browser),
             Command::CloseHierarchy { browser } => actor.hierarchies.close(browser),
+            Command::SpaceEditor { space, done } => {
+                let _answered = done.send(space_edits::editor(&actor.client, &space).await);
+            }
+            Command::EditSpaceChild {
+                permit,
+                space,
+                child,
+                edit,
+                done,
+            } => {
+                let _busy = actor.busy.raise();
+                let result =
+                    space_edits::edit(&actor.client, &actor.spaces, permit, &space, &child, edit)
+                        .await;
+                let _answered = done.send(result);
+            }
             Command::Polls(command) => {
                 let _busy = actor.busy.raise();
                 let timeline = actor
