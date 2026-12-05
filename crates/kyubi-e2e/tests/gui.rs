@@ -831,6 +831,71 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     }
 }
 
+/// The focused panel's model, if the focused panel is `account`'s timeline
+/// of `room`.
+fn focused_timeline<'a>(snapshot: &'a Value, account: &str, room: &str) -> Option<&'a Value> {
+    let focus = snapshot["focus_panel"].as_u64()?;
+    panels(snapshot)
+        .into_iter()
+        .find(|p| p["id"].as_u64() == Some(focus))
+        .and_then(|p| p.get("model"))
+        .filter(|m| m["kind"] == "timeline" && m["account"] == account && m["room_name"] == room)
+}
+
+/// Opens `room` through account `n` and moves focus onto its timeline: an
+/// open of a room that is already open need not focus it, so the groups of
+/// the centre, then of the docks, are stepped through until it has focus.
+#[expect(
+    clippy::panic,
+    reason = "a test helper: a room that cannot be focused fails the test"
+)]
+fn focus_room(ctl: &Ctl, n: usize, room: &str) -> u64 {
+    let account = format!("acct:{n}");
+    open_room(ctl, n, room, "navigator::Open");
+    for step in 0..24 {
+        let snapshot = ctl.snapshot();
+        if focused_timeline(&snapshot, &account, room).is_some() {
+            return snapshot["focus_panel"].as_u64().unwrap_or_default();
+        }
+        if step % 8 == 7 {
+            ctl.act("tab_group::ToggleDockFocus", None);
+        } else {
+            ctl.act("tab_group::FocusNext", None);
+        }
+    }
+    panic!("{account}'s {room} timeline could not be focused");
+}
+
+/// Selects the row `reference` of the focused timeline, `account`'s
+/// `room`: the selection steps down to the newest row, then up, wherever
+/// an earlier test left it.
+fn select_row(ctl: &Ctl, account: &str, room: &str, reference: &str) {
+    let mut found = false;
+    let mut down = true;
+    let mut last = Value::Null;
+    for _ in 0..60 {
+        let snapshot = ctl.snapshot();
+        let selected = focused_timeline(&snapshot, account, room)
+            .map_or(Value::Null, |t| t["selected"].clone());
+        if selected == reference {
+            found = true;
+            break;
+        }
+        // At the newest row the selection stops moving: turn back up.
+        if down && !selected.is_null() && selected == last {
+            down = false;
+        }
+        last = selected;
+        let step = if down {
+            "timeline::SelectNextRow"
+        } else {
+            "timeline::SelectPrevRow"
+        };
+        ctl.act(step, None);
+    }
+    assert!(found, "the row {reference} could not be selected");
+}
+
 /// A Matrix link in a message opens what it names (ui-and-keyboard.md,
 /// Rich text; HS-3, LA-1). `peer-a` sends in `general` a message whose HTML
 /// links `planning` by its room ID. Account 1's panel shows the message,
@@ -838,26 +903,15 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
 /// a click on the link dispatches too) opens `planning` through account 1
 /// and focuses it.
 fn matrix_link(ctl: &Ctl) {
-    open_room(ctl, 1, "general", "navigator::Open");
+    focus_room(ctl, 1, "general");
     ctl.run(&["peer", "peer-a", "link", "general", "planning"]);
     let reference = ctl.until("the link's row", Duration::from_secs(60), |s| {
-        let general = timeline_in(s, "acct:1", "general")?;
+        let general = focused_timeline(s, "acct:1", "general")?;
         row(general, "see planning")?["ref"]
             .as_str()
             .map(str::to_owned)
     });
-    let mut found = false;
-    for _ in 0..30 {
-        let snapshot = ctl.snapshot();
-        if timeline_in(&snapshot, "acct:1", "general")
-            .is_some_and(|t| t["selected"] == reference.as_str())
-        {
-            found = true;
-            break;
-        }
-        ctl.act("timeline::SelectPrevRow", None);
-    }
-    assert!(found, "the link's row could not be selected");
+    select_row(ctl, "acct:1", "general", &reference);
     ctl.run(&["keys", "o"]);
     ctl.until(
         "planning focused through account 1",
@@ -882,17 +936,10 @@ fn matrix_link(ctl: &Ctl) {
 /// snapshot lists them; typing the label of the row `see planning` through
 /// the real keymap ends hint mode and selects that row.
 fn hint_mode(ctl: &Ctl) {
-    open_room(ctl, 1, "general", "navigator::Open");
-    let (panel, reference) = ctl.until("general's link row", Duration::from_secs(30), |s| {
-        let panel = panels(s).into_iter().find(|p| {
-            p["model"]["kind"] == "timeline"
-                && p["model"]["account"] == "acct:1"
-                && p["model"]["room_name"] == "general"
-        })?["id"]
-            .as_u64()?;
-        let general = timeline_in(s, "acct:1", "general")?;
-        let reference = row(general, "see planning")?["ref"].as_str()?.to_owned();
-        Some((panel, reference))
+    let panel = focus_room(ctl, 1, "general");
+    let reference = ctl.until("general's link row", Duration::from_secs(30), |s| {
+        let general = focused_timeline(s, "acct:1", "general")?;
+        Some(row(general, "see planning")?["ref"].as_str()?.to_owned())
     });
     ctl.run(&["keys", "f"]);
     let hints = ctl.until("the hint labels", Duration::from_secs(10), |s| {
@@ -924,7 +971,7 @@ fn hint_mode(ctl: &Ctl) {
     ctl.run(&["keys", &keys.join(" ")]);
     ctl.until("the row selected", Duration::from_secs(10), |s| {
         let hints_gone = s["hints"].as_array().is_none_or(Vec::is_empty);
-        let general = timeline_in(s, "acct:1", "general")?;
+        let general = focused_timeline(s, "acct:1", "general")?;
         (hints_gone && general["selected"] == reference.as_str()).then_some(())
     });
 }
@@ -934,17 +981,7 @@ fn hint_mode(ctl: &Ctl) {
 /// there is announced politely, as the snapshot and, on Windows, the OS
 /// tree's `Status` node `kyubi.announcer` say.
 fn announcer(ctl: &Ctl, fixture: &Fixture) {
-    ctl.until("general focused", Duration::from_secs(10), |s| {
-        let focus = s["focus_panel"].as_u64()?;
-        panels(s)
-            .into_iter()
-            .find(|p| {
-                p["id"].as_u64() == Some(focus)
-                    && p["model"]["account"] == "acct:1"
-                    && p["model"]["room_name"] == "general"
-            })
-            .map(|_| ())
-    });
+    focus_room(ctl, 1, "general");
     let text = format!("announce me {}", fixture.run_id);
     ctl.run(&["peer", "peer-a", "send", "general", &text]);
     ctl.until("the announcement", Duration::from_secs(60), |s| {
