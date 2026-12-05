@@ -105,7 +105,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-20, LA-1 to LA-7, NP-1 to NP-8, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
-| 14 | Room list | `kyubi-core::room_list` | RL-1 to RL-9 | The merged order, the account filter and the folding of shared rooms show every matching context exactly once, and open through an account joined to the room; a panel's own account filter overrides a linked one |
+| 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-15 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-8 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory |
@@ -274,7 +274,8 @@ the proofs:
    `KeyPoolPermit` for a pooled decryption, `SendPermit` for a message,
    `ReceiptPermit` for a receipt or typing notice, `EgressPermit` for a
    route out of the machine, `AttachmentPermit` for an upload,
-   `HierarchyPermit` for a page of a space's hierarchy, `Authorized` for
+   `HierarchyPermit` for a page of a space's hierarchy,
+   `SpaceEditPermit` for an edit of a space's children, `Authorized` for
    a SOCKS connection. It has private fields, no public constructor and
    no `Clone`, and the shell's effect function takes it by value. Its
    type invariant records the facts that held when it was issued.
@@ -366,7 +367,7 @@ existing one:
 | Start, rotation, batching, leave and upload delays and orders, and the wait before a Tor account's connect gate reopens, from a seed the shell supplies | [11. Timing schedule](#11-timing-schedule) | [accounts-and-crypto.md](accounts-and-crypto.md#timing-linkage-d11), [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob), [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated) |
 | The theme mode | [12. Appearance resolution](#12-appearance-resolution) | [ui-and-keyboard.md](ui-and-keyboard.md#following-the-os) |
 | Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); whether a redirect hop is followed; which action a clicked link gets; which network policies an account may have; accepted homeserver and proxy URLs; the Tor helper's restart rule, what a failed spawn counts as, when a lease is sent to the helper, and whether the helper is needed | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Redirects](privacy-and-security.md#the-one-http-client-constructor), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
-| The merged room-list order, the account filter and its override of a linked one, folding shared rooms, which account opens a shared entry, the space union and the space-edit power check | [14. Room list](#14-room-list) | [accounts-and-crypto.md](accounts-and-crypto.md#the-merged-room-list), [ui-and-keyboard.md](ui-and-keyboard.md#navigation-panels-and-links) |
+| The navigator's tabs for an account, which rooms a tab lists, the tab kept when the account's spaces change, which accounts are offered for a space edit, and the `SpaceEditPermit` | [14. Room list](#14-room-list) | [D38](architecture.md#decision-records), [D59](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#spaces-across-accounts) |
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
 | Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
@@ -4684,86 +4685,147 @@ to EG-13 and the link actions).
 
 ### 14. Room list
 
-**Superseded in part, 2026-12-01.**
-[D38](architecture.md#decision-records) replaces the merged
+**Rewritten for the navigator, 2026-12-04.**
+[D38](architecture.md#decision-records) replaced the merged
 cross-account room list with the navigator: an account rail, space tabs
-and a room tree. The merged order, the folding of shared rooms (RL-2,
-RL-4, RL-5) and the account-filter override (RL-9) no longer describe a
-view kyubi builds. RL-1, RL-3, RL-6 to RL-8 carry over to the
-navigator's all-accounts view, where each entry is one (account, room)
-context. This section is to be rewritten for the navigator before it is
-proved (TODO.md).
+and a room tree. [D59](architecture.md#decision-records) dropped the
+space list view that would have filtered it. This section now specifies
+what the navigator and space edits need, over one account's lists, in
+`kyubi-core::room_list` (ledger entry "Room list"). The property numbers
+of the merged list are kept and marked: RL-2, RL-4, RL-5 and RL-9 are
+withdrawn, RL-1, RL-3 and RL-6 wait for a decision, and RL-7 and RL-8
+are proved with the new RL-10 to RL-15. `kyubi-ui` and the account actor
+do not call the functions yet (TODO.md, "The navigator's lists from the
+core" and "Spaces: the rest of the module").
 
-**Purpose.** The room-list view merges the room lists of every syncing
-account. The combined order, the account filter, the folding of a room
-joined by several local accounts into one entry, and which account opens
-a shared entry are `kyubi-core` decisions over plain entry keys
-([accounts-and-crypto.md](accounts-and-crypto.md#the-merged-room-list)).
-So are the union of a space's children across accounts and the
-power-level check for space edits
-([Spaces across accounts](accounts-and-crypto.md#spaces-across-accounts)).
-`kyubi-ui` renders the order the core returns. An item in the room list
-is an *entry* (glossary).
+**Purpose.** The navigator browses one account at a time. Which tabs it
+shows for the browsed account, which rooms a tab lists, and which tab it
+falls back to when the account's spaces change are `kyubi-core`
+decisions over the account's own lists
+([ui-and-keyboard.md](ui-and-keyboard.md#navigator)): every entry is one
+(account, room) context of the browsed account. So is the power-level
+check for space edits
+([Spaces across accounts](accounts-and-crypto.md#spaces-across-accounts)):
+adding or removing a space's child is an action through one account,
+offered only for accounts with the needed power level, and the answer
+that authorizes it is a capability token
+([rule 4](#how-the-shell-uses-the-core)). The functions read plain lists
+and name no view, so another navigation view can be built on them (D59).
 
-*Unchecked sketch:*
+*Sketch (as verified):*
 
 ```rust
-pub struct ContextFacts { acct: AcctId, room: RoomId, recency: u64, unread: u32, highlight: u32 }
-pub struct Entry { room: RoomId, chips: Vec<ContextFacts> }   // one chip per account
+pub enum Tab { Outside, Space(u64) }
+pub struct RoomFacts { pub room: u64, pub left: bool, pub is_space: bool }
+pub struct SpaceList { pub space: u64, pub top_level: bool, pub rooms: Vec<u64> }
 
-pub fn merged(contexts: &[ContextFacts], filter: &AccountFilter, sort: Sort,
-              merge_shared: bool) -> (r: Vec<Entry>)
-    ensures r@ == spec_merged(contexts@.to_set(), filter@, sort, merge_shared);
-pub fn open_account(e: &Entry, last_use: &[(AcctId, u64)], explicit: Option<AcctId>)
-    -> (r: Option<AcctId>);
+pub fn nav_tabs(spaces: &[u64]) -> (tabs: Vec<Tab>)
+    ensures tabs@ == spec_tabs(spaces@);
+pub fn kept_tab(current: Tab, spaces: &[u64]) -> (tab: Tab)
+    ensures tab == spec_kept_tab(current, spaces@);
+pub fn tab_lists(tab: Tab, room: RoomFacts, lists: &[SpaceList]) -> (listed: bool)
+    ensures listed == spec_tab_lists(tab, room, lists@);
+pub fn tab_entries(tab: Tab, rooms: &[RoomFacts], lists: &[SpaceList]) -> (entries: Vec<usize>);
+
+pub struct EditorFacts { pub account: AcctRef, pub joined: bool, pub power: i64,
+                         pub required: i64, pub creators_unlimited: bool, pub is_creator: bool }
+pub struct SpaceEditPermit { account: AcctRef, space: u64, .. }   // token
+
+pub fn space_editors(candidates: &[EditorFacts]) -> (offered: Vec<usize>);
+pub fn space_edit_permit(space: u64, candidates: &[EditorFacts], account: AcctRef)
+    -> (permit: Option<SpaceEditPermit>)
+    ensures permit is Some <==> spec_edit_allowed(candidates@, account);
 ```
 
-- RL-1. Coverage. Every input context whose account passes the filter
-  appears in exactly one entry, and no entry holds a context that was
-  not in the input or whose account the filter excludes.
-- RL-2. Folding. With `room_list.merge_shared_rooms` on, contexts with
-  the same room ID share one entry with one chip per account; with it
-  off, each context has its own entry. Which is the default is
-  [Q16](open-questions.md#for-the-user).
-- RL-3. Counts stay per account. Each chip's unread and highlight counts
-  are its own context's, never combined with another account's.
-- RL-4. Order. Entries follow the chosen sort, by recency by default,
-  where an entry's recency is the latest of its chips'. Ties break by
-  room ID (proposed), so the order is total and independent of the input
-  order.
-- RL-5. Opening a shared entry. With no explicit account, the answer is
-  the entry's account with the latest last-use time for that room, or,
-  with none recorded, the first of its accounts in registry order
-  (proposed). With `room_list::OpenAs`, the answer is that account if it
-  has a chip in the entry and none otherwise. The answer is always an
-  account joined to the room through the entry.
-- RL-6. Space union. A space joined by several local accounts appears
-  once. Its children are the union of the children each account reports,
-  and each child names exactly the accounts that report it.
+Rooms and spaces are the interned keys of the browsed account's actor,
+and accounts are the layout's interned accounts. `spaces` holds the
+account's top-level joined spaces in the order its actor gives them.
+`RoomFacts` is one room of the account's room list: whether the account
+has left it (a room it has joined, been invited to or knocked on is not
+left) and whether it is a space. A `SpaceList` is what the actor reports
+of one joined space, as matrix-sdk-ui's `SpaceFilter` gives it (0.20.0,
+`spaces/mod.rs`, read 2026-12-04): for a top-level space its direct
+children, and for a space below one every room under it. `EditorFacts`
+is what one local account's actor reports of a space: whether the
+account has joined it, its power level there, the level the space's
+power levels require for `m.space.child`, whether the space's room
+version gives creators unlimited power, and whether the account's user
+is a creator.
+
+**Properties.**
+
+- RL-1. Coverage of the merged list. *Waits for a decision.* In the
+  navigator's all-accounts view each entry is one (account, room)
+  context and nothing is folded, so coverage there is RL-13 once for
+  each account. The all-accounts rail item is proposed, not accepted
+  (D38), and is not specified here.
+- RL-2. Folding. *Withdrawn: superseded by D38.* Nothing is folded; a
+  room two accounts joined is two entries
+  ([Q16](open-questions.md#for-the-user), answered 2026-12-01).
+- RL-3. Counts stay per account. *Waits for a decision*, with RL-1: a
+  navigator entry is one account's context and has no chip of another
+  account, and a room's badge is computed from one account's counts
+  (TH-6). The room list shows no counts yet.
+- RL-4. Order of the merged list. *Withdrawn: superseded by D38.* A
+  tab's entries keep the order of the account's own room list (RL-13).
+- RL-5. Opening a shared entry. *Withdrawn: superseded by D38.* An entry
+  opens through its own account.
+- RL-6. Space union. *Waits for a decision.* D59 dropped the space list
+  view the union was for. It would be needed again only if D38's
+  all-accounts item is built with one tab for a space two accounts
+  joined, which is open (D59).
 - RL-7. Space edits. The accounts offered for a space edit are exactly
   those whose power level in the space reaches the level `m.space.child`
-  requires, with creators treated as in GT-6.
-- RL-8. Determinism and totality. All functions never panic and depend
-  only on their inputs.
-- RL-9. Account-filter override (proposed; the rule is
-  [ui-and-keyboard.md](ui-and-keyboard.md#navigation-panels-and-links)'s).
-  For a panel driven by an account-list filter link,
-  `effective_accounts(own, linked)` is `own` when the panel's own
-  account filter names an account (the room list's `a`), and otherwise
-  the linked driver's selection, or all accounts when the driver has
-  none. The two are never intersected, so cycling `a` never yields an
-  empty list through the link alone. A linked space filter and the
-  panel's text filter are still intersected with the result. Which
-  drivers a panel has is the layout query `filters_for` (component 1);
-  this function only combines their selections. A panel bound to one
-  account never has an account-list driver (LT-24's `Incompatible`).
+  requires, with creators treated as in GT-6: a creator of a room whose
+  version gives creators unlimited power is above every level.
+  `space_editors` answers with the places of exactly those accounts,
+  each once, in the order given. An account that has not joined the
+  space is never offered, whatever level is reported for it.
+- RL-8. Determinism and totality. All functions have no precondition,
+  never panic and depend only on their inputs.
+- RL-9. Account-filter override. *Withdrawn: superseded by D38.* The
+  navigator has no account filter and no linked account list.
+- RL-10. Tab order. The navigator's tabs for the browsed account are the
+  pinned tab of rooms outside any space, then one tab for each of the
+  account's top-level joined spaces, in the order given.
+- RL-11. The pinned tab. It lists exactly the rooms the account has not
+  left that are no space and that no space's list holds, at any level.
+- RL-12. A space's tab. It lists exactly the rooms and subspaces the
+  account has not left that a top-level list of that space holds: the
+  space's direct children. A room a space's tab lists is never on the
+  pinned tab, and a tab of a space the actor reports no list for lists
+  nothing.
+- RL-13. Entries. `tab_entries` answers with the places, in the browsed
+  account's room list, of exactly the rooms RL-11 or RL-12 lists for the
+  tab, each once and in the list's order. Every entry is a room of the
+  browsed account's own list.
+- RL-14. The kept tab. After the account's spaces change, the navigator
+  browses the tab it browsed before exactly when that is still one of
+  the account's tabs (RL-10), and the pinned tab otherwise. The answer
+  is always one of the account's tabs, so the navigator never stays on
+  the tab of a space the account has left.
+- RL-15. The edit permit. A `SpaceEditPermit` is issued exactly when the
+  candidates name the asked account and every entry that names it may
+  edit by RL-7, and it names that account and the space. So an edit goes
+  only through an offered account, and where the candidates name each
+  account once, through exactly the offered ones. The permit has private
+  fields, no public constructor other than `space_edit_permit` and no
+  `Clone`, is taken by value by the edit call, and its type invariant
+  records, as ghost state, the candidates it was issued under.
+  (Unforgeability is Rust privacy, as for KS-26.)
 
-**Not proved.** That each account's `RoomListService` stream is right;
-that `kyubi-ui` applies each account's diffs to its own segment; the SDK
-filters (unread, DMs, favourites, space, name) that run per account
-before the merge; that last-use times are recorded.
+**Not proved.** That each account's `RoomListService` and `SpaceService`
+streams are right, and that the actor converts each `SpaceFilter` to a
+`SpaceList` faithfully; the SDK filters (unread, DMs, favourites, name)
+that run before a tab's rule; that the actor reports the power levels,
+the room version and the creators of the space as its homeserver gives
+them, which decides whether an edit the core permits is accepted; that
+`kyubi-ui` asks `space_edit_permit` before every `add_child_to_space`
+and `remove_child_from_space` and reaches them from nowhere else, and
+sends the edit through the client of the account the permit names; that
+the candidates hold only accounts of the window's profile, each once.
 
-**Effort.** 150 to 250 exec lines; 400 to 900 proof lines; 1 to 2 weeks.
+**Effort.** Measured, not estimated: the ledger entry gives it.
 
 ### 15. Keyboard tools
 
@@ -6509,7 +6571,7 @@ island lands.
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |
 | Network decisions | `kyubi-net`, `kyubi-ui` (links) | Every row of the egress inventory under every network policy, transport and stage, with and without a user action; a client built only from the permit's route; homeserver and proxy URL tables, onion and loopback cases included; a link table (`matrix:`, `matrix.to`, `https`, `mailto`, `magnet`, `file:`, UNC, unknown schemes, mixed case) under every policy; recorded helper event sequences (crash, crash loop, port change, a helper that cannot be started) with the expected commands; leases taken in every phase, each sent before its gate opens; policy lists for `helper_needed` |
-| Room list | `kyubi-ui` | Random context sets for several accounts, with and without folding and filters, against a naive merge; the shared-room scenarios in accounts-and-crypto.md; an account list linked to a room list while the room list's own `a` filter cycles |
+| Room list | `kyubi-matrix` | One account's lists (two top-level spaces, a subspace, a room in two spaces, rooms the account left) against a naive reading of the actor's tab filter; the tab order and the kept tab; the candidates for a space edit under every combination of membership, power level and creator flags, and a permit only for an offered account |
 | Keyboard tools | `kyubi-ui` | Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation |

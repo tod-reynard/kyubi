@@ -1521,8 +1521,14 @@ direct children. Each tab's rooms come from an SDK room-list filter that
 the account's actor sets (`new_filter_identifiers` over
 `SpaceFilter.descendants`; for the pinned tab, `new_filter_not` over
 every space's descendants and `new_filter_space`), and nothing is
-requested from the server to browse. Which rooms a tab lists becomes a
-`kyubi-core` decision with verification.md §14's rewrite (TODO.md).
+requested from the server to browse. Which tabs there are, which rooms a
+tab lists and which tab stays when the account's spaces change are
+`kyubi-core` decisions since 2026-12-04 (`kyubi_core::room_list`, RL-10
+to RL-14 in [verification.md §14](verification.md#14-room-list)), which
+the actor and the navigator do not call yet (TODO.md). The core's rule
+lists a room unless the account has left it, as the actor's filter does,
+so an invited room is listed
+([Q137](open-questions.md#for-the-user)).
 Every entry carries the browsed account's marker and opens through that
 account alone. When a space browser leaves the space whose tab the
 navigator browses, through the browsed account, the navigator browses

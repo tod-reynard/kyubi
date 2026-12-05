@@ -8115,3 +8115,112 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   until a limit" (HS-5) and "any other tag keeps its text" (HS-1) need
   no clause of their own: the step function says what every token adds,
   and the exec code is that function.
+
+### 2026-12-04, Room list (the navigator's lists and space edits), verified
+
+- **Component and properties**:
+  [14. Room list](verification.md#14-room-list), first attempt, a new
+  module `kyubi-core::room_list`. The section was written for the merged
+  cross-account room list, which [D38](architecture.md#decision-records)
+  replaced with the navigator and whose space list view D59 dropped, so
+  the task was to specify only what the navigator and space edits still
+  need. Attempted and proved: RL-7, RL-8 and the new RL-10 to RL-15. Not
+  proved: none of those attempted.
+  - Withdrawn as superseded by D38, and not attempted: RL-2 (folding a
+    room two accounts joined into one entry; the navigator lists it once
+    for each account), RL-4 (the merged order across accounts; a tab
+    keeps the order of the one account's list), RL-5 (which account
+    opens a shared entry; an entry opens through its own account) and
+    RL-9 (the account-filter override; the navigator has no account
+    filter and no linked account list).
+  - Waiting for a decision, and not attempted: RL-1 and RL-3 in their
+    all-accounts forms, and RL-6. They are not superseded. D38's "all
+    accounts" rail item is proposed and not accepted; if it is built,
+    coverage is RL-13 once for each account and the counts are one
+    account's (TH-6), and RL-6's union is needed only if a space two
+    accounts joined is to be one tab there, which D59 leaves open.
+  - RL-10 is `nav_tabs` with `lemma_rl10_tab_order`; RL-11 and RL-12 are
+    `tab_lists` with `lemma_rl11_pinned_tab` and `lemma_rl12_space_tab`;
+    RL-13 is the `ensures` of `tab_entries`; RL-14 is `kept_tab` with
+    `lemma_rl14_kept_tab`; RL-7 is `space_editors` with
+    `lemma_rl7_space_edits`; RL-15 is `space_edit_permit`, the type
+    invariant of `SpaceEditPermit` and
+    `lemma_rl15_only_offered_accounts_edit`. RL-8 is the absence of a
+    `requires`.
+  - The spec and the proof landed in one commit: the three failures of
+    the first run that parsed were missing loop invariants, fixed
+    without a change to any `spec fn` or `ensures`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, `xhigh`, as the verus-prover
+  in a T3 Code child task (Claude Code harness), run F4b of milestone
+  M6. No switch of model. The advisor's review of the plan is recorded
+  in the entry "Sending-account checks" of this date.
+
+- **Size**: 185 exec lines and 322 proof lines (56 spec, 266 proof),
+  ratio 1.7, in `room_list.rs`. Counted as the entry "Sending-account
+  checks" of this date says.
+
+- **Effort**: part of the same agent task. The module was written in one
+  edit at about 20:50 UTC, while the build lock was held by other
+  agents' runs, and first ran at 22:15: 24 of 27 functions and lemmas
+  verified, and `kept_tab` and `tab_lists` failed postconditions at
+  returns from inside their loops, because the invariants did not
+  restate what was known before the loop (which tab is browsed, that the
+  room is not left and is no space). With three invariants extended the
+  second run verified everything: 27 verified, 0 errors. Verification of
+  the module: 0.8 s in the solver (`--time` on a focused run). The
+  unfocused gate over the whole crate, with this module, the
+  notification decision and the other runs' modules in the tree, took
+  208 s: 2,554 verified, 0 errors.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a trigger may not hold arithmetic, so
+  "tab `i + 1` is space `i`" is written "tab `k` is space `k - 1`", for
+  `k` from 1.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. The properties RL-10 to
+  RL-13 follow the spec TODO.md's item "Rewrite verification.md §14 for
+  the navigator" gave, read against the filter the account actor builds
+  (`tab_filter` in `kyubi_matrix::account::actor`) and matrix-sdk-ui
+  0.20.0's `SpaceFilter`. Readings that are the agent's, stated in
+  section 14 for the owner:
+  - a tab lists a room unless the account has *left* it, as the actor's
+    filter does, where the design's prose says "joined": an invited room
+    is listed ([Q137](open-questions.md#for-the-user));
+  - a space's tab reads the lists of that space that are top-level ones,
+    and lists a room when some such list holds it, where the actor takes
+    the first such list;
+  - RL-7 takes "has joined the space" as an input of its own, so that an
+    account outside the space is never offered whatever level is
+    reported for it;
+  - an account the candidates name twice gets a permit only if every
+    entry for it may edit (`spec_edit_allowed`), as GT-6 reads a level
+    listed twice.
+
+  RL-14 (`kept_tab`) and the permit of RL-15 are additions: the first is
+  the decision the open TODO item on a space left from elsewhere needs,
+  and the second is rule 4's token for "an edit is sent only through an
+  offered account". The tests in `kyubi-matrix/tests/room_list.rs` run
+  one account's lists against a naive reading of the actor's filter and
+  the candidates under every combination of membership, level and
+  creator flags.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing in the core. The actor's `tab_filter` and
+  `kyubi-ui`'s `nav_tabs` still decide the same things in the shell, and
+  no space edit exists (TODO.md, "The navigator's lists from the core"
+  and "Spaces: the rest of the module").
+
+- **Notes**: "exactly these, in this order" is stated as the key pool
+  states it (`retry_all`): places in the input, each admitted place
+  held, each held place admitted, strictly ascending. The two loops were
+  copied from there and needed no other hint.

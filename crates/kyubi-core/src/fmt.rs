@@ -2587,6 +2587,59 @@ impl fmt::Debug for crate::send::SendAnswer {
     }
 }
 
+// The navigator's lists and space edits (RL-7, RL-8, RL-10 to RL-15):
+// interned accounts, rooms and spaces, power levels and flags.
+impl fmt::Debug for crate::room_list::Tab {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Outside => f.write_str("Outside"),
+            Self::Space(space) => f.debug_tuple("Space").field(space).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::room_list::RoomFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RoomFacts")
+            .field("room", &self.room)
+            .field("left", &self.left)
+            .field("is_space", &self.is_space)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::room_list::SpaceList {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SpaceList")
+            .field("space", &self.space)
+            .field("top_level", &self.top_level)
+            .field("rooms", &self.rooms.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::room_list::EditorFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EditorFacts")
+            .field("account", &self.account)
+            .field("joined", &self.joined)
+            .field("power", &self.power)
+            .field("required", &self.required)
+            .field("creators_unlimited", &self.creators_unlimited)
+            .field("is_creator", &self.is_creator)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::room_list::SpaceEditPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SpaceEditPermit")
+            .field("account", &self.account())
+            .field("space", &self.space())
+            .finish()
+    }
+}
+
 // The registry check (RG-1 to RG-8). A key's name is one kyubi's own code
 // declares, and still only its length is written, as for the gate's names.
 debug_variants!(crate::registry::EventKind {
