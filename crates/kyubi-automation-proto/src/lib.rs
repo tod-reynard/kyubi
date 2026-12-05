@@ -265,6 +265,12 @@ pub struct NotificationsSnapshot {
     pub posted: u64,
     /// How many the core said to show and were withheld.
     pub withheld: u64,
+    /// Whether "do not disturb" is on.
+    #[serde(default)]
+    pub do_not_disturb: bool,
+    /// The highlight total the window title shows.
+    #[serde(default)]
+    pub badge: u64,
 }
 
 /// One label of hint mode.

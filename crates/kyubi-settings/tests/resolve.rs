@@ -609,7 +609,12 @@ fn session_toggles_follow_the_session_flag() {
         settings.set_command_line("accounts.marker_tag", json!("WORK")),
         Err(SettingsError::Invalid)
     ));
+    assert_eq!(
+        settings.session_toggle("notifications.enabled"),
+        Some(&json!(false))
+    );
     settings.clear_session("notifications.enabled");
+    assert_eq!(settings.session_toggle("notifications.enabled"), None);
     assert_eq!(
         value_at(&settings, &window, "notifications.enabled"),
         json!(true)

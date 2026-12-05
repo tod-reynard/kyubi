@@ -276,11 +276,10 @@ pub fn bind_defaults(cx: &mut App) {
         KeyBinding::new("escape", settings_editor::Cancel, SET_INPUT),
     ]);
     // The latest desktop notification's room (D62), as activating it does.
-    cx.bind_keys([KeyBinding::new(
-        "space o n",
-        crate::notify::actions::Open::default(),
-        WS,
-    )]);
+    cx.bind_keys([
+        KeyBinding::new("space o n", crate::notify::actions::Open::default(), WS),
+        KeyBinding::new("space n d", crate::notify::actions::DoNotDisturb, WS),
+    ]);
     // The space browser's bindings are the spaces module's
     // (`kyubi-feature-spaces`), loaded after these.
     // `1` to `9` browse that account of the rail.

@@ -193,6 +193,8 @@ pub struct Workspace {
     receipts: receipts::ReceiptsUi,
     /// The desktop notifications this window posted (`notifier.rs`).
     notifier: notifier::Notifier,
+    /// The window title last set, from the badge total (`notifier.rs`).
+    title: Option<String>,
     /// The window, which a notification's tag names.
     window: gpui::WindowId,
     _subscriptions: Vec<Subscription>,
@@ -249,6 +251,7 @@ impl Workspace {
             reports: reporting::ReportsUi::default(),
             receipts: receipts::ReceiptsUi::default(),
             notifier: notifier::Notifier::default(),
+            title: None,
             window: window.window_handle().window_id(),
             _subscriptions: vec![appearance],
         };
@@ -1185,6 +1188,8 @@ impl Workspace {
                     delivery: delivery.name(),
                     posted,
                     withheld,
+                    do_not_disturb: notifier::do_not_disturb(cx),
+                    badge: self.badge(),
                 }
             },
         }
@@ -2313,6 +2318,7 @@ impl Render for Workspace {
         self.reconcile_threads(window, cx);
         self.reconcile_browsers();
         self.update_receipts(window, cx);
+        self.update_title(window);
         self.hints.begin_frame();
         self.update_announcer(cx);
         let win = window_units(window);
@@ -2603,6 +2609,11 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, a: &crate::notify::actions::Open, w, cx| {
                     this.open_notified(a.id, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::notify::actions::DoNotDisturb, _, cx| {
+                    this.toggle_do_not_disturb(cx);
                 }),
             )
             .on_action(cx.listener(|this, _: &accounts::send_as::Confirm, w, cx| {

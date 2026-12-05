@@ -833,7 +833,12 @@ alike, and each window's notifier asks
 `kyubi_core::notify::decide_notification` and posts the answer through
 GPUI's system notifications. Mute, do-not-disturb, the totals and which
 events of a session's first sync may notify are not built yet
-([TODO.md](../TODO.md), desktop notifications).
+([TODO.md](../TODO.md), desktop notifications). *Built (2026-12-05):*
+"do not disturb" as the session toggle of `notifications.enabled`
+(`notifications::DoNotDisturb`, untimed), and the window title showing
+the core's `badge_total` over each account's unread highlights. GPUI has
+no taskbar badge, and mute has no setting yet
+([Q148](open-questions.md#for-the-user)).
 
 ### No side effects across accounts
 
