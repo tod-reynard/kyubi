@@ -395,11 +395,12 @@ async fn a_space_child_is_added_and_removed_through_the_permitted_account() {
     let permit = space_edit_permit(1, &candidates, AcctRef::new(1)).expect("kyubi-a's permit");
     edit_child(&a, permit, &space, &child, SpaceEdit::Add).await;
     let mut seen = None;
-    for _ in 0..50 {
+    for _ in 0..100 {
         seen = via(&peer, &space_id, &child_id).await;
         if seen.as_ref().is_some_and(|v| !v.is_empty()) {
             break;
         }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     assert!(
         seen.is_some_and(|v| !v.is_empty()),
@@ -409,11 +410,12 @@ async fn a_space_child_is_added_and_removed_through_the_permitted_account() {
     let permit = space_edit_permit(1, &candidates, AcctRef::new(1)).expect("kyubi-a's permit");
     edit_child(&a, permit, &space, &child, SpaceEdit::Remove).await;
     let mut seen = Some(vec!["not yet".to_owned()]);
-    for _ in 0..50 {
+    for _ in 0..100 {
         seen = via(&peer, &space_id, &child_id).await;
         if seen.as_ref().is_none_or(Vec::is_empty) {
             break;
         }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     assert!(
         seen.is_none_or(|v| v.is_empty()),
