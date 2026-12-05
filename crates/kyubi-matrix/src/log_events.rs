@@ -115,6 +115,9 @@ pub const ACCOUNT_RECEIPT_SENT: &str = "account.receipt_sent";
 /// An automatic read receipt or typing notice failed; `kind` as for
 /// `account.receipt_sent`, `reason` a written-out word.
 pub const ACCOUNT_RECEIPT_FAILED: &str = "account.receipt_failed";
+/// A space's child was added or removed under the core's permit; `add`
+/// says which, `ok` whether the SDK's edit succeeded.
+pub const ACCOUNT_SPACE_EDITED: &str = "account.space_edited";
 
 /// `key_pool.enabled` changed for a profile.
 pub const KEY_POOL_ENABLED: &str = "key_pool.enabled";
@@ -332,6 +335,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_RECEIPT_FAILED,
         level: "warn",
         fields: &[("kind", "string"), ("reason", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_SPACE_EDITED,
+        level: "info",
+        fields: &[("add", "boolean"), ("ok", "boolean")],
     },
     EventDecl {
         name: KEY_POOL_ENABLED,

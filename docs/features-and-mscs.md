@@ -1878,7 +1878,11 @@ whether each local account has joined. Actions:
   edit, and the `SpaceEditPermit` the edit call takes, are the core's
   `space_editors` and `space_edit_permit` (RL-7 and RL-15,
   [verification.md §14](verification.md#14-room-list), verified
-  2026-12-04).
+  2026-12-04). Built 2026-12-05: the actor's side
+  (`kyubi_matrix::account::space_edits`), which reports an account's
+  facts for a space from local state and makes the edit only under the
+  permit; the browser's offer and the two actions wait, and how
+  `AddChild` names its room is [Q143](open-questions.md#for-the-user).
 - `spaces::Leave`, which offers the `LeaveSpaceHandle` choice of which
   children to leave too.
 

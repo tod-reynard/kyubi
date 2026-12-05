@@ -35,6 +35,8 @@ mod room_list;
 mod send;
 #[path = "../send_as.rs"]
 mod send_as;
+#[path = "../space_edits.rs"]
+mod space_edits;
 #[path = "../spaces.rs"]
 mod spaces;
 #[path = "../storage.rs"]

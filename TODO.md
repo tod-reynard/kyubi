@@ -441,35 +441,35 @@ What M6 built is under Done. What is left of the rules in
   Done when each is decided and, where it changes the core, re-proved
   with a ledger entry.
 
-- [ ] The navigator's lists from the core, for an Opus shell task.
+- [ ] The navigator's lists from the core.
   [verification.md §14](docs/verification.md#14-room-list) is rewritten
   for the navigator and `kyubi_core::room_list` is verified (2026-12-04,
   RL-7, RL-8, RL-10 to RL-15), tested from
-  `kyubi-matrix/tests/room_list.rs`. The shell still decides the same
-  things itself. Left:
-  - `kyubi_matrix::account::actor::tab_filter` builds a tab's SDK
-    room-list filter from library filters. Replace its body with one
-    closure that converts the room to `RoomFacts` (its key from `Keys`,
-    `left` from the SDK's room state, `is_space` from the room) and asks
-    `tab_lists(tab, facts, &lists)`, where `lists` is each `SpaceFilter`
-    converted to a `SpaceList` (`top_level` is `level == 0`, `rooms` its
-    descendants' keys) when the tab or the space graph changes. The
-    actor's `Tab` converts to the core's `Tab`. The mock-server tests of
-    the tabs must still pass;
-  - `kyubi-ui`'s `Workspace::nav_tabs` builds the tab list by hand: ask
-    `nav_tabs(&spaces)` over the browsed account's space keys;
+  `kyubi-matrix/tests/room_list.rs`. Built 2026-12-05: the actor's
+  `tab_filter` is one closure that converts each room to `RoomFacts`
+  (its key from `Keys`, `left` when the SDK says `Left` or `Banned`, as
+  its non-left filter reads it, `is_space` from the room) and asks
+  `tab_lists` with the `SpaceFilter`s converted to `SpaceList`s
+  (`top_level` is `level == 0`) when the tab or the space graph changes;
+  `kyubi-ui`'s `Workspace::nav_tabs` asks `nav_tabs` over the browsed
+  account's space keys. Left:
   - when the browsed account's spaces change, ask
-    `kept_tab(current, &spaces)` and browse the answer when it differs
+    `kept_tab(current, &spaces)` and browse the answer when it differs.
+    Not wired: matrix-sdk-ui 0.20.0 replaces the joined spaces with a
+    `clear` and an `append` under one lock (`spaces/mod.rs`,
+    `update_space_state_if_needed`), but its batched stream can be
+    polled between the two on the multi-thread runtime, so asking on
+    every batch would send the navigator to the pinned tab while the
+    spaces are briefly empty. It needs the two seen as one change first
     (the item "A space left other than from a space browser" under
-    "Spaces: the rest of the module" needs the SDK's `clear` and
-    `append` seen as one change first).
+    "Spaces: the rest of the module").
 
   Not planned until decided: the all-accounts rail item of
   [D38](docs/architecture.md#decision-records), proposed, with the
   coverage and per-account counts of RL-1 and RL-3 and the space union
   of RL-6, which section 14 lists as waiting; and unread counts on room
-  entries, which `RoomEntry` does not carry. Done when the three calls
-  are made and the navigator's tests pass on the core's answers.
+  entries, which `RoomEntry` does not carry. Done when `kept_tab` is
+  asked too and the navigator's tests pass on the core's answers.
 
 - [ ] Profiles hold accounts
       ([D37](docs/architecture.md#decision-records)): a core property
@@ -796,21 +796,33 @@ What is left:
     row's marks drawn from the answer. Until then a row shows the panel
     account's membership only.
   - `AddChild` and `RemoveChild` where `editable_spaces` lists the
-    space, for an Opus shell task. Which accounts may edit is built and
-    verified (2026-12-04, RL-7 and RL-15):
-    `kyubi_core::room_list::space_editors` answers the accounts to offer
-    and `space_edit_permit` the `SpaceEditPermit` the edit takes. Left:
-    each local account's actor reports an `EditorFacts` for the space
-    from local state alone (whether it has joined, its power level, the
-    level `m.space.child` requires, whether the room version gives
-    creators unlimited power and whether its user is a creator; no
-    request, D11); the browser offers the accounts `space_editors`
-    names, in registry order; and one actor function takes the permit by
-    value and is the only caller of the SDK's `add_child_to_space` and
-    `remove_child_from_space`, through the client of the account the
-    permit names. Done when a mock-server test shows that no
-    `m.space.child` event is sent without a permit, and none through an
-    account whose level is too low.
+    space. Which accounts may edit is built and verified (2026-12-04,
+    RL-7 and RL-15): `kyubi_core::room_list::space_editors` answers the
+    accounts to offer and `space_edit_permit` the `SpaceEditPermit` the
+    edit takes. Built 2026-12-05, the actor's side
+    (`kyubi_matrix::account::space_edits`): `Command::SpaceEditor`
+    reports an account's `EditorLocal` for a space from local state
+    alone (joined, power level, the level `m.space.child` requires,
+    whether creators have unlimited power and whether its user is one;
+    no request, D11), and `Command::EditSpaceChild` takes the permit by
+    value and is the only caller of `add_child_to_space` and
+    `remove_child_from_space`. Tests: `kyubi-matrix`'s `space_edits::`
+    (mock server: the report sends nothing; an account at the level gets
+    a permit and its edit sends one `m.space.child`; one below it is
+    offered nothing and gets no permit). Left:
+    - the browser's side: ask every local account's actor for its
+      report, offer the accounts `space_editors` names in registry
+      order, ask `space_edit_permit` for the one chosen and send the
+      permit to its actor with the space's and the child's handles;
+      `spaces::AddChild` and `spaces::RemoveChild` in the module's
+      namespace with bindings, the offer's a11y ids, its snapshot and a
+      T1a test (D25);
+    - how `AddChild` names the room it adds is the owner's
+      ([Q143](docs/open-questions.md#for-the-user));
+    - the SDK also writes or clears the child's `m.space.parent` where
+      the account's power in the child allows it (matrix-sdk-ui 0.20.0
+      `spaces/mod.rs`), a second state event the core's permit does not
+      name; decide whether that needs its own check.
   - The browser's context menu into the settings editor at the (account,
     space) scope: not in the M6 brief; the editor's space scope is not
     built either.

@@ -28,6 +28,7 @@ pub mod room_settings;
 pub mod rows;
 pub mod send_as;
 pub mod services;
+pub mod space_edits;
 pub mod spaces;
 pub mod threads;
 

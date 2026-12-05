@@ -42,7 +42,7 @@ use futures_util::StreamExt as _;
 use kyubi_core::space::{BrowserContext, HierarchyPermit};
 use matrix_sdk::room_preview::RoomPreview;
 use matrix_sdk::ruma::room::{JoinRuleSummary, RoomType};
-use matrix_sdk::ruma::{OwnedRoomId, OwnedServerName, RoomOrAliasId};
+use matrix_sdk::ruma::{OwnedRoomId, OwnedServerName, RoomId, RoomOrAliasId};
 use matrix_sdk::{Client, RoomState};
 use matrix_sdk_ui::spaces::leave::LeaveSpaceHandle;
 use matrix_sdk_ui::spaces::room_list::{SpaceRoomList, SpaceRoomListPaginationState};
@@ -77,6 +77,11 @@ impl SpaceRef {
     /// The handle of a room this account's interner holds.
     pub fn of(keys: &Keys, room: RoomKey) -> Option<Self> {
         keys.room_id(room).map(Self)
+    }
+
+    /// The room's ID, for the account's own client (`super::space_edits`).
+    pub(crate) fn room_id(&self) -> &RoomId {
+        &self.0
     }
 }
 

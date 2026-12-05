@@ -453,15 +453,21 @@ impl Workspace {
         .detach();
     }
 
-    /// The navigator's space tabs for the browsed account: the pinned tab
-    /// of rooms outside any space, then each top-level joined space in the
-    /// SDK's order (D38).
+    /// The navigator's space tabs for the browsed account, as the core's
+    /// `nav_tabs` lists them (RL-10): the pinned tab of rooms outside any
+    /// space, then each top-level joined space in the SDK's order (D38).
     fn nav_tabs(&self) -> Vec<Tab> {
-        let mut tabs = vec![Tab::Outside];
-        if let Some(model) = self.accounts.get(self.nav.account) {
-            tabs.extend(model.spaces.iter().map(|s| Tab::Space(s.space)));
-        }
-        tabs
+        let spaces: Vec<u64> = self
+            .accounts
+            .get(self.nav.account)
+            .map_or_else(Vec::new, |m| m.spaces.iter().map(|s| s.space.0).collect());
+        kyubi_core::room_list::nav_tabs(&spaces)
+            .into_iter()
+            .map(|tab| match tab {
+                kyubi_core::room_list::Tab::Outside => Tab::Outside,
+                kyubi_core::room_list::Tab::Space(space) => Tab::Space(RoomKey(space)),
+            })
+            .collect()
     }
 
     /// The browsed tab's rooms, in the actor's order: none until the
