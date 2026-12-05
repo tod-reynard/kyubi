@@ -48,6 +48,7 @@ use crate::which_key::WhichKey;
 
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
+mod nav_tab;
 mod pins;
 mod receipts;
 mod reporting;
@@ -442,7 +443,14 @@ impl Workspace {
                             &event,
                             cx,
                         );
+                        // The kinds of a batch of changes to the account's
+                        // spaces: the core says which tab the navigator
+                        // browses once the batch is applied (RL-16).
+                        let spaces_batch = nav_tab::spaces_batch(&event);
                         account.apply(event);
+                        if let Some(batch) = spaces_batch {
+                            this.spaces_changed(index, &batch);
+                        }
                     }
                     this.data_revision += 1;
                     cx.notify();

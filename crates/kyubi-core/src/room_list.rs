@@ -6,7 +6,7 @@
 //! children.
 //!
 //! Component 14 of [verification.md](../../../docs/verification.md),
-//! properties RL-7, RL-8 and RL-10 to RL-15. The merged cross-account room
+//! properties RL-7, RL-8 and RL-10 to RL-16. The merged cross-account room
 //! list the component was first written for is superseded (D38, D59): its
 //! properties RL-2, RL-4, RL-5 and RL-9 are withdrawn, and RL-1, RL-3 and
 //! RL-6 wait for the navigator's all-accounts view. What is here is over
@@ -20,6 +20,9 @@
 //!   space's tab the rooms it has not left that the space's own list holds;
 //! - [`kept_tab`]: the browsed tab stays while it is one of the account's
 //!   tabs, and the pinned tab takes its place when it is not;
+//! - [`kept_tab_after`]: the same over the batches the account's spaces
+//!   change in, where the navigator waits while a batch has cleared the
+//!   list and the spaces that replace it have not arrived;
 //! - [`space_editors`] and [`space_edit_permit`]: an account is offered
 //!   for adding or removing a space's child exactly when it has joined the
 //!   space and its power level reaches the level `m.space.child` requires
@@ -30,6 +33,7 @@
 //! Accounts are the layout's interned accounts, and rooms and spaces are
 //! the shell's interned keys, never room IDs.
 use crate::layout::AcctRef;
+use crate::timeline::DiffKind;
 use vstd::prelude::*;
 
 verus! {
@@ -67,6 +71,41 @@ pub closed spec fn spec_kept_tab(current: Tab, spaces: Seq<u64>) -> Tab {
         current
     } else {
         Tab::Outside
+    }
+}
+
+/// RL-16. Whether the navigator waits after a batch of changes to the
+/// account's spaces: the batch holds nothing, or its last change is a
+/// clear, which leaves the list empty until the spaces that replace it
+/// arrive.
+pub closed spec fn spec_waits(batch: Seq<DiffKind>) -> bool {
+    batch.len() == 0 || batch.last() is Clear
+}
+
+/// RL-16. What the navigator does with its tab after a batch of changes to
+/// the account's spaces, which are `spaces` once the batch is applied: it
+/// waits while the list is being replaced; otherwise it keeps its tab when
+/// RL-14 keeps it, and browses the tab RL-14 names when not.
+pub closed spec fn spec_kept_tab_after(
+    current: Tab,
+    batch: Seq<DiffKind>,
+    spaces: Seq<u64>,
+) -> TabStep {
+    if spec_waits(batch) {
+        TabStep::Wait
+    } else if spec_kept_tab(current, spaces) == current {
+        TabStep::Keep
+    } else {
+        TabStep::Browse(spec_kept_tab(current, spaces))
+    }
+}
+
+/// RL-16. The tab the navigator browses once it has carried a step out: the
+/// one named when the step names one, and the one it browsed otherwise.
+pub closed spec fn spec_tab_after(current: Tab, step: TabStep) -> Tab {
+    match step {
+        TabStep::Wait | TabStep::Keep => current,
+        TabStep::Browse(tab) => tab,
     }
 }
 
@@ -125,6 +164,20 @@ pub enum Tab {
     Outside,
     /// The tab of a top-level joined space, by its interned key.
     Space(u64),
+}
+
+/// What the navigator does with the tab it browses after a batch of
+/// changes to the browsed account's spaces (RL-16).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TabStep {
+    /// Nothing yet: the list of spaces is being replaced, and the tab is
+    /// decided when the spaces that replace it arrive.
+    Wait,
+    /// Nothing: the tab browsed is still one of the account's tabs.
+    Keep,
+    /// Browse this tab, one of the account's tabs: the space of the tab
+    /// browsed is gone.
+    Browse(Tab),
 }
 
 /// One room of the browsed account's room list.
@@ -307,6 +360,59 @@ pub fn kept_tab(current: Tab, spaces: &[u64]) -> (tab: Tab)
             }
             Tab::Outside
         },
+    }
+}
+
+/// Decides what the navigator does with the tab it browses after one batch
+/// of changes to the browsed account's spaces. `batch` holds the kinds of
+/// the batch's changes in order, and `spaces` the account's top-level
+/// joined spaces once the batch is applied.
+///
+/// matrix-sdk-ui replaces the list of spaces with a clear and an append,
+/// and its stream may hand the two over in separate batches (0.20.0,
+/// `spaces/mod.rs`). Asked between them, [`kept_tab`] would find no space
+/// and leave the tab.
+///
+/// - RL-16: the answer is `Wait` exactly when the batch holds nothing or
+///   its last change is a clear. So a clear and the append that follows it
+///   decide as the one change they are, whether they come in one batch or
+///   in two.
+/// - RL-14: in every other case the answer follows the tab RL-14 keeps for
+///   `spaces`. It is `Keep` exactly when the tab browsed is still one of
+///   the account's tabs, and otherwise `Browse` of the pinned tab. Every
+///   tab the answer names is one of the account's tabs and is not the tab
+///   browsed, so the navigator moves only when the answer names a tab.
+/// - RL-8: the function has no precondition and never panics.
+pub fn kept_tab_after(current: Tab, batch: &[DiffKind], spaces: &[u64]) -> (step: TabStep)
+    ensures
+        step == spec_kept_tab_after(current, batch@, spaces@),
+        // RL-16. It waits exactly while the list is being replaced.
+        step is Wait <==> batch@.len() == 0 || batch@[batch@.len() - 1] is Clear,
+        // RL-14. It keeps the tab exactly while that is one of the
+        // account's tabs.
+        step is Keep <==> !(step is Wait) && spec_has_tab(spaces@, current),
+        // RL-14. A tab it names is the pinned tab, one of the account's
+        // tabs, and not the tab browsed.
+        step matches TabStep::Browse(tab) ==> tab == spec_kept_tab(current, spaces@) && tab
+            == Tab::Outside && spec_has_tab(spaces@, tab) && tab != current,
+{
+    let count = batch.len();
+    if count == 0 {
+        return TabStep::Wait;
+    }
+    if matches!(batch[count - 1], DiffKind::Clear) {
+        return TabStep::Wait;
+    }
+    let tab = kept_tab(current, spaces);
+    let kept = match (tab, current) {
+        (Tab::Outside, Tab::Outside) => true,
+        (Tab::Space(now), Tab::Space(before)) => now == before,
+        _ => false,
+    };
+    if kept {
+        TabStep::Keep
+    } else {
+        TabStep::Browse(tab)
     }
 }
 
@@ -670,6 +776,86 @@ pub proof fn lemma_rl14_kept_tab(current: Tab, spaces: Seq<u64>)
             assert(spaces[k - 1] == current->Space_0);
         }
     }
+}
+
+/// RL-16. Over batches: the navigator waits exactly when a batch holds
+/// nothing or ends in a clear. Otherwise the tab it browses after the step
+/// is the tab RL-14 keeps, which is one of the account's tabs: it keeps its
+/// tab exactly while that is one of them, and the tab it is told to browse
+/// is the pinned tab. A step it waits on leaves its tab as it was.
+pub proof fn lemma_rl16_waits_or_follows_rl14(current: Tab, batch: Seq<DiffKind>, spaces: Seq<u64>)
+    ensures
+        spec_waits(batch) <==> batch.len() == 0 || batch.last() is Clear,
+        spec_kept_tab_after(current, batch, spaces) is Wait <==> spec_waits(batch),
+        spec_kept_tab_after(current, batch, spaces) is Keep <==> !spec_waits(batch) && spec_has_tab(
+            spaces,
+            current,
+        ),
+        spec_kept_tab_after(current, batch, spaces) matches TabStep::Browse(tab) ==> tab
+            == Tab::Outside && tab != current && !spec_has_tab(spaces, current),
+        spec_waits(batch) ==> spec_tab_after(current, spec_kept_tab_after(current, batch, spaces))
+            == current,
+        !spec_waits(batch) ==> spec_tab_after(current, spec_kept_tab_after(current, batch, spaces))
+            == spec_kept_tab(current, spaces) && spec_has_tab(
+            spaces,
+            spec_tab_after(current, spec_kept_tab_after(current, batch, spaces)),
+        ),
+{
+}
+
+/// RL-16. A replacement split over two batches is one change. When the
+/// first batch ends in a clear, the navigator keeps its tab through it,
+/// whatever the list holds in between, and the two steps end on the tab
+/// that one step over both batches gives. So when the tab's space is still
+/// among the account's spaces after the append, the navigator never left
+/// it.
+pub proof fn lemma_rl16_a_split_replacement_is_one_change(
+    current: Tab,
+    first: Seq<DiffKind>,
+    between: Seq<u64>,
+    second: Seq<DiffKind>,
+    spaces: Seq<u64>,
+)
+    requires
+        spec_waits(first),
+        second.len() > 0,
+    ensures
+        spec_tab_after(current, spec_kept_tab_after(current, first, between)) == current,
+        spec_kept_tab_after(current, first + second, spaces) == spec_kept_tab_after(
+            current,
+            second,
+            spaces,
+        ),
+        spec_tab_after(
+            spec_tab_after(current, spec_kept_tab_after(current, first, between)),
+            spec_kept_tab_after(
+                spec_tab_after(current, spec_kept_tab_after(current, first, between)),
+                second,
+                spaces,
+            ),
+        ) == spec_tab_after(current, spec_kept_tab_after(current, first + second, spaces)),
+        spec_has_tab(spaces, current) ==> spec_tab_after(
+            current,
+            spec_kept_tab_after(current, second, spaces),
+        ) == current,
+{
+    assert((first + second).last() == second.last());
+}
+
+/// RL-16. Why the navigator waits: asked while the list is cleared, RL-14
+/// would leave the tab of every space for the pinned tab, and a batch that
+/// is only a clear asks the navigator to wait instead.
+pub proof fn lemma_rl16_a_cleared_list_would_leave_the_tab(space: u64)
+    ensures
+        spec_kept_tab(Tab::Space(space), Seq::<u64>::empty()) == Tab::Outside,
+        spec_kept_tab_after(Tab::Space(space), seq![DiffKind::Clear], Seq::<u64>::empty())
+            == TabStep::Wait,
+        spec_kept_tab_after(Tab::Space(space), seq![DiffKind::Clear, DiffKind::Append], seq![space])
+            == TabStep::Keep,
+{
+    let both = seq![DiffKind::Clear, DiffKind::Append];
+    assert(both.last() == DiffKind::Append);
+    assert(seq![space][0] == space);
 }
 
 /// RL-7. Space edits: an account may edit a space's children exactly when

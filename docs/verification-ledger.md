@@ -9880,3 +9880,95 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   automation protocol's `token_rejected` is `soft_logged_out` or
   `signed_out`. The actor still does not stop its send path by the
   state.
+
+### 2026-12-05, Room list (the kept tab over batches), verified
+
+- **Component and properties**:
+  [14. Room list](verification.md#14-room-list), in
+  `kyubi-core::room_list`. This entry continues
+  [the one that proved RL-7, RL-8 and RL-10 to RL-15](#2026-12-04-room-list-the-navigators-lists-and-space-edits-verified).
+  `kept_tab` (RL-14) was verified there and never called: matrix-sdk-ui
+  replaces an account's list of spaces with a clear and an append, its
+  stream may hand the two over in separate batches, and asked between
+  them `kept_tab` finds no space and leaves the tab. Attempted and
+  proved: RL-16, which is new. Not proved: none.
+  - RL-16 is `kept_tab_after`, over the tab browsed, the kinds of one
+    batch's changes (`timeline::DiffKind`) and the spaces once the batch
+    is applied. Its `ensures` says that the answer is
+    `spec_kept_tab_after`, that it is `Wait` exactly when the batch
+    holds nothing or its last change is a clear, `Keep` exactly when it
+    does not wait and the tab is still one of the account's, and
+    otherwise `Browse` of RL-14's tab, which is the pinned tab, one of
+    the account's tabs and not the tab browsed.
+  - `lemma_rl16_waits_or_follows_rl14` says the same of the
+    specification, with `spec_tab_after`: the tab the navigator browses
+    after a step is the one browsed when it waits or keeps, and RL-14's
+    otherwise.
+  - `lemma_rl16_a_split_replacement_is_one_change`: through a first
+    batch on which it waits the navigator keeps its tab, whatever the
+    list holds in between, and the two steps end where one step over
+    both batches ends.
+  - `lemma_rl16_a_cleared_list_would_leave_the_tab` records why the wait
+    is there.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F6 of milestone M6). No switch of model. The advisor's review of
+  the run's plan changed this component's answer type: the first design
+  returned a tab, which would have named the tab of a cleared list as
+  kept and so broken RL-14's "always one of the account's tabs".
+
+- **Size**: the change added 28 exec lines and 91 proof lines, ratio
+  3.2, to a module of 181 and 326. Counted by the script of the entry
+  "Matrix identifier and URI parsers (Matrix links)" of this date, as
+  corrected there.
+
+- **Effort**: about 25 minutes of the session, with the release's
+  `verus` binary on a copy of the module and stubs for `AcctRef` and
+  `DiffKind`. The proofs went through on the first run (35 obligations
+  in the module), and again after the answer was changed from two
+  variants to three so that the shell compares nothing: with `Wait` and
+  `Browse` only, the shell had to see for itself whether the tab named
+  was the tab browsed. Hints: one line, that the last change of two
+  joined batches is the last of the second.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - planted `false` as an extra postcondition in the function and its
+    three lemmas, one a run: Verus rejected each;
+  - wrote tests in `kyubi-matrix` (`room_list::rl16_`): every kind of
+    last change after nothing, a clear or an append, for three tabs and
+    three lists of spaces, against the rule written apart, and the tab
+    after the step against `kept_tab`;
+  - wrote tests in `kyubi-ui` (`nav_tab::tests`) that apply the SDK's
+    clear and append to the mirror of an account's spaces as
+    `AccountModel::apply` does, in one batch and in two, with the tab's
+    space kept, gone, and the account's last space gone.
+
+  The rule rests on the SDK following every clear of the list with an
+  append. eyeball-im 0.9.1's `ObservableVector::append` broadcasts an
+  append even when it adds nothing, and matrix-sdk-ui 0.20.0's
+  `update_space_state_if_needed` appends after each clear (both read
+  2026-12-05); the section lists it as not proved.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `kyubi-ui`'s `workspace/nav_tab.rs`, which
+  converts each diff of a batch to its kind, the tabs to the core's and
+  back, asks, and browses the tab the answer names. It decides nothing.
+  The tab strip, which draws `nav_tabs` of the mirrored list, shows the
+  pinned tab alone between the two batches ([TODO.md](../TODO.md)).
+
+- **Notes**: the function keeps no state. Whether the navigator waits is
+  read from the batch alone, so nothing has to remember that a
+  replacement is under way, and a batch for an account the navigator
+  does not browse is not asked about.

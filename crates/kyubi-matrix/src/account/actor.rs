@@ -2060,7 +2060,7 @@ pub fn resets_list<T: Clone>(diffs: &[VectorDiff<T>]) -> bool {
 }
 
 /// The kind of a diff, as the core names it: the variant's own name.
-fn diff_kind<T: Clone>(diff: &VectorDiff<T>) -> DiffKind {
+pub fn diff_kind<T: Clone>(diff: &VectorDiff<T>) -> DiffKind {
     match diff {
         VectorDiff::Append { .. } => DiffKind::Append,
         VectorDiff::Clear => DiffKind::Clear,
