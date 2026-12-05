@@ -26,6 +26,18 @@ pub struct WorkspaceSnap {
     pub busy: usize,
     /// The accounts, in the order they were added.
     pub accounts: Vec<AccountSnap>,
+    /// The labels hint mode shows, while it runs.
+    pub hints: Vec<HintSnap>,
+}
+
+/// One label of hint mode, and what it names.
+#[derive(Debug)]
+pub struct HintSnap {
+    /// The label's letters.
+    pub label: String,
+    /// The target: `group:<index.generation>` or
+    /// `row:<panel>:msg:<row key>`.
+    pub target: String,
 }
 
 /// One region.

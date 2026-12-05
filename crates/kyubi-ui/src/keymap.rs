@@ -223,6 +223,18 @@ pub fn bind_defaults(cx: &mut App) {
         KeyBinding::new("enter", accounts::send_as::Confirm, SEND_AS_THREAD),
         KeyBinding::new("escape", accounts::send_as::Cancel, SEND_AS_THREAD),
     ]);
+    // Hint mode (ui-and-keyboard.md, Hint mode). Not inside its own overlay,
+    // where `f` is a letter of the default alphabet.
+    {
+        use crate::workspace::hint_actions as hint;
+        const HINT: Option<&str> = Some("Workspace && !Input && !HintMode");
+        cx.bind_keys([
+            KeyBinding::new("f", hint::Start, HINT),
+            KeyBinding::new("shift-f", hint::StartSplit, HINT),
+            KeyBinding::new("space l t", hint::SetTarget, HINT),
+            KeyBinding::new("space l f", hint::ToggleFilter, HINT),
+        ]);
+    }
     // The first Matrix link of the selected message, opened in the app
     // (ui-and-keyboard.md, Mouse gestures and their keyboard equivalents).
     cx.bind_keys([KeyBinding::new(

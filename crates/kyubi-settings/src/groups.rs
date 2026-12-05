@@ -82,6 +82,25 @@ pub struct Keymap {
     pub preset: KeymapPreset,
 }
 
+/// # Keyboard
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "keyboard", order = 120)]
+pub struct Keyboard {
+    /// The letters hint mode (`f`) labels targets with, in the order it uses
+    /// them. It needs at least two different letters; with fewer, hint mode
+    /// does not start.
+    #[setting(max_scope = "profile", keywords = ["hint", "labels", "vimium"])]
+    pub hint_alphabet: String,
+}
+
+impl Default for Keyboard {
+    fn default() -> Self {
+        Self {
+            hint_alphabet: "asdfghjkl".to_owned(),
+        }
+    }
+}
+
 /// An account marker's colour: `auto`, or one of the palette's eight names.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]

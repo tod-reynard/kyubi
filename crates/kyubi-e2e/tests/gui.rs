@@ -818,6 +818,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     key_pool(&ctl, &fixture);
     space_browser(&ctl);
     matrix_link(&ctl);
+    hint_mode(&ctl);
 
     if let Some(dir) = std::env::var_os("KYUBI_E2E_ARTIFACTS") {
         let file = Path::new(&dir).join(format!("gui-{}.png", fixture.run_id));
@@ -873,6 +874,58 @@ fn matrix_link(ctl: &Ctl) {
                 .map(|_| ())
         },
     );
+}
+
+/// Hint mode (ui-and-keyboard.md, Hint mode; KT-4 to KT-8). In account 1's
+/// `general` timeline, `f` labels the drawn tab groups and rows, as the
+/// snapshot lists them; typing the label of the row `see planning` through
+/// the real keymap ends hint mode and selects that row.
+fn hint_mode(ctl: &Ctl) {
+    open_room(ctl, 1, "general", "navigator::Open");
+    let (panel, reference) = ctl.until("general's link row", Duration::from_secs(30), |s| {
+        let panel = panels(s).into_iter().find(|p| {
+            p["model"]["kind"] == "timeline"
+                && p["model"]["account"] == "acct:1"
+                && p["model"]["room_name"] == "general"
+        })?["id"]
+            .as_u64()?;
+        let general = timeline_in(s, "acct:1", "general")?;
+        let reference = row(general, "see planning")?["ref"].as_str()?.to_owned();
+        Some((panel, reference))
+    });
+    ctl.run(&["keys", "f"]);
+    let hints = ctl.until("the hint labels", Duration::from_secs(10), |s| {
+        let hints = s["hints"].as_array()?;
+        (!hints.is_empty()).then(|| hints.clone())
+    });
+    assert!(
+        hints.iter().any(|h| h["target"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("group:"))),
+        "a tab group is labelled"
+    );
+    let wanted = format!("row:{panel}:{reference}");
+    let label = hints
+        .iter()
+        .find(|h| h["target"] == wanted.as_str())
+        .and_then(|h| h["label"].as_str())
+        .expect("the row is labelled")
+        .to_owned();
+    let lengths: Vec<usize> = hints
+        .iter()
+        .filter_map(|h| h["label"].as_str().map(|l| l.chars().count()))
+        .collect();
+    assert!(
+        lengths.iter().all(|&n| n == label.chars().count()),
+        "every label has one length (KT-4)"
+    );
+    let keys: Vec<String> = label.chars().map(String::from).collect();
+    ctl.run(&["keys", &keys.join(" ")]);
+    ctl.until("the row selected", Duration::from_secs(10), |s| {
+        let hints_gone = s["hints"].as_array().is_none_or(Vec::is_empty);
+        let general = timeline_in(s, "acct:1", "general")?;
+        (hints_gone && general["selected"] == reference.as_str()).then_some(())
+    });
 }
 
 /// The threads module through the real window (features-and-mscs.md,

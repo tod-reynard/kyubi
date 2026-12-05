@@ -241,6 +241,19 @@ pub struct Snapshot {
     pub unredacted: bool,
     /// The accounts, as `acct:<n>` in the order they were added.
     pub accounts: Vec<AccountSnapshot>,
+    /// The labels hint mode shows, while it runs.
+    #[serde(default)]
+    pub hints: Vec<HintSnapshot>,
+}
+
+/// One label of hint mode.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct HintSnapshot {
+    /// The label's letters.
+    pub label: String,
+    /// The target: `group:<index.generation>` or
+    /// `row:<panel>:msg:<row key>`.
+    pub target: String,
 }
 
 /// One log record's outline: names and types, and values only of the

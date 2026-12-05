@@ -46,6 +46,7 @@ use crate::theme::Tokens;
 use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 
+mod hints;
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
 mod nav_tab;
@@ -60,6 +61,7 @@ mod space_browser;
 mod thread_rows;
 mod threads;
 
+pub use hints::actions as hint_actions;
 pub use pins::actions as pins_actions;
 pub use reporting::actions as report_dialog_actions;
 pub use rich_rows::actions as rich_text_actions;
@@ -171,6 +173,8 @@ pub struct Workspace {
     browsers: HashMap<u64, BrowserUi>,
     /// The pinned-events lists of timeline panels (`pins.rs`).
     pins: pins::PinsUi,
+    /// Hint mode (`hints.rs`).
+    hints: hints::HintUi,
     /// The report dialogs of timeline panels (`reporting.rs`).
     reports: reporting::ReportsUi,
     /// Automatic read receipts and typing notices (`receipts.rs`).
@@ -226,6 +230,7 @@ impl Workspace {
             features: FeatureState::default(),
             browsers: HashMap::new(),
             pins: pins::PinsUi::default(),
+            hints: hints::HintUi::default(),
             reports: reporting::ReportsUi::default(),
             receipts: receipts::ReceiptsUi::default(),
             notifier: notifier::Notifier::default(),
@@ -1138,6 +1143,7 @@ impl Workspace {
                     rooms: a.rooms.len(),
                 })
                 .collect(),
+            hints: self.hints.snap(),
         }
     }
 
@@ -1479,6 +1485,8 @@ impl Workspace {
             .aria_label(format!("Tab group {group_name}"))
             .accessibility_id(format!("kyubi.group.{group_name}"))
             .key_context("TabGroup")
+            .relative()
+            .child(self.hint_target(hints::HintAction::Group(id)))
             .flex()
             .flex_col()
             .size_full()
@@ -2017,6 +2025,8 @@ impl Workspace {
                                 StatefulInteractiveElement::aria_active_descendant,
                             )
                             .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{}", r.key.0))
+                            .relative()
+                            .child(self.hint_target(hints::HintAction::Row(panel, r.key)))
                             .flex()
                             .flex_col()
                             .when(is_selected, |d| d.bg(t.accent_bg))
@@ -2260,6 +2270,7 @@ impl Render for Workspace {
         self.reconcile_threads(window, cx);
         self.reconcile_browsers();
         self.update_receipts(window, cx);
+        self.hints.begin_frame();
         let win = window_units(window);
         let t = self.tokens.clone();
         let left = self.render_dock(Region::Left, win, cx);
@@ -2556,6 +2567,20 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::send_as::Cancel, _, cx| {
                 this.send_confirm_cancel(cx);
             }))
+            .on_action(cx.listener(|this, _: &hints::actions::Start, w, cx| {
+                this.on_hint_action(hints::HintStart::All, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &hints::actions::StartSplit, w, cx| {
+                this.on_hint_action(hints::HintStart::Split, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &hints::actions::SetTarget, w, cx| {
+                this.on_hint_action(hints::HintStart::Target, w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &hints::actions::ToggleFilter, w, cx| {
+                    this.on_hint_action(hints::HintStart::Filter, w, cx);
+                }),
+            )
             .on_action(
                 cx.listener(|this, a: &rich_rows::actions::OpenLink, w, cx| {
                     this.open_link(a, w, cx);
@@ -2619,6 +2644,7 @@ impl Render for Workspace {
                     .text_color(t.muted)
                     .child(status),
             )
+            .children(self.render_hints(cx))
             .child(self.which_key.clone())
             .children(self.palette.clone())
     }

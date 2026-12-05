@@ -5483,7 +5483,9 @@ pub fn hint_narrow(labels: &[(TargetId, Label)], typed: &[u8], key: HintKey) -> 
 **Status (2026-12-05).** Written and verified in `kyubi-core::keys`:
 KT-1 to KT-3 and KT-9 to KT-11 (2026-11-29, ledger entry "Keyboard
 tools"), and hint mode, KT-4 to KT-8 (2026-12-05, ledger entry "Keyboard
-tools (hint mode)"). The shell has no hint mode yet
+tools (hint mode)"). Since 2026-12-05 the shell's hint mode
+(`kyubi-ui`'s `workspace/hints.rs`) labels and narrows through them
+only; its targets are tab groups and timeline rows so far
 ([TODO.md](../TODO.md)).
 
 *As verified (2026-12-05), hint mode:*
