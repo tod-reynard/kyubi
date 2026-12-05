@@ -369,13 +369,6 @@ What M6 built is under Done. What is left of the rules in
   - a `kyubi-ui` view test of the confirmation dialog (the draft kept,
     `send_as::Confirm` resending with the confirmation, `Cancel`
     dropping it);
-  - a second `composer::Send` before the actor answers sends the draft
-    again, because the composer is now cleared only once the message is
-    queued; the second copy goes as plain text, since the first took the
-    reply target. Keep a per-panel in-flight mark set in `dispatch_send`
-    and cleared in `sent`, and have `send_from` return while it is set.
-    Not fixed on 2026-12-05 because `kyubi-core` did not build in the
-    shared tree then;
   - `send_as::Cancel` drops a waiting reply's target with the send; the
     draft stays, the target does not.
 

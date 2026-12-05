@@ -50,6 +50,10 @@ pub(super) struct TimelineUi {
     /// A send that waits for the confirmation `composer.confirm_send` asks
     /// for (`send_as.rs`).
     pub(super) send_confirm: Option<PendingSend>,
+    /// Whether a message from the composer waits for the actor's answer:
+    /// the draft is cleared only once it is queued, so a second send
+    /// waits for the first (`send_as.rs`).
+    pub(super) sending: bool,
     /// An action on a pooled row that waits for the user's confirmation.
     pub(super) confirm: Option<Pending>,
     /// The row whose source the panel shows (`timeline::ViewSource`).
