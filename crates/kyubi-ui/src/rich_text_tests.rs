@@ -14,6 +14,7 @@
 
 use std::fmt::Write as _;
 
+use kyubi_core::ids::MatrixUri;
 use kyubi_core::rich_text::{
     HtmlAttr, HtmlToken, Kind, Limits, Rgb, RichText, RichToken, Theme, sanitize,
 };
@@ -107,6 +108,7 @@ fn name(kind: &Kind) -> String {
         Kind::Superscript => "sup".to_owned(),
         Kind::Subscript => "sub".to_owned(),
         Kind::Link { href } => format!("a({href})"),
+        Kind::MatrixLink { href } => format!("matrix({href})"),
         Kind::Colour { colour } => format!("colour({})", hex(*colour)),
         Kind::Spoiler { reason } => match reason {
             Some(reason) => format!("spoiler({reason})"),
@@ -244,7 +246,8 @@ fn every_allowed_tag_makes_its_node() {
 
 /// HS-2, HS-3: a link keeps its target only for `https`, `http`, `ftp`,
 /// `mailto` and `magnet`, in any ASCII case and at the very start. A
-/// `matrix:` target is no link, and a `matrix.to` one is an ordinary link.
+/// `matrix:` target the Matrix link parser refuses is no link, and a
+/// `matrix.to` one it refuses is an ordinary link.
 #[test]
 fn links_keep_only_allowed_schemes() {
     for (href, kept) in [
@@ -254,8 +257,12 @@ fn links_keep_only_allowed_schemes() {
         ("ftp://example.org/file", true),
         ("mailto:someone@example.org", true),
         ("magnet:?xt=urn:btih:abc", true),
-        ("https://matrix.to/#/!room:example.org", true),
-        ("matrix:r/room:example.org", false),
+        ("https://matrix.to/#/+group:example.org", true),
+        ("https://matrix.to/#/!room:example.org/not-an-event", true),
+        ("https://matrix.to/", true),
+        ("matrix:x/room:example.org", false),
+        ("matrix:u/no-server-name", false),
+        ("matrix:", false),
         ("javascript:alert(1)", false),
         (" https://example.org", false),
         ("data:text/html,x", false),
@@ -271,6 +278,37 @@ fn links_keep_only_allowed_schemes() {
             assert_eq!(shown, "x", "{href}");
         }
     }
+}
+
+/// HS-3: an `a` becomes a Matrix link exactly when the Matrix link parser
+/// of `kyubi_core::ids` accepts its target, as a `matrix:` URI or as an
+/// `https://matrix.to/#/` link, and it keeps the target unchanged.
+#[test]
+fn matrix_links_come_from_the_parser() {
+    for href in [
+        "matrix:u/alice:example.org",
+        "matrix:r/room:example.org?action=join",
+        "matrix:roomid/room:example.org/e/event?via=example.org",
+        "MATRIX:u/alice:example.org#fragment",
+        "https://matrix.to/#/@alice:example.org",
+        "https://matrix.to/#/%23room:example.org",
+        "https://matrix.to/#/#room:example.org",
+        "https://matrix.to/#/!room:example.org/$event?via=example.org",
+    ] {
+        assert!(MatrixUri::parse_link(href).is_some(), "{href}");
+        let shown = sanitized(&element("a", &[("href", href)], vec![text("x")]));
+        assert_eq!(shown, format!("matrix({href})[x]"));
+    }
+    // A Matrix link counts as a span, as a link does (HS-5).
+    let link = element(
+        "a",
+        &[("href", "matrix:u/alice:example.org")],
+        vec![text("x")],
+    );
+    let limits = Limits::standard();
+    let rich = sanitize(&link, limits, light());
+    assert!(!rich.shortened());
+    assert_eq!(rich.tokens().len(), 3);
 }
 
 /// HS-2: an image keeps only an `mxc://` source, so a remote one leaves

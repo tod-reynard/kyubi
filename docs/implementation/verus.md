@@ -385,6 +385,42 @@ release; each is recorded in its ledger entry.
   `false` both verify; a narrowing cast takes
   `#[expect(clippy::cast_possible_truncation, reason = "..")]`.
 
+### Findings of 2026-12-05
+
+Found while Matrix links (component 4) were proved, at the pinned
+release; each is in that ledger entry.
+
+- **`via` is a keyword.** A variable named `via` is a syntax error at
+  the start of a `decreases` or `ensures` clause. Name it otherwise; a
+  field or a method may keep the name.
+- **Bytes do not become a `String` in the core.** vstd specifies no safe
+  `from_utf8` and no `char::from_u32`, and `from_utf8_unchecked` is
+  `unsafe`. `u8 as char` verifies and covers ASCII: push the bytes one
+  at a time, and `vstd::utf8::is_ascii_chars_encode_utf8` gives the
+  bytes of the result (`ids::percent::ascii_string`). Decoded bytes that
+  may be any UTF-8 stay a `Vec<u8>` under a type invariant
+  ([Q144](../open-questions.md#for-the-user)).
+- **UTF-8 validity can be checked in verified code.**
+  `ids::percent::utf8_ok` is proved equal to `vstd::utf8::valid_utf8`
+  with vstd's `partial_valid_utf8` as the loop invariant. Use it; do not
+  write a second one.
+- **A byte-string literal (`b"via="`) has no value in a specification.**
+  An array of byte literals has. Clippy's `byte_char_slices` then asks
+  for the byte string, so the module expects that lint with the reason.
+- **`use_type_invariant` on a value bound out of a `Result` or an
+  `Option`** inside a `proof` block is refused. Read the invariant where
+  the value is made and pass the fact up in `ensures`.
+- **`==>` binds tighter than `<==>`.** Write `a ==> (b <==> c)` when
+  that is meant; a `bit_vector` assertion gives no hint that it proved
+  another formula.
+- **The standalone `verus` binary takes `--cfg verus_only`**, which
+  makes the `cfg(verus_only)` imports visible in such a run. A root file
+  that holds `pub mod ids;` inside `verus!` verifies a module together
+  with its submodules outside cargo.
+- **`--time-expanded --output-json`** prints the rlimit units each
+  function took. A function near 30 million passes one run and fails the
+  next; split it before it is committed.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)

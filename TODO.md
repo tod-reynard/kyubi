@@ -272,10 +272,6 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order. Left:
-  - identifier parsers: ID-9 and ID-11 (every kind but `matrix:` URIs
-    was verified on 2026-11-30). The rich-text sanitizer's HS-3 waits on
-    them: until they exist no link in a message becomes a mention or
-    in-app navigation, and a `matrix:` target is not a link at all;
   - the timing schedule (component 11): TM-2, TM-3, TM-6, TM-7 and TM-4
     for schedules (TM-8 was withdrawn by D46) (TM-1, TM-4 for one delay,
     TM-5, TM-9 and TM-10 were verified on 2026-12-02);
@@ -294,7 +290,53 @@ What M6 built is under Done. What is left of the rules in
   the notification decision (component 10, NT-1 to NT-9) and the
   navigator's lists and space edits (component 14: RL-7, RL-8 and RL-10
   to RL-15; RL-2, RL-4, RL-5 and RL-9 are withdrawn, and RL-1, RL-3 and
-  RL-6 wait for the all-accounts view).
+  RL-6 wait for the all-accounts view). Verified on 2026-12-05, each
+  with its ledger entry: Matrix links (component 4: ID-9, ID-11 and the
+  new ID-12 for `matrix.to` links, which complete ID-1 to ID-12) and,
+  with them, HS-3 of the rich-text sanitizer (component 16, now HS-1 to
+  HS-8).
+
+- [ ] Matrix links in the shell, for an Opus shell task. The decisions are
+  built and verified (2026-12-05): `kyubi_core::ids::MatrixUri` reads a
+  `matrix:` URI or an `https://matrix.to/#/` link
+  ([verification.md §4](docs/verification.md#4-matrix-identifier-and-uri-parsers),
+  ID-9, ID-11, ID-12), and the sanitizer makes an `a` whose target it
+  accepts a `Kind::MatrixLink` (HS-3). Nothing in the shell calls
+  either. Left:
+  - `LinkFacts::matrix` of `kyubi_core::egress::link_action` (LA-1) is
+    `MatrixUri::parse_link(href).is_some()`, and "open in the app"
+    navigates through the panel's account to what the link names. The
+    shell turns `id()` and `event()` into text with
+    `std::str::from_utf8`, which cannot fail on bytes the core proved to
+    be UTF-8, and then into ruma's types
+    ([Q144](docs/open-questions.md#for-the-user));
+  - a `MatrixLink` node is drawn as a mention of a user or a room, or as
+    a link to an event, once the timeline draws `RichToken`s;
+  - a `matrix:` URI that the operating system hands over is read with
+    `MatrixUri::parse`, and its `action` asks the user before a join or
+    a new chat;
+  - a writer of `matrix.to` links, and a way to make a `MatrixUri` from
+    typed identifiers, for the composer's mentions and the permalinks
+    `shift-y` copies. `format` writes `matrix:` URIs only, and a value
+    comes only from a parser. Both need properties in section 4 first: a
+    round trip for `matrix.to`, as ID-11 is for `matrix:`;
+  - the differential test against ruma's `MatrixUri` and `MatrixToUri`
+    that section 4's row of the test table asks for.
+
+  Done when a click on a Matrix link in a timeline row opens what it
+  names, a T1b test shows it, and no shell code decides whether a link
+  is a Matrix link.
+
+- [ ] Review what the M6 F5a run wrote where the design was silent
+      (2026-12-05). Each is in the code and proposed in its document:
+  - the readings of `matrix:` URIs and `matrix.to` links that section 4
+    of verification.md lists under "Readings fixed by proof
+    (2026-12-05)": the authority and the fragment are dropped, `join` is
+    kept for a room with an event, a path with anything extra is
+    refused, raw bytes stand for themselves, group links are no Matrix
+    links, and query keys are compared as written;
+  - [Q144](docs/open-questions.md#for-the-user): whether the core may
+    trust `from_utf8`, so that a link gives typed identifiers.
 
 - [ ] Wire the send-as check into every send path. The timeline panel's
   sends are checked since 2026-12-05: `kyubi_core::send::send_check`
