@@ -49,10 +49,12 @@ pub open spec fn tor_is_required(env: EnvFindings, detect_environment: bool) -> 
     detect_environment && !(spec_classify(env) is Plain)
 }
 
-/// SR-15. Whether calls are off: the account's network policy is `tor` or
-/// `tor-external`.
+/// SR-15. Whether calls are off: the account's network policy is `tor`,
+/// `tor-external` or `proxy` (D48). Only a `direct` account is offered
+/// calls.
 pub open spec fn calls_are_off(account: Option<NetworkPolicy>) -> bool {
-    account == Some(NetworkPolicy::Tor) || account == Some(NetworkPolicy::TorExternal)
+    account == Some(NetworkPolicy::Tor) || account == Some(NetworkPolicy::TorExternal) || account
+        == Some(NetworkPolicy::Proxy)
 }
 
 /// SR-15. The values of the derived policy layer.
@@ -93,8 +95,8 @@ pub open spec fn spec_derived_policy(
 ///
 /// It holds `network.require_tor = true` exactly when the environment facts
 /// classify as Tails or Whonix and `detect_environment` is true, and
-/// `features.calls = false` exactly when `account` is `tor` or
-/// `tor-external`. Each value is the safe end of its key's safety order, so
+/// `features.calls = false` exactly when `account` is `tor`, `tor-external`
+/// or `proxy` (D48). Each value is the safe end of its key's safety order, so
 /// adding the layer can only make a result safer. The result depends on the
 /// three inputs alone: `account` is `None` for a context without an account.
 pub fn derived_policy(
@@ -109,7 +111,10 @@ pub fn derived_policy(
     if detect_environment && !matches!(classify_environment(env), Environment::Plain) {
         entries.push((REQUIRE_TOR.to_owned(), Value::Bool(true)));
     }
-    if matches!(account, Some(NetworkPolicy::Tor | NetworkPolicy::TorExternal)) {
+    if matches!(
+        account,
+        Some(NetworkPolicy::Tor | NetworkPolicy::TorExternal | NetworkPolicy::Proxy)
+    ) {
         entries.push((CALLS.to_owned(), Value::Bool(false)));
     }
     proof {

@@ -59,7 +59,7 @@ pub closed spec fn spec_denial(
         tor_udp: tor_policy(policy) && transport is Udp,
         third_party_off: dest is ThirdParty && !settings.third_party_on,
         no_user_action: dest is ThirdParty && !user_action,
-        proxy_udp: policy is Proxy && transport is Udp && !(dest is ThirdParty),
+        proxy_udp: policy is Proxy && transport is Udp,
         require_tor: settings.require_tor && !tor_policy(policy),
         tor_operating_system: tor_policy(policy) && dest is OperatingSystem,
         proxy_revocation: policy is Proxy && revocation_fetch(dest),
@@ -118,15 +118,16 @@ pub closed spec fn spec_route(policy: NetworkPolicy, dest: Destination, stage: S
 }
 
 /// EG-6. Whether the traffic a permit allows misses the user's proxy: under
-/// `proxy`, a `Udp` request and a request the operating system carries out
-/// (inventory rows 5, 9, 15 and 17). EG-9 leaves a `proxy` account only the
-/// browser among the operating system's fetches.
+/// `proxy`, a request the operating system carries out (inventory rows 5, 9
+/// and 15). EG-9 leaves a `proxy` account only the browser among the
+/// operating system's fetches. A `proxy` account gets no permit for UDP at
+/// all (D48), so the transport plays no part.
 pub closed spec fn spec_bypasses_proxy(
     policy: NetworkPolicy,
     dest: Destination,
     transport: Transport,
 ) -> bool {
-    policy is Proxy && (transport is Udp || dest is OperatingSystem)
+    policy is Proxy && dest is OperatingSystem
 }
 
 /// EG-15. The address family of a permit: IPv4 alone under `direct` with
@@ -173,7 +174,7 @@ pub closed spec fn spec_permit(
 pub closed spec fn permit_safe(facts: PermitFacts) -> bool {
     &&& !(tor_policy(facts.policy) && facts.transport is Udp)
     &&& !(tor_policy(facts.policy) && facts.dest is OperatingSystem)
-    &&& !(facts.policy is Proxy && facts.transport is Udp && !(facts.dest is ThirdParty))
+    &&& !(facts.policy is Proxy && facts.transport is Udp)
     &&& !(facts.policy is Proxy && revocation_fetch(facts.dest))
     &&& !(facts.policy is Direct && facts.transport is Udp && !(facts.dest is ThirdParty))
     &&& !(facts.stage is Onboarding && (facts.dest is OtherHomeserver || facts.dest is ThirdParty))
@@ -431,9 +432,9 @@ fn slot_for(dest: Destination, stage: Stage) -> (r: Slot)
 /// - EG-4: over Tor a third party gets `Tor(PerDestination)`.
 /// - EG-5: over Tor the homeserver gets `Tor(Account)`, and every onboarding
 ///   request `Tor(Throwaway)`. Another homeserver shares the account's slot.
-/// - EG-6: under `proxy` every permit's route is `UserProxy`; UDP is allowed
-///   only for a third party, and the permit of a UDP request, or of one the
-///   system browser carries out, has `bypasses_proxy` set.
+/// - EG-6: under `proxy` every permit's route is `UserProxy`; no permit is
+///   for UDP (D48), and the permit of a request the system browser carries
+///   out has `bypasses_proxy` set.
 /// - EG-7: with `require_tor`, `direct` and `proxy` get no permit.
 /// - EG-8: the policy is a required argument.
 /// - EG-9: `tor` and `tor-external` get no permit for the operating system,
@@ -472,11 +473,10 @@ pub fn route(
             let revocation = dest == Destination::OperatingSystem(OsFetch::Revocation);
             // EG-10. Exactly these rules deny, each written over the arguments.
             &&& r is Ok <==> !(tor && udp) && !(third_party && !settings.third_party_on) && !(
-            third_party && !user_action) && !(policy is Proxy && udp && !third_party) && !(
-            settings.require_tor && (policy is Direct || policy is Proxy)) && !(tor
-                && dest is OperatingSystem) && !(policy is Proxy && revocation) && !(
-            policy is Direct && udp && !third_party) && !(onboarding && (dest is OtherHomeserver
-                || third_party)) && !(onboarding && udp)
+            third_party && !user_action) && !(policy is Proxy && udp) && !(settings.require_tor && (
+            policy is Direct || policy is Proxy)) && !(tor && dest is OperatingSystem) && !(
+            policy is Proxy && revocation) && !(policy is Direct && udp && !third_party) && !(
+            onboarding && (dest is OtherHomeserver || third_party)) && !(onboarding && udp)
             &&& match r {
                 Ok(permit) => {
                     let facts = permit@;
@@ -516,8 +516,9 @@ pub fn route(
                     // EG-6. A proxy account's route is the proxy, and the flag
                     // says when the traffic misses it.
                     &&& policy is Proxy ==> facts.route == Route::UserProxy
-                    &&& facts.bypasses_proxy <==> policy is Proxy && (udp
-                        || dest is OperatingSystem)
+                    &&& facts.bypasses_proxy <==> policy is Proxy && dest is OperatingSystem
+                    &&& policy is Proxy
+                        ==> !udp
                     // EG-9. The operating system is asked only off Tor, and
                     // by a proxy account only for the browser.
                     &&& dest is OperatingSystem ==> !tor && (policy is Proxy ==> dest
@@ -560,8 +561,8 @@ pub fn route(
                     &&& denial.no_user_action <==> third_party
                         && !user_action
                     // EG-6.
-                    &&& denial.proxy_udp <==> policy is Proxy && udp
-                        && !third_party
+                    &&& denial.proxy_udp <==> policy is Proxy
+                        && udp
                     // EG-7.
                     &&& denial.require_tor <==> settings.require_tor && (policy is Direct
                         || policy is Proxy)
@@ -593,7 +594,7 @@ pub fn route(
         tor_udp: tor && udp,
         third_party_off: third_party && !settings.third_party_on,
         no_user_action: third_party && !user_action,
-        proxy_udp: proxy && udp && !third_party,
+        proxy_udp: proxy && udp,
         require_tor: settings.require_tor && !tor,
         tor_operating_system: tor && operating_system,
         proxy_revocation: proxy && revocation,
@@ -624,7 +625,7 @@ pub fn route(
                 transport,
                 stage,
                 route,
-                bypasses_proxy: proxy && (udp || operating_system),
+                bypasses_proxy: proxy && operating_system,
                 family,
             },
         },
@@ -725,35 +726,43 @@ pub proof fn lemma_eg5_homeserver_slot_over_tor(facts: PermitFacts)
 }
 
 /// EG-6. Proxy accounts: every permit of a `proxy` account has route
-/// `UserProxy`, never `Direct`; a UDP permit is for a third party; and
-/// `bypasses_proxy` is set exactly for a UDP permit and for one the operating
-/// system carries out, which under `proxy` is the browser alone (EG-9).
+/// `UserProxy`, never `Direct`; none is for UDP (D48); and `bypasses_proxy`
+/// is set exactly for a permit the operating system carries out, which under
+/// `proxy` is the browser alone (EG-9).
 pub proof fn lemma_eg6_proxy_never_direct(facts: PermitFacts)
     requires
         permit_safe(facts),
         facts.policy is Proxy,
     ensures
         facts.route == Route::UserProxy,
-        facts.transport is Udp ==> facts.dest is ThirdParty && facts.bypasses_proxy,
-        facts.bypasses_proxy <==> facts.transport is Udp || facts.dest is OperatingSystem,
+        !(facts.transport is Udp),
+        facts.bypasses_proxy <==> facts.dest is OperatingSystem,
         facts.dest is OperatingSystem ==> facts.dest == Destination::OperatingSystem(
             OsFetch::Browser,
         ),
 {
 }
 
-/// EG-6. Under `proxy` a UDP request is allowed only for a third party whose
-/// setting is on, after a user action (EG-11). No other policy's permit has
-/// `bypasses_proxy` set.
-pub proof fn lemma_eg6_proxy_udp_only_for_enabled_third_party(
+/// EG-6. Under `proxy` no UDP request is allowed, whatever its destination
+/// and whatever the settings and the user did (D48): calls were a `proxy`
+/// account's only use of UDP, and they are never offered to it. No other
+/// policy's permit has `bypasses_proxy` set.
+pub proof fn lemma_eg6_proxy_gets_no_udp(
     dest: Destination,
     stage: Stage,
     user_action: bool,
     settings: EgressSettings,
 )
     ensures
-        spec_allowed(NetworkPolicy::Proxy, dest, Transport::Udp, stage, user_action, settings)
-            ==> dest is ThirdParty && settings.third_party_on && user_action,
+        !spec_allowed(NetworkPolicy::Proxy, dest, Transport::Udp, stage, user_action, settings),
+        spec_denial(
+            NetworkPolicy::Proxy,
+            dest,
+            Transport::Udp,
+            stage,
+            user_action,
+            settings,
+        ).proxy_udp,
         forall|facts: PermitFacts|
             #![trigger permit_safe(facts)]
             permit_safe(facts) && facts.bypasses_proxy ==> facts.policy is Proxy,
@@ -905,7 +914,7 @@ pub proof fn lemma_eg10_denial_lists_every_failed_rule(
             &&& denial.tor_udp <==> tor && transport is Udp
             &&& denial.third_party_off <==> dest is ThirdParty && !settings.third_party_on
             &&& denial.no_user_action <==> dest is ThirdParty && !user_action
-            &&& denial.proxy_udp <==> policy is Proxy && transport is Udp && !(dest is ThirdParty)
+            &&& denial.proxy_udp <==> policy is Proxy && transport is Udp
             &&& denial.require_tor <==> settings.require_tor && (policy is Direct
                 || policy is Proxy)
             &&& denial.tor_operating_system <==> tor && dest is OperatingSystem
@@ -1117,8 +1126,9 @@ pub proof fn lemma_eg14_direct_udp_only_for_enabled_third_party(
 
 /// EG-2, EG-6, EG-14. UDP under every policy: a UDP request is allowed only
 /// for a third party whose setting is on, after a user action, from a running
-/// account whose policy is `proxy` or `direct`. So no permit for UDP names a
-/// homeserver or the operating system, and none is a Tor account's.
+/// account whose policy is `direct` (D48 took `proxy` out). So no permit for
+/// UDP names a homeserver or the operating system, and none is a Tor or a
+/// proxy account's.
 pub proof fn lemma_eg14_udp_only_for_a_third_party(
     policy: NetworkPolicy,
     dest: Destination,
@@ -1130,9 +1140,9 @@ pub proof fn lemma_eg14_udp_only_for_a_third_party(
     ensures
         spec_allowed(policy, dest, Transport::Udp, stage, user_action, settings)
             <==> dest is ThirdParty && settings.third_party_on && user_action && stage is Account
-            && (policy is Proxy || policy is Direct) && !settings.require_tor,
+            && policy is Direct && !settings.require_tor,
         permit_safe(facts) && facts.transport is Udp ==> facts.dest is ThirdParty
-            && facts.stage is Account && (facts.policy is Proxy || facts.policy is Direct),
+            && facts.stage is Account && facts.policy is Direct,
 {
 }
 

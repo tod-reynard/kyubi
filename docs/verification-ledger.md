@@ -8742,3 +8742,70 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: `HierarchyPermit` now has two constructors. Both name the
   panel's own account, which is all the paging call reads of it besides
   the space.
+
+### 2026-12-05, Network decisions and the settings resolver (D48), verified
+
+- **Component and properties**:
+  [13. Network decisions](verification.md#the-egress-route), a change to
+  `kyubi-core::egress`, and
+  [2. Settings resolver](verification.md#2-settings-resolver), a change
+  to `kyubi-core::settings` (`settings/derived.rs`). Attempted and
+  proved: EG-6 and SR-15 as amended for
+  [D48](architecture.md#decision-records), and with them every other
+  property of the two components again (EG-1 to EG-20 and SR-0 to
+  SR-22), since the changed definitions are read by their lemmas. Not
+  proved: none.
+  - This is a change of specification, made on the owner's decision of
+    2026-12-03 and not to get a proof through. verification.md has
+    stated the amended properties since then, and the code contradicted
+    them until now.
+  - EG-6: `spec_denial`'s `proxy_udp` is "`proxy` and UDP", without the
+    exception for a third party, so `permit_safe` says that no `proxy`
+    permit is for UDP. `spec_bypasses_proxy` no longer reads the
+    transport: under `proxy` it is set exactly for a request the
+    operating system carries out. `lemma_eg6_proxy_never_direct` now
+    concludes that a `proxy` permit is never for UDP, and
+    `lemma_eg6_proxy_udp_only_for_enabled_third_party` became
+    `lemma_eg6_proxy_gets_no_udp`.
+    `lemma_eg14_udp_only_for_a_third_party` now says that a UDP request
+    is allowed only to a `direct` account; EG-14's own text, which
+    speaks of `direct`, is unchanged.
+  - SR-15: `calls_are_off` holds for `proxy` too, so `derived_policy`
+    pins `features.calls = false` for it.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F4a of milestone M6, in Claude Code under T3 Code). No switch of
+  model. The harness's advisor tool, asked midway through the run what
+  to take next, put this change first, because the documents already
+  stated the property and the code did not have it.
+- **Size**: 2 exec lines and 27 proof lines changed in `egress.rs`, and
+  4 exec and 2 proof lines in `settings/derived.rs`. Counted by the
+  script that the entry "Key-pool policy (D55 and D56) and the fallback
+  row's kind" of 2026-12-04 describes, which counts the lines a diff
+  adds, so a changed line counts once.
+- **Effort**: part of one agent session, on 2026-12-05. The edits were
+  twelve replacements in `egress.rs` and three in `settings/derived.rs`.
+  The first gate run failed on one lemma that the edits had missed:
+  `lemma_eg14_udp_only_for_a_third_party` still said that a UDP request
+  is allowed to a `proxy` or a `direct` account, which D48 makes false.
+  It now says `direct` alone, and the second run passed (2554 verified,
+  no errors). The failure is what the proof is for: the statement was
+  not in the list of things to change.
+- **Human help**: none. The decision is the owner's.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the owner decided D48; nobody has reviewed the
+  changed `spec fn`s and `ensures` against it. One reading: D48 speaks
+  of calls, and the egress rule is wider, refusing a `proxy` account
+  every UDP permit. verification.md had already put it that way ("no UDP
+  permit at all, since calls are its only UDP use"); a later feature
+  that wants UDP behind a proxy needs its own decision.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. No shell code asked for a
+  `proxy` UDP permit, and no calls module exists; that a future one asks
+  `route` before any UDP socket is the egress review's matter (D16).
+- **Notes**: `bypasses_proxy` keeps its `transport` argument in
+  `spec_bypasses_proxy`, unread, so that the permit's invariant and the
+  callers' statements keep their shape.

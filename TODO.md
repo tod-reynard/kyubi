@@ -255,18 +255,6 @@ What M6 built is under Done. What is left of the rules in
       and the report of a sender. Done when the T1a case has passed and
       a test drives the confirmation.
 
-- [ ] Tighten EG-6 and SR-15 for D48 (no calls on `proxy` accounts, from
-      [Q19](docs/open-questions.md#for-the-user), 2026-12-03).
-      `kyubi-core`'s egress decision still allows a `proxy` account a
-      UDP permit to a third party whose setting is on (with
-      `bypasses_proxy`), and `derived_policy` pins `features.calls` only
-      for `tor` and `tor-external`. Both properties are amended in
-      [verification.md](docs/verification.md) and not proved. Done when
-      a `proxy` account gets no UDP permit at all, `derived_policy` pins
-      `features.calls = false` for `proxy` too, both verify under
-      `just verify`, the shell's tests are updated, and the ledger has
-      the entry. Proof work for the verus-prover subagent.
-
 - [ ] The two feature-registry decisions the M6 F2 task left without
       properties (2026-12-03).
       [features-and-mscs.md](docs/features-and-mscs.md#egress-needs)
@@ -1402,6 +1390,17 @@ What is left:
 
 ## Done
 
+- [x] EG-6 and SR-15 tightened for D48 (no calls on `proxy` accounts,
+      from [Q19](docs/open-questions.md#for-the-user); M6, 2026-12-05).
+      `kyubi-core::egress::route` gives a `proxy` account no UDP permit
+      at all (`proxy_udp` denies every UDP request, and `bypasses_proxy`
+      is set only for a request the operating system carries out), and
+      `kyubi-core::settings::derived_policy` pins `features.calls =
+      false` for `proxy` as for `tor` and `tor-external`. Both verify
+      under `just verify` (ledger entry "Network decisions and the
+      settings resolver (D48)"). Shell: no caller asked for a `proxy`
+      UDP permit; `kyubi-settings`' `tests/resolve.rs` gained
+      `derived_policy_keeps_calls_off_behind_a_proxy`.
 - [x] The next unread thread and the thread tab in `kyubi-core` (M6,
       2026-12-04). `kyubi-core::thread_rules::next_unread` (TH-13)
       answers which thread `threads::NextUnread` and `PrevUnread` go to:
