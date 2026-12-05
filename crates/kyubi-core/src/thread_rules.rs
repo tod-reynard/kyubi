@@ -181,6 +181,77 @@ pub closed spec fn spec_subscription_offered(subscription: Subscription) -> bool
     !(subscription is Unavailable)
 }
 
+/// TH-13. Whether the unread moves stop at a thread: its mark says it holds
+/// something unread that counts, or a mention.
+pub closed spec fn spec_stops_at(mark: ThreadMark) -> bool {
+    mark is Unread || mark is Mention
+}
+
+/// TH-13. The thread the unread moves start from: the current one when the
+/// list holds it, and none otherwise.
+pub closed spec fn spec_start(marks: Seq<ThreadMark>, current: Option<usize>) -> Option<int> {
+    match current {
+        Some(c) => if c < marks.len() {
+            Some(c as int)
+        } else {
+            None
+        },
+        None => None,
+    }
+}
+
+/// TH-13. Whether thread `i` of the list is one an unread move may go to: it
+/// holds something unread that counts, and it is not the thread the move
+/// starts from.
+pub closed spec fn spec_unread_target(
+    marks: Seq<ThreadMark>,
+    current: Option<usize>,
+    i: int,
+) -> bool {
+    0 <= i < marks.len() && spec_stops_at(marks[i]) && spec_start(marks, current) != Some(i)
+}
+
+/// TH-13. How many steps thread `i` is from the start in the move's
+/// direction, wrapping at the ends of the list. With no thread to start
+/// from, `Next` counts from before the first thread and `Prev` from after
+/// the last.
+pub closed spec fn spec_steps_to(
+    marks: Seq<ThreadMark>,
+    current: Option<usize>,
+    step: UnreadMove,
+    i: int,
+) -> int {
+    let n = marks.len() as int;
+    match (spec_start(marks, current), step) {
+        (Some(c), UnreadMove::Next) => if i > c {
+            i - c
+        } else {
+            i + n - c
+        },
+        (Some(c), UnreadMove::Prev) => if i < c {
+            c - i
+        } else {
+            c + n - i
+        },
+        (None, UnreadMove::Next) => i + 1,
+        (None, UnreadMove::Prev) => n - i,
+    }
+}
+
+/// TH-13. Whether thread `i` is the nearest thread an unread move may go
+/// to: no other such thread is fewer steps away.
+pub closed spec fn spec_nearest_unread(
+    marks: Seq<ThreadMark>,
+    current: Option<usize>,
+    step: UnreadMove,
+    i: int,
+) -> bool {
+    &&& spec_unread_target(marks, current, i)
+    &&& forall|j: int| #[trigger]
+        spec_unread_target(marks, current, j) ==> spec_steps_to(marks, current, step, i)
+            <= spec_steps_to(marks, current, step, j)
+}
+
 /// The unread counts of a room's main timeline or of one thread, as
 /// matrix-sdk keeps them.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -279,6 +350,16 @@ pub enum ThreadFilter {
     /// account does not use thread subscriptions, those the user was
     /// mentioned in.
     Mine,
+}
+
+/// Which way `threads::NextUnread` and `threads::PrevUnread` move in the
+/// thread list.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum UnreadMove {
+    /// Down the list, to the next unread thread.
+    Next,
+    /// Up the list, to the previous unread thread.
+    Prev,
 }
 
 /// Decides whether kyubi treats a thread as subscribed, for its badges and
@@ -596,6 +677,139 @@ pub fn subscription_offered(subscription: Subscription) -> (offered: bool)
     !matches!(subscription, Subscription::Unavailable)
 }
 
+/// Whether the unread moves stop at a thread with this mark.
+fn stops_at(mark: ThreadMark) -> (r: bool)
+    ensures
+        r == spec_stops_at(mark),
+{
+    matches!(mark, ThreadMark::Unread | ThreadMark::Mention)
+}
+
+/// The first thread of `marks[from..to]` that the unread moves stop at.
+fn first_unread(marks: &[ThreadMark], from: usize, to: usize) -> (r: Option<usize>)
+    requires
+        from <= to <= marks@.len(),
+    ensures
+        r matches Some(i) ==> from <= i < to && spec_stops_at(marks@[i as int]) && forall|j: int|
+            from <= j < i ==> !spec_stops_at(#[trigger] marks@[j]),
+        r is None ==> forall|j: int| from <= j < to ==> !spec_stops_at(#[trigger] marks@[j]),
+{
+    let mut i = from;
+    while i < to
+        invariant
+            from <= i <= to <= marks@.len(),
+            forall|j: int| from <= j < i ==> !spec_stops_at(#[trigger] marks@[j]),
+        decreases to - i,
+    {
+        if stops_at(marks[i]) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The last thread of `marks[from..to]` that the unread moves stop at.
+fn last_unread(marks: &[ThreadMark], from: usize, to: usize) -> (r: Option<usize>)
+    requires
+        from <= to <= marks@.len(),
+    ensures
+        r matches Some(i) ==> from <= i < to && spec_stops_at(marks@[i as int]) && forall|j: int|
+            i < j < to ==> !spec_stops_at(#[trigger] marks@[j]),
+        r is None ==> forall|j: int| from <= j < to ==> !spec_stops_at(#[trigger] marks@[j]),
+{
+    let mut i = to;
+    while i > from
+        invariant
+            from <= i <= to <= marks@.len(),
+            forall|j: int| i <= j < to ==> !spec_stops_at(#[trigger] marks@[j]),
+        decreases i - from,
+    {
+        i -= 1;
+        if stops_at(marks[i]) {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// Decides which thread `threads::NextUnread` or `threads::PrevUnread` goes
+/// to, from the marks of the listed threads in the list's order (each from
+/// [`thread_badge`]), the selected thread's index, and the direction.
+///
+/// TH-13: the answer is the nearest thread in that direction, wrapping at
+/// the ends of the list, whose mark is `Unread` or `Mention`, and never the
+/// selected thread itself. It is `None` exactly when no other thread has
+/// such a mark. With no thread selected, or a selection the list has
+/// outgrown, `Next` gives the first such thread and `Prev` the last. A
+/// `Quiet` thread is never a stop: it holds nothing that counts (TH-5). The
+/// function has no precondition and never panics.
+pub fn next_unread(marks: &[ThreadMark], current: Option<usize>, step: UnreadMove) -> (r: Option<
+    usize,
+>)
+    ensures
+        r matches Some(i) ==> spec_nearest_unread(marks@, current, step, i as int),
+        r is None <==> forall|j: int| !spec_unread_target(marks@, current, j),
+        // The answer is a listed thread with an unread mark, other than the
+        // selected one.
+        r matches Some(i) ==> i < marks@.len() && (marks@[i as int] is Unread
+            || marks@[i as int] is Mention) && current != Some(i),
+{
+    let n = marks.len();
+    let r = match current {
+        // From the selected thread, when the list holds it.
+        Some(c) if c < n => {
+            assert(spec_start(marks@, current) == Some(c as int));
+            match step {
+                // After the selected thread first, then from the top down
+                // to it.
+                UnreadMove::Next => match first_unread(marks, c + 1, n) {
+                    Some(i) => Some(i),
+                    None => first_unread(marks, 0, c),
+                },
+                // Before the selected thread first, then from the bottom up
+                // to it.
+                UnreadMove::Prev => match last_unread(marks, 0, c) {
+                    Some(i) => Some(i),
+                    None => last_unread(marks, c + 1, n),
+                },
+            }
+        },
+        // With no thread to start from: the first, or the last.
+        _ => {
+            assert(spec_start(marks@, current) is None);
+            match step {
+                UnreadMove::Next => first_unread(marks, 0, n),
+                UnreadMove::Prev => last_unread(marks, 0, n),
+            }
+        },
+    };
+    proof {
+        match r {
+            Some(i) => {
+                assert(spec_unread_target(marks@, current, i as int));
+                assert forall|j: int| #[trigger]
+                    spec_unread_target(marks@, current, j) implies spec_steps_to(
+                    marks@,
+                    current,
+                    step,
+                    i as int,
+                ) <= spec_steps_to(marks@, current, step, j) by {
+                    assert(spec_stops_at(marks@[j]));
+                }
+            },
+            None => {
+                assert forall|j: int| !spec_unread_target(marks@, current, j) by {
+                    if 0 <= j < n {
+                        assert(spec_stops_at(marks@[j]) ==> spec_start(marks@, current) == Some(j));
+                    }
+                }
+            },
+        }
+    }
+    r
+}
+
 /// TH-1. The server's answer decides: where the account uses thread
 /// subscriptions, a thread is treated as subscribed exactly when the server
 /// says the account is subscribed, whether or not the user took part in it
@@ -796,6 +1010,35 @@ pub proof fn lemma_th10_filter_and_toggle(
             mentioned,
         ),
         spec_subscription_offered(subscription) <==> !(subscription is Unavailable),
+{
+}
+
+/// TH-13. The next unread thread: a move goes only to a listed thread whose
+/// mark is `Unread` or `Mention` and that is not the selected one; the
+/// nearest such thread is the only one, since two threads are never the
+/// same number of steps away; and every step count is between 1 and the
+/// length of the list, so the move wraps at most once.
+pub proof fn lemma_th13_the_nearest_unread_thread_is_one(
+    marks: Seq<ThreadMark>,
+    current: Option<usize>,
+    step: UnreadMove,
+    i: int,
+    j: int,
+)
+    ensures
+        spec_stops_at(ThreadMark::Unread),
+        spec_stops_at(ThreadMark::Mention),
+        !spec_stops_at(ThreadMark::None),
+        !spec_stops_at(ThreadMark::Quiet),
+        spec_unread_target(marks, current, i) <==> 0 <= i < marks.len() && (marks[i] is Unread
+            || marks[i] is Mention) && !(current matches Some(c) && c == i),
+        spec_unread_target(marks, current, i) ==> 1 <= spec_steps_to(marks, current, step, i)
+            <= marks.len(),
+        spec_unread_target(marks, current, i) && spec_unread_target(marks, current, j)
+            && spec_steps_to(marks, current, step, i) == spec_steps_to(marks, current, step, j)
+            ==> i == j,
+        spec_nearest_unread(marks, current, step, i) && spec_nearest_unread(marks, current, step, j)
+            ==> i == j,
 {
 }
 

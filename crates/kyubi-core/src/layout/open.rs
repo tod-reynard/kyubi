@@ -528,6 +528,102 @@ pub open spec fn open_err(
     }
 }
 
+/// LT-43: where a thread opened as a tab lands, for a context that is not
+/// open. From a timeline in the centre it takes the place of the timeline's
+/// marked thread panel when that panel is still in the timeline's own
+/// group, and otherwise becomes a new tab of the timeline's group, after
+/// the active one. From a timeline in a dock it lands where a thread open
+/// does (LT-30): in the timeline's thread place, else in the default
+/// target, so nothing enters a dock without a link (LT-16).
+pub open spec fn thread_tab_plan(m: LayoutModel, from: PanelId) -> OpenPlan {
+    let earlier = marked_by(m, from, OpenedAs::Thread);
+    let g = m.info[from].group;
+    if m.nodes[g].region is Centre {
+        if earlier is Some && earlier.unwrap() != from && m.info[earlier.unwrap()].group == g {
+            OpenPlan::Replace(earlier.unwrap())
+        } else {
+            OpenPlan::Tab(g)
+        }
+    } else {
+        create_plan(m, from, OpenKind::Thread)
+    }
+}
+
+/// The closed-list entry of the thread tab that `open_thread_tab` replaces,
+/// if it replaces one (LT-4).
+pub open spec fn thread_tab_closes(m: LayoutModel, from: PanelId, facts: PanelFacts) -> Option<
+    ClosedPanel,
+> {
+    if found(m, facts.context) is None {
+        open_closes(m, thread_tab_plan(m, from))
+    } else {
+        None
+    }
+}
+
+/// LT-43: what `open_thread_tab(from, facts)` does and returns (D60).
+///
+/// A context that is open is focused and nothing is made, as for any open
+/// (LT-19). Otherwise one panel is made where [`thread_tab_plan`] says,
+/// marked as the timeline's thread panel and focused. From a timeline in
+/// the centre it is in the timeline's own group: in place of the timeline's
+/// earlier thread tab, at its tab index, when that tab is still in the
+/// group, and else as a new tab. The replaced panel is the only panel that
+/// leaves; every other panel keeps its facts and its group; no other panel
+/// carries the timeline's thread mark afterwards, and a mark changes only
+/// by being cleared; every link afterwards was a link before, so none is
+/// made; and the new panel is in a dock only when that dock holds the group
+/// the timeline's target link names (LT-16).
+pub open spec fn thread_tab_post(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    p: PanelId,
+    next: nat,
+) -> bool {
+    match found(m, facts.context) {
+        Some(q) => p == q && m.info.contains_key(q) && m.info[q].facts.context == facts.context
+            && open_focus_post(m, m2, q),
+        None => {
+            let plan = thread_tab_plan(m, from);
+            let g = m.info[from].group;
+            &&& forall|q: PanelId| #[trigger]
+                m.info.contains_key(q) ==> m.info[q].facts.context != facts.context
+            &&& plan_lands(m, from, plan)
+            &&& open_create_post(m, m2, from, facts, OpenKind::Thread, plan, p, next)
+            &&& allowed_region(m, from, m2.nodes[m2.info[p].group].region)
+            &&& m.nodes[g].region is Centre ==> m2.info[p].group == g
+            &&& m2.info[p].opened_by == Some((from, OpenedAs::Thread))
+            &&& forall|l: Link| #[trigger] m2.links.contains(l) ==> m.links.contains(l)
+        },
+    }
+}
+
+/// Why `open_thread_tab` was refused.
+pub open spec fn thread_tab_err(
+    m: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    next: nat,
+    e: EditError,
+) -> bool {
+    if !m.info.contains_key(from) {
+        e is Stale
+    } else if facts.role is Start {
+        e is StartPanel
+    } else if m.info[from].facts.role !is Timeline {
+        e is NotNavigation
+    } else {
+        &&& found(m, facts.context) is None
+        &&& if next == u64::MAX {
+            e is Exhausted
+        } else {
+            thread_tab_plan(m, from) is Beside && (e is TooSmall || e is DepthLimit || e is Full)
+        }
+    }
+}
+
 /// The centre's most recently focused tab group, else its first tab group:
 /// where a panel lands that no panel opened (LT-34, LT-35).
 pub open spec fn default_group(m: LayoutModel) -> NodeId {
@@ -1695,6 +1791,101 @@ impl Arena {
             }
         }
     }
+
+    /// `open_thread_tab`: opens a thread as a tab of its timeline's own
+    /// group, where it takes the place of the timeline's earlier thread tab
+    /// (LT-43, D60).
+    pub(crate) fn thread_tab_op(&mut self, from: PanelId, facts: PanelFacts, next_panel: u64) -> (r:
+        Result<OpenOut, EditError>)
+        requires
+            old(self).repr_ok(),
+            old(self)@.wf(),
+            old(self)@.panels_below(next_panel as nat),
+        ensures
+            final(self).aged(*old(self)),
+            match r {
+                Ok(out) => {
+                    let m = old(self)@;
+                    &&& final(self).repr_ok()
+                    &&& final(self)@.wf()
+                    &&& m.info.contains_key(from)
+                    &&& thread_tab_post(m, final(self)@, from, facts, out.panel, next_panel as nat)
+                    &&& out.created == (found(m, facts.context) is None)
+                    &&& out.entry == thread_tab_closes(m, from, facts)
+                    &&& (out.created ==> next_panel < u64::MAX)
+                    &&& final(self)@.panels_below(
+                        next_panel as nat + if out.created {
+                            1nat
+                        } else {
+                            0nat
+                        },
+                    )
+                },
+                Err(e) => thread_tab_err(old(self)@, from, facts, next_panel as nat, e),
+            },
+    {
+        let ghost m = self@;
+        if !self.has_panel(from) {
+            return Err(EditError::Stale);
+        }
+        if is_start(facts.role) {
+            return Err(EditError::StartPanel);
+        }
+        let role = self.panel_facts(from).role;
+        if !matches!(role, PanelRole::Timeline) {
+            return Err(EditError::NotNavigation);
+        }
+        if let Some(q) = self.find_op(facts.context) {
+            self.open_existing(q, false);
+            Ok(OpenOut { panel: q, created: false, entry: None })
+        } else {
+            if next_panel == u64::MAX {
+                return Err(EditError::Exhausted);
+            }
+            let g = self.panel_group(from);
+            proof {
+                m.lemma_panel(from);
+            }
+            let plan = if matches!(self.region(g), Region::Centre) {
+                let earlier = self.marked_by_op(from, OpenedAs::Thread);
+                proof {
+                    if let Some(u) = earlier {
+                        m.lemma_panel(u);
+                    }
+                }
+                match earlier {
+                    Some(u) if !u.same(from) && self.panel_group(u).same(g) => OpenPlan::Replace(u),
+                    _ => OpenPlan::Tab(g),
+                }
+            } else {
+                // A timeline in a dock opens its threads as LT-30 says, so
+                // nothing lands in a dock without a link (LT-16).
+                self.create_plan_op(from, OpenKind::Thread)
+            };
+            proof {
+                assert(plan == thread_tab_plan(m, from));
+                if m.nodes[g].region is Centre {
+                    lemma_thread_tab_plan_lands(m, from);
+                }
+            }
+            match self.open_create(from, facts, OpenKind::Thread, plan, next_panel) {
+                Ok((p, entry)) => {
+                    proof {
+                        let m2 = self@;
+                        let h = m2.info[p].group;
+                        assert(allowed_region(m, from, m2.nodes[h].region)) by {
+                            if let OpenPlan::Replace(u) = plan {
+                                m.lemma_panel(u);
+                            }
+                        }
+                        lemma_thread_tab_lands(m, m2, from, facts, plan, p, next_panel as nat);
+                    }
+                    Ok(OpenOut { panel: p, created: true, entry })
+                },
+                Err(e) => Err(e),
+            }
+        }
+    }
 }
 
 /// After `open` focused the panel `q` that shows a context, `q` is the
@@ -1716,6 +1907,70 @@ pub(crate) proof fn lemma_focused_is(m: LayoutModel, m2: LayoutModel, q: PanelId
     let x = choose|x: int| 0 <= x < tabs.len() && tabs[x] == q;
     assert(tabs.index_of(q) == x);
     assert(m2.info.dom() =~= m.info.dom());
+}
+
+/// LT-43: from a timeline in the centre, the plan of a thread tab lands
+/// where LT-16 allows and can be carried out. The timeline's group is a
+/// live centre group that holds the timeline, so it does not hold the start
+/// panel alone, and a marked thread panel in that group is a live panel
+/// other than the timeline.
+proof fn lemma_thread_tab_plan_lands(m: LayoutModel, from: PanelId)
+    requires
+        m.wf(),
+        m.info.contains_key(from),
+        m.info[from].facts.role is Timeline,
+        m.nodes[m.info[from].group].region is Centre,
+    ensures
+        plan_lands(m, from, thread_tab_plan(m, from)),
+        !(thread_tab_plan(m, from) is Beside),
+{
+    let g = m.info[from].group;
+    m.lemma_panel(from);
+    let earlier = marked_by(m, from, OpenedAs::Thread);
+    if earlier is Some {
+        let u = choose|u: PanelId| is_marked(m, u, from, OpenedAs::Thread);
+        assert(is_marked(m, u, from, OpenedAs::Thread));
+        m.lemma_panel(u);
+    }
+    let tabs = m.tabs(g);
+    let x = choose|x: int| 0 <= x < tabs.len() && tabs[x] == from;
+    m.lemma_tab(g, 0);
+    if replaces_start(m, g) {
+        // A group that holds the start panel holds nothing else (WF-10),
+        // and the timeline is in it.
+        assert(tabs.len() == 1);
+        assert(tabs[0] == from);
+        assert(false);
+    }
+}
+
+/// LT-43: a thread tab from a timeline in the centre lands in the
+/// timeline's own group; wherever it lands it carries the timeline's
+/// thread mark, and the open makes no link.
+proof fn lemma_thread_tab_lands(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    plan: OpenPlan,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        m.info.contains_key(from),
+        plan == thread_tab_plan(m, from),
+        open_create_post(m, m2, from, facts, OpenKind::Thread, plan, p, next),
+    ensures
+        m.nodes[m.info[from].group].region is Centre ==> m2.info[p].group == m.info[from].group,
+        m2.info[p].opened_by == Some((from, OpenedAs::Thread)),
+        forall|l: Link| #[trigger] m2.links.contains(l) ==> m.links.contains(l),
+{
+    assert forall|l: Link| #[trigger] m2.links.contains(l) implies m.links.contains(l) by {
+        let l0 = choose|l0: Link|
+            m.links.contains(l0) && #[trigger] repaired_link(m2, l0, None, None, false) == Some(l);
+        assert(l0 == l);
+    }
 }
 
 /// A plan that makes a panel names live nodes.
@@ -2326,6 +2581,86 @@ impl Layout {
                     assert(closed@ =~= entry_seq(
                         open_closes(old(self)@.now, open_plan(old(self)@.now, from, facts, kind)),
                     ));
+                }
+                if out.created {
+                    self.commit(a, np + 1, true, true, None, &closed);
+                } else {
+                    self.commit(a, np, false, false, None, &closed);
+                }
+                Ok(out.panel)
+            },
+        }
+    }
+
+    /// Opens the thread with `facts` from timeline `from` as a tab of the
+    /// timeline's own group, and returns the panel that was focused or made
+    /// (LT-43, D60). The threads module asks it when `threads.open_in` is
+    /// `tab` and `threads.tab_replaces` is on.
+    ///
+    /// A context that is already open is focused and nothing is made
+    /// (LT-19); that pushes nothing onto the undo stack. Otherwise one
+    /// panel is made, marked as the timeline's thread panel and focused.
+    /// From a timeline in the centre it is in the timeline's own group: in
+    /// place of the timeline's earlier thread tab, at its tab index, when
+    /// that tab is still in the group, and else as a new tab after the
+    /// active one. From a timeline in a dock it lands where a `Thread`
+    /// open does (LT-30), so opened content stays out of docks without a
+    /// link (LT-16). The replaced panel is the only panel that leaves, no
+    /// link is made, and no other panel's mark changes except that an
+    /// earlier thread panel elsewhere loses its mark (WF-12 allows one).
+    ///
+    /// # Errors
+    ///
+    /// `Stale` when `from` is not a panel of the workspace (LT-10),
+    /// `StartPanel` when `facts` are a start panel's, `NotNavigation` when
+    /// `from` is not a timeline, `Exhausted` when the panel counter is
+    /// spent, and `TooSmall`, `DepthLimit` or `Full` when a docked
+    /// timeline's thread needs a new group that cannot be made. The
+    /// workspace is unchanged (LT-2).
+    pub fn open_thread_tab(&mut self, from: PanelId, facts: PanelFacts) -> (r: Result<
+        PanelId,
+        EditError,
+    >)
+        ensures
+            match r {
+                Ok(p) => {
+                    let m = old(self)@.now;
+                    &&& m.info.contains_key(from)
+                    &&& thread_tab_post(m, final(self)@.now, from, facts, p, old(self)@.next_panel)
+                    &&& final(self)@ == (if found(m, facts.context) is None {
+                        pushed(
+                            old(self)@,
+                            final(self)@.now,
+                            1,
+                            entry_seq(thread_tab_closes(m, from, facts)),
+                        )
+                    } else {
+                        replaced(old(self)@, final(self)@.now)
+                    })
+                },
+                Err(e) => final(self)@ == old(self)@ && thread_tab_err(
+                    old(self)@.now,
+                    from,
+                    facts,
+                    old(self)@.next_panel,
+                    e,
+                ),
+            },
+    {
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut a = self.arena.dup();
+        let np = self.next_panel;
+        match a.thread_tab_op(from, facts, np) {
+            Err(e) => Err(e),
+            Ok(out) => {
+                let mut closed: Vec<ClosedPanel> = Vec::new();
+                if let Some(e) = out.entry {
+                    closed.push(e);
+                }
+                proof {
+                    assert(closed@ =~= entry_seq(thread_tab_closes(old(self)@.now, from, facts)));
                 }
                 if out.created {
                     self.commit(a, np + 1, true, true, None, &closed);

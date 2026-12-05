@@ -603,6 +603,21 @@ document in brackets at the end of an entry is the one that raised it.
   loses `Unpin` and a sender is reported without a row, a spec change
   for the verus-prover. [verification.md]
 
+- **Q139. Where does a thread tab open from a timeline in a dock?**
+  [D60](architecture.md#decision-records)'s `threads.tab_replaces` puts
+  a thread in its timeline's own tab group. LT-16 (D17) keeps opened
+  content out of a dock unless the opener's target link names it. The
+  core's `open_thread_tab`
+  ([verification.md §1](verification.md#1-workspace-and-layout-tree),
+  LT-43, verified 2026-12-04) keeps LT-16: from a timeline in a dock the
+  thread lands where `split` mode puts it, in the timeline's thread
+  place or the centre, and `tab_replaces` then never replaces, because
+  LT-30 replaces only in a thread place. The other reading keeps the
+  thread in the docked timeline's group, which amends LT-16 for this one
+  edit. With `tab_replaces` off the shell's `insert` already does that,
+  since `insert` is not an open. Which is wanted? [verification.md,
+  ui-and-keyboard.md]
+
 - **Q140. Should a poll end's text be what Element X sends?** An end
   event's required text is kyubi's own constant, `The poll has ended.`,
   from the core's table of generated text

@@ -860,13 +860,14 @@ What is left:
   `thread_panel` check (a reply sent from the thread panel, then the
   root's row in the snapshot). Done when each item below is built with
   its test, or recorded as not planned. Left:
-  - `threads::NextUnread` and `threads::PrevUnread` refuse with "not
-    built yet": which thread comes next is a decision over the list's
-    order and each thread's mark, a `kyubi-core` function not written.
-    Inputs: the marks in list order (`ThreadMark`, from `thread_badge`),
-    the current index, the direction. Property: the answer is the
-    nearest index in that direction, wrapping, whose mark is `Unread` or
-    `Mention`, and none when no other thread has one.
+  - `threads::NextUnread` and `threads::PrevUnread` in a thread panel
+    refuse with "not built yet". In the thread list they select the
+    nearest unread thread, which the core's `next_unread` (TH-13,
+    verified 2026-12-04) answers from the shown threads' marks. From a
+    thread panel the move would open the thread it finds, which needs
+    the room's thread list loaded for a panel that shows one thread, and
+    the timeline the panel was opened from, to open the next in its
+    place. A view test of the list's move is left too.
   - Automatic receipts and typing notices, for an Opus shell task.
     `threads::MarkRead` sends a receipt on the user's command from the
     focused thread panel, and nothing is sent automatically: the main
@@ -935,26 +936,23 @@ What is left:
   - Room timelines open before the module's account-level resolution
     changes keep their focus; a change re-focuses only timelines opened
     after it (the reopen is Q47's).
-  - `threads.open_in = "tab"` inserts the thread with
-    `kyubi_core::layout` `insert` into the timeline's own group, which
-    marks nothing, so the next thread opens as another tab rather than
-    replacing it ([Q133](docs/open-questions.md#for-the-user)). Checked
-    2026-12-04: no public core edit marks a panel as a timeline's thread
-    panel except `open(.., OpenKind::Thread)`, whose plan lands only in
-    the thread place or the default target (`create_plan`; a target link
-    never names its source's own group), and `replace_context` (send-as,
-    LT-31) carries a mark the replaced panel had but never makes one.
-    Decided 2026-12-04 ([D60](docs/architecture.md#decision-records),
-    answering Q133): a setting, `threads.tab_replaces` (default `true`),
-    chooses. Left: register the setting in `kyubi-feature-threads`, and
-    for `true` a new core edit, for the verus-prover. Inputs: the
-    opening timeline `from` (role `Timeline`), the thread's facts.
-    Property: a context already open is focused (LT-19); else, when
-    `from`'s marked thread panel is still in `from`'s own group, the new
-    panel replaces it at its tab index with the mark moved to it;
-    otherwise it is added as a tab of `from`'s group, marked as `from`'s
-    thread panel; no link is made, and no other panel's mark changes
-    (LT-30's counterpart for the tab mode).
+  - `threads.open_in = "tab"` with `threads.tab_replaces`
+    ([D60](docs/architecture.md#decision-records)). Built 2026-12-04:
+    the setting is registered in `kyubi-feature-threads` (default
+    `true`, max scope profile), and with it on the thread opens through
+    the core's `open_thread_tab` (LT-43, verified), which puts it in the
+    timeline's own group in place of the timeline's earlier thread tab;
+    with it off the thread is inserted as another tab, as before.
+    Tested: `kyubi-ui/tests/layout_props.rs` (the replacement at the tab
+    index, an open context focused, a refused open changing nothing, a
+    docked timeline) and the module's settings test. Two readings are
+    the owner's to confirm. A timeline in a dock opens its thread as
+    `split` mode does, in the centre, because LT-16 keeps opened content
+    out of docks without a link; the item's earlier text had every
+    thread tab land in the timeline's own group. With the setting off,
+    the shell's `insert` still puts a docked timeline's thread tab in
+    the dock, which LT-16 does not cover (`insert` is not an open).
+    Left: a T1b check of the tab mode through `kyubi-ctl`.
   - Thread timelines offer no pooled decryption (D46): their rows carry
     no key-pool mark. `threads::Open` on a row the key pool shows from
     another account's keys is refused when replying to it asks first
@@ -1398,6 +1396,20 @@ What is left:
 
 ## Done
 
+- [x] The next unread thread and the thread tab in `kyubi-core` (M6,
+      2026-12-04). `kyubi-core::thread_rules::next_unread` (TH-13)
+      answers which thread `threads::NextUnread` and `PrevUnread` go to:
+      the nearest in that direction, wrapping, whose mark is `Unread` or
+      `Mention`, never the selected one, and none when no other thread
+      has such a mark. `kyubi-core::layout::Layout::open_thread_tab`
+      (LT-43, [D60](docs/architecture.md#decision-records)) opens a
+      thread as a tab of its timeline's own group, in place of the
+      timeline's earlier thread tab. Both verified under `just verify`
+      (ledger entry "Thread rules (the next unread thread) and the
+      layout's thread tab"). Wired: the thread list's `n` and `shift-n`,
+      and `threads.open_in = "tab"` with the new setting
+      `threads.tab_replaces`. What is left is under "Threads: the rest
+      of the module".
 - [x] The gate glue and the M6 C9 shell decisions moved into
       `kyubi-core` (M6, 2026-12-04; D15, D18). Nine small decisions that
       `kyubi-ui/src/features.rs` and the account actor made over plain

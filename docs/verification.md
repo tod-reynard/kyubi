@@ -92,7 +92,7 @@ are listed there. Every attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-42 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-43 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-40 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does; under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-11 | Accepted exactly when the spec grammar holds; round-trip |
@@ -118,7 +118,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
 | 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-8 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)) |
 | 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-12 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters |
-| 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-12 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone |
+| 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-13 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-4 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts ([D11](architecture.md#decision-records)) |
 | 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-8 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key ([D10](architecture.md#decision-records)) |
 | 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-10 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing ([D10](architecture.md#decision-records)) |
@@ -1751,6 +1751,30 @@ properties:
   when it is `Hidden` and to `Hidden` otherwise, and
   `toggle_dock_auto_hide(d)` sets `AutoHide` when it is not `AutoHide`
   and `Shown` when it is; both behave as `set_dock_visibility` (LT-23).
+
+**The thread tab** (added 2026-12-04 for
+[D60](architecture.md#decision-records)). With `threads.open_in = "tab"`
+and `threads.tab_replaces` on, a thread opens through an edit of its
+own, `open_thread_tab(from, facts)`, because no target link can name its
+source's own group and so `open(.., Thread)` never lands there:
+
+- LT-43. Thread tab. `open_thread_tab(from, facts)` from a live timeline
+  `from` focuses a context that is already open and makes nothing
+  (LT-19). Otherwise it makes one panel, marks it `(from, Thread)` and
+  focuses it. When `from` is in the centre the panel lands in `from`'s
+  own group: while a panel `u` with `opened_by == Some((from, Thread))`
+  is in that group, at `u`'s tab index, closing `u`; and otherwise as a
+  new tab after the active one. When `from` is in a dock the panel lands
+  where an `open` of kind `Thread` puts it (LT-30), so LT-16 holds for
+  this edit too. The replaced panel is the only panel that leaves, every
+  other panel keeps its facts and its group, no other panel carries
+  `from`'s thread mark afterwards and a mark changes only by being
+  cleared (WF-12 allows one thread panel a timeline, so an earlier one
+  elsewhere loses its mark), and every link afterwards was a link
+  before: none is made. It returns `Stale`, `StartPanel`,
+  `NotNavigation` (when `from` is not a timeline) or `Exhausted` and
+  changes nothing; from a docked timeline it may also return `TooSmall`,
+  `DepthLimit` or `Full`, as `open` does.
 
 Readings fixed by proof (2026-11-29 and 2026-11-30, the five layout
 entries of the [ledger](verification-ledger.md)). Where the properties
@@ -6141,6 +6165,11 @@ pub fn reply_notifies(mode: ThreadNotify, subscription: Subscription, push_notif
 pub fn listed(filter: ThreadFilter, subscription: Subscription, participated: bool,
               mentioned: bool) -> (shown: bool);
 pub fn subscription_offered(subscription: Subscription) -> (offered: bool);
+pub enum UnreadMove { Next, Prev }
+pub fn next_unread(marks: &[ThreadMark], current: Option<usize>, step: UnreadMove)
+    -> (r: Option<usize>)
+    ensures r matches Some(i) ==> spec_nearest_unread(marks@, current, step, i as int),
+            r is None <==> forall|j: int| !spec_unread_target(marks@, current, j);
 ```
 
 `UnreadCounts` are the three per-thread counts matrix-sdk's event cache
@@ -6214,9 +6243,19 @@ the push rules notify for a reply and whether they highlight it.
   shows every thread.
 - TH-11. The toggle. Subscribing and unsubscribing are offered exactly
   where the account uses thread subscriptions.
-- TH-12. Determinism and totality. The six functions have no
+- TH-12. Determinism and totality. The seven functions have no
   precondition, never panic, and their answers depend only on their
   arguments.
+- TH-13. The next unread thread (added 2026-12-04).
+  `next_unread(marks, current, step)` takes the marks of the listed
+  threads in the list's order, the selected thread's index and a
+  direction. It answers the nearest thread in that direction, wrapping
+  at the ends of the list, whose mark is `Unread` or `Mention` and that
+  is not the selected thread, and `None` exactly when no other thread
+  has such a mark. With no thread selected, or a selection the list has
+  outgrown, `Next` answers the first such thread and `Prev` the last.
+  Two threads are never the same number of steps away, so the nearest is
+  one thread. A `Quiet` thread is never a stop (TH-5).
 
 **Not proved.** The SDK's push-rule evaluation and its unread counts,
 per thread and for the main timeline, and that the main timeline's
@@ -6234,6 +6273,10 @@ server's ordering of an automatic subscription against an
 unsubscription. Under `all` an account that uses thread subscriptions
 still gets no notification for a reply in an unsubscribed thread,
 because the push rules say none and TH-9 never notifies against them.
+For TH-13: that the thread list gives `next_unread` the marks of the
+threads it shows, in the order it shows them, each from `thread_badge`,
+with the selected thread's place among them, and selects the thread at
+the index it answers.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 

@@ -8519,3 +8519,99 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: `SettingsMemo` keeps only the generation. The room's inputs
   hold Matrix identifiers and stay in the actor, which tells the core
   whether they equal those of the last answered lookup.
+
+### 2026-12-04, Thread rules (the next unread thread) and the layout's thread tab, verified
+
+- **Component and properties**:
+  [27. Thread rules](verification.md#27-thread-rules), an addition to
+  `kyubi-core::thread_rules`, and
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  an addition to `kyubi-core::layout` (`layout/open.rs`). Attempted and
+  proved: TH-13 and LT-43, both new. Not proved: none.
+  - TH-13 is `next_unread`. Its specification orders the listed threads
+    by `spec_steps_to`, the number of steps from the selected thread in
+    the move's direction, wrapping, written piecewise without a modulo;
+    `spec_nearest_unread` is a thread with an unread mark, other than
+    the selected one, that no other such thread is nearer than. The exec
+    code scans at most two ranges with `first_unread` or `last_unread`.
+    `lemma_th13_the_nearest_unread_thread_is_one` shows that step counts
+    are between 1 and the list's length and differ for different
+    threads, so the answer is unique.
+  - LT-43 is `Layout::open_thread_tab`, for
+    [D60](architecture.md#decision-records). It is a new public edit
+    with its own plan, `thread_tab_plan`, and its own post-state,
+    `thread_tab_post`, which is built from the existing `open`
+    machinery: `open_focus_post` for a context that is open (LT-19) and
+    `open_create_post` with kind `Thread` for a new panel. The exec code
+    reuses the private `find_op`, `open_existing`, `marked_by_op`,
+    `create_plan_op` and `open_create`, so the well-formedness invariant
+    (WF-1 to WF-17) is re-established by code that was already proved.
+    Two small lemmas are new: `lemma_thread_tab_plan_lands` (the
+    timeline's group is a live centre group that does not hold the start
+    panel alone, so the plan can be carried out and lands where LT-16
+    allows) and `lemma_thread_tab_lands` (the new panel is in the
+    timeline's group, carries its thread mark, and the repair makes no
+    link).
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F4a of milestone M6, in Claude Code under T3 Code). No switch of
+  model. The harness's advisor tool reviewed the plan once before any
+  code was written. For the thread tab it pointed at LT-16 (a tab in a
+  docked timeline's group would break it), at WF-12 (an earlier thread
+  panel elsewhere must lose its mark, so "no other mark changes" is
+  "unchanged or cleared"), and at the option of a separate public edit
+  that reuses the open machinery, which is what was built.
+- **Size**: `thread_rules.rs` gains 60 exec lines and 128 proof lines,
+  and `layout/open.rs` 62 exec lines and 202 proof lines; ratio 2.7.
+  Counted by the script that the entry "Key-pool policy (D55 and D56)
+  and the fallback row's kind" of this date describes.
+- **Effort**: part of one agent session on 2026-12-04. `next_unread`
+  failed its first gate run on the postcondition "none exactly when no
+  other thread has an unread mark"; a proof block that names the witness
+  and the case split fixed it on the second. Clippy then refused the
+  code that brought the selection into range (it asked for
+  `Option::filter`, whose closure Verus's exec code does not take), so
+  the function was rewritten as a `match` with a guard and verified
+  again. The thread tab was written twice. The first version put every
+  thread tab in the timeline's own group and weakened the private
+  `open_create`'s precondition to a dock-blind `plan_live`; it was
+  dropped for the version that keeps LT-16 (below), which verified on
+  its first run. Four gate runs on the crate in all (2373 verified and 2
+  errors, then no errors), each several minutes of waiting on the build
+  directory's lock, which two other prover runs shared.
+- **Human help**: none.
+- **Unsupported features met**: none. The exec code avoids `==` on
+  enums, as elsewhere in the crate.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. Readings for the owner:
+  - D60 and TODO.md's item say a thread tab is added to the timeline's
+    own group. LT-16 (D17) keeps opened content out of a dock unless the
+    opener's target link names it. So from a timeline in a dock
+    `open_thread_tab` lands where a `Thread` open does, in the thread
+    place or the centre, and LT-16 is unchanged. The other reading, a
+    tab in the docked timeline's group, would have amended LT-16. One
+    consequence: from a docked timeline with no thread place,
+    `threads.tab_replaces` never replaces, since each thread lands in
+    the default target and LT-30 replaces only in a thread place
+    ([Q139](open-questions.md#for-the-user)).
+  - "No other panel's mark changes" is stated as LT-30 states it: a mark
+    changes only by being cleared, and the timeline's earlier thread
+    panel, wherever it is, no longer carries the mark.
+  - The new tab goes after the active tab of the group, as every open
+    into a group does; the shell's earlier `insert` put it last.
+  - TH-13: with no thread selected `Next` gives the first unread thread
+    and `Prev` the last; the selected thread is never the answer, even
+    when it is the only unread one.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. `kyubi-ui`'s
+  `tests/layout_props.rs` exercises LT-43 on four scenarios, which is
+  tested, not verified. The thread list's conversion of its entries to
+  marks, and the choice between `open_thread_tab` and `insert` by
+  `threads.tab_replaces`, are the shell's (EX-4).
+- **Notes**: the first version of the thread tab is worth recording as a
+  near miss: it verified nothing wrong, but it would have changed what
+  LT-16 says for one edit to get a simpler plan. Reading LT-16's text
+  again, and the sentence in ui-and-keyboard.md that a docked timeline's
+  threads open in the centre, settled it before any proof was run.

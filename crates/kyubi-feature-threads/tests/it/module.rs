@@ -184,13 +184,20 @@ fn the_flag_and_settings_have_their_defaults() {
     let keys: Vec<&str> = group.metas.iter().map(|m| m.key).collect();
     assert_eq!(
         keys,
-        ["threads.open_in", "threads.subscriptions", "threads.notify"]
+        [
+            "threads.open_in",
+            "threads.tab_replaces",
+            "threads.subscriptions",
+            "threads.notify"
+        ]
     );
     let default = |key: &str| {
         let meta = group.metas.iter().find(|m| m.key == key).expect(key);
         (meta.default_value)().expect("default")
     };
     assert_eq!(default("threads.open_in"), serde_json::json!("split"));
+    // D60: a thread opened as a tab replaces the earlier thread tab.
+    assert_eq!(default("threads.tab_replaces"), serde_json::json!(true));
     assert_eq!(default("threads.subscriptions"), serde_json::json!(true));
     assert_eq!(default("threads.notify"), serde_json::json!("subscribed"));
     let scope = |key: &str| {
@@ -202,6 +209,10 @@ fn the_flag_and_settings_have_their_defaults() {
             .max_scope
     };
     assert_eq!(scope("threads.open_in"), kyubi_settings::Scope::Profile);
+    assert_eq!(
+        scope("threads.tab_replaces"),
+        kyubi_settings::Scope::Profile
+    );
     assert_eq!(
         scope("threads.subscriptions"),
         kyubi_settings::Scope::Account

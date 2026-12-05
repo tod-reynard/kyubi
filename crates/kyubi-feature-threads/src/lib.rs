@@ -125,6 +125,10 @@ pub struct ThreadSettings {
     /// timeline's own tab group.
     #[setting(max_scope = "profile", keywords = ["thread", "panel", "split", "tab"])]
     pub open_in: OpenIn,
+    /// With `open_in` set to `tab`: whether a thread takes the place of its
+    /// timeline's earlier thread tab, or opens as another tab.
+    #[setting(max_scope = "profile", keywords = ["thread", "tab", "replace"])]
+    pub tab_replaces: bool,
     /// Use thread subscriptions (MSC4306) where your homeserver offers
     /// them. Read when an account starts, so a change applies at its next
     /// start.
@@ -141,6 +145,7 @@ impl Default for ThreadSettings {
     fn default() -> Self {
         Self {
             open_in: OpenIn::Split,
+            tab_replaces: true,
             subscriptions: true,
             notify: Notify::Subscribed,
         }

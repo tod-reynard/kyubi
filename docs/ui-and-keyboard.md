@@ -417,9 +417,13 @@ With `threads.open_in = "tab"`, the thread opens as a tab in the
 timeline's own group and no thread place is set, because a target link
 never names its source's own group. Whether it replaces the timeline's
 earlier thread tab is `threads.tab_replaces`
-([D60](architecture.md#decision-records), default `true`). A timeline in
-a dock has no thread place unless the user links one, so its threads
-open in the default centre target, keeping opened content out of docks.
+([D60](architecture.md#decision-records), default `true`): with it on,
+the core's `open_thread_tab` (LT-43) puts the thread at the earlier
+thread tab's index and closes that tab, and with it off the thread is
+another tab. A timeline in a dock has no thread place unless the user
+links one, so its threads open in the default centre target, keeping
+opened content out of docks; `open_thread_tab` does the same for a
+docked timeline (LT-16).
 
 ### Panel chrome and empty states
 

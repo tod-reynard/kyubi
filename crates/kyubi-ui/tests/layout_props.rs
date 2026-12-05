@@ -370,3 +370,95 @@ fn split_refuses_a_start_panel_and_moves_lose_nothing() {
     assert_eq!(layout.dock_visibility(Region::Left), Visibility::Shown);
     assert_eq!(layout.panels().len(), 2);
 }
+
+/// A timeline's or a thread's facts.
+fn timeline(context: u64) -> PanelFacts {
+    PanelFacts {
+        context: ContextKey::new(context),
+        role: PanelRole::Timeline,
+        accounts: PanelAccounts::NoAccount,
+        per_room: true,
+    }
+}
+
+/// The panels of a tab group, in tab order.
+fn tabs(layout: &Layout, group: NodeId) -> Vec<PanelId> {
+    match layout.node(group) {
+        Some(NodeView::TabGroup { panels, .. }) => panels,
+        _ => Vec::new(),
+    }
+}
+
+/// LT-43 (D60): a thread opened as a tab lands in its timeline's own group;
+/// the timeline's next thread takes its place, at its tab index, and the
+/// earlier one is the only panel that goes. A thread that is already open
+/// is focused, and nothing is made. No link is made.
+#[test]
+fn a_thread_tab_takes_the_place_of_the_timelines_earlier_one() {
+    let mut layout = Layout::single(ContextKey::new(START));
+    let g = layout.focus();
+    let room = layout.insert(timeline(10), g, 0).unwrap();
+    let other = layout.insert(facts(5), g, 1).unwrap();
+    layout.activate(g, 0).unwrap();
+
+    let first = layout.open_thread_tab(room, timeline(11)).unwrap();
+    assert_eq!(layout.group_of(first), Some(g));
+    assert_eq!(layout.focused_panel(), first);
+    assert_eq!(layout.panels().len(), 3);
+    let at = tabs(&layout, g).iter().position(|p| *p == first).unwrap();
+
+    // The next thread takes the first one's place.
+    let second = layout.open_thread_tab(room, timeline(12)).unwrap();
+    assert_ne!(second, first);
+    assert_eq!(layout.group_of(second), Some(g));
+    assert!(layout.facts(first).is_none(), "the earlier thread tab goes");
+    assert_eq!(layout.panels().len(), 3);
+    assert_eq!(
+        tabs(&layout, g).iter().position(|p| *p == second),
+        Some(at),
+        "at the earlier tab's index"
+    );
+    assert!(layout.facts(room).is_some() && layout.facts(other).is_some());
+    assert_eq!(layout.focused_panel(), second);
+    assert!(layout.links().is_empty(), "a thread tab makes no link");
+
+    // A thread that is open is focused, and nothing is made (LT-19).
+    layout.activate(g, 0).unwrap();
+    let again = layout.open_thread_tab(room, timeline(12)).unwrap();
+    assert_eq!(again, second);
+    assert_eq!(layout.panels().len(), 3);
+    assert_eq!(layout.focused_panel(), second);
+}
+
+/// LT-43: only a timeline opens a thread tab, a stale opener is refused,
+/// and a refused open changes nothing (LT-2).
+#[test]
+fn a_thread_tab_needs_a_live_timeline() {
+    let mut layout = Layout::single(ContextKey::new(START));
+    let g = layout.focus();
+    let log = layout.insert(facts(5), g, 0).unwrap();
+    let before = picture(&layout);
+    layout.open_thread_tab(log, timeline(11)).unwrap_err();
+    assert_eq!(picture(&layout), before);
+    let room = layout.insert(timeline(10), g, 1).unwrap();
+    layout.close(room).unwrap();
+    let before = picture(&layout);
+    layout.open_thread_tab(room, timeline(11)).unwrap_err();
+    assert_eq!(picture(&layout), before);
+}
+
+/// LT-43 with LT-16: a timeline in a dock opens its thread as a `Thread`
+/// open does, in the centre, so nothing enters a dock without a link.
+#[test]
+fn a_docked_timelines_thread_tab_stays_out_of_the_dock() {
+    let mut layout = Layout::single(ContextKey::new(START));
+    let g = layout.focus();
+    let log = layout.insert(facts(5), g, 0).unwrap();
+    let room = layout.insert(timeline(10), g, 1).unwrap();
+    layout.move_panel(room, Dest::Region(Region::Left)).unwrap();
+    let thread = layout.open_thread_tab(room, timeline(11)).unwrap();
+    let landed = layout.group_of(thread).unwrap();
+    assert_eq!(layout.region_of(landed), Some(Region::Centre));
+    assert_ne!(Some(landed), layout.group_of(room));
+    assert!(layout.facts(log).is_some());
+}
