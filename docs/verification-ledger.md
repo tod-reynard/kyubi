@@ -9023,14 +9023,21 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   URI behind a prefix; and to run the specification's examples through
   the code.
 
-- **Size**: `ids/uri.rs` has 656 exec lines and 1,113 proof lines (422
-  spec, 691 proof), and `ids/percent.rs` 140 and 342 (104 spec, 238
-  proof): together 796 exec and 1,455 proof, ratio 1.8. Counted by a
+- **Size**: `ids/uri.rs` has 568 exec lines and 1,201 proof lines (422
+  spec, 779 proof), and `ids/percent.rs` 134 and 348 (104 spec, 244
+  proof): together 702 exec and 1,549 proof, ratio 2.2. Counted by a
   script written again to the definition the first entry of 2026-11-29
-  gives. It reproduces that entry's figures for `appearance.rs` (30, 10,
-  25) and was not checked against any other. Arrays of byte literals,
-  which verusfmt writes one byte a line, count as exec lines. The 50
-  new lines of `fmt.rs` are not counted.
+  gives. It reproduces the figures earlier entries give for
+  `appearance.rs` (30, 10, 25) and for `keys.rs` as it then was (281,
+  292, 772), and is within six lines of those for `ids.rs`. Arrays of
+  byte literals, which verusfmt writes one byte a line, count as exec
+  lines. The 50 new lines of `fmt.rs` are not counted.
+
+  Corrected on 2026-12-05, the day it was written. The first version of
+  the script ended a function at the closing brace of a `match` inside
+  its `ensures` and counted the body after it as exec, so this entry
+  first gave 796 exec and 1,455 proof lines. The sizes of the four
+  entries after it that name this script were corrected with it.
 
 - **Effort**: about two and a half hours of one agent session on
   2026-12-05, after about forty minutes of reading shared with the
@@ -9164,8 +9171,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `spec_link_ok` and leave it untouched, and for a variant that holds
   only the `href`.
 
-- **Size**: `rich_text.rs` gained 26 exec lines and 21 proof lines (10
-  spec, 11 proof), by the script of the entry above.
+- **Size**: `rich_text.rs` gained 10 exec lines and 37 proof lines (10
+  spec, 27 proof), by the script of the entry above, as corrected there.
 
 - **Effort**: about fifteen minutes of the session. The module verified
   on its first run with the change, in the gate run of the entry above.
@@ -9485,10 +9492,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   property ruled that out, which is what was built.
 
 - **Size**: `timing.rs` went from 23 exec lines and 92 proof lines (13
-  spec, 79 proof) to 266 exec lines and 900 proof lines (144 spec, 756
-  proof), ratio 3.4, by the script of the entry "Matrix identifier and
-  URI parsers (Matrix links)" of this date. The entry of 2026-12-02
-  counted the first version with another script, as 34 and 78.
+  spec, 79 proof) to 160 exec lines and 1,006 proof lines (144 spec, 862
+  proof), ratio 6.3, by the script of the entry "Matrix identifier and
+  URI parsers (Matrix links)" of this date, as corrected there. The
+  entry of 2026-12-02 counted the first version with another script, as
+  34 and 78.
 
 - **Effort**: about an hour of the session, most of it while the check
   of the earlier commit waited for the build directory. The module was
@@ -9617,9 +9625,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   rule is a reading and Q145), and to count the alphabet's letters after
   removing repeats.
 
-- **Size**: `keys/hints.rs` has 280 exec lines and 797 proof lines (138
-  spec, 659 proof), ratio 2.8, by the script of the entry "Matrix
-  identifier and URI parsers (Matrix links)" of this date.
+- **Size**: `keys/hints.rs` has 233 exec lines and 844 proof lines (138
+  spec, 706 proof), ratio 3.6, by the script of the entry "Matrix
+  identifier and URI parsers (Matrix links)" of this date, as corrected
+  there.
 
 - **Effort**: about fifty minutes of the session, with the release's
   `verus` binary on a copy of the file.
@@ -9728,12 +9737,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   before any code that the ledger shows nothing open for this component
   and that the strengthening should come last.
 
-- **Size**: the two files gained 11 proof lines, all of them clauses but
-  two asserted lines, and 4 lines that the script counts as exec: one
-  `use` of two specification functions with its attribute, and two lines
-  of re-wrapped signatures. No executable statement changed. Counted by
-  the script of the entry "Matrix identifier and URI parsers (Matrix
-  links)" of this date.
+- **Size**: the two files gained 13 proof lines, 11 lines of clauses and
+  two asserted lines, and one `use` of two specification functions with
+  its attribute, which the script counts as 2 exec lines. No executable
+  statement changed. Counted by the script of the entry "Matrix
+  identifier and URI parsers (Matrix links)" of this date, as corrected
+  there.
 
 - **Effort**: about twenty minutes of the session, with the release's
   `verus` binary on a copy of the 35 layout files. One run stopped on
