@@ -3,7 +3,7 @@
 //! Space hierarchy paging: which account may page a space's hierarchy.
 //!
 //! Component 28 of [verification.md](../../../docs/verification.md),
-//! properties SH-1 to SH-7. A space joined by several local accounts could
+//! properties SH-1 to SH-8. A space joined by several local accounts could
 //! be paged through each of them, and their homeservers could correlate the
 //! requests (D11). So a space browser pages `/hierarchy` only through the
 //! account of its own context, and learns of the other accounts' membership
@@ -16,10 +16,13 @@
 //! leads there from the panel's own space: the whole tree is paged through
 //! the panel's one account (SH-5, SH-6). [`joined_by`] says which local
 //! accounts have joined a row's room, from their joined sets alone (SH-7).
+//! [`preview_source`] says whether a child's preview is read from the
+//! account's own store or asked of its homeserver (SH-8).
 //! Accounts are the layout's interned accounts, a space is the shell's
 //! interned key and a room is the shell's cross-account identity, never a
 //! room ID.
 use crate::layout::AcctRef;
+use crate::room_list::Membership;
 use vstd::prelude::*;
 
 verus! {
@@ -102,6 +105,12 @@ pub closed spec fn spec_joined_by(accounts: Seq<JoinedRooms>, room: u64) -> Seq<
     }
 }
 
+/// SH-8. Whether a child's preview is read from the account's own store:
+/// when the account has joined the room, or is banned from it.
+pub closed spec fn spec_previews_from_store(membership: Option<Membership>) -> bool {
+    membership == Some(Membership::Joined) || membership == Some(Membership::Banned)
+}
+
 /// One link of the chain a space browser holds from its own space down to a
 /// subspace it shows in place: a space, a child that a page of that space's
 /// hierarchy listed, and the account the page was loaded through.
@@ -168,6 +177,15 @@ impl HierarchyPermit {
     {
         self.space
     }
+}
+
+/// Where the preview of a space's child comes from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PreviewSource {
+    /// The account's own store: nothing is requested.
+    Store,
+    /// The room summary endpoint of the account's homeserver.
+    Summary,
 }
 
 /// Decides whether `account` may load a page of the hierarchy of `space`
@@ -368,6 +386,32 @@ pub fn joined_by(accounts: &[JoinedRooms], room: u64) -> (joined: Vec<AcctRef>)
     out
 }
 
+/// Decides where the preview of a space's child comes from, given the
+/// account's membership of the room, or `None` for a room its client does
+/// not hold.
+///
+/// SH-8: the account's own store exactly for a room it has joined or is
+/// banned from, so that nothing is requested for a room the account already
+/// holds; the summary endpoint for every other room. The function has no
+/// precondition and never panics.
+pub fn preview_source(membership: Option<Membership>) -> (source: PreviewSource)
+    ensures
+        source is Store <==> spec_previews_from_store(membership),
+        membership == Some(Membership::Joined) ==> source is Store,
+        membership == Some(Membership::Banned) ==> source is Store,
+        membership is None ==> source is Summary,
+{
+    if let Some(known) = membership {
+        if matches!(known, Membership::Joined | Membership::Banned) {
+            PreviewSource::Store
+        } else {
+            PreviewSource::Summary
+        }
+    } else {
+        PreviewSource::Summary
+    }
+}
+
 /// SH-1. Only the panel's account: an account may page a space's hierarchy
 /// for a panel exactly when the panel's context is that account and that
 /// space. Another account that has joined the space may not.
@@ -558,6 +602,20 @@ pub proof fn lemma_sh7_exactly_the_accounts_that_joined(
             assert(accounts.take(k) =~= accounts);
         }
     }
+}
+
+/// SH-8. A preview comes from the store for a joined room and a banned one,
+/// and from the summary endpoint for a room the client does not hold, has
+/// left, is invited to or has knocked on.
+pub proof fn lemma_sh8_the_store_answers_for_a_joined_or_banned_room(membership: Option<Membership>)
+    ensures
+        spec_previews_from_store(membership) <==> membership == Some(Membership::Joined)
+            || membership == Some(Membership::Banned),
+        !spec_previews_from_store(None),
+        !spec_previews_from_store(Some(Membership::Left)),
+        !spec_previews_from_store(Some(Membership::Invited)),
+        !spec_previews_from_store(Some(Membership::Knocked)),
+{
 }
 
 } // verus!

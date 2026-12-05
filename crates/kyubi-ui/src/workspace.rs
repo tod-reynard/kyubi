@@ -481,10 +481,7 @@ impl Workspace {
                         // New messages at a loaded timeline's end, which
                         // the core's announcer hears (`announcer.rs`).
                         let heard = announcer::added_rows(&event, |room| {
-                            account
-                                .timelines
-                                .get(&room)
-                                .is_some_and(|rows| !rows.is_empty())
+                            account.timelines.get(&room).map(eyeball_im::Vector::len)
                         });
                         account.apply(event);
                         if let Some(batch) = spaces_batch {

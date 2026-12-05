@@ -219,12 +219,13 @@ What M6 built is under Done. What is left of the rules in
       does (its display name, or what the row shows without one); the
       snapshot has `announcement`; the T1b test `announcer` in
       `kyubi-e2e/tests/gui.rs` reads a peer's message's announcement.
+      Which rows of a batch are new messages is the core's since
+      2026-12-05 too: `kyubi_core::announce::new_messages` (AN-9), which
+      `announcer::added_rows` asks with the kinds of the batch's diffs,
+      each row it carries and the number of rows the mirror held before.
       Left: send failures and a lost Tor connection are not fed to it;
-      which rows count as a new message (a message someone else sent,
-      added at a loaded timeline's end by a batch that neither clears
-      nor resets it) is decided in the shell and belongs in the core
-      (D15); the text names a sender without a display name by what the
-      row shows, the user ID, which the owner should confirm; a thread
+      the text names a sender without a display name by what the row
+      shows, the user ID, which the owner should confirm; a thread
       panel's focus counts as no room; the test runs in the T1b tier,
       which has a peer, not the `a11y` tier; and the owner's word on the
       readings section 34 lists (messages that waited for a room the
@@ -312,7 +313,12 @@ What M6 built is under Done. What is left of the rules in
   typed identifiers (component 4: ID-13 and ID-14) were verified on
   2026-12-05 as well; nothing calls them yet. When the window asks for a
   receipt or a typing permit (component 9: SA-13 and SA-14) is verified
-  and asked since 2026-12-05 too.
+  and asked since 2026-12-05 too. Run F7 of 2026-12-05 moved more of the
+  shell's decisions, each asked by its caller: how a module's flag is
+  read (component 29: RG-12), where a space child's preview comes from
+  (component 28: SH-8), which offered account a space edit shows
+  (component 14: RL-19) and which rows the announcer hears as new
+  messages (component 34: AN-9).
 
 - [ ] Matrix links in the shell, for an Opus shell task. The decisions are
   built and verified (2026-12-05): `kyubi_core::ids::MatrixUri` reads a
@@ -489,6 +495,21 @@ What M6 built is under Done. What is left of the rules in
     keeps its own, a `%` in an identifier is written as `%25` where ruma
     leaves it, and an action is dropped.
 
+- [ ] Review what the M6 F7 run wrote where the design was silent
+      (2026-12-05). Each is in the code and proposed in its document:
+  - SH-8 of section 28 of verification.md: a room the account is banned
+    from is previewed from the account's own store, as matrix-sdk's own
+    preview does; the shell chose this before.
+  - RL-19 of section 14: a place outside the offered list is followed by
+    the first offered account.
+  - AN-9 of section 34: only a row the timeline draws as a message is a
+    new message, so an undecryptable event, a poll and any row a module
+    or the fallback draws are not announced; and a timeline of which no
+    row is held counts as loading, so the first message ever to arrive
+    in an empty room is not announced.
+  - RG-12 of section 29: a flag registered `deep-merge` or `union` is
+    read as `replace`, and a default that is no boolean as on.
+
 - [ ] Wire the send-as check into every send path. The timeline panel's
   sends are checked since 2026-12-05: `kyubi_core::send::send_check`
   ([verification.md §9](docs/verification.md#9-sending-account-checks),
@@ -570,16 +591,8 @@ What M6 built is under Done. What is left of the rules in
     `privacy.typing.send` is off. That is a cost and no decision: the
     lookup is the input `typing_step` reads. Keeping the last answer
     would be a decision, with its own rule for when the answer is stale;
-  - `kyubi_matrix::account::spaces` reads a room the account is banned
-    from as one it knows, beside a joined one, when it previews a child
-    of a space (`RoomState::Joined | RoomState::Banned`). That is a
-    choice of the same kind as RL-17 and is still the shell's;
-  - `kyubi-ui`'s `threads::MarkRead` reads `privacy.receipts.public` for
-    itself, at the account's place, and sends the private receipt when
-    it cannot (`workspace/threads.rs`, `mark_read`). That is SA-9's rule
-    written a second time in the shell: it should report a `PrivacyRead`
-    and ask `receipt_public`. Whether that receipt also needs a permit
-    is [Q135](docs/open-questions.md#for-the-user);
+  - whether the threaded read receipt of `threads::MarkRead` needs a
+    permit is [Q135](docs/open-questions.md#for-the-user);
   - the desktop notification path (S-wire2, 2026-12-05) takes these in
     the shell: `kyubi_matrix::account::notify` reads a room whose
     encryption state is unknown as encrypted, reports nothing for an
@@ -589,10 +602,18 @@ What M6 built is under Done. What is left of the rules in
     resolution for "the threads module is active for the room", and
     drops an invite's stripped event; and the window's notifier
     (`kyubi-ui/src/workspace/notifier.rs`) composes the posted title
-    from the labels the core names and the body as `sender: text`;
-  - the space browser's edit (`kyubi-ui/src/workspace/space_edit.rs`)
-    shows the first account `space_editors` offers, in registry order,
-    before any choice of the user's.
+    from the labels the core names and the body as `sender: text`.
+
+  Moved on 2026-12-05 by run F7, each asked by its caller: where a space
+  child's preview comes from
+  ([verification.md §28](docs/verification.md#28-space-hierarchy-paging),
+  SH-8: `kyubi_core::space::preview_source`, which
+  `kyubi_matrix::account::spaces` asks with the membership the SDK
+  holds), and which offered account a space edit shows first and next
+  ([§14](docs/verification.md#14-room-list), RL-19: `first_editor` and
+  `next_editor`, which `workspace/space_edit.rs` asks).
+  `threads::MarkRead` reports a `PrivacyRead` and asks SA-9's
+  `receipt_public` (`workspace/threads.rs`, `mark_read`).
 
   Both things this item also asked of the core are written since
   2026-12-05: the actor's state is the core's (the item "The account
@@ -2537,7 +2558,8 @@ What is left:
       `kyubi_feature_api::declaration::declaration_of` converts a
       module's `Gate` and its `features.<id>` flag's metadata (the
       switch is `ModuleFlag` when it names the module's own flag key; a
-      module with no flag reads as on by default and `replace`), and
+      module with no flag reads as on by default and `replace`, which is
+      the core's `flag_as_read` since 2026-12-05, RG-12), and
       `Modules::check_declarations`, which `kyubi`'s `features::modules`
       calls before the duplicate check, refuses to start naming each
       faulty module and its broken rules. The five modules on master are

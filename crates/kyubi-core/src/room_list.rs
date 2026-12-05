@@ -6,7 +6,7 @@
 //! children.
 //!
 //! Component 14 of [verification.md](../../../docs/verification.md),
-//! properties RL-7, RL-8 and RL-10 to RL-18. The merged cross-account room
+//! properties RL-7, RL-8 and RL-10 to RL-19. The merged cross-account room
 //! list the component was first written for is superseded (D38, D59): its
 //! properties RL-2, RL-4, RL-5 and RL-9 are withdrawn, and RL-1, RL-3 and
 //! RL-6 wait for the navigator's all-accounts view. What is here is over
@@ -28,7 +28,9 @@
 //!   space and its power level reaches the level `m.space.child` requires
 //!   there, a creator of a room whose version gives creators unlimited
 //!   power being above every level (GT-6); the edit call takes the
-//!   [`SpaceEditPermit`] by value.
+//!   [`SpaceEditPermit`] by value;
+//! - [`first_editor`] and [`next_editor`]: of the accounts offered, the
+//!   first is shown first, and each next one in turn, round the list.
 //!
 //! What the account's actor converts on the way in is decided here too:
 //! [`room_facts`] says which memberships count as having left a room, and
@@ -178,6 +180,28 @@ pub closed spec fn spec_edit_allowed(candidates: Seq<EditorFacts>, account: Acct
     &&& forall|i: int|
         0 <= i < candidates.len() && (#[trigger] candidates[i]).account == account
             ==> spec_may_edit(candidates[i])
+}
+
+/// RL-19. The place, among `count` offered accounts, of the account shown
+/// first: the first offered, when any is.
+pub closed spec fn spec_first_editor(count: usize) -> Option<usize> {
+    if count == 0 {
+        None
+    } else {
+        Some(0usize)
+    }
+}
+
+/// RL-19. The place, among `count` offered accounts, of the account shown
+/// after the one at `shown`: the next, and after the last the first again.
+pub closed spec fn spec_next_editor(count: usize, shown: usize) -> Option<usize> {
+    if count == 0 {
+        None
+    } else if shown + 1 < count {
+        Some((shown + 1) as usize)
+    } else {
+        Some(0usize)
+    }
 }
 
 /// One of the navigator's tabs for the browsed account.
@@ -745,6 +769,51 @@ pub fn space_edit_permit(space: u64, candidates: &[EditorFacts], account: AcctRe
     }
 }
 
+/// Decides which of the accounts [`space_editors`] offers is shown first,
+/// as a place in the offered list of `count` accounts.
+///
+/// RL-19: the first offered, which is the first in the order the candidates
+/// were given; none when none is offered. The function has no precondition
+/// and never panics.
+pub fn first_editor(count: usize) -> (place: Option<usize>)
+    ensures
+        place == spec_first_editor(count),
+        place is None <==> count == 0,
+        place matches Some(p) ==> p == 0 && p < count,
+{
+    if count == 0 {
+        None
+    } else {
+        Some(0)
+    }
+}
+
+/// Decides which offered account is shown after the one at place `shown`,
+/// among `count` offered accounts.
+///
+/// RL-19: the next place, and after the last the first again, so the place
+/// shown is always one of the offered; none when none is offered. A place
+/// outside the list is followed by the first. The function has no
+/// precondition and never panics.
+pub fn next_editor(count: usize, shown: usize) -> (place: Option<usize>)
+    ensures
+        place == spec_next_editor(count, shown),
+        place is None <==> count == 0,
+        place matches Some(p) ==> p < count,
+        shown < count ==> place == Some(((shown + 1) % (count as int)) as usize),
+{
+    proof {
+        lemma_rl19_the_next_place_wraps(count, shown);
+    }
+    if count == 0 {
+        None
+    } else if shown < count - 1 {
+        Some(shown + 1)
+    } else {
+        Some(0)
+    }
+}
+
 /// RL-10. Tab order: the pinned tab first, then the account's top-level
 /// spaces in the order given, one tab for each.
 pub proof fn lemma_rl10_tab_order(spaces: Seq<u64>)
@@ -1010,6 +1079,44 @@ pub proof fn lemma_rl15_only_offered_accounts_edit(candidates: Seq<EditorFacts>,
                 0 <= j < candidates.len() ==> (#[trigger] candidates[j]).account != account)
                 ==> !spec_edit_allowed(candidates, account),
 {
+}
+
+/// RL-19. The place after `shown` is one place on, counted round the
+/// offered list.
+proof fn lemma_rl19_the_next_place_wraps(count: usize, shown: usize)
+    ensures
+        shown < count ==> spec_next_editor(count, shown) == Some(
+            ((shown + 1) % (count as int)) as usize,
+        ),
+{
+    if shown < count {
+        if shown + 1 < count {
+            vstd::arithmetic::div_mod::lemma_small_mod((shown + 1) as nat, count as nat);
+        } else {
+            vstd::arithmetic::div_mod::lemma_mod_self_0(count as int);
+        }
+    }
+}
+
+/// RL-19. The account shown is always an offered one, and every offered
+/// account has its turn: the first shown is the first offered, each next
+/// place is inside the list, and each place of the list is the next of
+/// some place in it.
+pub proof fn lemma_rl19_every_offered_account_has_its_turn(count: usize, place: usize)
+    requires
+        place < count,
+    ensures
+        spec_first_editor(count) == Some(0usize),
+        spec_next_editor(count, place) matches Some(next) && next < count,
+        exists|before: usize| before < count && spec_next_editor(count, before) == Some(place),
+        spec_first_editor(0) is None,
+        spec_next_editor(0, place) is None,
+{
+    if place == 0 {
+        assert(spec_next_editor(count, (count - 1) as usize) == Some(place));
+    } else {
+        assert(spec_next_editor(count, (place - 1) as usize) == Some(place));
+    }
 }
 
 } // verus!

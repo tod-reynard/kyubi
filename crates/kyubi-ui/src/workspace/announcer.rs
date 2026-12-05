@@ -15,7 +15,9 @@
 //! context, an event and a monotonic clock, and answers what to say and in
 //! how many milliseconds to step again (AN-1 to AN-8). The workspace steps
 //! it on each new message in a timeline, whenever the focus moves, and when
-//! the wake time passes. The element writes only what the core returns.
+//! the wake time passes. Which rows of a batch of timeline changes are new
+//! messages is the core's answer too: `kyubi_core::announce::new_messages`
+//! (AN-9). The element writes only what the core returns.
 //!
 //! Left (TODO.md, "The live-region announcer"): send failures and a lost
 //! Tor connection are not fed to it yet.
@@ -28,8 +30,12 @@ use gpui::{
     AnyElement, App, Bounds, Context, Element, ElementId, GlobalElementId, InspectorElementId,
     IntoElement, LayoutId, ParentElement, Pixels, Role, SharedString, Task, Window, div,
 };
-use kyubi_core::announce::{Announcement, Announcer, Focus, Heard, Politeness, politeness};
-use kyubi_matrix::account::actor::AccountEvent;
+use kyubi_core::announce::{
+    Announcement, Announcer, CarriedRow, Focus, Heard, Politeness, RowOrigin, RowShows,
+    new_messages, politeness,
+};
+use kyubi_core::timeline::DiffKind;
+use kyubi_matrix::account::actor::{AccountEvent, diff_kind};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, SendState, TimelineRow};
 
 use super::{PanelKind, Workspace};
@@ -184,34 +190,75 @@ impl AnnouncerUi {
     }
 }
 
-/// The rows a timeline event adds at the end of a room's timeline: what
-/// may be new messages. A timeline the account mirror does not hold yet, or
-/// holds empty, is loading its history, which is never new, and so is a
-/// batch that clears or resets the list.
+/// The rows a diff carries, in order.
+fn carried(diff: &VectorDiff<TimelineRow>) -> Vec<&TimelineRow> {
+    match diff {
+        VectorDiff::Append { values } | VectorDiff::Reset { values } => values.iter().collect(),
+        VectorDiff::PushFront { value }
+        | VectorDiff::PushBack { value }
+        | VectorDiff::Insert { value, .. }
+        | VectorDiff::Set { value, .. } => vec![value],
+        VectorDiff::Clear
+        | VectorDiff::PopFront
+        | VectorDiff::PopBack
+        | VectorDiff::Remove { .. }
+        | VectorDiff::Truncate { .. } => Vec::new(),
+    }
+}
+
+/// A row as the core's `new_messages` reads it: what it shows and where it
+/// comes from, variant by variant, and the diff that carries it.
+fn carried_row(diff: usize, row: &TimelineRow) -> CarriedRow {
+    CarriedRow {
+        diff,
+        shows: match &row.content {
+            RowContent::Message { .. } => RowShows::Message,
+            RowContent::Undecryptable => RowShows::Undecryptable,
+            RowContent::Other => RowShows::Other,
+            RowContent::Virtual => RowShows::Virtual,
+            RowContent::Typed { .. } => RowShows::Typed,
+            RowContent::OtherMessageLike { .. } => RowShows::OtherMessageLike,
+            RowContent::OtherState { .. } => RowShows::OtherState,
+            RowContent::UnknownMsgType { .. } => RowShows::UnknownMsgType,
+        },
+        own: row.own,
+        origin: match row.send_state {
+            SendState::Remote => RowOrigin::Remote,
+            SendState::Sending => RowOrigin::Sending,
+            SendState::Sent => RowOrigin::Sent,
+            SendState::Failed => RowOrigin::Failed,
+        },
+        sender: row.sender.map(|sender| sender.0),
+    }
+}
+
+/// The new messages of a timeline event, which the announcer hears: the
+/// rows the core's `new_messages` names (AN-9), from the kinds of the
+/// batch's diffs, every row it carries and the number of rows the account
+/// mirror held of the room's timeline before the batch (`held`; `None`
+/// where it holds no such timeline). History is never among them.
 pub(super) fn added_rows(
     event: &AccountEvent,
-    loaded: impl Fn(RoomKey) -> bool,
+    held: impl Fn(RoomKey) -> Option<usize>,
 ) -> Option<(RoomKey, Vec<TimelineRow>)> {
     let AccountEvent::Timeline { room, diffs } = event else {
         return None;
     };
-    // A batch that clears or resets the list refills it with history
-    // (after a limited sync, or a rebuild): nothing in it is new.
-    let refill = diffs
+    let kinds: Vec<DiffKind> = diffs.iter().map(diff_kind).collect();
+    let rows: Vec<(usize, &TimelineRow)> = diffs
         .iter()
-        .any(|diff| matches!(diff, VectorDiff::Clear | VectorDiff::Reset { .. }));
-    if !loaded(*room) || refill {
-        return None;
-    }
-    let rows: Vec<TimelineRow> = diffs
-        .iter()
-        .flat_map(|diff| match diff {
-            VectorDiff::PushBack { value } => vec![value.clone()],
-            VectorDiff::Append { values } => values.iter().cloned().collect(),
-            _ => Vec::new(),
-        })
+        .enumerate()
+        .flat_map(|(place, diff)| carried(diff).into_iter().map(move |row| (place, row)))
         .collect();
-    (!rows.is_empty()).then_some((*room, rows))
+    let facts: Vec<CarriedRow> = rows
+        .iter()
+        .map(|(place, row)| carried_row(*place, row))
+        .collect();
+    let heard: Vec<TimelineRow> = new_messages(held(*room), &kinds, &facts)
+        .into_iter()
+        .filter_map(|at| rows.get(at).map(|(_, row)| (*row).clone()))
+        .collect();
+    (!heard.is_empty()).then_some((*room, heard))
 }
 
 /// The account's number as the core's `Focus` and `Heard` carry it: its
@@ -268,8 +315,8 @@ impl Workspace {
         }
     }
 
-    /// New rows at the end of `room`'s timeline in account `account`: each
-    /// message someone else sent is heard by the core.
+    /// The new messages of `room`'s timeline in account `account`, as
+    /// [`added_rows`] gave them: the core's announcer hears each.
     pub(super) fn heard_rows(
         &mut self,
         account: usize,
@@ -279,9 +326,8 @@ impl Workspace {
     ) {
         let number = account_number(account);
         for row in added {
-            let (RowContent::Message { .. }, false, SendState::Remote, Some(sender)) =
-                (&row.content, row.own, row.send_state, row.sender)
-            else {
+            // A new message has a sender (AN-9).
+            let Some(sender) = row.sender else {
                 continue;
             };
             self.announcer

@@ -7,13 +7,16 @@
 //! and of the tab filter the account actor builds from the SDK's space
 //! filters, and the space-edit offer against the power-level rule of
 //! accounts-and-crypto.md's "Spaces across accounts", written here
-//! independently of the specs. RL-7 and RL-10 to RL-18.
+//! independently of the specs. RL-7 and RL-10 to RL-19, and SH-8 of
+//! `kyubi-core::space`, which reads the same memberships.
 
 use kyubi_core::layout::AcctRef;
 use kyubi_core::room_list::{
-    EditorFacts, Membership, RoomFacts, SpaceList, Tab, TabStep, kept_tab, kept_tab_after,
-    nav_tabs, required_level, room_facts, space_edit_permit, space_editors, tab_entries, tab_lists,
+    EditorFacts, Membership, RoomFacts, SpaceList, Tab, TabStep, first_editor, kept_tab,
+    kept_tab_after, nav_tabs, next_editor, required_level, room_facts, space_edit_permit,
+    space_editors, tab_entries, tab_lists,
 };
+use kyubi_core::space::{PreviewSource, preview_source};
 use kyubi_core::timeline::DiffKind;
 
 const BOOLS: [bool; 2] = [false, true];
@@ -380,4 +383,53 @@ fn rl7_rl15_an_edit_goes_only_through_an_offered_account() {
     // An account named twice gets a permit only if both entries may edit.
     let twice = [editor(1, true, 100, 50), editor(1, true, 0, 50)];
     assert!(space_edit_permit(7, &twice, AcctRef::new(1)).is_none());
+}
+
+/// RL-19: of the accounts offered, the first is shown first and each next
+/// one in turn, the first again after the last, so every offered account
+/// is reached and no place outside the list is; with none offered, none
+/// is shown.
+#[test]
+fn rl19_the_first_offered_account_is_shown_first_and_each_in_turn() {
+    assert_eq!(first_editor(0), None);
+    for shown in [0, 1, 7, usize::MAX] {
+        assert_eq!(next_editor(0, shown), None);
+    }
+    for count in 1..=5_usize {
+        assert_eq!(first_editor(count), Some(0));
+        // A walk of `count` steps from the first visits every place once
+        // and ends where it began.
+        let mut place = 0;
+        let mut seen = Vec::new();
+        for _ in 0..count {
+            seen.push(place);
+            let next = next_editor(count, place).expect("an offered account");
+            assert_eq!(next, (place + 1) % count);
+            place = next;
+        }
+        assert_eq!(place, 0);
+        assert_eq!(seen, (0..count).collect::<Vec<_>>());
+        // A place outside the list is followed by the first.
+        assert_eq!(next_editor(count, count), Some(0));
+        assert_eq!(next_editor(count, usize::MAX), Some(0));
+    }
+}
+
+/// SH-8: a space child's preview comes from the account's own store for a
+/// room it has joined or is banned from, the two memberships matrix-sdk
+/// 0.20.0 previews without a request, and from the summary endpoint for
+/// every other room and for one the client does not hold.
+#[test]
+fn sh8_a_joined_or_banned_room_is_previewed_from_the_store() {
+    let memberships = [
+        (None, PreviewSource::Summary),
+        (Some(Membership::Joined), PreviewSource::Store),
+        (Some(Membership::Left), PreviewSource::Summary),
+        (Some(Membership::Invited), PreviewSource::Summary),
+        (Some(Membership::Knocked), PreviewSource::Summary),
+        (Some(Membership::Banned), PreviewSource::Store),
+    ];
+    for (membership, source) in memberships {
+        assert_eq!(preview_source(membership), source, "{membership:?}");
+    }
 }

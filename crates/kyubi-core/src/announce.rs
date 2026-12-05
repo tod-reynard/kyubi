@@ -25,7 +25,14 @@
 //! Accounts, rooms and senders are the shell's interned keys, never a Matrix
 //! identifier, and the clock is the caller's: every step is given the time
 //! in milliseconds, and none reads one.
+//!
+//! The submodule `rows` holds AN-9: [`new_messages`] says which rows of a
+//! batch of timeline changes are new messages to step the announcer with.
 use vstd::prelude::*;
+
+mod rows;
+
+pub use rows::{CarriedRow, RowOrigin, RowShows, new_messages};
 
 verus! {
 

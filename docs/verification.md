@@ -108,7 +108,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-20, LA-1 to LA-7, NP-1 to NP-8, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
-| 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-18 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
+| 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-19 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-8 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory |
@@ -122,13 +122,13 @@ are listed there. Every attempt, successful or not, is recorded in
 | 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-8 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)) |
 | 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-17 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters; the ballot a toggle sends names answers of the poll alone, each once and at most `max_selections`, so it is counted as sent; a poll is sent only with a question, 1 to 20 answers and a number of selections it can honour |
 | 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-13 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone |
-| 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-7 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts ([D11](architecture.md#decision-records)) |
-| 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-11 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key; a slash command is a key by its name and a default binding by its keystrokes and context ([D10](architecture.md#decision-records)) |
+| 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-8 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts ([D11](architecture.md#decision-records)) |
+| 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-12 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key; a slash command is a key by its name and a default binding by its keystrokes and context ([D10](architecture.md#decision-records)) |
 | 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-11 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing; an open timeline is built again exactly when those two terms would answer differently for some event under the new gates ([D10](architecture.md#decision-records)) |
 | 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-11 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)) |
 | 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-5 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)) |
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
-| 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-8 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)) |
+| 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-9 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)) |
 
 Components 8 to 34 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -373,7 +373,7 @@ existing one:
 | Start, rotation, batching, leave and upload delays and orders, and the wait before a Tor account's connect gate reopens, from a seed the shell supplies | [11. Timing schedule](#11-timing-schedule) | [accounts-and-crypto.md](accounts-and-crypto.md#timing-linkage-d11), [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob), [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated) |
 | The theme mode | [12. Appearance resolution](#12-appearance-resolution) | [ui-and-keyboard.md](ui-and-keyboard.md#following-the-os) |
 | Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); whether a redirect hop is followed; which action a clicked link gets; which network policies an account may have; accepted homeserver and proxy URLs; the Tor helper's restart rule, what a failed spawn counts as, when a lease is sent to the helper, and whether the helper is needed | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Redirects](privacy-and-security.md#the-one-http-client-constructor), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
-| The navigator's tabs for an account, which rooms a tab lists, which memberships count as having left a room, the tab kept when the account's spaces change, which accounts are offered for a space edit, what a space without a level for `m.space.child` asks of them, and the `SpaceEditPermit` | [14. Room list](#14-room-list) | [D38](architecture.md#decision-records), [D59](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#spaces-across-accounts) |
+| The navigator's tabs for an account, which rooms a tab lists, which memberships count as having left a room, the tab kept when the account's spaces change, which accounts are offered for a space edit and which of them is shown, what a space without a level for `m.space.child` asks of them, and the `SpaceEditPermit` | [14. Room list](#14-room-list) | [D38](architecture.md#decision-records), [D59](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#spaces-across-accounts) |
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
 | Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
@@ -385,14 +385,14 @@ existing one:
 | Which of the verification panel's actions a flow takes at its step, and which of the request's and the SAS's states says where the flow stands | [25. Verification actions](#25-verification-actions) | [D25](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
 | Which responses to a poll count and for which answers, when a poll closed, who may end it, and whether its results are shown | [26. Poll tally](#26-poll-tally) | [features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), MSC3381 |
 | Which threads are treated as subscribed, what a thread adds to its own and its room's badge, whether a thread reply notifies, which threads the thread list's filter shows, and whether the subscription toggle is offered | [27. Thread rules](#27-thread-rules) | [features-and-mscs.md](features-and-mscs.md#threads), MSC4306 |
-| Which account pages a space's hierarchy, and the `HierarchyPermit` | [28. Space hierarchy paging](#28-space-hierarchy-paging) | [features-and-mscs.md](features-and-mscs.md#spaces), [D11](architecture.md#decision-records) |
-| Which of the feature modules' registrations are kept when two name the same thing (module IDs, event types, actions, renderer keys, slash commands and default bindings), which are reported, and whether kyubi then starts | [29. Registry duplicates](#29-registry-duplicates) | [features-and-mscs.md](features-and-mscs.md#the-featuremodule-trait), [D10](architecture.md#decision-records) |
+| Which account pages a space's hierarchy, and the `HierarchyPermit`; whether a child's preview is read from the account's own store or asked of its homeserver | [28. Space hierarchy paging](#28-space-hierarchy-paging) | [features-and-mscs.md](features-and-mscs.md#spaces), [D11](architecture.md#decision-records) |
+| Which of the feature modules' registrations are kept when two name the same thing (module IDs, event types, actions, renderer keys, slash commands and default bindings), which are reported, and whether kyubi then starts; how a module's flag is read for the check of its declaration | [29. Registry duplicates](#29-registry-duplicates) | [features-and-mscs.md](features-and-mscs.md#the-featuremodule-trait), [D10](architecture.md#decision-records) |
 | Terms 2 and 3 of the timeline filter: the claim set of a timeline, the deny list, whether an event is admitted, and whether an open timeline is built again after a gate change | [30. Timeline filter](#30-timeline-filter) | [features-and-mscs.md](features-and-mscs.md#timeline-filter-composition), [D10](architecture.md#decision-records) |
 | Which renderer key a row is looked up by, whether the key's holder or the generic fallback draws it, and which row of the fallback's table applies | [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) | [features-and-mscs.md](features-and-mscs.md#renderer-registry), [D10](architecture.md#decision-records) |
 | Whether the composer's draft is a message, an escaped message or a slash command, and where the command's name and arguments are | [32. The composer's draft](#32-the-composers-draft) | [features-and-mscs.md](features-and-mscs.md#composer-slash-commands) |
 | Whether the automation endpoint may show a snapshot's text, a named log value, the window's pixels or the OS accessibility tree in clear, and the `RevealPermit` | [19. Data root and the automation gate](#19-data-root-and-the-automation-gate), AG-5 to AG-8 | [testing-and-automation.md](testing-and-automation.md#redaction-and-the-d16-review), [D25](architecture.md#decision-records) |
 | Whether the app has settled, from the answers to `kyubi-ctl`'s idle polls | [33. The idle settle rule](#33-the-idle-settle-rule) | [testing-and-automation.md](testing-and-automation.md#waiting-for-idle) |
-| Which events the live region announces, how new messages are put together, how often, and at which politeness | [34. Announcements](#34-announcements) | [ui-and-keyboard.md](ui-and-keyboard.md#accessibility), [D25](architecture.md#decision-records) |
+| Which rows of a batch of timeline changes are new messages, which events the live region announces, how new messages are put together, how often, and at which politeness | [34. Announcements](#34-announcements) | [ui-and-keyboard.md](ui-and-keyboard.md#accessibility), [D25](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -5331,6 +5331,10 @@ pub struct SpaceEditPermit { account: AcctRef, space: u64, .. }   // token
 pub fn required_level(level: Option<i64>) -> (required: i64)
     ensures required == spec_required_level(level);
 pub fn space_editors(candidates: &[EditorFacts]) -> (offered: Vec<usize>);
+pub fn first_editor(count: usize) -> (place: Option<usize>)
+    ensures place == spec_first_editor(count);
+pub fn next_editor(count: usize, shown: usize) -> (place: Option<usize>)
+    ensures place == spec_next_editor(count, shown);
 pub fn space_edit_permit(space: u64, candidates: &[EditorFacts], account: AcctRef)
     -> (permit: Option<SpaceEditPermit>)
     ensures permit is Some <==> spec_edit_allowed(candidates@, account);
@@ -5445,6 +5449,15 @@ is a creator.
   a room whose version gives creators unlimited power may edit (RL-7).
   Power levels on the wire are at most 2^53 - 1, and the actor reports a
   creator's unlimited power by its two flags and not by a number.
+- RL-19. The editor shown (added 2026-12-05). Of the accounts
+  `space_editors` offers, the space browser shows one at a time.
+  `first_editor(count)` names the place shown first among the `count`
+  offered: the first, which by RL-7's order is the first candidate that
+  may edit, and none when none is offered. `next_editor(count, shown)`
+  names the place shown after `shown`: one place on, and after the last
+  the first again. So the place shown is always inside the offered list,
+  every offered account has its turn, and an account that is not offered
+  is never shown. A place outside the list is followed by the first.
 
 **Not proved.** That each account's `RoomListService` and `SpaceService`
 streams are right, and that the actor converts each `SpaceFilter` to a
@@ -5462,6 +5475,9 @@ which decides whether an edit the core permits is accepted; that
 and `remove_child_from_space` and reaches them from nowhere else, and
 sends the edit through the client of the account the permit names; that
 the candidates hold only accounts of the window's profile, each once.
+For RL-19: that `kyubi-ui` gives the length of the list `space_editors`
+answered, shows the account at the place answered and no other, and asks
+`space_edit_permit` for that account.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -7026,6 +7042,10 @@ pub fn descendant_permit(panel: Option<BrowserContext>, account: AcctRef, space:
 pub struct JoinedRooms { pub account: AcctRef, pub rooms: Vec<u64> }
 pub fn joined_by(accounts: &[JoinedRooms], room: u64) -> (joined: Vec<AcctRef>)
     ensures joined@ == spec_joined_by(accounts@, room);
+
+pub enum PreviewSource { Store, Summary }
+pub fn preview_source(membership: Option<Membership>) -> (source: PreviewSource)
+    ensures source is Store <==> spec_previews_from_store(membership);
 ```
 
 A `ChildLink` is one step of the chain a browser holds from its own
@@ -7080,6 +7100,25 @@ no single account.
   entry, in the order the entries were given: the answer for the first
   `k` entries is the start of the answer for all of them. It reads the
   lists alone.
+- SH-8. The preview's source (added 2026-12-05). `preview_source` takes
+  the account's membership of a space's child, by the names of
+  matrix-sdk's `RoomState` (the `Membership` of component 14), or none
+  for a room the account's client does not hold. The preview is read
+  from the account's own store exactly when the account has joined the
+  room or is banned from it, and then nothing is requested. For every
+  other room the summary is asked of the account's homeserver. So a room
+  the account has joined is never asked about. The two memberships are
+  those for which matrix-sdk's own `Client::get_room_preview` answers
+  from its store (0.20.0, `client/mod.rs`, read 2026-12-05); for any
+  other it asks the server, by more paths than the browser uses.
+
+Where the design did not speak, this reading was made on 2026-12-05, for
+the owner to confirm. A room the account is banned from is previewed
+from the account's own store, as a joined one is: the shell chose this
+before, and matrix-sdk does the same. RL-17 counts such a room as left
+for the navigator's lists. Whether a banned room should be asked of the
+server like a room the account left, or not previewed at all, is the
+owner's to say.
 
 **Not proved.** That the space browser, which `kyubi-ui` hosts for the
 spaces module and which asks on its behalf, asks for a permit before
@@ -7097,7 +7136,11 @@ accounts and are read from each account's local room list, with no
 request, which is what keeps the answer "computed from local data alone"
 (the function is pure, so it cannot ask; whether its inputs were
 gathered without a request is the shell's); that the accounts are given
-in registry order.
+in registry order. For SH-8: that the account's actor passes the
+membership its client holds, variant by variant; that matrix-sdk answers
+`get_room_preview` from its store, with no request, for a joined and a
+banned room; and that for `Summary` the actor asks the room summary
+endpoint and nothing else.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -7144,6 +7187,14 @@ pub struct DeclarationFaults { /* one flag for each rule a declaration breaks */
 pub fn check_declaration(declaration: &ModuleDeclaration) -> (faults: DeclarationFaults)
     ensures faults == spec_faults(*declaration);
 pub fn sound(faults: DeclarationFaults) -> (r: bool);
+
+// How the check reads a module's flag (RG-12).
+pub enum FlagDefault { On, Off, Unread }
+pub enum RegisteredMerge { Replace, DeepMerge, Union, TightenOnly }
+pub enum FlagRead { Missing, Registered { default: FlagDefault, merge: RegisteredMerge } }
+pub struct FlagFields { pub default_on: bool, pub merge: FlagMerge }
+pub fn flag_as_read(flag: FlagRead) -> (fields: FlagFields)
+    ensures fields == spec_flag_as_read(flag);
 ```
 
 `keys` lists every registration in registration order: each module's ID,
@@ -7213,6 +7264,21 @@ whether the build has debug assertions on.
   of either is kept, reported and handled as RG-2 to RG-6 say of an
   action name: a debug build refuses to start, and a release build keeps
   the first registration.
+- RG-12. The flag as read (added 2026-12-05). The startup check fills
+  the two flag fields of a `ModuleDeclaration` with `flag_as_read`, from
+  what it found of the module's `features.<id>` flag: nothing, or the
+  flag's registered default (`true`, `false`, or one that cannot be read
+  or is no boolean) and its merge kind, by the names of
+  `kyubi-settings`' `MergeKind`. The flag is off by default only when
+  its default reads as `false`, and tighten-only only when it is
+  registered so. A module with no flag, a default that cannot be read
+  and every other merge kind are read as on by default and `replace`.
+  Under the reading of no flag a declaration has every fault it has
+  under any flag the check could have found, so a reading can only add
+  faults: a module that reaches a third party, needs more than HTTP or
+  is experimental does not start unless it registers a flag whose
+  default reads as `false`, and for the first two one that is
+  tighten-only.
 
 Where the design's two passages said different things, they were
 reconciled on 2026-12-03 as follows. "The FeatureModule trait" gives the
@@ -7263,6 +7329,11 @@ and flag metadata as the module declares them, with `ModuleFlag` exactly
 for a switch that is the module's own `features.<id>` key, and refuses
 to start on a declaration that is not `sound`; that a module asks for
 permits only for entries it declared, which no startup check can see.
+For RG-12: that the shell reports `Registered` exactly for a setting the
+module registers under its own `features.<id>` key, with the default its
+metadata gives and its merge kind by name. `DeepMerge` and `Union` have
+no meaning for a boolean flag and are read as `replace`, a reading for
+the owner to confirm.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -7747,6 +7818,15 @@ impl Announcer {
                 r.wake_in_ms == spec_step(self.waiting(), focus, event, now_ms).wake_in_ms;
 }
 pub fn politeness(announcement: Announcement) -> (how: Politeness);
+
+// Which rows of a batch are new messages (`announce::rows`, AN-9).
+pub enum RowShows { Message, Undecryptable, Other, Virtual, Typed, OtherMessageLike,
+                    OtherState, UnknownMsgType }
+pub enum RowOrigin { Remote, Sending, Sent, Failed }
+pub struct CarriedRow { pub diff: usize, pub shows: RowShows, pub own: bool,
+                        pub origin: RowOrigin, pub sender: Option<u64> }
+pub fn new_messages(held: Option<usize>, batch: &[DiffKind], rows: &[CarriedRow])
+    -> (heard: Vec<usize>);
 ```
 
 The announcer is a synchronous step (D18). The shell steps it with each
@@ -7798,6 +7878,20 @@ private, so no caller sets the time it last spoke.
 - AN-8. Determinism and totality. `start`, `step` and `politeness` have
   no precondition, never panic, and their answers depend only on their
   arguments.
+- AN-9. New messages (added 2026-12-05). Which rows the shell steps the
+  announcer with is `new_messages`' answer over one batch of changes to
+  a room's timeline: the kinds of the batch's diffs in order (the
+  `DiffKind` of component 30), each row a diff carries with the place of
+  its diff, and the number of rows the shell held of the timeline before
+  the batch. A row is a new message exactly when the shell held at least
+  one row of the timeline, the batch holds no clear and no reset
+  (EF-10's refill), the row's diff is a push at the back or an append,
+  and the row is a message that another user sent and the server gave:
+  not the account's own, and no local echo. The answer names those rows,
+  each once, in order. So history is never announced: nothing of a
+  timeline's first load, nothing of a batch that replaces the list, and
+  no row added at the front or in the middle, where back-pagination puts
+  older messages. `new_messages` has no precondition and never panics.
 
 Where the design did not speak, these readings were made on 2026-12-05,
 for the owner to confirm. A message is judged against the focus of the
@@ -7809,7 +7903,12 @@ rate and do not count towards the polite limit: three failed sends are
 three announcements. "Typing notices are not announced by default" is
 read as never: no setting turns them on. The sender named is a key the
 shell turns into a display name, and when several users sent the waiting
-messages no sender is named.
+messages no sender is named. For AN-9 (2026-12-05, run F7): only a row
+the timeline draws as a message is a new message, so an undecryptable
+event, a state event, a poll and any other row a module or the fallback
+draws are not announced; and a timeline of which the shell holds no row
+counts as loading, so the first message ever to arrive in an empty room
+is not announced.
 
 **Not proved.** Everything about the element, which does not exist yet:
 that it steps the announcer with every new message, failed send and lost
@@ -7822,7 +7921,13 @@ display name; that an interned key names the account, room or sender it
 stands for; that the clock is monotonic; and what a screen reader does
 with the node, which is
 [Q131](open-questions.md#settled-by-a-test-or-prototype)'s and
-[Q127](open-questions.md#settled-by-a-test-or-prototype)'s matter.
+[Q127](open-questions.md#settled-by-a-test-or-prototype)'s matter. For
+AN-9: that the shell passes the kinds of a batch's diffs in order, every
+row each diff carries, and the number of rows it held before it applied
+the batch; that matrix-sdk-ui's timeline adds a newly received event by
+a push at the back or an append, and brings history by a reset, a clear,
+a push at the front or an insert; and that a row's kind, sender, `own`
+flag and send state are its event's.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 

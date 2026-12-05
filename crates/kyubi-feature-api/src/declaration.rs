@@ -7,7 +7,9 @@
 //!
 //! [`declaration_of`] converts a module's [`Gate`](crate::gate::Gate) and
 //! its `features.<id>` flag's metadata into the core's
-//! `ModuleDeclaration`, copying every field and deciding nothing, and
+//! `ModuleDeclaration`, copying every field and deciding nothing: how a
+//! missing flag, an unreadable default and a merge kind are read is the
+//! core's `flag_as_read` (RG-12). Then
 //! [`Modules::check_declarations`] asks
 //! `kyubi_core::registry::check_declaration` for each module (RG-9, RG-10).
 //! kyubi refuses to start on any fault.
@@ -15,8 +17,8 @@
 use std::fmt;
 
 use kyubi_core::registry::{
-    DeclarationFaults, DeclaredClass, DeclaredEgress, DeclaredSwitch, FlagMerge, Maturity,
-    ModuleDeclaration, check_declaration, sound,
+    DeclarationFaults, DeclaredClass, DeclaredEgress, DeclaredSwitch, FlagDefault, FlagRead,
+    Maturity, ModuleDeclaration, RegisteredMerge, check_declaration, flag_as_read, sound,
 };
 use kyubi_settings::MergeKind;
 use serde_json::Value;
@@ -27,8 +29,9 @@ use crate::{FeatureModule, ModuleId};
 
 /// `module`'s declaration in the core's terms. The switch of an egress
 /// entry is `ModuleFlag` when it names the module's own `features.<id>`
-/// key. A module that registers no flag is read as one whose flag is on by
-/// default and merged by `replace`, the reading that can only add faults.
+/// key. What the module registers of its flag is passed as it is found:
+/// the core's `flag_as_read` reads a module with no flag, a default that
+/// is no boolean and each merge kind (RG-12).
 pub fn declaration_of(module: &dyn FeatureModule) -> ModuleDeclaration {
     let flag_key = module.id().flag_key();
     let gate = module.gate();
@@ -37,14 +40,19 @@ pub fn declaration_of(module: &dyn FeatureModule) -> ModuleDeclaration {
         .iter()
         .flat_map(|group| group.metas.iter())
         .find(|meta| meta.key == flag_key);
-    let flag_default_on = flag.is_none_or(|meta| {
-        // A default that does not serialize reads as on, as no flag does.
-        !matches!((meta.default_value)(), Ok(Value::Bool(false)))
-    });
-    let flag_merge = match flag.map(|meta| meta.merge) {
-        Some(MergeKind::TightenOnly) => FlagMerge::TightenOnly,
-        _ => FlagMerge::Replace,
-    };
+    let flag = flag_as_read(flag.map_or(FlagRead::Missing, |meta| FlagRead::Registered {
+        default: match (meta.default_value)() {
+            Ok(Value::Bool(true)) => FlagDefault::On,
+            Ok(Value::Bool(false)) => FlagDefault::Off,
+            _ => FlagDefault::Unread,
+        },
+        merge: match meta.merge {
+            MergeKind::Replace => RegisteredMerge::Replace,
+            MergeKind::DeepMerge => RegisteredMerge::DeepMerge,
+            MergeKind::Union => RegisteredMerge::Union,
+            MergeKind::TightenOnly => RegisteredMerge::TightenOnly,
+        },
+    }));
     ModuleDeclaration {
         maturity: match gate.maturity {
             gate::Maturity::Spec => Maturity::Spec,
@@ -74,8 +82,8 @@ pub fn declaration_of(module: &dyn FeatureModule) -> ModuleDeclaration {
                 },
             })
             .collect(),
-        flag_default_on,
-        flag_merge,
+        flag_default_on: flag.default_on,
+        flag_merge: flag.merge,
     }
 }
 
