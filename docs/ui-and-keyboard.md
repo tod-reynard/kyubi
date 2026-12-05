@@ -2900,7 +2900,8 @@ Not built yet (TODO.md, Accessibility):
   entry's, neither of which is in the row or room model yet;
 - masked inputs, because no password, passphrase or recovery-key field
   exists yet (login takes its password as action arguments);
-- the live-region announcer, which waits on its core decision (D15);
+- the live-region announcer: its core decision is built
+  (`kyubi_core::announce`, 2026-12-05), the element is not;
 - `Status` nodes for sync and send state: an account's state is in its
   rail marker's and account entry's labels, and a row's send state in
   the row's label;
@@ -2930,7 +2931,11 @@ recorded origin is equally acceptable under D21. Announcement policy:
 Which events are announced, how they are coalesced and rate-limited, and
 at which politeness, is a `kyubi-core` decision over the focused panel's
 events and the clock (D15). The element only writes what the core
-returns.
+returns. The decision is built and verified (2026-12-05):
+`kyubi_core::announce::Announcer` is a step the element feeds each event
+and the time, which answers what to say and when to ask again
+([verification.md §34](verification.md#34-announcements), AN-1 to AN-8).
+The element itself is not built.
 
 ## Testing
 

@@ -9,6 +9,8 @@
 
 pub mod accounts;
 pub mod actions;
+#[cfg(test)]
+mod announce_tests;
 pub mod capture;
 pub mod features;
 pub mod keymap;

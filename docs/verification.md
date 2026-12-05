@@ -73,6 +73,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row)
   - [32. The composer's draft](#32-the-composers-draft)
   - [33. The idle settle rule](#33-the-idle-settle-rule)
+  - [34. Announcements](#34-announcements)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -126,9 +127,10 @@ are listed there. Every attempt, successful or not, is recorded in
 | 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-11 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing; an open timeline is built again exactly when those two terms would answer differently for some event under the new gates ([D10](architecture.md#decision-records)) |
 | 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-11 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)) |
 | 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-5 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)) |
+| 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-8 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)) |
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
 
-Components 8 to 31 are decisions that
+Components 8 to 34 are decisions that
 [D15](architecture.md#decision-records) moves into the core
 ([Placement under D15](#placement-under-d15)). Their module names are
 proposed.
@@ -390,6 +392,7 @@ existing one:
 | Whether the composer's draft is a message, an escaped message or a slash command, and where the command's name and arguments are | [32. The composer's draft](#32-the-composers-draft) | [features-and-mscs.md](features-and-mscs.md#composer-slash-commands) |
 | Whether the automation endpoint may show a snapshot's text, a named log value, the window's pixels or the OS accessibility tree in clear, and the `RevealPermit` | [19. Data root and the automation gate](#19-data-root-and-the-automation-gate), AG-5 to AG-8 | [testing-and-automation.md](testing-and-automation.md#redaction-and-the-d16-review), [D25](architecture.md#decision-records) |
 | Whether the app has settled, from the answers to `kyubi-ctl`'s idle polls | [33. The idle settle rule](#33-the-idle-settle-rule) | [testing-and-automation.md](testing-and-automation.md#waiting-for-idle) |
+| Which events the live region announces, how new messages are put together, how often, and at which politeness | [34. Announcements](#34-announcements) | [ui-and-keyboard.md](ui-and-keyboard.md#accessibility), [D25](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -403,8 +406,8 @@ may be written in a shell crate meanwhile:
   the selection may rest on has landed, as KS-35 of the key-pool policy,
   2026-12-02; the moves and the re-resolution of the selected row have
   not); mention ranges in the draft and the order in which `escape`
-  unwinds composer state; announcements; account badge shapes and theme
-  contrast checks;
+  unwinds composer state (announcements landed as component 34 on
+  2026-12-05); account badge shapes and theme contrast checks;
 - from [accounts-and-crypto.md](accounts-and-crypto.md): the
   cross-verify key comparison and its permission to sign; the
   account-state transitions other than `UnknownToken` (component 18), if
@@ -7233,6 +7236,127 @@ is monotonic (`kyubi-ctl` reads `Instant`).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 34. Announcements
+
+**Purpose.** `kyubi-ui` carries one announcer element, a `Status` node
+whose `live` property is polite or assertive, for what a screen reader
+should say without the user moving to it
+([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)): "Which events
+are announced, how they are coalesced and rate-limited, and at which
+politeness, is a `kyubi-core` decision over the focused panel's events
+and the clock (D15). The element only writes what the core returns."
+That decision is `kyubi-core::announce`, specified and verified
+2026-12-05 for milestone M6 (ledger entry "Announcements"). No shell
+code calls it yet: the element does not exist.
+
+The policy is the design's:
+
+- "New messages are announced politely only for the focused panel's
+  room, coalesced ("3 new messages from Alice"), at most once every 2
+  seconds."
+- "Send failures and Tor connection loss for the focused panel's account
+  are assertive."
+- "Typing notices are not announced by default."
+
+*Sketch (as verified):*
+
+```rust
+pub const POLITE_GAP_MS: u64 = 2000;
+pub struct Focus { pub account: u64, pub room: Option<u64> }
+pub enum Heard { Message { account: u64, room: u64, sender: u64 }, SendFailed { account: u64 },
+                 TorLost { account: u64 }, Typing { account: u64, room: u64 } }
+pub enum Announcement { Messages { count: u64, sender: Option<u64> }, SendFailed, TorLost }
+pub enum Politeness { Polite, Assertive }
+pub struct Announcer { /* private */ }
+pub struct Stepped { pub announcer: Announcer, pub say: Option<Announcement>,
+                     pub wake_in_ms: Option<u64> }
+impl Announcer {
+    pub fn start() -> (announcer: Announcer);
+    pub fn step(self, focus: Option<Focus>, event: Option<Heard>, now_ms: u64) -> (r: Stepped)
+        ensures r.announcer.waiting() == spec_step(self.waiting(), focus, event, now_ms).state,
+                r.say == spec_step(self.waiting(), focus, event, now_ms).say,
+                r.wake_in_ms == spec_step(self.waiting(), focus, event, now_ms).wake_in_ms;
+}
+pub fn politeness(announcement: Announcement) -> (how: Politeness);
+```
+
+The announcer is a synchronous step (D18). The shell steps it with each
+event as it happens, and with no event when the time a step named has
+passed or the focus has moved. `focus` is the focused panel's context,
+or `None` when no panel with an account is focused. Accounts, rooms and
+senders are the shell's interned keys. The clock is the caller's: every
+step is given the time in milliseconds. A step says at most one thing.
+What the announcer keeps between steps is the time of its last polite
+announcement and the messages of one room that wait: how many, the
+sender of the first, and whether one user sent them all. Its fields are
+private, so no caller sets the time it last spoke.
+
+**Properties.**
+
+- AN-1. Only the focused panel's room. A step announces messages only
+  while a panel that shows a room is focused, and whatever waits after a
+  step waits for that panel's room and account. A message for any other
+  room is taken as no event. Messages that waited for a room the focus
+  has left are dropped: a step whose focus is elsewhere says nothing of
+  them and keeps nothing of them. With no focused panel nothing is said
+  and nothing waits.
+- AN-2. At most once every two seconds. A polite announcement is made
+  only when none was made before or the last was made at least
+  `POLITE_GAP_MS` earlier on the caller's clock; the step that makes it
+  records its time, and no other step changes that time. So in any run
+  of steps from `start`, two polite announcements with none between them
+  are at least `POLITE_GAP_MS` apart. A clock that went back behind the
+  last one makes none due.
+- AN-3. Coalescing. A message for the focused panel's room is counted in
+  the step that hears it: it is in the announcement that step makes, or
+  in what waits after it, one more than waited for that room before, up
+  to the largest number. What waits is announced as one: its count, and
+  its sender exactly when one user sent every message of it.
+- AN-4. Failures are assertive and immediate. A failed send or a lost
+  Tor connection of the focused panel's account is said in the step that
+  hears it, whenever the last polite announcement was, and leaves that
+  time and the waiting messages as they were. One of any other account
+  is taken as no event. `politeness` is `Polite` for new messages alone.
+- AN-5. Typing is never announced. A typing notice is taken as no event,
+  whoever types and wherever, and no announcement names one.
+- AN-6. The wake time. A step names a number of milliseconds exactly
+  when messages wait after it, at most `POLITE_GAP_MS`. A step with no
+  event at that time or later, with the focus where it was and a clock
+  that did not go back, announces them.
+- AN-7. One thing a step. A step says an assertive announcement, or a
+  polite one, or nothing. When it says an assertive one, the waiting
+  messages wait on, and the wake time it names may be zero.
+- AN-8. Determinism and totality. `start`, `step` and `politeness` have
+  no precondition, never panic, and their answers depend only on their
+  arguments.
+
+Where the design did not speak, these readings were made on 2026-12-05,
+for the owner to confirm. A message is judged against the focus of the
+step that hears it, so messages that arrived while their room was not
+focused are never announced when the focus later moves there. Messages
+that wait when the focus leaves their room are dropped, and do not come
+back when the focus returns. Assertive announcements are not limited in
+rate and do not count towards the polite limit: three failed sends are
+three announcements. "Typing notices are not announced by default" is
+read as never: no setting turns them on. The sender named is a key the
+shell turns into a display name, and when several users sent the waiting
+messages no sender is named.
+
+**Not proved.** Everything about the element, which does not exist yet:
+that it steps the announcer with every new message, failed send and lost
+Tor connection, once each, in order, with the focused panel's context
+and the time at that moment; that it steps again with no event when the
+wake time has passed and when the focus moves; that it writes what a
+step says, at the politeness `politeness` gives, and nothing else; the
+text it writes from an `Announcement`, a fixed-language sentence with a
+display name; that an interned key names the account, room or sender it
+stands for; that the clock is monotonic; and what a screen reader does
+with the node, which is
+[Q131](open-questions.md#settled-by-a-test-or-prototype)'s and
+[Q127](open-questions.md#settled-by-a-test-or-prototype)'s matter.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -7381,6 +7505,7 @@ island lands.
 | Renderer choice and fallback row | `kyubi-feature-api`, `kyubi-ui` | Every shape and holder against the matching order in features-and-mscs.md; every row of the fallback's table under each value of `timeline.unsupported_events`, with mixed lists of representations |
 | Data root and the automation gate (the reveal decision) | `kyubi-automation` | A permit only when every held homeserver is on the allowlist, none for one account outside it, an empty allowlist or the platform's own directories; text shown only under a permit for text and a log value only under one for log fields, with a permit for another thing showing neither |
 | The idle settle rule | `kyubi-ctl` | Fixed runs of observations: one observation never settles; a revision bump and a busy observation restart the quiet period; a quiet period of zero still takes two observations that agree; a clock set back counts as no time |
+| Announcements | `kyubi-ui` | Random runs of steps on a clock that never goes back against a model that keeps the waiting senders as a list: what each step says, a wake time exactly while messages wait, polite announcements two seconds apart; the same run without its typing notices says the same; what waits is said at the wake time; the design's example, three messages from one sender |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

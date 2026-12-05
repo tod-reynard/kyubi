@@ -32,7 +32,8 @@
 //!
 //! For the development build's automation endpoint: whether it may start
 //! and what it may show in clear ([`dirs`]), and whether the app has
-//! settled ([`settle`]).
+//! settled ([`settle`]). What the live region announces to a screen
+//! reader, and when ([`announce`]).
 #![forbid(unsafe_code)]
 #![warn(missing_docs, clippy::missing_errors_doc)]
 
@@ -50,6 +51,8 @@ verus! {
 mod trusted;
 
 pub mod account_state;
+
+pub mod announce;
 
 pub mod appearance;
 

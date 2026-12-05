@@ -657,8 +657,14 @@ written to label and value. Vendoring gpui-kit's Apache-2.0
 `live_region.rs` with its notice and an origin comment naming crate,
 commit and path is equally acceptable (D21). Which events are announced,
 how they are coalesced and rate-limited, and at which politeness, is a
-core decision over the focused panel's events and the clock. The timer
-that waits stays in `kyubi-ui` (EX-4). The policy is in
+core decision over the focused panel's events and the clock:
+`kyubi_core::announce::Announcer::step`, built 2026-12-05
+([verification.md §34](../verification.md#34-announcements)). The
+element steps it with each new message, failed send and lost Tor
+connection, and again with no event when the wake time it named has
+passed or the focus has moved, and writes what it says at the politeness
+`kyubi_core::announce::politeness` gives. The timer that waits stays in
+`kyubi-ui` (EX-4). The policy is in
 [Accessibility](../ui-and-keyboard.md#accessibility): focused room only,
 coalesced, at most once every 2 s; send failures and Tor loss assertive;
 typing not announced.
