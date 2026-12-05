@@ -567,7 +567,10 @@ fn colours_need_their_form_and_a_plain_theme() {
     assert_eq!(
         sanitized(&element(
             "span",
-            &[("data-mx-color", "#000000"), ("data-mx-bg-color", "#000000")],
+            &[
+                ("data-mx-color", "#000000"),
+                ("data-mx-bg-color", "#000000")
+            ],
             vec![text("x")]
         )),
         "colour(#000000)[x]"

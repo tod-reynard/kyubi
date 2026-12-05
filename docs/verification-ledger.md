@@ -7726,14 +7726,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   tool, a reviewer model whose ID the session does not show, reviewed
   the plan for the run's four components once, before any code was
   written.
-- **Size**: 344 exec lines and 553 proof lines (256 spec, 297 proof),
-  ratio 1.6, in `attachment.rs`. Counted by a script written again for
-  this task from the definition in the first entry of 2026-11-29. Run on
-  `renderer.rs` as `5cc2810` has it, it gives 148 exec, 60 spec and 109
-  proof lines where that file's entry gives 128, 60 and 129, so the exec
-  and proof figures of this task's entries are not comparable with
-  earlier ones to better than about 20 lines. `fmt.rs` (about 130 lines
-  added, outside `verus!`) is not counted.
+- **Size**: 355 exec lines and 552 proof lines (256 spec, 296 proof),
+  ratio 1.6, in `attachment.rs` as committed. Counted by a script
+  written again for this task from the definition in the first entry of
+  2026-11-29. Run on `renderer.rs` as `5cc2810` has it, it gives 148
+  exec, 60 spec and 109 proof lines where that file's entry gives 128,
+  60 and 129, so the exec and proof figures of this task's entries are
+  not comparable with earlier ones to better than about 20 lines.
+  `fmt.rs` (about 130 lines added, outside `verus!`) is not counted.
 - **Effort**: one agent session; about 10 minutes of reading shared by
   the run's four components.
   - Generated text: about 10 minutes to the first verified version. The
@@ -7806,7 +7806,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   privacy-and-security.md's table of attachment decisions (strip,
   re-encode, ask or refuse; the keep allow-lists; the orientation
   transform) has no properties yet.
-- **Notes**: the advisor's review asked for the typed inputs, for the
+- **Notes**: a second advisor review preceded the commit: it asked for
+  the staged copies to be checked apart from the working tree and for
+  Q140 and Q141. The first review asked for the typed inputs, for the
   poll fallback to be wired where the event is built, for the end
   event's text to stay as it was (the bindings take that text from the
   application, so the SDK's source does not show what Element X sends),
@@ -7887,13 +7889,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
   (run F4c of milestone M6, as the entry "Attachment decisions" of this
   date says). No switch of model.
-- **Size**: 848 exec lines and 2,327 proof lines (1,229 spec, 1,098
-  proof), ratio 2.7, in `device_name.rs`. Counted as the entry
-  "Attachment decisions" of this date says. Almost all of it is the 512
-  words written three times by a generator script: once in a
+- **Size**: 850 exec lines and 2,326 proof lines (1,229 spec, 1,097
+  proof), ratio 2.7, in `device_name.rs` as committed. Counted as the
+  entry "Attachment decisions" of this date says. Almost all of it is
+  the 512 words written three times by a generator script: once in a
   specification table, once in an exec table and once in a
-  `reveal_strlit`. Without the tables the module is 70 exec lines and
-  183 proof lines (39 spec, 144 proof).
+  `reveal_strlit`. Without the tables the module is 72 exec lines and
+  182 proof lines (39 spec, 143 proof).
 - **Effort**: part of the same agent session, about 35 minutes and six
   runs.
   - The first complete version put each list in one specification
@@ -8002,13 +8004,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (run F4c of milestone M6, as the entry "Attachment decisions" of this
   date says). No switch of model.
 
-- **Size**: 1,098 exec lines and 2,224 proof lines (1,430 spec, 794
-  proof), ratio 2.0, in `rich_text.rs`. Counted as the entry "Attachment
-  decisions" of this date says. Of these, 389 exec and 706 proof lines
-  are the table of 256 linear channel values, written by a generator
-  script as a specification table, an exec table and their dispatchers.
-  Without the table the module is 709 exec lines and 1,518 proof lines
-  (835 spec, 683 proof), ratio 2.1.
+- **Size**: 1,099 exec lines and 2,252 proof lines (1,458 spec, 794
+  proof), ratio 2.0, in `rich_text.rs` as committed. Counted as the
+  entry "Attachment decisions" of this date says. Of these, 389 exec and
+  706 proof lines are the table of 256 linear channel values, written by
+  a generator script as a specification table, an exec table and their
+  dispatchers. Without the table the module is 710 exec lines and 1,546
+  proof lines (863 spec, 683 proof), ratio 2.2.
 
 - **Effort**: part of the same agent session, about 75 minutes from the
   first experiment to the whole module verifying, in about 16 runs, and

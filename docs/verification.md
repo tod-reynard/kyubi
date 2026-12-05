@@ -5049,8 +5049,11 @@ function, and `spec_sanitized_ok` gathers them in the function's
   left open is closed at the end.
 
 **Not proved.** That the HTML parser builds the tree the input means,
-which fuzzing checks, and that the shell writes it out in document
-order; that GPUI draws the model faithfully; that the integer
+which fuzzing checks, and that the shell writes it out in document order
+with a `Close` for every `Open`, void elements such as `br` included: a
+`br` written without one leaves its frame for its parent's `Close` to
+take, and inside a dropped element it leaves the rest of the message
+dropped; that GPUI draws the model faithfully; that the integer
 linearization table for contrast is correct, which a test compares with
 WCAG's formula in floating point; that the composer's Markdown output
 stays within the same allowlist, unless the composer passes it through
@@ -5191,11 +5194,12 @@ sent under.
   confirmed for this item. A failed re-parse, or a finding of kind
   `Unknown`, counts as not clean. Read as follows (2026-12-04): a failed
   re-parse never gets a permit, whatever was confirmed, since the first
-  sentence asks for a re-parse that succeeded; a finding of kind
-  `Unknown` counts like any other, so it refuses the item under `Refuse`
-  and needs its own confirmation under `Ask`. A refusal says why: the
-  re-parse failed, the policy refuses, or a finding is not confirmed, in
-  which case it names the first such finding.
+  sentence asks for a re-parse that succeeded
+  ([Q141](open-questions.md#for-the-user)); a finding of kind `Unknown`
+  counts like any other, so it refuses the item under `Refuse` and needs
+  its own confirmation under `Ask`. A refusal says why: the re-parse
+  failed, the policy refuses, or a finding is not confirmed, in which
+  case it names the first such finding.
 - AT-7. Binding. A permit names its account, its destination, the
   processed item, the name the item is sent under, and the `body` and
   `filename` that `attachment_permit` computed itself by AT-1 to AT-4

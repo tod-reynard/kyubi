@@ -343,10 +343,14 @@ What M6 built is under Done. What is left of the rules in
     `kyubi-ui` needs an HTML parser library (a dependency to choose and
     record), the writing-out of its tree as `HtmlToken`s in document
     order, and a renderer that draws `RichToken`s and slices each text
-    run at the byte count it names. Done when a timeline row with a
-    `formatted_body` is drawn from `kyubi_core::rich_text::sanitize`,
-    with the corpus and fuzz tests section 16's row of the test table
-    asks for;
+    run at the byte count it names. The writer must emit a `Close` for
+    every element, void ones such as `br` and `img` included: the
+    sanitizer pairs them by count, so a `br` without one swallows its
+    parent's `Close`, and inside `mx-reply` it leaves the rest of the
+    message dropped. A test of the writer has to cover it. Done when a
+    timeline row with a `formatted_body` is drawn from
+    `kyubi_core::rich_text::sanitize`, with the corpus and fuzz tests
+    section 16's row of the test table asks for;
   - the voice-message and location texts of
     `kyubi_core::attachment::generated_text` (`VoiceMessage`,
     `Location`, `LocationAttachment`) wait for their features.

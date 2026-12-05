@@ -2347,10 +2347,9 @@ impl fmt::Debug for crate::rich_text::Kind {
             Self::Heading(level) => f.debug_tuple("Heading").field(level).finish(),
             Self::Quote => f.write_str("Quote"),
             Self::BulletList => f.write_str("BulletList"),
-            Self::OrderedList { start } => f
-                .debug_struct("OrderedList")
-                .field("start", start)
-                .finish(),
+            Self::OrderedList { start } => {
+                f.debug_struct("OrderedList").field("start", start).finish()
+            }
             Self::Item => f.write_str("Item"),
             Self::CodeBlock => f.write_str("CodeBlock"),
             Self::Table => f.write_str("Table"),

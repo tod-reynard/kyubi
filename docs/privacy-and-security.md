@@ -2508,8 +2508,8 @@ file came from.
   like theirs ([D23](architecture.md#decision-records)). The bindings
   take a poll end's text from the application, so the SDK's source does
   not show what those clients send there; `The poll has ended.` is
-  kyubi's own constant. `Location` and `location attachment` have no
-  caller yet.
+  kyubi's own constant ([Q140](open-questions.md#for-the-user)).
+  `Location` and `location attachment` have no caller yet.
 
 ### Timezone in content
 
