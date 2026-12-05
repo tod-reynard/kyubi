@@ -383,7 +383,13 @@ What M6 built is under Done. What is left of the rules in
     ([dependencies.md](docs/dependencies.md)); on Windows the toasts are
     marked to expire on reboot and the history is cleared on exit
     ([privacy-and-security.md](docs/privacy-and-security.md#matrix-leak-controls),
-    proposed);
+    proposed). The M6 shell task of 2026-12-05 stopped here: the design
+    names an OS API only for Windows (WinRT's `ToastNotification`, with
+    `ExpiresOnReboot` and `ToastNotificationHistory`, proposed) and none
+    for Linux or macOS, and posting a toast through the `windows` crate
+    means enabling its notification features, itself a dependency
+    change. Which API or crate to use on each platform is the owner's
+    choice before anything here is built;
   - the account actor reports each event its sync delivers with push
     actions as plain facts: the room's key, whether the room is
     encrypted, whether the push rules notify and whether they highlight,
