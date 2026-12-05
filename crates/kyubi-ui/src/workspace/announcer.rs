@@ -37,6 +37,9 @@ use super::{PanelKind, Workspace};
 /// The announcer's `accessibility_id`.
 pub(super) const ANNOUNCER_ID: &str = "kyubi.announcer";
 
+/// The live region's label while it has said nothing.
+const EMPTY_LABEL: &str = "Announcements";
+
 /// A live region: a `Status` node whose text a screen reader speaks when it
 /// changes, politely or at once.
 pub(super) struct LiveRegion {
@@ -106,7 +109,14 @@ impl Element for LiveRegion {
     }
 
     fn write_a11y_info(&self, node: &mut accesskit::Node) {
-        node.set_label(self.text.to_string());
+        // A `Status` node always has a label (the accessibility contract,
+        // ui-and-keyboard.md): the region's name until it has something to
+        // say. A reader speaks a live region's changes, not its first state.
+        if self.text.is_empty() {
+            node.set_label(EMPTY_LABEL.to_owned());
+        } else {
+            node.set_label(self.text.to_string());
+        }
         node.set_value(self.text.to_string());
         node.set_live(if self.assertive {
             accesskit::Live::Assertive
