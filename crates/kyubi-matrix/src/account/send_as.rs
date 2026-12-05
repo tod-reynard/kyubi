@@ -9,19 +9,24 @@
 //! Every send command carries the `acct-id` of the composer it came from,
 //! and a reply or reaction the (`acct-id`, room) of the panel its target row
 //! was selected in. The actor converts those, its own `acct-id`, whether
-//! its account has joined the room, and the resolved `composer.confirm_send`
-//! into the core's plain facts and asks `kyubi_core::send::send_check`. The
-//! `SendPermit` it answers with is the only way to the actor's send
-//! functions, which take it by value. This file decides nothing: it
-//! converts, asks and carries out the answer (D15, D18).
+//! its account has joined the room, and what reading `composer.confirm_send`
+//! gave into the core's plain facts and asks the core's `SendSession`
+//! (`kyubi_core::send`), which asks `send_check` and keeps whether the
+//! session has confirmed a send (SA-12). The `SendPermit` it answers with
+//! is the only way to the actor's send functions, which take it by value.
+//! This file decides nothing: it converts, asks and carries out the answer
+//! (D15, D18).
 //!
-//! `composer.confirm_send` is read through the room-scope lookups of D54.
-//! An actor started without a lookup route has no settings store at all,
-//! so the setting is its registered default, `never`; a route that cannot
-//! resolve it refuses the send ([`SendError::SettingUnread`]), and nothing
-//! is sent.
+//! `composer.confirm_send` is read through the room-scope lookups of D54,
+//! and the outcome goes to the core as it is (SA-11): the value read, a
+//! read that failed, or no settings at all for an actor started without a
+//! lookup route. The core takes the setting's registered default, `never`,
+//! for an actor without settings, and refuses the send when the read
+//! failed ([`SendError::SettingUnread`]), so nothing is sent.
 
-use kyubi_core::send::{ConfirmSend, Refusal, SendAnswer, SendContext, SendFacts, SendPermit};
+use kyubi_core::send::{
+    ConfirmRead, ConfirmSend, Refusal, SendAnswer, SendContext, SendFacts, SendPermit, SendSession,
+};
 use matrix_sdk::{Client, RoomState};
 
 use super::actor::SendError;
@@ -83,12 +88,13 @@ fn core_acct(acct: AcctId) -> kyubi_core::key_pool::AcctId {
 }
 
 /// The actor's side of the send-as check: its own account, its settings
-/// route, and whether a send has been confirmed this session. Public so
-/// tests can drive it against a mock server without a running actor.
+/// route, and the core's record of whether a send has been confirmed this
+/// session. Public so tests can drive it against a mock server without a
+/// running actor.
 pub struct SendChecks {
     acct: AcctId,
     lookups: Option<RoomSettingsLookups>,
-    confirmed: bool,
+    session: SendSession,
 }
 
 impl SendChecks {
@@ -99,7 +105,7 @@ impl SendChecks {
         Self {
             acct,
             lookups,
-            confirmed: false,
+            session: SendSession::unconfirmed(),
         }
     }
 
@@ -124,11 +130,11 @@ impl SendChecks {
         let joined = sdk_room
             .as_ref()
             .is_some_and(|r| r.state() == RoomState::Joined);
-        let confirm = match &sdk_room {
-            Some(sdk_room) => self.confirm_send(client, sdk_room).await?,
-            // A room the account does not know is not joined: the check
-            // refuses before any confirmation (SA-6).
-            None => ConfirmSend::Never,
+        let read = match &sdk_room {
+            Some(sdk_room) => self.confirm_send(client, sdk_room).await,
+            // Nothing is read for a room the account does not know. It is
+            // not joined, which the check refuses first (SA-11).
+            None => ConfirmRead::Failed,
         };
         let facts = SendFacts {
             account: core_acct(as_.acct),
@@ -139,27 +145,24 @@ impl SendChecks {
             }),
             confirmed_for: as_.confirmed_for.map(core_acct),
         };
-        match kyubi_core::send::send_check(
-            facts,
-            core_acct(self.acct),
-            joined,
-            confirm,
-            self.confirmed,
-        ) {
-            SendAnswer::Permit(permit) => {
-                // The session has confirmed a send once a confirmed command
-                // is let through (`first-in-session`).
-                if as_.confirmed_for == Some(as_.acct) {
-                    self.confirmed = true;
-                }
-                Ok(permit)
-            }
+        // The core notes the session's confirmation with the permit it
+        // issues for a confirmed command (SA-12).
+        match self
+            .session
+            .check(facts, core_acct(self.acct), joined, read)
+        {
+            SendAnswer::Permit(permit) => Ok(permit),
             SendAnswer::NeedsConfirmation => Err(SendError::ConfirmSend),
-            SendAnswer::Refused(refusal) => Err(SendError::Refused(match refusal {
-                Refusal::NotOwnAccount => SendRefusal::NotOwnAccount,
-                Refusal::NotJoined => SendRefusal::NotJoined,
-                Refusal::CrossContext => SendRefusal::CrossContext,
-            })),
+            SendAnswer::Refused(Refusal::SettingUnread) => Err(SendError::SettingUnread),
+            SendAnswer::Refused(Refusal::NotOwnAccount) => {
+                Err(SendError::Refused(SendRefusal::NotOwnAccount))
+            }
+            SendAnswer::Refused(Refusal::NotJoined) => {
+                Err(SendError::Refused(SendRefusal::NotJoined))
+            }
+            SendAnswer::Refused(Refusal::CrossContext) => {
+                Err(SendError::Refused(SendRefusal::CrossContext))
+            }
         }
     }
 
@@ -169,14 +172,11 @@ impl SendChecks {
         permit.account().raw() == core_acct(self.acct).raw()
     }
 
-    /// The resolved `composer.confirm_send` for `room`.
-    async fn confirm_send(
-        &self,
-        client: &Client,
-        room: &matrix_sdk::Room,
-    ) -> Result<ConfirmSend, SendError> {
+    /// What reading `composer.confirm_send` for `room` gave: its value,
+    /// a read that failed, or no settings to read.
+    async fn confirm_send(&self, client: &Client, room: &matrix_sdk::Room) -> ConfirmRead {
         let Some(lookups) = &self.lookups else {
-            return Ok(ConfirmSend::Never);
+            return ConfirmRead::Absent;
         };
         let inputs = room_settings::read_inputs(client, room).await;
         let value = lookups
@@ -184,10 +184,10 @@ impl SendChecks {
             .await
             .and_then(|values| values.into_iter().next().flatten());
         match value.as_ref().and_then(serde_json::Value::as_str) {
-            Some("never") => Ok(ConfirmSend::Never),
-            Some("first-in-session") => Ok(ConfirmSend::FirstInSession),
-            Some("always") => Ok(ConfirmSend::Always),
-            _ => Err(SendError::SettingUnread),
+            Some("never") => ConfirmRead::Value(ConfirmSend::Never),
+            Some("first-in-session") => ConfirmRead::Value(ConfirmSend::FirstInSession),
+            Some("always") => ConfirmRead::Value(ConfirmSend::Always),
+            _ => ConfirmRead::Failed,
         }
     }
 }

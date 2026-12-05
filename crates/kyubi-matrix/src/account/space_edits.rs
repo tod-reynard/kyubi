@@ -27,7 +27,7 @@
 //! the UI sends the permit to the actor of the account it names, with the
 //! space's and the child's handles.
 
-use kyubi_core::room_list::{EditorFacts, SpaceEditPermit};
+use kyubi_core::room_list::{EditorFacts, SpaceEditPermit, required_level};
 use matrix_sdk::{Client, RoomState};
 use matrix_sdk_ui::spaces::SpaceService;
 
@@ -101,8 +101,9 @@ pub async fn editor(client: &Client, space: &SpaceRef) -> EditorLocal {
     EditorLocal {
         joined: room.state() == RoomState::Joined,
         power: facts.power,
-        // `room_facts` reads one level for each type asked.
-        required: facts.levels.first().map_or(i64::MAX, |(_, level)| *level),
+        // `room_facts` reads one level for each type asked. What a space
+        // without one asks of an editor is the core's (RL-18).
+        required: required_level(facts.levels.first().map(|(_, level)| *level)),
         creators_unlimited: facts.creators_unlimited,
         is_creator: facts.is_creator,
     }

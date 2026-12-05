@@ -103,12 +103,12 @@ are listed there. Every attempt, successful or not, is recorded in
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-11 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-13 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)) |
-| 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-8 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records)) |
+| 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-12 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due; a privacy setting that cannot be read gives the private receipt and no typing notice, and an unread `composer.confirm_send` sends nothing ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records)) |
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-9 | A notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive; a thread reply is put to the thread rules first |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops and link actions), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-20, LA-1 to LA-7, NP-1 to NP-8, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
-| 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-16 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
+| 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-18 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the pinned tab and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it; a tab whose space is gone gives way to the pinned tab, and not while the list of spaces is only being replaced; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-8 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory |
@@ -367,13 +367,13 @@ existing one:
 | The window's profile, the profile chain, condition facts, the `m.media_preview_config` meet, the values expected after an edit, the settings-sync merge, `permits` and `nonempty_scopes` | [2. Settings resolver](#2-settings-resolver), SR-14 to SR-21 | [configuration.md](configuration.md#properties-verificationmd-proves) |
 | Which rows the key pool takes, which accounts it asks, whether a pooled result is shown, whether an action on a pooled row needs confirmation, how a backup is downloaded, and which waiting rows are asked again; the coordinator's choices: which sight of a row takes it up, which rows are asked again when an account starts, a key stream lags or the pool turns on, whether a result stays, how a row stands between the account's own decryption and the pool's, what an unread setting counts as, which rows the selection rests on, and which actor counts as signed in and unlocked; the coordinator's bookkeeping: which candidate one ask names next and when it ends, which rows are asked again when the pool turns on, what a seat taken, a rejected token and a stop do to what the pool knows of an actor, and which rows a stopped requester loses | [3. Key-pool policy](#3-key-pool-policy), KS-17 to KS-40 | [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool), [D46](architecture.md#decision-records) |
 | Whether a feature module's gate is open for a context, at which server tier, for which reason, and which identifiers the module then uses | [8. Gate evaluation](#8-gate-evaluation) | [features-and-mscs.md](features-and-mscs.md#the-gate) |
-| Which account may send a receipt or typing notice | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
-| The send-as check and its send permit | [9. Sending-account checks](#9-sending-account-checks) | [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account) |
+| Which account may send a receipt or typing notice; whether a read receipt is public and which typing notice is ended and turned on, from what reading their settings gave | [9. Sending-account checks](#9-sending-account-checks) | [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules), [accounts-and-crypto.md](accounts-and-crypto.md#no-side-effects-across-accounts) |
+| The send-as check and its send permit; what an unread `composer.confirm_send` does to a send, and when a session counts as having confirmed one | [9. Sending-account checks](#9-sending-account-checks) | [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account) |
 | Whether a notification is shown, and with what content | [10. Notification decision](#10-notification-decision) | [accounts-and-crypto.md](accounts-and-crypto.md#notifications-and-unread-counts), [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls) |
 | Start, rotation, batching, leave and upload delays and orders, and the wait before a Tor account's connect gate reopens, from a seed the shell supplies | [11. Timing schedule](#11-timing-schedule) | [accounts-and-crypto.md](accounts-and-crypto.md#timing-linkage-d11), [configuration.md](configuration.md#optional-settings-sync-one-encrypted-blob), [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated) |
 | The theme mode | [12. Appearance resolution](#12-appearance-resolution) | [ui-and-keyboard.md](ui-and-keyboard.md#following-the-os) |
 | Whether a request may leave and by which route, and the `EgressPermit` (`kyubi-core::egress`); whether a redirect hop is followed; which action a clicked link gets; which network policies an account may have; accepted homeserver and proxy URLs; the Tor helper's restart rule, what a failed spawn counts as, when a lease is sent to the helper, and whether the helper is needed | [13. Network decisions](#13-network-decisions) | [D16](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#the-egress-decision), [Redirects](privacy-and-security.md#the-one-http-client-constructor), [Links and permalinks](privacy-and-security.md#matrix-leak-controls), [privacy-and-security.md](privacy-and-security.md#tor) |
-| The navigator's tabs for an account, which rooms a tab lists, the tab kept when the account's spaces change, which accounts are offered for a space edit, and the `SpaceEditPermit` | [14. Room list](#14-room-list) | [D38](architecture.md#decision-records), [D59](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#spaces-across-accounts) |
+| The navigator's tabs for an account, which rooms a tab lists, which memberships count as having left a room, the tab kept when the account's spaces change, which accounts are offered for a space edit, what a space without a level for `m.space.child` asks of them, and the `SpaceEditPermit` | [14. Room list](#14-room-list) | [D38](architecture.md#decision-records), [D59](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#spaces-across-accounts) |
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
 | Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
@@ -3948,7 +3948,12 @@ automatic sending. `send_check` is called since 2026-12-05 by the
 actor's `kyubi_matrix::account::send_as` for the timeline panel's
 message, reply and reaction, whose send functions take the permit by
 value; the thread panel's and the polls' sends do not ask it yet
-(TODO.md, "Wire the send-as check into every send path").
+(TODO.md, "Wire the send-as check into every send path"). SA-9 to SA-12
+were added on 2026-12-05 (ledger entry "Sending-account checks and the
+room list (the shell's decisions)") for what the actor decided around
+the two checks, and the actor asks them: `send_as` goes through
+`SendSession::check`, and `receipts` asks `receipt_public` and
+`typing_step`.
 
 *Sketch (as verified):*
 
@@ -3974,7 +3979,27 @@ pub enum SendAnswer { Permit(SendPermit), NeedsConfirmation, Refused(Refusal) }
 pub fn send_check(cmd: SendFacts, actor: AcctId, joined: bool,
                   confirm: ConfirmSend, confirmed_this_session: bool) -> (answer: SendAnswer)
     ensures answer@ == spec_send(cmd, actor, joined, confirm, confirmed_this_session);
+
+pub enum PrivacyRead { Value(bool), Failed, Absent }
+pub struct TypingStep { pub stop: bool, pub start: bool }
+pub fn receipt_public(read: PrivacyRead) -> (public: bool)
+    ensures public <==> read == PrivacyRead::Value(true);
+pub fn typing_step(on: Option<u64>, permit: &ReceiptPermit, read: PrivacyRead) -> (step: TypingStep)
+    ensures step == spec_typing_step(on, permit@, read);
+
+pub enum ConfirmRead { Value(ConfirmSend), Failed, Absent }
+pub struct SendSession { confirmed: bool }                                   // private field
+impl SendSession {
+    pub fn unconfirmed() -> (session: SendSession) ensures !session@;
+    pub fn check(&mut self, cmd: SendFacts, actor: AcctId, joined: bool, read: ConfirmRead)
+        -> (answer: SendAnswer)
+        ensures answer@ == spec_session_send(cmd, actor, joined, read, old(self)@),
+                final(self)@ == spec_confirmed_after(old(self)@, cmd, answer@);
+}
 ```
+
+`Refusal` gained `SettingUnread` with them, which only
+`SendSession::check` answers with.
 
 Each function takes the names its caller holds. `kyubi-ui` asks
 `receipt_permit`, so a `PanelContext` names its account as the layout
@@ -4041,7 +4066,64 @@ carries one. `ConfirmSend` is the resolved `composer.confirm_send`.
   state, and a `SendPermit`'s that `spec_send` answered with its
   (account, room).
 - SA-8. Totality and determinism. Both functions have no precondition,
-  never panic, and their answers depend only on their inputs.
+  never panic, and their answers depend only on their inputs. The same
+  holds of the functions of SA-9 to SA-12.
+- SA-9. Unread privacy settings (added 2026-12-05). What reading
+  `privacy.receipts.public` or `privacy.typing.send` for a room gave is
+  a `PrivacyRead`: the value, a read that failed (nothing answered, or
+  the value is no boolean), or no settings at all (an actor started
+  without a settings route). The setting counts as on only for the value
+  `true`. So `receipt_public` answers a public receipt exactly then, and
+  every other outcome gives the private receipt.
+- SA-10. The typing notice follows its permit (added 2026-12-05).
+  `typing_step` takes the room the account's typing notice is on in, or
+  none, a `ReceiptPermit` by reference, and what reading
+  `privacy.typing.send` for the permit's room gave. It turns a notice on
+  exactly when the permit is a typing permit and the setting counts as
+  on (SA-9), and then in the permit's room. It ends the notice that is
+  on unless that is the one turned on again: it is in another room, or
+  no notice is turned on. So an account has at most one typing notice
+  on, none is turned on without a typing permit, and none stays on once
+  the setting is off or cannot be read.
+- SA-11. An unread `composer.confirm_send` (added 2026-12-05).
+  `SendSession::check` is the send-as check over what reading the
+  setting for the command's room gave, a `ConfirmRead`. With a value it
+  answers as `send_check` does for that value (SA-4 to SA-6). An actor
+  without settings goes by `never`, the default the setting is
+  registered with. When the read failed it permits nothing and asks for
+  no confirmation: a command SA-4 or SA-5 refuses keeps that refusal, in
+  their order, and every other command is refused with `SettingUnread`.
+- SA-12. The session's confirmation (added 2026-12-05). A `SendSession`
+  holds whether the session has confirmed a send, starts unconfirmed and
+  has a private field. After a check it counts as confirmed exactly when
+  it did before, or the answer is a permit for a command that carried
+  the user's confirmation for its own account. A refused command, one
+  that still needs its confirmation and one that carried none change
+  nothing, and nothing takes a confirmation back. So under
+  `first-in-session` the user is asked until a confirmed send is
+  permitted, and not again in that session.
+
+Readings fixed by proof (2026-12-05, ledger entry "Sending-account
+checks and the room list (the shell's decisions)"), each for the owner
+to confirm. The first three were the M6 shell task's, written in
+`kyubi-matrix`, and are the core's now:
+
+- A privacy setting that cannot be read takes its safe end, and so does
+  one that an actor without a settings route never reads: private
+  receipts and no typing notices.
+- `composer.confirm_send` differs: an actor without settings sends
+  without a confirmation, since `never` is the registered default, while
+  a read that failed refuses the send. The first is the permissive end
+  of the setting. It is what lets an actor that was started without
+  settings send at all, which only tests do today.
+- The session counts as confirmed when the confirmed command gets its
+  permit, before the message is queued or sent. A confirmed send that
+  then fails still counts.
+- A command that would be refused anyway gets that reason, and not
+  `SettingUnread`, when the setting cannot be read. The shell used to
+  read the setting first and report the unread setting.
+- A notice in the same room is turned on again without being ended
+  first, as the shell did.
 
 **Not proved.** That `kyubi-ui` reports the focus, draft and tail state
 truthfully, and hands a receipt permit to the actor of the account it
@@ -4050,12 +4132,15 @@ permit names, and reaches the SDK's receipt and typing calls from
 nowhere else; that the actor's send path is the only route to
 matrix-sdk's send queue; membership truth, which the room's homeserver
 reports; forwarding's re-upload through the target account's client;
-that the actor keeps `confirmed_this_session` and that the confirmation
-dialog names the account. Whether a receipt the user asks for by a
-command (`threads::MarkRead`, the room list's mark-read) also needs a
-permit is [Q135](open-questions.md#for-the-user): SA-2's conditions are
-those of automatic sending, and such a command is sent today without
-one.
+that the actor keeps one `SendSession` for its lifetime and passes what
+reading the settings gave as it is; that it ends and turns on the typing
+notice `typing_step` names, in that order; that the confirmation dialog
+names the account; when `kyubi-ui` asks for a receipt permit, which is
+still decided in `workspace/receipts.rs` ([TODO.md](../TODO.md)).
+Whether a receipt the user asks for by a command (`threads::MarkRead`,
+the room list's mark-read) also needs a permit is
+[Q135](open-questions.md#for-the-user): SA-2's conditions are those of
+automatic sending, and such a command is sent today without one.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -5133,6 +5218,9 @@ pub fn kept_tab(current: Tab, spaces: &[u64]) -> (tab: Tab)
 pub enum TabStep { Wait, Keep, Browse(Tab) }
 pub fn kept_tab_after(current: Tab, batch: &[DiffKind], spaces: &[u64]) -> (step: TabStep)
     ensures step == spec_kept_tab_after(current, batch@, spaces@);
+pub enum Membership { Joined, Left, Invited, Knocked, Banned }
+pub fn room_facts(room: u64, membership: Membership, is_space: bool) -> (facts: RoomFacts)
+    ensures facts.left == spec_has_left(membership);
 pub fn tab_lists(tab: Tab, room: RoomFacts, lists: &[SpaceList]) -> (listed: bool)
     ensures listed == spec_tab_lists(tab, room, lists@);
 pub fn tab_entries(tab: Tab, rooms: &[RoomFacts], lists: &[SpaceList]) -> (entries: Vec<usize>);
@@ -5141,6 +5229,8 @@ pub struct EditorFacts { pub account: AcctRef, pub joined: bool, pub power: i64,
                          pub required: i64, pub creators_unlimited: bool, pub is_creator: bool }
 pub struct SpaceEditPermit { account: AcctRef, space: u64, .. }   // token
 
+pub fn required_level(level: Option<i64>) -> (required: i64)
+    ensures required == spec_required_level(level);
 pub fn space_editors(candidates: &[EditorFacts]) -> (offered: Vec<usize>);
 pub fn space_edit_permit(space: u64, candidates: &[EditorFacts], account: AcctRef)
     -> (permit: Option<SpaceEditPermit>)
@@ -5240,6 +5330,22 @@ is a creator.
   between, and the two steps end on the tab one step over both batches
   gives. So the navigator never leaves a tab whose space is still among
   the account's spaces after the append.
+- RL-17. Left rooms (added 2026-12-05). `room_facts` makes a `RoomFacts`
+  from an account's membership of a room, by the names of matrix-sdk's
+  `RoomState`. The room counts as left exactly when the account left it
+  or is banned from it, so no tab lists such a room (RL-11, RL-12); a
+  room it has joined, been invited to or knocked on is not left.
+  matrix-sdk-ui's own filter of rooms not left reads the membership the
+  same way (0.20.0).
+- RL-18. A missing level (added 2026-12-05). `required_level` gives the
+  `required` of an `EditorFacts` from the level the space's power levels
+  give for `m.space.child`, or none when the account's actor read no
+  level. A level is passed on unchanged. A space without one asks for
+  the highest level there is, `i64::MAX`. An account's power reaches
+  that only when it is that level itself, so otherwise only a creator of
+  a room whose version gives creators unlimited power may edit (RL-7).
+  Power levels on the wire are at most 2^53 - 1, and the actor reports a
+  creator's unlimited power by its two flags and not by a number.
 
 **Not proved.** That each account's `RoomListService` and `SpaceService`
 streams are right, and that the actor converts each `SpaceFilter` to a
@@ -7747,7 +7853,7 @@ island lands.
 | Log redactor | `kyubi` (the binary's log setup) | A corpus of realistic log values with seeded identifiers and tokens; a recording sink showing that every value of every JSON Lines record (fields, span fields, message) passed through the redactor and every name came out unchanged; nothing seeded survives in any value; placeholders stay readable; no event or field name in the registry matches component 4's grammars |
 | kyubi-socks | `kyubi-tor` | Handshake bytes recorded from reqwest's SOCKS5 client as fixtures; random and truncated inputs; a fuzz target on `feed` |
 | Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md |
-| Sending-account checks | `kyubi-matrix`; `kyubi-ui` and the actor once the wiring exists | Built: every focus state and every send command of a small universe against references written from the prose of ui-and-keyboard.md's focus rules and accounts-and-crypto.md's send rules, with the thread of D61. With the wiring ([TODO.md](../TODO.md)): the focus scenarios as a `kyubi-ui` view test, and an actor test that a mismatched or relation-crossing send is refused |
+| Sending-account checks | `kyubi-matrix`; `kyubi-ui` and the actor once the wiring exists | Built: every focus state and every send command of a small universe against references written from the prose of ui-and-keyboard.md's focus rules and accounts-and-crypto.md's send rules, with the thread of D61; for SA-9 to SA-12 (2026-12-05), every command under every outcome of reading `composer.confirm_send` in a session that has and has not confirmed a send, the run of a `first-in-session` session, and every outcome of reading a privacy setting under both kinds of permit with a notice on nowhere, in the room and in another. With the wiring ([TODO.md](../TODO.md)): the focus scenarios as a `kyubi-ui` view test, and an actor test that a mismatched or relation-crossing send is refused |
 | Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count |
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
 | Appearance resolution | `kyubi-ui` | All six combinations of setting and OS appearance |

@@ -6,13 +6,15 @@
 //! every focus state and every send command over a small universe, against
 //! references written here from the prose of ui-and-keyboard.md's focus
 //! rules and accounts-and-crypto.md's "Never sending from the wrong
-//! account", independently of the specs. SA-1 to SA-6, and D61's thread.
+//! account", independently of the specs. SA-1 to SA-6 and SA-9 to SA-12,
+//! and D61's thread.
 
 use kyubi_core::key_pool::AcctId;
 use kyubi_core::layout::AcctRef;
 use kyubi_core::send::{
-    ConfirmSend, FocusFacts, PanelContext, ReceiptKind, Refusal, SendAnswer, SendContext,
-    SendFacts, receipt_permit, send_check,
+    ConfirmRead, ConfirmSend, FocusFacts, PanelContext, PrivacyRead, ReceiptKind, Refusal,
+    SendAnswer, SendContext, SendFacts, SendSession, receipt_permit, receipt_public, send_check,
+    typing_step,
 };
 
 const BOOLS: [bool; 2] = [false, true];
@@ -295,6 +297,180 @@ fn sa4_sa5_sa6_the_send_as_check_follows_the_layered_rules() {
         }
     }
     assert!(permits > 0 && confirmations > 0);
+}
+
+/// A session that has confirmed a send, or has not: the only way to the
+/// first is a permitted command that carried its confirmation.
+fn session(confirmed: bool) -> SendSession {
+    let mut session = SendSession::unconfirmed();
+    if confirmed {
+        let own = AcctId::new(0xc);
+        let cmd = SendFacts {
+            account: own,
+            room: 9,
+            relation: None,
+            confirmed_for: Some(own),
+        };
+        let answer = session.check(cmd, own, true, ConfirmRead::Value(ConfirmSend::Always));
+        assert!(matches!(answer, SendAnswer::Permit(_)));
+    }
+    assert_eq!(session.confirmed(), confirmed);
+    session
+}
+
+/// SA-11, SA-12: with a value read the session's check is the send-as
+/// check for that value; an actor without settings goes by `never`; a read
+/// that failed permits nothing and asks nothing, keeping the check's own
+/// refusal where there is one. The session counts as confirmed afterwards
+/// exactly when it did before or a confirmed command was permitted.
+#[test]
+fn sa11_sa12_the_session_reads_the_setting_and_notes_a_confirmation() {
+    let reads = [
+        ConfirmRead::Value(ConfirmSend::Never),
+        ConfirmRead::Value(ConfirmSend::FirstInSession),
+        ConfirmRead::Value(ConfirmSend::Always),
+        ConfirmRead::Failed,
+        ConfirmRead::Absent,
+    ];
+    let mut unread = 0_u32;
+    let mut noted = 0_u32;
+    for cmd in commands() {
+        for actor in [AcctId::new(0xa), AcctId::new(0xb)] {
+            for joined in BOOLS {
+                for read in reads {
+                    for confirmed in BOOLS {
+                        let mut session = session(confirmed);
+                        let answer = session.check(cmd, actor, joined, read);
+                        let without = send_rules(cmd, actor, joined, ConfirmSend::Never, confirmed);
+                        let want = match read {
+                            ConfirmRead::Value(confirm) => {
+                                send_rules(cmd, actor, joined, confirm, confirmed)
+                            }
+                            ConfirmRead::Absent => without,
+                            ConfirmRead::Failed => match without {
+                                Expected::Refused(refusal) => Expected::Refused(refusal),
+                                _ => Expected::Refused(Refusal::SettingUnread),
+                            },
+                        };
+                        assert_eq!(answered(&answer), want, "{cmd:?} {read:?}");
+                        if want == Expected::Refused(Refusal::SettingUnread) {
+                            unread += 1;
+                        }
+                        let permitted = matches!(answer, SendAnswer::Permit(_));
+                        let carried = cmd.confirmed_for == Some(cmd.account);
+                        assert_eq!(session.confirmed(), confirmed || (permitted && carried));
+                        if !confirmed && session.confirmed() {
+                            noted += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(unread > 0 && noted > 0);
+}
+
+/// SA-6, SA-12: under `first-in-session` the session is asked until a
+/// confirmed command is permitted, and not again; a command that is
+/// refused, or that names another account in its confirmation, does not
+/// count.
+#[test]
+fn sa12_first_in_session_asks_until_a_confirmed_send_is_permitted() {
+    let own = AcctId::new(0xa);
+    let first = ConfirmRead::Value(ConfirmSend::FirstInSession);
+    let cmd = |confirmed_for| SendFacts {
+        account: own,
+        room: 1,
+        relation: None,
+        confirmed_for,
+    };
+    let mut session = SendSession::unconfirmed();
+    assert!(matches!(
+        session.check(cmd(None), own, true, first),
+        SendAnswer::NeedsConfirmation
+    ));
+    // A confirmation for another account, and a confirmed command that is
+    // refused because the room is not joined.
+    assert!(matches!(
+        session.check(cmd(Some(AcctId::new(0xb))), own, true, first),
+        SendAnswer::NeedsConfirmation
+    ));
+    assert!(matches!(
+        session.check(cmd(Some(own)), own, false, first),
+        SendAnswer::Refused(Refusal::NotJoined)
+    ));
+    // And one whose setting could not be read.
+    assert!(matches!(
+        session.check(cmd(Some(own)), own, true, ConfirmRead::Failed),
+        SendAnswer::Refused(Refusal::SettingUnread)
+    ));
+    assert!(!session.confirmed());
+    assert!(matches!(
+        session.check(cmd(Some(own)), own, true, first),
+        SendAnswer::Permit(_)
+    ));
+    assert!(session.confirmed());
+    assert!(matches!(
+        session.check(cmd(None), own, true, first),
+        SendAnswer::Permit(_)
+    ));
+    // `always` still asks.
+    assert!(matches!(
+        session.check(
+            cmd(None),
+            own,
+            true,
+            ConfirmRead::Value(ConfirmSend::Always)
+        ),
+        SendAnswer::NeedsConfirmation
+    ));
+}
+
+/// SA-9, SA-10: a read receipt is public, and a typing notice is turned
+/// on, only when the setting was read as `true`; a notice that is on is
+/// ended unless it is turned on again in the same room; and nothing is
+/// turned on under a permit for a read receipt.
+#[test]
+fn sa9_sa10_unread_privacy_settings_take_their_safe_end() {
+    let reads = [
+        PrivacyRead::Value(true),
+        PrivacyRead::Value(false),
+        PrivacyRead::Failed,
+        PrivacyRead::Absent,
+    ];
+    for read in reads {
+        assert_eq!(receipt_public(read), read == PrivacyRead::Value(true));
+    }
+    let panel = PanelContext {
+        account: AcctRef::new(1),
+        room: 10,
+        thread: None,
+    };
+    let focus = FocusFacts {
+        panel: Some(panel),
+        composer_focused: true,
+        draft_nonempty: true,
+        at_tail: true,
+        window_active: true,
+    };
+    for kind in KINDS {
+        for read in reads {
+            for on in [None, Some(10), Some(11)] {
+                let permit = receipt_permit(focus, panel, kind).expect("a permit");
+                let step = typing_step(on, &permit, read);
+                let start = kind == ReceiptKind::Typing && read == PrivacyRead::Value(true);
+                let stop = match on {
+                    None => false,
+                    Some(room) => !(start && room == 10),
+                };
+                assert_eq!(
+                    (step.start, step.stop),
+                    (start, stop),
+                    "{kind:?} {read:?} {on:?}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
