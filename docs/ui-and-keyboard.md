@@ -2838,8 +2838,11 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   `<k>` the interned (account, room) context as in the navigator, its
   join question `.confirm` and its paging state `.paging`; since
   2026-12-04 a child's summary `.preview`, the leave question `.leave`
-  and each room it lists `.leave.<k>`, a check box with the same `<k>`.
-  The settings editor (built M3, 2026-12-01) names its rows
+  and each room it lists `.leave.<k>`, a check box with the same `<k>`;
+  since 2026-12-05 a row shown in place under an expanded subspace is
+  `.entry.<k>.<n>`, with `<n>` the number that subspace's expansion
+  pages under, which stays while rows above it change. The settings
+  editor (built M3, 2026-12-01) names its rows
   `kyubi.panel.settings.<p>.setting.<key>`, with `<key>` the setting's
   registered key, which is a public name and no identifier; its scope
   tabs `.target.application`, `.target.profile` and `.target.account`;

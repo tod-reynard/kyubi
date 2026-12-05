@@ -4,18 +4,24 @@
 //! View tests of a whole workspace under GPUI's test platform, with fake
 //! accounts whose actors answer as a test says: the confirmation
 //! `composer.confirm_send` asks for (`send_as.rs`), drawn and answered
-//! through the real actions and the semantic snapshot.
+//! through the real actions and the semantic snapshot; and a space
+//! browser's marks of which local accounts joined each row
+//! (`space_edit.rs`, SH-7).
 
 use std::sync::{Arc, Mutex};
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
-use kyubi_core::layout::OpenKind;
+use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelRole};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError};
-use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
+use kyubi_matrix::account::rows::{Keys, RoomEntry, RoomKey};
+use kyubi_matrix::account::spaces::{
+    JoinRule, JoinedRoom, Membership, Paging, SpaceChild, SpaceRef,
+};
 use kyubi_matrix::storage::AcctId;
 
 use super::Workspace;
 use super::send_as::PendingSend;
+use super::space_browser::BrowserUi;
 use crate::accounts::{AccountModel, Marker, send_as};
 use crate::snapshot::ModelSnap;
 
@@ -61,11 +67,71 @@ impl AccountHandle for Asking {
     }
 }
 
+/// An actor that reports a fixed set of joined rooms (`Command::JoinedRooms`)
+/// and takes every other command.
+struct Joined {
+    acct: AcctId,
+    rooms: Vec<JoinedRoom>,
+}
+
+impl AccountHandle for Joined {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        if let Command::JoinedRooms { done } = command {
+            let _answered = done.send(self.rooms.clone());
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// An account model of `handle`, labelled `Account <n>`, that has joined
+/// room 1, `general`.
+fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel {
+    let mut model = AccountModel {
+        acct: handle.acct(),
+        handle,
+        label: format!("Account {}", order + 1),
+        order,
+        profile: "default".to_owned(),
+        marker: Marker::new(order, &kyubi_settings::groups::AccountMarkers::default()),
+        homeserver: "https://hs.invalid".to_owned(),
+        state: kyubi_matrix::account::actor::AccountState::Syncing,
+        rooms: eyeball_im::Vector::new(),
+        timelines: std::collections::HashMap::new(),
+        spaces: eyeball_im::Vector::new(),
+        tab_rooms: eyeball_im::Vector::new(),
+        tab_rooms_for: None,
+    };
+    model.rooms.push_back(RoomEntry {
+        room: RoomKey(1),
+        name: "general".to_owned(),
+        direct: false,
+        highlights: 0,
+    });
+    model
+}
+
 /// A workspace in a test window, with one account of `handle` that has
 /// joined room 1, `general`.
 fn workspace(
     cx: &mut TestAppContext,
     handle: Arc<dyn AccountHandle>,
+) -> (Entity<Workspace>, &mut VisualTestContext) {
+    workspace_of(cx, vec![handle])
+}
+
+/// A workspace in a test window, with an account of each handle, in
+/// order.
+fn workspace_of(
+    cx: &mut TestAppContext,
+    handles: Vec<Arc<dyn AccountHandle>>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
@@ -73,28 +139,9 @@ fn workspace(
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
     workspace.update(cx, |ws, _| {
-        let mut model = AccountModel {
-            acct: handle.acct(),
-            handle,
-            label: "Account 1".to_owned(),
-            order: 0,
-            profile: "default".to_owned(),
-            marker: Marker::new(0, &kyubi_settings::groups::AccountMarkers::default()),
-            homeserver: "https://hs.invalid".to_owned(),
-            state: kyubi_matrix::account::actor::AccountState::Syncing,
-            rooms: eyeball_im::Vector::new(),
-            timelines: std::collections::HashMap::new(),
-            spaces: eyeball_im::Vector::new(),
-            tab_rooms: eyeball_im::Vector::new(),
-            tab_rooms_for: None,
-        };
-        model.rooms.push_back(RoomEntry {
-            room: RoomKey(1),
-            name: "general".to_owned(),
-            direct: false,
-            highlights: 0,
-        });
-        ws.accounts.push(model);
+        for (order, handle) in (0..).zip(handles) {
+            ws.accounts.push(model(handle, order));
+        }
     });
     cx.run_until_parked();
     (workspace, cx)
@@ -171,5 +218,92 @@ fn the_send_as_dialog_holds_a_message_until_it_is_answered(cx: &mut TestAppConte
             ("second".to_owned(), None),
         ],
         "the confirmed send names the panel's account; the cancelled one is not sent again"
+    );
+}
+
+/// A space browser's row is marked with the local accounts that have
+/// joined its room, from each account's own joined set, compared across
+/// accounts by the room's handle: the first row only by the second
+/// account, though the browser browses as the first (SH-7).
+#[gpui::test]
+fn a_browser_row_marks_the_accounts_that_joined_it(cx: &mut TestAppContext) {
+    let keys = Keys::default();
+    let lobby = keys.room("!lobby:example.org".try_into().expect("a room ID"));
+    let office = keys.room("!office:example.org".try_into().expect("a room ID"));
+    let handle = |room| SpaceRef::of(&keys, room).expect("an interned room");
+    let joined = |room| JoinedRoom {
+        handle: handle(room),
+        room,
+        name: String::new(),
+        is_space: false,
+    };
+    let first: Arc<dyn AccountHandle> = Arc::new(Joined {
+        acct: AcctId::new_random(),
+        rooms: vec![joined(office)],
+    });
+    let second: Arc<dyn AccountHandle> = Arc::new(Joined {
+        acct: AcctId::new_random(),
+        rooms: vec![joined(lobby), joined(office)],
+    });
+    let (workspace, cx) = workspace_of(cx, vec![first, second]);
+    let child = |room, name: &str| SpaceChild {
+        room,
+        handle: handle(room),
+        name: name.to_owned(),
+        topic: None,
+        members: 2,
+        join_rule: JoinRule::Public,
+        is_space: false,
+        membership: Membership::None,
+        suggested: false,
+        children: 0,
+    };
+    let mut rows = eyeball_im::Vector::new();
+    rows.push_back(child(lobby, "lobby"));
+    rows.push_back(child(office, "office"));
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.browsers.insert(
+            900,
+            BrowserUi {
+                account: 0,
+                space: 901,
+                room: None,
+                handle: None,
+                name: "team".to_owned(),
+                rows,
+                paging: Paging::Idle { end: true },
+                selection: 0,
+                confirm: None,
+                preview: None,
+                leave: None,
+                edit: None,
+                expanded: Vec::new(),
+            },
+        );
+        // A panel shows it, as a browser opened from the navigator is.
+        let facts = PanelFacts {
+            context: ContextKey::new(900),
+            role: PanelRole::Navigation,
+            accounts: PanelAccounts::One(AcctRef::new(1)),
+            per_room: true,
+        };
+        let from = ws.layout.focused_panel();
+        ws.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        ws.refresh_joined(cx);
+    });
+    cx.run_until_parked();
+    let marks = cx.update(|_, cx| match workspace.read(cx).browser_model(900) {
+        Some(ModelSnap::SpaceBrowser { entries, .. }) => entries
+            .iter()
+            .map(|e| (e.name.clone(), e.joined_by.clone()))
+            .collect::<Vec<_>>(),
+        _ => Vec::new(),
+    });
+    assert_eq!(
+        marks,
+        [
+            ("lobby".to_owned(), vec![2]),
+            ("office".to_owned(), vec![1, 2]),
+        ]
     );
 }

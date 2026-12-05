@@ -1705,7 +1705,7 @@ impl Workspace {
             return div().into_any_element();
         };
         let account = ui.account;
-        let shown: Vec<(usize, Option<bool>)> = ui
+        let shown: Vec<(usize, Option<bool>, Option<u64>)> = ui
             .shown()
             .iter()
             .map(|s| {
@@ -1713,7 +1713,7 @@ impl Workspace {
                     .child
                     .is_space
                     .then(|| ui.expansion_at(s.list, s.child.room).is_some());
-                (s.depth, open)
+                (s.depth, open, s.list)
             })
             .collect();
         let rows: Vec<SpaceChild> = ui.shown().iter().map(|s| s.child.clone()).collect();
@@ -1759,7 +1759,7 @@ impl Workspace {
                 } else {
                     format!(", joined by {}", joined.join(" "))
                 };
-                let (depth, open) = shown.get(i).copied().unwrap_or((0, None));
+                let (depth, open, list) = shown.get(i).copied().unwrap_or((0, None, None));
                 // Drawn indentation stops deepening past 16 levels.
                 let indent = f32::from(u8::try_from(depth.min(16)).unwrap_or(16));
                 let open_text = match open {
@@ -1773,7 +1773,10 @@ impl Workspace {
                     None => " ",
                 };
                 div()
-                    .id(SharedString::from(format!("sbentry-{p}-{k}-{i}")))
+                    .id(SharedString::from(match list {
+                        None => format!("sbentry-{p}-{k}"),
+                        Some(list) => format!("sbentry-{p}-{k}-{list}"),
+                    }))
                     .role(Role::ListBoxOption)
                     .aria_label(format!(
                         "{}, {kind}, {} members, {state}{joined_text}{open_text}, as {label}",
@@ -1784,10 +1787,14 @@ impl Workspace {
                     .when_some(open, StatefulInteractiveElement::aria_expanded)
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
-                    .accessibility_id(if depth == 0 {
-                        format!("kyubi.panel.space_browser.{p}.entry.{k}")
-                    } else {
-                        format!("kyubi.panel.space_browser.{p}.entry.{k}.{i}")
+                    // A row shown in place adds the number its
+                    // expansion pages under, which does not move when
+                    // rows above it change.
+                    .accessibility_id(match list {
+                        None => format!("kyubi.panel.space_browser.{p}.entry.{k}"),
+                        Some(list) => {
+                            format!("kyubi.panel.space_browser.{p}.entry.{k}.{list}")
+                        }
                     })
                     .when(selected, StatefulInteractiveElement::aria_active_descendant)
                     .px_1()
