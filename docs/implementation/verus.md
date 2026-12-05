@@ -63,10 +63,10 @@ and time is never read.
 `timing`, `appearance`, `egress`, `network`, `room_list`, `keys`,
 `rich_text`, `attachment`, `account_state`, `invite`,
 `key_verification`, `poll`, `thread_rules`, `space`, `registry`,
-`timeline`, `renderer`, plus `trusted`. The names for components 8 to 18
-are **proposed**. A new decision gets its own module, or a fold into an
-existing one as verification.md proposes, never a helper in the shell
-crate that needed it.
+`timeline`, `renderer`, `composer`, plus `trusted`. The names for
+components 8 to 18 are **proposed**. A new decision gets its own module,
+or a fold into an existing one as verification.md proposes, never a
+helper in the shell crate that needed it.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -188,8 +188,9 @@ From
   (account state), `IV-` (pending invites), `KV-` (verification
   actions), `PL-` (poll tally), `TH-` (thread rules), `SH-` (space
   hierarchy paging), `RG-` (registry duplicates), `EF-` (timeline
-  filter), `RN-` (renderer choice and fallback row). The ranges are in
-  the [summary table](../verification.md#summary).
+  filter), `RN-` (renderer choice and fallback row), `SL-` (the
+  composer's draft). The ranges are in the
+  [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a

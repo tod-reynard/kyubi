@@ -2836,7 +2836,7 @@ impl fmt::Debug for crate::room_list::SpaceEditPermit {
     }
 }
 
-// The registry check (RG-1 to RG-8). A key's name is one kyubi's own code
+// The registry check (RG-1 to RG-10). A key's name is one kyubi's own code
 // declares, and still only its length is written, as for the gate's names.
 debug_variants!(crate::registry::EventKind {
     MessageLike,
@@ -3020,3 +3020,87 @@ impl fmt::Debug for crate::renderer::FallbackRow {
         }
     }
 }
+
+// The composer's draft (SL-1 to SL-5): offsets into the draft, never its
+// text.
+impl fmt::Debug for crate::composer::Draft {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Message => f.write_str("Message"),
+            Self::Escaped => f.write_str("Escaped"),
+            Self::Command { name_end, rest } => f
+                .debug_struct("Command")
+                .field("name_end", name_end)
+                .field("rest", rest)
+                .finish(),
+        }
+    }
+}
+
+// A module's own declaration (RG-9, RG-10): classes, kinds and flags.
+debug_variants!(crate::registry::DeclaredClass {
+    Homeserver,
+    OtherHomeserver,
+    ThirdParty,
+    OperatingSystem,
+});
+debug_variants!(crate::registry::DeclaredSwitch {
+    None,
+    ModuleFlag,
+    OtherSetting,
+});
+
+impl fmt::Debug for crate::registry::DeclaredEgress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeclaredEgress")
+            .field("class", &self.class)
+            .field("transport", &self.transport)
+            .field("switch", &self.switch)
+            .finish()
+    }
+}
+
+debug_variants!(crate::registry::Maturity {
+    Spec,
+    Accepted,
+    Experimental,
+});
+debug_variants!(crate::registry::FlagMerge {
+    Replace,
+    TightenOnly,
+});
+
+impl fmt::Debug for crate::registry::ModuleDeclaration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ModuleDeclaration")
+            .field("maturity", &self.maturity)
+            .field("transport", &self.transport)
+            .field("egress", &self.egress)
+            .field("flag_default_on", &self.flag_default_on)
+            .field("flag_merge", &self.flag_merge)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::registry::DeclarationFaults {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeclarationFaults")
+            .field("switch_missing", &self.switch_missing)
+            .field("switch_misplaced", &self.switch_misplaced)
+            .field("udp_over_http_only", &self.udp_over_http_only)
+            .field("webview_undeclared", &self.webview_undeclared)
+            .field("sensitive_flag_on", &self.sensitive_flag_on)
+            .field("sensitive_flag_loose", &self.sensitive_flag_loose)
+            .field("experimental_flag_on", &self.experimental_flag_on)
+            .finish()
+    }
+}
+
+debug_variants!(crate::registry::EntryQuery {
+    ThirdParty,
+    Udp,
+    SwitchMissing,
+    SwitchMisplaced,
+    FlaggedThirdPartyTcp,
+    FlaggedThirdPartyUdp,
+});

@@ -53,6 +53,8 @@ pub mod attachment;
 
 pub mod capture;
 
+pub mod composer;
+
 pub mod device_name;
 
 pub mod dirs;

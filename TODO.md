@@ -255,20 +255,20 @@ What M6 built is under Done. What is left of the rules in
       and the report of a sender. Done when the T1a case has passed and
       a test drives the confirmation.
 
-- [ ] The two feature-registry decisions the M6 F2 task left without
+- [ ] One feature-registry decision the M6 F2 task left without
       properties (2026-12-03).
-      [features-and-mscs.md](docs/features-and-mscs.md#egress-needs)
-      gives the startup registry check three rules for each module's
-      egress declaration, and
       [Timeline filter composition](docs/features-and-mscs.md#timeline-filter-composition)
       reopens a timeline when a gate change alters its claim set. The
-      design names the core for the first only; the second is listed by
-      the placement test and is the owner's to confirm. Neither has
-      properties in
+      design does not name the core for it; it is listed by the
+      placement test and is the owner's to confirm. It has no properties
+      in
       [verification.md](docs/verification.md#decisions-without-a-section-yet)
-      or code in `kyubi-core`. Done when each has properties, in
-      component 29 and component 30 or in a section of its own, verifies
-      under `just verify`, and has its ledger entry.
+      and no code in `kyubi-core`: the shell reopens when the list of
+      active modules changes, which is at least as often. Done when it
+      has properties in component 30, verifies under `just verify`, and
+      has its ledger entry. (The other decision of this item, the check
+      of each module's egress declaration, landed on 2026-12-05 as RG-9
+      and RG-10 of component 29, `registry::check_declaration`.)
 
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order. Left:
@@ -664,40 +664,42 @@ registries, flag macro, widget-kit trait), the freeze in
 ([features-and-mscs.md](docs/features-and-mscs.md#the-featuremodule-trait)).
 What is left:
 
-- [ ] The flag consistency check in `kyubi-core`
-      ([Flag tier](docs/features-and-mscs.md#flag-tier)).
-      `feature_flag!` takes the default and merge kind as written.
-      Inputs: the module's `Maturity`, `TransportNeeds`, whether
-      `Gate::egress` has a `ThirdParty` entry, and the flag's default,
-      merge kind and restricted bit. Property: a module that reaches a
-      third party, or whose transport is not `HttpOnly`, has its flag
-      off by default and `tighten-only`; an `Experimental` module's flag
-      is off by default. Done when the startup check calls it beside the
-      duplicate check.
+- [ ] The flag consistency check and the egress declaration check at
+      startup ([Flag tier](docs/features-and-mscs.md#flag-tier),
+      [Egress needs](docs/features-and-mscs.md#egress-needs)). The
+      core's decision is built and verified (2026-12-05):
+      `kyubi_core::registry::check_declaration` takes a module's
+      maturity, transport, `Gate::egress` entries and its flag's default
+      and merge kind, and reports a fault for each rule broken (RG-9: a
+      third-party entry without a switch, a switch on another entry, a
+      `Udp` entry with `HttpOnly`, a webview without its two entries;
+      RG-10: the flag of a module that reaches a third party or needs
+      more than HTTP is on by default or not `tighten-only`, an
+      experimental module's flag is on by default); `sound` says whether
+      there is none. Left, for a shell task: `Modules::check` converts
+      each module's `Gate` and `feature_flag!` metadata (the switch is
+      `ModuleFlag` when it is the module's own `features.<id>` key),
+      asks `check_declaration`, and refuses to start on a fault, with a
+      test module that breaks each rule. The flag's restricted bit has
+      no rule in the design and is not an input.
 - [ ] The composer's slash commands
-      ([Composer slash commands](docs/features-and-mscs.md#composer-slash-commands)):
-      the `/name rest` split and the `//` escape as a `kyubi-core`
-      function over the composer's text, then the composer calling a
-      registered command's `parse` and dispatching its action, with the
-      "not available in this room" hint for inactive modules. The
-      registry keeps the commands (`Modules::commands`). Done when a
-      test module's command dispatches its action from the composer.
+      ([Composer slash commands](docs/features-and-mscs.md#composer-slash-commands)).
+      The `/name rest` split and the `//` escape are built and verified
+      (2026-12-05): `kyubi_core::composer::split_draft` over the draft's
+      bytes (SL-1 to SL-5). Left, for a shell task: the composer asking
+      it before it sends, sending an `Escaped` draft from its second
+      byte, looking a `Command`'s name up among the registered commands
+      (`Modules::commands`), calling its `parse` with the arguments and
+      dispatching the action, with the "not available in this room" hint
+      for inactive modules and a refusal for an unknown or empty name.
+      Done when a test module's command dispatches its action from the
+      composer.
 - [ ] The periodic server-facts refresh
       ([When the gate is re-evaluated](docs/features-and-mscs.md#when-the-gate-is-re-evaluated)).
       Missing: the period, which the design does not name, and a random
       seed per actor for the phase, which `kyubi_core::timing::delay_in`
       turns into a delay (D11). Done when each actor refreshes on its
       own phase and a test shows two accounts' phases differ.
-- [ ] The egress declaration check
-      ([Egress needs](docs/features-and-mscs.md#egress-needs)): a
-      `ThirdParty` entry names a switch and no other does; a `Udp` entry
-      needs a transport other than `HttpOnly`. The design gives it to
-      the startup duplicate check, which `kyubi` now runs
-      (`Modules::check`), but the core's check has no properties for it
-      ([verification.md](docs/verification.md#decisions-without-a-section-yet)).
-      Inputs: each module's `Gate::egress` and `transport`. Needs a
-      `kyubi-core` decision first. Done when `Modules::check` refuses a
-      module whose declaration breaks a rule, with a test.
 - [ ] Slash commands and default bindings in the startup check. The
       core's `KeyKind` has no kind for a command name or a (context,
       keystrokes) pair, so `Modules::check` passes neither

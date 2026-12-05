@@ -8809,3 +8809,63 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: `bypasses_proxy` keeps its `transport` argument in
   `spec_bypasses_proxy`, unread, so that the permit's invariant and the
   callers' statements keep their shape.
+
+### 2026-12-05, The composer's draft and a module's declaration, verified
+
+- **Component and properties**:
+  [32. The composer's draft](verification.md#32-the-composers-draft), a
+  new module `kyubi-core::composer`, and
+  [29. Registry duplicates](verification.md#29-registry-duplicates), a
+  new submodule `kyubi-core::registry::declaration`. Attempted and
+  proved: SL-1 to SL-5, RG-9 and RG-10, all new. Not proved: none.
+  - `split_draft` (SL-1 to SL-5) classifies the composer's draft from
+    its bytes and gives a command's name and arguments as offsets.
+    `lemma_sl4_every_draft_is_one_of_three` and
+    `lemma_sl3_a_commands_name_ends_in_one_place` state the partition
+    and that the name's end is unique.
+  - `check_declaration` (RG-9, RG-10) reads a module's egress entries
+    once for each of six questions (`any_entry` over an `EntryQuery`)
+    and reports seven faults; `sound` says there is none.
+    `lemma_rg9_a_sound_declaration_switches_what_reaches_third_parties`
+    and
+    `lemma_rg10_a_sensitive_modules_flag_starts_off_and_only_tightens`
+    say what a declaration without fault guarantees.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F4a of milestone M6, in Claude Code under T3 Code). No switch of
+  model. The harness's advisor tool, asked midway through the run,
+  advised verifying these two drafts in one gate run or deleting them.
+- **Size**: 35 exec lines and 74 proof lines in `composer.rs`, and 117
+  exec and 152 proof lines in `registry/declaration.rs`; ratio 1.5.
+  Counted by the script that the entry "Key-pool policy (D55 and D56)
+  and the fallback row's kind" of 2026-12-04 describes. `fmt.rs` is not
+  counted.
+- **Effort**: part of one agent session, written on 2026-12-04 as files
+  the crate did not yet declare, and verified on 2026-12-05. The first
+  gate run verified the declaration check and failed `split_draft` at
+  its return inside the loop: the invariant did not restate that the
+  draft starts with one slash, which loop isolation hides from the body
+  (the same omission as in `descendant_permit` the day before). Two
+  invariant lines fixed it, and the second run passed.
+- **Human help**: none.
+- **Unsupported features met**: none. `split_draft` takes bytes and
+  returns offsets, because slicing a `&str` in exec code needs `vstd`
+  specifications this crate does not use.
+- **Trusted assumptions added**: none.
+- **Spec review**: none by a person. Readings for the owner are in
+  section 32 (which bytes end a command's name, one separator skipped, a
+  lone slash) and these two for RG-9 and RG-10: a webview's two entries
+  must be switched by the module's own flag, as the design's "under its
+  flag" is read; the flag's restricted bit, which TODO.md listed as an
+  input, has no rule in the design and is not read.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing in the core. No shell code calls either
+  function yet (TODO.md, Feature modules): the composer's use of the
+  split and the startup check's use of `check_declaration` are shell
+  tasks, and sections 29 and 32 list what they must do under
+  **Not proved**. That a command's offsets fall between UTF-8 characters
+  is argued in section 32 and not proved.
+- **Notes**: `Maturity` and the transport and class enums repeat
+  `kyubi-feature-api`'s by name; the shell converts name for name.

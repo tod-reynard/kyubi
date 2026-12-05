@@ -4,7 +4,8 @@
 //! when two of them name the same thing.
 //!
 //! Component 29 of [verification.md](../../../docs/verification.md),
-//! properties RG-1 to RG-8. At startup `kyubi` collects what every linked
+//! properties RG-1 to RG-8, and RG-9 and RG-10 in its `declaration`
+//! submodule. At startup `kyubi` collects what every linked
 //! module registers: its ID, its event types, its action names and its
 //! renderer keys. Before it freezes the registries it passes them here, in
 //! registration order, as [`RegistryKey`]s (D10, D15):
@@ -19,6 +20,13 @@
 //! a module ID, an action name, an event type, a renderer key. None is a
 //! Matrix identifier of a user, a room or a server.
 use vstd::prelude::*;
+
+mod declaration;
+
+pub use declaration::{
+    DeclarationFaults, DeclaredClass, DeclaredEgress, DeclaredSwitch, EntryQuery, FlagMerge,
+    Maturity, ModuleDeclaration, check_declaration, sound,
+};
 
 verus! {
 
