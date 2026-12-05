@@ -57,6 +57,7 @@ mod reporting;
 mod rich_rows;
 pub(crate) mod row_actions;
 mod send_as;
+mod slash;
 mod space_browser;
 mod thread_rows;
 mod threads;
@@ -743,6 +744,17 @@ impl Workspace {
         if body.trim().is_empty() {
             return;
         }
+        // A slash command is run here and never sent; a dispatched one
+        // clears the draft, a refused one keeps it (`slash.rs`).
+        let body = match self.compose(account, room, &body, window, cx) {
+            slash::Composed::Send(text) => text,
+            slash::Composed::Command(ran) => {
+                if ran {
+                    composer.update(cx, |state, cx| state.set_value("", window, cx));
+                }
+                return;
+            }
+        };
         // A reply target set by `timeline::Reply` makes this message its
         // reply, carrying the confirmation the user gave for a pooled row
         // and the row's context. The draft stays until the message is

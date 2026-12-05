@@ -879,14 +879,19 @@ What is left:
       ([Composer slash commands](docs/features-and-mscs.md#composer-slash-commands)).
       The `/name rest` split and the `//` escape are built and verified
       (2026-12-05): `kyubi_core::composer::split_draft` over the draft's
-      bytes (SL-1 to SL-5). Left, for a shell task: the composer asking
-      it before it sends, sending an `Escaped` draft from its second
-      byte, looking a `Command`'s name up among the registered commands
-      (`Modules::commands`), calling its `parse` with the arguments and
-      dispatching the action, with the "not available in this room" hint
-      for inactive modules and a refusal for an unknown or empty name.
-      Done when a test module's command dispatches its action from the
-      composer.
+      bytes (SL-1 to SL-5). Built in the shell on 2026-12-05
+      (`kyubi-ui`'s `workspace/slash.rs`): a timeline panel's composer
+      asks it before it sends, sends an `Escaped` draft from its second
+      byte, looks a `Command`'s name up among `Modules::commands`, and
+      dispatches the action its `parse` returns from the composer, with
+      the "not available in this room" hint for a module inactive for
+      the panel's (account, room) and a refusal for an unknown or empty
+      name or bad arguments; a dispatched command clears the draft, a
+      refused one keeps it. Left: the thread panel's composer
+      (`send_in_thread`) sends without asking; and the GPUI test in
+      which a test module's command dispatches its action from the
+      composer (only the split is tested, `slash::tests`). Done when
+      both are.
 - [ ] The periodic server-facts refresh
       ([When the gate is re-evaluated](docs/features-and-mscs.md#when-the-gate-is-re-evaluated)).
       Missing: the period, which the design does not name, and a random
