@@ -726,6 +726,17 @@ document in brackets at the end of an entry is the one that raised it.
   itself), or is the SDK's behaviour acceptable as it is?
   [features-and-mscs.md, verification.md]
 
+- **Q148. What is an account's mute?** accounts-and-crypto.md gives each
+  account "its own mute and do-not-disturb, set at account scope", and
+  the badge total leaves muted accounts out (NT-5). configuration.md
+  defines do-not-disturb (the session toggle of `notifications.enabled`)
+  but names no setting or state for mute. Is it a new account-scope
+  setting (such as `notifications.muted`), `notifications.enabled` off
+  at account scope, or the push rules' `notifications.level` set to
+  `mute` as the account's default? Until it is decided, kyubi passes
+  `muted: false` for every account. [accounts-and-crypto.md,
+  configuration.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

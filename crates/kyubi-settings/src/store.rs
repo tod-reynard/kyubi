@@ -818,6 +818,12 @@ impl Settings {
         self.session.retain(|k, _| *k != key);
     }
 
+    /// The session toggle set for `key`, if one is.
+    #[must_use]
+    pub fn session_toggle(&self, key: &str) -> Option<&Value> {
+        self.session.get(key)
+    }
+
     /// Sets a value from the command line (`kyubi --set key=value`) for this
     /// run (SR-22). It is never written to a file.
     ///

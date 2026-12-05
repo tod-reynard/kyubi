@@ -44,6 +44,14 @@ pub mod actions {
     use schemars::JsonSchema;
     use serde::Deserialize;
 
+    gpui::actions!(
+        notifications,
+        [
+            /// Turn "do not disturb" on: no desktop notification until kyubi exits or it is turned off again. On, it turns it off.
+            DoNotDisturb,
+        ]
+    );
+
     /// Open the room a desktop notification is about, through the account
     /// it names first; with no `id`, the latest notification's.
     #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]

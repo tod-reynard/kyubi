@@ -21,7 +21,15 @@
 //! through its account; `space o n` opens the latest the same way.
 //!
 //! Records are kept for the window's life: GPUI reports no dismissal or
-//! expiry, so none is dropped (TODO.md, desktop notifications).
+//! expiry (read in `gpui-pre-windows` 0.3.14's `system_notifications.rs`,
+//! 2026-12-05: only `Activated` is handled), so none is dropped (TODO.md,
+//! desktop notifications).
+//!
+//! "Do not disturb" (`notifications::DoNotDisturb`, `space n d`) is the
+//! session toggle of `notifications.enabled` that configuration.md
+//! describes: while it is set the setting reads off for every context, so
+//! the core answers `Silent(Disabled)`. The window title shows the core's
+//! `badge_total` over the window's accounts.
 //!
 //! What it posts goes out through `crate::notify::post`, which an
 //! automation session withholds from the operating system and counts.
@@ -30,6 +38,7 @@ use std::collections::HashMap;
 
 use gpui::{App, Context, SharedString, SystemNotification, Window};
 use kyubi_core::layout::{AcctRef, OpenKind};
+use kyubi_core::notify::{AccountCounts, badge_total};
 use kyubi_core::notify::{EventFacts, NotifyAnswer, Shown, decide_notification};
 use kyubi_matrix::account::notify::NotifyFacts;
 use kyubi_matrix::account::rows::RoomKey;
@@ -122,6 +131,34 @@ impl Notifier {
     }
 }
 
+/// The setting "do not disturb" toggles for the session.
+const ENABLED: &str = "notifications.enabled";
+
+/// Whether "do not disturb" is on: the session toggle of
+/// `notifications.enabled` is set.
+pub(super) fn do_not_disturb(cx: &App) -> bool {
+    cx.try_global::<SettingsGlobal>()
+        .is_some_and(|s| s.0.session_toggle(ENABLED).is_some())
+}
+
+/// One account's counts for `badge_total`: the sum of its rooms'
+/// highlights, stopping at the largest count rather than wrapping.
+fn account_counts(rooms: impl Iterator<Item = u64>, muted: bool) -> AccountCounts {
+    AccountCounts {
+        highlights: rooms.fold(0, u64::saturating_add),
+        muted,
+    }
+}
+
+/// The window title for a badge total.
+fn title(total: u64) -> String {
+    if total == 0 {
+        "Kyubi".to_owned()
+    } else {
+        format!("({total}) Kyubi")
+    }
+}
+
 impl Workspace {
     /// Asks the core about an event account `account`'s push rules flagged,
     /// and posts what it answers.
@@ -159,6 +196,57 @@ impl Workspace {
         cx.notify();
     }
 
+    /// `notifications::DoNotDisturb`: sets the session toggle that turns
+    /// `notifications.enabled` off, or ends it, and says which.
+    pub(super) fn toggle_do_not_disturb(&mut self, cx: &mut Context<'_, Self>) {
+        if !cx.has_global::<SettingsGlobal>() {
+            self.status = Some("Refused: settings are not loaded".into());
+            cx.notify();
+            return;
+        }
+        let on = do_not_disturb(cx);
+        let settings = &mut cx.global_mut::<SettingsGlobal>().0;
+        let set = if on {
+            settings.clear_session(ENABLED);
+            Ok(())
+        } else {
+            settings.set_session(ENABLED, serde_json::Value::Bool(false))
+        };
+        match set {
+            Ok(()) if on => self.notice = Some("Do not disturb: off".into()),
+            Ok(()) => {
+                self.notice = Some("Do not disturb: on until kyubi exits".into());
+                self.notifications_settings_changed(cx);
+            }
+            Err(_) => {
+                self.status = Some("Refused: a policy keeps notifications on".into());
+            }
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// The core's `badge_total` over the window's accounts: each account's
+    /// highlights, as its room list counts them, and whether it is muted.
+    /// No account has a mute yet (TODO.md, desktop notifications).
+    pub(super) fn badge(&self) -> u64 {
+        let counts: Vec<AccountCounts> = self
+            .accounts
+            .iter()
+            .map(|a| account_counts(a.rooms.iter().map(|r| r.highlights), false))
+            .collect();
+        badge_total(&counts)
+    }
+
+    /// Shows the badge total in the window title, when it changed.
+    pub(super) fn update_title(&mut self, window: &mut Window) {
+        let title = title(self.badge());
+        if self.title.as_deref() != Some(title.as_str()) {
+            window.set_window_title(&title);
+            self.title = Some(title);
+        }
+    }
+
     /// After a settings write: where `notifications.enabled` reads off for
     /// the profile of an account here, kyubi's toast history is cleared
     /// (D62).
@@ -192,7 +280,21 @@ mod tests {
     use kyubi_matrix::account::notify::NotifyFacts;
     use kyubi_matrix::account::rows::RoomKey;
 
-    use super::Notifier;
+    use super::{Notifier, account_counts, title};
+
+    /// The title shows the core's total over unmuted accounts, and an
+    /// account's rooms add up without wrapping (NT-5).
+    #[test]
+    fn the_title_shows_the_unmuted_highlights() {
+        let one = account_counts([2, 0, 3].into_iter(), false);
+        let muted = account_counts([7].into_iter(), true);
+        let full = account_counts([u64::MAX, 1].into_iter(), false);
+        assert_eq!(one.highlights, 5);
+        assert_eq!(full.highlights, u64::MAX);
+        assert_eq!(kyubi_core::notify::badge_total(&[one, muted]), 5);
+        assert_eq!(title(0), "Kyubi");
+        assert_eq!(title(5), "(5) Kyubi");
+    }
 
     const SENDER_NAME: &str = "a sender's name";
     const BODY: &str = "the message text";

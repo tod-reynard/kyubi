@@ -887,6 +887,8 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             delivery: snap.notifications.delivery.to_owned(),
             posted: snap.notifications.posted,
             withheld: snap.notifications.withheld,
+            do_not_disturb: snap.notifications.do_not_disturb,
+            badge: snap.notifications.badge,
         },
     }
 }

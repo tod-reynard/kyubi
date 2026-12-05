@@ -44,6 +44,10 @@ pub struct NotificationsSnap {
     pub posted: u64,
     /// How many the core said to show and were withheld.
     pub withheld: u64,
+    /// Whether "do not disturb" is on.
+    pub do_not_disturb: bool,
+    /// The window title's highlight total (`badge_total`).
+    pub badge: u64,
 }
 
 /// One label of hint mode, and what it names.

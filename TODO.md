@@ -704,12 +704,35 @@ What M6 built is under Done. What is left of the rules in
     notifies). Needs a verus-prover task and probably the owner's choice
     of rule;
   - dropping a record when its notification is dismissed or expires:
-    GPUI 0.3.14 reports neither, so records are kept for the window's
-    life;
-  - the account's mute and do-not-disturb have no setting or state, so
-    `NotifySettings::muted` and `do_not_disturb` are always `false`;
-  - the window title and taskbar badge from `badge_total`: the room list
-    carries no highlight counts yet, and nothing sets the title;
+    GPUI 0.3.14 reports neither (read again 2026-12-05 in
+    `gpui-pre-windows` 0.3.14's `system_notifications.rs`, which handles
+    `Activated` alone), so records are kept for the window's life;
+  - an account's mute: the design gives it no setting key or state
+    ([Q148](docs/open-questions.md#for-the-user)), so
+    `NotifySettings::muted` and `AccountCounts::muted` stay `false`;
+  - a timed "do not disturb" (`notifications::DoNotDisturb { minutes }`,
+    configuration.md): whether it still holds at a given time is a
+    decision for the core (inputs: when it was set, its length, the
+    monotonic clock; property: it holds exactly until then). Built
+    2026-12-05 (M6 S-wire4) is the untimed toggle:
+    `notifications::DoNotDisturb` (`space n d`) sets the session toggle
+    of `notifications.enabled` to off, which every context then reads,
+    or ends it (`Store::session_toggle` tells which); the snapshot's
+    `notifications.do_not_disturb` says whether it is on. The core's
+    separate `do_not_disturb` input stays `false`;
+  - the taskbar badge: GPUI 0.3.14 has no badge or overlay-icon API (no
+    match in the `gpui-pre` platform crates, 2026-12-05). Built
+    2026-12-05 (M6 S-wire4): the window title shows the core's
+    `badge_total` as `(N) Kyubi`, over each account's rooms' unread
+    highlights (`RoomEntry::highlights`, the SDK's client-side
+    `num_unread_mentions`), and the snapshot's `notifications.badge`
+    gives it. Each account's sum over its rooms is a saturating sum in
+    the shell (`notifier.rs`, `account_counts`), a decision the core
+    could take (the rooms' counts in, the total out, NT-5's cap). Test:
+    `workspace::notifier::tests::the_title_shows_the_unmuted_highlights`.
+    Left: hovering a total, or the account manager, breaking it down by
+    account; whether the room list re-sends a room when only its counts
+    change was inferred from matrix-sdk-ui, not tested;
   - `ToastNotification.ExpiresOnReboot` stays unset (D62's recorded
     gap), and `notifications.images` has no path: `SystemNotification`
     has no image field;

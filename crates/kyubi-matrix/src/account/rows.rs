@@ -60,6 +60,10 @@ pub struct RoomEntry {
     /// Whether the account's `m.direct` account data, as last synced,
     /// lists the room as a direct room with someone.
     pub direct: bool,
+    /// The room's unread highlights as the account's client counts them
+    /// from its read receipts (the SDK's `num_unread_mentions`), which,
+    /// unlike the server's count, covers encrypted rooms.
+    pub highlights: u64,
 }
 
 /// One space tab of the navigator: a top-level joined space.
@@ -570,6 +574,7 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
             .cached_display_name()
             .map_or_else(String::new, |name| name.to_string()),
         direct: item.direct_targets_length() != 0,
+        highlights: item.num_unread_mentions(),
     }
 }
 
