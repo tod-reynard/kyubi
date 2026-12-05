@@ -278,6 +278,9 @@ stateDiagram-v2
     Starting --> Unsupported: no MSC4186 (D13)
     Syncing --> Offline: network error
     Offline --> Syncing: retry
+    Syncing --> Error: another error
+    Error --> Syncing: sync runs again
+    Syncing --> Stopped: sync ended, or the actor shut down
     Syncing --> Paused: user pauses
     Paused --> Starting: user resumes
     Syncing --> SoftLoggedOut: UnknownToken, soft_logout
@@ -289,6 +292,22 @@ stateDiagram-v2
 `Starting` includes the random start delay at application startup
 ([D11][dr]). A paused account sends nothing at all: no sync, no
 receipts, no presence, no backup uploads.
+
+`Error` and `Stopped` joined the diagram on 2026-12-05, from the account
+actor, which had them of its own. An account is in `Error` when its sync
+stopped on an error that is no network error while the server still
+accepts its token, and in `Stopped` when its sync ended by itself or its
+actor was shut down. The diagram draws the usual edges. Which state
+follows a report of the sync service, a rejected token or the actor's
+shutdown is decided for every state by `kyubi-core::account_state`
+([D15][dr]; [verification.md §18](verification.md#18-account-state),
+verified 2026-12-05): a sync report moves only an account that syncs or
+sends, a rejected token signs out an account in any state, and a
+signed-out account stays signed out through later sync reports and
+through a stop. The account actor publishes the core's answers since
+2026-12-05. The edges for unlocking, the Tor bridge, pausing and
+resuming, an unsupported server and signing in again are not built, and
+the core has no function for them yet.
 
 Two transitions are not settled. `Starting` builds the `Client`, and the
 build's sliding-sync discovery needs the network, so how an account
@@ -500,8 +519,12 @@ The actor's part is a sans-IO step ([D18][dr]): on
 `soft_logout` flag, passes it with its current state to
 `after_unknown_token`, and carries out the answer. It stops its sync and
 send paths and publishes the new state. No shell code chooses between
-`SoftLoggedOut` and `SignedOut`. Documents that cite the transition,
-such as [verification.md](verification.md) and
+`SoftLoggedOut` and `SignedOut`. Built 2026-12-05: the actor asks the
+function with the state it holds and publishes the answer, and a later
+report of the sync service does not replace a signed-out state. It does
+not yet stop its send path by the state: the requests fail on the
+rejected token ([TODO.md](../TODO.md)). Documents that cite the
+transition, such as [verification.md](verification.md) and
 [implementation/matrix-sdk.md](implementation/matrix-sdk.md), point
 here.
 

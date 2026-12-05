@@ -13,11 +13,10 @@
 //!
 //! The code here is async glue and conversion only (D18): it awaits SDK
 //! calls, converts what they return with [`super::rows`] and forwards it.
-//! It makes no decision over the data; the one choice an account makes on
-//! its own, the state after `SessionChange::UnknownToken`, is left to the
-//! core's `after_unknown_token` once it exists, and until then the actor
-//! only reports the token as rejected, to the window and to the key pool
-//! (TODO.md, the account actor).
+//! It makes no decision over the data. The account's state is the core's
+//! (`kyubi_core::account_state`, verification.md §18): the sync task, the
+//! session task and the shutdown each hand what happened to the account's
+//! [`StateCell`], which asks the core for the next state and publishes it.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -26,7 +25,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
-use kyubi_core::gate::{SyncPhase, refresh_due};
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction};
 use kyubi_core::send::SendPermit;
@@ -45,7 +43,7 @@ use matrix_sdk::{AuthSession, Client, Room, RoomState, SessionChange};
 use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::room_list_service::filters::{BoxedFilterFn, new_filter_non_left};
 use matrix_sdk_ui::spaces::{SpaceFilter, SpaceService};
-use matrix_sdk_ui::sync_service::{State as SyncState, SyncService};
+use matrix_sdk_ui::sync_service::SyncService;
 use matrix_sdk_ui::timeline::{
     EncryptedMessage, Timeline, TimelineBuilder, TimelineFocus, TimelineItem,
     TimelineReadReceiptTracking,
@@ -82,57 +80,10 @@ use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
 
 mod gate;
+mod state;
 
 use gate::GateInputs;
-
-/// The account's state, as the account manager and the account markers
-/// show it ([accounts-and-crypto.md](../../../docs/accounts-and-crypto.md#states)).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AccountState {
-    /// Building services; not syncing yet.
-    Starting,
-    /// Sync is running.
-    Syncing,
-    /// Sync stopped on a network error.
-    Offline,
-    /// Sync stopped on another error.
-    Error,
-    /// The server rejected the access token; sync and sending stop. Whether
-    /// that is a soft or a hard sign-out is the core's decision (planned).
-    TokenRejected {
-        /// The server's `soft_logout` flag, passed through unread.
-        soft_logout: bool,
-    },
-    /// The actor was shut down.
-    Stopped,
-}
-
-impl AccountState {
-    /// The state as the core names it, for its rule on reading the server
-    /// facts again (`kyubi_core::gate::refresh_due`, GT-13).
-    fn phase(self) -> SyncPhase {
-        match self {
-            Self::Starting => SyncPhase::Starting,
-            Self::Syncing => SyncPhase::Syncing,
-            Self::Offline => SyncPhase::Offline,
-            Self::Error => SyncPhase::Error,
-            Self::TokenRejected { .. } => SyncPhase::TokenRejected,
-            Self::Stopped => SyncPhase::Stopped,
-        }
-    }
-
-    /// The state's name, as logs and snapshots give it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Starting => "starting",
-            Self::Syncing => "syncing",
-            Self::Offline => "offline",
-            Self::Error => "error",
-            Self::TokenRejected { .. } => "token_rejected",
-            Self::Stopped => "stopped",
-        }
-    }
-}
+pub use state::{AccountState, StateCell, Stepped, state_name};
 
 /// A command from the UI.
 #[derive(Debug)]
@@ -777,7 +728,8 @@ pub async fn start_with(
     options: Options,
 ) -> Result<(ActorHandle, mpsc::UnboundedReceiver<AccountEvent>), StartError> {
     let (events, events_rx) = mpsc::unbounded_channel();
-    let _sent = events.send(AccountEvent::State(AccountState::Starting));
+    // The account's one state, which starts as the core says (AS-8).
+    let state = StateCell::starting(events.clone());
     // Presence offline before the first sync (privacy-and-security.md,
     // Defaults); `immediate: false` sends nothing, it sets what sync sends.
     let span = tracing::span!(
@@ -815,27 +767,18 @@ pub async fn start_with(
     // the actor to read the server facts again (features-and-mscs.md, When
     // the gate is re-evaluated).
     let mut states = sync.state();
-    let state_events = events.clone();
+    let sync_state = state.clone();
     let (recovered, recovered_rx) = mpsc::unbounded_channel();
     tasks.push(tokio::spawn(
         async move {
-            let mut last = AccountState::Starting;
-            while let Some(state) = states.next().await {
-                let state = match state {
-                    SyncState::Idle => AccountState::Starting,
-                    SyncState::Running => AccountState::Syncing,
-                    SyncState::Offline => AccountState::Offline,
-                    SyncState::Terminated => AccountState::Stopped,
-                    SyncState::Error(_) => AccountState::Error,
-                };
-                // Whether the change asks for the facts again is the core's
-                // (GT-13).
-                if refresh_due(last.phase(), state.phase()) {
+            while let Some(reported) = states.next().await {
+                // The state after the report, and whether the step asks for
+                // the facts again, are the core's (AS-5, GT-13).
+                let stepped = sync_state.sync_reported(state::report_of(&reported));
+                if stepped.refresh_facts {
                     let _asked = recovered.send(());
                 }
-                last = state;
-                tracing::info!(name: log_events::ACCOUNT_STATE_CHANGED, state = state.name());
-                if state_events.send(AccountEvent::State(state)).is_err() {
+                if !stepped.heard {
                     break;
                 }
             }
@@ -910,7 +853,7 @@ pub async fn start_with(
     // Sessions: write every refreshed session at once (skill gotcha 21).
     let mut changes = client.subscribe_to_session_changes();
     let session_client = client.clone();
-    let session_events = events.clone();
+    let session_state = state.clone();
     let session_pool = options.pool.clone();
     // Kept apart from `tasks`: it is stopped before the pool is told the
     // actor stopped, so no rejection it reports outlives the stop.
@@ -924,14 +867,9 @@ pub async fn start_with(
                         }
                     }
                     SessionChange::UnknownToken(info) => {
-                        let state = AccountState::TokenRejected {
-                            soft_logout: info.soft_logout,
-                        };
-                        tracing::info!(
-                            name: log_events::ACCOUNT_STATE_CHANGED,
-                            state = state.name()
-                        );
-                        let _sent = session_events.send(AccountEvent::State(state));
+                        // Whether the sign-out is soft or hard is the core's
+                        // answer, from the state the rejection met (AS-1).
+                        let _stepped = session_state.token_rejected(info.soft_logout);
                         // The pool notes it, seat or no seat; the account is
                         // no longer signed in, so it stops being a candidate
                         // (KS-36, KS-39).
@@ -1021,6 +959,7 @@ pub async fn start_with(
             timelines: HashMap::new(),
             tasks,
             session_task,
+            state,
             tabs,
             commands: commands_rx,
             incoming,
@@ -1080,6 +1019,9 @@ struct Actor {
     /// The task that follows the client's session changes: it writes
     /// refreshed tokens and reports rejected ones.
     session_task: JoinHandle<()>,
+    /// The account's state, shared with the sync task and the session
+    /// task.
+    state: StateCell,
     /// The account's seat in the key pool, if it is in one.
     seat: Option<Seat>,
     tabs: mpsc::UnboundedSender<Tab>,
@@ -1629,9 +1571,9 @@ async fn serve(mut actor: Actor) {
     if let Some(seat) = &actor.seat {
         seat.leave();
     }
-    let _sent = actor
-        .events
-        .send(AccountEvent::State(AccountState::Stopped));
+    // What a stopped actor's state is called is the core's (AS-6): a
+    // signed-out account stays signed out.
+    let _stepped = actor.state.stopped();
 }
 
 /// Logs a failed send by its reason, never its cause, and passes the

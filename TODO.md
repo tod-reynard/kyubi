@@ -289,7 +289,9 @@ What M6 built is under Done. What is left of the rules in
   TM-3, TM-7 and what TM-1, TM-4, TM-5, TM-6 and TM-9 say of a schedule
   (one delay, TM-9 and TM-10 on 2026-12-02; TM-8 was withdrawn by D46).
   Hint mode (component 15: KT-4 to KT-8) was verified on 2026-12-05 as
-  well, which completes KT-1 to KT-11.
+  well, which completes KT-1 to KT-11. The account actor's steps
+  (component 18: AS-4 to AS-8) were verified on 2026-12-05 too, and the
+  actor takes its state from them.
 
 - [ ] Matrix links in the shell, for an Opus shell task. The decisions are
   built and verified (2026-12-05): `kyubi_core::ids::MatrixUri` reads a
@@ -401,6 +403,15 @@ What M6 built is under Done. What is left of the rules in
   - [Q145](docs/open-questions.md#for-the-user): the reading order of
     hint targets, which the design defines for tab groups only.
 
+- [ ] Review what the M6 F6 run wrote where the design was silent
+      (2026-12-05). Each is in the code and proposed in its document:
+  - the readings of the account's state that section 18 of
+    verification.md lists under "Readings fixed by proof (2026-12-05)":
+    `Error` and `Stopped` are states of the core and of the States
+    diagram, an idle sync service changes nothing, a sync that ended by
+    itself stops the account, no sync report starts a stopped account,
+    and a stop keeps a signed-out account signed out.
+
 - [ ] Wire the send-as check into every send path. The timeline panel's
   sends are checked since 2026-12-05: `kyubi_core::send::send_check`
   ([verification.md §9](docs/verification.md#9-sending-account-checks),
@@ -479,12 +490,10 @@ What M6 built is under Done. What is left of the rules in
   - every typing permit costs a room-settings lookup even while
     `privacy.typing.send` is off.
 
-  Also needed from the core, not written yet: the mapping of the actor's
-  `AccountState` (`Starting`, `Syncing`, `Offline`, `Error`,
-  `TokenRejected`, `Stopped`) onto `account_state::AccountState`, which
-  `after_unknown_token` takes (the item "The account actor's next
-  steps"), and `kept_tab` over a change that arrives as a `clear` and an
-  `append` (the item "The navigator's lists from the core").
+  Also needed from the core, not written yet: `kept_tab` over a change
+  that arrives as a `clear` and an `append` (the item "The navigator's
+  lists from the core"). The actor's state is the core's since
+  2026-12-05 (the item "The account actor's next steps").
 
 - [ ] Callers for the components verified without one (M6 F4c, 2026-12-04).
   Each is verified in `kyubi-core` and tested against tables, and no
@@ -1290,21 +1299,26 @@ What is left:
 
 - [ ] The account actor's next steps. Each needs a `kyubi-core` decision
   written and proved first (D15); M2's report gives their specs:
-  - the account state after `SessionChange::UnknownToken`: the core's
-    `after_unknown_token` is written and verified (2026-12-04,
-    [verification.md §18](docs/verification.md#18-account-state)), and
-    the actor does not call it yet. It still reports `TokenRejected`
-    with the server's `soft_logout` unread, and tells the key pool,
-    which ends the account's candidacy (KS-36). Left, for a shell task:
-    the actor's `AccountState` (`Starting`, `Syncing`, `Offline`,
-    `Error`, `TokenRejected`, `Stopped`) is not the States diagram's
-    enum, so its states have to be mapped onto the diagram's first,
-    which is a choice for the core or the diagram and not for the
-    session task; the session task has to learn the actor's current
-    state; and the name `token_rejected`, which the automation protocol
-    documents, becomes `soft_logged_out` or `signed_out`. Done when the
-    actor publishes the core's answer for every `UnknownToken` and an
-    actor test shows it, soft and hard, from every state it can be in;
+  - the account state after `SessionChange::UnknownToken`: built
+    2026-12-05. The actor's state is the core's `AccountState`
+    ([verification.md §18](docs/verification.md#18-account-state), AS-1
+    to AS-8), kept in one `StateCell` that the sync task, the session
+    task and the shutdown step through `after_sync`,
+    `after_unknown_token` and `after_stop`. The automation protocol's
+    `token_rejected` is `soft_logged_out` or `signed_out`, and the key
+    pool is told of a rejection as before (KS-36). `kyubi-matrix`'s
+    `account_state::` tests drive the cell through soft and hard
+    rejections from every state the actor enters. Left:
+    - a test of a running actor against a mock server that answers
+      `M_UNKNOWN_TOKEN`, soft and hard;
+    - the actor does not stop its sync and send paths by the state: the
+      requests fail on the rejected token, and no send is refused
+      because the account is signed out;
+    - the UI shows a signed-out state's name and offers nothing for it
+      (signing in again, removal);
+    - the edges the actor cannot take yet have no core function:
+      unlocking, the Tor bridge, pausing and resuming, an unsupported
+      server and signing in again;
   - the send-as check and its `SendPermit`: the timeline panel's sends
     take it since 2026-12-05; the rest is the item "Wire the send-as
     check into every send path" (SA-4 to SA-7);

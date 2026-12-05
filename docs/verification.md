@@ -112,7 +112,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-11 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-8 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory |
-| 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-3 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so |
+| 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-8 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send |
 | 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-8 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-10 | ACLs are accepted only when owner-only; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry |
 | 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
@@ -377,7 +377,7 @@ existing one:
 | Which-key entries and hint labels | [15. Keyboard tools](#15-keyboard-tools) | [ui-and-keyboard.md](ui-and-keyboard.md#keyboard-tools-which-key-palette-switcher-hints) |
 | The rich-text sanitizer's allowlist and limits | [16. Rich-text sanitizer](#16-rich-text-sanitizer) | [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model) |
 | Neutral attachment names, `body` and `filename`, fixed-language generated text, the attachment send permit | [17. Attachment decisions](#17-attachment-decisions) | [privacy-and-security.md](privacy-and-security.md#core-and-shell) |
-| The `UnknownToken` transition to a signed-out state | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
+| The account actor's state: where it starts, and what a report of the sync service, an `UnknownToken` error and the actor's shutdown make of it | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#states), [Token refresh and server-side sign-out](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
 | Where a run's log filter comes from | [21. Log filter source](#21-log-filter-source) | [architecture.md, D34](architecture.md#decision-records) |
 | The `auto` account marker colour; moving a navigator list's selection | [22. Account markers and selection moves](#22-account-markers-and-selection-moves) | [accounts-and-crypto.md](accounts-and-crypto.md#account-markers), [D38](architecture.md#decision-records) |
 | Whether a window is hidden from screen capture, when the setting was read, when its read failed and when there are no settings | [23. Screen-capture exclusion](#23-screen-capture-exclusion) | [D42](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#screen-capture) |
@@ -410,8 +410,10 @@ may be written in a shell crate meanwhile:
   2026-12-05); account badge shapes and theme contrast checks;
 - from [accounts-and-crypto.md](accounts-and-crypto.md): the
   cross-verify key comparison and its permission to sign; the
-  account-state transitions other than `UnknownToken` (component 18), if
-  that document places them in the core;
+  account-state transitions the actor does not take yet (unlocking, the
+  Tor bridge, pausing and resuming, an unsupported server, signing in
+  again), if that document places them in the core; the three it takes
+  are component 18 since 2026-12-05;
 - from [privacy-and-security.md](privacy-and-security.md): whether a
   homeserver URL preview is requested; whether one media item autoloads;
   the Unix mode-bit predicate; which isolated slot a destination maps
@@ -3919,8 +3921,9 @@ it records an answer, and asks the store exactly when `lookup_due` says
 so; that the feature state passes `Account` for the account-level list
 and `Room` for a room's, starts and stops services and calls the hook as
 `gate_change` says, and keeps `ready_step`'s `ready` between calls; that
-the actor's state task maps each sync state to the `SyncPhase` of the
-same name and asks for the facts when `refresh_due` says so.
+the actor asks for the facts when `refresh_due` says so, for every step
+of its state. The `SyncPhase` of a state is the core's since 2026-12-05
+(`account_state::sync_phase`, AS-7).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -5697,38 +5700,63 @@ weeks.
 
 ### 18. Account state
 
-**Purpose.** When the homeserver stops accepting an account's access
-token, matrix-sdk reports `SessionChange::UnknownToken` with a
-`soft_logout` flag, and the account moves to `SoftLoggedOut` or
-`SignedOut`
-([Token refresh and server-side sign-out](accounts-and-crypto.md#token-refresh-and-server-side-sign-out)).
-Which of the two is a `kyubi-core` decision (D15). The actor's part is a
-sans-IO step ([Sans-IO shells](#sans-io-shells)): it converts the SDK
-value into the flag, calls the core with its current state, then stops
-its sync and send paths and publishes the answer. The function, its
-module `kyubi-core::account_state` and its property are
-accounts-and-crypto.md's (proposed there); the states are its
-[States](accounts-and-crypto.md#states) diagram.
+**Purpose.** Each account's actor publishes one state
+([States](accounts-and-crypto.md#states)), and which state follows an
+event is a `kyubi-core` decision (D15). The actor's part is a sans-IO
+step ([Sans-IO shells](#sans-io-shells)): it converts what the SDK hands
+it into plain data, asks the core with its current state, and publishes
+the answer. Three events move the state today:
 
-**Status (2026-12-04).** Written and verified in
-`kyubi-core::account_state`: AS-1 to AS-3 (ledger entry "Account
-state"). The account actor does not call it yet: the actor's own state
-enum is not the States diagram's (it has `Error`, `Stopped` and
-`TokenRejected`, and lacks `Locked`, `WaitingForTor`, `Paused`,
-`Unsupported`, `SoftLoggedOut` and `SignedOut`), so the call needs the
-actor's states mapped onto the diagram's first ([TODO.md](../TODO.md)).
+- the sync service reports its state (`after_sync`);
+- the homeserver stops accepting the access token, which matrix-sdk
+  reports as `SessionChange::UnknownToken` with a `soft_logout` flag,
+  and the account moves to `SoftLoggedOut` or `SignedOut`
+  ([Token refresh and server-side sign-out](accounts-and-crypto.md#token-refresh-and-server-side-sign-out);
+  `after_unknown_token`);
+- the actor is shut down (`after_stop`).
+
+The module is `kyubi-core::account_state`. `after_unknown_token` and its
+property are accounts-and-crypto.md's (proposed there). The states are
+its [States](accounts-and-crypto.md#states) diagram with `Error` and
+`Stopped`, which the actor had of its own until 2026-12-05.
+
+**Status (2026-12-05).** Written and verified: AS-1 to AS-3 on
+2026-12-04 (ledger entry "Account state"), and AS-4 to AS-8 on
+2026-12-05 (ledger entry "Account state (the actor's steps)"). The
+account actor calls all of it since 2026-12-05. Its state is the core's
+`AccountState`, kept in one cell
+(`kyubi_matrix::account::actor::StateCell`) that the sync task, the
+session task and the shutdown step through the core's functions, each
+step under one lock. The state the automation protocol named
+`token_rejected` is `soft_logged_out` or `signed_out` now.
 
 *Sketch, as the code has it:*
 
 ```rust
-pub enum AccountState { Locked, Starting, WaitingForTor, Syncing, Offline, Paused,
-                        Unsupported, SoftLoggedOut, SignedOut }
+pub enum AccountState { Locked, Starting, WaitingForTor, Syncing, Offline, Error, Paused,
+                        Unsupported, SoftLoggedOut, SignedOut, Stopped }
+pub enum SyncReport { Idle, Running, Offline, Error, Terminated }
 
+pub fn at_start() -> (state: AccountState)
+    ensures state == AccountState::Starting;
+pub fn after_sync(current: AccountState, report: SyncReport) -> (next: AccountState)
+    ensures next == spec_after_sync(current, report);
 pub fn after_unknown_token(current: AccountState, soft_logout: bool) -> (r: AccountState)
     ensures r == (if soft_logout && current != AccountState::SignedOut { AccountState::SoftLoggedOut }
                   else { AccountState::SignedOut }),
             !spec_syncs_or_sends(r);
+pub fn after_stop(current: AccountState) -> (next: AccountState)
+    ensures next == spec_after_stop(current);
+pub fn sync_phase(state: AccountState) -> (phase: SyncPhase)
+    ensures phase == spec_sync_phase(state);
 ```
+
+A `SyncReport` is matrix-sdk-ui's `sync_service::State` by the names of
+its variants (0.20.0, `sync_service.rs`, read 2026-12-05): `Idle` before
+the service starts and after its `stop()`, `Running`, `Offline` in the
+service's offline mode, `Error` when one of its syncs ended on an error,
+an unknown token included, and `Terminated` when its syncs ended by
+themselves without one.
 
 **Properties to prove** (proposed).
 
@@ -5736,21 +5764,74 @@ pub fn after_unknown_token(current: AccountState, soft_logout: bool) -> (r: Acco
   `soft_logout` is true and `current` is not `SignedOut`, and
   `SignedOut` in every other case. So a hard sign-out is never turned
   back into a soft one.
-- AS-2. Nothing more is sent. The result is never a state that syncs or
-  sends (`Starting`, `WaitingForTor`, `Syncing`, `Offline`), whatever
-  `current` is.
-- AS-3. Totality. The function is defined and never panics for every
+- AS-2. Nothing more is sent. The result of a rejected token, and of a
+  stop, is never a state that syncs or sends (`Starting`,
+  `WaitingForTor`, `Syncing`, `Offline`, `Error`), whatever `current`
+  is. `Error` joined the set on 2026-12-05: an account whose sync
+  stopped on an error still holds a token the server accepts, and can
+  send.
+- AS-3. Totality. Every function is defined and never panics for every
   state, not only `Syncing`, because the error can arrive from any
   request that carried the token, including one in flight when the
   account went offline or was paused. The States diagram draws only the
-  edges from `Syncing`.
+  usual edges.
+- AS-4. Signed out stays. No step leaves the signed-out states. A sync
+  report and a stop leave `SoftLoggedOut` and `SignedOut` exactly as
+  they are, and another rejected token keeps the account signed out,
+  where it can only turn a soft sign-out into a hard one (AS-1). So the
+  sync service's `Error`, which follows a rejected token, does not hide
+  the sign-out.
+- AS-5. Sync reports. A report moves only an account that syncs or sends
+  (the states of AS-2): `Running` to `Syncing`, `Offline` to `Offline`,
+  `Error` to `Error` and `Terminated` to `Stopped`, and `Idle` changes
+  nothing. An account that is locked, paused, unsupported, signed out or
+  stopped stays as it is under every report, so a report never starts an
+  account again.
+- AS-6. Stop. After the actor's shutdown the state is `Stopped`, except
+  that a signed-out account stays signed out. No step leaves `Stopped`
+  but a rejected token, which signs the account out.
+- AS-7. The phase. `sync_phase` gives the `SyncPhase` that
+  `gate::refresh_due` takes (GT-13): `Syncing`, `Offline` and `Error`
+  are the phases of the same name, and no other state is one of the
+  three. So the server facts are read again exactly when a step leads to
+  `Syncing` from `Offline` or `Error`.
+- AS-8. The machine. The actor starts in `Starting` (`at_start`). Over
+  every run of the three steps, an account that does not sync or send
+  never does again, and a signed-out account stays signed out. The
+  states entered from `Starting` are `Starting`, `Syncing`, `Offline`,
+  `Error`, `SoftLoggedOut`, `SignedOut` and `Stopped`, and never
+  `Locked`, `WaitingForTor`, `Paused` or `Unsupported`, whose edges are
+  not built.
 
-**Not proved.** That the actor calls the function for every
-`UnknownToken` and stops its sync and send paths before publishing; that
-the SDK reports the flag the server sent; the other transitions of the
-States diagram, which are not yet placed in the core.
+Readings fixed by proof (2026-12-05, ledger entry "Account state (the
+actor's steps)"), each for the owner to confirm:
 
-**Effort.** 10 to 30 exec lines; 30 to 80 proof lines; a day.
+- `Error` and `Stopped` are states of the core's enum, and of the States
+  diagram, which did not have them. `Error` counts as a state that syncs
+  or sends.
+- An `Idle` report changes nothing. The service is idle before it starts
+  and after the actor stopped it, and the actor's own events say which.
+  The actor used to read it as `Starting`.
+- A `Terminated` report stops an account that syncs or sends, as the
+  actor read it before. No sync report leaves `Stopped`: starting a
+  stopped account again takes an event of the actor's own, and none
+  exists yet.
+- A stop keeps a signed-out account signed out. The actor used to
+  publish `Stopped` in every case.
+- A rejected token signs out an account in any state, `Stopped`
+  included, as AS-1 already said of every state.
+
+**Not proved.** That the actor steps its state for every report, every
+`UnknownToken` and its shutdown, through the one cell and under its
+lock; that it stops its sync and send paths when the answer is a
+signed-out state, which it does not do yet: the SDK's requests fail on
+the rejected token, and no send is refused by the state
+([TODO.md](../TODO.md)); that the SDK reports the flag the server sent,
+and the sync service's state as it is; the edges of the States diagram
+that are not built: unlocking, the Tor bridge, pausing and resuming, an
+unsupported server and signing in again.
+
+**Effort.** Measured, not estimated: the ledger entries give it.
 
 ### 19. Data root and the automation gate
 
@@ -7647,7 +7728,7 @@ island lands.
 | Keyboard tools | `kyubi-ui` | Recorded GPUI binding sets for which-key; random target counts and alphabets for hint labels, with every narrowing path. Built for hint mode (2026-12-05, `hint_tests`): fourteen target counts under five alphabets with the label length worked out apart, reading order against a sort, and every label typed letter by letter |
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees |
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation |
-| Account state | `kyubi-matrix` | An actor test that `UnknownToken`, soft and hard, from every state stops sync and sending and publishes the core's answer |
+| Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05). Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |
 | Verification actions | `kyubi-matrix`, `kyubi-ui` (the panel) | Every pair of a request state and a SAS state against the table; an actor test that a command its step does not take reaches no SDK call, `Cancel` after a finished SAS included; the SDK's own flow driven to each state, checking that every action the table allows there is one the SDK call acts on |
 | Poll tally | `kyubi-feature-polls` | Random end events and responses against ruma's `compile_poll_results`, the function matrix-sdk tallies unstable polls with, leaving out timestamps of 0; the cases MSC3381 names: a changed vote, a vote withdrawn with an empty selection, a spoiled vote, a vote after the end, an end by a user who may not end the poll, a second end; for the ballot a toggle sends, random polls, counted selections and answers against a model written with sets, and against the core's own tally: every answer of the ballot, and no other, counts the voter; toggling twice gives the ballot back; the draft check on each of its bounds, and in `kyubi-matrix` an actor test that a draft the core refuses is not sent |
