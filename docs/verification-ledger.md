@@ -9435,3 +9435,142 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: a step that says an assertive announcement leaves the
   waiting messages for a later step, and names a wake time that may be
   zero, so that a step says one thing.
+
+### 2026-12-05, Timing schedule (the schedules and the phase), verified
+
+- **Component and properties**:
+  [11. Timing schedule](verification.md#11-timing-schedule), in
+  `kyubi-core::timing`. This entry continues
+  [the one that proved one delay](#2026-12-02-timing-schedule-one-delay-and-network-decisions-failed-spawns-lease-admission-helper-needed-partly-verified).
+  Attempted and proved: TM-2, TM-3, TM-7, and TM-1, TM-4, TM-5 and TM-9
+  for the schedules. TM-6 is proved as far as the core can state it:
+  TM-2 for every schedule and TM-3 for every fan-out, of any number of
+  accounts. Not proved: none that the core can state. TM-8 stays
+  withdrawn.
+  - `phase_in` states its answer as `spec_phase_in` and, over its
+    arguments, the bound and the formula `seed mod period` (TM-7), with
+    `lemma_tm7_phase_is_within_its_period` and
+    `lemma_tm7_every_phase_is_reached`.
+  - `startup_schedule` ensures `startup_ok`: every step is an account
+    with its start delay, every account the draws name has a step, and
+    the steps stand in the order of their delays, which also makes each
+    account stand once.
+  - `fan_out_schedule` ensures `fan_out_ok`: the same, with the gap that
+    the account's least seed gives and the order of those seeds.
+  - TM-1: `lemma_tm1_start_delays_are_within_bounds` and
+    `lemma_tm1_gaps_are_within_bounds`.
+  - TM-2: `lemma_tm2_a_start_lists_each_account_once` and
+    `lemma_tm2_a_fan_out_lists_each_account_once`.
+  - TM-3: `lemma_tm3_fan_out_steps_are_apart`, for any two steps of a
+    fan-out, over `spec_time`, the sum of the waits up to a step.
+  - TM-4: `lemma_tm4_a_start_depends_on_the_draws_alone` and
+    `lemma_tm4_a_fan_out_depends_on_the_draws_alone`: two lists that
+    hold the same draws give the same schedule.
+  - TM-9: `lemma_tm9_a_start_delay_comes_from_the_accounts_own_seed` and
+    `lemma_tm9_a_gap_comes_from_the_accounts_own_seed`.
+  - TM-5 (totality) has no clause of its own: the three functions are
+    public with no `requires`, and the selection's loop has a measure.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, xhigh, as the verus-prover
+  (run F5a of milestone M6). No switch of model. The advisor's review of
+  the plan, before any code, said to test the function that would derive
+  each account's delay from one seed: a linear mix passes TM-1, TM-2 and
+  TM-4 while the accounts' delays keep the same differences at every
+  launch. It said to take one seed for each account from the shell if no
+  property ruled that out, which is what was built.
+
+- **Size**: `timing.rs` went from 23 exec lines and 92 proof lines (13
+  spec, 79 proof) to 266 exec lines and 900 proof lines (144 spec, 756
+  proof), ratio 3.4, by the script of the entry "Matrix identifier and
+  URI parsers (Matrix links)" of this date. The entry of 2026-12-02
+  counted the first version with another script, as 34 and 78.
+
+- **Effort**: about an hour of the session, most of it while the check
+  of the earlier commit waited for the build directory. The module was
+  developed with the release's `verus` binary on a copy, with a stub of
+  `AcctId`.
+  - The first run that reached the solver proved 54 of 56 obligations.
+    The termination of `spec_time` failed (below), and so did the
+    separation lemma.
+  - The second run failed three: the comparison of two places in the
+    order, which needs two `nonlinear_arith` facts and got its own lemma
+    (`lemma_order_key`); the lemma that two ordered lists with the same
+    things are the same list, over the resource limit as an induction on
+    the lists and rewritten as an induction on the length of the prefix
+    they agree on; and the separation lemma again, whose arithmetic
+    moved into `lemma_one_more_gap`.
+  - The third run passed: 60 obligations in the scratch copy, 3.0
+    million rlimit units, the costliest `select` at 1.2 million. No
+    function has a raised rlimit.
+  - Clippy's pedantic lints then refused the shape of `select`'s loop: a
+    `match` whose second arm only returns, and a `proof` block that ends
+    a branch. The loop became an `if let`, with the proof of each step
+    ahead of the `push` it supports, about `before.push(best)`. It
+    verified at once.
+  - The gate on the whole crate then failed where the copy had passed:
+    2841 verified, 1 error. `lemma_tm3_fan_out_steps_are_apart` could
+    not show the precondition of `lemma_one_more_gap`. The products
+    `(k - 1 - i) * floor` and `(count - 1) * floor` are one number, and
+    in the crate's context the solver did not see it. The lemma now
+    names the count and the time before, and takes its two cases apart.
+    The next gate passed: 2843 verified, 0 errors, in 369 s, with this
+    module at 61 obligations.
+
+- **Human help**: none.
+
+- **Unsupported features met**:
+  - **A measure on `int` must not go below zero.** `decreases i` on a
+    specification function that calls itself with `i - 1` at `i == 0` is
+    refused ("could not prove termination"), since the check is
+    `0 <= new < old`. The measure is `i + 1`.
+  - **`x as int < y`** in a `requires` of an `assert .. by` is a syntax
+    error (the `<` is read as the start of generic arguments). The cast
+    is in parentheses.
+  - **`vec[i]`** fails the API-safety check, as gotcha 9 of the
+    companion says; the chosen entries are read through `as_slice()`.
+  - **A product with a specification constant is nonlinear.**
+    `rank * raw_span()` needs `nonlinear_arith` although `raw_span()` is
+    two to the 128.
+  - **A copy outside the crate is not the gate.** The lemma that failed
+    in the crate had passed three runs of the release's `verus` binary
+    on the same text. The solver's context differs, and a proof that
+    leans on two products being recognised as equal is one that can go
+    either way.
+
+- **Trusted assumptions added**: none. The proofs lean on
+  `kyubi-core::key_pool`'s `lemma_acct_id_is_its_number` and on vstd's
+  specifications of `Vec::new`, `Vec::push` and slice indexing.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - planted `false` as an extra postcondition in each of the 36 exec and
+    proof functions of the module that have an `ensures`, one function a
+    run, on the sources as committed: Verus rejected all 36;
+  - wrote tests in `kyubi-net` (`tests/timing.rs`) against a reference
+    written from the timing table of accounts-and-crypto.md: 4,000
+    starts and 4,000 fan-outs of up to seven draws over five accounts,
+    under four bounds of a start and five of a gap, each also in three
+    other orders, and 4,000 seeds under five periods.
+
+  The readings are in section 11 of verification.md for the owner: one
+  seed for each account, the least delay or seed of an account that is
+  listed twice, the least gap of one unit, a gap before the first
+  account too, and the order of a fan-out by the seeds.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: drawing the seeds, waiting, and putting every
+  account of one kind of action into one schedule, in the shell. Nothing
+  calls the schedules or the phase yet ([TODO.md](../TODO.md)).
+
+- **Notes**: both schedules are one selection, `select`, over entries of
+  a rank and an account: it takes the entry that stands first among the
+  accounts not taken yet, until none is left. Its loop ends because each
+  entry taken stands after the one before, by a measure on the place in
+  the order, so no counting argument is needed. That a schedule depends
+  on the set of its draws rests on `lemma_ordered_lists_agree`: two
+  lists in one strict order that hold the same things are the same list.

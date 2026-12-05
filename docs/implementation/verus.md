@@ -422,6 +422,23 @@ release; each is in that ledger entry.
 - **`--time-expanded --output-json`** prints the rlimit units each
   function took. A function near 30 million passes one run and fails the
   next; split it before it is committed.
+- **A measure must not go below zero.** For an `int` measure the check
+  is `0 <= new < old`, in a specification function and in a loop alike:
+  `decreases i` fails for a call with `i - 1` at `i == 0`, and
+  `decreases count - reach` fails when the last step passes `count`.
+  Write `i + 1`, or the difference or 0.
+- **`x as int < y` does not parse** in a clause: the `<` is read as the
+  start of generic arguments. Put the cast in parentheses.
+- **A `proof` block that ends a branch, and a `match` whose second arm
+  only returns**, are refused by clippy's pedantic lints
+  (`semicolon_if_nothing_returned`, `single_match_else`). Write an
+  `if let`, and put the proof of a step ahead of the statement it
+  supports, about the value that statement will make (`timing::select`,
+  `keys::hints::reading_order`).
+- **The standalone run is not the gate.** A lemma passed three runs of
+  the `verus` binary on a copy and failed in the crate, where the
+  solver's context differs. Name the terms a nonlinear step is about
+  instead of leaving two products to be recognised as equal.
 
 ## Limits and attributes
 

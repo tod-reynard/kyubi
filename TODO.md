@@ -265,9 +265,6 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order. Left:
-  - the timing schedule (component 11): TM-2, TM-3, TM-6, TM-7 and TM-4
-    for schedules (TM-8 was withdrawn by D46) (TM-1, TM-4 for one delay,
-    TM-5, TM-9 and TM-10 were verified on 2026-12-02);
   - the smaller decisions.
 
   Verified so far, each with its ledger entry: the log redactor (LR-1 to
@@ -287,7 +284,10 @@ What M6 built is under Done. What is left of the rules in
   with its ledger entry: Matrix links (component 4: ID-9, ID-11 and the
   new ID-12 for `matrix.to` links, which complete ID-1 to ID-12) and,
   with them, HS-3 of the rich-text sanitizer (component 16, now HS-1 to
-  HS-8).
+  HS-8). The timing schedule (component 11) is complete since 2026-12-05
+  too: `phase_in`, `startup_schedule` and `fan_out_schedule` with TM-2,
+  TM-3, TM-7 and what TM-1, TM-4, TM-5, TM-6 and TM-9 say of a schedule
+  (one delay, TM-9 and TM-10 on 2026-12-02; TM-8 was withdrawn by D46).
 
 - [ ] Matrix links in the shell, for an Opus shell task. The decisions are
   built and verified (2026-12-05): `kyubi_core::ids::MatrixUri` reads a
@@ -320,6 +320,32 @@ What M6 built is under Done. What is left of the rules in
   names, a T1b test shows it, and no shell code decides whether a link
   is a Matrix link.
 
+- [ ] Timed delays in the shell, for an Opus shell task. The decisions are
+  built and verified (2026-12-05) in `kyubi_core::timing`
+  ([verification.md §11](docs/verification.md#11-timing-schedule)), and
+  the shell calls none of them but the gate delay. Left:
+  - the start delay (D11): at application start, and when several paused
+    accounts are resumed at once, the shell draws one seed for each
+    account from the operating system, calls `startup_schedule` once
+    with all of them and the resolved
+    `privacy.timing.startup_delay_max_secs`, and starts each actor after
+    its step's `wait`;
+  - explicit multi-account actions ("leave with all my accounts", the
+    two halves of a mutual cross-verification) and several accounts'
+    pending settings-sync uploads go through one `fan_out_schedule` call
+    each, with one seed an account, and run its steps one at a time.
+    accounts-and-crypto.md has to name the bounds of the gap first
+    (`MIN_GAP` and its maximum, and their unit);
+  - each account's weekly rotation of a dehydrated device and its
+    periodic refresh of the server's facts take their offset from
+    `phase_in`, with a seed drawn for that account and that timer. The
+    refresh has no period yet
+    ([features-and-mscs.md](docs/features-and-mscs.md#when-the-gate-is-re-evaluated)).
+
+  Done when no shell code computes a delay, an order or a phase itself,
+  and a test shows two accounts of one start or one fan-out getting
+  their waits from one call.
+
 - [ ] Review what the M6 F5a run wrote where the design was silent
       (2026-12-05). Each is in the code and proposed in its document:
   - the readings of `matrix:` URIs and `matrix.to` links that section 4
@@ -330,6 +356,12 @@ What M6 built is under Done. What is left of the rules in
     links, and query keys are compared as written;
   - [Q144](docs/open-questions.md#for-the-user): whether the core may
     trust `from_utf8`, so that a link gives typed identifiers.
+  - the readings of the schedules that section 11 of verification.md
+    lists under "Readings fixed by proof (2026-12-05)": a schedule takes
+    one seed for each account and not one for all, an account listed
+    twice counts once, the gap of a fan-out is never less than one unit,
+    the first account of a fan-out waits its gap too, and a fan-out
+    stands in the order of its accounts' seeds.
 
 - [ ] Wire the send-as check into every send path. The timeline panel's
   sends are checked since 2026-12-05: `kyubi_core::send::send_check`

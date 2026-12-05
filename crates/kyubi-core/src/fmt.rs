@@ -1072,6 +1072,34 @@ debug_length!(crate::ids::RoomId, "RoomId");
 debug_length!(crate::ids::EventId, "EventId");
 debug_length!(crate::ids::MxcUri, "MxcUri");
 
+// The schedules of `timing`. A seed is random bits and names nothing, but a
+// log has no use for it, so `Draw` writes its account alone.
+impl fmt::Debug for crate::timing::Draw {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Draw")
+            .field("account", &self.account)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::timing::Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Step")
+            .field("account", &self.account)
+            .field("wait", &self.wait)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::timing::GapBounds {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GapBounds")
+            .field("min", &self.min)
+            .field("max", &self.max)
+            .finish()
+    }
+}
+
 // A Matrix link names a user, a room or an event. Its `Debug` writes what
 // kind of thing it names and lengths, never an identifier or a server name.
 debug_variants!(crate::ids::UriKind {
