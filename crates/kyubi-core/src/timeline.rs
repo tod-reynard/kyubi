@@ -4,7 +4,7 @@
 //! fallback admit to a timeline, beside what the SDK shows anyway.
 //!
 //! Component 30 of [verification.md](../../../docs/verification.md),
-//! properties EF-1 to EF-9. kyubi gives matrix-sdk-ui a filter of three
+//! properties EF-1 to EF-10. kyubi gives matrix-sdk-ui a filter of three
 //! terms
 //! ([features-and-mscs.md](../../../docs/features-and-mscs.md#timeline-filter-composition)).
 //! The first is the SDK's own `default_event_filter`, a library call the
@@ -909,6 +909,110 @@ pub proof fn lemma_ef8_claim_set_answers_as_its_table(
         claims.denies(name) <==> spec_module_denied(table, name),
         claims.admits(kind, name) <==> spec_admits(table, active, kind, name),
 {
+}
+
+/// EF-10. Whether a diff replaces the whole list: a clear or a reset.
+pub closed spec fn spec_replaces_list(kind: DiffKind) -> bool {
+    kind is Clear || kind is Reset
+}
+
+/// EF-10. Whether a batch of diffs replaces the whole list: one of its
+/// diffs does.
+pub closed spec fn spec_refills(batch: Seq<DiffKind>) -> bool {
+    exists|i: int| 0 <= i < batch.len() && spec_replaces_list(#[trigger] batch[i])
+}
+
+/// The kind of one diff of a timeline's list, by the names of
+/// `eyeball_im::VectorDiff`'s variants (eyeball-im 0.9.1). The values a diff
+/// carries stay in the shell.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DiffKind {
+    /// `VectorDiff::Append`.
+    Append,
+    /// `VectorDiff::Clear`.
+    Clear,
+    /// `VectorDiff::PushFront`.
+    PushFront,
+    /// `VectorDiff::PushBack`.
+    PushBack,
+    /// `VectorDiff::PopFront`.
+    PopFront,
+    /// `VectorDiff::PopBack`.
+    PopBack,
+    /// `VectorDiff::Insert`.
+    Insert,
+    /// `VectorDiff::Set`.
+    Set,
+    /// `VectorDiff::Remove`.
+    Remove,
+    /// `VectorDiff::Truncate`.
+    Truncate,
+    /// `VectorDiff::Reset`.
+    Reset,
+}
+
+/// Decides whether a timeline's first screen is filled again after a batch
+/// of the SDK's diffs, given by their kinds in order.
+///
+/// EF-10: exactly when the batch holds a clear or a reset, which replace
+/// the whole list. matrix-sdk 0.20.0's event cache does that after a limited
+/// sync with a gap, and the timeline then shows only the room's last chunk
+/// until something paginates back. No other diff asks for a refill, and an
+/// empty batch asks for none. The function has no precondition and never
+/// panics.
+pub fn refills_first_screen(batch: &[DiffKind]) -> (refill: bool)
+    ensures
+        refill == spec_refills(batch@),
+        refill <==> exists|i: int|
+            0 <= i < batch@.len() && ((#[trigger] batch@[i]) is Clear || batch@[i] is Reset),
+        batch@.len() == 0 ==> !refill,
+{
+    let mut i: usize = 0;
+    while i < batch.len()
+        invariant
+            i <= batch@.len(),
+            forall|j: int| 0 <= j < i ==> !spec_replaces_list(#[trigger] batch@[j]),
+        decreases batch@.len() - i,
+    {
+        if matches!(batch[i], DiffKind::Clear | DiffKind::Reset) {
+            assert(spec_replaces_list(batch@[i as int]));
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// EF-10. A refill follows a replaced list and nothing else: a batch asks
+/// for one exactly when it holds a clear or a reset; a batch of other diffs,
+/// however long, asks for none; and adding diffs to a batch that asks for
+/// one never withdraws it.
+pub proof fn lemma_ef10_a_refill_follows_a_replaced_list(
+    batch: Seq<DiffKind>,
+    more: Seq<DiffKind>,
+    kind: DiffKind,
+)
+    ensures
+        spec_replaces_list(kind) <==> kind is Clear || kind is Reset,
+        spec_refills(batch) <==> exists|i: int|
+            0 <= i < batch.len() && ((#[trigger] batch[i]) is Clear || batch[i] is Reset),
+        !spec_refills(Seq::empty()),
+        spec_refills(seq![kind]) <==> kind is Clear || kind is Reset,
+        spec_refills(batch) ==> spec_refills(batch + more) && spec_refills(more + batch),
+{
+    if spec_refills(seq![kind]) {
+        let i = choose|i: int|
+            0 <= i < seq![kind].len() && spec_replaces_list(#[trigger] seq![kind][i]);
+        assert(seq![kind][i] == kind);
+    }
+    if kind is Clear || kind is Reset {
+        assert(spec_replaces_list(seq![kind][0]));
+    }
+    if spec_refills(batch) {
+        let i = choose|i: int| 0 <= i < batch.len() && spec_replaces_list(#[trigger] batch[i]);
+        assert((batch + more)[i] == batch[i]);
+        assert((more + batch)[more.len() + i] == batch[i]);
+    }
 }
 
 } // verus!

@@ -26,8 +26,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
+use kyubi_core::gate::{SyncPhase, refresh_due};
 use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction};
+use kyubi_core::timeline::{DiffKind, refills_first_screen};
 use matrix_sdk::encryption::identities::RequestVerificationError;
 use matrix_sdk::encryption::verification::{SasVerification, VerificationRequest};
 use matrix_sdk::event_handler::EventHandlerHandle;
@@ -103,6 +105,19 @@ pub enum AccountState {
 }
 
 impl AccountState {
+    /// The state as the core names it, for its rule on reading the server
+    /// facts again (`kyubi_core::gate::refresh_due`, GT-13).
+    fn phase(self) -> SyncPhase {
+        match self {
+            Self::Starting => SyncPhase::Starting,
+            Self::Syncing => SyncPhase::Syncing,
+            Self::Offline => SyncPhase::Offline,
+            Self::Error => SyncPhase::Error,
+            Self::TokenRejected { .. } => SyncPhase::TokenRejected,
+            Self::Stopped => SyncPhase::Stopped,
+        }
+    }
+
     /// The state's name, as logs and snapshots give it.
     pub fn name(self) -> &'static str {
         match self {
@@ -760,9 +775,9 @@ pub async fn start_with(
                     SyncState::Terminated => AccountState::Stopped,
                     SyncState::Error(_) => AccountState::Error,
                 };
-                if state == AccountState::Syncing
-                    && matches!(last, AccountState::Error | AccountState::Offline)
-                {
+                // Whether the change asks for the facts again is the core's
+                // (GT-13).
+                if refresh_due(last.phase(), state.phase()) {
                     let _asked = recovered.send(());
                 }
                 last = state;
@@ -1908,10 +1923,29 @@ pub const FIRST_SCREEN: u16 = 30;
 /// `event_cache/caches/room/state.rs`), and the live timeline then shows
 /// only that chunk's events, possibly two rows, until something paginates
 /// back (found 2026-12-04, when the polls T1a test lost its poll row).
+///
+/// Whether a batch asks for the refill is the core's
+/// `refills_first_screen` (EF-10), asked with each diff's kind.
 pub fn resets_list<T: Clone>(diffs: &[VectorDiff<T>]) -> bool {
-    diffs
-        .iter()
-        .any(|d| matches!(d, VectorDiff::Clear | VectorDiff::Reset { .. }))
+    let kinds: Vec<DiffKind> = diffs.iter().map(diff_kind).collect();
+    refills_first_screen(&kinds)
+}
+
+/// The kind of a diff, as the core names it: the variant's own name.
+fn diff_kind<T: Clone>(diff: &VectorDiff<T>) -> DiffKind {
+    match diff {
+        VectorDiff::Append { .. } => DiffKind::Append,
+        VectorDiff::Clear => DiffKind::Clear,
+        VectorDiff::PushFront { .. } => DiffKind::PushFront,
+        VectorDiff::PushBack { .. } => DiffKind::PushBack,
+        VectorDiff::PopFront => DiffKind::PopFront,
+        VectorDiff::PopBack => DiffKind::PopBack,
+        VectorDiff::Insert { .. } => DiffKind::Insert,
+        VectorDiff::Set { .. } => DiffKind::Set,
+        VectorDiff::Remove { .. } => DiffKind::Remove,
+        VectorDiff::Truncate { .. } => DiffKind::Truncate,
+        VectorDiff::Reset { .. } => DiffKind::Reset,
+    }
 }
 
 impl Forward {

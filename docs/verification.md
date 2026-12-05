@@ -99,7 +99,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-8 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)) |
 | 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-7 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)) |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-11 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
-| 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-7 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)) |
+| 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-13 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)) |
 | 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-8 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records)) |
 | 10 | Notification decision | `kyubi-core::notify` | NT-1 to NT-9 | A notification is shown only when the push rules and the resolved settings allow it, reveals no more than the content level of every account it names allows, and is shown once for an event several accounts receive; a thread reply is put to the thread rules first |
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
@@ -121,8 +121,8 @@ are listed there. Every attempt, successful or not, is recorded in
 | 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-12 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-4 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts ([D11](architecture.md#decision-records)) |
 | 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-8 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key ([D10](architecture.md#decision-records)) |
-| 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-9 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing ([D10](architecture.md#decision-records)) |
-| 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-10 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)) |
+| 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-10 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing ([D10](architecture.md#decision-records)) |
+| 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-11 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)) |
 
 Components 8 to 31 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -3633,6 +3633,32 @@ pub fn resolve(gate: &CoreGate, flag: bool, server: &ServerFacts, room: Option<&
     ensures r == spec_resolve(*gate, flag, *server, room);
 pub fn identifier_use(resolution: Resolution) -> (r: IdentifierUse)
     ensures r == spec_identifier_use(resolution);
+
+// The wiring around an evaluation (`gate::wiring`, GT-8 to GT-13).
+pub enum FlagRead { Value(bool), NotBoolean, Unresolved }
+pub fn flag_value(read: FlagRead) -> (on: bool)
+    ensures on == (read == FlagRead::Value(true));
+pub struct Arrivals { pub server: bool, pub room: bool, pub settings: bool }
+pub fn room_ready(arrived: Arrivals) -> (ready: bool)
+    ensures ready == (arrived.server && arrived.room && arrived.settings);
+pub struct SettingsMemo { /* the generation of the last lookup that answered */ }
+impl SettingsMemo {
+    pub fn unasked() -> (memo: Self) ensures memo@ is None;
+    pub fn lookup_due(&self, same_inputs: bool, generation: u64) -> (due: bool)
+        ensures due == !(self@ == Some(generation) && same_inputs);
+    pub fn after_lookup(&mut self, answered: bool, generation: u64)
+        ensures final(self)@ == if answered { Some(generation) } else { old(self)@ };
+}
+pub enum GateScope { Account, Room }
+pub struct GateChange { pub start_services: bool, pub stop_services: bool, pub notify: bool }
+pub fn gate_change(scope: GateScope, before: Option<Resolution>, now: Resolution,
+                   has_services: bool) -> (change: GateChange);
+pub struct ReadyStep { pub ready: bool, pub run_hooks: bool }
+pub fn ready_step(ready: bool, resolved: bool, syncing: bool) -> (step: ReadyStep)
+    ensures step.run_hooks == (!ready && resolved && syncing), step.ready == (ready || step.run_hooks);
+pub enum SyncPhase { Starting, Syncing, Offline, Error, TokenRejected, Stopped }
+pub fn refresh_due(last: SyncPhase, now: SyncPhase) -> (due: bool)
+    ensures due == (now is Syncing && (last is Offline || last is Error));
 ```
 
 `CoreGate` is the module's declared `Gate` converted to core types, and
@@ -3704,6 +3730,41 @@ context, where the room check is not made.
   names are read whenever the module receives, the written name is the
   sent one, unstable data is migrated only where the stable name is
   written, and no answer asks for the unstable copy to be deleted.
+- GT-8. An unread flag is off (added 2026-12-04, as are GT-9 to GT-13,
+  for the decisions the M6 shell made around the gate). `flag_value`
+  answers `true` exactly for `FlagRead::Value(true)`: the setting
+  resolved, and to the boolean `true`. A value that is not a boolean and
+  a read that resolved nothing are off, so with GT-1 no module is active
+  on the strength of a default or of another scope's value.
+- GT-9. A room waits for all three. `room_ready` holds exactly when the
+  account's server facts, the room's facts and the room's resolved
+  room-scope settings have all arrived
+  ([D54](architecture.md#decision-records)). Until then the room keeps
+  the resolutions it had, which for a new room is none.
+- GT-10. A lookup after every change, and none repeated. A room watch
+  keeps a `SettingsMemo`, the settings generation of its last lookup
+  that answered. `lookup_due(same_inputs, generation)` holds exactly
+  when no lookup has answered, or the room's inputs differ from that
+  lookup's, or the generation does. `after_lookup` remembers an answered
+  lookup by its generation and leaves the memo as it was after one that
+  did not answer, which therefore stays due and is made again.
+- GT-11. Services follow the account-level resolution. `gate_change`
+  compares a module's earlier resolution for a context with the new one.
+  The `on_gate_changed` hook is called exactly when they differ, a first
+  resolution included. At account scope a module that has services has
+  them started exactly on a change to active and stopped exactly on a
+  change from active, never both, so they run exactly while its
+  account-level resolution is active. A room's resolution, and a module
+  without services, start and stop nothing.
+- GT-12. Ready once. `ready_step` runs the modules' `on_ready` hooks
+  exactly when they have not run, the account has its first
+  account-level resolution and its sync is running; the account is ready
+  from then on, so no later step runs them again.
+- GT-13. Facts are read again on a recovery. `refresh_due(last, now)`
+  holds exactly when `now` is `Syncing` and `last` is `Offline` or
+  `Error`
+  ([features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated)).
+  A first start, a rejected token and a shutdown ask for nothing.
 
 Where this section and features-and-mscs.md said different things, they
 were reconciled on 2026-12-03 as follows. features-and-mscs.md gives
@@ -3724,7 +3785,20 @@ default the room's power levels give a type they do not list, and
 reports a creator as one; that the composed event filter and the
 renderer registry follow the active set; that a module sends and writes
 only under the names `identifier_use` gives; the Cargo feature that
-decides the build check; the default of a module's flag.
+decides the build check; the default of a module's flag. For GT-8 to
+GT-13 (wired 2026-12-04; `kyubi-ui`'s feature tests and `kyubi-matrix`'s
+mock-server tests exercise the paths, which is tested, not verified):
+that the shell reports a flag's read truthfully, a failed or missing
+read as `Unresolved`, and passes `flag_value`'s answer to `resolve`;
+that it asks `room_ready` before it evaluates a room and evaluates
+nothing it refuses; that a room watch computes `same_inputs` against the
+inputs of its last answered lookup, replaces those inputs exactly when
+it records an answer, and asks the store exactly when `lookup_due` says
+so; that the feature state passes `Account` for the account-level list
+and `Room` for a room's, starts and stops services and calls the hook as
+`gate_change` says, and keeps `ready_step`'s `ready` between calls; that
+the actor's state task maps each sync state to the `SyncPhase` of the
+same name and asks for the facts when `refresh_due` says so.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -6350,6 +6424,11 @@ pub fn admits(facts: &EventFacts, claims: &ClaimSet) -> (admitted: bool)
         ==> admitted == spec_admits(table, active, facts.kind, facts.event_type@);
 pub fn protocol_denied(name: &str) -> (denied: bool);
 pub fn protocol_deny_list() -> (list: Vec<&'static str>);
+
+pub enum DiffKind { Append, Clear, PushFront, PushBack, PopFront, PopBack,
+                    Insert, Set, Remove, Truncate, Reset }   // eyeball_im::VectorDiff's variants
+pub fn refills_first_screen(batch: &[DiffKind]) -> (refill: bool)
+    ensures refill == exists|i| 0 <= i < batch@.len() && (batch@[i] is Clear || batch@[i] is Reset);
 ```
 
 `table` is the modules' event-type tables flattened into one list, one
@@ -6403,9 +6482,15 @@ and `org.matrix.call.sdp_stream_metadata_changed`; `m.call.notify` and
 - EF-8. A claim set answers as its table does. For the claim set of a
   table and a list of resolved gates, `admits` answers what EF-4 says of
   that table and those gates.
-- EF-9. Determinism and totality. The four functions have no
+- EF-9. Determinism and totality. The five functions have no
   precondition, never panic, and their answers depend only on their
   arguments.
+- EF-10. A refill follows a replaced list (added 2026-12-04).
+  `refills_first_screen(batch)` answers `true` exactly when the batch of
+  diffs, given by their kinds, holds a `Clear` or a `Reset`: the SDK
+  replaced the timeline's whole list, as matrix-sdk 0.20.0's event cache
+  does after a limited sync with a gap, and the first screen is filled
+  again. Any other batch, an empty one included, asks for no refill.
 
 Where this section and features-and-mscs.md say different things, they
 were reconciled on 2026-12-03 as follows. The design lists the event's
@@ -6431,7 +6516,10 @@ and the timeline reopened, when a gate change alters it
 that the protocol table matches ruma's message-like types, which a test
 in `kyubi-matrix` is to pin; that the SDK applies an aggregation
 whatever the filter answers, and builds an item for every event the
-filter admits.
+filter admits. For EF-10: that the account actor gives each diff the
+`DiffKind` of its variant's name, and paginates back when
+`refills_first_screen` says so and only then (the mock-server test
+`a_limited_sync_resets_the_list_and_a_refill_restores_it` exercises it).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -6468,6 +6556,9 @@ pub fn render_with(holder: Holder, parse_failed: bool) -> (r: Rendering);
 pub fn fallback_row(facts: &FallbackFacts, setting: UnsupportedEvents) -> (row: FallbackRow);
 pub fn fallback_kind(row: FallbackRow) -> (kind: RowKind)        // RowKind is the key pool's (KS-35)
     ensures (row is Hidden) == (kind is Undrawn), !(row is Hidden) == (kind is Fallback);
+pub enum UnsupportedRead { Nothing, Show, Stub, Hide, Unknown }   // one scope's read of the setting
+pub fn unsupported_events(room: UnsupportedRead, account: UnsupportedRead)
+    -> (setting: UnsupportedEvents);
 ```
 
 `RowShape` is the shape of the row's content as the account actor
@@ -6514,7 +6605,7 @@ as one such representation. `UnsupportedEvents` is the resolved
 - RN-7. `stub` and `hide`. Under `stub` every row RN-6 governs is the
   stub, and under `hide` it is hidden. The setting governs nothing else.
 - RN-8. One row. The table gives every event exactly one row.
-- RN-9. Determinism and totality. The four functions have no
+- RN-9. Determinism and totality. The five functions have no
   precondition, never panic, and their answers depend only on their
   arguments.
 - RN-10. The selection and the fallback (added 2026-12-04 for
@@ -6524,6 +6615,17 @@ as one such representation. `UnsupportedEvents` is the resolved
   the fallback draws and never on one it hides: under `hide` no
   unsupported message-like event is selected, an event that replaces
   another never is, and an unknown state event's stub always may be.
+- RN-11. The room's value, else the account's (added 2026-12-04).
+  `unsupported_events(room, account)` gives the
+  `timeline.unsupported_events` a timeline draws by, from what reading
+  the setting gave for the timeline's room, as its account actor
+  resolved it ([D54](architecture.md#decision-records)), and for its
+  account. The room's read decides whenever something was read for the
+  room; with nothing read for it, the account's read decides. A read
+  stands for `stub` or `hide` only when it is that text. A text that is
+  none of the three values, and nothing read at either scope, is `show`:
+  the setting governs only how an unsupported event looks, so a failed
+  read never hides one.
 
 Where the design did not speak, these choices were made on 2026-12-03.
 The fallback's table lists its rows without an order between them: RN-4
@@ -6554,7 +6656,10 @@ are in the registry (component 29, **Not proved**); the extraction of
 sanitizes a representation like a formatted message, adds the note for a
 failed parse, never fetches media and never follows a URL from an
 unknown event; the resolution of `timeline.unsupported_events`
-(component 2).
+(component 2); that `kyubi-ui` gives `unsupported_events` each scope's
+read by the text's own name, `Nothing` for a room whose values have not
+arrived or hold no text for the setting, and draws by its answer
+(`kyubi-ui`'s `unsupported_events_follow_the_rooms_value` exercises it).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 

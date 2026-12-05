@@ -3,7 +3,8 @@
 //! Gate evaluation: whether a feature module is active for a context.
 //!
 //! Component 8 of [verification.md](../../../docs/verification.md),
-//! properties GT-1 to GT-7. A module is active for a context only when four
+//! properties GT-1 to GT-7, and GT-8 to GT-13 in its `wiring` submodule. A
+//! module is active for a context only when four
 //! checks pass, in order: build, flag, server and room (D10). The build check
 //! happened at compile time, because only linked modules are evaluated. The
 //! other three are decided here, over plain data (D15).
@@ -29,6 +30,13 @@
 //! 5. for a room context, the module's room predicate holds.
 use crate::egress::NetworkPolicy;
 use vstd::prelude::*;
+
+mod wiring;
+
+pub use wiring::{
+    Arrivals, FlagRead, GateChange, GateScope, ReadyStep, SettingsMemo, SyncPhase, flag_value,
+    gate_change, ready_step, refresh_due, room_ready,
+};
 
 verus! {
 
