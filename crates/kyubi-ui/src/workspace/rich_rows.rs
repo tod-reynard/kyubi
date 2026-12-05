@@ -56,6 +56,10 @@ pub mod actions {
     #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = timeline)]
     pub struct OpenLink {
+        /// The timeline panel's ID, as the snapshot gives it; the focused
+        /// panel when absent. A click names the panel it was in.
+        #[serde(default)]
+        pub panel: Option<u64>,
         /// The row's key, as the snapshot gives it; the selected row when
         /// absent.
         #[serde(default)]
@@ -462,6 +466,7 @@ impl Workspace {
                 if let Some(&link) = places.get(ix) {
                     window.dispatch_action(
                         Box::new(actions::OpenLink {
+                            panel: Some(p),
                             row: Some(key.0),
                             link,
                         }),
@@ -508,7 +513,15 @@ impl Workspace {
 
     /// The account and target of the link `action` names.
     fn find_link(&self, action: &actions::OpenLink) -> Result<(usize, String), &'static str> {
-        let panel = self.layout.focused_panel();
+        let panel = match action.panel {
+            Some(raw) => self
+                .layout
+                .panels()
+                .into_iter()
+                .find(|p| p.raw() == raw)
+                .ok_or("Refused: no such panel")?,
+            None => self.layout.focused_panel(),
+        };
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
             return Err("Refused: the focused panel is no timeline");
         };

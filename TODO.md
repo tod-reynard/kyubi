@@ -219,11 +219,16 @@ What M6 built is under Done. What is left of the rules in
       does (its display name, or what the row shows without one); the
       snapshot has `announcement`; the T1b test `announcer` in
       `kyubi-e2e/tests/gui.rs` reads a peer's message's announcement.
-      Left: send failures and a lost Tor connection are not fed to it; a
-      thread panel's focus counts as no room; the test runs in the T1b
-      tier, which has a peer, not the `a11y` tier; and the owner's word
-      on the readings section 34 lists (messages that waited for a room
-      the focus left are dropped; assertive announcements are not
+      Left: send failures and a lost Tor connection are not fed to it;
+      which rows count as a new message (a message someone else sent,
+      added at a loaded timeline's end by a batch that neither clears
+      nor resets it) is decided in the shell and belongs in the core
+      (D15); the text names a sender without a display name by what the
+      row shows, the user ID, which the owner should confirm; a thread
+      panel's focus counts as no room; the test runs in the T1b tier,
+      which has a peer, not the `a11y` tier; and the owner's word on the
+      readings section 34 lists (messages that waited for a room the
+      focus left are dropped; assertive announcements are not
       rate-limited; typing is never announced).
 - [ ] The in-process contract layer over gpui-base's `test_support`
       ([Q75](docs/open-questions.md#settled-by-a-test-or-prototype)):
@@ -332,6 +337,12 @@ What M6 built is under Done. What is left of the rules in
     opens Matrix links in the app and nothing else. Ordinary links are
     drawn but open nothing until the link opener exists, with its
     confirmation, "Copy link" and the panel's real policy;
+  - decisions the shell makes over plain data, which belong in the core
+    (D15) once it has functions for them: `kyubi_matrix::account::links`
+    ignores a link's `action`, `event` and `via`, takes the first joined
+    direct room with a user, and matches an alias against joined rooms'
+    aliases only; `timeline::OpenLink` splits the scheme by hand and
+    asks `link_action` with a fixed policy;
   - a link to a room the account has not joined, and to a user it has no
     direct room with, is refused with a status; each should ask before a
     join or a new chat, and a link to an event should select the event;
