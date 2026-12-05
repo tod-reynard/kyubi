@@ -20,6 +20,7 @@ clap.workspace = true
 directories.workspace = true
 interprocess.workspace = true
 kyubi-automation-proto.workspace = true
+kyubi-core.workspace = true
 kyubi-e2e-peer.workspace = true
 kyubi-platform.workspace = true
 serde_json.workspace = true

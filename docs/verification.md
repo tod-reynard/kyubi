@@ -72,6 +72,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [30. Timeline filter](#30-timeline-filter)
   - [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row)
   - [32. The composer's draft](#32-the-composers-draft)
+  - [33. The idle settle rule](#33-the-idle-settle-rule)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -111,7 +112,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-8 | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-3 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so |
-| 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-4 | An override always shows the portable indicator, the environment never redirects a release build, and the automation endpoint never starts outside an isolated harness root |
+| 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-8 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-10 | ACLs are accepted only when owner-only; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry |
 | 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
 | 22 | Account markers and selection moves | `kyubi-core::markers`, `kyubi-core::navigator` | MK-1, NV-1 to NV-5 | An `auto` marker colour is the registry position mod 8; a navigator list's selection stays in the list, moves by one and clamps without wrapping |
@@ -125,6 +126,7 @@ are listed there. Every attempt, successful or not, is recorded in
 | 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-10 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing ([D10](architecture.md#decision-records)) |
 | 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-11 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)) |
 | 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-5 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)) |
+| 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
 
 Components 8 to 31 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -386,6 +388,8 @@ existing one:
 | Terms 2 and 3 of the timeline filter: the claim set of a timeline, the deny list, and whether an event is admitted | [30. Timeline filter](#30-timeline-filter) | [features-and-mscs.md](features-and-mscs.md#timeline-filter-composition), [D10](architecture.md#decision-records) |
 | Which renderer key a row is looked up by, whether the key's holder or the generic fallback draws it, and which row of the fallback's table applies | [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) | [features-and-mscs.md](features-and-mscs.md#renderer-registry), [D10](architecture.md#decision-records) |
 | Whether the composer's draft is a message, an escaped message or a slash command, and where the command's name and arguments are | [32. The composer's draft](#32-the-composers-draft) | [features-and-mscs.md](features-and-mscs.md#composer-slash-commands) |
+| Whether the automation endpoint may show a snapshot's text, a named log value, the window's pixels or the OS accessibility tree in clear, and the `RevealPermit` | [19. Data root and the automation gate](#19-data-root-and-the-automation-gate), AG-5 to AG-8 | [testing-and-automation.md](testing-and-automation.md#redaction-and-the-d16-review), [D25](architecture.md#decision-records) |
+| Whether the app has settled, from the answers to `kyubi-ctl`'s idle polls | [33. The idle settle rule](#33-the-idle-settle-rule) | [testing-and-automation.md](testing-and-automation.md#waiting-for-idle) |
 
 #### Decisions without a section yet
 
@@ -5555,15 +5559,75 @@ the harness file's homeserver allowlist when the root holds one, and
   it.
 - AG-3. Reasons. On refusal the reason is the first failing condition in
   the order of `GateRefusal`'s variants.
-- AG-4. Totality. Neither function panics.
+- AG-4. Totality. None of the functions panics.
+
+**The reveal decision** (added 2026-12-05, ledger entry "The reveal
+permit and the idle settle rule"). Once the endpoint runs, every request
+that would show something in clear asks the core again
+([testing-and-automation.md](testing-and-automation.md#redaction-and-the-d16-review)):
+"the reveal decision still checks it on every request, so a bug in the
+gate does not by itself reveal anything". Until this date
+`kyubi-automation` asked `automation_may_start` a second time and read
+the answer as a flag, which was the predicate without a decision of its
+own.
+
+*Sketch (as verified):*
+
+```rust
+pub enum Reveal { SnapshotText, LogField, Pixels, OsTree }
+pub struct RevealPermit { /* private */ }
+impl RevealPermit { pub fn reveals(&self, what: Reveal) -> (r: bool); }
+pub fn may_reveal(build: BuildKind, root: RootSource, harness: Option<&[String]>,
+                  held: &[String], what: Reveal) -> (r: Result<RevealPermit, GateRefusal>);
+```
+
+`held` holds the homeservers of the accounts the session holds at the
+moment of the request, and `root` and `harness` are what the start gate
+was given. `what` names what the request would show: the text of a
+snapshot or of the app's own accessibility dump (`--unredacted`), the
+stored value of a named log field (`logs --show`), the window's pixels
+(`screenshot`), or the operating system's accessibility tree (the `a11y`
+subcommands that read it). `RevealPermit` is a capability token with
+private fields and no `Clone`. The endpoint's converters take it, and
+each asks `reveals` of the permit it is handed.
+
+- AG-5. A fixture session. `may_reveal` returns `Ok` exactly when the
+  build is `Development`, `root` is not `PlatformDefaults`, `harness` is
+  present, its allowlist is non-empty, and every entry of `held` is in
+  it. That is the start gate of AG-1 with its flag given, asked of the
+  accounts held now, so a session whose accounts let the endpoint start
+  may be shown in clear.
+- AG-6. Never beside real accounts. Nothing is shown in clear in a
+  release build, on the platform's own directories, without an
+  allowlist, with an empty one, or once the session holds an account
+  whose homeserver is outside it. What the session held when the
+  endpoint started plays no part.
+- AG-7. Reasons. On refusal the reason is the first failing condition in
+  the order of `GateRefusal`'s variants, and never `NoFlag`.
+- AG-8. One permit, one thing. A permit records what was asked, and
+  `reveals(what)` holds for that alone, so a permit for a snapshot's
+  text shows no pixels. The conditions are the same whatever is asked.
 
 **Not proved.** That the shell passes the flags, the environment and the
 harness file's contents truthfully, reads `KYUBI_DATA_ROOT` only in
 development builds, and draws the indicator; the platform defaults from
 `directories`; that the endpoint's start function is the only way to
-start it (a shell integration test).
+start it (a shell integration test). For the reveal decision: that
+`kyubi-automation` passes the build kind (it passes `Development`, and
+does not compile into any other build), the root's source and the
+allowlist the gate was given, and the homeservers of every account the
+session holds at that moment; that every path of the endpoint that shows
+text, a log value or pixels in clear takes a permit and asks `reveals`
+of it, which the crate's converters do by their signatures and a review
+checks; and the operating system's accessibility tree, which `kyubi-ctl`
+reads itself through xa11y in another process: a permit cannot cross the
+socket, so the endpoint answers `kyubi-ctl`'s `Session` request with a
+flag derived from a permit for `OsTree`, and `kyubi-ctl` refuses the
+subcommands without it. Nothing in the app can keep another local
+process from reading that tree.
 
-**Effort.** Under 150 exec lines and 400 proof lines; a few days.
+**Effort.** Under 150 exec lines and 400 proof lines; a few days. The
+reveal decision: measured, in its ledger entry.
 
 ### 20. Storage decisions
 
@@ -6868,6 +6932,81 @@ and the hint for a command of an inactive module.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 33. The idle settle rule
+
+**Purpose.** A live app has no `run_until_parked`, so `kyubi-ctl` waits
+for idle by polling
+([testing-and-automation.md](testing-and-automation.md#waiting-for-idle)).
+The app answers each `idle` poll after it drew a frame, with its busy
+counter and its two revisions, and `kyubi-ctl wait idle` and the settle
+of `do`, `keys` and `type` decide from those answers whether the app has
+settled. That decision is over plain data, so under D15 it is the
+core's, in `kyubi-core::settle`, although only the development tool
+calls it. Specified and verified 2026-12-05 for milestone M6 (ledger
+entry "The reveal permit and the idle settle rule"). Until then the rule
+was `kyubi-ctl`'s own `settle::Settle`, with unit tests. Called since
+2026-12-05 by `kyubi-ctl`'s `settle::until_idle`.
+
+*Sketch (as verified):*
+
+```rust
+pub struct Observation { pub at_ms: u64, pub busy: u64, pub revision: u64, pub data_revision: u64 }
+pub struct Settle { /* private */ }
+impl Settle {
+    pub fn start(quiet_ms: u64) -> (wait: Settle)
+        ensures wait.quiet_ms() == quiet_ms, wait.seen() == Seq::empty();
+    pub fn observe(self, seen: Observation) -> (r: (Settle, bool))
+        ensures r.0.quiet_ms() == self.quiet_ms(),
+                r.0.seen() == self.seen().push(seen),
+                r.1 == spec_settled(self.quiet_ms(), self.seen().push(seen));
+}
+```
+
+The rule is a synchronous step (D18). A wait begins with its quiet
+period, takes each observation with the time it was made on the caller's
+clock, and answers whether the app has settled after the observations
+taken so far. `seen()` is ghost state, the whole history, and the answer
+is a function of it. The *still run* of a history is its longest suffix
+in which nothing was busy and neither revision differs from the last
+observation's. The app has settled when the still run holds at least two
+observations and its first was made at least the quiet period before the
+last. The exec state keeps only the still run's revisions and the time
+of its first observation.
+
+**Properties.**
+
+- IS-1. Never while busy. The app has not settled when something is busy
+  at the last observation. A busy observation ends the still run: the
+  next observation starts a new one and does not settle either.
+- IS-2. Two observations a quiet period apart. When the app has settled,
+  there is an observation before the last from which on nothing was busy
+  and neither revision differs from the last one's, made at least the
+  quiet period before the last. With a quiet period of zero the app has
+  settled exactly when the last two observations agree and nothing was
+  busy at either.
+- IS-3. Nothing is missed. With a clock that never goes back, whenever
+  such an observation exists the app has settled.
+- IS-4. One observation is never enough. The app has not settled at the
+  first observation, at one that shows another state than the one before
+  it, or at one that follows a busy one, whatever the quiet period.
+- IS-5. A clock set back is no time passed. An observation that carries
+  an earlier time than the first of its still run settles only a wait
+  whose quiet period is zero.
+- IS-6. Determinism and totality. `start` and `observe` have no
+  precondition, never panic, and the answer depends only on the quiet
+  period and the observations, in order.
+
+**Not proved.** That `kyubi-ctl` feeds every answer to an `idle` poll,
+in order, with the time it read when the answer came back, and stops at
+the first `true`; that the app draws a frame before it answers, raises
+its busy counter around the work the interface waits for, and raises a
+revision on every change of a view model or of core state, on which what
+"settled" means rests; the poll interval, the timeout and the default
+quiet period of 50 ms, which are `kyubi-ctl`'s; that the caller's clock
+is monotonic (`kyubi-ctl` reads `Instant`).
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -7014,6 +7153,8 @@ island lands.
 | Registry duplicates | `kyubi-feature-api` | Random lists of keys against a naive first-seen map; the registry test of features-and-mscs.md's "Adding a module" over the linked modules; a renderer key held twice refused under both values of `debug_build` |
 | Timeline filter | `kyubi-matrix` (the deny table), `kyubi-feature-api` | The pin test: every message-like type of ruma's enum is classified, and every name of `protocol_deny_list` is one ruma knows; tables of events (claimed, declared by an inactive module, an aggregation, denied, unknown) against the classification in features-and-mscs.md; a timeline test that an unknown message-like event reaches the fallback and a denied one makes no item |
 | Renderer choice and fallback row | `kyubi-feature-api`, `kyubi-ui` | Every shape and holder against the matching order in features-and-mscs.md; every row of the fallback's table under each value of `timeline.unsupported_events`, with mixed lists of representations |
+| Data root and the automation gate (the reveal decision) | `kyubi-automation` | A permit only when every held homeserver is on the allowlist, none for one account outside it, an empty allowlist or the platform's own directories; text shown only under a permit for text and a log value only under one for log fields, with a permit for another thing showing neither |
+| The idle settle rule | `kyubi-ctl` | Fixed runs of observations: one observation never settles; a revision bump and a busy observation restart the quiet period; a quiet period of zero still takes two observations that agree; a clock set back counts as no time |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

@@ -2392,17 +2392,20 @@ revision has not changed for 50 ms (configurable), and a frame has
 rendered. *Built, 2026-12-03:* the app draws a frame before it answers
 each `idle` poll, which stands for the `on_next_frame` callback: a
 minimized window may get no frame of its own, and drawing explicitly is
-what `do` and `screenshot` already rely on. `kyubi-ctl` decides from the
-polls with a synchronous rule (busy 0, and both revisions equal at two
-polls at least the quiet period apart), a candidate for `kyubi-core`
-([TODO.md](../TODO.md)). Every mutating subcommand (`do`, `keys`,
-`type`) waits for the next frame and then for idle by default
-(`--no-settle` turns that off), and reports whether the revision
-changed; it never waits for a revision bump, because an action that
-changes nothing would never produce one. The endpoint forces reduced
-motion so animations do not keep the frame busy. Time-based UI (typing
-timeouts, relative timestamps) reads the injectable clock, which a dev
-build can freeze.
+what `do` and `screenshot` already rely on. Whether the polls show a
+settled app is `kyubi-core`'s decision since 2026-12-05:
+`kyubi_core::settle::Settle` is a synchronous step that `kyubi-ctl`
+feeds each answer with the time it came back, and it says the app has
+settled only when nothing was busy and both revisions were equal at two
+polls at least the quiet period apart
+([verification.md §33](verification.md#33-the-idle-settle-rule), IS-1 to
+IS-6). Every mutating subcommand (`do`, `keys`, `type`) waits for the
+next frame and then for idle by default (`--no-settle` turns that off),
+and reports whether the revision changed; it never waits for a revision
+bump, because an action that changes nothing would never produce one.
+The endpoint forces reduced motion so animations do not keep the frame
+busy. Time-based UI (typing timeouts, relative timestamps) reads the
+injectable clock, which a dev build can freeze.
 
 <a id="native-dialogs"></a>**Native dialogs.** An OS file picker or
 native prompt lies outside the snapshot and outside `keys`, so an action
@@ -2606,7 +2609,14 @@ path, and it is reviewed under
   [D15](architecture.md#decision-records) it is a `kyubi-core` decision
   even though only dev builds call it. D15's exceptions are only what
   Verus cannot reasonably prove, and "faster to write outside the core"
-  is not one of them.
+  is not one of them. Built 2026-12-05: `kyubi_core::dirs::may_reveal`
+  answers each such request with a `RevealPermit` for the one thing it
+  asked to show, or a refusal, and the endpoint's converters take the
+  permit
+  ([verification.md §19](verification.md#19-data-root-and-the-automation-gate),
+  AG-5 to AG-8). The OS-channel subcommands run in `kyubi-ctl`, which
+  the permit cannot reach: the endpoint answers them with a flag it
+  derives from a permit for the OS tree.
 - **Never against real accounts.** The endpoint's start gate, the
   isolated data root, the fixture credential store and the harness
   allowlist in the core mean that a dev build under automation does not

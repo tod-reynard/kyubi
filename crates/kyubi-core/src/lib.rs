@@ -29,6 +29,10 @@
 //! ([`attachment`]), the account state after a rejected token
 //! ([`account_state`]), device names ([`device_name`]) and the rich-text
 //! sanitizer ([`rich_text`]).
+//!
+//! For the development build's automation endpoint: whether it may start
+//! and what it may show in clear ([`dirs`]), and whether the app has
+//! settled ([`settle`]).
 #![forbid(unsafe_code)]
 #![warn(missing_docs, clippy::missing_errors_doc)]
 
@@ -96,6 +100,8 @@ pub mod rich_text;
 pub mod room_list;
 
 pub mod send;
+
+pub mod settle;
 
 pub mod space;
 

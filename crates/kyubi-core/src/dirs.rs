@@ -5,11 +5,17 @@
 //! automation endpoint (D26).
 //!
 //! Component 19 of [verification.md](../../../docs/verification.md),
-//! properties DR-1 to DR-4 and AG-1 to AG-4. The shell says whether
+//! properties DR-1 to DR-4 and AG-1 to AG-8. The shell says whether
 //! `--data-root` and `KYUBI_DATA_ROOT` were given and keeps the paths; it
 //! joins [`CONFIG_DIR`], [`DATA_DIR`] and [`CACHE_DIR`] onto the root
 //! [`choose_root`] names. The endpoint's start function takes the
 //! [`AutomationPermit`] that only [`automation_may_start`] issues.
+//!
+//! Once the endpoint runs, every request that would show something in clear
+//! (a snapshot's text, a named log field, the window's pixels, the operating
+//! system's accessibility tree) asks [`may_reveal`] with the accounts the
+//! session holds at that moment. Only a fixture session is answered with a
+//! [`RevealPermit`], which the endpoint's converters take (AG-5 to AG-8).
 use vstd::prelude::*;
 
 verus! {
@@ -98,6 +104,20 @@ pub closed spec fn first_refusal(
     } else {
         None
     }
+}
+
+/// AG-5. Whether an automation session is a fixture session: the build is a
+/// development build, the data root is an override, the root holds a harness
+/// file with a non-empty allowlist, and the homeserver of every account the
+/// session holds is on it. It is the start gate of AG-1 with its flag given,
+/// asked of the accounts held now.
+pub closed spec fn spec_fixture_session(
+    build: BuildKind,
+    root: RootSource,
+    allowlist: Option<Seq<Seq<char>>>,
+    held: Seq<Seq<char>>,
+) -> bool {
+    gate_open(build, true, root, allowlist, held)
 }
 
 /// The name of the configuration directory under a data root.
@@ -196,6 +216,89 @@ impl AutomationPermit {
             self._asked@.root,
             self._asked@.allowlist,
             self._asked@.stored,
+        )
+    }
+}
+
+/// What a request to the automation endpoint asks to see in clear.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Reveal {
+    /// The text of a snapshot, or of the app's own dump of its accessibility
+    /// tree (`--unredacted`).
+    SnapshotText,
+    /// The stored value of a named log field (`logs --show`).
+    LogField,
+    /// The window's pixels (`screenshot`).
+    Pixels,
+    /// The operating system's accessibility tree, which no redaction of
+    /// kyubi's reaches (the `a11y` subcommands that read it).
+    OsTree,
+}
+
+/// The permission to show one thing in clear to the automation client. Only
+/// [`may_reveal`] issues one, it cannot be copied, and the endpoint's
+/// converters take it.
+pub struct RevealPermit {
+    /// What may be shown.
+    what: Reveal,
+    /// What the decision was asked when it issued the permit. It is ghost
+    /// state, erased from the built code; the underscore tells rustc the
+    /// field is unread there on purpose.
+    _asked: Ghost<RevealQuestion>,
+}
+
+/// The inputs of one reveal decision, kept in ghost state by the permit it
+/// issued.
+pub ghost struct RevealQuestion {
+    /// The build kind.
+    pub build: BuildKind,
+    /// Where the data root came from.
+    pub root: RootSource,
+    /// The harness allowlist, if the root held a harness file.
+    pub allowlist: Option<Seq<Seq<char>>>,
+    /// The homeservers of the accounts the session held.
+    pub held: Seq<Seq<char>>,
+    /// What was asked for.
+    pub what: Reveal,
+}
+
+impl RevealPermit {
+    /// The reveal decision this permit was issued for.
+    pub closed spec fn question(self) -> RevealQuestion {
+        self._asked@
+    }
+
+    /// AG-5, AG-6, AG-8. A permit exists only for a question asked in a
+    /// fixture session, and it is for what that question asked.
+    #[verifier::type_invariant]
+    spec fn issued_in_a_fixture_session(self) -> bool {
+        &&& spec_fixture_session(
+            self._asked@.build,
+            self._asked@.root,
+            self._asked@.allowlist,
+            self._asked@.held,
+        )
+        &&& self.what == self._asked@.what
+    }
+
+    /// Whether this permit is for showing `what`. A converter asks it of the
+    /// permit it is handed, so that a permit for one thing shows no other.
+    ///
+    /// AG-8: the answer is `true` exactly for what the permit's question
+    /// asked. The function has no precondition and never panics.
+    pub fn reveals(&self, what: Reveal) -> (r: bool)
+        ensures
+            r == (self.question().what == what),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        matches!(
+            (self.what, what),
+            (Reveal::SnapshotText, Reveal::SnapshotText)
+                | (Reveal::LogField, Reveal::LogField)
+                | (Reveal::Pixels, Reveal::Pixels)
+                | (Reveal::OsTree, Reveal::OsTree)
         )
     }
 }
@@ -406,6 +509,73 @@ pub fn automation_may_start(
     )
 }
 
+/// Decides whether the automation endpoint may show `what` in clear. The
+/// endpoint asks on every request that would, with the homeservers of the
+/// accounts the session holds at that moment as `held`; `root` and `harness`
+/// are what the start gate was given.
+///
+/// AG-5: the answer is `Ok` exactly in a fixture session: a development
+/// build, an override root, a harness file with a non-empty allowlist, and
+/// every entry of `held` on it. AG-6: so nothing is shown in a session that
+/// holds an account outside the allowlist, also when the endpoint was
+/// allowed to start. AG-8: the permit is for `what` and for nothing else,
+/// and the conditions are the same whatever is asked. AG-4: the function has
+/// no precondition and never panics.
+///
+/// # Errors
+///
+/// AG-7: the first failing condition, in the order of [`GateRefusal`]'s
+/// variants; it is never `NoFlag`, since a running endpoint was given its
+/// flag.
+pub fn may_reveal(
+    build: BuildKind,
+    root: RootSource,
+    harness: Option<&[String]>,
+    held: &[String],
+    what: Reveal,
+) -> (r: Result<RevealPermit, GateRefusal>)
+    ensures
+        r is Ok <==> spec_fixture_session(build, root, allowlist_of(harness), names(held@)),  // AG-5. Exactness.
+        // AG-6. Never beside real accounts, written over the arguments.
+        r is Ok ==> build is Development && !(root is PlatformDefaults) && harness is Some
+            && harness->0@.len() > 0 && forall|i: int|
+            0 <= i < held@.len() ==> listed(harness->0@, #[trigger] held@[i]),
+        // AG-7. Reasons.
+        r matches Err(reason) ==> !(reason is NoFlag) && first_refusal(
+            build,
+            true,
+            root,
+            allowlist_of(harness),
+            names(held@),
+        ) == Some(reason),
+        // AG-8. The permit records the question it answers.
+        r matches Ok(permit) ==> permit.question() == (RevealQuestion {
+            build,
+            root,
+            allowlist: allowlist_of(harness),
+            held: names(held@),
+            what,
+        }),
+{
+    match automation_may_start(build, true, root, harness, held) {
+        Ok(_started) => Ok(
+            RevealPermit {
+                what,
+                _asked: Ghost(
+                    RevealQuestion {
+                        build,
+                        root,
+                        allowlist: allowlist_of(harness),
+                        held: names(held@),
+                        what,
+                    },
+                ),
+            },
+        ),
+        Err(reason) => Err(reason),
+    }
+}
+
 /// DR-1. Flag first: with the flag, the source is `Flag` in every build.
 pub proof fn lemma_dr1_flag_first(build: BuildKind, env: bool)
     ensures
@@ -528,6 +698,87 @@ pub proof fn lemma_ag3_reason_is_first_failing_condition(
                 && allowlist->0.len() > 0 && exists|i: int|
                 0 <= i < stored.len() && !allowlist->0.contains(#[trigger] stored[i])
         }),
+{
+}
+
+/// AG-5. A fixture session is the start gate asked again: a session whose
+/// accounts let the endpoint start is a fixture session, and a fixture
+/// session is one the gate would open for, were its flag given.
+pub proof fn lemma_ag5_a_fixture_session_is_the_start_gate_asked_again(
+    build: BuildKind,
+    flag: bool,
+    root: RootSource,
+    allowlist: Option<Seq<Seq<char>>>,
+    held: Seq<Seq<char>>,
+)
+    ensures
+        gate_open(build, flag, root, allowlist, held) ==> spec_fixture_session(
+            build,
+            root,
+            allowlist,
+            held,
+        ),
+        spec_fixture_session(build, root, allowlist, held) <==> gate_open(
+            build,
+            true,
+            root,
+            allowlist,
+            held,
+        ),
+        spec_fixture_session(build, root, allowlist, held) <==> {
+            &&& build is Development
+            &&& !(root is PlatformDefaults)
+            &&& allowlist is Some
+            &&& allowlist->0.len() > 0
+            &&& forall|i: int| 0 <= i < held.len() ==> allowlist->0.contains(#[trigger] held[i])
+        },
+{
+}
+
+/// AG-6. Never beside real accounts: a session is not a fixture session in
+/// a release build, on the platform's own directories, without an
+/// allowlist, with an empty one, or once it holds an account whose
+/// homeserver is outside the allowlist. What the session held when the
+/// endpoint started plays no part.
+pub proof fn lemma_ag6_nothing_is_shown_beside_real_accounts(
+    build: BuildKind,
+    root: RootSource,
+    allowlist: Option<Seq<Seq<char>>>,
+    held: Seq<Seq<char>>,
+)
+    ensures
+        build is Release ==> !spec_fixture_session(build, root, allowlist, held),
+        root is PlatformDefaults ==> !spec_fixture_session(build, root, allowlist, held),
+        allowlist is None ==> !spec_fixture_session(build, root, allowlist, held),
+        allowlist is Some && allowlist->0.len() == 0 ==> !spec_fixture_session(
+            build,
+            root,
+            allowlist,
+            held,
+        ),
+        forall|i: int|
+            0 <= i < held.len() && allowlist is Some && !allowlist->0.contains(#[trigger] held[i])
+                ==> !spec_fixture_session(build, root, allowlist, held),
+{
+}
+
+/// AG-7. Reasons: a session is a fixture session exactly when no condition
+/// fails, and the first failing condition is never the missing flag.
+pub proof fn lemma_ag7_a_refusal_never_names_the_flag(
+    build: BuildKind,
+    root: RootSource,
+    allowlist: Option<Seq<Seq<char>>>,
+    held: Seq<Seq<char>>,
+)
+    ensures
+        spec_fixture_session(build, root, allowlist, held) <==> first_refusal(
+            build,
+            true,
+            root,
+            allowlist,
+            held,
+        ) is None,
+        first_refusal(build, true, root, allowlist, held) != Some(GateRefusal::NoFlag),
 {
 }
 

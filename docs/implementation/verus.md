@@ -63,10 +63,10 @@ and time is never read.
 `timing`, `appearance`, `egress`, `network`, `room_list`, `keys`,
 `rich_text`, `attachment`, `account_state`, `invite`,
 `key_verification`, `poll`, `thread_rules`, `space`, `registry`,
-`timeline`, `renderer`, `composer`, plus `trusted`. The names for
-components 8 to 18 are **proposed**. A new decision gets its own module,
-or a fold into an existing one as verification.md proposes, never a
-helper in the shell crate that needed it.
+`timeline`, `renderer`, `composer`, `settle`, plus `trusted`. The names
+for components 8 to 18 are **proposed**. A new decision gets its own
+module, or a fold into an existing one as verification.md proposes,
+never a helper in the shell crate that needed it.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -189,7 +189,7 @@ From
   actions), `PL-` (poll tally), `TH-` (thread rules), `SH-` (space
   hierarchy paging), `RG-` (registry duplicates), `EF-` (timeline
   filter), `RN-` (renderer choice and fallback row), `SL-` (the
-  composer's draft). The ranges are in the
+  composer's draft), `IS-` (the idle settle rule). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
@@ -244,7 +244,8 @@ The rules in
 `SendPermit` (message), `ReceiptPermit` (receipt or typing notice),
 `EgressPermit` (a route off the machine), `AttachmentPermit` (an
 upload), `HierarchyPermit` (a page of a space's hierarchy),
-`SpaceEditPermit` (an edit of a space's children) and `Authorized` (a
+`SpaceEditPermit` (an edit of a space's children), `RevealPermit`
+(something the automation endpoint shows in clear) and `Authorized` (a
 SOCKS connection). Each has private fields, no public constructor other
 than its verified decision function and no `Clone`, and the shell's
 effect function takes it by value. The core cannot make the shell ask

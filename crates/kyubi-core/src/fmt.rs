@@ -391,6 +391,37 @@ impl fmt::Debug for crate::dirs::AutomationPermit {
     }
 }
 
+debug_variants!(crate::dirs::Reveal {
+    SnapshotText,
+    LogField,
+    Pixels,
+    OsTree,
+});
+
+impl fmt::Debug for crate::dirs::RevealPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("RevealPermit")
+    }
+}
+
+// The idle settle rule (IS-1 to IS-6): times, a counter and two revisions.
+impl fmt::Debug for crate::settle::Observation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Observation")
+            .field("at_ms", &self.at_ms)
+            .field("busy", &self.busy)
+            .field("revision", &self.revision)
+            .field("data_revision", &self.data_revision)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::settle::Settle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Settle").finish_non_exhaustive()
+    }
+}
+
 debug_variants!(crate::storage::AceKind { Allow, Deny, Other });
 debug_variants!(crate::storage::Trustee {
     CurrentUser,
