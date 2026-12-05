@@ -211,6 +211,9 @@ pub enum ModelSnap {
         count: u64,
         /// Its unread mentions.
         mentions: u64,
+        /// The confirmation `composer.confirm_send` asks for, while a reply
+        /// waits for it.
+        send_as: Option<SendAsSnap>,
     },
     /// A room's thread list, seen through one account.
     ThreadList {
@@ -473,7 +476,7 @@ pub struct PoolSnap {
 /// The confirmation `composer.confirm_send` asks for before a send.
 #[derive(Debug)]
 pub struct SendAsSnap {
-    /// `message`, `reply` or `react`.
+    /// `message`, `reply`, `react` or `thread_reply`.
     pub send: &'static str,
     /// The dialog's text, which names the panel's account.
     pub text: String,

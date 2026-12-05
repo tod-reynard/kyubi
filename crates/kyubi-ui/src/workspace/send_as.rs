@@ -14,7 +14,9 @@
 //! keeps the send and shows a dialog naming the account:
 //! `send_as::Confirm` (`enter`) sends it again with the confirmation for
 //! that account, `send_as::Cancel` (`escape`) drops it. The draft stays in
-//! the composer until the message is queued.
+//! the composer until the message is queued, and a reply's target stays set
+//! when the send is cancelled. A thread panel's reply asks the same way
+//! (`threads.rs`).
 
 use gpui::{Context, Window};
 use kyubi_matrix::account::actor::{Command, SendError};
@@ -195,8 +197,13 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let panel = self.layout.focused_panel();
-        let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
-            return;
+        let (account, room) = match self.panel_kind(panel) {
+            PanelKind::Timeline(account, room) => (account, room),
+            PanelKind::Thread(..) => {
+                self.thread_send_confirm_continue(panel, window, cx);
+                return;
+            }
+            _ => return,
         };
         let Some(pending) = self
             .timeline_ui
@@ -211,11 +218,17 @@ impl Workspace {
     }
 
     /// `send_as::Cancel`: drops the focused panel's waiting send; its draft
-    /// stays in the composer.
+    /// stays in the composer, and a reply's target is set again.
     pub(super) fn send_confirm_cancel(&mut self, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
-        if let Some(ui) = self.timeline_ui.get_mut(&panel.raw()) {
-            ui.send_confirm = None;
+        self.thread_send_confirm_cancel(panel);
+        if let Some(ui) = self.timeline_ui.get_mut(&panel.raw())
+            && let Some(PendingSend::Text {
+                reply: Some(reply), ..
+            }) = ui.send_confirm.take()
+            && ui.reply_to.is_none()
+        {
+            ui.reply_to = Some(reply);
         }
         self.data_revision += 1;
         cx.notify();

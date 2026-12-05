@@ -28,6 +28,7 @@ use std::sync::Arc;
 
 use eyeball_im::VectorDiff;
 use futures_util::StreamExt as _;
+use kyubi_core::send::SendPermit;
 use kyubi_core::thread_rules::{Subscription, ThreadFacts, UnreadCounts};
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
@@ -46,8 +47,9 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
-use super::actor::AccountEvent;
+use super::actor::{AccountEvent, SendError};
 use super::rows::{self, Keys, RoomKey, RootSummary, RowThread, TimelineRow};
+use super::send_as::{SendAs, Target};
 use crate::log_events;
 use crate::storage::StoreKey;
 use crate::storage::sealed::{Purpose, open, seal};
@@ -220,6 +222,15 @@ pub enum ThreadError {
     /// The send queue refused the message.
     #[error("the message could not be queued")]
     Queue(#[source] Box<matrix_sdk_ui::timeline::Error>),
+    /// The send-as check gave no permit for the send
+    /// ([`super::send_as`]): it was refused, or `composer.confirm_send`
+    /// asks the user first ([`SendError::ConfirmSend`]).
+    #[error(transparent)]
+    SendAs(SendError),
+    /// The send reached the thread path without the send-as check's
+    /// permit; only the actor asks for one.
+    #[error("the send was not checked")]
+    NoPermit,
     /// The actor has stopped.
     #[error("the account actor has stopped")]
     Gone,
@@ -233,6 +244,8 @@ impl ThreadError {
             Self::Unavailable => "unavailable",
             Self::Request(_) => "request",
             Self::Queue(_) => "queue",
+            Self::SendAs(_) => "send_as",
+            Self::NoPermit => "no_permit",
             Self::Gone => "gone",
         }
     }
@@ -240,6 +253,29 @@ impl ThreadError {
 
 /// What a thread command is answered with.
 pub type ThreadOutcome = Result<(), ThreadError>;
+
+impl ThreadCommand {
+    /// What the send-as check reads of a command that sends: its account,
+    /// its room and its relation's context. `None` for every other.
+    pub fn send_check(&self) -> Option<(SendAs, RoomKey, Option<Target>)> {
+        match self {
+            Self::Send {
+                send_as,
+                target,
+                room,
+                ..
+            } => Some((*send_as, *room, Some(*target))),
+            _ => None,
+        }
+    }
+
+    /// Answers a sending command the send-as check gave no permit.
+    pub fn refuse(self, refusal: SendError) {
+        if let Self::Send { done, .. } = self {
+            let _answered = done.send(logged("thread_send", Err(ThreadError::SendAs(refusal))));
+        }
+    }
+}
 
 /// A thread command from the UI.
 #[derive(Debug)]
@@ -267,8 +303,14 @@ pub enum ThreadCommand {
         thread: ThreadKey,
     },
     /// Send a plain-text reply in an open thread: the SDK adds the
-    /// `m.thread` relation and the fallback for unthreaded clients.
+    /// `m.thread` relation and the fallback for unthreaded clients. The
+    /// actor asks the send-as check first (`super::send_as`), with the
+    /// thread panel's context as the relation's.
     Send {
+        /// The thread panel's account, and the user's confirmation.
+        send_as: SendAs,
+        /// The thread panel's context, where the thread's root is.
+        target: Target,
         /// The room.
         room: RoomKey,
         /// The thread.
@@ -541,10 +583,13 @@ impl Threads {
 
     /// Carries out one command.
     /// `main` gives a room's open live timeline and its row-key generation.
+    /// `permit` is the send-as check's permit for a command that sends,
+    /// which the send takes by value (SA-7); a send without one is refused.
     pub async fn command(
         &mut self,
         command: ThreadCommand,
         main: impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
+        permit: Option<SendPermit>,
     ) {
         match command {
             ThreadCommand::HideThreaded { hide } => self.hide = hide,
@@ -555,12 +600,12 @@ impl Threads {
                 }
             }
             ThreadCommand::Send {
-                room,
-                thread,
-                body,
-                done,
+                thread, body, done, ..
             } => {
-                let result = self.send(room, thread, body).await;
+                let result = match permit {
+                    Some(permit) => self.send(permit, thread, body).await,
+                    None => Err(ThreadError::NoPermit),
+                };
                 let _answered = done.send(logged("thread_send", result));
             }
             ThreadCommand::MarkRead {
@@ -691,7 +736,11 @@ impl Threads {
         );
     }
 
-    async fn send(&self, room: RoomKey, thread: ThreadKey, body: String) -> ThreadOutcome {
+    /// Sends a reply in `thread` of the room `permit` names, under the
+    /// send-as check's permit, taken by value (SA-7): the only caller of
+    /// a thread timeline's send.
+    async fn send(&self, permit: SendPermit, thread: ThreadKey, body: String) -> ThreadOutcome {
+        let room = RoomKey(permit.room());
         let open = self
             .timelines
             .get(&(room, thread))

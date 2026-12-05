@@ -55,6 +55,8 @@ use kyubi_feature_api::{FeatureModule, ModuleId, ModuleInfo, feature_flag, regis
 use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::polls::{self, NewPollKind, PollCommand, PollNames};
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
+use kyubi_matrix::account::send_as::{SendAs, Target};
+use kyubi_matrix::storage::AcctId;
 use kyubi_settings::SettingGroup;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -202,17 +204,25 @@ pub fn names(resolution: Resolution) -> Option<PollNames> {
     }
 }
 
-/// The command an action becomes in a panel's context, or `None` where the
-/// panel has no room or the core sends nothing. The reply is dropped: the
-/// actor logs a refusal (`account.poll_sent`).
+/// The command an action becomes in the context of a panel of `acct`, or
+/// `None` where the panel has no room or the core sends nothing. It is sent
+/// as `acct`, and a response's or end's row as one selected in that panel,
+/// so the actor's send-as check applies (SA-4, SA-5). The reply is dropped:
+/// the actor logs a refusal (`account.poll_sent`), and one that
+/// `composer.confirm_send` asks about is refused (TODO.md, the send-as
+/// item).
 pub fn vote_command(
     action: &Vote,
+    acct: AcctId,
     room: Option<RoomKey>,
     resolution: Resolution,
 ) -> Option<PollCommand> {
     let (done, _reply) = polls::reply();
+    let room = room?;
     Some(PollCommand::Respond {
-        room: room?,
+        send_as: SendAs::new(acct),
+        target: Target { acct, room },
+        room,
         row: RowKey(action.row),
         names: names(resolution)?,
         answers: vec![action.answer.clone()],
@@ -223,12 +233,16 @@ pub fn vote_command(
 /// As [`vote_command`], for `polls::End`.
 pub fn end_command(
     action: &End,
+    acct: AcctId,
     room: Option<RoomKey>,
     resolution: Resolution,
 ) -> Option<PollCommand> {
     let (done, _reply) = polls::reply();
+    let room = room?;
     Some(PollCommand::End {
-        room: room?,
+        send_as: SendAs::new(acct),
+        target: Target { acct, room },
+        room,
         row: RowKey(action.row),
         names: names(resolution)?,
         done,
@@ -238,11 +252,13 @@ pub fn end_command(
 /// As [`vote_command`], for `polls::Create`.
 pub fn create_command(
     action: &Create,
+    acct: AcctId,
     room: Option<RoomKey>,
     resolution: Resolution,
 ) -> Option<PollCommand> {
     let (done, _reply) = polls::reply();
     Some(PollCommand::Create {
+        send_as: SendAs::new(acct),
         room: room?,
         names: names(resolution)?,
         question: action.question.clone(),
@@ -261,12 +277,12 @@ pub fn create_command(
 fn register<A: Action>(
     reg: &mut ActionRegistry,
     entry: PaletteEntry,
-    make: fn(&A, Option<RoomKey>, Resolution) -> Option<PollCommand>,
+    make: fn(&A, AcctId, Option<RoomKey>, Resolution) -> Option<PollCommand>,
 ) {
     reg.register::<A>(
         entry,
         move |action: &A, cx: &ActionCx, _window: &mut Window, _app: &mut App| {
-            if let Some(command) = make(action, cx.room, cx.resolution) {
+            if let Some(command) = make(action, cx.account.acct(), cx.room, cx.resolution) {
                 let _sent = cx.account.command(Command::Polls(command));
             }
         },

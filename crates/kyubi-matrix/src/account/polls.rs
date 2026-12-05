@@ -34,6 +34,7 @@ use std::sync::{Arc, Mutex};
 
 use kyubi_core::attachment::{Generated, generated_text};
 use kyubi_core::poll::{DraftFault, check_poll_draft};
+use kyubi_core::send::SendPermit;
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::room::{IncludeRelations, RelationsOptions};
 use matrix_sdk::ruma::api::Direction;
@@ -58,7 +59,9 @@ use matrix_sdk_ui::timeline::{Timeline, TimelineItem};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tracing::Instrument as _;
 
+use super::actor::SendError;
 use super::rows::{ContentKind, Keys, RoomKey, RowContent, RowKey, TimelineRow, UserKey};
+use super::send_as::{SendAs, Target};
 use crate::log_events;
 
 /// The stable start type, which matrix-sdk-ui keeps as `Other`.
@@ -154,8 +157,11 @@ pub enum PollCommand {
         /// Whether the module is active there.
         active: bool,
     },
-    /// Start a poll in a room through its open timeline.
+    /// Start a poll in a room through its open timeline. This and the
+    /// other sends go through the send-as check first (`super::send_as`).
     Create {
+        /// The panel's account, and the user's confirmation.
+        send_as: SendAs,
         /// The room; its timeline must be open.
         room: RoomKey,
         /// The identifier set to send.
@@ -175,6 +181,10 @@ pub enum PollCommand {
     /// Answer a poll a row of the room's open timeline shows, selecting
     /// exactly `answers`.
     Respond {
+        /// The panel's account, and the user's confirmation.
+        send_as: SendAs,
+        /// The context of the panel the poll's row was selected in.
+        target: Target,
         /// The room; its timeline must be open.
         room: RoomKey,
         /// The poll's row.
@@ -189,6 +199,10 @@ pub enum PollCommand {
     /// End a poll a row of the room's open timeline shows. Whether the user
     /// may is the core's `may_end`, which the module asked first.
     End {
+        /// The panel's account, and the user's confirmation.
+        send_as: SendAs,
+        /// The context of the panel the poll's row was selected in.
+        target: Target,
         /// The room; its timeline must be open.
         room: RoomKey,
         /// The poll's row.
@@ -209,6 +223,39 @@ impl PollCommand {
             | Self::Respond { room, .. }
             | Self::End { room, .. } => *room,
         }
+    }
+
+    /// What the send-as check reads of a command that sends: its account,
+    /// its room and, for a response or an end, its relation's context.
+    /// `None` for [`Self::Room`], which sends nothing.
+    pub fn send_check(&self) -> Option<(SendAs, RoomKey, Option<Target>)> {
+        match self {
+            Self::Room { .. } => None,
+            Self::Create { send_as, room, .. } => Some((*send_as, *room, None)),
+            Self::Respond {
+                send_as,
+                target,
+                room,
+                ..
+            }
+            | Self::End {
+                send_as,
+                target,
+                room,
+                ..
+            } => Some((*send_as, *room, Some(*target))),
+        }
+    }
+
+    /// Answers a sending command the send-as check gave no permit.
+    pub fn refuse(self, refusal: SendError) {
+        let (command, done) = match self {
+            Self::Room { .. } => return,
+            Self::Create { done, .. } => ("create", done),
+            Self::Respond { done, .. } => ("respond", done),
+            Self::End { done, .. } => ("end", done),
+        };
+        let _answered = done.send(logged(command, Err(PollError::SendAs(refusal))));
     }
 }
 
@@ -236,6 +283,15 @@ pub enum PollError {
     /// The send queue refused the event.
     #[error("the event could not be queued")]
     Queue,
+    /// The send-as check gave no permit for the send
+    /// ([`super::send_as`]): it was refused, or `composer.confirm_send`
+    /// asks the user first ([`SendError::ConfirmSend`]).
+    #[error(transparent)]
+    SendAs(SendError),
+    /// The send reached the poll path without the send-as check's permit;
+    /// only the actor asks for one.
+    #[error("the send was not checked")]
+    NoPermit,
     /// The actor has stopped.
     #[error("the account actor has stopped")]
     Gone,
@@ -257,6 +313,8 @@ impl PollError {
             },
             Self::Answers => "answers",
             Self::Queue => "queue",
+            Self::SendAs(_) => "send_as",
+            Self::NoPermit => "no_permit",
             Self::Gone => "gone",
         }
     }
@@ -513,21 +571,39 @@ impl Polls {
 
     /// Carries out a command. `timeline` is the room's open live timeline
     /// and the generation its row keys were made with.
-    pub async fn command(&mut self, command: PollCommand, timeline: Option<(Arc<Timeline>, u64)>) {
+    /// `permit` is the send-as check's permit for a command that sends,
+    /// which the send takes by value (SA-7); a send without one is refused.
+    pub async fn command(
+        &mut self,
+        command: PollCommand,
+        timeline: Option<(Arc<Timeline>, u64)>,
+        permit: Option<SendPermit>,
+    ) {
+        if let PollCommand::Room { room, active } = command {
+            self.room(room, active);
+            return;
+        }
+        let Some(permit) = permit else {
+            command.refuse_unchecked();
+            return;
+        };
+        // The permit names the room the check was asked for.
+        let room = RoomKey(permit.room());
         match command {
-            PollCommand::Room { room, active } => self.room(room, active),
+            PollCommand::Room { .. } => {}
             PollCommand::Create {
-                room: _,
                 names,
                 question,
                 answers,
                 kind,
                 max_selections,
                 done,
+                ..
             } => {
                 // Boxed: the SDK's send futures are deep enough to overflow the
                 // query depth of a caller that awaits this one.
                 let result = Box::pin(create(
+                    permit,
                     timeline,
                     names,
                     question,
@@ -539,30 +615,27 @@ impl Polls {
                 let _answered = done.send(logged("create", result));
             }
             PollCommand::Respond {
-                room,
                 row,
                 names,
                 answers,
                 done,
+                ..
             } => {
                 let result = match Box::pin(self.poll_of(room, row, timeline)).await {
                     Ok((sdk_room, poll, _creator)) => {
-                        Box::pin(respond(&sdk_room, names, poll, answers)).await
+                        Box::pin(respond(permit, &sdk_room, names, poll, answers)).await
                     }
                     Err(e) => Err(e),
                 };
                 let _answered = done.send(logged("respond", result));
             }
             PollCommand::End {
-                room,
-                row,
-                names,
-                done,
+                row, names, done, ..
             } => {
                 let result = match Box::pin(self.poll_of(room, row, timeline)).await {
                     Ok((sdk_room, poll, creator)) => {
                         if self.may_end(&sdk_room, &creator).await {
-                            Box::pin(end(&sdk_room, names, poll)).await
+                            Box::pin(end(permit, &sdk_room, names, poll)).await
                         } else {
                             Err(PollError::NotAllowed)
                         }
@@ -668,8 +741,24 @@ fn logged(command: &'static str, result: Result<(), PollError>) -> Result<(), Po
     result
 }
 
-/// Queues a new poll through the room's timeline, so its local echo shows.
+impl PollCommand {
+    /// Answers a sending command that came without a permit.
+    fn refuse_unchecked(self) {
+        let (command, done) = match self {
+            Self::Room { .. } => return,
+            Self::Create { done, .. } => ("create", done),
+            Self::Respond { done, .. } => ("respond", done),
+            Self::End { done, .. } => ("end", done),
+        };
+        let _answered = done.send(logged(command, Err(PollError::NoPermit)));
+    }
+}
+
+/// Queues a new poll through the room's timeline, so its local echo shows,
+/// under the send-as check's permit, taken by value (SA-7): this,
+/// [`respond`] and [`end`] are the only senders of poll events.
 async fn create(
+    _permit: SendPermit,
     timeline: Option<(Arc<Timeline>, u64)>,
     names: PollNames,
     question: String,
@@ -735,8 +824,10 @@ async fn create(
         .map_err(|_refused| PollError::Queue)
 }
 
-/// Queues a response through the room's send queue.
+/// Queues a response through the room's send queue, under the send-as
+/// check's permit.
 async fn respond(
+    _permit: SendPermit,
     room: &Room,
     names: PollNames,
     poll: OwnedEventId,
@@ -757,8 +848,14 @@ async fn respond(
         .map_err(|_refused| PollError::Queue)
 }
 
-/// Queues an end event through the room's send queue.
-async fn end(room: &Room, names: PollNames, poll: OwnedEventId) -> Result<(), PollError> {
+/// Queues an end event through the room's send queue, under the send-as
+/// check's permit.
+async fn end(
+    _permit: SendPermit,
+    room: &Room,
+    names: PollNames,
+    poll: OwnedEventId,
+) -> Result<(), PollError> {
     // The fallback text of an end event, which MSC3381 requires and every
     // member of the room reads: the core's fixed constant (AT-5).
     let text = generated_text(Generated::PollEnd);

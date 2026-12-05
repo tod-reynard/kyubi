@@ -106,12 +106,16 @@ async fn command(
 fn with_reply(command: PollCommand, done: oneshot::Sender<Result<(), PollError>>) -> PollCommand {
     match command {
         PollCommand::Respond {
+            send_as,
+            target,
             room,
             row,
             names,
             answers,
             ..
         } => PollCommand::Respond {
+            send_as,
+            target,
             room,
             row,
             names,
@@ -119,14 +123,22 @@ fn with_reply(command: PollCommand, done: oneshot::Sender<Result<(), PollError>>
             done,
         },
         PollCommand::End {
-            room, row, names, ..
+            send_as,
+            target,
+            room,
+            row,
+            names,
+            ..
         } => PollCommand::End {
+            send_as,
+            target,
             room,
             row,
             names,
             done,
         },
         PollCommand::Create {
+            send_as,
             room,
             names,
             question,
@@ -135,6 +147,7 @@ fn with_reply(command: PollCommand, done: oneshot::Sender<Result<(), PollError>>
             max_selections,
             ..
         } => PollCommand::Create {
+            send_as,
             room,
             names,
             question,
@@ -238,7 +251,8 @@ async fn round() {
         row: row.0,
         answer: "soup".to_owned(),
     };
-    let made = vote_command(&action, Some(room), resolution).expect("a command");
+    let made =
+        vote_command(&action, kyubi.handle.acct(), Some(room), resolution).expect("a command");
     command(&kyubi, |done| with_reply(made, done))
         .await
         .expect("the vote is queued");
@@ -249,7 +263,13 @@ async fn round() {
         .await;
 
     // Not the creator and no moderator: refused, nothing sent (PL-1).
-    let made = end_command(&End { row: row.0 }, Some(room), resolution).expect("a command");
+    let made = end_command(
+        &End { row: row.0 },
+        kyubi.handle.acct(),
+        Some(room),
+        resolution,
+    )
+    .expect("a command");
     let refused = command(&kyubi, |done| with_reply(made, done)).await;
     assert!(matches!(refused, Err(PollError::NotAllowed)), "{refused:?}");
 
@@ -265,7 +285,13 @@ async fn round() {
             view(k, &question).is_some_and(|v| v.may_end)
         })
         .await;
-    let made = end_command(&End { row: row.0 }, Some(room), resolution).expect("a command");
+    let made = end_command(
+        &End { row: row.0 },
+        kyubi.handle.acct(),
+        Some(room),
+        resolution,
+    )
+    .expect("a command");
     command(&kyubi, |done| with_reply(made, done))
         .await
         .expect("the end is queued");
@@ -296,7 +322,8 @@ async fn round() {
         undisclosed: false,
         max_selections: 1,
     };
-    let made = create_command(&create, Some(room), resolution).expect("a command");
+    let made =
+        create_command(&create, kyubi.handle.acct(), Some(room), resolution).expect("a command");
     command(&kyubi, |done| with_reply(made, done))
         .await
         .expect("the poll is queued");

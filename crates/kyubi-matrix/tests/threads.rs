@@ -15,6 +15,7 @@ use std::time::Duration;
 use kyubi_core::thread_rules::Subscription;
 use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::rows::{self, Keys, RoomKey, RowContent, RowThread, TimelineRow};
+use kyubi_matrix::account::send_as::{SendAs, SendChecks, Target};
 use kyubi_matrix::account::threads::{
     ListUpdate, Paging, Roots, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadKey,
     Threads,
@@ -141,6 +142,8 @@ struct Account {
     threads: Threads,
     events: mpsc::UnboundedReceiver<AccountEvent>,
     room: RoomKey,
+    client: Client,
+    keys: Keys,
 }
 
 /// An account with one joined room and its thread state, the room's
@@ -171,18 +174,20 @@ async fn account(
     let dir = std::env::temp_dir().join(format!("kyubi-threads-{}", AcctId::new_random()));
     let store = FileStore::new(&dir).expect("a fixture store");
     let key = Arc::new(StoreKey::create(&store, AcctId::new_random()).expect("a store key"));
-    let threads = Threads::new(client, keys, tx, key);
+    let threads = Threads::new(client.clone(), keys.clone(), tx, key);
     Account {
         server,
         threads,
         events,
         room,
+        client,
+        keys,
     }
 }
 
 impl Account {
     async fn command(&mut self, command: ThreadCommand) {
-        self.threads.command(command, |_| None).await;
+        self.threads.command(command, |_| None, None).await;
     }
 
     async fn open_list(&mut self, seen: &mut Seen, want: usize) {
@@ -377,14 +382,28 @@ async fn an_unknown_thread_is_refused() {
         Err(ThreadError::Unknown)
     ));
     let room = a.room;
-    let (done, answer) = oneshot::channel();
-    a.command(ThreadCommand::Send {
+    let acct = AcctId::new_random();
+    let send = |done| ThreadCommand::Send {
+        send_as: SendAs::new(acct),
+        target: Target { acct, room },
         room,
         thread: ThreadKey(999),
         body: "hello".to_owned(),
         done,
-    })
-    .await;
+    };
+    // Without the send-as check's permit nothing is sent (SA-7).
+    let (done, answer) = oneshot::channel();
+    a.command(send(done)).await;
+    assert!(matches!(answer.await, Ok(Err(ThreadError::NoPermit))));
+    // With it, a thread whose timeline is not open is refused.
+    let (done, answer) = oneshot::channel();
+    let command = send(done);
+    let (send_as, checked, target) = command.send_check().expect("a send");
+    let permit = SendChecks::new(acct, None)
+        .check(&a.client, &a.keys, send_as, checked, target)
+        .await
+        .expect("the account's own send in its joined room");
+    a.threads.command(command, |_| None, Some(permit)).await;
     assert!(matches!(answer.await, Ok(Err(ThreadError::NotOpen))));
     a.threads.stop();
 }
@@ -486,7 +505,7 @@ async fn main_timeline_rows_carry_their_thread() {
     let inline = threads.roots();
     assert!(!inline.reads_facts());
     threads
-        .command(ThreadCommand::HideThreaded { hide: true }, |_| None)
+        .command(ThreadCommand::HideThreaded { hide: true }, |_| None, None)
         .await;
     let roots = threads.roots();
     assert!(roots.reads_facts());
@@ -561,7 +580,7 @@ async fn main_timeline_rows_carry_their_thread() {
 
     // The thread list names the same thread.
     threads
-        .command(ThreadCommand::OpenList { room }, |_| None)
+        .command(ThreadCommand::OpenList { room }, |_| None, None)
         .await;
     let mut seen = Seen::default();
     seen.until(&mut events, "the thread list", |s| s.entries.len() == 1)
