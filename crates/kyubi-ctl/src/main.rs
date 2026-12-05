@@ -199,17 +199,21 @@ enum Command {
     /// react <room> <text> --key <key>` to react to the message with that
     /// text; `<role> invite <room> <other-role>` to invite another fixture
     /// user, sharing no history; or `<role> join <room>` to join a room the
-    /// user was invited to, after which the peer's device logs out. A peer
-    /// keeps one device and its keys across calls, in the instance root.
+    /// user was invited to, after which the peer's device logs out; or
+    /// `<role> link <room> <other-room>` to send a message whose HTML links
+    /// the other fixture room by its ID, as a `matrix.to` link, with the
+    /// plain body `see <other-room>`. A peer keeps one device and its keys
+    /// across calls, in the instance root.
     Peer {
         /// The peer's role in the fixture, such as `peer-a`.
         role: String,
-        /// `send`, `wait`, `react`, `invite` or `join`.
+        /// `send`, `wait`, `react`, `invite`, `join` or `link`.
         verb: String,
         /// The room's name in the fixture, such as `general`.
         room: String,
         /// The text for `send` and `wait`; the text of the message to react
-        /// to, for `react`; the invited role for `invite`.
+        /// to, for `react`; the invited role for `invite`; the linked room's
+        /// name for `link`.
         text: Option<String>,
         /// The reaction's key, for `react`.
         #[arg(long, default_value = "\u{1f44d}")]

@@ -71,11 +71,14 @@ pub(crate) fn run(
         call.text
             .ok_or_else(|| Failure::new(2, "Usage", "this verb takes a text"))
     };
-    if !matches!(call.verb, "send" | "wait" | "react" | "invite" | "join") {
+    if !matches!(
+        call.verb,
+        "send" | "wait" | "react" | "invite" | "join" | "link"
+    ) {
         return Err(Failure::new(
             2,
             "Usage",
-            "peer takes `send`, `wait`, `react`, `invite` or `join`",
+            "peer takes `send`, `wait`, `react`, `invite`, `join` or `link`",
         ));
     }
     let seeded = crate::load_fixture(fixture_file, fixture)?;
@@ -146,6 +149,23 @@ pub(crate) fn run(
                     .await
                     .map_err(failed)?;
                 Ok(json!({ "peer": call.role, "room": room, "reacted": true }))
+            }
+            "link" => {
+                // A message whose HTML links another fixture room by its
+                // ID, as a `matrix.to` link; its plain body names the room.
+                let name = needs_text()?;
+                let other = seeded.room(name).ok_or_else(|| {
+                    Failure::new(2, "Usage", "the fixture has no room with that name")
+                })?;
+                let body = format!("see {name}");
+                let html = format!(
+                    "see <a href=\"https://matrix.to/#/{}\">{name}</a>",
+                    other.room_id
+                );
+                peer.send_html(&target.room_id, &body, &html)
+                    .await
+                    .map_err(failed)?;
+                Ok(json!({ "peer": call.role, "room": room, "linked": true }))
             }
             "invite" => {
                 let other = seeded.user(needs_text()?).ok_or_else(|| {

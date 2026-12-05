@@ -57,7 +57,7 @@ target/debug/kyubi-ctl --instance <yours> launch --fixture default
 | `screenshot [<file.png>]` | Windows and macOS (`render_to_image`); fixture automation sessions only |
 | `logs [--since <seq>] [--show <field>...]` | The D22 outline |
 | `fixture login <role>`, `fixture load <scenario>`, `fixture reset` | `load` checks the seeded scenario and lists its users and rooms; `reset` stops the instance, deletes its root and launches it again |
-| `peer <role> send\|wait\|react\|invite\|join <room> [<text>]` | Each peer keeps its session and crypto store in `<root>/peers/<role>/` under a lock; `react` takes `--key`; `join` logs the peer's device out |
+| `peer <role> send\|wait\|react\|invite\|join\|link <room> [<text>]` | Each peer keeps its session and crypto store in `<root>/peers/<role>/` under a lock; `react` takes `--key`; `join` logs the peer's device out; `link` sends `see <text>` with an HTML `matrix.to` link to the fixture room named `<text>` |
 | `replay <file.jsonl> [--stop-on-diff]` | Recordings are in `target/kyubi-ctl/sessions/` |
 | `a11y ...` | The accessibility channel; see the subcommand's help |
 

@@ -19,6 +19,7 @@ pub mod actor;
 pub mod crypto;
 pub mod facts;
 pub mod filter;
+pub mod links;
 pub mod manager;
 pub mod pins;
 pub mod polls;

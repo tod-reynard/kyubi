@@ -63,6 +63,7 @@ use super::crypto::{
 };
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
 use super::filter::{self, TimelineClaims};
+use super::links::{self, LinkCommand};
 use super::pins::{PinCommand, PinEvent, Pins};
 use super::polls::{PollCommand, PollWatch, Polls};
 use super::receipts::{ReceiptCommand, Receipts};
@@ -476,6 +477,8 @@ pub enum Command {
     /// An automatic read receipt or typing notice under the core's permit,
     /// or the end of a typing notice (`super::receipts`, D11, D61).
     Receipts(ReceiptCommand),
+    /// Find what a Matrix link in a message names (`super::links`).
+    Links(LinkCommand),
     /// Stop syncing and end every task.
     Shutdown,
 }
@@ -1592,6 +1595,10 @@ async fn serve(mut actor: Actor) {
                         |room, thread| threads.open_timeline(room, thread),
                     )
                     .await;
+            }
+            Command::Links(command) => {
+                let _busy = actor.busy.raise();
+                links::command(&actor.client, &actor.keys, command);
             }
             Command::Shutdown => break,
         }

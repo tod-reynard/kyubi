@@ -296,17 +296,27 @@ What M6 built is under Done. What is left of the rules in
   `matrix:` URI or an `https://matrix.to/#/` link
   ([verification.md §4](docs/verification.md#4-matrix-identifier-and-uri-parsers),
   ID-9, ID-11, ID-12), and the sanitizer makes an `a` whose target it
-  accepts a `Kind::MatrixLink` (HS-3). Nothing in the shell calls
-  either. Left:
-  - `LinkFacts::matrix` of `kyubi_core::egress::link_action` (LA-1) is
-    `MatrixUri::parse_link(href).is_some()`, and "open in the app"
-    navigates through the panel's account to what the link names. The
-    shell turns `id()` and `event()` into text with
-    `std::str::from_utf8`, which cannot fail on bytes the core proved to
-    be UTF-8, and then into ruma's types
-    ([Q144](docs/open-questions.md#for-the-user));
-  - a `MatrixLink` node is drawn as a mention of a user or a room, or as
-    a link to an event, once the timeline draws `RichToken`s;
+  accepts a `Kind::MatrixLink` (HS-3). Built in the shell on 2026-12-05:
+  a timeline row draws its `formatted_body` through the sanitizer
+  (`kyubi-ui`'s `workspace/rich_rows.rs`), a `MatrixLink` node is drawn
+  as a mention and a click on it, or `o` on the selected row, runs
+  `timeline::OpenLink`, which asks `link_action` with
+  `LinkFacts::matrix` set to `MatrixUri::parse_link(href).is_some()`
+  (LA-1). On `OpenInApp` the panel's account
+  (`kyubi_matrix::account::links`) reads the link with the same parser,
+  turns its identifier into ruma's types through `from_utf8`
+  ([Q144](docs/open-questions.md#for-the-user)) and finds the joined
+  room, the room of an event, or the direct room with a user, without
+  asking the server; the T1b test `matrix_link` in
+  `kyubi-e2e/tests/gui.rs` opens a linked room with `o`. Left:
+  - the workspace does not know a panel's network policy, so the shell
+    asks `link_action` with the strictest (`Tor`, Tor required), which
+    opens Matrix links in the app and nothing else. Ordinary links are
+    drawn but open nothing until the link opener exists, with its
+    confirmation, "Copy link" and the panel's real policy;
+  - a link to a room the account has not joined, and to a user it has no
+    direct room with, is refused with a status; each should ask before a
+    join or a new chat, and a link to an event should select the event;
   - a `matrix:` URI that the operating system hands over is read with
     `MatrixUri::parse`, and its `action` asks the user before a join or
     a new chat;
@@ -499,17 +509,17 @@ What M6 built is under Done. What is left of the rules in
     section 17 runs through the real parsers;
   - the rich-text sanitizer
     ([verification.md §16](docs/verification.md#16-rich-text-sanitizer)):
-    `kyubi-ui` needs an HTML parser library (a dependency to choose and
-    record), the writing-out of its tree as `HtmlToken`s in document
-    order, and a renderer that draws `RichToken`s and slices each text
-    run at the byte count it names. The writer must emit a `Close` for
-    every element, void ones such as `br` and `img` included: the
-    sanitizer pairs them by count, so a `br` without one swallows its
-    parent's `Close`, and inside `mx-reply` it leaves the rest of the
-    message dropped. A test of the writer has to cover it. Done when a
-    timeline row with a `formatted_body` is drawn from
-    `kyubi_core::rich_text::sanitize`, with the corpus and fuzz tests
-    section 16's row of the test table asks for;
+    built on 2026-12-05: html5ever 0.39.0 parses a row's HTML
+    `formatted_body` into a flat arena (`kyubi_ui::html`), its writer
+    emits a `Close` for every element, void ones included (tested, with
+    `br` inside `mx-reply` and a message nested 10,000 deep), and
+    `workspace/rich_rows.rs` draws the sanitizer's tokens, falling back
+    to `body` when it keeps nothing. Left: the corpus and fuzz tests
+    section 16's row of the test table asks for; parsing off the UI
+    thread or under a size bound (a 10,000-deep message costs about 3 s
+    to parse in a debug build, in html5ever's tree builder); the
+    spoiler's reveal action, which the drawing now masks; and the
+    "Message shortened" notice's `g s` to the source;
   - the voice-message and location texts of
     `kyubi_core::attachment::generated_text` (`VoiceMessage`,
     `Location`, `LocationAttachment`) wait for their features.

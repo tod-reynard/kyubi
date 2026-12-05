@@ -51,6 +51,7 @@ use crate::which_key::WhichKey;
 mod pins;
 mod receipts;
 mod reporting;
+mod rich_rows;
 pub(crate) mod row_actions;
 mod send_as;
 mod space_browser;
@@ -59,6 +60,7 @@ mod threads;
 
 pub use pins::actions as pins_actions;
 pub use reporting::actions as report_dialog_actions;
+pub use rich_rows::actions as rich_text_actions;
 use row_actions::{Act, TimelineUi};
 use space_browser::BrowserUi;
 
@@ -2005,7 +2007,7 @@ impl Workspace {
                                     .gap_2()
                                     .when(pending || muted, |d| d.text_color(t.muted))
                                     .child(div().text_color(t.accent).child(r.sender_name.clone()))
-                                    .child(text),
+                                    .child(self.render_body(p, r, text)),
                             )
                             .children(self.render_row_thread(p, r))
                             .children(badge.map(|b| {
@@ -2529,6 +2531,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &accounts::send_as::Cancel, _, cx| {
                 this.send_confirm_cancel(cx);
             }))
+            .on_action(
+                cx.listener(|this, a: &rich_rows::actions::OpenLink, w, cx| {
+                    this.open_link(a, w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &pins::actions::ShowPinned, _, cx| {
                 this.toggle_pinned(cx);
             }))

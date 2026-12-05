@@ -817,6 +817,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     edit_settings(&ctl);
     key_pool(&ctl, &fixture);
     space_browser(&ctl);
+    matrix_link(&ctl);
 
     if let Some(dir) = std::env::var_os("KYUBI_E2E_ARTIFACTS") {
         let file = Path::new(&dir).join(format!("gui-{}.png", fixture.run_id));
@@ -826,6 +827,52 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
             "a full-size screenshot"
         );
     }
+}
+
+/// A Matrix link in a message opens what it names (ui-and-keyboard.md,
+/// Rich text; HS-3, LA-1). `peer-a` sends in `general` a message whose HTML
+/// links `planning` by its room ID. Account 1's panel shows the message,
+/// and `o` on the selected row (the binding of `timeline::OpenLink`, which
+/// a click on the link dispatches too) opens `planning` through account 1
+/// and focuses it.
+fn matrix_link(ctl: &Ctl) {
+    open_room(ctl, 1, "general", "navigator::Open");
+    ctl.run(&["peer", "peer-a", "link", "general", "planning"]);
+    let reference = ctl.until("the link's row", Duration::from_secs(60), |s| {
+        let general = timeline_in(s, "acct:1", "general")?;
+        row(general, "see planning")?["ref"]
+            .as_str()
+            .map(str::to_owned)
+    });
+    let mut found = false;
+    for _ in 0..30 {
+        let snapshot = ctl.snapshot();
+        if timeline_in(&snapshot, "acct:1", "general")
+            .is_some_and(|t| t["selected"] == reference.as_str())
+        {
+            found = true;
+            break;
+        }
+        ctl.act("timeline::SelectPrevRow", None);
+    }
+    assert!(found, "the link's row could not be selected");
+    ctl.run(&["keys", "o"]);
+    ctl.until(
+        "planning focused through account 1",
+        Duration::from_secs(30),
+        |s| {
+            let focus = s["focus_panel"].as_u64()?;
+            panels(s)
+                .into_iter()
+                .find(|p| {
+                    p["id"].as_u64() == Some(focus)
+                        && p["model"]["kind"] == "timeline"
+                        && p["model"]["account"] == "acct:1"
+                        && p["model"]["room_name"] == "planning"
+                })
+                .map(|_| ())
+        },
+    );
 }
 
 /// The threads module through the real window (features-and-mscs.md,

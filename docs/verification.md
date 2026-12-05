@@ -5380,8 +5380,12 @@ which follows the spec's suggested tags and attributes
 `kyubi-core::rich_text`: HS-1 to HS-8 (ledger entries "Rich-text
 sanitizer" of 2026-12-04 and "Rich-text sanitizer (Matrix links)" of
 2026-12-05; the second closed HS-3 once component 4 had its parser for
-`matrix:` URIs and `matrix.to` links). Nothing calls the sanitizer: the
-HTML parser and the renderer are not built ([TODO.md](../TODO.md)).
+`matrix:` URIs and `matrix.to` links). Since 2026-12-05 a timeline row
+with an HTML `formatted_body` is drawn through it: html5ever parses the
+body in `kyubi-ui` (`kyubi_ui::html`), which writes the tree out with a
+`Close` for every element, and `workspace/rich_rows.rs` draws the
+tokens. The corpus and fuzz tests are not written
+([TODO.md](../TODO.md)).
 
 *Sketch, as the code has it:*
 

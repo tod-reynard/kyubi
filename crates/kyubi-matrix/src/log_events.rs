@@ -118,6 +118,11 @@ pub const ACCOUNT_RECEIPT_FAILED: &str = "account.receipt_failed";
 /// A space's child was added or removed under the core's permit; `add`
 /// says which, `ok` whether the SDK's edit succeeded.
 pub const ACCOUNT_SPACE_EDITED: &str = "account.space_edited";
+/// A Matrix link in a message was found among what the account holds, and
+/// the UI opens what it names.
+pub const ACCOUNT_LINK_OPENED: &str = "account.link_opened";
+/// A Matrix link opens nothing; `reason` a written-out word.
+pub const ACCOUNT_LINK_REFUSED: &str = "account.link_refused";
 
 /// `key_pool.enabled` changed for a profile.
 pub const KEY_POOL_ENABLED: &str = "key_pool.enabled";
@@ -340,6 +345,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_SPACE_EDITED,
         level: "info",
         fields: &[("add", "boolean"), ("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_LINK_OPENED,
+        level: "info",
+        fields: &[],
+    },
+    EventDecl {
+        name: ACCOUNT_LINK_REFUSED,
+        level: "info",
+        fields: &[("reason", "string")],
     },
     EventDecl {
         name: KEY_POOL_ENABLED,
