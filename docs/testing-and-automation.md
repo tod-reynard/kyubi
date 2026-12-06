@@ -1842,13 +1842,15 @@ carries the same `id` and either a `result` or an `error` with a stable
 ([Versioning and `hello`](#transport-discovery-and-the-token)).
 `PROTOCOL_VERSION` and every request and response type are defined once
 in `kyubi-automation-proto`, with schemars schemas, so a type that
-changes on one side changes on the other in the same build. A request
-line is capped at 1 MiB and a response line at 64 MiB (sizes proposed);
-a longer line ends the connection with a `TooLarge` error instead of
-being buffered without bound. Screenshots do not cross the socket at all
-([`screenshot`](#subcommands)). The protocol carries no MCP framing, so
-MCP's revision negotiation does not apply, and
-[Q93](open-questions.md#settled-by-a-test-or-prototype), which asked
+changes on one side changes on the other in the same build. Every change
+to a request or response type, an added field included, bumps
+`PROTOCOL_VERSION` (the owner's rule, 2026-12-06; the schema snapshot
+test enforces it). A request line is capped at 1 MiB and a response line
+at 64 MiB (sizes proposed); a longer line ends the connection with a
+`TooLarge` error instead of being buffered without bound. Screenshots do
+not cross the socket at all ([`screenshot`](#subcommands)). The protocol
+carries no MCP framing, so MCP's revision negotiation does not apply,
+and [Q93](open-questions.md#settled-by-a-test-or-prototype), which asked
 which MCP revision clients negotiate, is moot since D25.
 
 **How `kyubi-ctl` finds an instance** (proposed). The app's lifetime is

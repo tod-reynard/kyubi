@@ -31,7 +31,10 @@ fields, writing "none" rather than leaving one out:
   a cyber-flag rerun or a fallback to another provider. If several
   models worked on the component, give one line per attempt. Without
   this field, entries cannot be compared across models, and the
-  experiment cannot say which model reached how far.
+  experiment cannot say which model reached how far. Since 2026-12-06
+  the specification and the proof are separate roles (`verus-specifier`,
+  `verus-prover`): give one line for each, and one for every escalation
+  of a spec back to the specifier.
 - **Size**: exec lines and proof lines (spec, proof functions,
   invariants and hints together), and their ratio. Count with the same
   method every time and name it.

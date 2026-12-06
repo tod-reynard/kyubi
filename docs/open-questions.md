@@ -830,6 +830,11 @@ document in brackets at the end of an entry is the one that raised it.
   exactly at the start is reported, and one whose time cannot be read is
   not. [verification.md, accounts-and-crypto.md]
 
+  *Answered by the user, 2026-12-06:* allow five minutes: an event is
+  held back only when it is more than five minutes older than the
+  session's start. Recorded as [D69](architecture.md#decision-records).
+  The two smaller readings stand.
+
 - **Q154. What becomes of a send that waits when another has to wait?**
   A panel holds one send behind the confirmation `composer.confirm_send`
   asks for. When a second send has to wait while the first is not
@@ -840,6 +845,12 @@ document in brackets at the end of an entry is the one that raised it.
   cancelled, for the panel to treat as `send_as::Cancel` does; no shell
   code asks it yet. Should the second send be refused while one waits,
   or should both wait in turn? [verification.md, ui-and-keyboard.md]
+
+  *Answered by the user, 2026-12-06:* refuse the second send while one
+  waits, with a reason in the status line; the confirmation the user is
+  looking at never changes under them. Recorded as
+  [D70](architecture.md#decision-records). SA-15 changes accordingly,
+  for the verus-specifier.
 
 ## Settled by a test or prototype
 
