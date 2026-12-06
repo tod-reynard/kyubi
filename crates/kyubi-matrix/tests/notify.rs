@@ -11,14 +11,18 @@
 //! What the notification path decides around the decision (NT-10 to
 //! NT-15) is checked over every case: which events are reported, an
 //! unknown encryption state, the settings as read, where the thread rules
-//! apply and the posted text.
+//! apply and the posted text. So are the rules added for the owner's
+//! decisions of 2026-12-06 and the M6 shell work (NT-16 to NT-20): nothing
+//! older than the session's start, a timed "do not disturb", an account's
+//! count from its rooms, the process's delivery and the mute as read.
 
 use kyubi_core::layout::AcctRef;
 use kyubi_core::notify::{
-    AccountCounts, ContentLevel, EventFacts, FlaggedAs, ListState, Named, Notification,
-    NotifyAnswer, NotifyReads, NotifySession, NotifySettings, Passed, Read, RoomEncryption, Shown,
-    Silence, ThreadReply, badge_total, counts_as_encrypted, decide_notification, posted_text,
-    settings_as_read, thread_rules_apply,
+    AccountCounts, ContentLevel, Delivery, DoNotDisturb, EventFacts, FlaggedAs, ListState, Named,
+    Notification, NotifyAnswer, NotifyReads, NotifySession, NotifySettings, Passed, Read,
+    RoomEncryption, Shown, Silence, ThreadReply, account_counts, badge_total, counts_as_encrypted,
+    decide_notification, delivery_for, delivery_of, dnd_holds, muted_as_read, muted_for_badge,
+    posted_text, settings_as_read, thread_rules_apply,
 };
 use kyubi_core::thread_rules::{Subscription, ThreadNotify};
 
@@ -397,10 +401,12 @@ fn nt10_nt14_nothing_is_reported_before_the_first_completed_sync() {
             for c in &things {
                 for d in &things {
                     let run = [*a, *b, *c, *d];
-                    let mut session = NotifySession::start();
+                    // Every event is dated at the session's start, so NT-16
+                    // holds none back here.
+                    let mut session = NotifySession::start(Some(7));
                     let mut synced = false;
                     for passed in run {
-                        let stepped = session.step(passed);
+                        let stepped = session.step(passed, Some(7));
                         session = stepped.session;
                         let expected = synced && passed == Passed::Flagged(FlaggedAs::Sync);
                         assert_eq!(stepped.reports, expected, "{run:?}");
@@ -421,11 +427,201 @@ fn nt10_nt14_nothing_is_reported_before_the_first_completed_sync() {
     }
     assert!(reported > 0);
     // The first sync's own events: flagged while the list is still `Init`.
-    let first = NotifySession::start().step(Passed::State(ListState::Init));
-    let backlog = first.session.step(Passed::Flagged(FlaggedAs::Sync));
+    let first = NotifySession::start(Some(7)).step(Passed::State(ListState::Init), None);
+    let backlog = first
+        .session
+        .step(Passed::Flagged(FlaggedAs::Sync), Some(7));
     assert!(!backlog.reports);
-    let done = backlog.session.step(Passed::State(ListState::SettingUp));
-    assert!(done.session.step(Passed::Flagged(FlaggedAs::Sync)).reports);
+    let done = backlog
+        .session
+        .step(Passed::State(ListState::SettingUp), None);
+    assert!(
+        done.session
+            .step(Passed::Flagged(FlaggedAs::Sync), Some(7))
+            .reports
+    );
+}
+
+/// NT-16 (D65): once a sync of the session has completed, a timeline event
+/// is reported exactly when the session's start and the event's time are
+/// both known and the event is not older than the start. The rule is
+/// written here apart from the specification, over every pair of a start
+/// and a time from a table that holds the edges.
+#[test]
+fn nt16_nothing_older_than_the_session_start_is_reported() {
+    let times = [
+        None,
+        Some(0),
+        Some(999),
+        Some(1_000),
+        Some(1_001),
+        Some(u64::MAX),
+    ];
+    for started in times {
+        for sent in times {
+            let synced = NotifySession::start(started)
+                .step(Passed::State(ListState::Running), None)
+                .session;
+            let expected = matches!((started, sent), (Some(start), Some(at)) if at >= start);
+            let stepped = synced.step(Passed::Flagged(FlaggedAs::Sync), sent);
+            assert_eq!(stepped.reports, expected, "{started:?} {sent:?}");
+            // The start stays what it was: the same event is answered the
+            // same way after any number of steps, whatever they heard.
+            let later = stepped
+                .session
+                .step(Passed::Flagged(FlaggedAs::Sync), Some(u64::MAX))
+                .session
+                .step(Passed::State(ListState::Error), Some(0))
+                .session
+                .step(Passed::Flagged(FlaggedAs::Sync), sent);
+            assert_eq!(later.reports, expected, "{started:?} {sent:?} later");
+            // NT-10 and NT-14 still hold an event back whatever its time.
+            let early = NotifySession::start(started).step(Passed::Flagged(FlaggedAs::Sync), sent);
+            assert!(!early.reports, "before the first completed sync");
+            let invite = early
+                .session
+                .step(Passed::State(ListState::Running), None)
+                .session
+                .step(Passed::Flagged(FlaggedAs::Stripped), sent);
+            assert!(!invite.reports, "an invite's stripped state");
+        }
+    }
+    // A state of the room list is never reported, whatever is passed as its
+    // time.
+    let state = NotifySession::start(Some(0)).step(Passed::State(ListState::Running), Some(5));
+    assert!(!state.reports);
+}
+
+/// NT-17: a timed "do not disturb" holds exactly until its length in
+/// minutes has passed since it was set, with no wrap at the largest times;
+/// none holds while it is off, and one without an end always does. The
+/// rule is written here over 128-bit numbers, apart from the
+/// specification.
+#[test]
+fn nt17_a_timed_do_not_disturb_holds_exactly_until_its_end() {
+    let times = [
+        0,
+        1,
+        999,
+        1_000,
+        59_999,
+        60_000,
+        60_999,
+        61_000,
+        61_001,
+        u64::MAX - 1,
+        u64::MAX,
+    ];
+    let lengths = [
+        0,
+        1,
+        2,
+        60,
+        u64::MAX / 60_000,
+        u64::MAX / 60_000 + 1,
+        u64::MAX,
+    ];
+    for now in times {
+        assert!(!dnd_holds(DoNotDisturb::Off, now));
+        assert!(dnd_holds(DoNotDisturb::UntilExit, now));
+        for set_at in times {
+            for minutes in lengths {
+                let end = u128::from(set_at) + u128::from(minutes) * 60_000;
+                assert_eq!(
+                    dnd_holds(DoNotDisturb::Timed { set_at, minutes }, now),
+                    u128::from(now) < end,
+                    "set at {set_at} for {minutes} minutes, at {now}"
+                );
+            }
+        }
+    }
+    // One minute set at 1,000: its last millisecond, and the first after.
+    let minute = DoNotDisturb::Timed {
+        set_at: 1_000,
+        minutes: 1,
+    };
+    assert!(dnd_holds(minute, 1_000));
+    assert!(dnd_holds(minute, 60_999));
+    assert!(!dnd_holds(minute, 61_000));
+}
+
+/// NT-18: an account's count is the sum of its rooms' highlight counts,
+/// held at the largest `u64` and never wrapped, and the badge total over
+/// accounts counted so is the sum over every room of the accounts that are
+/// not muted, held the same way. The sums are written here over 128-bit
+/// numbers, apart from the specification.
+#[test]
+fn nt18_an_accounts_count_is_the_sum_of_its_rooms() {
+    let none: [u64; 0] = [];
+    assert_eq!(account_counts(&none, false).highlights, 0);
+    assert_eq!(account_counts(&[2, 0, 3], false).highlights, 5);
+    assert_eq!(account_counts(&[u64::MAX, 1], false).highlights, u64::MAX);
+    assert!(account_counts(&[4], true).muted);
+    assert!(!account_counts(&[4], false).muted);
+    let lists: [&[u64]; 5] = [
+        &[],
+        &[1, 2, 3],
+        &[u64::MAX - 5, 5],
+        &[u64::MAX - 5, 6],
+        &[u64::MAX, u64::MAX],
+    ];
+    let capped = |sum: u128| u64::try_from(sum).unwrap_or(u64::MAX);
+    for a in lists {
+        for b in lists {
+            for muted_a in BOOLS {
+                for muted_b in BOOLS {
+                    let accounts = [account_counts(a, muted_a), account_counts(b, muted_b)];
+                    let mut rooms = 0_u128;
+                    for (list, muted) in [(a, muted_a), (b, muted_b)] {
+                        assert_eq!(
+                            account_counts(list, muted).highlights,
+                            capped(list.iter().map(|c| u128::from(*c)).sum())
+                        );
+                        if !muted {
+                            rooms += list.iter().map(|c| u128::from(*c)).sum::<u128>();
+                        }
+                    }
+                    assert_eq!(badge_total(&accounts), capped(rooms), "{a:?} {b:?}");
+                }
+            }
+        }
+    }
+}
+
+/// NT-19 (D64): a session whose automation endpoint started withholds its
+/// notifications and every other session posts them; a process is read as
+/// posting only when that is what it chose, and one that never chose
+/// withholds.
+#[test]
+fn nt19_only_a_process_that_chose_to_post_delivers() {
+    assert_eq!(delivery_for(true), Delivery::Withheld);
+    assert_eq!(delivery_for(false), Delivery::System);
+    assert_eq!(delivery_of(None), Delivery::Withheld);
+    assert_eq!(delivery_of(Some(Delivery::Withheld)), Delivery::Withheld);
+    assert_eq!(delivery_of(Some(Delivery::System)), Delivery::System);
+    for automation in BOOLS {
+        assert_eq!(
+            delivery_of(Some(delivery_for(automation))) == Delivery::System,
+            !automation
+        );
+    }
+}
+
+/// NT-20 (D66): `notifications.muted` as read. A value read is the mute, an
+/// absent setting is its registered default (configuration.md: off), and a
+/// failed read gives the notification path nothing, so no notification is
+/// shown under a mute that could not be read. For the badge total the same
+/// failed read counts as not muted, so it hides no highlight.
+#[test]
+fn nt20_the_mute_is_taken_as_read() {
+    assert_eq!(muted_as_read(Read::Value(true)), Some(true));
+    assert_eq!(muted_as_read(Read::Value(false)), Some(false));
+    assert_eq!(muted_as_read(Read::Absent), Some(false));
+    assert_eq!(muted_as_read(Read::Failed), None);
+    assert!(muted_for_badge(&Read::Value(true)));
+    assert!(!muted_for_badge(&Read::Value(false)));
+    assert!(!muted_for_badge(&Read::Absent));
+    assert!(!muted_for_badge(&Read::Failed));
 }
 
 /// NT-11: a room counts as encrypted unless it is known not to be, so the
@@ -607,7 +803,9 @@ mod facts {
         ContentLevel, EventFacts, ListState, NotifyAnswer, Silence, decide_notification,
     };
     use kyubi_matrix::account::actor::AccountEvent;
-    use kyubi_matrix::account::notify::{NotifyFacts, ProfileIds, ThreadsActive, Watch, watch};
+    use kyubi_matrix::account::notify::{
+        NotifyFacts, ProfileIds, ThreadsActive, Watch, watch_from,
+    };
     use kyubi_matrix::account::room_settings::RoomSettingsLookups;
     use kyubi_matrix::account::rows::Keys;
     use kyubi_matrix::storage::AcctId;
@@ -689,16 +887,29 @@ mod facts {
     }
 
     /// An account on `server` whose notification task runs with `ids`,
-    /// `route` and the room list's `states`, and the events it reports.
+    /// `route` and the room list's `states`, and the events it reports. Its
+    /// session started at the epoch, so no event of these tests is older
+    /// (NT-16).
     async fn account(
         server: &MatrixMockServer,
         ids: &ProfileIds,
         route: Option<RoomSettingsLookups>,
         states: impl Stream<Item = ListState> + Send + 'static,
     ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
+        account_from(server, ids, route, states, Some(0)).await
+    }
+
+    /// [`account`], for a session that started at `started`.
+    async fn account_from(
+        server: &MatrixMockServer,
+        ids: &ProfileIds,
+        route: Option<RoomSettingsLookups>,
+        states: impl Stream<Item = ListState> + Send + 'static,
+        started: Option<u64>,
+    ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
         let client = server.client_builder().build().await;
         let (events, rx) = mpsc::unbounded_channel();
-        let task = watch(
+        let task = watch_from(
             Watch {
                 acct: AcctId::new_random(),
                 client: client.clone(),
@@ -709,6 +920,7 @@ mod facts {
                 events,
             },
             states,
+            started,
         )
         .await;
         tokio::spawn(task);
@@ -725,6 +937,38 @@ mod facts {
                 Ok(Some(_)) => {}
                 Ok(None) | Err(_) => return None,
             }
+        }
+    }
+
+    /// NT-16 (D65) in the actor: a flagged event whose `origin_server_ts`
+    /// is older than the session's start is not reported, though a sync of
+    /// the session has completed; one dated at the start is; and a session
+    /// whose start is not known reports none. The test's messages are dated
+    /// 1,000.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_event_older_than_the_session_is_not_reported() {
+        let ids = ProfileIds::default();
+        for (started, reported) in [
+            (Some(1_001), false),
+            (Some(1_000), true),
+            (Some(999), true),
+            (None, false),
+        ] {
+            let server = MatrixMockServer::new().await;
+            let (client, mut rx) = account_from(&server, &ids, None, synced(), started).await;
+            server
+                .sync_room(
+                    &client,
+                    JoinedRoomBuilder::new(room())
+                        .add_state_event(member(OWN, "Me"))
+                        .add_timeline_event(message("$dated:hs.test", SENDER, "dated 1000")),
+                )
+                .await;
+            assert_eq!(
+                next(&mut rx).await.is_some(),
+                reported,
+                "a session that started at {started:?}"
+            );
         }
     }
 

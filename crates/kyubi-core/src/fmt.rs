@@ -3127,6 +3127,24 @@ debug_variants!(crate::notify::RoomEncryption {
     Unknown,
 });
 
+// "Do not disturb" and the process's delivery (NT-17, NT-19): times on a
+// monotonic clock, a length and names.
+impl fmt::Debug for crate::notify::DoNotDisturb {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Off => f.write_str("Off"),
+            Self::UntilExit => f.write_str("UntilExit"),
+            Self::Timed { set_at, minutes } => f
+                .debug_struct("Timed")
+                .field("set_at", set_at)
+                .field("minutes", minutes)
+                .finish(),
+        }
+    }
+}
+
+debug_variants!(crate::notify::Delivery { System, Withheld });
+
 impl<T: fmt::Debug> fmt::Debug for crate::notify::Read<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

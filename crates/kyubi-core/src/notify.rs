@@ -6,7 +6,7 @@
 //! the badge total.
 //!
 //! Component 10 of [verification.md](../../../docs/verification.md),
-//! properties NT-1 to NT-15. The shell gathers plain facts of the event, the
+//! properties NT-1 to NT-20. The shell gathers plain facts of the event, the
 //! settings resolved for its (account, room) and the records of the
 //! notifications already shown, asks [`decide_notification`], and posts
 //! what it returns (D15):
@@ -24,7 +24,11 @@
 //!   every account it names allows.
 //!
 //! [`badge_total`] is the sum of the highlight counts of the accounts that
-//! are not muted.
+//! are not muted, and [`account_counts`] is one account's count: the sum of
+//! its rooms' (NT-18). [`dnd_holds`] says whether a "do not disturb" still
+//! holds at a time (NT-17). [`delivery_for`] and [`delivery_of`] say whether
+//! the process hands what it shows to the operating system at all (NT-19,
+//! D64).
 //!
 //! Accounts are the layout's interned accounts and rooms are interned keys.
 //! An event and a sender are identities the shell interns for the whole
@@ -32,12 +36,12 @@
 //! number. The sender's name and the message text pass through as text and
 //! are never compared or stored here.
 //!
-//! The submodule `report` holds NT-10 to NT-15: which flagged events are
-//! reported at all ([`NotifySession`]), what an unknown encryption state
-//! ([`counts_as_encrypted`]), the settings as they were read
-//! ([`settings_as_read`]) and the threads module's activity
-//! ([`thread_rules_apply`]) count as, and the text that is posted
-//! ([`posted_text`]).
+//! The submodule `report` holds NT-10 to NT-16 and NT-20: which flagged
+//! events are reported at all ([`NotifySession`]), what an unknown
+//! encryption state ([`counts_as_encrypted`]), the settings as they were
+//! read ([`settings_as_read`], [`muted_as_read`], [`muted_for_badge`]) and
+//! the threads module's activity ([`thread_rules_apply`]) count as, and the
+//! text that is posted ([`posted_text`]).
 use crate::layout::AcctRef;
 use crate::thread_rules::{Subscription, ThreadNotify, reply_notifies};
 #[cfg(verus_only)]
@@ -48,7 +52,8 @@ mod report;
 
 pub use report::{
     AsRead, FlaggedAs, ListState, NotifyReads, NotifySession, Passed, Posted, Read, RoomEncryption,
-    SessionStep, counts_as_encrypted, posted_text, settings_as_read, thread_rules_apply,
+    SessionStep, counts_as_encrypted, muted_as_read, muted_for_badge, posted_text,
+    settings_as_read, thread_rules_apply,
 };
 
 verus! {
@@ -315,6 +320,82 @@ pub closed spec fn spec_capped(sum: nat) -> u64 {
     }
 }
 
+/// NT-18. The sum of the first `n` of a list of counts.
+pub closed spec fn spec_sum(counts: Seq<u64>, n: nat) -> nat
+    decreases n,
+{
+    if n == 0 || n > counts.len() {
+        0
+    } else {
+        spec_sum(counts, (n - 1) as nat) + counts[n - 1] as nat
+    }
+}
+
+/// NT-18. One account's part of the badge total, from its rooms' highlight
+/// counts: their sum, held as the largest number a badge holds when it is
+/// larger.
+pub closed spec fn spec_account_counts(rooms: Seq<u64>, muted: bool) -> AccountCounts {
+    AccountCounts { highlights: spec_capped(spec_sum(rooms, rooms.len())), muted }
+}
+
+/// NT-18. The sum of the highlight counts of every room of the first `n`
+/// accounts that are not muted.
+pub closed spec fn spec_unmuted_rooms(accounts: Seq<AccountRooms>, n: nat) -> nat
+    decreases n,
+{
+    if n == 0 || n > accounts.len() {
+        0
+    } else {
+        spec_unmuted_rooms(accounts, (n - 1) as nat) + if accounts[n - 1].muted {
+            0nat
+        } else {
+            spec_sum(accounts[n - 1].rooms, accounts[n - 1].rooms.len())
+        }
+    }
+}
+
+/// NT-18. Each account's part of the badge total, from its rooms.
+pub closed spec fn spec_counts_of(accounts: Seq<AccountRooms>) -> Seq<AccountCounts> {
+    accounts.map_values(|a: AccountRooms| spec_account_counts(a.rooms, a.muted))
+}
+
+/// NT-17. Whether a "do not disturb" holds at `now`, a time on the clock it
+/// was set by, in milliseconds: never while it is off, always while it runs
+/// until kyubi exits, and for a timed one exactly before its end, which is
+/// its length in minutes after it was set.
+pub closed spec fn spec_dnd_holds(dnd: DoNotDisturb, now: u64) -> bool {
+    match dnd {
+        DoNotDisturb::Off => false,
+        DoNotDisturb::UntilExit => true,
+        DoNotDisturb::Timed { set_at, minutes } => (now as int) < spec_dnd_end(set_at, minutes),
+    }
+}
+
+/// NT-17. When a timed "do not disturb" ends: its length in minutes after
+/// it was set, in milliseconds on the clock it was set by.
+pub closed spec fn spec_dnd_end(set_at: u64, minutes: u64) -> int {
+    set_at as int + minutes as int * 60_000
+}
+
+/// NT-19. The delivery a process chooses at its start: withheld exactly
+/// when its automation endpoint started (D64).
+pub closed spec fn spec_delivery_for(automation_started: bool) -> Delivery {
+    if automation_started {
+        Delivery::Withheld
+    } else {
+        Delivery::System
+    }
+}
+
+/// NT-19. The delivery of a process, from what it chose: a process that
+/// never chose withholds.
+pub closed spec fn spec_delivery_of(chosen: Option<Delivery>) -> Delivery {
+    match chosen {
+        Some(delivery) => delivery,
+        None => Delivery::Withheld,
+    }
+}
+
 /// The resolved `notifications.content`, least revealing first.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ContentLevel {
@@ -573,6 +654,42 @@ pub struct AccountCounts {
     pub muted: bool,
 }
 
+/// One account's rooms as the specification reads them: each room's
+/// highlight count, and whether the account is muted.
+pub ghost struct AccountRooms {
+    /// The highlight count of each of the account's rooms.
+    pub rooms: Seq<u64>,
+    /// Whether the account is muted.
+    pub muted: bool,
+}
+
+/// A "do not disturb", as the shell keeps it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DoNotDisturb {
+    /// None is set.
+    Off,
+    /// One without an end: it holds until kyubi exits or it is turned off.
+    UntilExit,
+    /// One with a length.
+    Timed {
+        /// When it was set, in milliseconds on a clock that never runs
+        /// backwards.
+        set_at: u64,
+        /// Its length, in minutes.
+        minutes: u64,
+    },
+}
+
+/// Whether a process hands the notifications it shows to the operating
+/// system.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    /// It posts them.
+    System,
+    /// It decides and records them, and posts nothing.
+    Withheld,
+}
+
 /// The less revealing of two content levels (NT-4).
 fn meet(a: ContentLevel, b: ContentLevel) -> (level: ContentLevel)
     ensures
@@ -807,6 +924,104 @@ pub fn badge_total(accounts: &[AccountCounts]) -> (total: u64)
         at += 1;
     }
     total
+}
+
+/// Decides one account's part of the badge total. `rooms` holds the
+/// highlight count of each of the account's rooms, and `muted` says whether
+/// the account is muted.
+///
+/// NT-18: the account's count is the sum of its rooms' counts, held as the
+/// largest `u64` when the sum is larger, never wrapped, and its mute is
+/// passed on as it is. [`badge_total`] over accounts counted so is the sum
+/// over every room of the accounts that are not muted, held the same way.
+/// The function has no precondition and never panics.
+pub fn account_counts(rooms: &[u64], muted: bool) -> (counts: AccountCounts)
+    ensures
+        counts == spec_account_counts(rooms@, muted),
+        counts.highlights == spec_capped(spec_sum(rooms@, rooms@.len())),
+        counts.muted == muted,
+{
+    let mut total: u64 = 0;
+    let mut at: usize = 0;
+    while at < rooms.len()
+        invariant
+            at <= rooms@.len(),
+            total == spec_capped(spec_sum(rooms@, at as nat)),
+        decreases rooms@.len() - at,
+    {
+        let count = rooms[at];
+        total =
+        if total > u64::MAX - count {
+            u64::MAX
+        } else {
+            total + count
+        };
+        at += 1;
+    }
+    AccountCounts { highlights: total, muted }
+}
+
+/// Decides whether a "do not disturb" holds at `now`, a time in
+/// milliseconds on the clock the shell set it by, which never runs
+/// backwards.
+///
+/// NT-17: none holds while it is off, and one without an end always holds.
+/// A timed one holds exactly until its end: at every time before its length
+/// in minutes has passed since it was set, and at no time from then on. The
+/// function has no precondition and never panics.
+pub fn dnd_holds(dnd: DoNotDisturb, now: u64) -> (holds: bool)
+    ensures
+        holds == spec_dnd_holds(dnd, now),
+        dnd is Off ==> !holds,
+        dnd is UntilExit ==> holds,
+        dnd matches DoNotDisturb::Timed { set_at, minutes } ==> (holds <==> (now as int)
+            < set_at as int + minutes as int * 60_000),
+{
+    match dnd {
+        DoNotDisturb::Off => false,
+        DoNotDisturb::UntilExit => true,
+        DoNotDisturb::Timed { set_at, minutes } => {
+            if now < set_at {
+                true
+            } else {
+                // The whole minutes passed since it was set are fewer than
+                // its length exactly when the time passed is.
+                (now - set_at) / 60_000 < minutes
+            }
+        },
+    }
+}
+
+/// Decides how a process delivers the notifications it shows, at its start.
+/// `automation_started` says whether its automation endpoint started.
+///
+/// NT-19 (D64): a session whose automation endpoint started withholds them,
+/// and every other session posts them. The function has no precondition and
+/// never panics.
+pub fn delivery_for(automation_started: bool) -> (delivery: Delivery)
+    ensures
+        delivery == spec_delivery_for(automation_started),
+        delivery is Withheld <==> automation_started,
+{
+    if automation_started {
+        Delivery::Withheld
+    } else {
+        Delivery::System
+    }
+}
+
+/// Decides a process's delivery from what it chose at its start, or `None`
+/// for a process that never chose.
+///
+/// NT-19: a notification is posted only in a process that chose to post
+/// them. A process that chose to withhold, and one that never chose, post
+/// nothing. The function has no precondition and never panics.
+pub fn delivery_of(chosen: Option<Delivery>) -> (delivery: Delivery)
+    ensures
+        delivery == spec_delivery_of(chosen),
+        delivery is System <==> chosen == Some(Delivery::System),
+{
+    chosen.unwrap_or(Delivery::Withheld)
 }
 
 /// The merged level is no more revealing than the level it started from
@@ -1294,6 +1509,101 @@ pub proof fn lemma_nt5_totals(accounts: Seq<AccountCounts>, n: nat)
             == spec_unmuted_highlights(accounts, n) + accounts[n as int].highlights,
         forall|sum: nat| sum <= u64::MAX ==> #[trigger] spec_capped(sum) == sum,
         forall|sum: nat| sum > u64::MAX ==> #[trigger] spec_capped(sum) == u64::MAX,
+{
+}
+
+/// The total over accounts counted from their rooms is never above the sum
+/// over the rooms, equals it while that sum is below the largest number a
+/// badge holds, and is at least that number once the sum is (NT-18).
+proof fn lemma_counts_follow_rooms(accounts: Seq<AccountRooms>, n: nat)
+    requires
+        n <= accounts.len(),
+    ensures
+        spec_unmuted_highlights(spec_counts_of(accounts), n) <= spec_unmuted_rooms(accounts, n),
+        spec_unmuted_rooms(accounts, n) < u64::MAX ==> spec_unmuted_highlights(
+            spec_counts_of(accounts),
+            n,
+        ) == spec_unmuted_rooms(accounts, n),
+        spec_unmuted_rooms(accounts, n) >= u64::MAX ==> spec_unmuted_highlights(
+            spec_counts_of(accounts),
+            n,
+        ) >= u64::MAX,
+    decreases n,
+{
+    if n > 0 {
+        lemma_counts_follow_rooms(accounts, (n - 1) as nat);
+        assert(spec_counts_of(accounts)[n - 1] == spec_account_counts(
+            accounts[n - 1].rooms,
+            accounts[n - 1].muted,
+        ));
+    }
+}
+
+/// NT-18. An account's count is the sum of its rooms' counts, one room at a
+/// time, and the badge total over accounts counted from their rooms is the
+/// sum over every room of the accounts that are not muted, held as the
+/// largest number a badge holds when it is larger. Holding each account's
+/// sum at that number first changes nothing.
+pub proof fn lemma_nt18_the_total_is_over_every_room(accounts: Seq<AccountRooms>, rooms: Seq<u64>)
+    ensures
+        spec_sum(rooms, 0) == 0,
+        forall|n: nat|
+            n < rooms.len() ==> #[trigger] spec_sum(rooms, n + 1) == spec_sum(rooms, n)
+                + rooms[n as int],
+        forall|muted: bool| #[trigger]
+            spec_account_counts(rooms, muted) == (AccountCounts {
+                highlights: spec_capped(spec_sum(rooms, rooms.len())),
+                muted,
+            }),
+        spec_counts_of(accounts).len() == accounts.len(),
+        spec_capped(spec_unmuted_highlights(spec_counts_of(accounts), accounts.len()))
+            == spec_capped(spec_unmuted_rooms(accounts, accounts.len())),
+{
+    lemma_counts_follow_rooms(accounts, accounts.len());
+}
+
+/// NT-17. A timed "do not disturb" holds exactly until its end: at a time
+/// on its clock it holds exactly when the time is before its length in
+/// minutes after it was set. So one of some length holds when it is set,
+/// one of no length never holds from then on, and once it has ended it
+/// holds at no later time. None holds while it is off, and one without an
+/// end always does.
+pub proof fn lemma_nt17_do_not_disturb_holds_exactly_until_its_end(
+    set_at: u64,
+    minutes: u64,
+    now: u64,
+    later: u64,
+)
+    ensures
+        spec_dnd_end(set_at, minutes) == set_at as int + minutes as int * 60_000,
+        spec_dnd_holds(DoNotDisturb::Timed { set_at, minutes }, now) <==> (now as int)
+            < spec_dnd_end(set_at, minutes),
+        minutes > 0 ==> spec_dnd_holds(DoNotDisturb::Timed { set_at, minutes }, set_at),
+        minutes == 0 && now >= set_at ==> !spec_dnd_holds(
+            DoNotDisturb::Timed { set_at, minutes },
+            now,
+        ),
+        !spec_dnd_holds(DoNotDisturb::Timed { set_at, minutes }, now) && later >= now
+            ==> !spec_dnd_holds(DoNotDisturb::Timed { set_at, minutes }, later),
+        !spec_dnd_holds(DoNotDisturb::Off, now),
+        spec_dnd_holds(DoNotDisturb::UntilExit, now),
+{
+}
+
+/// NT-19. Only a process that chose to post delivers: the delivery chosen
+/// at the start is to withhold exactly for a session whose automation
+/// endpoint started (D64), and a process is read as posting only when that
+/// is what it chose. One that never chose withholds.
+pub proof fn lemma_nt19_only_a_process_that_chose_to_post_delivers(
+    automation_started: bool,
+    chosen: Option<Delivery>,
+)
+    ensures
+        spec_delivery_for(automation_started) is Withheld <==> automation_started,
+        spec_delivery_of(chosen) is System <==> chosen == Some(Delivery::System),
+        spec_delivery_of(None) is Withheld,
+        spec_delivery_of(Some(spec_delivery_for(automation_started))) is System
+            <==> !automation_started,
 {
 }
 

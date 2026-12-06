@@ -626,12 +626,9 @@ fn main() -> ExitCode {
     // An automation session leaves the machine's notification state alone:
     // no identity, no toast, no history cleared (kyubi_ui::notify). Only a
     // development build with the `automation` feature gets here with an
-    // endpoint, and only when the core admitted it (AG-1 to AG-4).
-    let delivery = if automation.is_some() {
-        kyubi_ui::notify::Delivery::Withheld
-    } else {
-        kyubi_ui::notify::Delivery::System
-    };
+    // endpoint, and only when the core admitted it (AG-1 to AG-4). Which
+    // delivery a session gets is the core's answer (NT-19, D64).
+    let delivery = kyubi_ui::notify::Delivery::for_session(automation.is_some());
     gpui_platform::application().run(move |cx: &mut gpui::App| {
         kyubi_ui::init(cx, delivery);
         gpui_tokio::init_from_handle(cx, handle.clone());

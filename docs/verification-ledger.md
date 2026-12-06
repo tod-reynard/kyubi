@@ -10576,3 +10576,144 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   confirmation. The actor now collects every room the client holds under
   an alias, joined or not, where it searched the joined rooms alone; the
   answer is the same, since the core takes the first joined one.
+
+### 2026-12-06, Notification decision (the session's start, do not disturb, an account's count, delivery and the mute), verified
+
+- **Component and properties**:
+  [10. Notification decision](verification.md#10-notification-decision),
+  in `kyubi-core::notify` and its submodule `report`. This entry
+  continues
+  [the one on what the notification path decides](#2026-12-05-notification-decision-what-the-notification-path-decides-verified).
+  Attempted and proved, all new: NT-16 to NT-20.
+  - NT-16 is the owner's [D65](architecture.md#decision-records),
+    answered on 2026-12-06 to Q147. `NotifySession` gains a private
+    start, `start` takes it and `step` takes each event's time.
+    `spec_reports` and the lemmas of NT-10 and NT-14 are as they were:
+    the step reports exactly when `spec_reports` holds and
+    `spec_not_older` does. `lemma_nt16_nothing_older_than_the_start` and
+    `lemma_nt16_a_session_reports`, which joins the three properties
+    over any run of things heard.
+  - NT-17 is `dnd_holds` over a `DoNotDisturb` (off, until exit, or set
+    at a time for a number of minutes);
+    `lemma_nt17_do_not_disturb_holds_exactly_until_its_end`.
+  - NT-18 is `account_counts`, an account's highlight sum over its
+    rooms, which the M6 shell work had written in `kyubi-ui`.
+    `lemma_nt18_the_total_is_over_every_room` says that `badge_total`
+    over accounts counted so is the capped sum over every room of the
+    unmuted accounts.
+  - NT-19 is `delivery_for` and `delivery_of`, the rule of
+    [D64](architecture.md#decision-records) and the default the shell
+    had; `lemma_nt19_only_a_process_that_chose_to_post_delivers`.
+  - NT-20 is `muted_as_read` and `muted_for_badge`, what the mute of
+    [D66](architecture.md#decision-records) counts as when it was read,
+    which the shell task that read the setting had decided twice;
+    `lemma_nt20_the_mute_as_read`.
+
+  Checked and left as it is: the core took the mute per account before
+  D66, as `NotifySettings::muted` for an event's context and
+  `AccountCounts::muted` for the badge, and neither changed. What an
+  unreadable `notifications.muted` counts as was not the core's; it is
+  NT-20 now.
+
+  Spec diff of existing items, all D65's: `NotifySession::start` takes
+  the start and `step` takes the event's time; `step`'s clause
+  `r.reports == spec_reports(..)` became
+  `r.reports == (spec_reports(..) && spec_not_older(..))`, and it gained
+  `r.session.started() == self.started()` and two clauses for NT-16.
+  Every other clause of the step and every earlier specification
+  function and lemma is unchanged. NT-10's sentence "every timeline
+  event heard after it is" no longer holds alone, and section 10 says
+  so.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `release/0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: claude-fable-5-2, run F8 of milestone M6, as the
+  verus-prover in a T3 Code child task (Claude Code harness) in the
+  checkout another agent's shell task was working in. The run's brief
+  sets the effort to xhigh; the session does not show its effort level
+  by name. No switch of model. The harness's advisor tool, a reviewer
+  model whose ID the session does not show, reviewed the run's plan
+  once, before any code. Of this component it said: to add a conjunct to
+  the step and leave `spec_reports` and the lemmas of NT-10 and NT-14
+  alone, with the time as a separate argument; to fix the unit of the
+  clock in the documentation and to expect the end-to-end tier's
+  homeserver clock to differ from this machine's; that the client's own
+  highlight count is where an input comes from, to be listed under "Not
+  proved", and no function; and to treat D66 as a check and a record.
+  The agent had planned to change `Passed` and to write a function that
+  returns one of two counts.
+
+- **Size**: 90 exec lines and 218 proof lines added (67 spec, 151
+  proof), ratio 2.4: `notify.rs` 59 and 148, `notify/report.rs` 31 and
+  70. Counted by a script written again to the definition the first
+  entry of 2026-11-29 gives, over the lines each file gained. Before
+  it was used it gave 172 exec, 116 spec and 226 proof lines for
+  `notify/report.rs` as it stood, against the 180, 116 and 218 of
+  the entry of 2026-12-05.
+
+- **Effort**: one session for the whole run. After about 50 minutes of
+  reading for the run's five items, these functions took about 15
+  minutes to write, on a copy of the crate outside the repository,
+  checked with the release's `verus` binary (about 90 s a module).
+  `report` verified on its first run (30 obligations, 31 with
+  `muted_for_badge`) and so did `notify` (51). No proof needed a second
+  attempt: the lemma for NT-18 is one induction with the three facts it
+  needs in its `ensures`, and `dnd_holds` compares whole minutes passed
+  with the length, which the solver takes for the property over
+  milliseconds without a hint. One change after the first runs, not to
+  what a specification says: clippy's `needless_pass_by_value` refused
+  `muted_for_badge` in the gate's lint stage, since it only reads its
+  argument, and it takes a reference now. The gate in the crate gave
+  3,031 verified, 0 errors with the three entries of this date.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none in this component.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. What the agent did:
+  - planted `false` as an extra postcondition in each of the sixteen new
+    functions and lemmas, all of a module in one run: Verus rejected
+    every one but `lemma_nt18_the_total_is_over_every_room`, which calls
+    a helper that was planted too and so proved anything; planted alone,
+    it was rejected. `muted_for_badge` and the lemma of NT-20 as it
+    stands were planted in a run of their own, after the function was
+    added, and rejected;
+  - wrote tests in `kyubi-matrix` against rules written apart from the
+    specifications: `notify::nt16_` (every pair of a start and a time
+    from a table of the edges, and the same answer after further steps),
+    `notify::nt17_` (a grid of times and lengths against 128-bit
+    arithmetic), `notify::nt18_` (the count and the total against
+    128-bit sums), `notify::nt19_`, `notify::nt20_`, and the mock-server
+    test
+    `notify::facts::an_event_older_than_the_session_is_not_reported`.
+
+  The readings are in section 10 for the owner. The one that matters
+  most is a question, [Q153](open-questions.md#for-the-user): NT-16
+  compares a timestamp the sending server chose with this machine's
+  clock and allows for no difference between them.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: reading the wall clock and one field of an
+  event's JSON into the two times (EX-5 for the field; the clock is a
+  call into the standard library); the conversion of the shell's
+  `Delivery` into the core's and back, variant by variant; collecting an
+  account's rooms' counts into a list. Which of the SDK's two highlight
+  counts the window reads is no decision over data the core is given and
+  falls under no exception class: it is where an input comes from, and
+  section 10 lists it under "Not proved". A timed "do not disturb" has
+  no caller: the shell has no state for one.
+
+- **Notes**: in `just e2e` the homeserver runs in a WSL distribution
+  whose clock can run behind Windows'. NT-16 then holds back a peer's
+  fresh message, and the T1b step that expects a notification fails.
+  This was not seen: measured once on this date, the two clocks were
+  within a second of each other, and the gui tier was not run by this
+  task. TODO.md records it. The mock-server tests date their events at
+  1,000 ms, so `watch_from` takes the session's start and `watch` reads
+  the clock.

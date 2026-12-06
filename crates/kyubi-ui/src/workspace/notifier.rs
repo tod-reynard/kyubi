@@ -162,13 +162,12 @@ pub(super) fn account_muted(settings: &kyubi_settings::store::Settings, acct: &s
         .map(|group| group.muted)
 }
 
-/// One account's counts for `badge_total`: the sum of its rooms'
-/// highlights, stopping at the largest count rather than wrapping.
+/// One account's counts for `badge_total`, from its rooms' highlights:
+/// the core's `account_counts` (NT-18), which holds their sum at the
+/// largest count rather than wrapping.
 fn account_counts(rooms: impl Iterator<Item = u64>, muted: bool) -> AccountCounts {
-    AccountCounts {
-        highlights: rooms.fold(0, u64::saturating_add),
-        muted,
-    }
+    let rooms: Vec<u64> = rooms.collect();
+    kyubi_core::notify::account_counts(&rooms, muted)
 }
 
 /// The window title for a badge total.

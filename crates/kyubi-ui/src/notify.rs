@@ -32,6 +32,7 @@
 use std::collections::HashMap;
 
 use gpui::{App, Global, SharedString, SystemNotificationResponse, WindowId};
+use kyubi_core::notify::{Delivery as CoreDelivery, delivery_for, delivery_of};
 
 /// The notification actions (D25).
 pub mod actions {
@@ -107,11 +108,35 @@ impl Delivery {
             Self::Withheld => "withheld",
         }
     }
+
+    /// The delivery a session chooses at its start: the core's
+    /// `delivery_for` (NT-19, D64), which withholds exactly when the
+    /// session's automation endpoint started.
+    #[must_use]
+    pub fn for_session(automation_started: bool) -> Self {
+        Self::of(delivery_for(automation_started))
+    }
+
+    /// The core's delivery of the same name.
+    const fn core(self) -> CoreDelivery {
+        match self {
+            Self::System => CoreDelivery::System,
+            Self::Withheld => CoreDelivery::Withheld,
+        }
+    }
+
+    /// The delivery of the core's name.
+    const fn of(core: CoreDelivery) -> Self {
+        match core {
+            CoreDelivery::System => Self::System,
+            CoreDelivery::Withheld => Self::Withheld,
+        }
+    }
 }
 
 /// The process's delivery and what went each way. A process without it
 /// posts nothing: only [`init`] with [`Delivery::System`] lets a
-/// notification out.
+/// notification out, which is the core's `delivery_of` (NT-19).
 pub(crate) struct Deliveries {
     /// How notifications are delivered.
     pub(crate) delivery: Delivery,
@@ -132,30 +157,31 @@ pub(crate) fn set_delivery(delivery: Delivery, cx: &mut App) {
     });
 }
 
-/// The process's delivery: [`Delivery::Withheld`] until [`init`] says
-/// otherwise.
+/// The process's delivery, from what it chose: the core's `delivery_of`
+/// (NT-19), which reads a process that never chose as withholding.
 pub(crate) fn delivery(cx: &App) -> Delivery {
-    cx.try_global::<Deliveries>()
-        .map_or(Delivery::Withheld, |d| d.delivery)
+    let chosen = cx.try_global::<Deliveries>().map(|d| d.delivery.core());
+    Delivery::of(delivery_of(chosen))
 }
 
 /// What the snapshot says of notifications: the delivery, and how many
 /// were posted and withheld.
 pub(crate) fn counts(cx: &App) -> (Delivery, u64, u64) {
+    let delivery = delivery(cx);
     cx.try_global::<Deliveries>()
-        .map_or((Delivery::Withheld, 0, 0), |d| {
-            (d.delivery, d.posted, d.withheld)
-        })
+        .map_or((delivery, 0, 0), |d| (delivery, d.posted, d.withheld))
 }
 
 /// Posts `notification` when the process delivers to the operating
 /// system, and otherwise counts it as withheld. The notifier's only way
 /// out.
 pub(crate) fn post(notification: gpui::SystemNotification, cx: &mut App) {
+    // Whether it goes out is the core's reading of what the process chose.
+    let delivery = delivery(cx);
     if !cx.has_global::<Deliveries>() {
-        set_delivery(Delivery::Withheld, cx);
+        set_delivery(delivery, cx);
     }
-    let system = cx.global::<Deliveries>().delivery == Delivery::System;
+    let system = delivery == Delivery::System;
     if system {
         cx.show_system_notification(notification);
     }

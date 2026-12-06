@@ -21,11 +21,13 @@
 //! store. Nothing here decides whether a notification is shown or what it
 //! says: the UI's notifier asks `kyubi_core::notify::decide_notification`.
 //!
-//! What the task decides on the way is the core's too (NT-10 to NT-14). It
-//! passes each flagged event and each state of the account's room list to
-//! `NotifySession::step`, in the order they arrive, and reports an event
-//! only when the step says so: a timeline event, heard after a sync of the
-//! session has completed. It passes the room's encryption state to
+//! What the task decides on the way is the core's too (NT-10 to NT-16). It
+//! passes each flagged event, with its `origin_server_ts`, and each state
+//! of the account's room list to `NotifySession::step`, in the order they
+//! arrive, and reports an event only when the step says so: a timeline
+//! event, heard after a sync of the session has completed, and not older
+//! than the session's start, which the task reads off the wall clock once
+//! (D65). It passes the room's encryption state to
 //! `counts_as_encrypted`, what reading each setting gave to
 //! `settings_as_read`, and whether the event is a reply in a thread, with
 //! what it knows of the threads module's activity, to `thread_rules_apply`.
@@ -44,8 +46,8 @@ use std::sync::{Arc, Mutex};
 use futures_util::{Stream, StreamExt as _};
 use kyubi_core::notify::{
     AsRead, ContentLevel, FlaggedAs, ListState, NotifyReads, NotifySession, NotifySettings, Passed,
-    Read as SettingRead, RoomEncryption, ThreadReply, counts_as_encrypted, settings_as_read,
-    thread_rules_apply,
+    Read as SettingRead, RoomEncryption, ThreadReply, counts_as_encrypted, muted_as_read,
+    settings_as_read, thread_rules_apply,
 };
 use kyubi_core::thread_rules::ThreadNotify;
 use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedTimelineEvent;
@@ -291,6 +293,41 @@ fn flagged_as(event: &RawAnySyncOrStrippedTimelineEvent) -> FlaggedAs {
     }
 }
 
+/// The wall clock's time now in milliseconds since the Unix epoch, as the
+/// core's `NotifySession::start` takes it: `None` where the clock stands
+/// before the epoch or past what a `u64` holds. It converts and decides
+/// nothing: what a session without a start reports is the core's (NT-16).
+fn now_ms() -> Option<u64> {
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    u64::try_from(since.as_millis()).ok()
+}
+
+/// A flagged event's `origin_server_ts` in milliseconds since the Unix
+/// epoch, as the core's session step takes it: `None` for an invite's
+/// stripped state, which has none, and for a value that is no such number
+/// (EX-5: reading one field of the event's JSON).
+fn sent_at(event: &RawAnySyncOrStrippedTimelineEvent) -> Option<u64> {
+    match event {
+        RawAnySyncOrStrippedTimelineEvent::Sync(raw) => {
+            raw.get_field::<u64>("origin_server_ts").ok().flatten()
+        }
+        RawAnySyncOrStrippedTimelineEvent::Stripped(_) => None,
+    }
+}
+
+/// Registers the account's notification handler and returns the task that
+/// turns what it hands over into [`AccountEvent::Notification`]s, for a
+/// session that starts now: the wall clock is read here, once, before the
+/// account's sync starts (NT-16, D65). See [`watch_from`].
+pub async fn watch(
+    watch: Watch,
+    states: impl Stream<Item = ListState> + Send + 'static,
+) -> impl Future<Output = ()> + Send + 'static {
+    watch_from(watch, states, now_ms()).await
+}
+
 /// Registers the account's notification handler and returns the task that
 /// turns what it hands over into [`AccountEvent::Notification`]s. The
 /// handler only passes each notification on: the reading happens in the
@@ -303,9 +340,15 @@ fn flagged_as(event: &RawAnySyncOrStrippedTimelineEvent) -> FlaggedAs {
 /// the list's state after a response's handlers have run
 /// (`RoomListService::sync`), so the events of the session's first sync
 /// are in the channel before the state that follows it.
-pub async fn watch(
+///
+/// `started` is when the session started, in milliseconds since the Unix
+/// epoch, or `None` where the clock gave none. The core's session holds
+/// back every event whose `origin_server_ts` is older (NT-16). [`watch`]
+/// reads the clock; a test gives the start itself.
+pub async fn watch_from(
     watch: Watch,
     states: impl Stream<Item = ListState> + Send + 'static,
+    started: Option<u64>,
 ) -> impl Future<Output = ()> + Send + 'static {
     let (tx, mut rx) = mpsc::unbounded_channel::<Heard>();
     if let Some(own) = watch.client.user_id() {
@@ -328,16 +371,18 @@ pub async fn watch(
         }
     };
     let report = async move {
-        let mut session = NotifySession::start();
+        let mut session = NotifySession::start(started);
         while let Some(heard) = rx.recv().await {
-            let (passed, flagged) = match heard {
-                Heard::Flagged(flagged) => {
-                    (Passed::Flagged(flagged_as(&flagged.0.event)), Some(flagged))
-                }
-                Heard::State(state) => (Passed::State(state), None),
+            let (passed, sent, flagged) = match heard {
+                Heard::Flagged(flagged) => (
+                    Passed::Flagged(flagged_as(&flagged.0.event)),
+                    sent_at(&flagged.0.event),
+                    Some(flagged),
+                ),
+                Heard::State(state) => (Passed::State(state), None, None),
             };
             // Whether the event is reported is the core's answer.
-            let stepped = session.step(passed);
+            let stepped = session.step(passed, sent);
             session = stepped.session;
             let Some(flagged) = flagged.filter(|_| stepped.reports) else {
                 continue;
@@ -463,20 +508,17 @@ fn reads(answer: &Reads<'_>) -> NotifyReads {
     }
 }
 
-/// What reading `notifications.muted` gave, for `settings_as_read`'s
-/// `muted`, which takes a plain value. Without a settings route the setting
-/// is absent and takes its registered default, `false`. A value that is
-/// missing or not a boolean is a failed read, `None`: as for the settings
-/// NT-12 reads, nothing is then reported (a shell decision the core does
-/// not take yet, TODO.md, desktop notifications). Where nothing serves the
-/// lookups any more, `settings_as_read` gives no settings either way.
-fn muted(answer: &Reads<'_>) -> Option<bool> {
+/// What reading `notifications.muted` gave, as the core's `muted_as_read`
+/// takes it (NT-20), from a lookup's answer in [`KEYS`]' order. Like
+/// [`reads`], this converts and picks nothing: without a settings route the
+/// setting is absent; where nothing serves the lookups any more, or the
+/// value is missing or no boolean, the read failed. What each counts as is
+/// the core's.
+fn muted_read(answer: &Reads<'_>) -> SettingRead<bool> {
     match answer {
-        Reads::NoRoute | Reads::Gone => Some(false),
-        Reads::Answered(values) => values
-            .get(6)
-            .and_then(Option::as_ref)
-            .and_then(Value::as_bool),
+        Reads::NoRoute => SettingRead::Absent,
+        Reads::Gone => SettingRead::Failed,
+        Reads::Answered(values) => flag(values.get(6).and_then(Option::as_ref)),
     }
 }
 
@@ -519,13 +561,15 @@ async fn facts(watch: &Watch, notification: &Notification, room: &Room) -> Optio
     };
     // The settings, from what reading each gave, are the core's answer
     // (NT-12): none where a read failed, and then nothing is reported. The
-    // account's mute is `notifications.muted` (D66); its separate
+    // account's mute is `notifications.muted` (D66), and what reading it
+    // gave counts as is the core's too (NT-20). Its separate
     // do-not-disturb input has no state (the toggle is the session layer of
     // `notifications.enabled`).
     let Some(AsRead {
         settings,
         threads_notify: mode,
-    }) = muted(&answer).and_then(|muted| settings_as_read(reads(&answer), muted, false))
+    }) = muted_as_read(muted_read(&answer))
+        .and_then(|muted| settings_as_read(reads(&answer), muted, false))
     else {
         tracing::warn!(
             name: log_events::ACCOUNT_NOTIFICATION_SKIPPED,
