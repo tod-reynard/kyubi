@@ -276,6 +276,16 @@ expression: schema(file)
         "safe": false
       }
     },
+    "notifications.muted": {
+      "type": "boolean",
+      "title": "Muted",
+      "description": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
+      "markdownDescription": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
+      "default": false,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "notifications.show_account": {
       "type": "boolean",
       "title": "Show account",
@@ -814,6 +824,16 @@ expression: schema(file)
           "x-kyubi-safe-order": {
             "safe": false
           }
+        },
+        "muted": {
+          "type": "boolean",
+          "title": "Muted",
+          "description": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
+          "markdownDescription": "Mute this account: it shows no desktop notification and adds nothing\nto the unread total in the window title. Its push rules on the\nhomeserver stay as they are.",
+          "default": false,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         },
         "show_account": {
           "type": "boolean",

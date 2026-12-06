@@ -1079,6 +1079,7 @@ security-ordered, with the safe end first.
 | `notifications.images` | **`false`**, `true` | room | replace | ordered |
 | `notifications.show_account` | **`true`**, `false` | account | replace | |
 | `notifications.from_own_accounts` | **`false`**, `true` | room | replace | |
+| `notifications.muted` | **`false`**, `true` | account | replace | [D66](architecture.md#decision-records): the account's mute, no desktop notification and nothing in the badge total; its push rules stay as they are |
 | `notifications.sound` | sound name or `none` | room | replace | |
 | `notifications.level` | `all`, `mentions`, `mute` | room | (homeserver) | stored as `m.push_rules` |
 | `notifications.keywords` | set of strings | account | (homeserver) | stored as `m.push_rules` |

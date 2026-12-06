@@ -602,7 +602,10 @@ mod facts {
     use std::time::Duration;
 
     use futures_util::{Stream, StreamExt as _};
-    use kyubi_core::notify::{ContentLevel, ListState};
+    use kyubi_core::layout::AcctRef;
+    use kyubi_core::notify::{
+        ContentLevel, EventFacts, ListState, NotifyAnswer, Silence, decide_notification,
+    };
     use kyubi_matrix::account::actor::AccountEvent;
     use kyubi_matrix::account::notify::{NotifyFacts, ProfileIds, ThreadsActive, Watch, watch};
     use kyubi_matrix::account::room_settings::RoomSettingsLookups;
@@ -770,6 +773,7 @@ mod facts {
             ("notifications.images", json!(false)),
             ("notifications.show_account", json!(false)),
             ("notifications.from_own_accounts", json!(true)),
+            ("notifications.muted", json!(false)),
         ]);
         let (client, mut rx) = account(&server, &ids, Some(lookups(full)), synced()).await;
         server
@@ -799,6 +803,70 @@ mod facts {
             next(&mut rx).await.is_none(),
             "nothing without the settings"
         );
+    }
+
+    /// D66: an account whose `notifications.muted` resolves `true` reports
+    /// its facts muted, and the core posts nothing for them (NT-1); one
+    /// whose mute cannot be read reports nothing at all.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_muted_account_posts_nothing() {
+        let settings = |muted: Option<Value>| {
+            let mut values = HashMap::from([
+                ("notifications.enabled", json!(true)),
+                ("notifications.content", json!("full")),
+                ("notifications.images", json!(false)),
+                ("notifications.show_account", json!(true)),
+                ("notifications.from_own_accounts", json!(false)),
+            ]);
+            if let Some(muted) = muted {
+                values.insert("notifications.muted", muted);
+            }
+            values
+        };
+        let ids = ProfileIds::default();
+        for (muted, reported) in [
+            (Some(json!(false)), Some(false)),
+            (Some(json!(true)), Some(true)),
+            (Some(json!("yes")), None),
+            (None, None),
+        ] {
+            let server = MatrixMockServer::new().await;
+            let route = Some(lookups(settings(muted.clone())));
+            let (client, mut rx) = account(&server, &ids, route, synced()).await;
+            server
+                .sync_room(
+                    &client,
+                    JoinedRoomBuilder::new(room())
+                        .add_state_event(member(OWN, "Me"))
+                        .add_timeline_event(message("$muted:hs.test", SENDER, "hush")),
+                )
+                .await;
+            let facts = next(&mut rx).await;
+            assert_eq!(
+                facts.as_ref().map(|f| f.settings.muted),
+                reported,
+                "with notifications.muted = {muted:?}"
+            );
+            let Some(facts) = facts else { continue };
+            let event = EventFacts {
+                account: AcctRef::new(1),
+                room: facts.room.0,
+                event: facts.event,
+                sender: facts.sender,
+                encrypted: facts.encrypted,
+                push_notify: facts.push_notify,
+                push_highlight: facts.push_highlight,
+                thread: facts.thread,
+                sender_name: &facts.sender_name,
+                body: &facts.body,
+            };
+            let answer = decide_notification(&event, facts.settings, &facts.own, &[]);
+            assert_eq!(
+                matches!(answer, NotifyAnswer::Silent(Silence::Muted)),
+                facts.settings.muted,
+                "a muted account's event is silent, another's is not"
+            );
+        }
     }
 
     /// Two accounts of one profile name one event and one sender by the

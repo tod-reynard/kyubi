@@ -740,9 +740,15 @@ What M6 built is under Done. What is left of the rules in
     GPUI 0.3.14 reports neither (read again 2026-12-05 in
     `gpui-pre-windows` 0.3.14's `system_notifications.rs`, which handles
     `Activated` alone), so records are kept for the window's life;
-  - an account's mute: the design gives it no setting key or state
-    ([Q148](docs/open-questions.md#for-the-user)), so
-    `NotifySettings::muted` and `AccountCounts::muted` stay `false`;
+  - what a `notifications.muted` that cannot be read means is decided in
+    the shell (2026-12-06): the actor reports nothing for the event, as
+    NT-12 does for the other settings, and the window counts the account
+    as not muted in the badge total and says so in the status line. The
+    core's `settings_as_read` takes `muted` as a plain value; taking it
+    as a read (absent, a value, failed) beside the others, and the
+    badge's `AccountCounts` from a read, would move both into the core
+    (inputs: the read; property: a failed read never shows a
+    notification and never hides a highlight);
   - a timed "do not disturb" (`notifications::DoNotDisturb { minutes }`,
     configuration.md): whether it still holds at a given time is a
     decision for the core (inputs: when it was set, its length, the
@@ -795,6 +801,21 @@ What M6 built is under Done. What is left of the rules in
   `notifications_withheld` in `kyubi-e2e/tests/gui.rs` (a peer's reply
   counted as withheld, none posted). A registry entry an earlier
   automation session wrote stays until someone removes it.
+
+  Built 2026-12-06 (M6 S5c,
+  [D66](docs/architecture.md#decision-records)): an account's mute is
+  the account-scope setting `notifications.muted` (`kyubi-settings`,
+  default `false`). The actor asks for it with the other notification
+  settings of each event's (account, room) and passes it to
+  `settings_as_read`, so a muted account's events are silent (NT-1); the
+  window reads it with each account's marker (`AccountModel::muted`) and
+  passes it to `badge_total` (NT-5). Tests: `kyubi-matrix`'s
+  `notify::facts::a_muted_account_posts_nothing` (mock server: the
+  setting through the room-scope route to the facts and the core's
+  `Silent(Muted)`; an unreadable or missing value reports nothing) and
+  `kyubi-ui`'s
+  `workspace::notifier::tests::a_muted_account_adds_nothing_to_the_badge`
+  (an account's own layer mutes it alone, and the total leaves it out).
 
   Done when Q147 is answered, the badge and title show `badge_total`,
   and the T1b tier sees a notification.

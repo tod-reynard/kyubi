@@ -843,6 +843,14 @@ so the backlog of that sync does not notify (NT-10 of
 [verification.md](verification.md#10-notification-decision)). Later
 responses can still bring old events of rooms the session had not seen;
 which of those may notify is [Q147](open-questions.md#for-the-user).
+*Built (2026-12-06, [D66][dr]):* an account's mute is the account-scope
+setting `notifications.muted`. Its actor reads it with the other
+notification settings of each event's (account, room), so a muted
+account's events are silent (NT-1); a value that cannot be read reports
+nothing, as NT-12 does for the others. The window reads it with the
+account's marker, so the badge total leaves the account out (NT-5);
+there a value that cannot be read counts as not muted and the status
+line says so. Its push rules on the homeserver are not touched.
 
 ### No side effects across accounts
 
@@ -1888,6 +1896,7 @@ The `key_share.*` settings of D12's copy (`key_share.allowed`,
 ([configuration.md](configuration.md#initial-registry-outline)).
 
 ## Open questions
+| `notifications.muted` | account | replace | `false` ([D66][dr]) |
 
 These questions in [open-questions.md](open-questions.md) bear on this
 document:
