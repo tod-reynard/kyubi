@@ -43,6 +43,16 @@ MINGW* | MSYS* | CYGWIN*)
     ;;
 esac
 
+# cargo-fuzz builds for the triple it was itself built for unless told
+# otherwise. A prebuilt cargo-fuzz for Linux is a static musl binary, and
+# the address sanitizer refuses a statically linked libc, so build for the
+# toolchain's own host instead.
+host=$(rustc "+$toolchain" -vV | sed -n 's/^host: //p')
+if [ -z "$host" ]; then
+    echo "FAILED tier=fuzz reason=rustc +$toolchain -vV named no host triple" >&2
+    exit 1
+fi
+
 if [ "$target" = all ]; then
     targets=$(cargo "+$toolchain" fuzz list)
 else
@@ -52,7 +62,7 @@ fi
 failed=0
 for t in $targets; do
     mkdir -p "fuzz/corpus/$t"
-    if CARGO_INCREMENTAL=0 cargo "+$toolchain" fuzz run "$t" "fuzz/corpus/$t" "fuzz/seeds/$t" \
+    if CARGO_INCREMENTAL=0 cargo "+$toolchain" fuzz run --target "$host" "$t" "fuzz/corpus/$t" "fuzz/seeds/$t" \
         -- "-max_total_time=$seconds" </dev/null; then
         echo "RAN tier=fuzz target=$t seconds=$seconds"
     else
