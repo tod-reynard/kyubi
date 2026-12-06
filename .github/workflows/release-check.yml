@@ -11,7 +11,8 @@
 #
 # A release build takes long (thin LTO, one codegen unit), so this is not a
 # job of ci.yml: it runs on a version tag, when started by hand, and on every
-# push or pull request that touches what decides the release feature set
+# push (to master or a `ci/*` branch) or pull request that touches what
+# decides the release feature set
 # (the manifests, the lockfile, the automation crates, the check itself).
 # macOS joins on a tag and by hand only: GitHub's macOS runners turned every
 # per-push job away for capacity on 2026-12-02 (ci-macos.yml). Actions are
@@ -20,7 +21,7 @@ name: release-check
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, "ci/**"]
     tags: ["v*"]
     paths:
       - "Cargo.toml"
@@ -74,6 +75,7 @@ jobs:
           # The release and automation target directories run to tens of
           # GB on Windows (ci.yml); every runner keeps only the registry.
           cache-targets: false
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: just@1.59.0
