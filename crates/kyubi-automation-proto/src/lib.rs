@@ -4,7 +4,7 @@
 //! The dev-only automation protocol (D25): line-delimited JSON over a
 //! per-user local socket, shared by `kyubi-automation` (the app side) and
 //! `kyubi-ctl` (the shell side). Each line is one [`Request`] or one
-//! [`Response`]; the first request on a connection is [`Request::Hello`]
+//! [`Reply`]; the first request on a connection is [`Request::Hello`]
 //! with the token from the discovery file
 //! ([testing-and-automation.md](../../docs/testing-and-automation.md#transport-discovery-and-the-token)).
 //!
@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 7;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -57,13 +57,18 @@ pub enum Request {
     /// List every registered action with its documentation.
     Actions,
     /// Dispatch one action by name, with optional JSON arguments, to the
-    /// focused element.
+    /// focused element, or along one panel's dispatch path.
     Do {
         /// `namespace::Name`.
         action: String,
         /// The action's arguments, or null.
         #[serde(default)]
         args: serde_json::Value,
+        /// The `PanelId` of the panel to dispatch it in, as if that panel
+        /// were focused; none for the focused element. The app refuses an
+        /// action that panel's path does not handle.
+        #[serde(default)]
+        panel: Option<u64>,
     },
     /// Send keystrokes through the real keymap, space-separated as GPUI
     /// writes them (`ctrl-w v`).
@@ -134,7 +139,8 @@ pub enum Response {
     },
     /// The answer to `actions`.
     Actions {
-        /// Every action, sorted by name.
+        /// Every action, sorted by name, as the focused element sees it
+        /// after a frame.
         actions: Vec<ActionInfo>,
     },
     /// The request succeeded and has no other payload.
@@ -205,6 +211,33 @@ pub enum ErrorCode {
     /// No assistive-technology client has activated the window's
     /// accessibility tree, so GPUI has built none.
     A11yInactive,
+    /// The action is not handled along the dispatch path asked for, or
+    /// the panel asked for is not drawn.
+    NotAvailable,
+}
+
+/// Where the app stood when it answered: the workspace's edit revision and
+/// how many frames the window has drawn, so a caller can put its calls in
+/// order.
+#[derive(Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Stamp {
+    /// The workspace's edit revision.
+    pub revision: u64,
+    /// How many frames the window has drawn since the app started.
+    pub frame: u64,
+}
+
+/// One line from the app: a [`Response`] and, for every request the app
+/// answered on its main thread, the [`Stamp`] it answered at. `hello` and
+/// the refusals before it carry none.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Reply {
+    /// Where the app stood when it answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<Stamp>,
+    /// The answer.
+    #[serde(flatten)]
+    pub response: Response,
 }
 
 /// One registered action.
@@ -214,6 +247,18 @@ pub struct ActionInfo {
     pub name: String,
     /// The first line of its documentation, if it has any.
     pub doc: Option<String>,
+    /// The JSON Schema of its arguments; none for an action that takes
+    /// none.
+    #[serde(default)]
+    pub schema: Option<serde_json::Value>,
+    /// The key binding that runs it from the focused element now, as GPUI
+    /// writes keystrokes (`ctrl-w v`); none when no binding reaches it or
+    /// it takes arguments.
+    #[serde(default)]
+    pub binding: Option<String>,
+    /// Whether the focused element's dispatch path handles it now.
+    #[serde(default)]
+    pub available: bool,
 }
 
 /// The semantic snapshot of a window: what the core's layout says, plus

@@ -22,7 +22,9 @@ use std::time::{Duration, Instant};
 use clap::{Parser, Subcommand};
 use interprocess::local_socket::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, Stream};
-use kyubi_automation_proto::{DISCOVERY_DIR, Discovery, PROTOCOL_VERSION, Request, Response};
+use kyubi_automation_proto::{
+    DISCOVERY_DIR, Discovery, PROTOCOL_VERSION, Reply, Request, Response, Stamp,
+};
 use serde_json::{Value, json};
 
 mod a11y;
@@ -48,12 +50,19 @@ mod view;
     about = "Drive a development build of kyubi from the shell"
 )]
 struct Cli {
-    /// The fixture scenario whose root to use.
-    #[arg(long, global = true, default_value = "empty")]
-    fixture: String,
-    /// The instance name, so that agents sharing a worktree stay apart.
-    #[arg(long, global = true, default_value = "default")]
-    instance: String,
+    /// The fixture scenario whose root to use (`launch`: `empty` unless
+    /// given). Without it, `--instance` or `--data-root`, a call takes
+    /// `KYUBI_DATA_ROOT`, or else the one live instance under this
+    /// worktree's fixture roots.
+    #[arg(long, global = true)]
+    fixture: Option<String>,
+    /// The instance name, so that agents sharing a worktree stay apart
+    /// (`default` unless given).
+    #[arg(long, global = true)]
+    instance: Option<String>,
+    /// The process to talk to, when the chosen roots hold several.
+    #[arg(long, global = true)]
+    pid: Option<u32>,
     /// The fixture file to read instead of the live one
     /// (`<target>/e2e/fixture.json`), such as a `just e2e` run's.
     #[arg(long, global = true)]
@@ -88,8 +97,20 @@ enum Command {
         #[arg(long, default_value = "minimized", value_parser = ["minimized", "background", "shown"])]
         window: String,
     },
-    /// List every action with its documentation.
-    Actions,
+    /// List every action: its name, documentation, argument schema, the
+    /// binding that runs it from the focused element, and whether that
+    /// element's path handles it now. With a name, that action alone.
+    Actions {
+        /// One action, `namespace::Name`.
+        name: Option<String>,
+        /// Only the actions the focused element's path handles now.
+        #[arg(long)]
+        available: bool,
+        /// Only the actions whose name or documentation contains this text
+        /// (ignoring case).
+        #[arg(long)]
+        filter: Option<String>,
+    },
     /// Dispatch one action, with optional JSON arguments.
     Do {
         /// `namespace::Name`.
@@ -99,6 +120,11 @@ enum Command {
         /// Read the arguments from a file, or `-` for stdin.
         #[arg(long)]
         args_file: Option<PathBuf>,
+        /// Dispatch along this panel's path, as if it were focused:
+        /// `panel:<view>#<id>` or the panel's ID. Refused with
+        /// `NotAvailable` when that path does not handle the action.
+        #[arg(long)]
+        panel: Option<String>,
         #[command(flatten)]
         settle: settle::Args,
     },
@@ -133,6 +159,18 @@ enum Command {
         /// panel's ID.
         #[arg(long)]
         panel: Option<String>,
+        /// Only the semantic tree's subtree at this ref (`panel:...`,
+        /// `group:...`, `dock:left`, `region:centre`).
+        #[arg(long)]
+        root: Option<String>,
+        /// Only this many levels of the semantic tree below its root.
+        #[arg(long)]
+        depth: Option<usize>,
+        /// One part: `tree` (the semantic tree), `layout` (regions, splits,
+        /// groups and panels, without view models) or `focus` (the focused
+        /// panel and group, zoom, hint mode and the dialogs waiting).
+        #[arg(long, value_parser = ["tree", "layout", "focus"])]
+        only: Option<String>,
     },
     /// Find the refs whose name or text contains a text (ignoring case).
     Find {
@@ -154,13 +192,17 @@ enum Command {
         #[arg(long)]
         stop_on_diff: bool,
     },
-    /// Wait for a condition: `idle`, or `text <text>` in the unredacted
-    /// snapshot.
+    /// Wait for a condition: `idle`; `text <text>` or `gone <text>` in the
+    /// unredacted snapshot; `focus <ref>` (a panel or `group:<id>`);
+    /// `layout <text>` in the layout's ARIA text (ignoring case); `action
+    /// <name>` available from the focused element; `account <ref> <state>`;
+    /// or `revision <n>`, the workspace's edit revision at least n.
     Wait {
-        /// `idle` or `text`.
+        /// `idle`, `text`, `gone`, `focus`, `layout`, `action`, `account`
+        /// or `revision`.
         condition: String,
-        /// The text, for `text`.
-        text: Option<String>,
+        /// The condition's arguments.
+        args: Vec<String>,
         /// How long to wait, with a unit: `500ms`, `30s`, `2m`.
         #[arg(long, default_value = "30s")]
         timeout: String,
@@ -291,6 +333,8 @@ fn main() -> ExitCode {
             return ExitCode::from(if out.get("help").is_some() { 0 } else { 2 });
         }
     };
+    // `--pid` narrows every discovery in this call to that process.
+    let _first = PID.set(cli.pid);
     // The instance this call talks to, for the recording and the stale-build
     // check; `launch` replaces it, `shutdown` removes it.
     let root = resolve_root(&cli).ok();
@@ -299,6 +343,14 @@ fn main() -> ExitCode {
         Ok(out) => (out, 0),
         Err(f) => (f.to_json(), f.code),
     };
+    // Every answer from the app carries where it stood: its revision and
+    // frame, from the last reply this call read.
+    if let Some(at) = last_stamp()
+        && let Some(map) = out.as_object_mut()
+    {
+        map.entry("revision").or_insert(at.revision.into());
+        map.entry("frame").or_insert(at.frame.into());
+    }
     if let Some(root) = &root {
         if !matches!(cli.command, Command::Launch { .. })
             && out.get("error").is_none()
@@ -351,18 +403,104 @@ fn emit(value: &Value) {
     let _ignored = writeln!(stdout, "{out}");
 }
 
-/// The instance root: `--data-root` as given, or the fixture and instance's
-/// root under the per-user fixture parent.
+/// The `--pid` of this call, set once in `main`.
+static PID: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+
+/// The stamp of the last reply this call read from the app.
+static STAMP: std::sync::Mutex<Option<Stamp>> = std::sync::Mutex::new(None);
+
+fn last_stamp() -> Option<Stamp> {
+    STAMP.lock().ok().and_then(|s| *s)
+}
+
+/// The instance root, in the order testing-and-automation.md (Shape)
+/// gives: `--data-root` as given; the root `--fixture` and `--instance`
+/// name under the per-user fixture parent (`launch` always takes this,
+/// with `empty` and `default` for what is not given); `KYUBI_DATA_ROOT`
+/// (D26); and with none of them, the one live instance under this
+/// worktree's fixture roots, or `AmbiguousInstance` naming the candidates.
 fn resolve_root(cli: &Cli) -> Result<PathBuf, Failure> {
-    match &cli.data_root {
-        Some(root) => std::path::absolute(root)
-            .map_err(|e| Failure::new(2, "Usage", format!("bad data root: {e}"))),
-        None => instance_root(&cli.fixture, &cli.instance),
+    if let Some(root) = &cli.data_root {
+        return std::path::absolute(root)
+            .map_err(|e| Failure::new(2, "Usage", format!("bad data root: {e}")));
+    }
+    let named = cli.fixture.is_some() || cli.instance.is_some();
+    if named || matches!(cli.command, Command::Launch { .. }) {
+        return instance_root(fixture_name(cli), instance_name(cli));
+    }
+    if let Some(root) = std::env::var_os("KYUBI_DATA_ROOT").filter(|r| !r.is_empty()) {
+        return std::path::absolute(PathBuf::from(root))
+            .map_err(|e| Failure::new(2, "Usage", format!("bad KYUBI_DATA_ROOT: {e}")));
+    }
+    scan_roots()
+}
+
+/// The fixture `--fixture` names, or `empty`.
+fn fixture_name(cli: &Cli) -> &str {
+    cli.fixture.as_deref().unwrap_or("empty")
+}
+
+/// The instance `--instance` names, or `default`.
+fn instance_name(cli: &Cli) -> &str {
+    cli.instance.as_deref().unwrap_or("default")
+}
+
+/// The scenario a call works with: `--fixture`, or the one `launch` noted
+/// in the root, or `empty`.
+fn scenario(cli: &Cli, root: &Path) -> String {
+    cli.fixture
+        .clone()
+        .or_else(|| session::launched_fixture(root))
+        .unwrap_or_else(|| "empty".to_owned())
+}
+
+/// The bare scan: the roots under this worktree's fixture parent whose
+/// instance answers `hello` (and is `--pid`'s process, when given). One is
+/// the root; none is `NoInstance`; several are `AmbiguousInstance`.
+fn scan_roots() -> Result<PathBuf, Failure> {
+    let parent = instance_root("empty", "default")?
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| Failure::new(1, "Failed", "no fixture parent"))?;
+    let mut live: Vec<PathBuf> = std::fs::read_dir(&parent).map_or_default(|entries| {
+        entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|root| {
+                discover(root)
+                    .is_ok_and(|d| request_within(&d, &hello(&d), Duration::from_secs(3)).is_ok())
+            })
+            .collect()
+    });
+    live.sort();
+    match live.len() {
+        0 => Err(Failure::new(
+            3,
+            "NoInstance",
+            "no live instance under this worktree's fixture roots; run `kyubi-ctl launch`",
+        )),
+        1 => Ok(live.remove(0)),
+        _ => {
+            let candidates: Vec<String> = live
+                .iter()
+                .filter_map(|r| r.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .collect();
+            Err(Failure::new(
+                3,
+                "AmbiguousInstance",
+                "several live instances; choose one with --fixture and --instance, \
+                 --data-root or --pid",
+            )
+            .with_detail(json!({ "candidates": candidates })))
+        }
     }
 }
 
 fn run(cli: &Cli) -> Result<Value, Failure> {
-    let root = resolve_root(cli)?;
+    // Resolved only by the subcommands that talk to an instance: `fixture
+    // load` and `replay` choose none themselves.
+    let root = || resolve_root(cli);
     match &cli.command {
         Command::Launch { .. } if cli.data_root.is_some() => Err(Failure::new(
             2,
@@ -374,49 +512,63 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             timeout,
             window,
         } => launch(
-            &root,
+            &root()?,
             cli.fixture_file.as_deref(),
-            &cli.fixture,
-            &cli.instance,
+            fixture_name(cli),
+            instance_name(cli),
             profile,
             *timeout,
             window,
         ),
-        Command::Actions => match call(&root, &Request::Actions)? {
-            Response::Actions { actions } => Ok(json!({ "actions": actions })),
-            other => Err(unexpected(&other)),
-        },
+        Command::Actions {
+            name,
+            available,
+            filter,
+        } => actions(&root()?, name.as_deref(), *available, filter.as_deref()),
         Command::Do {
             action,
             args,
             args_file,
+            panel,
             settle,
         } => {
+            let root = root()?;
             let args = read_args(args.as_deref(), args_file.as_deref())?;
+            let panel = match panel {
+                None => None,
+                Some(wanted) => {
+                    let snap = view::fetch_snapshot(&root, false)?;
+                    let found = view::find_panel(&snap, wanted).ok_or_else(|| {
+                        Failure::new(1, "NotFound", "no panel with that ref in the layout")
+                    })?;
+                    Some(found.id)
+                }
+            };
             let request = Request::Do {
                 action: action.clone(),
                 args,
+                panel,
             };
             settle.run(&root, &request, json!({ "action": action }))
         }
         Command::Keys { keys, settle } => settle.run(
-            &root,
+            &root()?,
             &Request::Keys { keys: keys.clone() },
             json!({ "keys": keys }),
         ),
         Command::Type { text, file, settle } => {
             let text = read_text(text.as_deref(), file.as_deref())?;
-            settle.run(&root, &Request::Type { text }, json!({}))
+            settle.run(&root()?, &Request::Type { text }, json!({}))
         }
         Command::Wait {
             condition,
-            text,
+            args,
             timeout,
             quiet,
         } => wait(
-            &root,
+            &root()?,
             condition,
-            text.as_deref(),
+            args,
             parse_duration(timeout)?,
             parse_duration(quiet)?,
         ),
@@ -425,17 +577,20 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             name,
             timeout,
         } => match (verb.as_str(), name.as_deref()) {
-            ("login", Some(role)) => fixture_login(
-                &root,
-                cli.fixture_file.as_deref(),
-                &cli.fixture,
-                verb,
-                role,
-                parse_duration(timeout)?,
-            ),
+            ("login", Some(role)) => {
+                let root = root()?;
+                fixture_login(
+                    &root,
+                    cli.fixture_file.as_deref(),
+                    &scenario(cli, &root),
+                    verb,
+                    role,
+                    parse_duration(timeout)?,
+                )
+            }
             ("load", Some(scenario)) => fixture::load(cli.fixture_file.as_deref(), scenario),
             ("reset", None) if cli.data_root.is_none() => {
-                fixture::reset(cli, &root, parse_duration(timeout)?)
+                fixture::reset(cli, &root()?, parse_duration(timeout)?)
             }
             ("reset", None) => Err(Failure::new(
                 2,
@@ -449,7 +604,7 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             )),
         },
         Command::Logs { since, show } => match call(
-            &root,
+            &root()?,
             &Request::Logs {
                 since: *since,
                 show: show.clone(),
@@ -465,30 +620,46 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             text,
             key,
             timeout,
-        } => peer::run(
-            &root,
-            cli.fixture_file.as_deref(),
-            &cli.fixture,
-            &peer::Call {
-                role,
-                verb,
-                room,
-                text: text.as_deref(),
-                key,
-            },
-            parse_duration(timeout)?,
-        ),
+        } => {
+            let root = root()?;
+            peer::run(
+                &root,
+                cli.fixture_file.as_deref(),
+                &scenario(cli, &root),
+                &peer::Call {
+                    role,
+                    verb,
+                    room,
+                    text: text.as_deref(),
+                    key,
+                },
+                parse_duration(timeout)?,
+            )
+        }
         Command::Snapshot {
             unredacted,
             format,
             panel,
-        } => view::snapshot(&root, *unredacted, format, panel.as_deref()),
+            root: subtree,
+            depth,
+            only,
+        } => view::snapshot(
+            &root()?,
+            *unredacted,
+            format,
+            panel.as_deref(),
+            &view::Narrow {
+                root: subtree.as_deref(),
+                depth: *depth,
+                only: only.as_deref(),
+            },
+        ),
         Command::Find {
             text,
             role,
             unredacted,
         } => {
-            let snap = view::fetch_snapshot(&root, *unredacted)?;
+            let snap = view::fetch_snapshot(&root()?, *unredacted)?;
             let matches = view::find(&view::tree(&snap), text, role.as_deref());
             Ok(json!({ "matches": matches, "unredacted": snap.unredacted }))
         }
@@ -497,12 +668,51 @@ fn run(cli: &Cli) -> Result<Value, Failure> {
             let (instance, _) = session::split_instance_args(&args);
             session::replay(file, *stop_on_diff, &instance)
         }
-        Command::Screenshot { file } => screenshot(&root, file.as_deref()),
+        Command::Screenshot { file } => screenshot(&root()?, file.as_deref()),
         Command::Shutdown => {
-            expect_done(call(&root, &Request::Shutdown)?).map(|()| json!({ "shutdown": true }))
+            expect_done(call(&root()?, &Request::Shutdown)?).map(|()| json!({ "shutdown": true }))
         }
-        Command::A11y { op, timeout } => a11y::run(&root, op, parse_duration(timeout)?),
+        Command::A11y { op, timeout } => a11y::run(&root()?, op, parse_duration(timeout)?),
     }
+}
+
+/// `actions`: every action as the focused element sees it, or the one
+/// named, narrowed to the available ones and to a text in the name or
+/// documentation.
+fn actions(
+    root: &Path,
+    name: Option<&str>,
+    available: bool,
+    filter: Option<&str>,
+) -> Result<Value, Failure> {
+    let Response::Actions { actions } = call(root, &Request::Actions)? else {
+        return Err(Failure::new(
+            1,
+            "Failed",
+            "the endpoint answered with an unexpected response",
+        ));
+    };
+    if let Some(name) = name {
+        let found = actions
+            .into_iter()
+            .find(|a| a.name == name)
+            .ok_or_else(|| Failure::new(1, "NotFound", "no action has that name"))?;
+        return Ok(json!({ "action": found }));
+    }
+    let wanted = filter.map(str::to_lowercase);
+    let kept: Vec<_> = actions
+        .into_iter()
+        .filter(|a| !available || a.available)
+        .filter(|a| {
+            wanted.as_deref().is_none_or(|w| {
+                a.name.to_lowercase().contains(w)
+                    || a.doc
+                        .as_deref()
+                        .is_some_and(|d| d.to_lowercase().contains(w))
+            })
+        })
+        .collect();
+    Ok(json!({ "actions": kept }))
 }
 
 /// `<fixture parent>/<worktree>/<fixture>-<instance>/`, under the per-user
@@ -584,7 +794,6 @@ fn launch(
             "the binary has no automation endpoint",
         ));
     }
-    drop(bytes);
 
     // Relaunch: stop the instance already running on this root.
     let replaced = discover(root).ok().map(|d| {
@@ -635,10 +844,18 @@ fn launch(
         "kyubi-{fixture}-{instance}{}",
         std::env::consts::EXE_SUFFIX
     ));
-    // Windows keeps a just-exited process's executable locked for a moment, so
-    // the copy over the replaced instance's shadow is retried for a few seconds.
-    let mut copied = std::fs::copy(&exe, &shadow);
-    for _ in 0..25 {
+    // A shadow that already holds this build is used as it is: Windows keeps
+    // a just-exited process's executable locked for a moment, and a relaunch
+    // of the same build (`fixture reset`, then a replayed `launch`) has
+    // nothing to copy. Otherwise the copy is retried for a few seconds.
+    let current = std::fs::read(&shadow).is_ok_and(|old| old == bytes);
+    drop(bytes);
+    let mut copied = if current {
+        Ok(0)
+    } else {
+        std::fs::copy(&exe, &shadow)
+    };
+    for _ in 0..50 {
         if copied.is_ok() {
             break;
         }
@@ -670,7 +887,7 @@ fn launch(
         Some(stderr),
     )
     .map_err(|e| Failure::new(3, "CannotDetach", format!("could not start the app: {e}")))?;
-    session::note_launch(root, profile);
+    session::note_launch(root, profile, fixture, instance);
 
     let deadline = Instant::now() + Duration::from_secs(timeout);
     loop {
@@ -741,8 +958,9 @@ fn wait_gone(root: &Path, pid: u32, within: Duration) {
     }
 }
 
-/// The newest discovery file in the root.
+/// The newest discovery file in the root, of `--pid`'s process when given.
 fn discover(root: &Path) -> Result<Discovery, Failure> {
+    let pid = PID.get().copied().flatten();
     let dir = root.join(DISCOVERY_DIR);
     let entries = std::fs::read_dir(&dir).map_err(|e| no_root(root, &e))?;
     let mut found: Vec<Discovery> = entries
@@ -750,6 +968,7 @@ fn discover(root: &Path) -> Result<Discovery, Failure> {
         .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
         .filter_map(|e| std::fs::read_to_string(e.path()).ok())
         .filter_map(|text| serde_json::from_str::<Discovery>(&text).ok())
+        .filter(|d| pid.is_none_or(|pid| d.pid == pid))
         .collect();
     found.sort_by_key(|d| std::cmp::Reverse(d.started_at));
     found.into_iter().next().ok_or_else(|| {
@@ -866,13 +1085,19 @@ fn request(d: &Discovery, req: &Request) -> Result<Response, Failure> {
                 format!("the endpoint closed the connection: {e}"),
             )
         })?;
-        serde_json::from_str(&answer).map_err(|e| {
+        let reply: Reply = serde_json::from_str(&answer).map_err(|e| {
             Failure::new(
                 1,
                 "Failed",
                 format!("the endpoint sent a malformed response: {e}"),
             )
-        })
+        })?;
+        if let Some(at) = reply.at
+            && let Ok(mut last) = STAMP.lock()
+        {
+            *last = Some(at);
+        }
+        Ok(reply.response)
     };
     match send(&hello(d), &mut reader)? {
         Response::Hello { .. } => {}
@@ -938,6 +1163,7 @@ fn app_error(code: kyubi_automation_proto::ErrorCode, message: &str) -> Failure 
         E::Failed => (1, "Failed"),
         E::NotFixtureSession => (1, "NotFixtureSession"),
         E::A11yInactive => (1, "A11yInactive"),
+        E::NotAvailable => (1, "NotAvailable"),
     };
     Failure::new(exit, kind, message.to_owned())
 }
@@ -1092,54 +1318,122 @@ fn pause(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
-/// `wait idle`: the idle engine (`settle`): the busy counter at zero and
-/// both revisions still for the quiet period, each observed after a frame.
-/// `wait text <t>`: the text in the unredacted snapshot, which needs a
-/// fixture automation session.
+/// `wait <condition> <args>` (testing-and-automation.md, Subcommands):
+/// `idle` is the idle engine (`settle`): the busy counter at zero and both
+/// revisions still for the quiet period, each observed after a frame. The
+/// others poll the app until their condition holds: `text <t>` and `gone
+/// <t>` in the unredacted snapshot, which needs a fixture automation
+/// session; `focus <ref>`, the focused panel or `group:<id>`; `layout <t>`,
+/// the layout part's ARIA text containing it (ignoring case); `action
+/// <name>`, available from the focused element; `account <ref> <state>`;
+/// and `revision <n>`, the workspace's edit revision at least n. Prints
+/// `{matched, waited_ms}`, and `main` adds the revision and frame.
 fn wait(
     root: &Path,
     condition: &str,
-    text: Option<&str>,
+    args: &[String],
     timeout: Duration,
     quiet: Duration,
 ) -> Result<Value, Failure> {
     let started = Instant::now();
     let waited =
         |started: Instant| u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    match (condition, text) {
-        ("idle", None) => match settle::until_idle(root, quiet, timeout)? {
-            Some(s) => Ok(json!({
-                "matched": true,
-                "waited_ms": s.waited_ms,
-                "revision": s.revision,
-                "data_revision": s.data_revision,
-            })),
-            None => Err(Failure::new(1, "Timeout", "the app did not settle in time")),
-        },
-        ("text", Some(wanted)) => loop {
-            if let Response::Snapshot(snapshot) =
-                call(root, &Request::Snapshot { unredacted: true })?
-            {
-                let found =
-                    serde_json::to_value(&snapshot).is_ok_and(|v| contains_text(&v, wanted));
-                if found {
-                    return Ok(json!({ "matched": true, "waited_ms": waited(started) }));
-                }
-            }
-            if started.elapsed() > timeout {
-                return Err(Failure::new(
-                    1,
-                    "Timeout",
-                    "the text did not appear in time",
-                ));
-            }
-            pause(200);
-        },
-        _ => Err(Failure::new(
+    let usage = || {
+        Failure::new(
             2,
             "Usage",
-            "wait takes `idle` or `text <text>`",
-        )),
+            "wait takes `idle`, `text <text>`, `gone <text>`, `focus <ref>`, `layout <text>`, \
+             `action <name>`, `account <ref> <state>` or `revision <n>`",
+        )
+    };
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let check: Box<dyn Fn() -> Result<bool, Failure> + '_> = match (condition, args.as_slice()) {
+        ("idle", []) => {
+            return match settle::until_idle(root, quiet, timeout)? {
+                Some(s) => Ok(json!({
+                    "matched": true,
+                    "waited_ms": s.waited_ms,
+                    "revision": s.revision,
+                    "data_revision": s.data_revision,
+                })),
+                None => Err(Failure::new(1, "Timeout", "the app did not settle in time")),
+            };
+        }
+        ("text" | "gone", [wanted]) => {
+            let present = condition == "text";
+            let wanted = (*wanted).to_owned();
+            Box::new(move || {
+                let snapshot = view::fetch_snapshot(root, true)?;
+                let found =
+                    serde_json::to_value(&snapshot).is_ok_and(|v| contains_text(&v, &wanted));
+                Ok(found == present)
+            })
+        }
+        ("focus", [wanted]) => {
+            let wanted = (*wanted).to_owned();
+            Box::new(move || {
+                let snapshot = view::fetch_snapshot(root, false)?;
+                Ok(match wanted.strip_prefix("group:") {
+                    Some(group) => snapshot.focus_group == group,
+                    None => view::find_panel(&snapshot, &wanted)
+                        .is_some_and(|p| p.id == snapshot.focus_panel),
+                })
+            })
+        }
+        ("layout", [wanted]) => {
+            let wanted = wanted.to_lowercase();
+            Box::new(move || {
+                let snapshot = view::fetch_snapshot(root, false)?;
+                Ok(view::aria(&view::layout_tree(&snapshot))
+                    .to_lowercase()
+                    .contains(&wanted))
+            })
+        }
+        ("action", [name]) => {
+            let name = (*name).to_owned();
+            Box::new(move || match call(root, &Request::Actions)? {
+                Response::Actions { actions } => {
+                    Ok(actions.iter().any(|a| a.name == name && a.available))
+                }
+                other => Err(unexpected(&other)),
+            })
+        }
+        ("account", [account, state]) => {
+            let account = if account.starts_with("acct:") {
+                (*account).to_owned()
+            } else {
+                format!("acct:{account}")
+            };
+            let state = (*state).to_owned();
+            Box::new(move || {
+                let snapshot = view::fetch_snapshot(root, false)?;
+                Ok(snapshot
+                    .accounts
+                    .iter()
+                    .any(|a| a.reference == account && a.state == state))
+            })
+        }
+        ("revision", [n]) => {
+            let n: u64 = n.parse().map_err(|_parse| usage())?;
+            Box::new(move || match call(root, &Request::Idle)? {
+                Response::Idle { revision, .. } => Ok(revision >= n),
+                other => Err(unexpected(&other)),
+            })
+        }
+        _ => return Err(usage()),
+    };
+    loop {
+        if check()? {
+            return Ok(json!({ "matched": true, "waited_ms": waited(started) }));
+        }
+        if started.elapsed() > timeout {
+            return Err(Failure::new(
+                1,
+                "Timeout",
+                format!("`wait {condition}` did not match in time"),
+            ));
+        }
+        pause(200);
     }
 }
 
@@ -1210,6 +1504,7 @@ fn fixture_login(
         &Request::Do {
             action: "account_manager::AddPassword".to_owned(),
             args,
+            panel: None,
         },
     )?)?;
     let started = Instant::now();

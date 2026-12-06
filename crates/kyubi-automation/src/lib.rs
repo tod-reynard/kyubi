@@ -29,9 +29,9 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, ConfirmSnapshot, DISCOVERY_DIR, Discovery, EntrySnapshot,
     ErrorCode, FieldOutline, HintSnapshot, LogOutline, NodeSnapshot, NotificationsSnapshot,
     PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
-    PoolRowSnapshot, RailSnapshot, RegionSnapshot, ReportSnapshot, Request, Response, RowSnapshot,
-    RowThreadSnapshot, SENTINEL, SendAsSnapshot, SettingRowSnapshot, SettingsTargetSnapshot,
-    Snapshot, SpaceEntrySnapshot, TabSnapshot, ThreadEntrySnapshot,
+    PoolRowSnapshot, RailSnapshot, RegionSnapshot, Reply, ReportSnapshot, Request, Response,
+    RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, SettingRowSnapshot,
+    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
 use kyubi_ui::Workspace;
@@ -42,7 +42,6 @@ use tokio::sync::{mpsc, oneshot};
 // Linked for later requests (layout readout through the feature API).
 use kyubi_feature_api as _;
 use kyubi_matrix as _;
-use schemars as _;
 
 /// What the core's reveal decision is asked on every request that would
 /// show something in clear: the gate's inputs from startup. Each such
@@ -64,7 +63,7 @@ fn build_id() -> String {
     format!("{SENTINEL}+{}", env!("CARGO_PKG_VERSION"))
 }
 
-type Job = (Request, oneshot::Sender<Response>);
+type Job = (Request, oneshot::Sender<Reply>);
 
 /// Starts the endpoint for `window`'s `workspace`, with its discovery file
 /// under `data_root`.
@@ -102,7 +101,19 @@ pub fn start(
     cx.spawn(async move |cx: &mut AsyncApp| {
         while let Some((request, reply)) = jobs_rx.recv().await {
             let response = handle(request, window, &workspace, &screenshots, &reveal, cx).await;
-            let _sent = reply.send(response);
+            // Where the app stood when it answered, on every reply from
+            // the main thread (testing-and-automation.md, Subcommands).
+            let at = cx.update(|cx| {
+                let ws = workspace.read(cx);
+                Stamp {
+                    revision: ws.revision(),
+                    frame: ws.frames(),
+                }
+            });
+            let _sent = reply.send(Reply {
+                at: Some(at),
+                response,
+            });
         }
     })
     .detach();
@@ -380,8 +391,15 @@ async fn serve(
                 if jobs.send((request, tx)).await.is_err() {
                     return;
                 }
-                rx.await
-                    .unwrap_or_else(|_| error(ErrorCode::Failed, "the app dropped the request"))
+                match rx.await {
+                    Ok(reply) => {
+                        if write_reply(&mut write, &reply).await.is_err() {
+                            return;
+                        }
+                        continue;
+                    }
+                    Err(_) => error(ErrorCode::Failed, "the app dropped the request"),
+                }
             }
         };
         if write_line(&mut write, &response).await.is_err() {
@@ -390,12 +408,26 @@ async fn serve(
     }
 }
 
+/// Writes a response the connection answers itself (`hello`, refusals),
+/// which carries no stamp.
 async fn write_line(
     write: &mut (impl AsyncWriteExt + Unpin),
     response: &Response,
 ) -> std::io::Result<()> {
     let mut line =
         serde_json::to_string(response).unwrap_or_else(|_| String::from("{\"result\":\"done\"}"));
+    line.push('\n');
+    write.write_all(line.as_bytes()).await?;
+    write.flush().await
+}
+
+/// Writes a reply from the main thread, with its stamp.
+async fn write_reply(
+    write: &mut (impl AsyncWriteExt + Unpin),
+    reply: &Reply,
+) -> std::io::Result<()> {
+    let mut line =
+        serde_json::to_string(reply).unwrap_or_else(|_| String::from("{\"result\":\"done\"}"));
     line.push('\n');
     write.write_all(line.as_bytes()).await?;
     write.flush().await
@@ -414,27 +446,79 @@ async fn handle(
         Request::Hello { .. } => Response::Done,
         Request::Actions => cx.update(|cx| {
             let docs = cx.action_documentation().clone();
-            let mut actions: Vec<ActionInfo> = cx
-                .all_action_names()
+            let names: Vec<&'static str> = cx.all_action_names().to_vec();
+            let mut generator = schemars::generate::SchemaSettings::draft2020_12().into_generator();
+            let schemas: Vec<Option<serde_json::Value>> = names
                 .iter()
-                .map(|name| ActionInfo {
+                .map(|name| {
+                    cx.action_schema_by_name(name, &mut generator)
+                        .flatten()
+                        .and_then(|schema| serde_json::to_value(schema).ok())
+                })
+                .collect();
+            // What the focused element's path handles and which binding
+            // reaches each action, read from a frame drawn now, as `do`
+            // dispatches on one.
+            let os = cx.platform_info().os;
+            let reach = window.update(cx, |_, window, cx| {
+                window.draw(cx).clear(cx);
+                let available: std::collections::HashSet<&'static str> = window
+                    .available_actions(cx)
+                    .iter()
+                    .map(|a| a.name())
+                    .collect();
+                let bindings: Vec<Option<String>> = names
+                    .iter()
+                    .map(|name| {
+                        let action = cx.build_action(name, None).ok()?;
+                        let binding = window.highest_precedence_binding_for_action(&*action)?;
+                        let strokes: Vec<String> =
+                            binding.keystrokes().iter().map(|k| k.unparse(os)).collect();
+                        Some(strokes.join(" "))
+                    })
+                    .collect();
+                (available, bindings)
+            });
+            let Ok((available, bindings)) = reach else {
+                return error(ErrorCode::Failed, "the window is gone");
+            };
+            let mut actions: Vec<ActionInfo> = names
+                .iter()
+                .zip(schemas)
+                .zip(bindings)
+                .map(|((name, schema), binding)| ActionInfo {
                     name: (*name).to_owned(),
                     doc: docs
                         .get(name)
                         .and_then(|d| d.lines().next())
                         .map(str::to_owned),
+                    schema,
+                    binding,
+                    available: available.contains(name),
                 })
                 .collect();
             actions.sort_by(|a, b| a.name.cmp(&b.name));
             Response::Actions { actions }
         }),
-        Request::Do { action, args } => {
+        Request::Do {
+            action,
+            args,
+            panel,
+        } => {
             let args = if args.is_null() { None } else { Some(args) };
             let dispatched = cx.update(|cx| {
                 let action = cx
                     .build_action(&action, args)
                     .map_err(|e| error(ErrorCode::UnknownAction, &e.to_string()))?;
                 let revision = workspace.read(cx).revision();
+                let handle = match panel {
+                    None => None,
+                    Some(id) => {
+                        Some(workspace.read(cx).panel_focus_handle(id).ok_or_else(|| {
+                            error(ErrorCode::NotAvailable, "no panel with that ID is drawn")
+                        })?)
+                    }
+                };
                 // GPUI routes an action along the focus path of the last
                 // frame drawn. A background window may not have drawn since
                 // the previous edit moved focus, and the action would then
@@ -443,9 +527,33 @@ async fn handle(
                 window
                     .update(cx, |_, window, cx| {
                         window.draw(cx).clear(cx);
-                        window.dispatch_action(action, cx);
+                        match handle {
+                            None => {
+                                window.dispatch_action(action, cx);
+                                Ok(())
+                            }
+                            // Along that panel's path, as if it were
+                            // focused: `is_action_available` checks only the
+                            // focused element's path.
+                            Some(handle) => {
+                                if !handle.is_rendered(window) {
+                                    return Err(error(
+                                        ErrorCode::NotAvailable,
+                                        "the panel is not drawn",
+                                    ));
+                                }
+                                if !window.is_action_available_in(&*action, &handle) {
+                                    return Err(error(
+                                        ErrorCode::NotAvailable,
+                                        "the panel's dispatch path does not handle the action",
+                                    ));
+                                }
+                                handle.dispatch_action(&*action, window, cx);
+                                Ok(())
+                            }
+                        }
                     })
-                    .map_err(|e| error(ErrorCode::Failed, &format!("the window is gone: {e}")))?;
+                    .map_err(|e| error(ErrorCode::Failed, &format!("the window is gone: {e}")))??;
                 Ok::<u64, Response>(revision)
             });
             match dispatched {
@@ -1318,7 +1426,7 @@ mod endpoint_tests {
 
     use interprocess::local_socket::prelude::*;
     use interprocess::local_socket::{GenericFilePath, GenericNamespaced, Stream};
-    use kyubi_automation_proto::{PROTOCOL_VERSION, Request, Response};
+    use kyubi_automation_proto::{PROTOCOL_VERSION, Reply, Request, Response};
     use tokio::sync::mpsc;
 
     fn connect(endpoint: &str) -> std::io::Result<Stream> {
@@ -1390,7 +1498,10 @@ mod endpoint_tests {
             while let Some((_, reply)) = jobs_rx.recv().await {
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(300)).await;
-                    let _gone = reply.send(Response::Done);
+                    let _gone = reply.send(Reply {
+                        at: None,
+                        response: Response::Done,
+                    });
                 });
             }
         });

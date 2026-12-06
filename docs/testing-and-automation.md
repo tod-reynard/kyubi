@@ -2346,7 +2346,33 @@ after the root's directory. The rest of what M6 built of this table
 (`find`, `snapshot --format aria` and `--panel`, `fixture load` and
 `reset`, peer state and `react`, the settle of `do`, `keys` and `type`)
 and what is left are listed in [TODO.md](../TODO.md) under the
-automation endpoint.
+automation endpoint. *Built, 2026-12-06 (protocol 7):* every reply the
+app sends from its main thread is a `Reply` with `at: {revision, frame}`
+beside the response, and `kyubi-ctl` adds `revision` and `frame` to its
+output when the output has none of its own; `frame` counts the
+workspace's renders, since GPUI exposes no frame counter. `actions`
+gives each action its argument schema (`action_schema_by_name`), the
+binding that runs it from the focused element
+(`highest_precedence_binding_for_action` on an action built without
+arguments, so none for one that needs arguments) and `available`
+(`Window::available_actions`, read after a frame); `--available`,
+`--filter` and a name narrow it in `kyubi-ctl`. `do --panel <ref>` sends
+the panel's `PanelId`; the app refuses with `NotAvailable` when the
+panel is not drawn (`FocusHandle::is_rendered`) or
+`is_action_available_in` says its path lacks the action, and otherwise
+dispatches through the panel's `FocusHandle`. `snapshot --root`,
+`--depth` and `--only tree|layout|focus` narrow the semantic tree in
+`kyubi-ctl`; `focus` lists the dialogs the panels hold open, and
+`blocking` while one waits. `wait` takes every condition of the table.
+`--pid`, `KYUBI_DATA_ROOT` and the bare scan choose the instance in the
+order above; the scan judges an instance live when its endpoint answers
+`hello`, because the single-instance lock is not designed yet.
+`just ctl` and `just dev-run` exist. Two T1b tests drive these against
+the harness
+(`gui::with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back`,
+`gui::with_a_reset_instance_a_recorded_session_replays`), and the gui
+tier runs its tests one at a time, in name order, without stopping at
+the first failure.
 
 Dev-only fault hooks (drop the network, stall the helper, simulate a
 token expiry) may be added as ordinary actions in a `dev::` namespace
@@ -2920,9 +2946,9 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | `just fuzz <target> [seconds]` | `cargo +<pinned nightly> fuzz run` in `fuzz/` | nightly and cargo-fuzz; on Windows, MSVC's AddressSanitizer runtime ([Q94](open-questions.md#settled-by-a-test-or-prototype)) |
 | `just kani` | Kani harnesses, if Kani is adopted | Linux or WSL |
 | `just automation-build [profile]` | `kyubi --features automation` and `kyubi-ctl` under the given profile, `dev` by default or `automation-opt`, with the `kyubi` binary copied to `<target>/kyubi-ctl/bin/<profile>/`, then the build-ID sidecar beside each copy | toolchain |
-| `just ctl <args>` | runs the already built `kyubi-ctl` with the arguments given, without building, and fails with "run `just automation-build`" if it is absent; a convenience for people, since the skill and the other recipes run the binary directly | `just automation-build` |
+| `just ctl <args>` | runs the already built `kyubi-ctl` with the arguments given, without building, and fails with "run `just automation-build`" if it is absent; a convenience for people, since the skill and the other recipes run the binary directly; exists since 2026-12-06 | `just automation-build` |
 | `just release-check [--no-build]` | the [release-artifact check](#gating-dev-builds-only): `cargo build --release -p kyubi`, its dependency graph and binary, and the automation build as the positive control; exists since 2026-12-03 | toolchain, uv; the automation build, which it makes when missing |
-| `just dev-run [scenario]` | `just automation-build`, `just e2e-up --scenario <scenario>`, then `kyubi-ctl launch --fixture <scenario>` and `kyubi-ctl fixture login` for each fixture user; prints `launch`'s JSON | the above, and the harness runtime |
+| `just dev-run [scenario]` | `just automation-build`, `just e2e-up --scenario <scenario>`, then `kyubi-ctl launch --fixture <scenario>` and `kyubi-ctl fixture login` for each fixture user; prints `launch`'s JSON. Exists since 2026-12-06, with the instance `dev`; it skips `e2e-up` while a fixture file names the scenario, logs in the `kyubi-*` roles only, and with `empty` only launches | the above, and the harness runtime |
 
 ### CI matrix
 

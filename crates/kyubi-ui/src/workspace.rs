@@ -136,6 +136,8 @@ pub struct Workspace {
     /// A focus handle per live panel, keyed by `PanelId`, so GPUI focus can
     /// follow the core's focus.
     focus_handles: HashMap<u64, FocusHandle>,
+    /// How many frames `render` has drawn (`frames`).
+    frames: u64,
     /// The resolved theme mode (AP-1).
     mode: ThemeMode,
     tokens: Tokens,
@@ -225,6 +227,7 @@ impl Workspace {
         let mut this = Self {
             layout,
             focus_handles: HashMap::new(),
+            frames: 0,
             mode: ThemeMode::Light,
             tokens: Tokens::for_mode(ThemeMode::Light),
             status: None,
@@ -342,6 +345,18 @@ impl Workspace {
     /// How many edits have succeeded.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// How many frames the workspace has drawn, which the automation
+    /// endpoint reports with every answer.
+    pub fn frames(&self) -> u64 {
+        self.frames
+    }
+
+    /// The focus handle of a drawn panel, by its raw `PanelId`, for the
+    /// automation endpoint's `do --panel`.
+    pub fn panel_focus_handle(&self, panel: u64) -> Option<FocusHandle> {
+        self.focus_handles.get(&panel).cloned()
     }
 
     /// Why the last edit was refused, if the last edit was refused.
@@ -2335,6 +2350,7 @@ fn window_units(window: &Window) -> (u32, u32) {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.frames = self.frames.wrapping_add(1);
         self.reconcile_composers(window, cx);
         self.reconcile_threads(window, cx);
         self.reconcile_browsers();
