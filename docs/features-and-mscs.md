@@ -2060,9 +2060,14 @@ nothing, unpin sends the list without it, an unknown row or no open
 timeline is refused without a request, a refusal comes back, and the
 list arrives as rows keyed apart from the live timeline's and unpins);
 and the T1a test `pins::kyubi_pins_lists_and_unpins_against_tuwunel`.
-Not built: a pinned marker on timeline rows, jumping from the list to
-the event, and the MSC4238 pinned read marker ([TODO.md](../TODO.md),
-Pinned events).
+Built 2026-12-06: a pinned event's row is marked "pinned" from the
+room's pinned events, and `timeline::GoToPinned` (`g p`) selects the
+list's selected entry in the timeline where it is loaded. Not built:
+jumping to an event the timeline has not loaded, which needs an
+event-focused timeline and a decision on where it opens
+([Q152](open-questions.md#for-the-user)), and the MSC4238 pinned read
+marker, which is not planned for the first release
+([TODO.md](../TODO.md), Pinned events).
 
 ## Reporting
 

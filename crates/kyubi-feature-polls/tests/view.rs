@@ -112,6 +112,7 @@ fn row(content: RowContent, json: Option<&str>, poll: Option<PollRelations>) -> 
         fallback: json.map(|j| Arc::new(FallbackText::from_json(j))),
         poll: poll.map(Arc::new),
         thread: None,
+        pinned: false,
     }
 }
 

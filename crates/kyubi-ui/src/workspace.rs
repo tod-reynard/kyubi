@@ -1279,6 +1279,7 @@ impl Workspace {
                                 _ => None,
                             },
                             undecryptable: r.content == RowContent::Undecryptable,
+                            pinned: r.pinned,
                             pool: r.pool.map(|pool| match pool {
                                 RowPool::Shown { by, .. } => {
                                     let (place, label) = self.decrypter(by);
@@ -2007,11 +2008,16 @@ impl Workspace {
                 .filter_map(|(at, (r, dispatched))| {
                     if let Some(drawn) = dispatched {
                         let is_selected = selected == Some(r.key);
+                        let label = if r.pinned {
+                            format!("{}, pinned", drawn.label)
+                        } else {
+                            drawn.label
+                        };
                         return Some(
                             div()
                                 .id(SharedString::from(format!("row-{p}-{}", r.key.0)))
                                 .role(Role::Article)
-                                .aria_label(drawn.label)
+                                .aria_label(label)
                                 .aria_selected(is_selected)
                                 .aria_position_in_set(at + 1)
                                 .aria_size_of_set(loaded)
@@ -2063,6 +2069,9 @@ impl Workspace {
                         label.push_str(", ");
                         label.push_str(&thread_rows::label_part(thread));
                     }
+                    if r.pinned {
+                        label.push_str(", pinned");
+                    }
                     match r.send_state {
                         SendState::Sending => label.push_str(", sending"),
                         SendState::Failed => label.push_str(", not sent"),
@@ -2096,6 +2105,9 @@ impl Workspace {
                                     .child(self.render_body(p, r, text)),
                             )
                             .children(self.render_row_thread(p, r))
+                            .when(r.pinned, |d| {
+                                d.child(div().text_sm().text_color(t.muted).child("pinned"))
+                            })
                             .children(badge.map(|b| {
                                 div()
                                     .id(SharedString::from(format!("badge-{p}-{}", r.key.0)))
@@ -2658,6 +2670,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &pins::actions::PrevPinned, _, cx| {
                 this.step_pinned(Step::Prev, cx);
+            }))
+            .on_action(cx.listener(|this, _: &pins::actions::GoToPinned, _, cx| {
+                this.go_to_pinned(cx);
             }))
             .on_action(cx.listener(|this, _: &reporting::actions::Send, w, cx| {
                 this.send_report(w, cx);

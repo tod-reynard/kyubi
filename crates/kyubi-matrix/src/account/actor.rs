@@ -38,7 +38,7 @@ use matrix_sdk::ruma::events::room::message::{
     RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::presence::PresenceState;
-use matrix_sdk::ruma::{OwnedRoomId, RoomId};
+use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, RoomId};
 use matrix_sdk::{AuthSession, Client, Room, RoomState, SessionChange};
 use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::room_list_service::filters::{BoxedFilterFn, new_filter_non_left};
@@ -1990,6 +1990,7 @@ impl Actor {
             seat: self.seat.clone(),
             polls: self.polls.watch(),
             roots: self.threads.roots(),
+            pinned: std::sync::Mutex::new(sdk_room.pinned_event_ids().unwrap_or_default()),
             sdk_room: sdk_room.clone(),
             timeline: Arc::downgrade(&timeline),
         };
@@ -2103,6 +2104,9 @@ struct Forward {
     polls: PollWatch,
     /// Each row's place in a thread, and the thread roots' facts.
     roots: Roots,
+    /// The room's pinned events, which mark their rows; kept up to date
+    /// from the room's info.
+    pinned: std::sync::Mutex<Vec<OwnedEventId>>,
     /// The room, to read its thread roots' facts.
     sdk_room: Room,
     /// The timeline, to fill its first screen again after the SDK resets
@@ -2172,6 +2176,14 @@ impl Forward {
         let mut row = rows::row(&self.keys, self.room, self.generation, item, mark);
         self.polls.attach(&self.room_id, item, &mut row);
         self.roots.attach(&self.room_id, item, &mut row);
+        if let Some(id) = item.as_event().and_then(|e| e.event_id()) {
+            row.pinned = self
+                .pinned
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .iter()
+                .any(|p| **p == *id);
+        }
         row
     }
 
@@ -2273,6 +2285,7 @@ impl Forward {
         }
         let mut changes = self.seat.as_ref().map(Seat::changes);
         let mut poll_changes = self.polls.changes();
+        let mut pinned = Some(Box::pin(self.sdk_room.pinned_event_ids_stream()));
         // A thread root's facts move with the room's event cache (a new
         // reply, a threaded receipt) and its read receipts, as the thread
         // list's do; they are read only where the timeline hides replies.
@@ -2361,6 +2374,24 @@ impl Forward {
                     if resend.is_none()
                         || !self.send(vec![VectorDiff::Reset { values: shown.clone() }])
                     {
+                        break;
+                    }
+                }
+                ids = next_info(&mut pinned) => {
+                    let Some(ids) = ids else {
+                        pinned = None;
+                        continue;
+                    };
+                    let changed = {
+                        let mut held = self
+                            .pinned
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let changed = *held != ids;
+                        *held = ids;
+                        changed
+                    };
+                    if changed && !self.send(self.reconvert(&mirror, &mut shown)) {
                         break;
                     }
                 }

@@ -1421,12 +1421,26 @@ What is left:
     test. An entry of the pinned-events list is unpinned without the
     question, since the list's rows carry no key-pool mark.
   - A pinned mark on the timeline's rows, and jumping from a list entry
-    to its event, which needs an event-focused timeline
-    (`TimelineFocus::Event`).
+    to its event. Built 2026-12-06 (M6 S5a): a live row carries
+    `TimelineRow::pinned` from the room's pinned events (the actor's
+    forwarder follows `pinned_event_ids_stream`), the panel draws and
+    labels it "pinned" and the snapshot's `RowSnap::pinned` gives it,
+    and `timeline::GoToPinned` (`g p`) selects the list's selected entry
+    in the timeline where the actor finds its event loaded
+    (`PinCommand::Locate`). Tests: `kyubi-matrix`'s
+    `pins::the_pinned_list_arrives_as_rows_and_unpins` (the entry
+    located with a live timeline, not without) and `kyubi-ui`'s
+    `workspace::view_tests::a_pinned_row_is_marked_and_the_list_goes_to_it`.
+    Left: an event the timeline has not loaded is refused ("not loaded
+    in this timeline"); where it should open is
+    [Q152](docs/open-questions.md#for-the-user). The mark is not in the
+    automation protocol's row yet (`kyubi-automation-proto`), so
+    `kyubi-ctl` does not show it.
   - Not planned for the first release (the owner, 2026-12-06): the
     MSC4238 pinned read marker, once it is accepted.
-  - A view test of the list and the pin actions in GPUI's test
-    dispatcher, and a T1b test that pins through `kyubi-ctl`.
+  - A view test of the pin actions in GPUI's test dispatcher (the list's
+    selection and `GoToPinned` are tested since 2026-12-06), and a T1b
+    test that pins through `kyubi-ctl`.
   - A pin made just after the account starts, before the room
     subscription's first response, can read a pinned list the store kept
     from an earlier session and overwrite a newer one; reading the list

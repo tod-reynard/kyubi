@@ -365,6 +365,9 @@ pub struct TimelineRow {
     /// ([`super::threads::Roots`]); `None` for every other row and in
     /// thread timelines.
     pub thread: Option<RowThread>,
+    /// Whether the room's pinned events hold the row's event, in a room's
+    /// live timeline (the pins module's mark); `false` elsewhere.
+    pub pinned: bool,
 }
 
 /// A main-timeline row's place in a thread
@@ -485,6 +488,7 @@ impl std::fmt::Debug for TimelineRow {
             .field("send_state", &self.send_state)
             .field("pool", &self.pool)
             .field("thread", &self.thread)
+            .field("pinned", &self.pinned)
             .finish_non_exhaustive()
     }
 }
@@ -706,6 +710,7 @@ pub fn row(
             fallback: None,
             poll: None,
             thread: None,
+            pinned: false,
         };
     };
     let sender_name = match event.sender_profile() {
@@ -765,5 +770,6 @@ pub fn row(
         fallback,
         poll: None,
         thread: None,
+        pinned: false,
     }
 }

@@ -12,7 +12,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kyubi_matrix::account::actor::AccountEvent;
-use kyubi_matrix::account::pins::{PinChange, PinCommand, PinError, PinEvent, Pins, pin_reply};
+use kyubi_matrix::account::pins::{
+    PinChange, PinCommand, PinError, PinEvent, Pins, locate_reply, pin_reply,
+};
 use kyubi_matrix::account::rows::{self, Keys, RoomKey, RowContent, RowKey, TimelineRow};
 use matrix_sdk::Room;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent};
@@ -324,6 +326,33 @@ async fn the_pinned_list_arrives_as_rows_and_unpins() {
     let entry = list.first().expect("one row");
     assert!(matches!(&entry.content, RowContent::Message { body } if body == "hello"));
     assert_ne!(entry.key, live, "the list's rows are keyed apart");
+    // The entry's event is found in the live timeline by its event, and
+    // not without a live timeline.
+    let timeline = Arc::clone(&a.timeline);
+    let (done, found) = locate_reply();
+    a.pins
+        .command(
+            PinCommand::Locate {
+                room,
+                entry: entry.key,
+                done,
+            },
+            move |r| (r == room).then(|| (Arc::clone(&timeline), 0)),
+        )
+        .await;
+    assert_eq!(found.await.expect("answered"), Some(live));
+    let (done, found) = locate_reply();
+    a.pins
+        .command(
+            PinCommand::Locate {
+                room,
+                entry: entry.key,
+                done,
+            },
+            |_| None,
+        )
+        .await;
+    assert_eq!(found.await.expect("answered"), None);
     // Unpinned from the list, with no live timeline at hand.
     let (done, answer) = pin_reply();
     a.pins

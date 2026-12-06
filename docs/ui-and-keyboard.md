@@ -1669,6 +1669,7 @@ selected and holds focus, so these bindings apply alongside the
 | `/` | search this room | yes |
 | `space o p` | show or hide the room's pinned events above the rows (`timeline::ShowPinned`; where the pins module is active for the account) | yes |
 | `]` / `[` | select the next / previous pinned event of the shown list (`timeline::NextPinned` / `PrevPinned`) | yes |
+| `g p` | select the shown list's selected pinned event among the timeline's rows, where it is loaded (`timeline::GoToPinned`) | yes |
 
 #### TimelineEvent
 

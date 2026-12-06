@@ -6,8 +6,9 @@
 //! `composer.confirm_send` asks for (`send_as.rs`), drawn and answered
 //! through the real actions and the semantic snapshot; a space browser's
 //! marks of which local accounts joined each row (`space_edit.rs`, SH-7);
-//! and the poll dialog (`poll_dialog.rs`), drafted through its actions and
-//! sent as `polls::Create` once the core's draft check lets it go.
+//! the poll dialog (`poll_dialog.rs`), drafted through its actions and
+//! sent as `polls::Create` once the core's draft check lets it go; and
+//! the pinned mark on a row and `timeline::GoToPinned` (`pins.rs`).
 
 use std::sync::{Arc, Mutex};
 
@@ -407,5 +408,126 @@ fn the_poll_dialog_drafts_and_sends_a_poll(cx: &mut TestAppContext) {
             undisclosed: true,
             max_selections: 2,
         }]
+    );
+}
+
+/// An actor that finds every pinned-list entry at row 7 of the live
+/// timeline, except entry 901, which it has not loaded.
+struct Locating {
+    acct: AcctId,
+}
+
+impl AccountHandle for Locating {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        if let Command::Pins(kyubi_matrix::account::pins::PinCommand::Locate {
+            entry, done, ..
+        }) = command
+        {
+            let found = (entry != kyubi_matrix::account::rows::RowKey(901))
+                .then_some(kyubi_matrix::account::rows::RowKey(7));
+            let _answered = done.send(found);
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// A message row with `key`, pinned or not.
+fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows::TimelineRow {
+    use kyubi_matrix::account::rows::{RowContent, RowKey, SendState, TimelineRow};
+    TimelineRow {
+        key: RowKey(key),
+        sender: None,
+        sender_name: "Carol".to_owned(),
+        own: false,
+        send_state: SendState::Remote,
+        content: RowContent::Message {
+            body: format!("message {key}"),
+        },
+        pool: None,
+        source: None,
+        fallback: None,
+        poll: None,
+        thread: None,
+        pinned,
+    }
+}
+
+/// A pinned event's row carries the mark into the snapshot, and
+/// `timeline::GoToPinned` selects the list's selected entry among the
+/// timeline's rows where the actor finds it loaded, and says so where it
+/// does not.
+#[gpui::test]
+fn a_pinned_row_is_marked_and_the_list_goes_to_it(cx: &mut TestAppContext) {
+    use kyubi_matrix::account::rows::RowKey;
+    let handle: Arc<dyn AccountHandle> = Arc::new(Locating {
+        acct: AcctId::new_random(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    workspace.update(cx, |ws, _| {
+        let mut rows = eyeball_im::Vector::new();
+        rows.push_back(message_row(6, false));
+        rows.push_back(message_row(7, true));
+        if let Some(model) = ws.accounts.get_mut(0) {
+            model.timelines.insert(RoomKey(1), rows);
+        }
+        ws.show_pinned_list(
+            panel,
+            0,
+            RoomKey(1),
+            vec![message_row(900, true), message_row(901, true)],
+            Some(RowKey(900)),
+        );
+    });
+    cx.run_until_parked();
+    let marks = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        match ws.panel_model(ws.layout.focused_panel(), cx) {
+            Some(ModelSnap::Timeline { rows, .. }) => {
+                rows.iter().map(|r| (r.key, r.pinned)).collect::<Vec<_>>()
+            }
+            _ => Vec::new(),
+        }
+    });
+    assert_eq!(marks, [(6, false), (7, true)]);
+
+    cx.dispatch_action(super::pins::actions::GoToPinned);
+    cx.run_until_parked();
+    let selected = cx.update(|_, cx| {
+        workspace
+            .read(cx)
+            .timeline_ui
+            .get(&panel)
+            .and_then(|u| u.selected)
+    });
+    assert_eq!(selected, Some(RowKey(7)), "the entry's event, selected");
+
+    workspace.update(cx, |ws, _| {
+        ws.show_pinned_list(
+            panel,
+            0,
+            RoomKey(1),
+            vec![message_row(900, true), message_row(901, true)],
+            Some(RowKey(901)),
+        );
+    });
+    cx.dispatch_action(super::pins::actions::GoToPinned);
+    cx.run_until_parked();
+    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
+    assert_eq!(
+        status.as_deref(),
+        Some("Refused: the pinned event is not loaded in this timeline")
     );
 }
