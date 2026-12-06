@@ -968,6 +968,23 @@ What M6 built is under Done. What is left of the rules in
       inventoried path). Done when each runs from `just leak-test` and
       `just e2e`.
 
+- [ ] An encrypted send failed after another session left devices behind
+      (T1b, 2026-12-06). In a `just e2e --tier gui` run in which the
+      kyubi-ctl T1b test ran first, that test logged `kyubi-b` in on its
+      own instance and drove `peer-a` from a peer store, then shut down
+      without logging either device out. The key-pool test that ran next
+      on the same seed
+      (`gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`)
+      saw `kyubi-b`'s encrypted reply in `vault` end `failed`; run alone
+      on a fresh seed it passed. The kyubi-ctl test now drives `peer-b`
+      and its name sorts it last, which hides the failure rather than
+      explaining it. A user can leave devices the same way (an old
+      install, a lost machine), so this is a product question as well as
+      a test one. Done when the cause is known (which leftover device,
+      and the send queue's error) and kyubi either sends anyway or says
+      why not, with a T1a or T1b test that leaves a device behind on
+      purpose.
+
 - [ ] The automation endpoint and `kyubi-ctl` (D25, D26). Built (M1 to
       M3): `kyubi-automation` serves `hello`, `actions`, `do`, `keys`,
       `snapshot`, `screenshot` and `shutdown` on an owner-only named
@@ -1043,14 +1060,7 @@ What M6 built is under Done. What is left of the rules in
       several), which live roots the scan keeps (`--pid`), and the
       `wait` conditions over a snapshot (`text`, `gone`, `focus`,
       `account`, `revision`) and over the layout text and the action
-      list (`layout`, `action`). A gui-tier run on 2026-12-06 in which
-      the new kyubi-ctl test ran before the key-pool test failed that
-      test: `kyubi-b`'s encrypted reply in `vault` ended `failed`. Alone
-      on a fresh seed it passed. The kyubi-ctl test had left a `kyubi-b`
-      device and a `peer-a` device behind (no logout); it now uses
-      `peer-b` and runs last. Which leftover device breaks the send is
-      not known yet, and a real session can leave the same devices.
-      The two `kyubi-core`
+      list (`layout`, `action`). The two `kyubi-core`
       decisions the shell held or borrowed, the reveal decision and the
       settle rule, are in the core since 2026-12-05 (under Done).
       Done when an agent can launch a dev build against the harness,

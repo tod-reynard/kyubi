@@ -199,7 +199,9 @@ fn schemas_are_written_only_when_they_change() {
 /// The four generated scope schemas, pinned as insta snapshots
 /// (testing-and-automation.md, 6. Snapshot tests): output too large to write
 /// by hand. Adding, removing or retyping a setting, or a change to what the
-/// core permits where, is a snapshot diff the commit justifies.
+/// core permits where, is a snapshot diff the commit justifies. The defaults
+/// that differ by platform are replaced by a marker first, so the snapshots
+/// are the same on every CI runner.
 #[test]
 fn the_generated_schemas_are_pinned() {
     for (name, file) in [
@@ -208,6 +210,31 @@ fn the_generated_schemas_are_pinned() {
         ("account", SchemaFile::Account),
         ("policy", SchemaFile::Policy),
     ] {
-        insta::assert_json_snapshot!(name, schema(file));
+        let mut s = schema(file);
+        platform_neutral(&mut s);
+        insta::assert_json_snapshot!(name, s);
+    }
+}
+
+/// The settings whose default depends on the platform kyubi was built for:
+/// `privacy.screen_capture.exclude` is on by default on Windows alone (D42).
+const PLATFORM_DEFAULTS: [&str; 1] = ["privacy.screen_capture.exclude"];
+
+/// Replaces the default of every setting in [`PLATFORM_DEFAULTS`], wherever
+/// the schema lists it, with the marker `"(platform)"`.
+fn platform_neutral(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (key, entry) in map.iter_mut() {
+                if PLATFORM_DEFAULTS.contains(&key.as_str())
+                    && let Some(default) = entry.get_mut("default")
+                {
+                    *default = json!("(platform)");
+                }
+                platform_neutral(entry);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(platform_neutral),
+        _ => {}
     }
 }

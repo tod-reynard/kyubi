@@ -1,6 +1,6 @@
 ---
 source: crates/kyubi-settings/tests/it/../schema.rs
-expression: schema(file)
+expression: s
 ---
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -415,7 +415,7 @@ expression: schema(file)
       "title": "Exclude",
       "description": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
       "markdownDescription": "Hide kyubi's windows from screenshots, screen recording, screen\nsharing and Windows Recall. While it is on, the window is blank in\nscreen shares and screenshots you take on purpose too. Best effort:\nWindows 10 version 2004 and later honour it; it has no effect on\ncurrent macOS or on Linux.",
-      "default": true,
+      "default": "(platform)",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never",
