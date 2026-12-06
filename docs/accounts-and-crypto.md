@@ -942,6 +942,19 @@ identity:
 - A device logged in by QR (MSC4108) receives the secrets during login
   and skips this step.
 
+Until the device is verified, it cannot send encrypted: under
+`IdentityBasedStrategy` (`encryption.send_to`'s default) matrix-sdk
+0.20.0 refuses to encrypt from a device its own identity has not signed
+(`SendingFromUnverifiedDevice`; `CrossSigningNotSetup` without an
+identity). *Built (2026-12-06):* the row of such a send fails with the
+reason the send queue gives (`SendState::Failed(SendFailure)` in
+`kyubi-matrix`, from the SDK's `QueueWedgeError`), and its label says
+"not sent: this device is not verified". It happens on a second login of
+a user whose identity an earlier session bootstrapped and kept the
+private keys of, whether or not that session logged out: the T1a test
+`e2ee::a_second_device_that_is_not_verified_says_why_its_send_fails`
+reproduces it.
+
 *Built, 2026-12-02 (M5), for password logins.* The SDK bootstraps
 cross-signing and creates the first key backup in a task it starts at
 login, holding the login's password for the server's challenge.
@@ -1883,6 +1896,7 @@ in
 | `composer.confirm_send` | room | replace | `never` |
 | `notifications.show_account` | account | replace | `true` |
 | `notifications.from_own_accounts` | room | replace | `false` |
+| `notifications.muted` | account | replace | `false` ([D66][dr]) |
 | `encryption.send_to` | account | tighten-only | `cross-signed-devices` |
 | `encryption.receive_from` | account | tighten-only | `cross-signed-or-legacy` |
 | `encryption.strict_shields` | account | tighten-only | `false` |
@@ -1896,7 +1910,6 @@ The `key_share.*` settings of D12's copy (`key_share.allowed`,
 ([configuration.md](configuration.md#initial-registry-outline)).
 
 ## Open questions
-| `notifications.muted` | account | replace | `false` ([D66][dr]) |
 
 These questions in [open-questions.md](open-questions.md) bear on this
 document:

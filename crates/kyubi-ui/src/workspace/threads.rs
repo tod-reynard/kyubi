@@ -1402,7 +1402,10 @@ impl Workspace {
                             let mut label = format!("{}, {text}", r.sender_name);
                             match r.send_state {
                                 SendState::Sending => label.push_str(", sending"),
-                                SendState::Failed => label.push_str(", not sent"),
+                                SendState::Failed(failure) => {
+                                    label.push_str(", not sent: ");
+                                    label.push_str(failure.text());
+                                }
                                 _ => {}
                             }
                             Some(
@@ -1693,7 +1696,7 @@ impl Workspace {
                                     SendState::Remote => "remote",
                                     SendState::Sending => "sending",
                                     SendState::Sent => "sent",
-                                    SendState::Failed => "failed",
+                                    SendState::Failed(_) => "failed",
                                 },
                                 text: match &r.content {
                                     RowContent::Message { body } => Some(body.clone()),

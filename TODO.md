@@ -989,22 +989,19 @@ What M6 built is under Done. What is left of the rules in
       inventoried path). Done when each runs from `just leak-test` and
       `just e2e`.
 
-- [ ] An encrypted send failed after another session left devices behind
-      (T1b, 2026-12-06). In a `just e2e --tier gui` run in which the
-      kyubi-ctl T1b test ran first, that test logged `kyubi-b` in on its
-      own instance and drove `peer-a` from a peer store, then shut down
-      without logging either device out. The key-pool test that ran next
-      on the same seed
-      (`gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`)
-      saw `kyubi-b`'s encrypted reply in `vault` end `failed`; run alone
-      on a fresh seed it passed. The kyubi-ctl test now drives `peer-b`
-      and its name sorts it last, which hides the failure rather than
-      explaining it. A user can leave devices the same way (an old
-      install, a lost machine), so this is a product question as well as
-      a test one. Done when the cause is known (which leftover device,
-      and the send queue's error) and kyubi either sends anyway or says
-      why not, with a T1a or T1b test that leaves a device behind on
-      purpose.
+- [ ] A T1b instance of a seeded user after the first cannot send
+      encrypted (2026-12-06). The first instance that logs a seeded user
+      in (`kyubi-a`, `kyubi-b`) bootstraps its cross-signing identity
+      and keeps the private keys in its own data root; every later
+      instance on the same seed is a device that identity never signed,
+      and `IdentityBasedStrategy` refuses to encrypt from it (the cause
+      of the failure in Done below). The gui tier hides it by order: the
+      key-pool test sorts first and is the only one that logs `kyubi-b`
+      in. Seeding each kyubi user's identity with a recovery key in the
+      fixture, and recovering in each instance's `fixture login`, would
+      let tests log a seeded user in more than once. Done when two gui
+      tests that each log `kyubi-b` in and send encrypted pass in either
+      order.
 
 - [ ] The automation endpoint and `kyubi-ctl` (D25, D26). Built (M1 to
       M3): `kyubi-automation` serves `hello`, `actions`, `do`, `keys`,
@@ -1879,6 +1876,33 @@ What is left:
 
 ## Done
 
+- [x] An encrypted send failed after another session left devices behind
+      (T1b, 2026-12-06; found in M6 S5b, explained in S5c). The cause is
+      not a device left logged in but the identity the earlier session
+      made: the kyubi-ctl T1b test's instance was the first to log
+      `kyubi-b` in, so it bootstrapped `kyubi-b`'s cross-signing
+      identity and kept its private keys, and the key-pool test's
+      instance was a second device that identity never signed. Under
+      `IdentityBasedStrategy` (`encryption.send_to`'s default)
+      matrix-sdk 0.20.0 refuses to encrypt from such a device
+      (`SessionRecipientCollectionError::SendingFromUnverifiedDevice`,
+      which the send queue reports as
+      `QueueWedgeError::CrossVerificationRequired`), whether or not the
+      first device logged out. accounts-and-crypto.md (Cross-signing
+      bootstrap) already gives the product answer: the account shows its
+      device unverified until it is verified, recovered or reset. Kyubi
+      now says why the row was not sent: `SendState::Failed` carries a
+      `SendFailure` (`kyubi-matrix`'s `rows.rs`, from the SDK's
+      `QueueWedgeError`), and the row's label reads "not sent: this
+      device is not verified: verify it with another device or the
+      recovery key". Evidence: the T1a test
+      `e2ee::a_second_device_that_is_not_verified_says_why_its_send_fails`
+      (a fresh user logged in twice; the second device is reported
+      unverified and its encrypted send fails with
+      `SendFailure::UnverifiedDevice` while the first device's sends),
+      passed on 2026-12-06 against the live harness. What is left for
+      the harness is the open item "A T1b instance of a seeded user
+      after the first cannot send encrypted".
 - [x] The polls module's first-release items (M6 S5a, 2026-12-06): the
       create dialog, key bindings for `polls::Vote` and `polls::End`,
       voting for more than one answer, a poll row's accessible label and
