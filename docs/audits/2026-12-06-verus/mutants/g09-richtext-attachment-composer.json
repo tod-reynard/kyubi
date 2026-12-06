@@ -1,0 +1,122 @@
+[
+  {
+    "id": "g09-richtext-attachment-composer-e1",
+    "kind": "exec",
+    "component": "16. Rich-text sanitizer (kyubi-core::rich_text)",
+    "function": "sanitize (crates/kyubi-core/src/rich_text.rs:3243; mutated line 3323)",
+    "property": "HS-4",
+    "idea": "The depth guard that flattens an element at the nesting limit uses > where it needs >=, so one more level than the limit is opened.",
+    "wrong_input": "input = 33 times HtmlToken::Open{tag:\"b\"} then Text(\"x\") (elements left open), Limits::standard() (max_depth 32), any theme: the mutated sanitize emits 33 nested Open tokens (and 33 Close), where HS-4 allows no output path deeper than 32 and the 33rd b must keep only its content.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/rich_text.rs",
+        "old": "if depth >= limits.max_depth {",
+        "new": "if depth > limits.max_depth {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-ui/src/rich_text_tests.rs: nesting_stops_at_the_limit (asserts deepest == 32), hostile_and_unbalanced_input_is_taken (asserts 32 + 1 + 32 tokens)",
+    "reason": "The loop invariant depth <= limits.max_depth and the per-iteration assert that the state equals spec_step (which flattens at run.depth >= max_depth) both fail. Two hand-written tests in kyubi-ui count the deepest nesting and the token count at the standard limit."
+  },
+  {
+    "id": "g09-richtext-attachment-composer-e2",
+    "kind": "exec",
+    "component": "17. Attachment decisions (kyubi-core::attachment)",
+    "function": "generated_text (crates/kyubi-core/src/attachment.rs:1004; mutated line 1025)",
+    "property": "AT-5",
+    "idea": "The poll fallback numbers each answer with the loop index instead of index + 1, so the answers are numbered from 0.",
+    "wrong_input": "generated_text(Generated::PollFallback { question: \"Tea?\", answers: &[\"Yes\", \"No\"] }) returns \"Tea?\\n0. Yes\\n1. No\"; AT-5 (and the text matrix-sdk-ffi clients send) is \"Tea?\\n1. Yes\\n2. No\", each answer's number counted from 1.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/attachment.rs",
+        "old": "push_decimal(&mut out, at + 1);",
+        "new": "push_decimal(&mut out, at);"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/tests/polls.rs: the_poll_fallback_is_the_bindings_text, sends_use_the_names_given, a_stable_start_carries_the_fallback",
+    "reason": "The loop invariant out@ == question@ + spec_answer_lines(.., at) is no longer preserved, since spec_answer_line numbers the answer at index at as at + 1. The kyubi-matrix poll tests compare the fallback with an independently written \"\\n{index + 1}. {answer}\" and with the literal \"Tea?\\n1. Yes\\n2. No\" on the wire."
+  },
+  {
+    "id": "g09-richtext-attachment-composer-e3",
+    "kind": "exec",
+    "component": "32. The composer's draft (kyubi-core::composer)",
+    "function": "split_draft (crates/kyubi-core/src/composer.rs:104; mutated line 120)",
+    "property": "SL-5 (and SL-3: a lone slash is a command with an empty name)",
+    "idea": "The length check before reading the second byte for the // escape is dropped, so a one-byte draft is indexed past its end.",
+    "wrong_input": "split_draft(b\"/\") panics with an index out of bounds at text[1]; SL-3 says it is Draft::Command { name_end: 1, rest: 1 } and SL-5 says the function never panics. Every other draft is answered as before.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/composer.rs",
+        "old": "if n >= 2 && text[1] == 0x2f {",
+        "new": "if text[1] == 0x2f {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-ui/src/workspace/slash.rs: tests::a_draft_is_split_as_the_core_says (its fifth draft is \"/\")",
+    "reason": "Verus cannot prove the slice index in bounds: only n >= 1 is known at text[1]. The one shell test of the split has six drafts and one of them is the lone slash, which panics."
+  },
+  {
+    "id": "g09-richtext-attachment-composer-t1",
+    "kind": "twin",
+    "component": "17. Attachment decisions (kyubi-core::attachment)",
+    "function": "attachment_permit (crates/kyubi-core/src/attachment.rs:877), with spec_all_confirmed (:134) and spec_refusal (:228)",
+    "property": "AT-6",
+    "idea": "The sentence \"a failed re-parse, or a finding of kind Unknown, counts as not clean\" is read as putting an Unknown finding beside a failed re-parse: no confirmation makes it good, so an item with an Unknown finding never gets a permit.",
+    "wrong_input": "inventory = { parse_ok: true, findings: [Finding { id: 9, kind: Unknown }] }, confirmed = [9], policy = Ask: the twin returns Err(NotClean::Unconfirmed { finding: 9 }) for a finding the user did confirm. AT-6 as read on 2026-12-04 says an Unknown finding counts like any other and needs only its own confirmation under Ask, so the answer is Ok(permit).",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/attachment.rs",
+        "old": "        0 <= i < findings.len() ==> spec_confirmed(confirmed, (#[trigger] findings[i]).id)",
+        "new": "        0 <= i < findings.len() ==> spec_confirmed(confirmed, (#[trigger] findings[i]).id)\n            && !(findings[i].kind is Unknown)"
+      },
+      {
+        "file": "crates/kyubi-core/src/attachment.rs",
+        "old": "                && !spec_confirmed(confirmed, finding) && forall|j: int|\n                0 <= j < i ==> spec_confirmed(confirmed, (#[trigger] inventory.findings[j]).id),",
+        "new": "                && (!spec_confirmed(confirmed, finding) || (inventory.findings[i].kind is Unknown))\n                && forall|j: int|\n                0 <= j < i ==> spec_confirmed(confirmed, (#[trigger] inventory.findings[j]).id)\n                    && !(inventory.findings[j].kind is Unknown),"
+      },
+      {
+        "file": "crates/kyubi-core/src/attachment.rs",
+        "old": "                                (#[trigger] inventory.findings@[j]).id,\n                            ),",
+        "new": "                                (#[trigger] inventory.findings@[j]).id,\n                            ) && !(inventory.findings@[j].kind is Unknown),"
+      },
+      {
+        "file": "crates/kyubi-core/src/attachment.rs",
+        "old": "                    if !is_confirmed(confirmed, finding) {",
+        "new": "                    if !is_confirmed(confirmed, finding) || matches!(inventory.findings.as_slice()[at].kind, FindingKind::Unknown) {"
+      }
+    ],
+    "predict_verus": "missed",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-media/tests/attachment.rs: findings_need_every_confirmation (ask(&[4, 9]) expects Unconfirmed { finding: 2 } and ask(&[4, 9, 2]) expects Ok; finding 9 is Unknown)",
+    "reason": "lemma_at6_clean_or_confirmed states only the refusing directions (failed parse, Refuse, one unconfirmed finding) and never that Ask with every finding confirmed gives a permit, and lemma_at6_a_refused_item_is_not_clean pins only the ParseFailed and Refused reasons, so a stricter rule satisfies every stated lemma; the kyubi-media test confirms an Unknown finding and expects a permit. The twin was checked by reading only: if the changed loop invariant or the exists-witness for spec_refusal needs a hint, Verus fails for a proof-engineering reason, not because a lemma pins the rule."
+  },
+  {
+    "id": "g09-richtext-attachment-composer-t2",
+    "kind": "twin",
+    "component": "16. Rich-text sanitizer (kyubi-core::rich_text)",
+    "function": "contrast_ok (crates/kyubi-core/src/rich_text.rs:2614), with spec_contrast_ok (:699); reached from sanitize through classify, coloured and adjust",
+    "property": "HS-7",
+    "idea": "The contrast ratio is taken to be L1 / L2 >= 4.5, without WCAG's 0.05 added to each luminance, so black passes against every background.",
+    "wrong_input": "theme = { background: #1e1e2e, high_contrast: false }, input <span data-mx-color=\"#000000\">x</span>: the twin keeps Kind::Colour { colour: #000000 } unchanged, black text on a near-black background at a true WCAG contrast of about 1.28:1. HS-7 requires at least 4.5:1: the unmutated code moves the colour toward white an eighth at a time and keeps about #9f9f9f (step 5, hand-computed).",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/rich_text.rs",
+        "old": "    let lb = spec_luminance(b);\n    if la >= lb {\n        2 * (la + 5_000_000) >= 9 * (lb + 5_000_000)\n    } else {\n        2 * (lb + 5_000_000) >= 9 * (la + 5_000_000)\n    }",
+        "new": "    let lb = spec_luminance(b);\n    if la >= lb {\n        2 * la >= 9 * lb\n    } else {\n        2 * lb >= 9 * la\n    }"
+      },
+      {
+        "file": "crates/kyubi-core/src/rich_text.rs",
+        "old": "    let lb = luminance(b);\n    if la >= lb {\n        2 * (la + 5_000_000) >= 9 * (lb + 5_000_000)\n    } else {\n        2 * (lb + 5_000_000) >= 9 * (la + 5_000_000)\n    }",
+        "new": "    let lb = luminance(b);\n    if la >= lb {\n        2 * la >= 9 * lb\n    } else {\n        2 * lb >= 9 * la\n    }"
+      }
+    ],
+    "predict_verus": "missed",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-ui/src/rich_text_tests.rs: kept_colours_are_readable (the sweep holds #000000 on the dark theme; it asserts a floating-point WCAG contrast of at least 4.49)",
+    "reason": "Every HS-7 lemma is stated in terms of spec_contrast_ok itself, and the one numeric lemma still holds under the wrong formula (white against luminance <= 18,333,333: 200,000,000 >= 164,999,997; black against anything lighter: 2 * L >= 0), so no statement pins the 0.05 term. The kyubi-ui test recomputes WCAG's ratio in floating point, which the doc names as the check for what the proof leaves out."
+  }
+]

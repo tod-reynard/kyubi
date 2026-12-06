@@ -1,0 +1,112 @@
+[
+  {
+    "id": "g14-small-decisions-e1",
+    "kind": "exec",
+    "component": "23. Screen-capture exclusion",
+    "function": "capture_exclusion, crates/kyubi-core/src/capture.rs:56",
+    "property": "SC-1",
+    "idea": "A failed settings read leaves the window open to capture (fail-open) instead of hiding it.",
+    "wrong_input": "capture_exclusion(CaptureRead::Failed) returns false; SC-1 requires true.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/capture.rs",
+        "old": "        }),\n{\n    match read {\n        CaptureRead::Value(exclude) => exclude,\n        CaptureRead::Failed => true,",
+        "new": "        }),\n{\n    match read {\n        CaptureRead::Value(exclude) => exclude,\n        CaptureRead::Failed => false,"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "The ensures states exclude == spec_capture_exclusion(read) and also read is Failed ==> exclude, both of which fail. No shell test calls capture_exclusion; kyubi-ui's workspace.rs only converts the read and applies the answer."
+  },
+  {
+    "id": "g14-small-decisions-e2",
+    "kind": "exec",
+    "component": "20. Storage decisions",
+    "function": "choose_secret_store, crates/kyubi-core/src/storage.rs:304",
+    "property": "ST-3",
+    "idea": "The second `&&` of the fixture-store condition is typed as `||`, so `development && overridden || harness_file` gives the fixture store whenever the root holds a harness file, in any build.",
+    "wrong_input": "choose_secret_store(BuildKind::Release, RootSource::Flag, true, KeyStorage::Keyring, true) returns store FixtureFile; ST-3 says a Release build never gets it (OsKeyring is required).",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/storage.rs",
+        "old": "    if development && overridden && harness_file {",
+        "new": "    if development && overridden || harness_file {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "Both r == spec_choose_secret_store(..) and the restated ST-3 clauses (FixtureFile <==> Development && !PlatformDefaults && harness_file; Release ==> not FixtureFile) fail. No test in kyubi (main.rs tests) or elsewhere calls choose_secret_store; every binding stays used, so CARGO_BUILD_WARNINGS=deny does not stop the build."
+  },
+  {
+    "id": "g14-small-decisions-e3",
+    "kind": "exec",
+    "component": "22. Account markers and selection moves",
+    "function": "move_selection, crates/kyubi-core/src/navigator.rs:101",
+    "property": "NV-2",
+    "idea": "Off-by-one in the Prev arm: `c < last` for `c <= last`, so Prev from the last item treats it as past the end and stays put.",
+    "wrong_input": "move_selection(Some(2), 3, Step::Prev) returns Some(2); NV-2 requires Some(1).",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/navigator.rs",
+        "old": "            } else if c <= last {\n                Some(c - 1)",
+        "new": "            } else if c < last {\n                Some(c - 1)"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "r == spec_move_selection(..) and the NV-2 clause step is Prev && 0 < c < len ==> r == Some(c - 1) both fail. kyubi-ui's workspace.rs tests::selection_moves_go_through_the_core checks Prev only from 0, from None and from past the end, none of which changes."
+  },
+  {
+    "id": "g14-small-decisions-t1",
+    "kind": "twin",
+    "component": "15. Keyboard tools (hint mode)",
+    "function": "comes_before, crates/kyubi-core/src/keys/hints.rs:452 (with spec fn reads_before, hints.rs:87)",
+    "property": "KT-5",
+    "idea": "The doc's 'top edge is higher' is read as a larger top coordinate, so reading order goes bottom row first, applied to both reads_before and comes_before.",
+    "wrong_input": "hint_labels([A{id:1,left:0,top:0}, B{id:2,left:0,top:100}], \"ab\") gives B (the lower target) the first label \"a\" and A \"b\"; KT-5 (top edge, then left edge, in screen reading order) gives A \"a\".",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/keys/hints.rs",
+        "old": "-> bool {\n    let first = targets[a];\n    let second = targets[b];\n    first.top < second.top ||",
+        "new": "-> bool {\n    let first = targets[a];\n    let second = targets[b];\n    first.top > second.top ||"
+      },
+      {
+        "file": "crates/kyubi-core/src/keys/hints.rs",
+        "old": "        r == reads_before(targets@, a as int, b as int),\n{\n    let first = targets[a];\n    let second = targets[b];\n    first.top < second.top ||",
+        "new": "        r == reads_before(targets@, a as int, b as int),\n{\n    let first = targets[a];\n    let second = targets[b];\n    first.top > second.top ||"
+      }
+    ],
+    "predict_verus": "missed",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-ui/src/hint_tests.rs: every_target_gets_one_label_in_reading_order",
+    "reason": "Every ensures and lemma statement (labels_ok, reading_order's ensures, lemma_kt4, lemma_kt5) refers to reads_before only, never to top/left directly, and the flipped order is still a strict total order, so the proofs go through. The shell test sorts by (top, left, source) ascending and checks the labels follow it."
+  },
+  {
+    "id": "g14-small-decisions-t2",
+    "kind": "twin",
+    "component": "22. Account markers and selection moves",
+    "function": "move_selection, crates/kyubi-core/src/navigator.rs:101 (with spec fn spec_move_selection, navigator.rs:40)",
+    "property": "NV-2",
+    "idea": "The selection wraps around: Next on the last item goes to the first and Prev on the first goes to the last, applied to both spec_move_selection and move_selection.",
+    "wrong_input": "move_selection(Some(2), 3, Step::Next) returns Some(0) and move_selection(Some(0), 3, Step::Prev) returns Some(2); NV-2 says neither wraps (Some(2) and Some(0)).",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/navigator.rs",
+        "old": "                Some(c) => if c < last {\n                    Some((c + 1) as u32)\n                } else {\n                    Some(last)\n                },\n            },\n            Step::Prev => match current {\n                None => Some(last),\n                Some(c) => if c == 0 {\n                    Some(0)\n                } else if c <= last {\n                    Some((c - 1) as u32)",
+        "new": "                Some(c) => if c < last {\n                    Some((c + 1) as u32)\n                } else if c == last {\n                    Some(0)\n                } else {\n                    Some(last)\n                },\n            },\n            Step::Prev => match current {\n                None => Some(last),\n                Some(c) => if c == 0 {\n                    Some(last)\n                } else if c <= last {\n                    Some((c - 1) as u32)"
+      },
+      {
+        "file": "crates/kyubi-core/src/navigator.rs",
+        "old": "            Some(c) => if c < last {\n                Some(c + 1)\n            } else {\n                Some(last)\n            },\n        },\n        Step::Prev => match current {\n            None => Some(last),\n            Some(c) => if c == 0 {\n                Some(0)\n            } else if c <= last {",
+        "new": "            Some(c) => if c < last {\n                Some(c + 1)\n            } else if c == last {\n                Some(0)\n            } else {\n                Some(last)\n            },\n        },\n        Step::Prev => match current {\n            None => Some(last),\n            Some(c) => if c == 0 {\n                Some(last)\n            } else if c <= last {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-ui/src/workspace.rs: tests::selection_moves_go_through_the_core",
+    "reason": "move_selection's ensures restates NV-2 outside the spec fn (step is Next && c + 1 == len ==> r == Some(c); step is Prev && c == 0 ==> r == Some(c)), and lemma_nv2_next_and_prev_move_by_one_and_clamp states the same, so both fail. The shell test asserts move_in(Some(2), 3, Next) == Some(2) and move_in(Some(0), 3, Prev) == Some(0)."
+  }
+]

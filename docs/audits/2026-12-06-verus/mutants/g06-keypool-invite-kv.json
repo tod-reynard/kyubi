@@ -1,0 +1,117 @@
+[
+  {
+    "id": "g06-keypool-invite-kv-e1",
+    "kind": "exec",
+    "component": "3. Key-pool policy (kyubi-core::key_pool)",
+    "function": "pool_enabled (crates/kyubi-core/src/key_pool.rs:2681)",
+    "property": "KS-34",
+    "idea": "The could-not-read arm of key_pool.enabled answers on instead of off: a failed read and a profile nothing was read for fail open, as if D46's default of true applied to an unread setting.",
+    "wrong_input": "pool_enabled(EnabledRead::Unresolved) and pool_enabled(EnabledRead::Failed) return true; KS-34 says false for both. In the shell a KeyPool that was never told the setting builds facts with enabled = true, so accounts of the profile are candidates before the setting is read, and pool_switch(Value(false), Failed) answers TurnedOn.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/key_pool.rs",
+        "old": "        EnabledRead::Failed | EnabledRead::Unresolved => false,",
+        "new": "        EnabledRead::Failed | EnabledRead::Unresolved => true,"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/src/key_pool.rs: tests::turning_the_pool_on_asks_again_for_the_profiles_waiting_rows",
+    "reason": "pool_enabled's ensures says `on <==> read == EnabledRead::Value(true)` and `read is Failed ==> !on`, so the body no longer meets it. The unit test sets Value(false) and then Failed and asserts that no retry was sent; with the mutant the second read is TurnedOn and the waiting row is asked again."
+  },
+  {
+    "id": "g06-keypool-invite-kv-e2",
+    "kind": "exec",
+    "component": "24. Pending invites (kyubi-core::invite)",
+    "function": "step (crates/kyubi-core/src/invite.rs:677)",
+    "property": "IV-3 (and IV-7)",
+    "idea": "The two boolean literals of the user's two choices are swapped: a retry is sent without the history share and an invite without history is sent with it.",
+    "wrong_input": "From the empty state: UserInvite { room: 1, user: 2 }, then Outcome { key: 0, ok: false }, then UserRetry { key: 0 } returns Send { key: 0, room: 1, user: 2, share: false }; IV-3 says share: true. UserWithoutHistory { key: 0 } in the same state returns share: true instead of false.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/invite.rs",
+        "old": "        InviteInput::UserRetry { key } => again(pending, key, true),",
+        "new": "        InviteInput::UserRetry { key } => again(pending, key, false),"
+      },
+      {
+        "file": "crates/kyubi-core/src/invite.rs",
+        "old": "        InviteInput::UserWithoutHistory { key } => again(pending, key, false),",
+        "new": "        InviteInput::UserWithoutHistory { key } => again(pending, key, true),"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "step's ensures equates the answer with spec_step and restates IV-3 with share: true for UserRetry and share: false for UserWithoutHistory, and the IV-7 clause fails too. No test that `cargo nextest run` runs feeds an invite: the only test of the two choices is the #[ignore]d T1a test msc4268_failed_share_offers_retry_and_invite_without_history in crates/kyubi-e2e/tests/e2ee.rs."
+  },
+  {
+    "id": "g06-keypool-invite-kv-e3",
+    "kind": "exec",
+    "component": "25. Verification actions (kyubi-core::key_verification)",
+    "function": "allowed (crates/kyubi-core/src/key_verification.rs:391)",
+    "property": "KV-2",
+    "idea": "The Confirm flag matches the Emoji step whatever its `shown` field, so Confirm is allowed when the keys were exchanged without emoji.",
+    "wrong_input": "allowed(FlowStep::Emoji { shown: false }).confirm is true and permits(FlowStep::Emoji { shown: false }, FlowAction::Confirm) returns true; KV-2 says Confirm is not allowed there. The actor reaches it for a SAS in KeysExchanged whose emojis are None (decimals only) and then calls the SDK's confirm for a string kyubi did not show.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/key_verification.rs",
+        "old": "        confirm: matches!(step, FlowStep::Emoji { shown: true }),",
+        "new": "        confirm: matches!(step, FlowStep::Emoji { shown: _ }),"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "allowed's ensures says `set == spec_allowed(step)` and `set.confirm <==> step == (FlowStep::Emoji { shown: true })`, which the body breaks at Emoji { shown: false }. No non-ignored test calls allowed, permits or a verification command; the two SAS tests in crates/kyubi-e2e/tests/e2ee.rs are #[ignore]d and drive flows that have emoji."
+  },
+  {
+    "id": "g06-keypool-invite-kv-t1",
+    "kind": "twin",
+    "component": "3. Key-pool policy (kyubi-core::key_pool)",
+    "function": "show_pooled (crates/kyubi-core/src/key_pool.rs:2311), with spec fn spec_show_pooled (crates/kyubi-core/src/key_pool.rs:279)",
+    "property": "KS-22 (and KS-23)",
+    "idea": "The rule is read the wrong way round: a pooled result is shown when the requester's requirement is at least as strict as the decrypter's, where the design needs the decrypter's to be at least as strict as the requester's.",
+    "wrong_input": "show_pooled(requester = ReceiveFrom::CrossSigned, decrypter = ReceiveFrom::AnyDevice, level = Reported::UnsignedDevice) returns true; KS-22 says false, since a cross-signed-only requester would refuse an event from an unsigned device that the any-device decrypter accepts. Conversely (requester CrossSignedOrLegacy, decrypter CrossSigned, level UnsignedDevice) is now hidden.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/key_pool.rs",
+        "old": "    at_least_as_strict(decrypter, requester) || meets_without_legacy(requester, level)\n}",
+        "new": "    at_least_as_strict(requester, decrypter) || meets_without_legacy(requester, level)\n}"
+      },
+      {
+        "file": "crates/kyubi-core/src/key_pool.rs",
+        "old": "    let strict_enough = match requester {\n        ReceiveFrom::AnyDevice => true,\n        ReceiveFrom::CrossSignedOrLegacy => !matches!(decrypter, ReceiveFrom::AnyDevice),\n        ReceiveFrom::CrossSigned => matches!(decrypter, ReceiveFrom::CrossSigned),\n    };",
+        "new": "    let strict_enough = match decrypter {\n        ReceiveFrom::AnyDevice => true,\n        ReceiveFrom::CrossSignedOrLegacy => !matches!(requester, ReceiveFrom::AnyDevice),\n        ReceiveFrom::CrossSigned => matches!(requester, ReceiveFrom::CrossSigned),\n    };"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "The body still equals the changed spec_show_pooled on all 54 inputs, but show_pooled's other clauses fail, one of them independent of the definition: `r ==> forall legacy. sdk_accepts(decrypter, ..) ==> sdk_accepts(requester, ..)` is false at (CrossSigned, AnyDevice, UnsignedDevice), and lemma_ks22_strict_trust_is_never_loosened, lemma_ks22_hidden_only_when_the_requester_might_refuse and lemma_ks23_trust_is_monotone fail as well. No non-ignored test reaches show_pooled with differing requirements; the #[ignore]d T1a test key_pool_hides_what_the_requesters_trust_setting_refuses is the only one."
+  },
+  {
+    "id": "g06-keypool-invite-kv-t2",
+    "kind": "twin",
+    "component": "25. Verification actions (kyubi-core::key_verification)",
+    "function": "flow_step (crates/kyubi-core/src/key_verification.rs:320), with spec fn spec_flow_step (crates/kyubi-core/src/key_verification.rs:135)",
+    "property": "KV-7 (and KV-8)",
+    "idea": "Once the flow has a SAS, the SAS's state is taken as the step: the rule that a finished request ends the flow whatever its SAS says is left out, in the spec function and in the body alike.",
+    "wrong_input": "flow_step(RequestPhase::Done, Some(SasPhase::KeysExchanged { emoji: true })) returns FlowStep::Emoji { shown: true }; KV-7 says FlowStep::Done. permits then allows Confirm and Cancel on a flow whose request has finished, against KV-7 (ended exactly when either state says so) and KV-8 (Confirm only while the request is neither done nor cancelled). Likewise (Done, Some(Started)) gives SasStarted, which takes AcceptSas.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/key_verification.rs",
+        "old": "    } else if request is Done {\n        FlowStep::Done\n    } else {\n        match sas {",
+        "new": "    } else {\n        match sas {"
+      },
+      {
+        "file": "crates/kyubi-core/src/key_verification.rs",
+        "old": "        Some(live) => {\n            if matches!(request, RequestPhase::Done) {\n                FlowStep::Done\n            } else {\n                match live {\n                    SasPhase::Created => FlowStep::SasCreated,\n                    SasPhase::Started => FlowStep::SasStarted,\n                    SasPhase::Accepted => FlowStep::SasAccepted,\n                    SasPhase::KeysExchanged { emoji } => FlowStep::Emoji { shown: emoji },\n                    SasPhase::Confirmed => FlowStep::Confirmed,\n                    SasPhase::Done => FlowStep::SasDone,\n                    SasPhase::Cancelled => FlowStep::Cancelled,\n                }\n            }\n        },",
+        "new": "        Some(live) => match live {\n            SasPhase::Created => FlowStep::SasCreated,\n            SasPhase::Started => FlowStep::SasStarted,\n            SasPhase::Accepted => FlowStep::SasAccepted,\n            SasPhase::KeysExchanged { emoji } => FlowStep::Emoji { shown: emoji },\n            SasPhase::Confirmed => FlowStep::Confirmed,\n            SasPhase::Done => FlowStep::SasDone,\n            SasPhase::Cancelled => FlowStep::Cancelled,\n        },"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "The body equals the changed spec_flow_step on all 48 pairs, but flow_step restates KV-7 and KV-8 over its arguments (`step is SasDone || step is Done || step is Cancelled <==> request is Done || ...` and the Emoji clause), and lemma_kv7_either_end_ends_the_flow and lemma_kv8_confirm_needs_exchanged_keys_and_emoji state the same without the spec's own branches, so all four fail. No non-ignored test calls flow_step or a verification command."
+  }
+]

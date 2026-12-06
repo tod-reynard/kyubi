@@ -1,0 +1,117 @@
+[
+  {
+    "id": "h13-poll-roomlist-space-accountstate-e1",
+    "kind": "exec",
+    "component": "26. Poll tally (kyubi-core::poll)",
+    "function": "in_time, crates/kyubi-core/src/poll.rs:535 (called by decides, and so by the public tally)",
+    "property": "PL-3",
+    "idea": "Off-by-one on the closing timestamp: a response counts as in time only when it was sent strictly before the poll closed (`<` written for `<=`).",
+    "wrong_input": "tally(&Poll { answers: vec![0], max_selections: 1, creator: 1 }, &[PollEnd { sender: 1, ts: 20, can_redact: false }], &[PollResponse { sender: 2, ts: 20, selections: vec![0] }]) returns votes [[]] and voters []; PL-3 says a response with a timestamp at or before the closing one is in time, so the answer is votes [[2]] and voters [2].",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/poll.rs",
+        "old": "        Some(end) => ts <= end,",
+        "new": "        Some(end) => ts < end,"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-feature-polls/tests/ruma_agrees.rs: the_core_and_ruma_count_the_same_votes (binary `it`, module ruma_agrees)",
+    "reason": "in_time's own postcondition `ok == spec_in_time(closed_at, ts)` fails for ts == end. The fixed cases of convert.rs and view.rs have no response at the closing timestamp; the property test draws both timestamps from 1..=12 and compares each answer's voters with ruma's, which counts such a response. A model of that test sees the mutant in about 9% of cases, so the default 256 cases (no proptest or nextest configuration changes them) fail with near certainty."
+  },
+  {
+    "id": "h13-poll-roomlist-space-accountstate-e2",
+    "kind": "exec",
+    "component": "14. Room list (kyubi-core::room_list)",
+    "function": "required_level, crates/kyubi-core/src/room_list.rs:389",
+    "property": "RL-18",
+    "idea": "Wrong default on the could-not-read path: a space whose level for `m.space.child` was not read asks for level 0 (fail-open) and not for the highest level there is.",
+    "wrong_input": "required_level(None) returns 0; RL-18 says i64::MAX. With that `required`, space_editors(&[EditorFacts { account: AcctRef::new(1), joined: true, power: 0, required: required_level(None), creators_unlimited: false, is_creator: false }]) returns [0] and space_edit_permit issues a permit, where RL-18 offers only a creator with unlimited power.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/room_list.rs",
+        "old": "    level.unwrap_or(i64::MAX)",
+        "new": "    level.unwrap_or(0)"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/tests/room_list.rs: rl18_a_space_without_a_level_is_edited_by_its_creators_only (binary `it`, module room_list)",
+    "reason": "required_level's postconditions `required == spec_required_level(level)` and `level is None ==> required == i64::MAX` both fail. The shell test asserts required_level(None) == i64::MAX and that only a joined creator with unlimited power is offered under it."
+  },
+  {
+    "id": "h13-poll-roomlist-space-accountstate-e3",
+    "kind": "exec",
+    "component": "28. Space hierarchy paging (kyubi-core::space)",
+    "function": "preview_source, crates/kyubi-core/src/space.rs:397",
+    "property": "SH-8",
+    "idea": "An enum case folded into the wrong arm: only a joined room is previewed from the account's own store, and a room the account is banned from falls to the summary request with every other membership.",
+    "wrong_input": "preview_source(Some(Membership::Banned)) returns PreviewSource::Summary; SH-8 says the preview is read from the store exactly when the account has joined the room or is banned from it, so the answer is PreviewSource::Store and nothing is requested.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/space.rs",
+        "old": "        if matches!(known, Membership::Joined | Membership::Banned) {",
+        "new": "        if matches!(known, Membership::Joined) {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/tests/room_list.rs: sh8_a_joined_or_banned_room_is_previewed_from_the_store (binary `it`, module room_list)",
+    "reason": "preview_source's postconditions `source is Store <==> spec_previews_from_store(membership)` and `membership == Some(Membership::Banned) ==> source is Store` fail. The shell test is a table over None and all five memberships and expects Store for Banned."
+  },
+  {
+    "id": "h13-poll-roomlist-space-accountstate-t1",
+    "kind": "twin",
+    "component": "26. Poll tally (kyubi-core::poll)",
+    "function": "closed_at, crates/kyubi-core/src/poll.rs:507 (called by the public tally), with spec_close_upto, crates/kyubi-core/src/poll.rs:54",
+    "property": "PL-2",
+    "idea": "\"The first valid end closes the poll\" read as the first valid end event in the order given (timeline order), where the rule is the earliest by timestamp whatever the order; spec_close_upto and the loop of closed_at both keep the first valid end they meet.",
+    "wrong_input": "tally(&Poll { answers: vec![0], max_selections: 1, creator: 1 }, &[PollEnd { sender: 1, ts: 30, can_redact: false }, PollEnd { sender: 1, ts: 20, can_redact: false }], &[PollResponse { sender: 2, ts: 25, selections: vec![0] }]) returns closed_at Some(30), votes [[2]], voters [2]; PL-2 closes the poll at the earliest valid timestamp, Some(20), so the response at 25 is late (PL-3, PL-9) and the answer is votes [[]], voters [].",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/poll.rs",
+        "old": "        } else if before matches Some(earliest) && earliest <= end.ts {",
+        "new": "        } else if before is Some {"
+      },
+      {
+        "file": "crates/kyubi-core/src/poll.rs",
+        "old": "                Some(earliest) => earliest <= end.ts,",
+        "new": "                Some(_) => true,"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-feature-polls/tests/ruma_agrees.rs: the_core_and_ruma_count_the_same_votes (binary `it`, module ruma_agrees)",
+    "reason": "Expected to fail: lemma_close_upto alone (lemma_pl2_first_valid_end_closes rests on it), whose untouched statement says the closing timestamp is at most every valid end's. Every exec fn should still verify: closed_at meets `closed == spec_closed_at(..)` and tally's ensures hold. The fixed test `ends_and_late_votes` lists its valid ends in rising order and passes; the property test gives ruma the minimum valid end and compares each answer's voters, which differ once two valid ends come in falling order with a response between them. A model of that test sees the mutant in about 5% of cases, so the default 256 cases miss it about once in a million runs; a much lower case count would make this prediction fragile."
+  },
+  {
+    "id": "h13-poll-roomlist-space-accountstate-t2",
+    "kind": "twin",
+    "component": "18. Account state (kyubi-core::account_state)",
+    "function": "after_sync, crates/kyubi-core/src/account_state.rs:266, with spec_syncs_or_sends, crates/kyubi-core/src/account_state.rs:49 (read by spec_after_sync)",
+    "property": "AS-5 (with AS-2's set of states that sync or send)",
+    "idea": "`Error` read as a state in which the account no longer syncs or sends (the reading before 2026-12-05), so a sync report does not move an account out of `Error`; spec_syncs_or_sends drops `Error` and after_sync's match moves it to the arm that stays.",
+    "wrong_input": "after_sync(AccountState::Error, SyncReport::Running) returns AccountState::Error; AS-5 says a report moves an account that syncs or sends, `Error` included (AS-2), and `Running` leads to AccountState::Syncing. The same holds for Offline and Terminated reports: an account whose sync stopped on an error never leaves `Error` by a report, and the server facts are never read again on its recovery (AS-7).",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/account_state.rs",
+        "old": "state is Offline\n        || state is Error",
+        "new": "state is Offline"
+      },
+      {
+        "file": "crates/kyubi-core/src/account_state.rs",
+        "old": "        | AccountState::Offline\n        | AccountState::Error => match report {",
+        "new": "        | AccountState::Offline => match report {"
+      },
+      {
+        "file": "crates/kyubi-core/src/account_state.rs",
+        "old": "        | AccountState::Stopped => current,",
+        "new": "        | AccountState::Error\n        | AccountState::Stopped => current,"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/tests/account_state.rs: a_sync_report_moves_only_a_live_account, a_step_reports_a_recovery_and_a_gone_receiver (binary `it`, module account_state)",
+    "reason": "Expected to fail: the third conjunct of lemma_as2_never_syncs_or_sends alone, whose untouched statement lists the five states that sync or send, `Error` among them. Every exec fn should still verify: each ensures of after_sync, at_start, after_unknown_token and after_stop holds under the changed spec_syncs_or_sends. The shell test keeps its own list of live states with `Error` in it and expects Error to move under Running, Offline and Terminated; the StateCell test expects a recovery from Error to ask for the facts."
+  }
+]

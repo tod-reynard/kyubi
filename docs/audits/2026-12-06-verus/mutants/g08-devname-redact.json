@@ -1,0 +1,117 @@
+[
+  {
+    "id": "g08-devname-redact-e1",
+    "kind": "exec",
+    "component": "5. Device-name generator (kyubi-core::device_name)",
+    "function": "contains_folded (called by check_typed), crates/kyubi-core/src/device_name.rs:2452 (edit at line 2465)",
+    "property": "DN-6",
+    "idea": "Off-by-one loop bound: the search for an avoid entry stops one position early (`at < last` for `at <= last`), so an entry that stands at the very end of the typed name, or is the whole name, is never tried.",
+    "wrong_input": "check_typed(\"work QUENTIN\", &[\"quentin\".to_owned()]) returns Verdict::Clear; DN-6 requires Verdict::Flagged(0) (the entry occurs at byte 5, the last admissible position). Likewise check_typed(\"desktop-7qk\", &[\"DESKTOP-7QK\"]) returns Clear.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/device_name.rs",
+        "old": "while at <= last",
+        "new": "while at < last"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/tests/device_name.rs: a_listed_string_is_flagged_in_any_case (\"work QUENTIN\", \"at HS.Example\", \"desktop-7qk\"), the_first_entry_wins_and_empty_ones_are_skipped (\"Quentin Example\" gives Flagged(3), not Flagged(1)), only_ascii_case_is_ignored (\"ÉMILE\")",
+    "reason": "After the loop Verus knows nothing about position `last`, so `found == spec_contains_folded(name@, word@)` fails on the final `false`. The shell tests place entries at the end of the name and as the whole name."
+  },
+  {
+    "id": "g08-devname-redact-e2",
+    "kind": "exec",
+    "component": "6. Log redactor (kyubi-core::redact::render)",
+    "function": "apply, crates/kyubi-core/src/redact/render.rs:481 (edit at line 495)",
+    "property": "LR-2",
+    "idea": "Loosened comparison on the fail-closed path: the tag-count check only rejects too few tags (`<` for `!=`), so a surplus of tags is accepted and the value is written out instead of the fixed marker.",
+    "wrong_input": "let found = find(b\"plain\".to_vec(), &KnownServers::new(&[])); (0 spans) then, with `let Ok(tag) = Tag::new(\"abcd\")`, apply(found, &[tag]) returns b\"plain\"; LR-2 requires b\"<mismatch>\" and none of the input for a wrong number of tags.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/redact/render.rs",
+        "old": "if tags.len() != count {",
+        "new": "if tags.len() < count {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "apply's ensures `tags@.len() != found.spans().len() ==> out@ == mismatch_marker()` and the loop invariant `count == spans.len() == tags@.len()` both fail. The only shell test (crates/kyubi/src/logs.rs, string_values_are_redacted_before_they_are_stored) always passes exactly one tag per span."
+  },
+  {
+    "id": "g08-devname-redact-e3",
+    "kind": "exec",
+    "component": "6. Log redactor (kyubi-core::redact::pattern)",
+    "function": "name_here (called by longest_server and name_starts, reached from find), crates/kyubi-core/src/redact/pattern.rs:1019 (edit at line 1040)",
+    "property": "LR-8",
+    "idea": "Dropped case fold: the input byte is compared with the kept (lower-case) name byte as it is, without `lower(..)`, so a known server name written with a capital letter is not found.",
+    "wrong_input": "let known = KnownServers::new(&[\"hs.example.org\".to_owned()]); find(b\"via HS.Example.org now\".to_vec(), &known) has 0 spans (LR-8 requires one Server span over bytes 4..18, ASCII case ignored), so apply returns the value with the homeserver name in clear instead of \"via <server::tag> now\".",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/redact/pattern.rs",
+        "old": "if lower(b[i + t]) != name[t] {",
+        "new": "if b[i + t] != name[t] {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "name_here's ensures is stated with same_folded (ascii_lower of each input byte), so neither the early `return false` nor the loop invariant can be proved from a raw byte comparison. The one shell test uses a lower-case known name and a lower-case log value, where the fold changes nothing."
+  },
+  {
+    "id": "g08-devname-redact-t1",
+    "kind": "twin",
+    "component": "5. Device-name generator (kyubi-core::device_name)",
+    "function": "generate, crates/kyubi-core/src/device_name.rs:2390 (edits at lines 2408 and 2410); spec fn spec_generate at line 1332",
+    "property": "DN-1",
+    "idea": "Misread DN-1's handling of an index past the list's end as clamping to the last word instead of reduction modulo 256, in spec_generate and in generate alike.",
+    "wrong_input": "generate(256, 256) returns \"genial-glacier\" (words 255 and 255); DN-1 requires the name of indices 0 and 0, \"amber-acorn\". With indices drawn as random u16 values, 255 of every 256 draws per word give the last word.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/device_name.rs",
+        "old": "    spec_first(i % 256).push('-') + spec_second(j % 256)",
+        "new": "    spec_first(if i < 256 { i } else { 255 }).push('-') + spec_second(if j < 256 { j } else { 255 })"
+      },
+      {
+        "file": "crates/kyubi-core/src/device_name.rs",
+        "old": "first_word(i % 256)",
+        "new": "first_word(if i < 256 { i } else { 255 })"
+      },
+      {
+        "file": "crates/kyubi-core/src/device_name.rs",
+        "old": "second_word(j % 256)",
+        "new": "second_word(if j < 256 { j } else { 255 })"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/tests/device_name.rs: an_index_past_the_end_wraps",
+    "reason": "generate still meets `name@ == spec_generate(..)`, but lemma_dn1_generated_names_are_in_the_language restates the formula with `% 256` in its ensures, so that lemma (and the body of lemma_dn2_dn3) no longer proves. The wrap test compares generate(256, 256) with generate(0, 0); the 0..256 sweep alone would not notice."
+  },
+  {
+    "id": "g08-devname-redact-t2",
+    "kind": "twin",
+    "component": "6. Log redactor (kyubi-core::redact::pattern)",
+    "function": "auth_byte (used by longest_auth, reached from find), crates/kyubi-core/src/redact/pattern.rs:513 (edit at line 517); spec fn is_auth_byte at line 103",
+    "property": "LR-1 with the reading fixed by proof for the secret patterns (an `authorization:` value is printable ASCII except `<` and `>` to the end of the line); in consequence LR-2 (no byte of a matched span is copied)",
+    "idea": "Took the Authorization header's value for visible ASCII, as an access_token value is, instead of printable ASCII: the space is left out of the value's bytes in is_auth_byte and auth_byte alike, so the secret span ends at the first space after the scheme.",
+    "wrong_input": "find(b\"Authorization: Bearer syt_abc\".to_vec(), &KnownServers::new(&[])) gives one Secret span over bytes 0..21 (\"Authorization: Bearer\") instead of 0..29, and apply returns \"<secret::tag> syt_abc\": the bearer token is written to the log in clear, where the documented pattern gives \"<secret::tag>\".",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/redact/pattern.rs",
+        "old": "0x20 <= b <= 0x7e && b != b'<' && b != b'>'",
+        "new": "0x21 <= b <= 0x7e && b != b'<' && b != b'>'"
+      },
+      {
+        "file": "crates/kyubi-core/src/redact/pattern.rs",
+        "old": "0x20 <= b && b <= 0x7e && b != b'<' && b != b'>'",
+        "new": "0x21 <= b && b <= 0x7e && b != b'<' && b != b'>'"
+      }
+    ],
+    "predict_verus": "missed",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "LR-1, LR-2 and LR-4 are all stated through secret_ok, which moves with the twin; the proofs in longest_auth and residue.rs (lemma_no_secret) use only that a value byte is not `<` or `>` and that the value does not start with a space, which a narrower byte set keeps. No shell test passes an Authorization header through the redactor."
+  }
+]

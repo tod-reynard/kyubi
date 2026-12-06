@@ -1,0 +1,112 @@
+[
+  {
+    "id": "g11-send-notify-threads-announce-e1",
+    "kind": "exec",
+    "component": "9. Sending-account checks (kyubi-core::send)",
+    "function": "SendSession::check (crates/kyubi-core/src/send.rs:930, mutated line 984)",
+    "property": "SA-12",
+    "idea": "The session is noted as confirmed whenever the command carried its own confirmation, without checking that the send was permitted.",
+    "wrong_input": "SendSession::unconfirmed(); check(cmd = {account: A, room: 1, relation: None, confirmed_for: Some(A)}, actor = A, joined = false, read = ConfirmRead::Value(ConfirmSend::FirstInSession)) answers Refused(NotJoined) as it should, but session.confirmed() is now true where SA-12 says a refused command changes nothing; the next command without a confirmation (joined = true, FirstInSession) then gets Permit instead of NeedsConfirmation.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/send.rs",
+        "old": "if carried && matches!(answer, SendAnswer::Permit(_)) {",
+        "new": "if carried {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/tests/send.rs: sa11_sa12_the_session_reads_the_setting_and_notes_a_confirmation, sa12_first_in_session_asks_until_a_confirmed_send_is_permitted",
+    "reason": "check's ensures `final(self)@ == spec_confirmed_after(old(self)@, cmd, answer@)` and its explicit SA-12 clause fail for a refused command that carried a confirmation. The exhaustive session test asserts confirmed() == before || (permitted && carried), and the first-in-session run asserts !confirmed() after a refused confirmed command."
+  },
+  {
+    "id": "g11-send-notify-threads-announce-e2",
+    "kind": "exec",
+    "component": "27. Thread rules (kyubi-core::thread_rules)",
+    "function": "next_unread (crates/kyubi-core/src/thread_rules.rs:747, mutated line 766)",
+    "property": "TH-13",
+    "idea": "Off-by-one bound: the forward search starts at the selected thread instead of the one after it.",
+    "wrong_input": "next_unread(marks = [Unread, None, Unread], current = Some(0), step = UnreadMove::Next) returns Some(0), the selected thread itself, instead of Some(2); with marks = [Unread] and current = Some(0) it returns Some(0) instead of None.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/thread_rules.rs",
+        "old": "first_unread(marks, c + 1, n)",
+        "new": "first_unread(marks, c, n)"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-ui/src/workspace/threads.rs: tests::the_next_unread_thread_from_a_thread_panel",
+    "reason": "next_unread's ensures require `current != Some(i)` and spec_nearest_unread, whose spec_unread_target excludes the start thread, so the result for a selected unread thread fails. The kyubi-ui test asks Next from unread thread 2 and expects thread 4, and expects Nothing when thread 2 is the only unread one."
+  },
+  {
+    "id": "g11-send-notify-threads-announce-e3",
+    "kind": "exec",
+    "component": "10. Notification decision (kyubi-core::notify::report)",
+    "function": "counts_as_encrypted (crates/kyubi-core/src/notify/report.rs:325, mutated line 330)",
+    "property": "NT-11",
+    "idea": "Fail-open default: only a room known to be encrypted counts as encrypted, so an unknown encryption state reads as not encrypted.",
+    "wrong_input": "counts_as_encrypted(RoomEncryption::Unknown) returns false instead of true, so at notifications.content = full the notification of a room whose encryption state the client has not loaded carries the message text instead of \"New message\".",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/notify/report.rs",
+        "old": "    !matches!(state, RoomEncryption::NotEncrypted)",
+        "new": "    matches!(state, RoomEncryption::Encrypted)"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/tests/notify.rs: nt11_a_room_of_unknown_encryption_counts_as_encrypted",
+    "reason": "The ensures `encrypted == spec_counts_as_encrypted(state)` and `encrypted <==> state is Encrypted || state is Unknown` fail for Unknown. The shell test asserts counts_as_encrypted(Unknown) directly and that no level shows the text for such a room."
+  },
+  {
+    "id": "g11-send-notify-threads-announce-t1",
+    "kind": "twin",
+    "component": "10. Notification decision (kyubi-core::notify)",
+    "function": "decide_notification (crates/kyubi-core/src/notify.rs:673, mutated line 750) with spec_shows_body (crates/kyubi-core/src/notify.rs:88)",
+    "property": "NT-2",
+    "idea": "Wrong idea: the `full` content level shows the message text in every room, encrypted or not, since the client holds the decrypted text; applied to spec_shows_body and to the exec body alike.",
+    "wrong_input": "decide_notification(ev = {encrypted: true, push_notify: true, body: \"the message text\", ..}, s = {enabled: true, content: Full, ..}, own = [], already = []) answers Show with text == \"the message text\" instead of the fixed text \"New message\" that NT-2 requires for an encrypted room.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/notify.rs",
+        "old": "pub closed spec fn spec_shows_body(level: ContentLevel, encrypted: bool) -> bool {\n    level is Full && !encrypted\n}",
+        "new": "pub closed spec fn spec_shows_body(level: ContentLevel, encrypted: bool) -> bool {\n    level is Full\n}"
+      },
+      {
+        "file": "crates/kyubi-core/src/notify.rs",
+        "old": "let shows_body = matches!(level, ContentLevel::Full) && !ev.encrypted;",
+        "new": "let shows_body = matches!(level, ContentLevel::Full);"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/tests/notify.rs: nt2_content_follows_the_level_and_encryption, nt11_a_room_of_unknown_encryption_counts_as_encrypted; crates/kyubi-ui/src/workspace/notifier.rs: tests::an_encrypted_room_never_carries_the_text",
+    "reason": "decide_notification still meets `answer@ == spec_notify(..)`, but lemma_nt2_content states `ev.encrypted ==> text == spec_fixed_text()` and restates spec_shows_body as `level is Full && !encrypted`, and lemma_nt11_an_unknown_room_shows_no_text depends on it, so those proofs fail. The shell tables check the text under every level for encrypted rooms."
+  },
+  {
+    "id": "g11-send-notify-threads-announce-t2",
+    "kind": "twin",
+    "component": "34. Announcements (kyubi-core::announce)",
+    "function": "Announcer::step (crates/kyubi-core/src/announce.rs:413, mutated line 459) with spec_step (crates/kyubi-core/src/announce.rs:158)",
+    "property": "AN-4",
+    "idea": "Wrong idea: an assertive announcement counts towards the polite rate limit, so the step that says a failure records its time as the last polite announcement; applied to spec_step's assertive branch and to the exec arm alike.",
+    "wrong_input": "Focus {account: 1, room: Some(5)}: a message at 1000 ms is said; three more at 1500, 2000 and 2500 wait; step(focus, Some(Heard::SendFailed {account: 1}), 2600) says SendFailed but now keeps last_polite_ms = Some(2600) instead of Some(1000), so step(focus, None, 3000) says nothing instead of Messages {count: 3, sender: Some(9)}, and the waiting messages are held back until 4600.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/announce.rs",
+        "old": "state: Waiting { last_polite_ms: state.last_polite_ms, held },\n            say: assertive,",
+        "new": "state: Waiting { last_polite_ms: Some(now_ms), held },\n            say: assertive,"
+      },
+      {
+        "file": "crates/kyubi-core/src/announce.rs",
+        "old": "announcer: Announcer { state: Waiting { last_polite_ms: last, held } },\n                say: Some(said),",
+        "new": "announcer: Announcer { state: Waiting { last_polite_ms: Some(now_ms), held } },\n                say: Some(said),"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-ui/src/announce_tests.rs: three_messages_from_one_sender_are_one_announcement, a_run_says_what_the_model_says, what_waits_is_said_at_the_wake_time",
+    "reason": "step's ensures are only equalities with spec_step, so the exec fn still verifies; lemma_an4_failures_are_assertive_and_immediate (the time is left as it was), lemma_an2_polite_only_when_due (a step that is not polite leaves the time) and lemma_an6_what_waits_is_said_when_due fail. The fixed example steps at 3000 after a failed send at 2600 and expects the three waiting messages, and the model-based proptest keeps the polite time apart from failures."
+  }
+]

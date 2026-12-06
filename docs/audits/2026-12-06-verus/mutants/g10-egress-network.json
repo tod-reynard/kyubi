@@ -1,0 +1,117 @@
+[
+  {
+    "id": "g10-egress-network-e1",
+    "kind": "exec",
+    "component": "13. Network decisions: the egress route (kyubi-core::egress)",
+    "function": "route (crates/kyubi-core/src/egress.rs:463)",
+    "property": "EG-6",
+    "idea": "The proxy UDP denial keeps the pre-D48 exception for a third party, as the stale doc comment on Denial::proxy_udp still describes and as the direct_udp line beside it reads.",
+    "wrong_input": "route(Proxy, ThirdParty, Udp, Stage::Account, user_action = true, EgressSettings { third_party_on: true, require_tor: false, ipv4_only: false }) returns Ok(permit with route UserProxy and transport Udp); it must return Err with proxy_udp set, since EG-6 allows a proxy account no UDP request whatever its destination.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/egress.rs",
+        "old": "proxy_udp: proxy && udp,",
+        "new": "proxy_udp: proxy && udp && !third_party,"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "route's ensures restates the proxy UDP rule over its arguments and equates the denial with spec_denial, and the permit's type invariant permit_safe forbids a Proxy permit for Udp. No test outside kyubi-core calls route with Transport::Udp (searched crates/ and tor/)."
+  },
+  {
+    "id": "g10-egress-network-e2",
+    "kind": "exec",
+    "component": "13. Network decisions: account policy and accepted URLs (kyubi-core::network)",
+    "function": "policy_check (crates/kyubi-core/src/network.rs:727)",
+    "property": "NP-5",
+    "idea": "The Tor-over-Tor refusal reuses the local over_tor flag (tor or tor-external) where only the policy tor is meant.",
+    "wrong_input": "policy_check(homeserver https://example.org with no port, TorExternal, proxy Some(socks5h://127.0.0.1:9050), require_tor = false, Environment::Tails, default_policy Direct, harness []) returns refusals.tor_over_tor = true and may_start = false; it must return no refusal and may_start = true, since NP-5 refuses only tor on Tails and Whonix and preselects tor-external there. The answer then also contradicts its own allowed.tor_external = true.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/network.rs",
+        "old": "tor_over_tor: !plain && matches!(policy, NetworkPolicy::Tor),",
+        "new": "tor_over_tor: !plain && over_tor,"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "policy_check's ensures states tor_over_tor <==> (env is Tails || env is Whonix) && policy is Tor and r == spec_policy(..). Every shell test builds its ClientSpec with Environment::Plain, so no test reaches the changed branch."
+  },
+  {
+    "id": "g10-egress-network-e3",
+    "kind": "exec",
+    "component": "13. Network decisions: Tor helper restart (kyubi-core::network::restart)",
+    "function": "exited (crates/kyubi-core/src/network/restart.rs:777), private, reached through restart_step (restart.rs:933) on Exited and SpawnFailed",
+    "property": "RS-2",
+    "idea": "Off by one in the backoff argument: the wait is computed from the restarts counted so far, not from the number of this restart.",
+    "wrong_input": "restart_step(&SupervisorState::started(), HelperEvent::Exited { code: Some(1), at_secs: 5 }) returns the commands [CloseGates, Spawn { after_secs: 0, port_hint: 0 }]; RS-2 gives the first consecutive restart min(2^0, 60) = 1 second, so after_secs must be 1. Every later restart waits half of what it should (0, 1, 2, 4, ... and 32 where 60 is due at the seventh).",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/network/restart.rs",
+        "old": "let after_secs = backoff_secs(s.restarts + 1);",
+        "new": "let after_secs = backoff_secs(s.restarts);"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "exited's ensures equates the commands with spec_exited, whose Spawn carries spec_backoff(s.restarts + 1), and restart_step's ensures and lemma_rs2_spawn_waits_the_backoff say the same. The three supervisor tests in crates/kyubi-e2e/tests/supervisor.rs only bound the waiting time from above (15 s and 40 s), so a shorter backoff passes them."
+  },
+  {
+    "id": "g10-egress-network-t1",
+    "kind": "twin",
+    "component": "13. Network decisions: redirect hops (kyubi-core::egress::redirect)",
+    "function": "redirect_hop (crates/kyubi-core/src/egress/redirect.rs:180) with spec fn spec_hop_refusals (redirect.rs:75)",
+    "property": "EG-18",
+    "idea": "The hop limit is read as 'refuse once the chain has requested ten URLs' (chain_len >= 10) where the rule is 'more than ten', as if chain_len counted the hop being asked about.",
+    "wrong_input": "redirect_hop(permit of route(Direct, Homeserver, Tcp, Account, ..), from = Some(https://hs.test/9), to = Some(https://hs.test/next), chain_len = 10) returns follow = false with refusals.too_many = true; EG-18 follows the tenth hop (chain_len 10 is not more than MAX_REDIRECT_HOPS) and refuses the eleventh, as reqwest's Policy::limited(10) does. The client follows nine hops where every other matrix-rust-sdk client follows ten (D23).",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/egress/redirect.rs",
+        "old": "too_many: chain_len > MAX_REDIRECT_HOPS,",
+        "new": "too_many: chain_len >= MAX_REDIRECT_HOPS,"
+      },
+      {
+        "file": "crates/kyubi-core/src/egress/redirect.rs",
+        "old": "let too_many = chain_len > MAX_REDIRECT_HOPS;",
+        "new": "let too_many = chain_len >= MAX_REDIRECT_HOPS;"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-net/src/redirect.rs: tests::the_eleventh_hop_is_the_first_refused",
+    "reason": "redirect_hop's own ensures restates r.refusals.too_many <==> chain_len > MAX_REDIRECT_HOPS over the arguments, and lemma_eg18_hop_limit states too_many <==> chain_len > 10 of spec_hop, so both fail against the changed spec. The kyubi-net unit test asserts that a hop asked with ten previous URLs is followed; the endless-redirect test in crates/kyubi-net/tests/client.rs counts no hops and still passes."
+  },
+  {
+    "id": "g10-egress-network-t2",
+    "kind": "twin",
+    "component": "13. Network decisions: Tor helper restart (kyubi-core::network::restart)",
+    "function": "bootstrap (crates/kyubi-core/src/network/restart.rs:853), private, reached through restart_step (restart.rs:933) on Bootstrap, with spec fn spec_bootstrap (restart.rs:255)",
+    "property": "RS-3",
+    "idea": "A ready event is taken to end the whole run of failures: it clears the exit history as well as the count of consecutive restarts, conflating RS-2's run (ended by a ready event) with RS-3's window of five exits within ten minutes (which a ready event does not touch).",
+    "wrong_input": "From SupervisorState::started(), feed five times in a row Listening { port: 40011 }, Bootstrap { ready: true, at_secs: t }, Exited { code: Some(1), at_secs: t } with t = 1, 2, 3, 4, 5. The fifth Exited returns [CloseGates, Spawn { after_secs: 1, port_hint: 40011 }] and phase Starting; RS-3 requires [CloseGates, GiveUp { maybe_outdated: true }] and phase GaveUp, since it is the fifth exit within ten minutes. A helper that crashes after each bootstrap is restarted forever.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/network/restart.rs",
+        "old": "SupervisorModel { phase: Phase::Ready, restarts: 0, first_ready, ..s },",
+        "new": "SupervisorModel { phase: Phase::Ready, exits: Seq::empty(), restarts: 0, first_ready, ..s },"
+      },
+      {
+        "file": "crates/kyubi-core/src/network/restart.rs",
+        "old": "(SupervisorModel { restarts: 0, first_ready, ..s }, Seq::empty())",
+        "new": "(SupervisorModel { exits: Seq::empty(), restarts: 0, first_ready, ..s }, Seq::empty())"
+      },
+      {
+        "file": "crates/kyubi-core/src/network/restart.rs",
+        "old": "        exits: copy_exits(s.exits.as_slice()),\n        restarts: 0,",
+        "new": "        exits: Vec::new(),\n        restarts: 0,"
+      }
+    ],
+    "predict_verus": "missed",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-e2e/tests/supervisor.rs: five_quick_exits_give_up",
+    "reason": "No clause of restart_step's ensures and no RS lemma says what a Bootstrap event does to the exit history: the RS-3 statements are single steps from a given history or runs of Exited and SpawnFailed events alone, and supervisor_ok only bounds the history's length. The e2e test's fake helper reports ready before each of its exits, so the supervisor never gives up and the test's 40 s wait expires."
+  }
+]

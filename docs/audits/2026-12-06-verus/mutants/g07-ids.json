@@ -1,0 +1,112 @@
+[
+  {
+    "id": "g07-ids-e1",
+    "kind": "exec",
+    "component": "4. Matrix identifier and URI parsers (g07-ids)",
+    "function": "MxcUri::parse (crates/kyubi-core/src/ids.rs:1407)",
+    "property": "ID-8 (with ID-1 soundness for mxc)",
+    "idea": "The check that the longest mxc URI found by the prefix scanner mxc_longest ends at the end of the text is loosened from == to <=, so a text that only starts with an mxc URI is accepted.",
+    "wrong_input": "MxcUri::parse(\"mxc://example.org/abc?x=1\") returns Ok (the sanitizer's mxc_ok then keeps it as an image source); the right answer is Err(IdError::MediaId), since '?', 'x', '=' and '1' after the media ID are not all media ID bytes and ID-8 says parse accepts exactly mxc://, a server name, / and a media ID.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/ids.rs",
+        "old": "            if end == len {",
+        "new": "            if end <= len {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "parse ensures `r is Ok <==> mxc_uri_ok(encode_utf8(s@))` and builds a value whose type invariant is mxc_split of the whole text, and mxc_longest's ensures says prefixes longer than `end` are no mxc URI, so both obligations fail. The only shell inputs are in kyubi-ui rich_text_tests::only_listed_attributes_survive (\"mxc://example.org/abc\", \"mxc://\", \"MXC://example.org/abc\", an https URL, \"\"), none with a valid URI followed by more text."
+  },
+  {
+    "id": "g07-ids-e2",
+    "kind": "exec",
+    "component": "4. Matrix identifier and URI parsers (g07-ids)",
+    "function": "to_event_of (crates/kyubi-core/src/ids/uri.rs:1245)",
+    "property": "ID-12",
+    "idea": "to_event_of, the matrix.to twin of event_entity_of, passes the matrix: URI's stop class Stops::Item to with_query_of where it must pass Stops::ToItem (a copy-paste slip between the two forms).",
+    "wrong_input": "MatrixUri::parse_matrix_to(\"https://matrix.to/#/!a:example.org/$event?action=join\") (and parse_link on it) returns a value whose action() is Some(UriAction::Join); ID-12 says every item but via is ignored, action included, so a matrix.to link names no action and the answer must have action() == None. Also \"https://matrix.to/#/!a:example.org/$event?via=example.org#x\" is accepted with via [example.org], where a # ends nothing and the answer must be Err(UriError::Via).",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/ids/uri.rs",
+        "old": "with_query_of(b, end, Stops::ToItem, kind, id, Some(event))",
+        "new": "with_query_of(b, end, Stops::Item, kind, id, Some(event))"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "missed",
+    "test_refs": "",
+    "reason": "to_event_of ensures answers(r, to_event(..)), and to_event is stated with Stops::ToItem while the call now proves with_query(.., Stops::Item, ..), which Verus cannot equate. The tests' matrix.to links with an event carry only plain via items (matrix_uri.rs spec examples, matrix_to.rs read-back), and the one action test (\"https://matrix.to/#/@alice:example.org?action=chat\") has no event, so it takes parse_matrix_to's own unchanged call."
+  },
+  {
+    "id": "g07-ids-e3",
+    "kind": "exec",
+    "component": "4. Matrix identifier and URI parsers (g07-ids)",
+    "function": "scalar_width (crates/kyubi-core/src/ids/percent.rs:445)",
+    "property": "ID-9 (the decoded bytes are valid UTF-8); also ID-12, which uses the same check",
+    "idea": "The lead-byte range of a two-byte scalar is written with the textbook bound 0xC0 where it must be 0xC2, so the overlong encodings that start with 0xC0 or 0xC1 count as UTF-8.",
+    "wrong_input": "MatrixUri::parse(\"matrix:r/%C1%BF:example.org\") returns Ok with id() == b\"#\\xC1\\xBF:example.org\", bytes that are not UTF-8; the right answer is Err(UriError::Identifier). (utf8_ok(&[0xC1, 0xBF]) returns true.)",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/ids/percent.rs",
+        "old": "    } else if 0xc2 <= b0 && b0 <= 0xdf {",
+        "new": "    } else if 0xc0 <= b0 && b0 <= 0xdf {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/tests/matrix_uri.rs::decoded_bytes_are_utf8_exactly_when_std_says_so",
+    "reason": "scalar_width ensures width == first_width(..), and the untouched spec gives 0 for a 0xC0 or 0xC1 lead byte where the body now gives 2. The test compares acceptance with std::str::from_utf8 on the edge case [0xC1, 0xBF] and on 20,000 strings over an alphabet that holds 0xC0 and 0xC1."
+  },
+  {
+    "id": "g07-ids-t1",
+    "kind": "twin",
+    "component": "4. Matrix identifier and URI parsers (g07-ids)",
+    "function": "server_name_split (crates/kyubi-core/src/ids.rs:531), with spec fn port_ok (ids.rs:146)",
+    "property": "ID-7",
+    "idea": "The port is read as the Matrix grammar alone writes it, port = 1*5DIGIT, without kyubi's restriction to 65535: port_ok and the bound server_name_split hands to decimal_at both become 99999, the largest five-digit number.",
+    "wrong_input": "ServerName::parse(\"example.org:99999\") returns Ok, and so does every parser that reads a server name: MatrixUri::parse(\"matrix:roomid/a:example.org?via=example.org:99999\") returns Ok with that routing server where the right answer is Err(UriError::Via), and RoomId::parse(\"!a:example.org:70000\") records a domain. ID-7 says kyubi rejects ports above 65535.",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/ids.rs",
+        "old": "    &&& decimal_value(p) <= 65535",
+        "new": "    &&& decimal_value(p) <= 99999"
+      },
+      {
+        "file": "crates/kyubi-core/src/ids.rs",
+        "old": "    match decimal_at(b, host_end + 1, end, 5, 65535) {",
+        "new": "    match decimal_at(b, host_end + 1, end, 5, 99999) {"
+      }
+    ],
+    "predict_verus": "caught",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/tests/matrix_uri.rs::refusals_name_their_defect",
+    "reason": "server_name_split still matches its spec, but the separately stated lemma_id7_ipv4_octets_and_port ensures the port's value is at most 65535 and no longer follows from port_ok, and ServerName::port(), left untouched with its own bound of 65535 and its u16 result, can no longer prove `r is Some <==> !hostname_ok(self@)`. The refusal table expects UriError::Via for via=example.org:99999, which the twin accepts."
+  },
+  {
+    "id": "g07-ids-t2",
+    "kind": "twin",
+    "component": "4. Matrix identifier and URI parsers (g07-ids)",
+    "function": "stops (crates/kyubi-core/src/ids/uri.rs:732), with spec fn is_stop (uri.rs:160)",
+    "property": "ID-12",
+    "idea": "A '#' is taken to start a fragment in a matrix.to link as it does in a matrix: URI, so it ends a piece of the link's path and a query item: is_stop and stops both add '#' to the ToPath and ToItem classes.",
+    "wrong_input": "MatrixUri::parse_matrix_to(\"https://matrix.to/#/#somewhere:example.org\") (and parse_link on it) returns Err(UriError::Identifier) / None, because the identifier piece now ends at its own unencoded sigil and is empty; the right answer is Ok with the alias #somewhere:example.org, since ID-12 says all of the text lies in the URL's fragment and a # ends nothing. Also \"https://matrix.to/#/@alice:example.org#x\" is accepted as the user @alice:example.org where the right answer is Err(UriError::Identifier).",
+    "edits": [
+      {
+        "file": "crates/kyubi-core/src/ids/uri.rs",
+        "old": "spec fn is_stop(class: Stops, b: u8) -> bool {\n    match class {\n        Stops::Path => b == b'/' || b == b'?' || b == b'#',\n        Stops::Item => b == b'&' || b == b'#',\n        Stops::ToPath => b == b'/' || b == b'?',\n        Stops::ToItem => b == b'&',\n",
+        "new": "spec fn is_stop(class: Stops, b: u8) -> bool {\n    match class {\n        Stops::Path => b == b'/' || b == b'?' || b == b'#',\n        Stops::Item => b == b'&' || b == b'#',\n        Stops::ToPath => b == b'/' || b == b'?' || b == b'#',\n        Stops::ToItem => b == b'&' || b == b'#',\n"
+      },
+      {
+        "file": "crates/kyubi-core/src/ids/uri.rs",
+        "old": "        r == is_stop(class, b),\n{\n    match class {\n        Stops::Path => b == b'/' || b == b'?' || b == b'#',\n        Stops::Item => b == b'&' || b == b'#',\n        Stops::ToPath => b == b'/' || b == b'?',\n        Stops::ToItem => b == b'&',\n",
+        "new": "        r == is_stop(class, b),\n{\n    match class {\n        Stops::Path => b == b'/' || b == b'?' || b == b'#',\n        Stops::Item => b == b'&' || b == b'#',\n        Stops::ToPath => b == b'/' || b == b'?' || b == b'#',\n        Stops::ToItem => b == b'&' || b == b'#',\n"
+      }
+    ],
+    "predict_verus": "missed",
+    "predict_tests": "caught",
+    "test_refs": "crates/kyubi-matrix/tests/matrix_uri.rs::the_specifications_matrix_to_links_are_read; crates/kyubi-ui/src/rich_text_tests.rs::matrix_links_come_from_the_parser",
+    "reason": "Every parser's ensures is `answers(r, spec_parse_matrix_to(..))` through stop_at and is_stop, and the stated lemmas still hold: the ID-13 round trip only needs that what the writer emits holds no stop byte, and to_encode already escapes '#' while a server name never holds one (lemma_to_encoded_has_no_stops, lemma_server_name_plain, lemma_read_via_item). Both tests read a matrix.to link whose alias sigil stands unencoded and expect it to be accepted."
+  }
+]
