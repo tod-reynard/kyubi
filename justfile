@@ -1,7 +1,8 @@
 # Kyubi. Recipes for both Cargo workspaces (the root and tor/, D5), the lint
-# canary, REUSE and the Markdown. `just fmt` then `just check` is the
-# pre-commit gate (AGENTS.md, Committing). Recipes run under sh; on Windows
-# that is Git for Windows' sh, where rustc still finds MSVC's link.exe itself.
+# canary, REUSE and the Markdown. `just fmt` then `just quick` comes before a
+# commit; CI is the gate before master (AGENTS.md, Committing; D72). Recipes
+# run under sh; on Windows that is Git for Windows' sh, where rustc still finds
+# MSVC's link.exe itself.
 
 # rumdl, the Markdown formatter and linter, pinned and run through uvx.
 # Its settings are in .rumdl.toml.
@@ -28,9 +29,33 @@ fmt:
     {{ rumdl }} fmt .
     just sync-skills
 
-# What a commit needs. Each step prints what it runs. The sweep comes first, so
-# a check never builds on top of copies nobody has used for days.
+# Each step prints what it runs. The sweep comes first, so a check never builds
+# on top of copies nobody has used for days. CI is the gate (AGENTS.md,
+# Committing); this runs CI's lint, test and verify jobs here, to reproduce a
+# CI failure locally.
 check: sweep md-check skills-check reuse fmt-check lint deny test verify erasure
+
+# Markdown, the skill mirror, REUSE, the Rust format check, clippy on both
+# workspaces with warnings denied, Verus and the erasure build. Clippy and the
+# verified crates build into one check-only target directory,
+# <checkout>/target/quick, which every git worktree of this checkout shares
+# (KYUBI_QUICK_TARGET names another). Nothing links GPUI or matrix-sdk and no
+# test runs: CI does that. The cheap local checks before a commit goes to CI.
+quick: md-check skills-check reuse fmt-check
+    #!/usr/bin/env sh
+    set -eu
+    if [ -n "${KYUBI_QUICK_TARGET:-}" ]; then
+        dir=$KYUBI_QUICK_TARGET
+    else
+        common=$(git rev-parse --path-format=absolute --git-common-dir)
+        dir=$(dirname "$common")/target/quick
+    fi
+    export CARGO_TARGET_DIR="$dir"
+    echo "quick: clippy, Verus and the erasure build in $dir"
+    set -x
+    cargo clippy --workspace --all-targets --all-features --locked
+    cargo clippy --workspace --all-targets --all-features --locked --manifest-path tor/Cargo.toml
+    just verify erasure
 
 # Delete build output unused for `hours` hours (default 72) from target/ and
 # tor/target/: older copies of a unit built with other features or
