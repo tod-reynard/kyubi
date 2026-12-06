@@ -19,6 +19,13 @@
 //! `HostRequest::PinSelected` and `UnpinSelected` to [`Workspace::pin_request`].
 //! Unpin takes the list's selected entry while the list is shown with one,
 //! else the timeline's selected row; pin takes the timeline's selected row.
+//!
+//! A pinned event's row carries the mark (`TimelineRow::pinned`, from the
+//! room's pinned events), shown and read as "pinned". `timeline::GoToPinned`
+//! (`g p`) selects the list's selected entry in the timeline's rows, which
+//! the actor finds by its event (`PinCommand::Locate`); an event the
+//! timeline has not loaded is refused for now, since jumping to it needs an
+//! event-focused timeline (TODO.md, pinned events).
 
 use std::collections::HashMap;
 
@@ -30,7 +37,7 @@ use gpui::{
 use kyubi_core::navigator::Step;
 use kyubi_feature_api::host::HostError;
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::pins::{PinChange, PinCommand, PinEvent, pin_reply};
+use kyubi_matrix::account::pins::{PinChange, PinCommand, PinEvent, locate_reply, pin_reply};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
 
 use super::row_actions::{Act, UNDECRYPTABLE_TEXT};
@@ -52,6 +59,9 @@ pub mod actions {
             NextPinned,
             /// Select the previous pinned event of the shown list.
             PrevPinned,
+            /// Select the shown list's selected pinned event in the
+            /// timeline.
+            GoToPinned,
         ]
     );
 }
@@ -165,6 +175,77 @@ impl Workspace {
         }
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// `timeline::GoToPinned`: selects, among the focused timeline's rows,
+    /// the event of its shown list's selected entry. The actor says which
+    /// row shows it; one the timeline has not loaded is refused.
+    pub(super) fn go_to_pinned(&mut self, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel().raw();
+        let Some(shown) = self.pins.panels.get(&panel) else {
+            self.status = Some("Refused: show the pinned events first (space o p)".into());
+            cx.notify();
+            return;
+        };
+        let Some(entry) = shown.selected else {
+            self.status = Some("Refused: nothing is selected".into());
+            cx.notify();
+            return;
+        };
+        let (account, room) = (shown.account, shown.room);
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        let (done, answer) = locate_reply();
+        if model
+            .handle
+            .command(Command::Pins(PinCommand::Locate { room, entry, done }))
+            .is_err()
+        {
+            self.status = Some("Refused: the account has stopped".into());
+            cx.notify();
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let found = answer.await.ok().flatten();
+            let _updated = this.update(cx, |this, cx| {
+                match found {
+                    Some(row) => {
+                        this.timeline_ui.entry(panel).or_default().selected = Some(row);
+                        this.status = None;
+                    }
+                    None => {
+                        this.status =
+                            Some("Refused: the pinned event is not loaded in this timeline".into());
+                    }
+                }
+                this.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Shows `rows` as panel `panel`'s pinned-events list of (`account`,
+    /// `room`), with `selected` selected, as the actor's list would.
+    #[cfg(test)]
+    pub(super) fn show_pinned_list(
+        &mut self,
+        panel: u64,
+        account: usize,
+        room: RoomKey,
+        rows: Vec<TimelineRow>,
+        selected: Option<RowKey>,
+    ) {
+        self.pins.panels.insert(
+            panel,
+            PinnedPanel {
+                account,
+                room,
+                selected,
+            },
+        );
+        self.pins.lists.insert((account, room), rows);
     }
 
     /// Forgets the lists of panels that are gone, and closes in the actor
@@ -345,7 +426,7 @@ impl Workspace {
                 .child(div().text_color(t.muted).child(if count == 0 {
                     "No pinned events".to_owned()
                 } else {
-                    format!("Pinned ({count}) · ] / [: select · space p u: unpin")
+                    format!("Pinned ({count}) · ] / [: select · g p: go to · space p u: unpin")
                 }))
                 .children(entries)
                 .into_any_element(),

@@ -489,6 +489,8 @@ pub struct RowSnap {
     pub text: Option<String>,
     /// Whether the account could not decrypt it and nothing shows it.
     pub undecryptable: bool,
+    /// Whether the room's pinned events hold it (pins module).
+    pub pinned: bool,
     /// How the key pool stands for it (D46).
     pub pool: Option<PoolSnap>,
     /// Its place in a thread, in a room's main timeline.

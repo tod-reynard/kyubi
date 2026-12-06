@@ -238,6 +238,7 @@ mod tests {
             fallback: None,
             poll: None,
             thread,
+            pinned: false,
         }
     }
 

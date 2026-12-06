@@ -256,6 +256,7 @@ pub fn bind_defaults(cx: &mut App) {
             KeyBinding::new("space o p", pins::ShowPinned, TL),
             KeyBinding::new("]", pins::NextPinned, TL),
             KeyBinding::new("[", pins::PrevPinned, TL),
+            KeyBinding::new("g p", pins::GoToPinned, TL),
             KeyBinding::new("enter", report::Send, REPORT),
             KeyBinding::new("escape", report::Cancel, REPORT),
         ]);

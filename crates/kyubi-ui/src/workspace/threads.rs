@@ -1700,6 +1700,7 @@ impl Workspace {
                                     _ => None,
                                 },
                                 undecryptable: r.content == RowContent::Undecryptable,
+                                pinned: false,
                                 pool: None,
                                 thread: None,
                             })

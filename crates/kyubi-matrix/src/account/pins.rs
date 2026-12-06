@@ -86,6 +86,17 @@ pub enum PinCommand {
         /// The room.
         room: RoomKey,
     },
+    /// The row of the room's open live timeline that shows the event an
+    /// entry of its open pinned-events list names, so the panel can select
+    /// it: `None` when the live timeline has not loaded it.
+    Locate {
+        /// The room.
+        room: RoomKey,
+        /// The list's entry.
+        entry: RowKey,
+        /// Answered with the live row, if loaded.
+        done: oneshot::Sender<Option<RowKey>>,
+    },
 }
 
 impl std::fmt::Debug for PinCommand {
@@ -95,6 +106,7 @@ impl std::fmt::Debug for PinCommand {
             Self::Unpin { room, .. } => ("Unpin", room),
             Self::OpenList { room } => ("OpenList", room),
             Self::CloseList { room } => ("CloseList", room),
+            Self::Locate { room, .. } => ("Locate", room),
         };
         f.debug_struct(name)
             .field("room", room)
@@ -240,7 +252,35 @@ impl Pins {
                     open.forward.abort();
                 }
             }
+            PinCommand::Locate { room, entry, done } => {
+                let found = self.locate(room, entry, &live).await;
+                let _answered = done.send(found);
+            }
         }
+    }
+
+    /// The live row showing the event of list entry `entry`, if the room's
+    /// live timeline has loaded it.
+    async fn locate(
+        &self,
+        room: RoomKey,
+        entry: RowKey,
+        live: &impl Fn(RoomKey) -> Option<(Arc<Timeline>, u64)>,
+    ) -> Option<RowKey> {
+        let list = self.lists.get(&room)?;
+        let event = find(&self.keys, room, list.generation, &list.timeline, entry).await?;
+        let id = event.event_id()?.to_owned();
+        let (timeline, generation) = live(room)?;
+        timeline
+            .items()
+            .await
+            .iter()
+            .find(|i| {
+                i.as_event()
+                    .and_then(|e| e.event_id())
+                    .is_some_and(|e| *e == *id)
+            })
+            .map(|i| self.keys.row(room, generation, &i.unique_id().0))
     }
 
     /// Ends every list's task.
@@ -369,6 +409,15 @@ impl Pins {
             },
         );
     }
+}
+
+/// A reply channel for [`PinCommand::Locate`], so a caller needs no tokio
+/// of its own to make one.
+pub fn locate_reply() -> (
+    oneshot::Sender<Option<RowKey>>,
+    oneshot::Receiver<Option<RowKey>>,
+) {
+    oneshot::channel()
 }
 
 /// The event item of `timeline` whose row key is `row`.
