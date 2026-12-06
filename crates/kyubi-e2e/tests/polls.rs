@@ -9,9 +9,8 @@
 //! does not count, and a poll kyubi starts shows on its own row, where it
 //! votes for both answers of a poll of two selections, one toggle at a
 //! time. A poll started in a thread shows its tally in the thread's
-//! timeline and takes a vote there. The same round in an encrypted room,
-//! which would settle Q48, is not here yet (TODO.md, the encrypted poll
-//! round).
+//! timeline and takes a vote there. The same round runs in an encrypted
+//! room, where the row's JSON is the decrypted event (Q48).
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::Resolution;
@@ -171,10 +170,42 @@ fn with_reply(command: PollCommand, done: oneshot::Sender<Result<(), PollError>>
     }
 }
 
-async fn round() {
+/// The room a round runs in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RoomKind {
+    /// Unencrypted, with the fixture's `kyubi-a`.
+    Plain,
+    /// Encrypted, with a user the round registers, so that kyubi's login is
+    /// the one that bootstraps its cross-signing identity. The peer
+    /// bootstraps its own: under kyubi's MSC4153 defaults
+    /// (`IdentityBasedStrategy` to send, `CrossSignedOrLegacy` to receive,
+    /// accounts-and-crypto.md) kyubi neither shares a room key with nor
+    /// accepts one from a device its owner never cross-signed, which is why
+    /// the round failed with a peer that had no identity (TODO.md, the
+    /// encrypted poll round, 2026-12-03 and 2026-12-06).
+    Encrypted,
+}
+
+async fn round(kind: RoomKind) {
     let fixture = fixture();
-    let kyubi_user = fixture.user("kyubi-a").expect("kyubi-a");
-    let kyubi_id = kyubi_user.user_id.clone();
+    let fresh = match kind {
+        RoomKind::Plain => None,
+        RoomKind::Encrypted => Some(crate::e2ee::new_user(&fixture, "pollee").await),
+    };
+    let (kyubi_id, localpart, password) = if let Some(user) = &fresh {
+        (
+            user.user_id.clone(),
+            user.localpart.clone(),
+            user.password.clone(),
+        )
+    } else {
+        let user = fixture.user("kyubi-a").expect("kyubi-a");
+        (
+            user.user_id.clone(),
+            user.localpart.clone(),
+            user.password.clone(),
+        )
+    };
     // A fresh user per run, so a second run on one server starts clean.
     let tag = format!(
         "{}-{}",
@@ -193,11 +224,29 @@ async fn round() {
     .await
     .expect("the peer registers through the token stage");
     let name = format!("polls-{tag}");
-    let room_id = peer
-        .create_room(&name, std::slice::from_ref(&kyubi_id))
-        .await
-        .expect("peer-a creates the room");
-    let mut kyubi = Kyubi::login_as(&fixture, "kyubi-a", &name).await;
+    let room_id = match kind {
+        RoomKind::Plain => peer
+            .create_room(&name, std::slice::from_ref(&kyubi_id))
+            .await
+            .expect("peer-a creates the room"),
+        RoomKind::Encrypted => {
+            peer.bootstrap_cross_signing("synthetic-password")
+                .await
+                .expect("the peer bootstraps cross-signing");
+            peer.create_encrypted_room(&name, std::slice::from_ref(&kyubi_id))
+                .await
+                .expect("the peer creates the encrypted room")
+        }
+    };
+    let mut kyubi = Kyubi::login_credentials(
+        &fixture,
+        &localpart,
+        &password,
+        &name,
+        kyubi_matrix::account::Threading::Off,
+        None,
+    )
+    .await;
     kyubi
         .until("the invite in the room list", |k| {
             k.rooms.iter().any(|e| e.name == name)
@@ -225,6 +274,30 @@ async fn round() {
         .command(Command::Polls(PollCommand::Room { room, active: true }))
         .expect("the actor takes commands");
 
+    // In the encrypted room kyubi sends first, which has its client fetch
+    // the peer's device keys and identity, and the peer reads it: the room
+    // key reached the peer's cross-signed device.
+    if kind == RoomKind::Encrypted {
+        let hello = format!("hello {tag}");
+        let (done, queued) = oneshot::channel();
+        kyubi
+            .handle
+            .command(Command::SendText {
+                send_as: SendAs::new(kyubi.handle.acct()),
+                room,
+                body: hello.clone(),
+                done,
+            })
+            .expect("the actor takes commands");
+        queued
+            .await
+            .expect("the actor answers")
+            .expect("the text is queued");
+        peer.wait_for_text(&room_id, &hello, std::time::Duration::from_secs(60))
+            .await
+            .expect("the peer decrypts kyubi's text");
+    }
+
     // The peer starts a poll once it sees kyubi-a joined, and votes.
     peer.sync_once().await.expect("peer-a syncs");
     let question = format!("Lunch {}?", fixture.run_id);
@@ -246,6 +319,19 @@ async fn round() {
             poll_row(k, &question).is_some()
         })
         .await;
+    // Q48: the row's JSON, which the module's conversion reads, is the
+    // decrypted event, not the `m.room.encrypted` envelope.
+    let source = poll_row(&kyubi, &question)
+        .and_then(|r| r.source.clone())
+        .expect("the poll row's source");
+    assert_eq!(source.encrypted, kind == RoomKind::Encrypted);
+    assert!(
+        source
+            .latest()
+            .is_some_and(|j| j.contains(r#""type":"org.matrix.msc3381.poll.start""#)
+                && !j.contains(r#""type":"m.room.encrypted""#)),
+        "the row's JSON is the poll start itself"
+    );
     vote(&peer, &room_id, &poll, "pizza").await;
     // A vote waits for the poll's back-fill to end (`NotLoaded` before),
     // which the view's `complete` shows.
@@ -385,7 +471,16 @@ async fn round() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
 async fn a_poll_is_tallied_voted_on_and_ended() {
-    round().await;
+    round(RoomKind::Plain).await;
+}
+
+/// The same round in an encrypted room: the peer's poll start and votes
+/// decrypt for kyubi, the module reads the decrypted JSON (Q48), and
+/// kyubi's own votes, end and poll are sent encrypted.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn an_encrypted_poll_is_tallied_voted_on_and_ended() {
+    round(RoomKind::Encrypted).await;
 }
 
 /// The rows of a thread timeline, from every timeline event so far.

@@ -1551,20 +1551,6 @@ What is left:
     vote starts from ([Q150](docs/open-questions.md#for-the-user)).
   - A poll that roots a thread shows no thread part in the room timeline
     (the threads item).
-  - The encrypted poll round
-    ([Q48](docs/open-questions.md#settled-by-a-test-or-prototype)).
-    Tried again on 2026-12-06 in `e2ee.rs`'s harness (a fresh kyubi user
-    through `Account::login`, a room `room_with_history` makes, the peer
-    waiting until it sees kyubi joined): kyubi's row for the peer's poll
-    start was not decrypted within 60 s, and a text kyubi sent there did
-    not reach the peer's `wait_for_text` within 60 s either, as on
-    2026-12-03. The lead is trust, not timing: kyubi shares room keys
-    with `IdentityBasedStrategy` and receives under
-    `CrossSignedOrLegacy` (`kyubi_matrix::account`), and neither the
-    fresh creator peer nor the fresh kyubi user bootstrapped
-    cross-signing, as the verification tests' peers do
-    (`Peer::bootstrap_cross_signing`). Done when the round passes in an
-    encrypted room, which answers Q48.
   - An a11y-tier step that reads a poll row's label from the live
     window: the label is tested in `kyubi-feature-polls` and drawn by
     `module_rows::prepare_in`, not read through `kyubi-ctl a11y`.
@@ -1873,6 +1859,26 @@ What is left:
 
 ## Done
 
+- [x] The encrypted poll round
+      ([Q48](docs/open-questions.md#settled-by-a-test-or-prototype); M6
+      S5c, 2026-12-06). Why the peer's poll start never decrypted for
+      kyubi: kyubi receives under `CrossSignedOrLegacy` and shares under
+      `IdentityBasedStrategy` (MSC4153, accounts-and-crypto.md), and the
+      fresh test peer had no cross-signing identity, so its device was
+      an `UnsignedDevice` on a session that is not legacy (refused,
+      matrix-sdk-crypto 0.20.0 `check_sender_trust_requirement`) and
+      kyubi withheld its own room keys from it (`Unverified`). The test
+      setup was fixed, not kyubi's trust policy: the peer bootstraps
+      cross-signing, and kyubi is a user the round registers, whose
+      login bootstraps its own identity. `polls.rs`'s round runs in a
+      plain and an encrypted room (`RoomKind`); in the encrypted one
+      kyubi first sends a text the peer decrypts, then the round votes,
+      ends and creates a poll, and the poll row's source is encrypted
+      while its JSON is the poll start itself. Evidence: the T1a tests
+      `polls::a_poll_is_tallied_voted_on_and_ended` and
+      `polls::an_encrypted_poll_is_tallied_voted_on_and_ended`, passed
+      on 2026-12-06 against the live harness; Q48 is answered in
+      open-questions.md.
 - [x] A poll vote or end from a thread panel that
       `composer.confirm_send` asks about is held, not dropped (M6 S5c,
       2026-12-06). The view host's `hold_module_send` takes a thread
