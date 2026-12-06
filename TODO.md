@@ -798,9 +798,15 @@ What M6 built is under Done. What is left of the rules in
   - an invite (stripped state) is not reported, which is the core's
     NT-14 since 2026-12-05; whether an invite should notify is the
     owner's to say;
-  - the T1b tier seeing a notification's content through `kyubi-ctl`:
-    the snapshot counts what was posted and withheld (below), not what
-    each said.
+  - the T1b tier seeing a notification's content through `kyubi-ctl`.
+    Built 2026-12-06 (M6 S5c): the notifier keeps the latest decided
+    notification's title and body (the core's `posted_text`), posted or
+    withheld, and the snapshot's `notifications.latest_title` and
+    `latest_body` give them, redacted like row text; the T1b step
+    `notifications_withheld` checks that the peer's reply notifies at
+    the default `generic` level naming the account and not the text.
+    Left: a step at the `sender` and `full` levels, and every
+    notification rather than the latest;
 
   Built 2026-12-05 (M6 S-wire4,
   [D64](docs/architecture.md#decision-records), proposed): an automation
@@ -1521,9 +1527,10 @@ What is left:
     in this timeline"); where it should open is
     [Q152](docs/open-questions.md#for-the-user). The row selected may
     lie above the rows the panel draws (`ROWS_DRAWN`), which only the
-    `ListState` timeline will scroll to. The mark is not in the
-    automation protocol's row yet (`kyubi-automation-proto`), so
-    `kyubi-ctl` does not show it.
+    `ListState` timeline will scroll to. Built 2026-12-06 (M6 S5c): the
+    automation protocol's row carries `pinned`, and the T1b step
+    `pinned_mark` sees the mark on a row a peer pinned
+    (`kyubi-ctl peer <role> pin <room> <text>`).
   - Not planned for the first release (the owner, 2026-12-06): the
     MSC4238 pinned read marker, once it is accepted.
   - A view test of the pin actions in GPUI's test dispatcher (the list's
@@ -1554,15 +1561,26 @@ What is left:
     the panel asks before it opens the report dialog, and the actor asks
     the core's `needs_confirmation` (KS-24) again. Left: a test that
     drives the panel's confirmation, as for pins.
-  - Reporting from the navigator, the room list or a member list, and
-    reporting a room the account has not joined (a room directory entry,
-    an invite): the actions are installed on timeline panels only.
+  - Reporting from a member list, which waits for a member list view
+    (none exists yet), and reporting a room the account has not joined
+    from a room directory entry. Built 2026-12-06 (M6 S5c):
+    `reporting::ReportRoom` in the navigator, which is the room list in
+    this build (`space r r` in `Navigator && !Input`), reports the
+    selected room through the browsed account, an invited room included
+    since the navigator lists invites (Q137); the dialog is the
+    navigator's (`kyubi.panel.navigator.<p>.report`, the snapshot's
+    `report`). Tests: `kyubi-ui`'s
+    `workspace::view_tests::the_navigator_reports_its_selected_room`,
+    `kyubi-feature-reporting`'s module test (the binding), and the T1b
+    step `report_from_navigator` in
+    `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`.
   - Whether `features.reporting` may be turned off at all is
     [Q151](docs/open-questions.md#for-the-user) (2026-12-06): the design
     does not say, and the flag is on by default with merge kind
     `replace`, so a user or a space layer can turn it off.
-  - A T1b test that reports through `kyubi-ctl`. The dialog's view test
-    is built (2026-12-06, M6 S5a):
+  - A T1b test that reports from a timeline panel through `kyubi-ctl`
+    (the navigator's is built, above). The dialog's view test is built
+    (2026-12-06, M6 S5a):
     `workspace::view_tests::the_report_dialog_sends_through_the_panels_account`
     (the reason sent through the panel's account, the notice, the dialog
     closed; a cancelled one sends nothing).
@@ -1571,12 +1589,6 @@ What is left:
   MSC3381). Left:
   - The `/poll` slash command, once the composer's slash split is in the
     core (the item above).
-  - The poll dialog's state in the panel's automation snapshot
-    (`kyubi-automation-proto`), and a T1b step that drafts and sends a
-    poll through `kyubi-ctl`. The dialog is tested in GPUI's test
-    dispatcher only, with a stand-in for `polls::Create`; the module's
-    handler opening it is tested apart, so the two meet only by the
-    action's name.
   - The owner's word on the toggle's readings
     ([Q149](docs/open-questions.md#for-the-user)) and on which ballot a
     vote starts from ([Q150](docs/open-questions.md#for-the-user)).
@@ -1890,6 +1902,18 @@ What is left:
 
 ## Done
 
+- [x] The poll dialog's state in the automation snapshot, and a T1b step
+      that drafts and sends a poll through `kyubi-ctl` (M6 S5c,
+      2026-12-06). A timeline panel's snapshot gives its open poll
+      dialog (`poll`: the question's length, the answers' count, hidden
+      results and the selections allowed), and the T1b step
+      `poll_dialog` opens it with `polls::Create` and no question
+      through the real module, types the question and two answers
+      through the dialog's actions, sends it, and sees the dialog close
+      and the account's own poll row arrive. The module's handler and
+      the dialog now meet in a test, beside the view test's stand-in.
+      The same commit puts a failed row's reason (`failure`) and the
+      pinned mark (`pinned`) in the protocol's row.
 - [x] The encrypted poll round
       ([Q48](docs/open-questions.md#settled-by-a-test-or-prototype); M6
       S5c, 2026-12-06). Why the peer's poll start never decrypted for

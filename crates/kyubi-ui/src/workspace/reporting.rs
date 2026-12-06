@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The report dialog of a timeline panel
+//! The report dialog of a timeline panel or the navigator
 //! ([features-and-mscs.md, Reporting](../../../../docs/features-and-mscs.md#reporting);
 //! [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#timelineevent)).
 //!
@@ -9,7 +9,11 @@
 //! `ReportUser`), installed only where the core resolves the module active
 //! for the panel's room, hand their request to [`Workspace::open_report`].
 //! It opens the dialog in the panel, under the rows like the pooled-row
-//! confirmation, with a field for the reason, and focuses the field. Nothing
+//! confirmation, with a field for the reason, and focuses the field. In the
+//! navigator `reporting::ReportRoom` reports the selected room through the
+//! browsed account ([`Workspace::open_navigator_report`]), with the
+//! module's handlers installed where the core resolves it active for that
+//! account. Nothing
 //! leaves the machine until the user sends it: `enter`
 //! (`report_dialog::Send`) sends the report through the panel's account to
 //! its own homeserver, and `escape` (`report_dialog::Cancel`) drops it. The
@@ -48,8 +52,13 @@ pub mod actions {
     );
 }
 
+/// The reporting module's ID, whose actions the navigator takes.
+const MODULE: &str = "reporting";
+
 /// One panel's open dialog.
 pub(super) struct ReportDialog {
+    /// The panel's view in accessibility IDs: `timeline` or `navigator`.
+    view: &'static str,
     account: usize,
     room: RoomKey,
     subject: Subject,
@@ -152,7 +161,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let id = format!("kyubi.panel.timeline.{panel}.report.reason");
+        let view = self.report_view(panel);
+        let id = format!("kyubi.panel.{view}.{panel}.report.reason");
         let input = cx.new(|cx| {
             let mut state = InputState::new(window, cx);
             state.set_accessibility(
@@ -166,6 +176,7 @@ impl Workspace {
         self.reports.dialogs.insert(
             panel,
             ReportDialog {
+                view,
                 account,
                 room,
                 subject,
@@ -174,6 +185,87 @@ impl Workspace {
             },
         );
         window.focus(&handle, cx);
+    }
+
+    /// The view name of panel `panel` in accessibility IDs.
+    fn report_view(&self, panel: u64) -> &'static str {
+        let navigator = self.layout.panels().into_iter().any(|p| {
+            p.raw() == panel
+                && matches!(
+                    self.panel_kind(p),
+                    super::PanelKind::View(crate::views::ViewKind::Navigator)
+                )
+        });
+        if navigator { "navigator" } else { "timeline" }
+    }
+
+    /// `reporting::ReportRoom` in the navigator: opens the report dialog in
+    /// navigator panel `panel` for its selected room, through the browsed
+    /// account (D11), and focuses its reason field.
+    pub(super) fn open_navigator_report(
+        &mut self,
+        panel: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), HostError> {
+        let (room, _) = self
+            .nav_rooms()
+            .get(self.nav.selection)
+            .cloned()
+            .ok_or(HostError::NothingSelected)?;
+        let account = self.nav.account;
+        self.open_report_dialog(Subject::Room, panel, account, room, false, window, cx);
+        Ok(())
+    }
+
+    /// Puts the reporting module's handlers meant for the navigator on
+    /// navigator panel `panel`'s element, where the core resolves the
+    /// module active for the browsed account. The module has no room
+    /// predicate, so the account's resolution is the room's.
+    pub(super) fn install_navigator_reports(
+        &self,
+        element: gpui::Stateful<gpui::Div>,
+        panel: u64,
+        cx: &gpui::App,
+    ) -> gpui::Stateful<gpui::Div> {
+        let account = self.nav.account;
+        let (Some(modules), Some(model)) = (
+            cx.try_global::<crate::features::ModulesGlobal>(),
+            self.accounts.get(account),
+        ) else {
+            return element;
+        };
+        let resolutions: Vec<_> = self
+            .features
+            .resolutions(account, None)
+            .iter()
+            .filter(|(id, _)| id.as_str() == MODULE)
+            .copied()
+            .collect();
+        let here =
+            gpui::KeyContext::parse(crate::views::ViewKind::Navigator.key_context())
+                .unwrap_or_default();
+        modules.0.install_actions_where(
+            element,
+            &resolutions,
+            &model.handle,
+            None,
+            panel,
+            |entry| entry.meant_for(&here),
+        )
+    }
+
+    /// The navigator's open report dialog, drawn under its rooms.
+    pub(super) fn render_navigator_report(&self, p: u64) -> Option<AnyElement> {
+        let dialog = self.reports.dialogs.get(&p)?;
+        let name = self.accounts.get(dialog.account).map_or_else(String::new, |m| {
+            m.tab_rooms
+                .iter()
+                .chain(m.rooms.iter())
+                .find(|e| e.room == dialog.room)
+                .map_or_else(String::new, |e| e.name.clone())
+        });
+        self.render_report(p, &name)
     }
 
     /// Sends the focused panel's report and closes its dialog.
@@ -251,7 +343,7 @@ impl Workspace {
                 .id(SharedString::from(format!("report-{p}")))
                 .role(Role::Dialog)
                 .aria_label(text.clone())
-                .accessibility_id(format!("kyubi.panel.timeline.{p}.report"))
+                .accessibility_id(format!("kyubi.panel.{}.{p}.report", dialog.view))
                 .key_context("ReportDialog")
                 .border_1()
                 .border_color(t.border)

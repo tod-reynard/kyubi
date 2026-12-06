@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -316,6 +316,13 @@ pub struct NotificationsSnapshot {
     /// The highlight total the window title shows.
     #[serde(default)]
     pub badge: u64,
+    /// The latest notification's title, posted or withheld, or a length
+    /// marker.
+    #[serde(default)]
+    pub latest_title: Option<String>,
+    /// The latest notification's body, or a length marker.
+    #[serde(default)]
+    pub latest_body: Option<String>,
 }
 
 /// One label of hint mode.
@@ -392,6 +399,10 @@ pub enum PanelModel {
         /// The chosen tab's rooms, in display order, each seen through the
         /// browsed account.
         entries: Vec<EntrySnapshot>,
+        /// The report dialog, while it is open (`reporting::ReportRoom`
+        /// for the selected room).
+        #[serde(default)]
+        report: Option<ReportSnapshot>,
     },
     /// A timeline of (account, room).
     Timeline {
@@ -424,6 +435,9 @@ pub enum PanelModel {
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
+        /// The poll dialog, while it is open (polls module).
+        #[serde(default)]
+        poll: Option<PollDraftSnapshot>,
     },
     /// A settings editor, for one account or for the window.
     Settings {
@@ -774,10 +788,17 @@ pub struct RowSnapshot {
     pub own: bool,
     /// `remote`, `sending`, `sent` or `failed`.
     pub state: String,
+    /// Why a `failed` row was not sent: `unverified_device`,
+    /// `identity_changed`, `insecure_devices`, `signed_out` or `other`.
+    #[serde(default)]
+    pub failure: Option<String>,
     /// The message text, or a length marker; none for a non-message row.
     pub text: Option<String>,
     /// Whether the account could not decrypt it and nothing shows it.
     pub undecryptable: bool,
+    /// Whether the room's pinned events hold it (pins module).
+    #[serde(default)]
+    pub pinned: bool,
     /// How the key pool stands for it (D46).
     pub pool: Option<PoolRowSnapshot>,
     /// Its place in a thread, in a room's main timeline; none in a
@@ -844,8 +865,21 @@ pub struct PinnedEntrySnapshot {
     pub text: String,
 }
 
-/// A timeline's open report dialog. The reason is the user's text and is
-/// given by length only, whatever the redaction.
+/// A timeline's open poll dialog (polls module), without its text.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PollDraftSnapshot {
+    /// How many characters the question holds.
+    pub question_chars: usize,
+    /// How many answers were added.
+    pub answers: usize,
+    /// Whether results stay hidden until the poll ends.
+    pub undisclosed: bool,
+    /// How many answers one user may select.
+    pub max_selections: u64,
+}
+
+/// A timeline's or the navigator's open report dialog. The reason is the
+/// user's text and is given by length only, whatever the redaction.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ReportSnapshot {
     /// `room`, `event` or `user`.

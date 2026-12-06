@@ -54,6 +54,7 @@ mod nav_tab;
 mod notifier;
 mod pins;
 mod poll_dialog;
+pub use poll_dialog::PollDraftSnap;
 mod receipts;
 mod reporting;
 mod rich_rows;
@@ -1223,6 +1224,7 @@ impl Workspace {
                     withheld,
                     do_not_disturb: notifier::do_not_disturb(cx),
                     badge: self.badge(),
+                    latest: self.notifier.latest_text(),
                 }
             },
         }
@@ -1304,6 +1306,7 @@ impl Workspace {
                             selected: i == self.nav.selection,
                         })
                         .collect(),
+                    report: self.report_snap(panel.raw(), cx),
                 })
             }
             PanelKind::Timeline(account, room) => {
@@ -1320,6 +1323,10 @@ impl Workspace {
                                 SendState::Sending => "sending",
                                 SendState::Sent => "sent",
                                 SendState::Failed(_) => "failed",
+                            },
+                            failure: match r.send_state {
+                                SendState::Failed(failure) => Some(failure.name()),
+                                _ => None,
                             },
                             text: match &r.content {
                                 RowContent::Message { body } => Some(body.clone()),
@@ -1366,6 +1373,7 @@ impl Workspace {
                             send: s.name(),
                             text: send_as::confirm_text(&model.label),
                         }),
+                    poll: self.poll_draft_snap(panel.raw(), cx),
                 })
             }
             PanelKind::Settings(account) => {
@@ -1688,6 +1696,10 @@ impl Workspace {
                 | PanelKind::ThreadList(account, room) => {
                     self.install_room_actions(body, account, room, panel.raw(), cx)
                 }
+                PanelKind::View(ViewKind::Navigator) => {
+                    let body = self.install_space_actions(body, kind, panel.raw(), cx);
+                    self.install_navigator_reports(body, panel.raw(), cx)
+                }
                 _ => self.install_space_actions(body, kind, panel.raw(), cx),
             };
             let body = match kind {
@@ -1901,6 +1913,7 @@ impl Workspace {
                     .flex_col()
                     .children(entries),
             )
+            .children(self.render_navigator_report(p))
             .into_any_element()
     }
 

@@ -2151,8 +2151,17 @@ one omitted from an event report, `M_UNRECOGNIZED` and `M_NOT_FOUND` as
 written-out errors, an unknown row refused without a request, and no
 reason in the command's `Debug`); and the T1a test
 `reporting::kyubi_reports_a_room_a_user_and_an_event_to_tuwunel`.
-Reporting from the room list, the navigator or a member list is not
-built ([TODO.md](../TODO.md), Reporting).
+*Built (2026-12-06):* `reporting::ReportRoom` also acts in the
+navigator, which is the room list in this build: `space r r` there opens
+the report dialog in the navigator panel for its selected room, sent
+through the browsed account (D11). Its handler is installed on the
+navigator where the core resolves the module active for that account
+(the module has no room predicate) and its palette entry is meant for
+`Timeline || Navigator`. Tests: `kyubi-ui`'s
+`workspace::view_tests::the_navigator_reports_its_selected_room` and the
+T1b step `report_from_navigator`. Reporting from a member list waits for
+a member list view, which kyubi does not have yet
+([TODO.md](../TODO.md), Reporting).
 
 ## Roadmap
 

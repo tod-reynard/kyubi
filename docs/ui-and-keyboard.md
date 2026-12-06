@@ -1550,6 +1550,7 @@ the navigator on a tab that lists nothing (TODO.md, Spaces).
 | `]` / `[` | the next / previous space tab (`navigator::NextTab`, `PrevTab`) | yes |
 | `enter`, `o`, `l` | open the selected room through the browsed account (`navigator::Open`) | yes |
 | `v` / `s` | open it in a new group right of / below the target (`navigator::OpenRight`, `OpenBelow`) | yes |
+| `space r r` | report the selected room to the browsed account's homeserver, through the report dialog (`reporting::ReportRoom`; reporting module, 2026-12-06) | yes |
 
 `space o r` opens or focuses the navigator (`workspace::OpenNavigator`).
 Every selection move, on the rail, the space tabs and the room tree, is
@@ -1768,7 +1769,11 @@ its reason field, a `TextInput` labelled "Reason for the report"
 focus returns to the panel. The status line says whether the homeserver
 took the report. A panel's snapshot gives the shown list (entries and
 selection) and the open dialog (what it reports, and the reason's length
-only).
+only). In the navigator, `space r r` opens the same dialog for the
+selected room (2026-12-06), under the room tree: the `Dialog` is
+`kyubi.panel.navigator.<p>.report` and its field
+`kyubi.panel.navigator.<p>.report.reason`, and the navigator's snapshot
+gives it as the timeline's does.
 
 *Built (2026-12-06, M6):* the polls module's keys and its dialog.
 `space v 1` to `space v 9` toggle that answer of the selected poll row
@@ -2893,8 +2898,9 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   label shows, which are unique among the labels on screen (KT-4). A
   timeline panel's pinned-events list is `.pinned`, its entries
   `.pinned.entry.<k>`, its report dialog `.report` and the dialog's
-  reason field `.report.reason` (M6, 2026-12-03). The composer's and the
-  settings value field's IDs sit on the input itself, not on a group
+  reason field `.report.reason` (M6, 2026-12-03), and the navigator's
+  report dialog has the same suffixes (2026-12-06). The composer's and
+  the settings value field's IDs sit on the input itself, not on a group
   around it, so `SetValue` reaches the control that holds them. The
   value leaves the process, so no Matrix identifier, `acct-id` or
   message text ever appears in it. A change to the scheme is a change to

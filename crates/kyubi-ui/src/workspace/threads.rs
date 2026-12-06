@@ -719,6 +719,9 @@ impl Workspace {
                 | HostRequest::ReportSelectedSender,
                 PanelKind::Timeline(account, room),
             ) => self.open_report(request, panel.raw(), account, room, window, cx),
+            (HostRequest::ReportRoom, PanelKind::View(crate::views::ViewKind::Navigator)) => {
+                self.open_navigator_report(panel.raw(), window, cx)
+            }
             // The polls module's dialog (`poll_dialog.rs`).
             (HostRequest::OpenPollDialog, PanelKind::Timeline(..)) => {
                 self.open_poll_dialog(panel.raw(), window, cx);
@@ -1751,6 +1754,10 @@ impl Workspace {
                                     SendState::Sending => "sending",
                                     SendState::Sent => "sent",
                                     SendState::Failed(_) => "failed",
+                                },
+                                failure: match r.send_state {
+                                    SendState::Failed(failure) => Some(failure.name()),
+                                    _ => None,
                                 },
                                 text: match &r.content {
                                     RowContent::Message { body } => Some(body.clone()),

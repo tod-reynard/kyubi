@@ -48,6 +48,9 @@ pub struct NotificationsSnap {
     pub do_not_disturb: bool,
     /// The window title's highlight total (`badge_total`).
     pub badge: u64,
+    /// The latest notification the notifier decided to show, posted or
+    /// withheld: its title and body as the core's `posted_text` gave them.
+    pub latest: Option<(String, String)>,
 }
 
 /// One label of hint mode, and what it names.
@@ -140,6 +143,8 @@ pub enum ModelSnap {
         tabs: Vec<TabSnap>,
         /// The chosen tab's rooms, in display order.
         entries: Vec<EntrySnap>,
+        /// The report dialog, while it is open (`reporting::ReportRoom`).
+        report: Option<ReportSnap>,
     },
     /// A timeline's rows and composer.
     Timeline {
@@ -168,6 +173,8 @@ pub enum ModelSnap {
         /// The confirmation `composer.confirm_send` asks for, while a send
         /// waits for it.
         send_as: Option<SendAsSnap>,
+        /// The poll dialog, while it is open (polls module).
+        poll: Option<crate::workspace::PollDraftSnap>,
     },
     /// A settings editor: its context, its edited scope and its rows.
     Settings {
@@ -485,6 +492,8 @@ pub struct RowSnap {
     pub own: bool,
     /// `remote`, `sending`, `sent` or `failed`.
     pub state: &'static str,
+    /// Why a `failed` row was not sent (`SendFailure::name`).
+    pub failure: Option<&'static str>,
     /// The message text, for message rows.
     pub text: Option<String>,
     /// Whether the account could not decrypt it and nothing shows it.

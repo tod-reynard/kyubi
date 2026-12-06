@@ -59,6 +59,8 @@ pub(super) struct Notifier {
     opens: HashMap<u64, (usize, RoomKey)>,
     /// The latest posted notification's number.
     latest: Option<u64>,
+    /// The latest posted notification's title and body, for the snapshot.
+    latest_text: Option<(String, String)>,
 }
 
 /// The account index of a layout account.
@@ -107,6 +109,7 @@ impl Notifier {
             .map(|named| index_of(named.account).and_then(label))
             .collect();
         let posted = posted_text(&notification, &labels);
+        self.latest_text = Some((posted.title.clone(), posted.body.clone()));
         self.shown.push(notification.record);
         self.opens
             .insert(facts.event, (opens, RoomKey(notification.opens.room)));
@@ -122,6 +125,11 @@ impl Notifier {
             cx,
         );
         Some((tag, facts.event))
+    }
+
+    /// The latest posted notification's title and body.
+    pub(super) fn latest_text(&self) -> Option<(String, String)> {
+        self.latest_text.clone()
     }
 
     /// The context notification `id` opens, or the latest's.

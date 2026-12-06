@@ -73,12 +73,12 @@ pub(crate) fn run(
     };
     if !matches!(
         call.verb,
-        "send" | "wait" | "react" | "invite" | "join" | "link"
+        "send" | "wait" | "react" | "pin" | "invite" | "join" | "link"
     ) {
         return Err(Failure::new(
             2,
             "Usage",
-            "peer takes `send`, `wait`, `react`, `invite`, `join` or `link`",
+            "peer takes `send`, `wait`, `react`, `pin`, `invite`, `join` or `link`",
         ));
     }
     let seeded = crate::load_fixture(fixture_file, fixture)?;
@@ -139,6 +139,23 @@ pub(crate) fn run(
                     .find(|(_, u)| u.user_id == sender)
                     .map_or_else(|| "user:unknown".to_owned(), |(r, _)| format!("user:{r}"));
                 Ok(json!({ "peer": call.role, "room": room, "found": true, "from": from }))
+            }
+            "pin" => {
+                // The peer pins its room's message with that text
+                // (`m.room.pinned_events`), as a room's moderator would.
+                let (event, _) = peer
+                    .wait_for_text(&target.room_id, needs_text()?, timeout)
+                    .await
+                    .map_err(timed_out)?;
+                let sdk_room = peer
+                    .client()
+                    .get_room(&target.room_id)
+                    .ok_or_else(|| Failure::new(1, "Failed", "the peer is not in the room"))?;
+                sdk_room
+                    .pin_event(&event)
+                    .await
+                    .map_err(|e| Failure::new(1, "Failed", format!("the pin failed: {e}")))?;
+                Ok(json!({ "peer": call.role, "room": room, "pinned": true }))
             }
             "react" => {
                 let (event, _) = peer

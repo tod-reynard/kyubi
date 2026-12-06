@@ -80,6 +80,7 @@ fn snapshot(unredacted: bool) -> Snapshot {
                     selected: false,
                 },
             ],
+            report: None,
         }),
     };
     let timeline = PanelSnapshot {
@@ -97,8 +98,10 @@ fn snapshot(unredacted: bool) -> Snapshot {
                     from: Some("user:2".to_owned()),
                     own: false,
                     state: "remote".to_owned(),
+                    failure: None,
                     text: Some(text("hello there")),
                     undecryptable: false,
+                    pinned: true,
                     pool: None,
                     thread: None,
                 },
@@ -107,8 +110,10 @@ fn snapshot(unredacted: bool) -> Snapshot {
                     from: Some("user:2".to_owned()),
                     own: false,
                     state: "remote".to_owned(),
+                    failure: None,
                     text: Some(text("a question")),
                     undecryptable: false,
+                    pinned: false,
                     pool: None,
                     thread: Some(RowThreadSnapshot {
                         thread: "thread:7".to_owned(),
@@ -129,6 +134,7 @@ fn snapshot(unredacted: bool) -> Snapshot {
             send_as: None,
             pinned: None,
             report: None,
+            poll: None,
         }),
     };
     Snapshot {
@@ -423,7 +429,7 @@ fn snapshot_as_aria_text_is_ascii_and_names_refs() {
     );
     assert!(
         aria.contains(
-            "- article \"msg:1\" [ref=msg:1] [from=user:2] [state=remote] text=\"hello there\""
+            "- article \"msg:1\" [ref=msg:1] [from=user:2] [state=remote] [pinned] text=\"hello there\""
         ),
         "{aria}"
     );

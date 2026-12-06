@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 7,
+  "protocol_version": 8,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -767,6 +767,18 @@ expression: schema
                 "items": {
                   "$ref": "#/$defs/EntrySnapshot"
                 }
+              },
+              "report": {
+                "description": "The report dialog, while it is open (`reporting::ReportRoom`\nfor the selected room).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ReportSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               }
             },
             "required": [
@@ -867,6 +879,18 @@ expression: schema
                 "anyOf": [
                   {
                     "$ref": "#/$defs/SendAsSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "poll": {
+                "description": "The poll dialog, while it is open (polls module).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PollDraftSnapshot"
                   },
                   {
                     "type": "null"
@@ -1327,6 +1351,33 @@ expression: schema
           "selected"
         ]
       },
+      "ReportSnapshot": {
+        "description": "A timeline's or the navigator's open report dialog. The reason is the\nuser's text and is given by length only, whatever the redaction.",
+        "type": "object",
+        "properties": {
+          "subject": {
+            "description": "`room`, `event` or `user`.",
+            "type": "string"
+          },
+          "row": {
+            "description": "`msg:<k>`: the reported row, for an event or its sender.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason_chars": {
+            "description": "How many characters the reason holds.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "subject",
+          "reason_chars"
+        ]
+      },
       "RowSnapshot": {
         "description": "One timeline row.",
         "type": "object",
@@ -1350,6 +1401,14 @@ expression: schema
             "description": "`remote`, `sending`, `sent` or `failed`.",
             "type": "string"
           },
+          "failure": {
+            "description": "Why a `failed` row was not sent: `unverified_device`,\n`identity_changed`, `insecure_devices`, `signed_out` or `other`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
           "text": {
             "description": "The message text, or a length marker; none for a non-message row.",
             "type": [
@@ -1360,6 +1419,11 @@ expression: schema
           "undecryptable": {
             "description": "Whether the account could not decrypt it and nothing shows it.",
             "type": "boolean"
+          },
+          "pinned": {
+            "description": "Whether the room's pinned events hold it (pins module).",
+            "type": "boolean",
+            "default": false
           },
           "pool": {
             "description": "How the key pool stands for it (D46).",
@@ -1536,33 +1600,6 @@ expression: schema
           "text"
         ]
       },
-      "ReportSnapshot": {
-        "description": "A timeline's open report dialog. The reason is the user's text and is\ngiven by length only, whatever the redaction.",
-        "type": "object",
-        "properties": {
-          "subject": {
-            "description": "`room`, `event` or `user`.",
-            "type": "string"
-          },
-          "row": {
-            "description": "`msg:<k>`: the reported row, for an event or its sender.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "reason_chars": {
-            "description": "How many characters the reason holds.",
-            "type": "integer",
-            "format": "uint",
-            "minimum": 0
-          }
-        },
-        "required": [
-          "subject",
-          "reason_chars"
-        ]
-      },
       "ConfirmSnapshot": {
         "description": "The confirmation before acting on a row the key pool decrypted.",
         "type": "object",
@@ -1614,6 +1651,40 @@ expression: schema
           "send",
           "account",
           "text"
+        ]
+      },
+      "PollDraftSnapshot": {
+        "description": "A timeline's open poll dialog (polls module), without its text.",
+        "type": "object",
+        "properties": {
+          "question_chars": {
+            "description": "How many characters the question holds.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "answers": {
+            "description": "How many answers were added.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "undisclosed": {
+            "description": "Whether results stay hidden until the poll ends.",
+            "type": "boolean"
+          },
+          "max_selections": {
+            "description": "How many answers one user may select.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "question_chars",
+          "answers",
+          "undisclosed",
+          "max_selections"
         ]
       },
       "SettingsTargetSnapshot": {
@@ -2109,6 +2180,22 @@ expression: schema
             "format": "uint64",
             "minimum": 0,
             "default": 0
+          },
+          "latest_title": {
+            "description": "The latest notification's title, posted or withheld, or a length\nmarker.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "latest_body": {
+            "description": "The latest notification's body, or a length marker.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
           }
         },
         "required": [
@@ -2202,7 +2289,9 @@ expression: schema
               "posted": 0,
               "withheld": 0,
               "do_not_disturb": false,
-              "badge": 0
+              "badge": 0,
+              "latest_title": null,
+              "latest_body": null
             }
           }
         },
