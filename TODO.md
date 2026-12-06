@@ -1469,9 +1469,10 @@ What is left:
   - Reporting from the navigator, the room list or a member list, and
     reporting a room the account has not joined (a room directory entry,
     an invite): the actions are installed on timeline panels only.
-  - Whether `features.reporting` may be turned off at all: the roadmap
-    calls reporting basic safety; the flag is on by default with merge
-    kind `replace`, so a user or a space layer can turn it off.
+  - Whether `features.reporting` may be turned off at all is
+    [Q151](docs/open-questions.md#for-the-user) (2026-12-06): the design
+    does not say, and the flag is on by default with merge kind
+    `replace`, so a user or a space layer can turn it off.
   - A view test of the dialog in GPUI's test dispatcher, and a T1b test
     that reports through `kyubi-ctl`.
 - [ ] The polls module, what is left after 2026-12-06

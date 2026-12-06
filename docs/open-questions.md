@@ -770,6 +770,26 @@ document in brackets at the end of an entry is the one that raised it.
   failed (now: it votes from the events it has)? [features-and-mscs.md,
   verification.md]
 
+- **Q151. May reporting be turned off?** The roadmap calls the reporting
+  module basic safety, yet `features.reporting` is an ordinary module
+  flag: on by default, room scope, merge kind `replace`, so the user, a
+  profile or a space layer can turn it off and every report action
+  leaves the palette with it. Should the flag stay, should it be
+  `restricted` so only the user's own layers may turn it off, or should
+  reporting not be a flag at all? [features-and-mscs.md,
+  configuration.md]
+
+- **Q152. Where does an event that is not loaded open?** Jumping from a
+  pinned-events list entry, or from an "in thread" link, to an event the
+  panel's timeline has not loaded needs an event-focused timeline
+  (matrix-sdk-ui's `TimelineFocus::Event`), built since 2026-12-06 only
+  for events already loaded, which are selected in place. Should the
+  event open in the same panel, its rows replaced until the user returns
+  to the live tail, in a new panel or preview beside it by the layout
+  core's open rules, or should the live timeline page back until it
+  reaches the event? Each changes what the panel's context and its rows
+  mean. [ui-and-keyboard.md, features-and-mscs.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
