@@ -3,7 +3,7 @@
 //! Space hierarchy paging: which account may page a space's hierarchy.
 //!
 //! Component 28 of [verification.md](../../../docs/verification.md),
-//! properties SH-1 to SH-8. A space joined by several local accounts could
+//! properties SH-1 to SH-13. A space joined by several local accounts could
 //! be paged through each of them, and their homeservers could correlate the
 //! requests (D11). So a space browser pages `/hierarchy` only through the
 //! account of its own context, and learns of the other accounts' membership
@@ -18,6 +18,14 @@
 //! accounts have joined a row's room, from their joined sets alone (SH-7).
 //! [`preview_source`] says whether a child's preview is read from the
 //! account's own store or asked of its homeserver (SH-8).
+//!
+//! What a browser does with the rows it shows is decided here too, over the
+//! lists it holds as plain data: whether a list is asked for a page
+//! ([`may_ask_page`], SH-9), which list holds a room that is to be joined
+//! ([`list_holding`], SH-10), what `Collapse` on a row drops
+//! ([`collapse_target`], [`dropped_with`], SH-11), whether a row can be
+//! removed from the browser's space ([`may_remove`], SH-12) and whether a
+//! row expands ([`expand_answer`], SH-13).
 //! Accounts are the layout's interned accounts, a space is the shell's
 //! interned key and a room is the shell's cross-account identity, never a
 //! room ID.
@@ -111,6 +119,91 @@ pub closed spec fn spec_previews_from_store(membership: Option<Membership>) -> b
     membership == Some(Membership::Joined) || membership == Some(Membership::Banned)
 }
 
+/// SH-9. Whether a list is asked for its next page: it has more to give
+/// and no page of it is being loaded.
+pub closed spec fn spec_may_ask_page(paging: ListPaging) -> bool {
+    paging == (ListPaging::Idle { end: false }) || paging is Failed
+}
+
+/// The list a row stands in, as an answer: the browser's own for `None`,
+/// and otherwise the expansion of that number.
+pub closed spec fn spec_held_by(list: Option<u64>) -> HeldBy {
+    match list {
+        None => HeldBy::Own,
+        Some(number) => HeldBy::Expansion(number),
+    }
+}
+
+/// SH-10. The list that holds a room: that of the first row shown that
+/// names the room, or nothing when no row does.
+pub closed spec fn spec_list_holding(rows: Seq<ShownRow>, room: u64) -> HeldBy
+    decreases rows.len(),
+{
+    if rows.len() == 0 {
+        HeldBy::Nothing
+    } else if rows[0].room == room {
+        spec_held_by(rows[0].list)
+    } else {
+        spec_list_holding(rows.drop_first(), room)
+    }
+}
+
+/// SH-11. What `Collapse` on a row drops: the row's own expansion when the
+/// row is an expanded subspace; otherwise the expansion whose list holds
+/// the row, which then gets the selection; and nothing for a row of the
+/// browser's own list that is not expanded.
+pub closed spec fn spec_collapse_target(own: Option<u64>, list: Option<u64>) -> Option<
+    CollapseTarget,
+> {
+    match own {
+        Some(number) => Some(CollapseTarget { number, selects_parent: false }),
+        None => match list {
+            Some(number) => Some(CollapseTarget { number, selects_parent: true }),
+            None => None,
+        },
+    }
+}
+
+/// SH-11. The expansions dropped among the first `n` when the expansion
+/// numbered `target` collapses, by their numbers and in the order listed:
+/// the target, and each expansion whose row stands in the list of one
+/// dropped before it.
+pub closed spec fn spec_dropped(expanded: Seq<Expanded>, target: u64, n: nat) -> Seq<u64>
+    decreases n,
+{
+    if n == 0 || n > expanded.len() {
+        Seq::empty()
+    } else {
+        let before = spec_dropped(expanded, target, (n - 1) as nat);
+        let expansion = expanded[n - 1];
+        if expansion.number == target || (expansion.parent matches Some(parent) && before.contains(
+            parent,
+        )) {
+            before.push(expansion.number)
+        } else {
+            before
+        }
+    }
+}
+
+/// SH-12. Whether a row can be removed from the browser's own space: only
+/// a row of the browser's own list, which a page of that space listed.
+pub closed spec fn spec_may_remove(list: Option<u64>) -> bool {
+    list is None
+}
+
+/// SH-13. What `Expand` on a row does: only a subspace expands, and one
+/// that is shown in place already stays as it is.
+pub closed spec fn spec_expand_answer(is_space: bool, expanded: bool) -> ExpandAnswer {
+    if !is_space {
+        ExpandAnswer::NotASpace
+    } else if expanded {
+        ExpandAnswer::AlreadyShown
+    } else {
+        ExpandAnswer::Expand
+    }
+}
+
 /// One link of the chain a space browser holds from its own space down to a
 /// subspace it shows in place: a space, a child that a page of that space's
 /// hierarchy listed, and the account the page was loaded through.
@@ -177,6 +270,74 @@ impl HierarchyPermit {
     {
         self.space
     }
+}
+
+/// Where the paging of one list of a space browser stands: the browser's
+/// own space's list, or that of a subspace it shows in place.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ListPaging {
+    /// No page is being loaded; `end` says whether the last page was
+    /// reached.
+    Idle {
+        /// Whether the list has no further page.
+        end: bool,
+    },
+    /// A page is being loaded.
+    Loading,
+    /// The last page asked for failed.
+    Failed,
+}
+
+/// A subspace a space browser shows in place.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Expanded {
+    /// The number its own list is paged under.
+    pub number: u64,
+    /// The list that holds its row: the number of the expansion whose page
+    /// listed it, or `None` for the browser's own space.
+    pub parent: Option<u64>,
+}
+
+/// One row a space browser shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ShownRow {
+    /// The list that holds the row: the number of the expansion whose page
+    /// listed it, or `None` for the browser's own space.
+    pub list: Option<u64>,
+    /// The row's room, as the browsing account's interned key.
+    pub room: u64,
+}
+
+/// Which list of a space browser holds a room.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HeldBy {
+    /// No row shown names the room.
+    Nothing,
+    /// The browser's own space's list.
+    Own,
+    /// The list of the expansion of this number.
+    Expansion(u64),
+}
+
+/// What `Collapse` on a row drops.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct CollapseTarget {
+    /// The expansion that collapses, by its number.
+    pub number: u64,
+    /// Whether the selection moves to that expansion's own row: the row
+    /// `Collapse` ran on was one of its children and is gone.
+    pub selects_parent: bool,
+}
+
+/// What `Expand` on a row does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ExpandAnswer {
+    /// The row's subspace is shown in place.
+    Expand,
+    /// It is shown in place already: nothing changes.
+    AlreadyShown,
+    /// The row is no subspace: nothing expands.
+    NotASpace,
 }
 
 /// Where the preview of a space's child comes from.
@@ -412,6 +573,178 @@ pub fn preview_source(membership: Option<Membership>) -> (source: PreviewSource)
     }
 }
 
+/// Decides whether a list of a space browser is asked for its next page,
+/// from where its paging stands.
+///
+/// SH-9: only a list that has more to give and is not loading. While a
+/// page of it is being loaded none is asked, so one list never has two
+/// pages on their way; a list at its end is not asked again; and a list
+/// whose last page failed may be asked again. Which account may load the
+/// page is the permit's matter (SH-1, SH-5). The function has no
+/// precondition and never panics.
+pub fn may_ask_page(paging: ListPaging) -> (asks: bool)
+    ensures
+        asks == spec_may_ask_page(paging),
+        paging is Loading ==> !asks,
+        paging == (ListPaging::Idle { end: true }) ==> !asks,
+        paging == (ListPaging::Idle { end: false }) ==> asks,
+        paging is Failed ==> asks,
+{
+    matches!(paging, ListPaging::Idle { end: false } | ListPaging::Failed)
+}
+
+/// Decides which list of a space browser holds `room`, from the rows the
+/// browser shows, in their order. A join of the room goes through that
+/// list, whose page names the servers to join over.
+///
+/// SH-10: the list of the first row shown that names the room: the
+/// browser's own, or that of the expansion whose page listed the row.
+/// Where no row names the room the answer is nothing, and nothing is
+/// joined. The function has no precondition and never panics.
+pub fn list_holding(rows: &[ShownRow], room: u64) -> (held: HeldBy)
+    ensures
+        held == spec_list_holding(rows@, room),
+        held is Nothing <==> forall|i: int|
+            0 <= i < rows@.len() ==> (#[trigger] rows@[i]).room != room,
+        !(held is Nothing) ==> exists|i: int|
+            0 <= i < rows@.len() && (#[trigger] rows@[i]).room == room && held == spec_held_by(
+                rows@[i].list,
+            ) && forall|j: int| 0 <= j < i ==> (#[trigger] rows@[j]).room != room,
+{
+    let mut at: usize = 0;
+    proof {
+        assert(rows@.subrange(0, rows@.len() as int) =~= rows@);
+    }
+    while at < rows.len()
+        invariant
+            at <= rows@.len(),
+            forall|j: int| 0 <= j < at ==> (#[trigger] rows@[j]).room != room,
+            spec_list_holding(rows@, room) == spec_list_holding(
+                rows@.subrange(at as int, rows@.len() as int),
+                room,
+            ),
+        decreases rows@.len() - at,
+    {
+        let row = rows[at];
+        proof {
+            let rest = rows@.subrange(at as int, rows@.len() as int);
+            assert(rest[0] == rows@[at as int]);
+            assert(rest.drop_first() =~= rows@.subrange(at + 1, rows@.len() as int));
+        }
+        if row.room == room {
+            return match row.list {
+                None => HeldBy::Own,
+                Some(number) => HeldBy::Expansion(number),
+            };
+        }
+        at += 1;
+    }
+    proof {
+        assert(rows@.subrange(at as int, rows@.len() as int) =~= Seq::<ShownRow>::empty());
+    }
+    HeldBy::Nothing
+}
+
+/// Decides what `Collapse` on the selected row drops. `own` is the number
+/// of the row's own expansion, when the row is a subspace shown in place,
+/// and `list` the list that holds the row: an expansion's number, or `None`
+/// for the browser's own space.
+///
+/// SH-11: an expanded subspace collapses itself, and the selection stays
+/// on its row. Any other row shown in place collapses the expansion that
+/// lists it, and the selection moves to that expansion's row. A row of the
+/// browser's own list that is not expanded collapses nothing. The function
+/// has no precondition and never panics.
+pub fn collapse_target(own: Option<u64>, list: Option<u64>) -> (target: Option<CollapseTarget>)
+    ensures
+        target == spec_collapse_target(own, list),
+        target is None <==> own is None && list is None,
+        own matches Some(number) ==> target == Some(
+            CollapseTarget { number, selects_parent: false },
+        ),
+        own is None ==> (list matches Some(number) ==> target == Some(
+            CollapseTarget { number, selects_parent: true },
+        )),
+{
+    match (own, list) {
+        (Some(number), _) => Some(CollapseTarget { number, selects_parent: false }),
+        (None, Some(number)) => Some(CollapseTarget { number, selects_parent: true }),
+        (None, None) => None,
+    }
+}
+
+/// Decides which expansions of a space browser are dropped when the one
+/// numbered `target` collapses. `expanded` holds the browser's expansions
+/// in the order they were made, so each stands after the one that lists
+/// its row.
+///
+/// SH-11: the answer names, in that order, the target and every expansion
+/// whose row stands in the list of one dropped before it: the whole of
+/// what is shown under the target, and nothing else. The function has no
+/// precondition and never panics.
+pub fn dropped_with(expanded: &[Expanded], target: u64) -> (dropped: Vec<u64>)
+    ensures
+        dropped@ == spec_dropped(expanded@, target, expanded@.len()),
+        dropped@.len() <= expanded@.len(),
+{
+    let mut dropped: Vec<u64> = Vec::new();
+    let mut at: usize = 0;
+    while at < expanded.len()
+        invariant
+            at <= expanded@.len(),
+            dropped@ == spec_dropped(expanded@, target, at as nat),
+            dropped@.len() <= at,
+        decreases expanded@.len() - at,
+    {
+        let expansion = expanded[at];
+        let under = match expansion.parent {
+            Some(parent) => holds_room(dropped.as_slice(), parent),
+            None => false,
+        };
+        if expansion.number == target || under {
+            dropped.push(expansion.number);
+        }
+        at += 1;
+    }
+    dropped
+}
+
+/// Decides whether the selected row can be removed from the browser's own
+/// space. `list` is the list that holds the row: an expansion's number, or
+/// `None` for the browser's own space.
+///
+/// SH-12: only a row of the browser's own list. A row shown in place is a
+/// child of a subspace, which the edit of the browser's space does not
+/// name. The function has no precondition and never panics.
+pub fn may_remove(list: Option<u64>) -> (may: bool)
+    ensures
+        may == spec_may_remove(list),
+        may <==> list is None,
+{
+    list.is_none()
+}
+
+/// Decides what `Expand` on the selected row does, from whether the row is
+/// a space and whether it is shown in place already.
+///
+/// SH-13: only a subspace expands, and only once: a row that is no space
+/// expands nothing, and a subspace shown in place stays as it is. The
+/// function has no precondition and never panics.
+pub fn expand_answer(is_space: bool, expanded: bool) -> (answer: ExpandAnswer)
+    ensures
+        answer == spec_expand_answer(is_space, expanded),
+        answer is Expand <==> is_space && !expanded,
+        !is_space ==> answer is NotASpace,
+{
+    if !is_space {
+        ExpandAnswer::NotASpace
+    } else if expanded {
+        ExpandAnswer::AlreadyShown
+    } else {
+        ExpandAnswer::Expand
+    }
+}
+
 /// SH-1. Only the panel's account: an account may page a space's hierarchy
 /// for a panel exactly when the panel's context is that account and that
 /// space. Another account that has joined the space may not.
@@ -615,6 +948,198 @@ pub proof fn lemma_sh8_the_store_answers_for_a_joined_or_banned_room(membership:
         !spec_previews_from_store(Some(Membership::Left)),
         !spec_previews_from_store(Some(Membership::Invited)),
         !spec_previews_from_store(Some(Membership::Knocked)),
+{
+}
+
+/// SH-9. A page is asked only of a list that has more and is not loading.
+pub proof fn lemma_sh9_no_page_while_one_loads(paging: ListPaging)
+    ensures
+        spec_may_ask_page(paging) <==> paging == (ListPaging::Idle { end: false })
+            || paging is Failed,
+        !spec_may_ask_page(ListPaging::Loading),
+        !spec_may_ask_page(ListPaging::Idle { end: true }),
+{
+}
+
+/// SH-10. The list of the first row that names the room: no list where no
+/// row names it; and where one does, the list of the first such row, the
+/// browser's own or an expansion's.
+pub proof fn lemma_sh10_the_first_row_that_names_the_room(rows: Seq<ShownRow>, room: u64)
+    ensures
+        spec_list_holding(rows, room) is Nothing <==> forall|i: int|
+            0 <= i < rows.len() ==> (#[trigger] rows[i]).room != room,
+        !(spec_list_holding(rows, room) is Nothing) ==> exists|i: int|
+            0 <= i < rows.len() && (#[trigger] rows[i]).room == room && spec_list_holding(
+                rows,
+                room,
+            ) == spec_held_by(rows[i].list) && forall|j: int|
+                0 <= j < i ==> (#[trigger] rows[j]).room != room,
+        spec_held_by(None) is Own,
+        forall|number: u64| #[trigger] spec_held_by(Some(number)) == HeldBy::Expansion(number),
+    decreases rows.len(),
+{
+    if rows.len() > 0 {
+        let rest = rows.drop_first();
+        lemma_sh10_the_first_row_that_names_the_room(rest, room);
+        if rows[0].room == room {
+            assert(forall|j: int| 0 <= j < 0 ==> (#[trigger] rows[j]).room != room);
+        } else {
+            assert forall|i: int| 0 <= i < rest.len() implies rest[i] == rows[i + 1] by {}
+            if spec_list_holding(rows, room) is Nothing {
+                assert forall|i: int| 0 <= i < rows.len() implies (#[trigger] rows[i]).room
+                    != room by {
+                    if i > 0 {
+                        assert(rest[i - 1].room != room);
+                    }
+                }
+            } else {
+                let k = choose|k: int|
+                    0 <= k < rest.len() && (#[trigger] rest[k]).room == room && spec_list_holding(
+                        rest,
+                        room,
+                    ) == spec_held_by(rest[k].list) && forall|j: int|
+                        0 <= j < k ==> (#[trigger] rest[j]).room != room;
+                assert(rows[k + 1].room == room);
+                assert forall|j: int| 0 <= j < k + 1 implies (#[trigger] rows[j]).room != room by {
+                    if j > 0 {
+                        assert(rest[j - 1].room != room);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What is dropped among the first `m` expansions is dropped among the
+/// first `n`, for `m` up to `n` (SH-11).
+proof fn lemma_dropped_grows(expanded: Seq<Expanded>, target: u64, m: nat, n: nat, number: u64)
+    requires
+        m <= n <= expanded.len(),
+        spec_dropped(expanded, target, m).contains(number),
+    ensures
+        spec_dropped(expanded, target, n).contains(number),
+    decreases n,
+{
+    if m < n {
+        lemma_dropped_grows(expanded, target, m, (n - 1) as nat, number);
+        let before = spec_dropped(expanded, target, (n - 1) as nat);
+        let now = spec_dropped(expanded, target, n);
+        let at = choose|at: int| 0 <= at < before.len() && before[at] == number;
+        assert(now[at] == number);
+    }
+}
+
+/// Every number dropped among the first `n` expansions is that of one of
+/// them: the target, or an expansion whose parent was dropped before it
+/// (SH-11).
+proof fn lemma_dropped_come_from_the_target(expanded: Seq<Expanded>, target: u64, n: nat)
+    requires
+        n <= expanded.len(),
+    ensures
+        forall|number: u64| #[trigger]
+            spec_dropped(expanded, target, n).contains(number) ==> exists|j: int|
+                0 <= j < n && (#[trigger] expanded[j]).number == number && (number == target || (
+                expanded[j].parent matches Some(parent) && spec_dropped(
+                    expanded,
+                    target,
+                    j as nat,
+                ).contains(parent))),
+        spec_dropped(expanded, target, n).len() <= n,
+    decreases n,
+{
+    if n > 0 {
+        let before = spec_dropped(expanded, target, (n - 1) as nat);
+        let now = spec_dropped(expanded, target, n);
+        lemma_dropped_come_from_the_target(expanded, target, (n - 1) as nat);
+        assert forall|number: u64| #[trigger] now.contains(number) implies exists|j: int|
+            0 <= j < n && (#[trigger] expanded[j]).number == number && (number == target || (
+            expanded[j].parent matches Some(parent) && spec_dropped(
+                expanded,
+                target,
+                j as nat,
+            ).contains(parent))) by {
+            let at = choose|at: int| 0 <= at < now.len() && now[at] == number;
+            if at < before.len() {
+                assert(before[at] == number);
+                assert(before.contains(number));
+            } else {
+                // The entry added last: this expansion's own number.
+                assert(expanded[n - 1].number == number);
+            }
+        }
+    }
+}
+
+/// SH-11. Collapsing drops what is under the target, and nothing else. The
+/// target is dropped where it is listed. An expansion whose row stands in
+/// the list of one dropped before it is dropped with it. Every expansion
+/// dropped is the target or stands in the list of one dropped before it,
+/// so an expansion that is not under the target stays. `Collapse` on an
+/// expanded subspace names that subspace and keeps the selection, and on
+/// any other row shown in place names the expansion that lists the row.
+pub proof fn lemma_sh11_collapsing_drops_what_is_under_the_target(
+    expanded: Seq<Expanded>,
+    target: u64,
+    i: int,
+    number: u64,
+)
+    ensures
+        0 <= i < expanded.len() && expanded[i].number == target ==> spec_dropped(
+            expanded,
+            target,
+            expanded.len(),
+        ).contains(target),
+        0 <= i < expanded.len() && (expanded[i].parent matches Some(parent) && spec_dropped(
+            expanded,
+            target,
+            i as nat,
+        ).contains(parent)) ==> spec_dropped(expanded, target, expanded.len()).contains(
+            expanded[i].number,
+        ),
+        spec_dropped(expanded, target, expanded.len()).contains(number) ==> exists|j: int|
+            0 <= j < expanded.len() && (#[trigger] expanded[j]).number == number && (number
+                == target || (expanded[j].parent matches Some(parent) && spec_dropped(
+                expanded,
+                target,
+                j as nat,
+            ).contains(parent))),
+        spec_dropped(expanded, target, expanded.len()).len() <= expanded.len(),
+        forall|own: u64, list: Option<u64>| #[trigger]
+            spec_collapse_target(Some(own), list) == Some(
+                CollapseTarget { number: own, selects_parent: false },
+            ),
+        forall|list: u64| #[trigger]
+            spec_collapse_target(None, Some(list)) == Some(
+                CollapseTarget { number: list, selects_parent: true },
+            ),
+        spec_collapse_target(None, None) is None,
+{
+    lemma_dropped_come_from_the_target(expanded, target, expanded.len());
+    if 0 <= i < expanded.len() {
+        let upto = spec_dropped(expanded, target, (i + 1) as nat);
+        let before = spec_dropped(expanded, target, i as nat);
+        if expanded[i].number == target || (expanded[i].parent matches Some(parent)
+            && before.contains(parent)) {
+            assert(upto[before.len() as int] == expanded[i].number);
+            lemma_dropped_grows(
+                expanded,
+                target,
+                (i + 1) as nat,
+                expanded.len(),
+                expanded[i].number,
+            );
+        }
+    }
+}
+
+/// SH-12, SH-13. Only a row of the browser's own list is removed from its
+/// space, and only a subspace that is not shown in place expands.
+pub proof fn lemma_sh12_sh13_what_a_row_takes(list: Option<u64>, is_space: bool, expanded: bool)
+    ensures
+        spec_may_remove(list) <==> list is None,
+        spec_expand_answer(is_space, expanded) is Expand <==> is_space && !expanded,
+        !is_space ==> spec_expand_answer(is_space, expanded) is NotASpace,
+        is_space && expanded ==> spec_expand_answer(is_space, expanded) is AlreadyShown,
 {
 }
 

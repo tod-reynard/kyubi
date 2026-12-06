@@ -2986,6 +2986,17 @@ impl fmt::Debug for crate::send::SendAnswer {
     }
 }
 
+// What waits behind a panel's confirmation (SA-15): the sends are the
+// shell's own values, written as the shell writes them.
+impl<T: fmt::Debug> fmt::Debug for crate::send::Held<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Held")
+            .field("waits", &self.waits)
+            .field("cancelled", &self.cancelled)
+            .finish()
+    }
+}
+
 // The notification decision (NT-1 to NT-9). A sender's name and a message's
 // text are the user's correspondents' words: only their lengths are written.
 debug_variants!(crate::notify::ContentLevel {
@@ -3577,6 +3588,61 @@ impl fmt::Debug for crate::registry::FlagFields {
 
 // Where a space child's preview comes from (SH-8).
 debug_variants!(crate::space::PreviewSource { Store, Summary });
+
+// A space browser's lists and rows (SH-9 to SH-13): the numbers lists are
+// paged under and interned room keys.
+impl fmt::Debug for crate::space::ListPaging {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Idle { end } => f.debug_struct("Idle").field("end", end).finish(),
+            Self::Loading => f.write_str("Loading"),
+            Self::Failed => f.write_str("Failed"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::space::Expanded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Expanded")
+            .field("number", &self.number)
+            .field("parent", &self.parent)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::space::ShownRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShownRow")
+            .field("list", &self.list)
+            .field("room", &self.room)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::space::HeldBy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Own => f.write_str("Own"),
+            Self::Expansion(number) => f.debug_tuple("Expansion").field(number).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::space::CollapseTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CollapseTarget")
+            .field("number", &self.number)
+            .field("selects_parent", &self.selects_parent)
+            .finish()
+    }
+}
+
+debug_variants!(crate::space::ExpandAnswer {
+    Expand,
+    AlreadyShown,
+    NotASpace,
+});
 
 // Announcements (AN-1 to AN-8): interned keys, counts and times.
 impl fmt::Debug for crate::announce::Focus {

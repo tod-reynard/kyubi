@@ -4,7 +4,7 @@
 //! a typing notice, and whether an account's actor may send a message.
 //!
 //! Component 9 of [verification.md](../../../docs/verification.md),
-//! properties SA-1 to SA-14. Two decisions keep an account from acting in
+//! properties SA-1 to SA-15. Two decisions keep an account from acting in
 //! another account's name (D11), and both answers are capability tokens
 //! (D15):
 //!
@@ -40,6 +40,10 @@
 //! a read permit once for a context and its newest row, a typing permit
 //! when the focused draft changed, and the account whose typing notice has
 //! lost its permit and is to be ended.
+//!
+//! Which send waits behind a panel's confirmation is decided here too:
+//! [`hold_send`] keeps the send that arrives and hands back the one that
+//! waited, as cancelled (SA-15).
 //!
 //! A panel's account is the layout's interned account, and an actor's
 //! account is its `acct-id`'s number, as the key pool names it. Rooms and
@@ -1186,6 +1190,59 @@ pub fn typing_step(on: Option<u64>, permit: &ReceiptPermit, read: PrivacyRead) -
         Some(room) => !(start && room == permit.context.room),
     };
     TypingStep { stop, start }
+}
+
+/// SA-15. What a panel holds behind its confirmation once a send arrives
+/// that has to wait: the send that arrived, with the send that waited
+/// before it, if one did, handed back as cancelled.
+pub closed spec fn spec_hold_send<T>(waiting: Option<T>, arriving: T) -> Held<T> {
+    Held { waits: arriving, cancelled: waiting }
+}
+
+/// What a panel holds behind its confirmation after a send arrived that has
+/// to wait for the user.
+pub struct Held<T> {
+    /// The send that waits now.
+    pub waits: T,
+    /// The send that waited before, which the user answered neither way.
+    /// The panel treats it as cancelled: it is never sent.
+    pub cancelled: Option<T>,
+}
+
+/// Decides which send waits behind a panel's confirmation when `arriving`
+/// has to wait for the user (SA-6) and `waiting` is the send that waits
+/// there already, if one does. The sends are the shell's own values and are
+/// not read.
+///
+/// SA-15: one send waits a panel. The send that arrives takes the place,
+/// and the one that waited is handed back as cancelled, for the panel to
+/// treat as it treats the user's own cancel: it is not sent, and a
+/// confirmation given afterwards confirms the send that arrived and no
+/// other. With none waiting nothing is cancelled. The function has no
+/// precondition and never panics.
+pub fn hold_send<T>(waiting: Option<T>, arriving: T) -> (held: Held<T>)
+    ensures
+        held == spec_hold_send(waiting, arriving),
+        held.waits == arriving,
+        held.cancelled == waiting,
+{
+    Held { waits: arriving, cancelled: waiting }
+}
+
+/// SA-15. One send waits: the send that arrives is the one that waits, the
+/// one that waited is handed back as cancelled, and with none waiting
+/// nothing is cancelled. Holding one send after another leaves the last
+/// one waiting and hands each earlier one back once.
+pub proof fn lemma_sa15_one_send_waits<T>(waiting: Option<T>, first: T, second: T)
+    ensures
+        spec_hold_send(waiting, first).waits == first,
+        spec_hold_send(waiting, first).cancelled == waiting,
+        spec_hold_send(None::<T>, first).cancelled is None,
+        spec_hold_send(Some(spec_hold_send(waiting, first).waits), second) == (Held {
+            waits: second,
+            cancelled: Some(first),
+        }),
+{
 }
 
 /// SA-1. Focused account only: a receipt or typing notice is allowed

@@ -830,6 +830,17 @@ document in brackets at the end of an entry is the one that raised it.
   exactly at the start is reported, and one whose time cannot be read is
   not. [verification.md, accounts-and-crypto.md]
 
+- **Q154. What becomes of a send that waits when another has to wait?**
+  A panel holds one send behind the confirmation `composer.confirm_send`
+  asks for. When a second send has to wait while the first is not
+  answered (a poll vote whose answer arrives while a reply waits), kyubi
+  put the second in the first's place and dropped the first unsent, and
+  a reply dropped so lost its target. The core's `hold_send` (SA-15,
+  2026-12-06) keeps the replacement and hands the replaced send back as
+  cancelled, for the panel to treat as `send_as::Cancel` does; no shell
+  code asks it yet. Should the second send be refused while one waits,
+  or should both wait in turn? [verification.md, ui-and-keyboard.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

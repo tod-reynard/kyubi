@@ -496,6 +496,37 @@ written in shell crates); each is in its ledger entry.
   condition and `None` otherwise, and match it with one `if let`
   (`notify::report::posted_text`).
 
+### Findings of 2026-12-06
+
+Found by run F8 (the owner's decisions of that day and the decisions the
+M6 shell work had left in shell crates); each is in its ledger entry.
+
+- **Clippy's `manual_map` asks for a closure.** An `if let` chain whose
+  last `else if let` gives `Some` and whose `else` gives `None` is
+  refused, and the form clippy wants (`Option::map` with a closure) is
+  one exec code does not take. Match on the pair of options
+  (`space::collapse_target`).
+- **A generic struct verifies and passes the API-safety check**, with
+  public fields, a generic specification function, a generic exec
+  function and a generic lemma over it (`send::Held<T>`,
+  `send::hold_send`).
+- **Division by a literal needs no lemma.**
+  `(now - set_at) / 60_000 < minutes` proved a property stated as
+  `now < set_at + minutes * 60_000` over mathematical integers without a
+  hint, and without wider arithmetic in the exec code
+  (`notify::dnd_holds`).
+- **A result that follows a failure in the same run is not to be
+  trusted.** With `false` planted in several functions of one module, an
+  untouched lemma that came after two failing functions was reported as
+  failing; verified alone with `--verify-function`, in the same file, it
+  passed. Check a surprising failure alone before changing the proof.
+- **`false` planted in a helper and in its caller tests only the
+  helper.** The caller then proves anything. Plant one function a run,
+  or plant the callers again alone.
+- **`verusfmt` on a file outside the repository** fails with "rustfmt
+  failed" unless it is run from the repository's directory, where rustup
+  picks the pinned toolchain.
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)

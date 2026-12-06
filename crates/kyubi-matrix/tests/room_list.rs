@@ -8,7 +8,9 @@
 //! filters, and the space-edit offer against the power-level rule of
 //! accounts-and-crypto.md's "Spaces across accounts", written here
 //! independently of the specs. RL-7 and RL-10 to RL-19, and SH-8 of
-//! `kyubi-core::space`, which reads the same memberships.
+//! `kyubi-core::space`, which reads the same memberships. SH-9 to SH-13,
+//! what a space browser does with the rows it shows, are checked here too,
+//! each against a rule written apart from its specification.
 
 use kyubi_core::layout::AcctRef;
 use kyubi_core::room_list::{
@@ -16,7 +18,11 @@ use kyubi_core::room_list::{
     kept_tab_after, nav_tabs, next_editor, required_level, room_facts, space_edit_permit,
     space_editors, tab_entries, tab_lists,
 };
-use kyubi_core::space::{PreviewSource, preview_source};
+use kyubi_core::space::{
+    CollapseTarget, ExpandAnswer, Expanded, HeldBy, ListPaging, PreviewSource, ShownRow,
+    collapse_target, dropped_with, expand_answer, list_holding, may_ask_page, may_remove,
+    preview_source,
+};
 use kyubi_core::timeline::DiffKind;
 
 const BOOLS: [bool; 2] = [false, true];
@@ -431,5 +437,198 @@ fn sh8_a_joined_or_banned_room_is_previewed_from_the_store() {
     ];
     for (membership, source) in memberships {
         assert_eq!(preview_source(membership), source, "{membership:?}");
+    }
+}
+
+/// SH-9: a list is asked for a page only while it has more and none is
+/// loading; one whose last page failed may be asked again.
+#[test]
+fn sh9_a_page_is_asked_only_of_a_list_with_more_that_is_not_loading() {
+    assert!(may_ask_page(ListPaging::Idle { end: false }));
+    assert!(may_ask_page(ListPaging::Failed));
+    assert!(!may_ask_page(ListPaging::Loading));
+    assert!(!may_ask_page(ListPaging::Idle { end: true }));
+}
+
+/// SH-10: a join goes through the list of the first row shown that names
+/// the room, over every list of up to four rows of three rooms in three
+/// lists; where no row names it, through none.
+#[test]
+fn sh10_a_join_goes_through_the_list_of_the_first_row_that_names_the_room() {
+    let lists = [None, Some(40), Some(50)];
+    let mut all: Vec<ShownRow> = Vec::new();
+    for list in lists {
+        for room in 1..=3 {
+            all.push(ShownRow { list, room });
+        }
+    }
+    let mut checked = 0_u32;
+    // Every sequence of up to four rows, as a number in base ten.
+    for code in 0..10_000_usize {
+        let mut rows: Vec<ShownRow> = Vec::new();
+        let mut rest = code;
+        for _ in 0..4 {
+            let digit = rest % 10;
+            rest /= 10;
+            if let Some(row) = digit.checked_sub(1).and_then(|at| all.get(at)) {
+                rows.push(*row);
+            }
+        }
+        for room in 1..=4 {
+            let expected = match rows.iter().find(|row| row.room == room) {
+                None => HeldBy::Nothing,
+                Some(ShownRow { list: None, .. }) => HeldBy::Own,
+                Some(ShownRow {
+                    list: Some(number), ..
+                }) => HeldBy::Expansion(*number),
+            };
+            assert_eq!(list_holding(&rows, room), expected, "{rows:?} {room}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
+}
+
+/// The numbers of the expansions under `target`, written without the core
+/// as a fixed point: the target where it is listed, then every expansion
+/// whose parent is among them and stands before it, until none is added.
+fn under(expanded: &[Expanded], target: u64) -> Vec<u64> {
+    let mut gone = vec![false; expanded.len()];
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for (at, expansion) in expanded.iter().enumerate() {
+            if gone.get(at) == Some(&true) {
+                continue;
+            }
+            let parent_gone = expansion.parent.is_some_and(|parent| {
+                expanded
+                    .iter()
+                    .zip(&gone)
+                    .take(at)
+                    .any(|(before, gone)| *gone && before.number == parent)
+            });
+            if (expansion.number == target || parent_gone)
+                && let Some(flag) = gone.get_mut(at)
+            {
+                *flag = true;
+                grew = true;
+            }
+        }
+    }
+    expanded
+        .iter()
+        .zip(&gone)
+        .filter(|(_, gone)| **gone)
+        .map(|(expansion, _)| expansion.number)
+        .collect()
+}
+
+/// SH-11: collapsing drops the target and everything shown under it, and
+/// nothing else, over every way to nest up to five expansions made one
+/// after another (each under the browser's own list or under an earlier
+/// one), and for every target.
+#[test]
+fn sh11_collapsing_drops_what_is_under_the_target_and_nothing_else() {
+    let mut checked = 0_u32;
+    // The parent of expansion `i` is `None` or one of the `i` before it:
+    // (i + 1) choices, so 1 * 2 * 3 * 4 * 5 trees of five.
+    for code in 0..120_usize {
+        let mut expanded: Vec<Expanded> = Vec::new();
+        let mut rest = code;
+        for at in 0..5_usize {
+            let choice = rest % (at + 1);
+            rest /= at + 1;
+            let parent = choice
+                .checked_sub(1)
+                .and_then(|before| expanded.get(before))
+                .map(|before| before.number);
+            let number = 10 * (u64::try_from(at).unwrap_or(0) + 1);
+            expanded.push(Expanded { number, parent });
+        }
+        for target in [10, 20, 30, 40, 50, 60] {
+            let dropped = dropped_with(&expanded, target);
+            assert_eq!(dropped, under(&expanded, target), "{expanded:?} {target}");
+            // A tree's own reading: an expansion goes exactly when the
+            // chain of its parents reaches the target.
+            for expansion in &expanded {
+                let mut at = Some(expansion.number);
+                let mut reaches = false;
+                while let Some(number) = at {
+                    if number == target {
+                        reaches = true;
+                    }
+                    at = expanded
+                        .iter()
+                        .find(|e| e.number == number)
+                        .and_then(|e| e.parent);
+                }
+                assert_eq!(dropped.contains(&expansion.number), reaches);
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
+    // The shell's own example: 30 under 20 under 10, and 40 beside them.
+    let nested = [
+        Expanded {
+            number: 10,
+            parent: None,
+        },
+        Expanded {
+            number: 20,
+            parent: Some(10),
+        },
+        Expanded {
+            number: 30,
+            parent: Some(20),
+        },
+        Expanded {
+            number: 40,
+            parent: None,
+        },
+    ];
+    assert_eq!(dropped_with(&nested, 10), [10, 20, 30]);
+    assert_eq!(dropped_with(&nested, 20), [20, 30]);
+    assert_eq!(dropped_with(&nested, 40), [40]);
+    let none: [u64; 0] = [];
+    assert_eq!(dropped_with(&nested, 99), none);
+}
+
+/// SH-11: `Collapse` on an expanded subspace collapses that subspace and
+/// the selection stays; on any other row shown in place it collapses the
+/// expansion that lists the row and the selection moves to it; on a row of
+/// the browser's own list that is not expanded it collapses nothing.
+#[test]
+fn sh11_collapse_names_the_rows_own_expansion_or_the_one_that_lists_it() {
+    for list in [None, Some(7)] {
+        assert_eq!(
+            collapse_target(Some(9), list),
+            Some(CollapseTarget {
+                number: 9,
+                selects_parent: false
+            })
+        );
+    }
+    assert_eq!(
+        collapse_target(None, Some(7)),
+        Some(CollapseTarget {
+            number: 7,
+            selects_parent: true
+        })
+    );
+    assert_eq!(collapse_target(None, None), None);
+}
+
+/// SH-12, SH-13: only a row of the browser's own list is removed from its
+/// space, and only a subspace that is not shown in place expands.
+#[test]
+fn sh12_sh13_what_a_row_takes() {
+    assert!(may_remove(None));
+    assert!(!may_remove(Some(7)));
+    assert_eq!(expand_answer(true, false), ExpandAnswer::Expand);
+    assert_eq!(expand_answer(true, true), ExpandAnswer::AlreadyShown);
+    for expanded in BOOLS {
+        assert_eq!(expand_answer(false, expanded), ExpandAnswer::NotASpace);
     }
 }
