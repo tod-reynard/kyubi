@@ -28,6 +28,7 @@
 //! space's and the child's handles.
 
 use kyubi_core::room_list::{EditorFacts, SpaceEditPermit, required_level};
+use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::{Client, RoomState};
 use matrix_sdk_ui::spaces::SpaceService;
 
@@ -82,6 +83,11 @@ pub enum SpaceEditError {
     /// The account does not know the space.
     #[error("the account does not know the space")]
     Unknown,
+    /// A removal found no `m.space.child` event for the child in the
+    /// account's state: the room is not a child the account knows of, or
+    /// the account's sync has not yet brought back its addition.
+    #[error("the account's state shows no such child of the space")]
+    NotAChild,
     /// The SDK's edit failed.
     #[error("the space edit failed")]
     Edit(#[source] Box<matrix_sdk_ui::spaces::Error>),
@@ -115,7 +121,9 @@ pub async fn editor(client: &Client, space: &SpaceRef) -> EditorLocal {
 /// # Errors
 ///
 /// [`SpaceEditError::Unknown`] when the account does not know the space,
-/// and the SDK's error when the edit fails.
+/// [`SpaceEditError::NotAChild`] when a removal finds no `m.space.child`
+/// event for the child in the account's state, and the SDK's error when
+/// the edit fails.
 pub async fn edit(
     client: &Client,
     spaces: &SpaceService,
@@ -124,8 +132,23 @@ pub async fn edit(
     child: &SpaceRef,
     edit: SpaceEdit,
 ) -> Result<(), SpaceEditError> {
-    if client.get_room(space.room_id()).is_none() {
+    let Some(room) = client.get_room(space.room_id()) else {
         return Err(SpaceEditError::Unknown);
+    };
+    // matrix-sdk-ui 0.20.0's `remove_child_from_space` sends nothing and
+    // answers success when the account's own state holds no child event,
+    // as it does until the account's sync brings back an addition made a
+    // moment ago (`spaces/mod.rs`). That would report a removal that was
+    // never made, so it is refused here on the same reading.
+    if edit == SpaceEdit::Remove
+        && !matches!(
+            room.get_state_event_static_for_key::<SpaceChildEventContent, _>(child.room_id())
+                .await,
+            Ok(Some(_))
+        )
+    {
+        tracing::info!(name: log_events::ACCOUNT_SPACE_EDITED, add = false, ok = false);
+        return Err(SpaceEditError::NotAChild);
     }
     let (space, child) = (space.room_id().to_owned(), child.room_id().to_owned());
     let result = match edit {
