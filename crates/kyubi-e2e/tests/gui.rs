@@ -822,8 +822,6 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     assert_eq!(row(a, &reply).expect("reply in a")["own"], false);
     assert_eq!(row(b, &reply).expect("reply in b")["own"], false);
     notifications_withheld(&ctl, &reply);
-    pinned_mark(&ctl, &reply);
-    poll_dialog(&ctl);
 
     thread_panel(&ctl, &reply);
     edit_settings(&ctl);
@@ -833,6 +831,8 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     matrix_link(&ctl);
     hint_mode(&ctl);
     announcer(&ctl, &fixture);
+    pinned_mark(&ctl, &reply);
+    poll_dialog(&ctl);
 
     if let Some(dir) = std::env::var_os("KYUBI_E2E_ARTIFACTS") {
         let file = Path::new(&dir).join(format!("gui-{}.png", fixture.run_id));
@@ -851,10 +851,14 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
 fn report_from_navigator(ctl: &Ctl) {
     select_in_navigator(ctl, 1, "general");
     ctl.run(&["keys", "space r r"]);
-    let report = ctl.until("the navigator's report dialog", Duration::from_secs(30), |s| {
-        let report = &model(s, "navigator")?["report"];
-        (!report.is_null()).then(|| report.clone())
-    });
+    let report = ctl.until(
+        "the navigator's report dialog",
+        Duration::from_secs(30),
+        |s| {
+            let report = &model(s, "navigator")?["report"];
+            (!report.is_null()).then(|| report.clone())
+        },
+    );
     assert_eq!(report["subject"], "room");
     assert!(report["row"].is_null());
     let reason = "a T1b test report";
@@ -909,7 +913,15 @@ fn notifications_withheld(ctl: &Ctl, reply: &str) {
 /// the peer's reply, and account 1's row for it says `pinned` (pins
 /// module; the actor follows the room's pinned events).
 fn pinned_mark(ctl: &Ctl, reply: &str) {
-    ctl.run(&["peer", "peer-a", "pin", "general", reply, "--timeout", "60s"]);
+    ctl.run(&[
+        "peer",
+        "peer-a",
+        "pin",
+        "general",
+        reply,
+        "--timeout",
+        "60s",
+    ]);
     ctl.until("the reply marked pinned", Duration::from_secs(60), |s| {
         let a = timeline_of(s, "acct:1")?;
         (row(a, reply)?["pinned"] == true).then_some(())
