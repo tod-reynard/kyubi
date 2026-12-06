@@ -253,7 +253,10 @@ def main() -> int:
     parser.add_argument(
         "targets",
         nargs="*",
-        help="target directories (default: $CARGO_TARGET_DIR, else target and tor/target)",
+        help=(
+            "target directories (default: $CARGO_TARGET_DIR, else target,"
+            " tor/target and target/quick)"
+        ),
     )
     args = parser.parse_args()
 
@@ -261,7 +264,9 @@ def main() -> int:
     if os.environ.get("CARGO_TARGET_DIR"):
         default = [Path(os.environ["CARGO_TARGET_DIR"])]
     else:
-        default = [repo / "target", repo / "tor" / "target"]
+        # target/quick is `just quick`'s check-only target directory, which
+        # both workspaces build into.
+        default = [repo / "target", repo / "tor" / "target", repo / "target" / "quick"]
     targets = [Path(t) for t in args.targets] or default
     cutoff = time.time() - args.hours * 3600
     verb = "would free" if args.dry_run else "freed"
